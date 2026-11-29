@@ -380,3 +380,127 @@ func TestBatchLookup_RefreshQueuesEachSourceOnce(t *testing.T) {
 		t.Errorf("summary = %q, want %q", summary, want)
 	}
 }
+
+func TestBatchSource_SelectionAppliesToAll(t *testing.T) {
+	srv := newTestServer(t)
+	id1 := seedImage(t, srv, "a.png", 10, 10)
+	id2 := seedImage(t, srv, "b.png", 10, 10)
+	unselected := seedImage(t, srv, "c.png", 10, 10)
+
+	form := url.Values{
+		"scope": {"selection"},
+		"ids":   {fmt.Sprintf("%d,%d", id1, id2)},
+		"site":  {"pixiv"},
+		"url":   {"https://www.pixiv.net/artworks/12345"},
+	}
+	w := postForm(t, srv, "/internal/batch-source", form)
+	mustCode(t, w, http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+
+	for _, id := range []int64{id1, id2} {
+		srcs, err := gallery.SourcesForImage(srv.db(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(srcs) != 1 || srcs[0].Site != "pixiv" || srcs[0].URL != "https://www.pixiv.net/artworks/12345" {
+			t.Errorf("image %d sources = %+v, want pixiv", id, srcs)
+		}
+		var s, u string
+		if err := srv.db().Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id).Scan(&s, &u); err != nil {
+			t.Fatal(err)
+		}
+		if s != "pixiv" || u != "https://www.pixiv.net/artworks/12345" {
+			t.Errorf("image %d mirror = (%q, %q), want pixiv", id, s, u)
+		}
+	}
+
+	srcs, err := gallery.SourcesForImage(srv.db(), unselected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs) != 0 {
+		t.Errorf("unselected image %d has sources: %+v", unselected, srcs)
+	}
+}
+
+func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
+	srv := newTestServer(t)
+	id1 := seedImage(t, srv, "dup.png", 10, 10)
+	id2 := seedImage(t, srv, "fresh.png", 10, 10)
+
+	mustExec(t, srv.db().Write,
+		`INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, 'danbooru', '555', 'https://danbooru/555', 'keep me')`, id1)
+
+	form := url.Values{
+		"scope":   {"selection"},
+		"ids":     {fmt.Sprintf("%d,%d", id1, id2)},
+		"site":    {"danbooru"},
+		"post_id": {"555"},
+		"url":     {"https://danbooru/555"},
+	}
+	w := postForm(t, srv, "/internal/batch-source", form)
+	mustCode(t, w, http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+
+	srcs1, err := gallery.SourcesForImage(srv.db(), id1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs1) != 1 || srcs1[0].Commentary != "keep me" {
+		t.Errorf("image %d was mutated: %+v", id1, srcs1)
+	}
+
+	srcs2, err := gallery.SourcesForImage(srv.db(), id2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs2) != 1 || srcs2[0].Site != "danbooru" || srcs2[0].PostID != "555" {
+		t.Errorf("image %d did not receive source: %+v", id2, srcs2)
+	}
+}
+
+func TestBatchSource_RefusesInvalidInput(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "val.png", 10, 10)
+
+	// Missing site and url
+	w := postForm(t, srv, "/internal/batch-source", url.Values{
+		"scope": {"selection"},
+		"ids":   {strconv.FormatInt(id, 10)},
+	})
+	mustCode(t, w, http.StatusBadRequest)
+	if !strings.Contains(w.Body.String(), "source label or url required") {
+		t.Errorf("missing input: body = %q", w.Body.String())
+	}
+
+	// Invalid URL protocol
+	w = postForm(t, srv, "/internal/batch-source", url.Values{
+		"scope": {"selection"},
+		"ids":   {strconv.FormatInt(id, 10)},
+		"url":   {"ftp://example.com/file.png"},
+	})
+	mustCode(t, w, http.StatusBadRequest)
+	if !strings.Contains(w.Body.String(), "url must start with http:// or https://") {
+		t.Errorf("invalid url scheme: body = %q", w.Body.String())
+	}
+
+	// Invalid scope
+	w = postForm(t, srv, "/internal/batch-source", url.Values{
+		"scope": {"unknown"},
+		"site":  {"pixiv"},
+	})
+	mustCode(t, w, http.StatusBadRequest)
+	if !strings.Contains(w.Body.String(), "scope must be search or selection") {
+		t.Errorf("invalid scope: body = %q", w.Body.String())
+	}
+}
+
+func TestBatchSource_EmptySelection(t *testing.T) {
+	srv := newTestServer(t)
+	w := postForm(t, srv, "/internal/batch-source", url.Values{
+		"scope": {"selection"},
+		"site":  {"danbooru"},
+	})
+	mustCode(t, w, http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+}

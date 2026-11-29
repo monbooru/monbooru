@@ -551,6 +551,69 @@ func (s *Server) runBatchCollection(ids []int64, label, mode string, dissolve bo
 	s.jobs.Finish(err, cancelled, fmt.Sprintf("collection cancelled (%d/%d processed)", processed, total), done)
 }
 
+func (s *Server) batchSource(w http.ResponseWriter, r *http.Request) {
+	if !parseFormOK(w, r) {
+		return
+	}
+	site := strings.TrimSpace(r.FormValue("site"))
+	url := strings.TrimSpace(r.FormValue("url"))
+	postID := strings.TrimSpace(r.FormValue("post_id"))
+	if site == "" && url == "" {
+		flashStatus(w, http.StatusBadRequest, "source label or url required")
+		return
+	}
+	if utf8.RuneCountInString(site) > contract.MaxSourceLabel {
+		flashStatus(w, http.StatusBadRequest, fmt.Sprintf("source too long (max %d chars)", contract.MaxSourceLabel))
+		return
+	}
+	if url != "" {
+		if utf8.RuneCountInString(url) > contract.MaxURL {
+			flashStatus(w, http.StatusBadRequest, fmt.Sprintf("url too long (max %d chars)", contract.MaxURL))
+			return
+		}
+		if !gallery.ValidExternalURL(url) {
+			flashStatus(w, http.StatusBadRequest, "url must start with http:// or https://")
+			return
+		}
+	}
+	if utf8.RuneCountInString(postID) > contract.MaxPostID {
+		flashStatus(w, http.StatusBadRequest, fmt.Sprintf("post id too long (max %d chars)", contract.MaxPostID))
+		return
+	}
+
+	s.startScopedJob(w, r, "batch-source", models.JobTypeTag, false, func(ids []int64) {
+		s.runBatchSource(ids, site, postID, url)
+	})
+}
+
+func (s *Server) runBatchSource(ids []int64, site, postID, url string) {
+	ctx := s.jobs.Context()
+	const chunkSize = 500
+	total := len(ids)
+	cx := s.active()
+
+	var totalAdded, totalSkipped int
+	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, chunkSize, "setting source", func(chunk []int64) error {
+		return cx.Edit(func(d *db.DB) error {
+			added, skipped, err := gallery.AddSourceToImages(d, chunk, site, postID, url)
+			if err != nil {
+				return err
+			}
+			totalAdded += added
+			totalSkipped += skipped
+			return nil
+		})
+	})
+
+	var done string
+	if totalSkipped > 0 {
+		done = fmt.Sprintf("Set source on %d of %d image%s (%d already had source).", totalAdded, processed, plural(processed), totalSkipped)
+	} else {
+		done = fmt.Sprintf("Set source on %d image%s.", totalAdded, plural(totalAdded))
+	}
+	s.jobs.Finish(err, cancelled, fmt.Sprintf("set source cancelled (%d/%d processed)", processed, total), done)
+}
+
 func (s *Server) batchLookup(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return

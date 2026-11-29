@@ -625,6 +625,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("POST /internal/batch-inbox", s.batchInbox)
 	rt.read("POST /internal/batch-favorite", s.batchFavorite)
 	rt.read("POST /internal/batch-collection", s.batchCollection)
+	rt.read("POST /internal/batch-source", s.batchSource)
 	rt.read("POST /internal/batch-lookup", s.batchLookup)
 	rt.free("POST /internal/batch-download", s.batchDownload)
 	rt.read("POST /internal/batch-download/count", s.batchDownloadCount)

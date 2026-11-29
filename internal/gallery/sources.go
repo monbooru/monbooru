@@ -72,6 +72,67 @@ func AddSourceMembership(database *db.DB, imageID int64, site, postID, url strin
 	})
 }
 
+// AddSourceToImages adds the given source to each image in ids. If an image
+// already carries the source (matching site and postID, or matching non-empty
+// url), it is skipped without modifying the existing row.
+func AddSourceToImages(database *db.DB, ids []int64, site, postID, url string) (added, skipped int, err error) {
+	site = strings.TrimSpace(site)
+	postID = strings.TrimSpace(postID)
+	url = strings.TrimSpace(url)
+	if site == "" && url == "" {
+		return 0, 0, errors.New("source label or url required")
+	}
+	if url != "" && !ValidExternalURL(url) {
+		return 0, 0, errors.New("url must start with http:// or https://")
+	}
+	if len(ids) == 0 {
+		return 0, 0, nil
+	}
+	err = db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+		for _, id := range ids {
+			var exists int
+			err := tx.QueryRow(
+				`SELECT 1 FROM image_sources
+				 WHERE image_id = ?
+				   AND (
+				       ((? != '' OR ? != '') AND site = ? AND post_id = ?)
+				       OR (? != '' AND url = ?)
+				   )
+				 LIMIT 1`,
+				id, site, postID, site, postID, url, url,
+			).Scan(&exists)
+			if err == nil {
+				skipped++
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+
+			var imgExists int
+			if err := tx.QueryRow(`SELECT 1 FROM images WHERE id = ?`, id).Scan(&imgExists); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				return err
+			}
+
+			if _, err := tx.Exec(
+				`INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, ?, ?, ?)`,
+				id, site, postID, url,
+			); err != nil {
+				return err
+			}
+			if err := rebindPrimarySourceTx(tx, id); err != nil {
+				return err
+			}
+			added++
+		}
+		return nil
+	})
+	return added, skipped, err
+}
+
 func setSourceFieldIfSet(database *db.DB, imageID int64, site, postID, col, val string) error {
 	val = strings.TrimSpace(val)
 	if val == "" {
