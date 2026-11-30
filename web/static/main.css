@@ -1469,8 +1469,8 @@ dialog select { max-width: 100%; }
 .name-preview-note { display: block; font-size: 10px; color: var(--warning); }
 .name-preview-rows { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); column-gap: 10px; align-items: start; }
 .name-preview-from { color: var(--fg-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.name-preview-to { color: var(--success); overflow-wrap: anywhere; }
-.name-preview-to::before { content: "-> "; color: var(--fg-dim); }
+.name-preview-to { display: flex; gap: 1ch; color: var(--success); overflow-wrap: anywhere; }
+.name-preview-to::before { content: "->"; flex-shrink: 0; color: var(--fg-dim); }
 .name-preview-to.tag-clean-merge { color: var(--warning); }
 .name-preview-to.tag-clean-skip { color: var(--fg-dim); }
 .name-preview-more {
