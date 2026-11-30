@@ -150,7 +150,7 @@
 {{end}}
 
 {{define "tagger_reset_button"}}<span id="tagger-reset-{{.Name}}" class="tagger-reset-slot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .Differs}}
-  <button type="button" class="btn-sm tagger-act-reset"
+  <button type="button" class="btn-sm"
           hx-post="/settings/tagger/{{.Name}}/reset" hx-target="#flash-tagger" hx-swap="innerHTML"
           hx-confirm="Reset tagger {{.Name}} to stock?"
           data-confirm-danger="Thresholds, gallery scope and custom mapping rules will be discarded."

@@ -1688,12 +1688,10 @@ section#tagger .tagger-table td:nth-child(2) { width: 1%; white-space: nowrap; t
 section#tagger .tagger-table th:nth-child(3),
 section#tagger .tagger-table td:nth-child(3) { text-align: left; }
 section#tagger .tagger-table th:nth-child(4),
-section#tagger .tagger-table td:nth-child(4) { width: 1%; white-space: nowrap; text-align: right; padding-right: 17px; }
-.tagger-actions { display: grid; grid-template-columns: repeat(3, 5.5em); gap: 6px; }
-.tagger-act-state { grid-column: 1; }
-.tagger-act-reset { grid-column: 2; }
+section#tagger .tagger-table td:nth-child(4) { width: 1%; white-space: nowrap; text-align: right; }
+.tagger-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.tagger-actions button, .worker-actions button { min-width: 5.5em; }
 .tagger-reset-slot { display: contents; }
-.tagger-act-delete { grid-column: 3; }
 section#tagger .tagger-table td:nth-child(1) .status-badge { margin-left: 6px; }
 section#tagger .tagger-table td:nth-child(2) .status-badge { margin-left: 0; }
 section#tagger .tagger-table .field-hint { display: inline; margin-left: 8px; }
@@ -2669,9 +2667,8 @@ dialog input[type="file"] { max-width: 100%; }
 .peer-address { color: var(--fg-dim); }
 .worker-table .worker-name { white-space: nowrap; }
 .worker-table .worker-name strong { white-space: normal; overflow-wrap: anywhere; }
-.worker-actions { display: inline-grid; grid-template-columns: repeat(2, 5.5em); gap: 6px; }
-.worker-act-state { grid-column: 1; }
-.worker-act-remove { grid-column: 2; }
+.worker-actions { display: inline-flex; gap: 6px; }
+.worker-table th.cell-action { padding-right: 8px; }
 .peer-line { margin-top: 4px; font-size: 12px; }
 .peer-label { display: inline-block; min-width: 64px; color: var(--fg-dim); }
 #plugins .peer-row .field { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 12px; }

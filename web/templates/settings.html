@@ -600,10 +600,10 @@
               <div class="tagger-actions">
               {{if $r.Files}}
                 {{if $.DesktopProfile}}
-                <button type="button" class="btn-sm tagger-act-state"
+                <button type="button" class="btn-sm"
                         onclick="document.getElementById('tagger-get-{{$r.Name}}').showModal()">Install</button>
                 {{else}}
-                <button type="button" class="btn-sm tagger-act-state btn-tagger-cmd"
+                <button type="button" class="btn-sm btn-tagger-cmd"
                         data-tagger-name="{{$r.Name}}"
                         data-tagger-desc="{{$r.Description}}"
                         data-gated="{{if $r.Gated}}1{{end}}"
@@ -612,15 +612,15 @@
               {{end}}
               {{if and $r.Installed (not $r.Malformed)}}
                 {{if $r.Enabled}}
-                <button type="button" class="btn-sm tagger-act-state"
+                <button type="button" class="btn-sm"
                         hx-post="/settings/tagger/{{$r.Name}}/disable" hx-target="#flash-tagger" hx-swap="innerHTML">Disable</button>
                 {{else if $r.Available}}
-                <button type="button" class="btn-sm tagger-act-state btn-success"
+                <button type="button" class="btn-sm btn-success"
                         hx-post="/settings/tagger/{{$r.Name}}/enable" hx-target="#flash-tagger" hx-swap="innerHTML">Enable</button>
                 {{end}}
                 {{template "tagger_reset_button" (dict "Name" $r.Name "Differs" $r.Differs)}}
                 {{if and $r.LocalFolder (not $r.Enabled)}}
-                <button type="button" class="btn-sm tagger-act-delete btn-danger"
+                <button type="button" class="btn-sm btn-danger"
                         hx-post="/settings/tagger/{{$r.Name}}/delete" hx-target="#flash-tagger" hx-swap="innerHTML"
                         hx-confirm="Delete tagger {{$r.Name}}?"
                         data-confirm-danger="The folder under model_path will be permanently removed from disk."
