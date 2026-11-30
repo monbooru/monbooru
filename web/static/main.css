@@ -936,7 +936,12 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 .schedule-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px 24px; margin: 12px 0; }
 @media (max-width: 600px) { .schedule-grid { grid-template-columns: 1fr; } }
 .schedule-time-input { width: 6ch; text-align: center; }
-.schedule-autotag { margin: 4px 0 16px; }
+.schedule-runs { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 4px 0 16px; }
+.schedule-runs > div { flex: 1 1 320px; min-width: 0; }
+#settings-page .schedule-lookup > .field { margin-bottom: 0; }
+#settings-page .schedule-lookup label > .field-hint { display: inline; margin: 0; }
+.schedule-lookup-opts { margin: 6px 0 0 6px; padding: 8px 0 4px 16px; border-left: 2px solid var(--peer); }
+.schedule-lookup-opts.scope-off { opacity: 0.45; }
 #settings-page .schedule-autotag > .field { margin-bottom: 0; }
 .schedule-autotag-opts { margin: 6px 0 0 6px; padding: 8px 0 4px 16px; border-left: 2px solid var(--tagger); }
 .schedule-autotag-opts.scope-off { opacity: 0.45; }

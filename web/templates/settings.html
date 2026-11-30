@@ -1107,17 +1107,9 @@
         <div class="field">
           <label><input type="checkbox" name="find_relation_pairs"{{if $sched.FindRelationPairs}} checked{{end}}> Find relation pairs</label>
         </div>
-        {{if .MonloaderPaired}}
-        <div class="field">
-          <input type="hidden" name="lookup_switches" value="1">
-          <label class="peer-accent{{if not .MonloaderUsable}} label-off{{end}}"{{if not .MonloaderUsable}} title="{{monloaderOffReason .MonloaderConn}}"{{else if .MonloaderPTRSyncing}} title="monloader's PTR index is still syncing"{{else if not .MonloaderPTR}} title="the PTR index is off on monloader"{{end}}><input type="checkbox" name="lookup_ptr"{{if $sched.LookupPTR}} checked{{end}}> Look up unsourced images in the Public Tag Repository</label>
-        </div>
-        <div class="field">
-          <label class="peer-accent{{if not .MonloaderUsable}} label-off{{end}}"{{if not .MonloaderUsable}} title="{{monloaderOffReason .MonloaderConn}}"{{end}}><input type="checkbox" name="lookup_booru"{{if $sched.LookupBooru}} checked{{end}}> Look up unsourced images on online boorus</label>
-        </div>
-        {{end}}
       </div>
       {{$at := .ScheduleAutotag}}
+      <div class="schedule-runs">
       <div class="schedule-autotag">
         <div class="field">
           <label class="tagger-accent"><input type="checkbox" name="run_auto_taggers"{{if $sched.RunAutoTaggers}} checked{{end}}> Run enabled auto-taggers</label>
@@ -1152,6 +1144,21 @@
           <label class="schedule-max" for="autotag_max_images">At most <input type="number" id="autotag_max_images" name="autotag_max_images" min="1" step="1" inputmode="numeric" class="schedule-max-input" value="{{with $at.MaxImages}}{{.}}{{end}}"> images a run <span class="field-hint">empty for no limit</span></label>
         </div>
         {{end}}
+      </div>
+      {{if .MonloaderPaired}}
+      <div class="schedule-lookup">
+        <input type="hidden" name="lookup_switches" value="1">
+        <div class="field">
+          <label class="peer-accent{{if not .MonloaderUsable}} label-off{{end}}"{{if not .MonloaderUsable}} title="{{monloaderOffReason .MonloaderConn}}"{{end}}><input type="checkbox" data-lookup-every="1"{{if or $sched.LookupPTR $sched.LookupBooru}} checked{{end}}> Run lookups <span class="field-hint">on unsourced images</span></label>
+        </div>
+        <div class="schedule-lookup-opts{{if not (or $sched.LookupPTR $sched.LookupBooru)}} scope-off{{end}}">
+          <div class="field">
+          <label{{if .MonloaderPTRSyncing}} title="monloader's PTR index is still syncing"{{else if and .MonloaderUsable (not .MonloaderPTR)}} title="the PTR index is off on monloader"{{end}}><input type="checkbox" name="lookup_ptr"{{if $sched.LookupPTR}} checked{{end}}> In the Public Tag Repository</label>
+          <label><input type="checkbox" name="lookup_booru"{{if $sched.LookupBooru}} checked{{end}}> On online boorus</label>
+          </div>
+        </div>
+      </div>
+      {{end}}
       </div>
       {{$scope := .ScheduleScope}}
       <div class="settings-cols">
@@ -1210,6 +1217,18 @@
         if (box.checked) b.checked = true;
       });
       return;
+    }
+    if (box.dataset.lookupEvery) {
+      form.querySelectorAll('input[name="lookup_ptr"], input[name="lookup_booru"]').forEach(function(b) {
+        b.checked = box.checked;
+        b.dispatchEvent(new Event('change', {bubbles: true}));
+      });
+      return;
+    }
+    if (box.name === 'lookup_ptr' || box.name === 'lookup_booru') {
+      var on = form.querySelector('input[name="lookup_ptr"]').checked || form.querySelector('input[name="lookup_booru"]').checked;
+      form.querySelector('[data-lookup-every]').checked = on;
+      form.querySelector('.schedule-lookup-opts').classList.toggle('scope-off', !on);
     }
     if (box.name === 'autotag_worker_mode') {
       form.querySelectorAll('input[name="autotag_worker"]').forEach(function(b) {
