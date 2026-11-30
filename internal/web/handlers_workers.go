@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -57,6 +58,8 @@ type workersData struct {
 	// Swap carries the settings nav's count of requests waiting here, on
 	// every answer but the page's own render.
 	Swap bool
+	// PrepareParallel and CPUCount draw the jobs slider on the Workers line.
+	PrepareParallel, CPUCount int
 }
 
 // None is no worker to tag with, running or not.
@@ -66,7 +69,8 @@ func (d workersData) None() bool {
 
 func (s *Server) workersView() workersData {
 	cfg := s.cfgSnapshot()
-	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker")}
+	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker"),
+		PrepareParallel: cfg.Tagger.PrepareParallel, CPUCount: runtime.NumCPU()}
 	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !desktop.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
 	}

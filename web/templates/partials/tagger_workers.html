@@ -1,6 +1,14 @@
 {{define "partials/tagger_workers.html"}}
 <div id="tagger-workers" class="settings-sub" hx-get="/internal/workers" hx-trigger="every 5s [!confirmOpen()]" hx-swap="outerHTML"{{if .OOB}} hx-swap-oob="true"{{end}}>
-  <h4 class="sub-with-action"><span>Workers</span><button type="button" class="btn-sm pair-window-toggle" onclick="document.getElementById('worker-add-dialog').showModal()">Add a worker</button></h4>
+  <div class="sub-with-action">
+    <h4>Workers</h4>
+    {{if not .None}}
+    <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-trigger="change" hx-target="#flash-tagger" hx-swap="innerHTML" hx-preserve="true">
+      {{template "partials/range_field.html" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" .PrepareParallel "ZeroLabel" "auto"}}
+    </form>
+    {{end}}
+    <button type="button" class="btn-sm pair-window-toggle" onclick="document.getElementById('worker-add-dialog').showModal()">Add a worker</button>
+  </div>
   {{if .Pending}}
   <div class="pairing-pending">
   <p class="pairing-pending-msg">{{with len .Pending}}{{if eq . 1}}A worker wants{{else}}{{.}} workers want{{end}}{{end}} to pair.</p>

@@ -2784,7 +2784,20 @@ label.ptr-row:hover { background: var(--bg-input); }
 .tagger-get-steps > li { margin-bottom: 6px; }
 .tagger-get-files { list-style: none; margin: 4px 0; padding: 0; }
 .pair-window-toggle { margin-left: auto; }
-.sub-with-action { display: flex; align-items: center; }
+.sub-with-action { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-bottom: 6px; }
+.sub-with-action > h4 { margin: 0; }
+.tagger-jobs { min-width: 0; margin-left: auto; }
+.tagger-jobs + .pair-window-toggle { margin-left: 0; }
+#settings-page .tagger-jobs .range-row { display: flex; align-items: center; gap: 8px; margin: 0; }
+.tagger-jobs .range-slider-row { width: 200px; }
+.tagger-jobs .range-row > label { white-space: nowrap; }
+.tagger-jobs .range-row > output { order: 1; min-width: 4ch; }
+@media (max-width: 600px) {
+  .tagger-jobs { order: 1; flex-basis: 100%; margin-left: 0; }
+  .tagger-jobs .range-slider-row { flex: 1; width: auto; min-width: 0; }
+  #settings-page .tagger-jobs .range-row { flex-wrap: wrap; }
+  .tagger-jobs .range-row > label { flex: 1 0 100%; }
+}
 #worker-add-dialog .code-block { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .stack-table.auto-paired thead { display: block; }
