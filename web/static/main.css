@@ -967,6 +967,8 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 .filter-btn, .browse-tab { font-size: 12px; padding: 2px 8px; border: 1px solid transparent; background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg-dim); text-decoration: none; line-height: 1.4; }
 .filter-btn:hover, .browse-tab:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 19%, transparent); text-decoration: none; }
 .filter-btn.active, .browse-tab-active { color: var(--fg); background: color-mix(in srgb, var(--accent) 30%, transparent); }
+#sidebar .filter-btn, #sidebar .filter-btn:hover { background: var(--bg); }
+#sidebar .filter-btn.active { color: var(--on-accent); background: var(--accent); }
 
 .radio-row { display: flex; gap: 16px; }
 .radio-row label, .radio-grid label { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 0; }
