@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,12 +74,15 @@ func TestParse(t *testing.T) {
 		{"NOT_KeywordAtEnd", "a NOT", tag("a")},
 		{"Recovery/unclosed", "( a OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/unmatched", "a ) b", AndExpr{Left: tag("a"), Right: tag("b")}},
+		{"Recovery/unmatched before OR", "a ) OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
+		{"Recovery/unmatched inside an OR", "x OR a ) b", OrExpr{Left: tag("x"), Right: AndExpr{Left: tag("a"), Right: tag("b")}}},
+		{"Recovery/unmatched after a group", "( a ) ) OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/empty group", "a ( ) b", AndExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/negated empty group", "a -( )", tag("a")},
 		{"Recovery/OR at group edges", "( OR a OR ) b", AndExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/doubled OR", "a OR OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/AND without a right side", "a AND OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
-		{"Recovery/NOT without operand", "NOT ) a", tag("a")},
+		{"Recovery/unmatched after NOT", "NOT ) a", not(tag("a"))},
 		{"NegatedOperandBeforeOR/NOT OR b", "NOT OR b", tag("b")},
 		{"NegatedOperandBeforeOR/-a OR", "-a OR", not(tag("a"))},
 		{"LeadingOR_DropsOperator", "OR 1girl", tag("1girl")},
@@ -127,6 +131,17 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestIsFilterKey(t *testing.T) {
+	for key, want := range map[string]bool{
+		"width": true, "rating": true, "id": true, "mime": true, "sourceurl": true,
+		"artist": false, "score": false, "re": false, "": false,
+	} {
+		if got := IsFilterKey(key); got != want {
+			t.Errorf("IsFilterKey(%q) = %v, want %v", key, got, want)
+		}
+	}
+}
+
 func TestUnreadable_Grouping(t *testing.T) {
 	for _, tc := range []struct {
 		in   string
@@ -139,6 +154,7 @@ func TestUnreadable_Grouping(t *testing.T) {
 		{"( a OR b)", []string{"unclosed ("}},
 		{"a )", []string{"unmatched )"}},
 		{"a ) ) b", []string{"unmatched )"}},
+		{"a ) OR b", []string{"unmatched )"}},
 		{"a ( )", []string{"empty ( )"}},
 		{"-(", []string{"unclosed (", "empty ( )"}},
 		{"OR a", []string{"nothing before OR"}},
@@ -154,6 +170,29 @@ func TestUnreadable_Grouping(t *testing.T) {
 	} {
 		if got := Unreadable(tc.in); !slices.Equal(got, tc.want) {
 			t.Errorf("Unreadable(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestParse_AQueryOfTooManyTermsMatchesNothing(t *testing.T) {
+	database, _ := setupSearchDB(t)
+	seedWalkFixture(t, database)
+	if got := Unreadable(strings.Repeat("walk_a ", 500)); got != nil {
+		t.Errorf("500 terms: Unreadable = %q, want nil", got)
+	}
+	for name, q := range map[string]string{
+		"501 terms":    strings.Repeat("walk_a ", 501),
+		"chained NOTs": strings.Repeat("-", 300000) + "walk_a",
+		"plain terms":  strings.Repeat("walk_a ", 300000),
+	} {
+		if got := Unreadable(q); !slices.Equal(got, []string{"query too long"}) {
+			t.Errorf("%s: Unreadable = %q, want query too long", name, got)
+		}
+		res, err := Execute(context.Background(), testSource(database), Query{Expr: Parse(q), Page: 1, Limit: 4})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if len(res.Results) != 0 || res.Total != 0 {
+			t.Errorf("%s: %d rows of %d, want none", name, len(res.Results), res.Total)
 		}
 	}
 }
@@ -2922,6 +2961,10 @@ func TestColumnFilterIndexHint_NegatedWorkflowTerm(t *testing.T) {
 		{FilterExpr{Key: "comfyui", Val: "KSampler"}, "newest", ""},
 		{NotExpr{Expr: FilterExpr{Key: "comfyui", Val: ""}}, "newest", ""},
 		{NotExpr{Expr: FilterExpr{Key: "source", Val: "none"}}, "newest", ""},
+
+		{NotExpr{Expr: FilterExpr{Key: "comfyui", Val: "KSampler"}}, "id", ""},
+		{FilterExpr{Key: "type", Val: "image"}, "id", ""},
+		{FilterExpr{Key: "type", Val: "image"}, "newest", " INDEXED BY idx_images_ingested_visible"},
 	} {
 		if got := columnFilterIndexHint(tc.expr, tc.sort); got != tc.want {
 			t.Errorf("%#v under %s: hint = %q, want %q", tc.expr, tc.sort, got, tc.want)
@@ -3553,6 +3596,97 @@ func TestExecute_DeferCountKeepsAFastCount(t *testing.T) {
 	}
 }
 
+func TestExecute_AnEmptyDeferredSearchIsRememberedUntilAWrite(t *testing.T) {
+	database, env := setupSearchDB(t)
+	src := testSource(database)
+	q := Query{Sort: "newest", Order: "desc", Page: 1, Limit: 2, Cached: true, Text: "kept-zero", Expr: Parse("width:>0"), DeferCount: true}
+	if res := mustExecute(t, database, q); res.TotalUnknown || res.Total != 0 {
+		t.Fatalf("empty library: unknown=%v total=%d, want known 0", res.TotalUnknown, res.Total)
+	}
+	ingestTestImage(t, database, env, "keptzero.png")
+	if res := mustExecute(t, database, q); res.Total != 0 || len(res.Results) != 0 {
+		t.Errorf("before the cache is dropped: total=%d rows=%d, want the remembered 0", res.Total, len(res.Results))
+	}
+	src.Cache.Drop()
+	if res := mustExecute(t, database, q); len(res.Results) != 1 {
+		t.Errorf("after the drop: rows=%d, want the new image", len(res.Results))
+	}
+}
+
+func TestCount_IsRememberedUntilAWrite(t *testing.T) {
+	database, env := setupSearchDB(t)
+	for i := range 3 {
+		ingestTestImage(t, database, env, "keptcount"+strconv.Itoa(i)+".png")
+	}
+	src := testSource(database)
+	q := Query{Sort: "newest", Order: "desc", Page: 1, Limit: 2, Cached: true, Text: "kept-count", Expr: Parse("width:>0"), DeferCount: true}
+	old := adjacencyCacheMaxIDs
+	adjacencyCacheMaxIDs = 2
+	t.Cleanup(func() { adjacencyCacheMaxIDs = old })
+	count := func() int {
+		t.Helper()
+		n, err := Count(context.Background(), src, q)
+		if err != nil {
+			t.Fatalf("Count: %v", err)
+		}
+		return n
+	}
+	if n := count(); n != 3 {
+		t.Fatalf("Count = %d, want 3", n)
+	}
+	ingestTestImage(t, database, env, "keptcount3.png")
+	if n := count(); n != 3 {
+		t.Errorf("before the cache is dropped: Count = %d, want the remembered 3", n)
+	}
+	if res := mustExecute(t, database, q); res.TotalUnknown || res.Total != 3 {
+		t.Errorf("the page after a count: unknown=%v total=%d, want the remembered 3", res.TotalUnknown, res.Total)
+	}
+	src.Cache.Drop()
+	if n := count(); n != 4 {
+		t.Errorf("after the drop: Count = %d, want 4", n)
+	}
+	if n, err := Count(context.Background(), src, Query{Expr: q.Expr}); err != nil || n != 4 {
+		t.Errorf("uncached query: Count = %d, %v; want 4", n, err)
+	}
+}
+
+func TestExecute_DeferCountDoesNotWaitForTheUntaggedTallies(t *testing.T) {
+	for _, filter := range []string{"tagged:true", "autotagged:true"} {
+		t.Run(filter, func(t *testing.T) {
+			database, env := setupSearchDB(t)
+			tag := getOrCreateTagID(t, database, "tally_wait")
+			for i := range 3 {
+				id := ingestTestImageWithID(t, database, env, "tally"+strconv.Itoa(i)+".png")
+				mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, tagger_name) VALUES (?, ?, 1, 'wd')`, id, tag)
+			}
+			src := testSource(database)
+			q := Query{Expr: Parse(filter), Page: 1, Limit: 2, DeferCount: true}
+
+			if res := mustExecute(t, database, q); !res.TotalUnknown || len(res.Results) != 2 {
+				t.Fatalf("first page: unknown=%v rows=%d, want 2 rows and the total left to the count", res.TotalUnknown, len(res.Results))
+			}
+			if _, held := src.Tallies.UntaggedVisibleCountReady(); held {
+				t.Error("the page computed the untagged tally")
+			}
+			if _, held := src.Tallies.AutoUntaggedVisibleCountReady(); held {
+				t.Error("the page computed the auto-untagged tally")
+			}
+			if n, err := Count(context.Background(), src, q); err != nil || n != 3 {
+				t.Fatalf("Count = %d, %v; want 3", n, err)
+			}
+			if res := mustExecute(t, database, q); res.TotalUnknown || res.Total != 3 {
+				t.Errorf("the page after the count: unknown=%v total=%d, want the fast 3", res.TotalUnknown, res.Total)
+			}
+
+			src.Tallies.Invalidate()
+			q.DeferCount = false
+			if res := mustExecute(t, database, q); res.TotalUnknown || res.Total != 3 {
+				t.Errorf("a caller that counts in the request: unknown=%v total=%d, want 3", res.TotalUnknown, res.Total)
+			}
+		})
+	}
+}
+
 func pageIDs(res *models.SearchResult) []int64 {
 	ids := make([]int64, len(res.Results))
 	for i, img := range res.Results {
@@ -3631,6 +3765,24 @@ func TestExecute_Page1FansAfterTheAnswer(t *testing.T) {
 	}
 	if res := mustExecute(t, database, q); res.TotalUnknown || res.Total != 5 {
 		t.Errorf("the next visit: unknown=%v total=%d, want the cached 5", res.TotalUnknown, res.Total)
+	}
+}
+
+func TestExecute_AListThatLandedMeanwhileIsNotFannedAgain(t *testing.T) {
+	database, env := setupSearchDB(t)
+	for i := range 5 {
+		ingestTestImage(t, database, env, "refan"+strconv.Itoa(i)+".png")
+	}
+	src := testSource(database)
+	q := Query{Sort: "newest", Order: "desc", Page: 1, Limit: 2, Cached: true, Text: "re-fan", Expr: Parse("width:>0")}
+	landed := []int64{901, 902, 903}
+	src.Cache.Seed(q, landed)
+	total := 5
+	q.PresetTotal = &total
+	mustExecute(t, database, q)
+	waitForFan(t, src.Cache, q.listKey(Source{}))
+	if ids, _ := src.Cache.get(q.listKey(Source{})); !slices.Equal(ids, landed) {
+		t.Errorf("cached ids = %v, want the list that had landed %v: a second fan ran", ids, landed)
 	}
 }
 
@@ -4333,6 +4485,85 @@ func TestSuggestTagsWithFilter(t *testing.T) {
 	}
 }
 
+func TestSuggestTagsWithFilter_CountsAnAliasAsItsTag(t *testing.T) {
+	database, cfg := setupSearchDB(t)
+	for _, name := range []string{"alias1.png", "alias2.png", "alias3.png"} {
+		ingestTestImage(t, database, cfg, name)
+	}
+	ids, err := db.QueryIDs(database.Read, `SELECT id FROM images ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catID := categoryID(t, database, "general")
+	alpha := insertTag(t, database, "alpha", catID, 0)
+	canine := insertTag(t, database, "canine", catID, 0)
+	dogma := insertTag(t, database, "dogma", catID, 0)
+	mustExec(t, database.Write,
+		`INSERT INTO tags (name, category_id, is_alias, canonical_tag_id) VALUES ('doggo', ?, 1, ?)`, catID, canine)
+	for _, pair := range [][2]int64{{ids[0], alpha}, {ids[1], alpha}, {ids[0], canine}, {ids[2], canine}, {ids[2], dogma}} {
+		mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id, is_auto) VALUES (?, ?, 0)`, pair[0], pair[1])
+		mustExec(t, database.Write, `UPDATE tags SET usage_count = usage_count + 1 WHERE id = ?`, pair[1])
+	}
+
+	type row struct {
+		Name, ViaAlias string
+		Count          int
+	}
+	for _, tc := range []struct {
+		context string
+		want    []row
+	}{
+		{"", []row{{"canine", "doggo", 2}, {"dogma", "", 1}}},
+		{"alpha", []row{{"canine", "doggo", 1}}},
+	} {
+		var expr Expr
+		if tc.context != "" {
+			expr = Parse(tc.context)
+		}
+		got, err := SuggestTagsWithFilter(testSource(database), expr, "dog", "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := []row{}
+		for _, g := range got {
+			rows = append(rows, row{g.Name, g.ViaAlias, g.UsageCount})
+		}
+		if !reflect.DeepEqual(rows, tc.want) {
+			t.Errorf("context %q: got %v, want %v", tc.context, rows, tc.want)
+		}
+	}
+}
+
+func TestSuggestTagsWithFilter_KeepsRoomForEachTagAnAliasNames(t *testing.T) {
+	database, cfg := setupSearchDB(t)
+	ingestTestImage(t, database, cfg, "room.png")
+	ids, err := db.QueryIDs(database.Read, `SELECT id FROM images ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catID := categoryID(t, database, "general")
+	alpha := insertTag(t, database, "alpha", catID, 1)
+	crowded := insertTag(t, database, "crowded", catID, 2)
+	other := insertTag(t, database, "other", catID, 1)
+	for _, tagID := range []int64{alpha, crowded, other} {
+		mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id, is_auto) VALUES (?, ?, 0)`, ids[0], tagID)
+	}
+	for i := 0; i < suggestCandidateCap+5; i++ {
+		mustExec(t, database.Write,
+			`INSERT INTO tags (name, category_id, is_alias, canonical_tag_id) VALUES (?, ?, 1, ?)`, fmt.Sprintf("zz_%02d", i), catID, crowded)
+	}
+	mustExec(t, database.Write,
+		`INSERT INTO tags (name, category_id, is_alias, canonical_tag_id) VALUES ('zz_second', ?, 1, ?)`, catID, other)
+
+	got, err := SuggestTagsWithFilter(testSource(database), Parse("alpha"), "zz", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "crowded" || got[0].ViaAlias != "zz_00" || got[1].Name != "other" || got[1].ViaAlias != "zz_second" {
+		t.Errorf("got %+v, want crowded through zz_00, then other through zz_second", got)
+	}
+}
+
 func TestSuggestTagsWithFilter_ARareTagPastTheContextCapCountsExactly(t *testing.T) {
 	database, _ := setupSearchDB(t)
 	seedVisibleRows(t, database, suggestContextCap+200)
@@ -4819,6 +5050,53 @@ func TestExecute_IDFilter(t *testing.T) {
 	bres := mustExecute(t, database, Query{Expr: bad, Sort: "newest", Page: 1, Limit: 40})
 	if bres.Total != 0 {
 		t.Fatalf("id:nope total=%d, want 0", bres.Total)
+	}
+}
+
+func TestExecute_IDRange(t *testing.T) {
+	database, env := setupSearchDB(t)
+	a := ingestTestImageWithID(t, database, env, "a.png")
+	b := ingestTestImageWithID(t, database, env, "b.png")
+	c := ingestTestImageWithID(t, database, env, "c.png")
+	id := func(n int64) string { return strconv.FormatInt(n, 10) }
+	cases := []struct {
+		query string
+		want  []int64
+	}{
+		{"id:>" + id(a), []int64{b, c}},
+		{"id:>=" + id(b), []int64{b, c}},
+		{"id:<" + id(c), []int64{a, b}},
+		{"id:<=" + id(a), []int64{a}},
+		{"id:" + id(a) + ".." + id(b), []int64{a, b}},
+		{"id:" + id(b) + "..", []int64{b, c}},
+		{"id:.." + id(b), []int64{a, b}},
+		{"-id:" + id(b), []int64{a, c}},
+		{"id:>nope", nil},
+	}
+	for _, tc := range cases {
+		checkSearchIDs(t, database, tc.query, tc.want)
+	}
+}
+
+func TestExecute_IDSort(t *testing.T) {
+	database, env := setupSearchDB(t)
+	a := ingestTestImageWithID(t, database, env, "a.png")
+	b := ingestTestImageWithID(t, database, env, "b.png")
+	c := ingestTestImageWithID(t, database, env, "c.png")
+	mustExec(t, database.Write, `UPDATE images SET ingested_at = '2001-01-01T00:00:00Z' WHERE id = ?`, c)
+	cases := []struct {
+		order string
+		want  []int64
+	}{
+		{"desc", []int64{c, b, a}},
+		{"asc", []int64{a, b, c}},
+		{"", []int64{c, b, a}},
+	}
+	for _, tc := range cases {
+		res := mustExecute(t, database, Query{Sort: "id", Order: tc.order, Page: 1, Limit: 40})
+		if got := resultIDs(res); !slices.Equal(got, tc.want) {
+			t.Errorf("id sort %q = %v, want %v", tc.order, got, tc.want)
+		}
 	}
 }
 

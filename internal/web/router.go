@@ -30,6 +30,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/globaltags"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/metadata"
@@ -82,9 +83,11 @@ type Server struct {
 	configPath string
 	cfgMu      sync.RWMutex // guards cfg reads/writes and config.Save calls
 	jobs       *jobs.Manager
+	global     globalTagState
 	pairs      *peer.Store
 	pool       *tagger.Pool
 	local      *localWorker
+	syncMu     sync.Mutex // held by syncWorkers, so the last config written is the last applied
 	sessions   *session.Store
 	loginRL    *session.Backoff
 	tmpl       *template.Template
@@ -170,6 +173,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	}
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
 	s.ml = monloader.NewLink(s.monloaderLink, jobManager)
+	jobManager.OnEnd(func() { s.applyGlobalChanges(true) })
 
 	applyRelationsConfig(cfg.Relations)
 	gallery.MetaTagsEnabled.Store(cfg.Gallery.AutoMetaTags)
@@ -206,7 +210,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	tagger.MoveDispatchOverlays(cfg.Paths.ModelPath, cfg.Paths.DataPath)
 	s.pool = tagger.NewPool(filepath.Join(cfg.Paths.DataPath, "workers"))
 	s.local = newLocalWorker()
-	s.syncWorkers(cloneConfig(cfg))
+	s.syncWorkers()
 	tagger.SetPool(s.pool)
 	poolCtx, stopPool := context.WithCancel(context.Background())
 	go func() {
@@ -337,6 +341,16 @@ func (rt *routes) free(pattern string, h http.HandlerFunc) { rt.add(pattern, mod
 func (s *Server) StartWatchers() {
 	s.set.StartBackground()
 	s.turnUpgradedThumbs()
+	sides := s.globalSides()
+	globaltags.Reset(sides)
+	if globaltags.Any(sides) {
+		for _, side := range sides {
+			if !globaltags.Any([]globaltags.Side{side}) {
+				s.queueGlobalPull(side.Name)
+			}
+		}
+	}
+	s.applyGlobalChanges(false)
 }
 
 func (s *Server) background(name string) library.Background {
@@ -348,7 +362,7 @@ func (s *Server) Handler() http.Handler {
 	rt := s.newRoutes()
 	s.registerRoutes(rt)
 
-	var h http.Handler = rt.mux
+	h := s.globalTagsMiddleware(rt.mux)
 	h = s.sessions.Guard(pluginMountOrigin(h), isPluginMount)
 	h = s.setupMiddleware(h)
 	h = s.sessions.Gate(h, sessionCookie, s.authEnabled, isOpenPath)
@@ -465,6 +479,9 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("DELETE /tags/{id}", s.deleteTagHandler)
 	rt.read("POST /tags/{id}/reject", s.rejectTagPost)
 	rt.read("POST /tags/{id}/unreject", s.unrejectTagPost)
+	rt.read("POST /tags/global", s.makeTagsGlobalPost)
+	rt.read("POST /tags/global/check", s.makeTagsGlobalCheck)
+	rt.read("POST /tags/{id}/local", s.makeTagLocalPost)
 	rt.read("PATCH /tags/{id}/category", s.changeTagCategory)
 	rt.read("GET /tags/{id}/implications", s.implicationsDialogHandler)
 	rt.read("POST /tags/{id}/implications", s.addImplicationPost)
@@ -501,12 +518,16 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("POST /settings/general/ignore", s.settingsIgnorePost)
 	rt.free("POST /settings/monloader", s.settingsMonloaderPost)
 	rt.free("POST /settings/tagger", s.settingsTaggerPost)
+	rt.free("POST /settings/tagger/jobs", s.settingsTaggerJobsPost)
 	rt.free("POST /settings/auth/password", s.settingsPasswordPost)
 	rt.free("POST /settings/auth/remove-password", s.settingsRemovePasswordPost)
 	rt.free("POST /settings/auth/tokens", s.settingsTokenCreate)
 	rt.free("DELETE /settings/auth/tokens/{id}", s.settingsTokenRevoke)
 	rt.free("GET /settings/auth/tokens/{id}/privileges", s.settingsTokenPrivilegesGet)
 	rt.free("POST /settings/auth/tokens/{id}/privileges", s.settingsTokenPrivilegesPost)
+	rt.free("POST /settings/auth/booru-endpoint", s.settingsBooruEndpointCreate)
+	rt.free("DELETE /settings/auth/booru-endpoint", s.settingsBooruEndpointRemove)
+	rt.free("POST /settings/auth/booru-gallery", s.settingsBooruGalleryPost)
 	rt.read("PATCH /settings/categories/{id}", s.updateCategoryPatch)
 	rt.free("POST /settings/schedule", s.settingsSchedulePost)
 	rt.free("POST /settings/schedule/run", s.settingsScheduleRunPost)
@@ -571,6 +592,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("POST /settings/maintenance/free-memory", s.freeMemoryPost)
 	rt.free("POST /settings/workers/local/enable", s.taggerLocalWorkerPost(true))
 	rt.free("POST /settings/workers/local/disable", s.taggerLocalWorkerPost(false))
+	rt.free("POST /settings/workers/add", s.taggerWorkerAddPost)
 	rt.free("POST /settings/workers/{name}/pause", s.taggerWorkerPausePost(true))
 	rt.free("POST /settings/workers/{name}/resume", s.taggerWorkerPausePost(false))
 	rt.free("POST /settings/workers/{name}/remove", s.taggerWorkerRemovePost)
@@ -618,12 +640,11 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /tags/{id}/ptr-lookup-preview", s.tagPtrLookupPreview)
 	rt.free("GET /tags/{id}/ptr-lookup-search", s.tagPtrLookupSearch)
 	rt.read("POST /tags/{id}/ptr-lookup", s.ptrLookupTagPost)
-	rt.read("GET /internal/tags/suggest", s.tagSuggest)
+	rt.read("GET "+tagSuggestRoute, s.tagSuggest)
 	rt.read("GET /internal/search/suggest", s.searchSuggest)
 	rt.read("GET /internal/search/ids", s.searchIDs)
 	rt.read("POST /internal/search/ids", s.searchIDs)
 	rt.read("GET /internal/search/count", s.galleryCount)
-	rt.read("GET /internal/folders/suggest", s.foldersSuggest)
 	rt.read("GET /internal/folders/children", s.folderChildren)
 	rt.read("GET "+folderPickerRoute+"/level", s.folderPickerLevel)
 	rt.read("GET "+folderPickerRoute+"/suggest", s.folderPickerSuggest)
@@ -670,7 +691,9 @@ func (s *Server) registerRoutes(rt *routes) {
 	api.New(s.cfgSnapshot, s.jobs, s.apiResolver, Version).WithGalleryLock(func() func() {
 		s.set.RLock()
 		return s.set.RUnlock
-	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).Mount(apiMux)
+	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithFavicon(func() string {
+		return themeFaviconURL(s.activeTheme())
+	}).Mount(apiMux)
 	// The exact pairing routes above answer ahead of this subtree, so
 	// they skip notePeerAddress: none of them may move a peer.
 	apiHandler := s.notePeerAddress(apiMux.ServeHTTP)
@@ -680,6 +703,9 @@ func (s *Server) registerRoutes(rt *routes) {
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 		rt.read(method+" /api/v1/", apiHandler)
 	}
+	// Read-only and keyed by its path, so no peer to note. Free: the layer
+	// takes the gallery lock itself.
+	rt.free("GET "+api.BooruPrefix, apiMux.ServeHTTP)
 }
 
 func (s *Server) allContexts() []*library.Gallery {
@@ -701,7 +727,7 @@ func isNoisyPath(path string) bool {
 		"/internal/workers", "/internal/tagger-stats", "/internal/plugins/pairing", "/api/v1/pair/status":
 		return true
 	}
-	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/thumbnails/")
+	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/thumbnails/") || api.IsBooruFile(path)
 }
 
 // Stamped by the outermost middleware so the footer's load time covers
@@ -718,10 +744,11 @@ func requestStartFromContext(ctx context.Context) time.Time {
 func loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(context.WithValue(r.Context(), requestStartKey{}, time.Now()))
+		path := api.RedactBooruPath(r.URL.Path)
 		if isNoisyPath(r.URL.Path) {
-			logx.Debugf("%s %s", r.Method, r.URL.Path)
+			logx.Debugf("%s %s", r.Method, path)
 		} else {
-			logx.Infof("%s %s", r.Method, r.URL.Path)
+			logx.Infof("%s %s", r.Method, path)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -944,7 +971,7 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) {
 	}
 	// SQLite reuses the highest id once its row is deleted, so a
 	// thumbnail URL can come back with new bytes.
-	setGalleryScopedCache(w, r.PathValue("gallery"), file, fullPath)
+	api.SetGalleryScopedCache(w, r.PathValue("gallery"), file, fullPath)
 	http.ServeFile(w, r, fullPath)
 }
 
@@ -1205,6 +1232,7 @@ func (s *Server) planMangaPage(
 	}
 	page, err := ensure(s.thumbnailsPath(), canonPath, id, n)
 	if err != nil {
+		logx.Warnf("page %d of image %s: %v", n, idStr, err)
 		http.NotFound(w, r)
 		return "", false
 	}
@@ -1220,7 +1248,7 @@ func (s *Server) planMangaPage(
 	}
 	// The archive's mtime, not the page's: every hit touches the page to keep
 	// it cached, which would make each ETag new.
-	setGalleryScopedCache(w, s.activeGallery(), fmt.Sprintf("%s-%d%s", idStr, n, cacheSuffix), canonPath)
+	api.SetGalleryScopedCache(w, s.activeGallery(), fmt.Sprintf("%s-%d%s", idStr, n, cacheSuffix), canonPath)
 	return page, true
 }
 
@@ -1264,21 +1292,17 @@ func (s *Server) planImageBytes(w http.ResponseWriter, r *http.Request, scaled b
 			w.Header().Add("Vary", "Accept")
 		}
 		if past || (negotiated && !acceptsMediaType(r.Header.Get("Accept"), gallery.MIMEForFileType(fileType))) {
-			maxDim := 0
-			if past {
-				maxDim = gallery.ViewMaxDim
-			}
-			rendition, err := gallery.EnsureViewRendition(canonPath, cx.ThumbnailsPath, id, fileType, maxDim)
+			rendition, err := gallery.ViewRenditionFor(canonPath, cx.ThumbnailsPath, id, fileType, int(width.Int64), int(height.Int64))
 			if err != nil {
 				logx.Warnf("view rendition for image %s: %v", idStr, err)
 			} else {
-				setGalleryScopedCache(w, s.activeGallery(), idStr+"-view", rendition)
+				api.SetGalleryScopedCache(w, s.activeGallery(), idStr+"-view", rendition)
 				w.Header().Set("Content-Type", "image/jpeg")
 				return rendition, true
 			}
 		}
 	}
-	setGalleryScopedCache(w, s.activeGallery(), idStr, canonPath)
+	api.SetGalleryScopedCache(w, s.activeGallery(), idStr, canonPath)
 	if ct := gallery.MIMEForFileType(fileType); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
@@ -1298,17 +1322,6 @@ func acceptsMediaType(accept, mediaType string) bool {
 		return err == nil && q > 0
 	}
 	return false
-}
-
-// The gallery is in the tag because /images/{id} URLs repeat across galleries,
-// and the mtime is in nanoseconds so two rewrites in a second differ.
-func setGalleryScopedCache(w http.ResponseWriter, gallery, id, path string) {
-	w.Header().Set("Cache-Control", "private, no-cache")
-	info, err := os.Stat(path)
-	if err != nil {
-		return
-	}
-	w.Header().Set("ETag", fmt.Sprintf(`"%s-%s-%d"`, gallery, id, info.ModTime().UnixNano()))
 }
 
 func (s *Server) RestartRequested() bool { return s.restart.Load() }
@@ -1346,23 +1359,25 @@ func (s *Server) withConfig(fn func(*config.Config) error) error {
 		logx.Errorf("config save: %v", err)
 		return err
 	}
-	after := cloneConfig(s.cfg)
 	s.cfgMu.Unlock()
 	// Outside the lock: stopping the local worker waits for it to exit.
-	s.syncWorkers(after)
+	s.syncWorkers()
 	return nil
 }
 
-func (s *Server) syncWorkers(cfg *config.Config) {
+func (s *Server) syncWorkers() {
 	if s.pool == nil {
 		return
 	}
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	cfg := s.cfgSnapshot()
 	defs := make([]tagger.WorkerDef, 0, len(cfg.Workers)+1)
 	if s.local != nil && s.local.apply(s.peers.Supervisor, cfg) {
 		defs = append(defs, s.local.def())
 	}
 	for _, w := range cfg.Workers {
-		defs = append(defs, tagger.WorkerDef{Name: w.Name, URL: w.URL, Token: w.Token, Paused: w.Paused})
+		defs = append(defs, tagger.WorkerDef{Name: w.Name, URL: w.URL, Token: w.Token, Gateway: w.GatewayToken, Paused: w.Paused, OnDemand: w.OnDemand})
 	}
 	s.pool.Set(defs)
 }

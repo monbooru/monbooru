@@ -41,9 +41,15 @@ func templateFuncs() template.FuncMap {
 			}
 			return r
 		},
-		// template.CSS to pass the style-attribute sanitizer;
-		// categoryColor admits only a validated colour.
-		"catColor":   func(color string) template.CSS { return template.CSS(categoryColor(color)) },
+		"tagSuggestRoute": func() string { return tagSuggestRoute },
+		"tagsInput": func(pairs ...any) map[string]any {
+			m := map[string]any{"Route": tagSuggestRoute}
+			for i := 0; i+1 < len(pairs); i += 2 {
+				k, _ := pairs[i].(string)
+				m[k] = pairs[i+1]
+			}
+			return m
+		},
 		"catDefault": tags.DefaultCategoryColor,
 		// template.URL, or html/template would re-escape each % and
 		// double-encode the link.
@@ -140,8 +146,10 @@ func templateFuncs() template.FuncMap {
 			}
 			return d.Round(time.Millisecond).String()
 		},
-		"plural":     models.Plural,
-		"searchTime": searchTime,
+		"plural":       models.Plural,
+		"joinAnd":      joinAnd,
+		"globalCounts": globalCounts,
+		"searchTime":   searchTime,
 		// Always quoted: a term may carry spaces the parser would split on.
 		"comfySearch": func(term string) string {
 			if term == "" {
@@ -354,13 +362,4 @@ func derefOr[T any](p *T) T {
 		return zero
 	}
 	return *p
-}
-
-// Keyed on the colour, not the category, so a theme can remap the shipped
-// palette while an operator's own colour falls through.
-func categoryColor(color string) string {
-	if !tags.IsValidCategoryColor(color) {
-		return tags.SafeCategoryColor(color)
-	}
-	return "var(--cat-" + strings.ToLower(strings.TrimPrefix(color, "#")) + "," + color + ")"
 }

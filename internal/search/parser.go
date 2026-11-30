@@ -35,29 +35,38 @@ func (NotExpr) exprNode()    {}
 func (TagExpr) exprNode()    {}
 func (FilterExpr) exprNode() {}
 
-// Parse binds NOT tighter than AND, and AND tighter than OR. A query it
-// can't fully read still parses as best it can; Unreadable says what it skipped.
+// Parse binds NOT tighter than AND, and AND tighter than OR, and skips
+// what it cannot read.
 func Parse(query string) Expr {
 	expr, _ := parse(query)
 	return expr
 }
 
+const maxQueryTokens = 500
+
 func parse(query string) (Expr, []string) {
 	tokens, open := tokenize(query)
-	p := &parser{tokens: tokens}
+	if len(tokens) > maxQueryTokens {
+		return TagExpr{}, []string{"query too long"}
+	}
+	p := &parser{}
 	if open {
 		p.problem("unterminated quote")
 	}
-	var expr Expr
-	for {
-		expr = andOf(expr, p.parseOr())
-		if p.peek() == nil {
-			return expr, p.problems
+	depth := 0
+	for _, t := range tokens {
+		switch {
+		case t.kind == tokOpen:
+			depth++
+		case t.kind == tokClose && depth == 0:
+			p.problem("unmatched )")
+			continue
+		case t.kind == tokClose:
+			depth--
 		}
-		// Only a ) stops parseOr at the top level.
-		p.problem("unmatched )")
-		p.next()
+		p.tokens = append(p.tokens, t)
 	}
+	return p.parseOr(), p.problems
 }
 
 type tokenKind int
@@ -189,7 +198,6 @@ func (p *parser) problem(msg string) {
 	}
 }
 
-// startsOperand reports whether the next token can begin an operand.
 func (p *parser) startsOperand() bool {
 	t := p.peek()
 	return t != nil && t.kind != tokOR && t.kind != tokAND && t.kind != tokClose

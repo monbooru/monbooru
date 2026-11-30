@@ -1,11 +1,15 @@
 package web
 
 import (
+	"bytes"
 	"fmt"
 	"image/color"
+	"log"
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -22,6 +26,37 @@ func TestTagSuggest_TargetParam(t *testing.T) {
 	body := w.Body.String()
 	wantIn(t, body, "sword")
 	wantNotIn(t, body, "shield")
+}
+
+var tagFieldRe = regexp.MustCompile(`<input([^>]*)>\s*<div id="[^"]*" class="suggest-dropdown tag-suggest-dropdown">`)
+
+func TestTagsFieldsAskTheTagSuggestRoute(t *testing.T) {
+	srv := newTestServer(t)
+	image := seedImage(t, srv, "fields.png", 10, 10)
+	tag := mustTag(t, srv.tagSvc(), "field_tag", srv.active().GeneralCategoryID)
+	seen := map[string]bool{}
+	for _, page := range []string{"/", "/tags", "/images/" + strconv.FormatInt(image, 10), fmt.Sprintf("/tags/%d", tag.ID)} {
+		w := do(srv, "GET", page)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s = %d", page, w.Code)
+		}
+		for _, m := range tagFieldRe.FindAllStringSubmatch(w.Body.String(), -1) {
+			id := regexp.MustCompile(`id="([^"]*)"`).FindStringSubmatch(m[1])
+			if id == nil {
+				t.Fatalf("%s: a tag field with no id: %s", page, m[1])
+			}
+			seen[id[1]] = true
+			if !strings.Contains(m[1], `hx-get="`+tagSuggestRoute+`"`) {
+				t.Errorf("%s: %s asks elsewhere: %s", page, id[1], m[1])
+			}
+		}
+	}
+	for _, id := range []string{"tag-input", "batch-tag-input", "batch-strip-input", "batch-imply-target", "tag-create-name", "tag-reject-name",
+		"batch-alias-canon", "alias-create-canon", "detail-alias-canon", "implied-by-add-input", "implication-add-input"} {
+		if !seen[id] {
+			t.Errorf("no page rendered the tag field %s", id)
+		}
+	}
 }
 
 func TestTagSuggest_AnEmptyWordListsNothing(t *testing.T) {
@@ -69,31 +104,67 @@ func TestTagSuggest_CanonicalInputQualifiesAnAmbiguousGeneralName(t *testing.T) 
 	wantIn(t, do(srv, "GET", "/internal/tags/suggest?tag=ca").Body.String(), `data-tag-name="cat"`)
 }
 
-func TestFoldersSuggest_CaseBoundary(t *testing.T) {
+func TestSuggest_AnAliasRowWritesItsTag(t *testing.T) {
 	srv := newTestServer(t)
 	cx := srv.active()
-	folders := []string{"Zoo/lions", "zebra/herd", "Foo/Bar", "fooBaz", "Az/one", "aZ/two", "\u00c9bauches/a", "\u00c9T\u00c9/b"}
-	for i, fp := range folders {
+	id := insertTestImage(t, srv)
+	reimu := mustTag(t, cx.TagSvc, "hakurei_reimu", categoryIDByName(t, srv, "character"))
+	mustAddTag(t, cx.TagSvc, id, reimu.ID, false, nil)
+	if _, err := cx.TagSvc.CreateAlias("shrine_maiden", cx.GeneralCategoryID, reimu.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	const pick = `data-tag-name="character:hakurei_reimu"`
+	for _, path := range []string{
+		"/internal/search/suggest?q=shrine",
+		"/internal/search/suggest?q=-shrine",
+		"/internal/search/suggest?q=general:shrine",
+		"/internal/search/suggest?q=system:general:shrine",
+		"/internal/tags/suggest?tag=shrine",
+		"/internal/tags/suggest?tag=general:shrine",
+		"/internal/tags/suggest?canonical_id=shrine",
+	} {
+		body := do(srv, "GET", path).Body.String()
+		wantIn(t, body, pick)
+		wantIn(t, body, "shrine_maiden →")
+		if n := strings.Count(body, "data-tag-name="); n != 1 {
+			t.Errorf("%s: %d rows, want 1", path, n)
+		}
+	}
+	for _, path := range []string{
+		"/internal/search/suggest?q=character:hakurei_reimu+shrine",
+		"/internal/tags/suggest?name=shrine",
+	} {
+		wantNotIn(t, do(srv, "GET", path).Body.String(), "hakurei_reimu")
+	}
+	wantNotIn(t, do(srv, "GET", "/internal/search/suggest?q=hakurei").Body.String(), "→")
+}
+
+func TestLabelSuggest_CaseBoundary(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.active()
+	sites := []string{"Zoo_lions", "zebra_herd", "Foo_Bar", "fooBaz", "Az_one", "aZ_two", "\u00c9bauches_a", "\u00c9T\u00c9_b"}
+	for i, site := range sites {
 		p := filepath.Join(cx.GalleryPath, fmt.Sprintf("f%d.png", i))
 		mustWriteFile(t, p, tinyPNG(t, 8, 8, color.RGBA{byte(i + 1), 0, 0, 255}), 0o644)
 		rec, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, p, "")
-		mustExec(t, cx.DB.Write, `UPDATE images SET folder_path=? WHERE id=?`, fp, rec.ID)
+		mustExec(t, cx.DB.Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, ?, '', '')`, rec.ID, site)
 	}
 	body := func(prefix string) string {
-		w := do(srv, "GET", "/internal/folders/suggest?prefix="+url.QueryEscape(prefix))
+		w := do(srv, "GET", "/internal/source/suggest?prefix="+url.QueryEscape(prefix))
 		return w.Body.String()
 	}
 	for _, tc := range []struct{ prefix, want string }{
-		{"zoo", "Zoo/lions"},
-		{"ZEBRA", "zebra/herd"},
-		{"foo", "Foo/Bar"},
+		{"zoo", "Zoo_lions"},
+		{"ZEBRA", "zebra_herd"},
+		{"foo", "Foo_Bar"},
 		{"foo", "fooBaz"},
-		{"az", "Az/one"},
-		{"AZ", "aZ/two"},
-		{"Z", "zebra/herd"},
-		{"z", "Zoo/lions"},
-		{"\u00c9b", "\u00c9bauches/a"},
-		{"\u00c9t", "\u00c9T\u00c9/b"},
+		{"az", "Az_one"},
+		{"AZ", "aZ_two"},
+		{"Z", "zebra_herd"},
+		{"z", "Zoo_lions"},
+		{"\u00c9b", "\u00c9bauches_a"},
+		{"\u00c9t", "\u00c9T\u00c9_b"},
 	} {
 		if got := body(tc.prefix); !strings.Contains(got, tc.want) {
 			t.Errorf("prefix %q: %q missing from suggestions:\n%s", tc.prefix, tc.want, got)
@@ -120,5 +191,20 @@ func TestSystemSuggestKeepsTheCaseOfFreeTextValues(t *testing.T) {
 		if !strings.Contains(w.Body.String(), "DPM&#43;&#43; 2M") {
 			t.Errorf("%s: %d %q, want the sampler listed", q, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestTagSuggest_LogsAFailedRead(t *testing.T) {
+	srv := newTestServer(t)
+	var buf bytes.Buffer
+	out := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(out) })
+	if err := srv.db().Close(); err != nil {
+		t.Fatal(err)
+	}
+	do(srv, "GET", tagSuggestRoute+"?tag=artist:us")
+	if !strings.Contains(buf.String(), "tag suggest:") {
+		t.Errorf("the failed read left no line: %q", buf.String())
 	}
 }

@@ -300,6 +300,14 @@ func TestDecodeImageWithCap_CountsProgressiveCoefficients(t *testing.T) {
 	}
 }
 
+func TestProgressiveJPEGCoefficientBytes_AZeroSamplingFactorCountsNothing(t *testing.T) {
+	for _, hv := range []byte{0x00, 0x01, 0x10} {
+		if got := progressiveJPEGCoefficientBytes(jpegHeader(0xC2, 16, 16, hv, 0x11, 0x11)); got != 0 {
+			t.Errorf("first component factors %#02x: %d bytes, want 0", hv, got)
+		}
+	}
+}
+
 func behindAPP0(header []byte, between ...byte) []byte {
 	return slices.Concat(header[:20], between, header[20:])
 }
@@ -554,6 +562,32 @@ func TestEnsureViewRendition_TurnsByEXIFOrientation(t *testing.T) {
 	}
 	if corner, w, h := redCorner(t, dst); corner != "tr" || w != 15 || h != 30 {
 		t.Errorf("rendition %dx%d red at %q, want 15x30 red at \"tr\"", w, h, corner)
+	}
+}
+
+func TestEnsureMidRendition_FitsWithinItsSizeAndGoesWithTheImage(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "wide.png")
+	mustWriteFile(t, src, solidPNG(t, 1440, 900, [3]uint8{200, 30, 30}), 0o644)
+	dst, err := EnsureMidRendition(src, dir, 1, "png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := image.DecodeConfig(f)
+	_ = f.Close()
+	if w, h := MidRenditionSize(1440, 900); err != nil || cfg.Width != w || cfg.Height != h || w != 720 || h != 450 {
+		t.Errorf("rendition %dx%d (%v), want %dx%d and that 720x450", cfg.Width, cfg.Height, err, w, h)
+	}
+	if !NeedsMidRendition(721, 10) || !NeedsMidRendition(10, 721) || NeedsMidRendition(720, 720) {
+		t.Error("an image needs the rendition when a side is past 720")
+	}
+	RemoveImageArtifacts(dir, 1, "png")
+	if fileExists(dst) {
+		t.Error("the rendition outlived its image")
 	}
 }
 
