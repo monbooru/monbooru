@@ -902,6 +902,31 @@ func TestBooruPostListsANameOnce(t *testing.T) {
 	}
 }
 
+func TestBooruNameInTwoCategoriesAnswersUnderTheSameOneEverywhere(t *testing.T) {
+	env, base, id := booruEnv(t)
+	body, _ := json.Marshal(map[string]any{"tags": []string{"meta:sky_c", "sky_c"}})
+	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/tags", id), body), http.StatusOK)
+	second := env.createTestImage(t, "second.png", 20, 20)
+	body, _ = json.Marshal(map[string]any{"tags": []string{"sky_c"}})
+	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/tags", second), body), http.StatusOK)
+
+	var suggested []booruAutocompleteJSON
+	mustDecode(t, env.do("GET", base+"/autocomplete.json?search[query]=sky_c"), &suggested)
+	if len(suggested) != 1 || suggested[0].Category != 5 {
+		t.Errorf("autocomplete = %+v, want sky_c once, as meta", suggested)
+	}
+	var listed []booruTagJSON
+	mustDecode(t, env.do("GET", base+"/tags.json?search[name]=sky_c"), &listed)
+	if len(listed) != 1 || listed[0].Category != 5 {
+		t.Errorf("tags.json = %+v, want sky_c once, as meta", listed)
+	}
+	var post booruPost
+	mustDecode(t, env.do("GET", fmt.Sprintf("%s/posts/%d.json", base, id)), &post)
+	if !slices.Contains(strings.Fields(post.TagStringMeta), "sky_c") || slices.Contains(strings.Fields(post.TagStringGeneral), "sky_c") {
+		t.Errorf("post meta %q, general %q, want sky_c under meta only", post.TagStringMeta, post.TagStringGeneral)
+	}
+}
+
 func TestBooruVariants(t *testing.T) {
 	const m = "m"
 	post := func(w, h int, ext string, large bool) booruPost {

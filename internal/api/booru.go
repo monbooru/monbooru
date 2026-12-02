@@ -343,6 +343,36 @@ func (h *Handler) booruCount(w http.ResponseWriter, r *http.Request, g *library.
 // and rating tags go to the rating field instead of the tag strings.
 var booruCategories = map[string]int{"general": 0, "artist": 1, "copyright": 3, "character": 4, "meta": 5}
 
+var booruPrecedence = []string{"artist", "copyright", "character", "meta"}
+
+func booruOnePerName[T any](rows []T, key func(T) (name, category string)) []T {
+	type pick struct{ at, rank int }
+	best := map[string]pick{}
+	for i, t := range rows {
+		name, category := key(t)
+		if category == "rating" {
+			continue
+		}
+		rank := slices.Index(booruPrecedence, category)
+		if rank < 0 {
+			rank = len(booruPrecedence)
+		}
+		if b, ok := best[name]; !ok || rank < b.rank {
+			best[name] = pick{i, rank}
+		}
+	}
+	var out []T
+	for i, t := range rows {
+		name, _ := key(t)
+		if b, ok := best[name]; ok && b.at == i {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func booruTagKey(t models.Tag) (string, string) { return t.Name, t.CategoryName }
+
 // The types are a real Danbooru post's: a client that casts strictly
 // empties a post with a field of another type.
 type booruPost struct {
@@ -524,22 +554,16 @@ func booruPostOf(base string, img models.Image, imageTags []imageTagJSON, noted 
 		Variants: booruVariants(p, gallery.IsVideoType(img.FileType), mid),
 	}
 
-	byCategory := map[int][]string{}
-	var all []string
-	seen := map[string]bool{}
 	rating := -1
 	for _, t := range imageTags {
 		if t.Category == "rating" {
 			// The highest rating wins, as monbooru's own rating: filter reads it.
 			rating = max(rating, contract.RatingRank(t.Name))
-			continue
 		}
-		// Danbooru's names are unique: a name in two categories is listed
-		// once.
-		if seen[t.Name] {
-			continue
-		}
-		seen[t.Name] = true
+	}
+	byCategory := map[int][]string{}
+	var all []string
+	for _, t := range booruOnePerName(imageTags, func(t imageTagJSON) (string, string) { return t.Name, t.Category }) {
 		c := booruCategories[t.Category]
 		byCategory[c] = append(byCategory[c], t.Name)
 		all = append(all, t.Name)
@@ -665,10 +689,7 @@ func booruAutocomplete(w http.ResponseWriter, r *http.Request, g *library.Galler
 	if serverError(w, err) {
 		return
 	}
-	for _, t := range found {
-		if t.CategoryName == "rating" {
-			continue
-		}
+	for _, t := range booruOnePerName(found, booruTagKey) {
 		out = append(out, booruAutocompleteJSON{
 			Type: "tag", Label: strings.ReplaceAll(t.Name, "_", " "), Value: t.Name,
 			Category: booruCategories[t.CategoryName], PostCount: t.UsageCount,
@@ -729,19 +750,8 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 	if serverError(w, err) {
 		return
 	}
-	// Danbooru's names are unique; of monbooru's same name in several
-	// categories, the most used answers.
-	best := map[string]models.Tag{}
-	for _, t := range found {
-		if b, ok := best[t.Name]; t.CategoryName != "rating" && (!ok || t.UsageCount > b.UsageCount) {
-			best[t.Name] = t
-		}
-	}
 	out := []booruTagJSON{}
-	for _, t := range found {
-		if best[t.Name].ID != t.ID {
-			continue
-		}
+	for _, t := range booruOnePerName(found, booruTagKey) {
 		out = append(out, booruTagJSON{
 			ID: t.ID, Name: t.Name, PostCount: t.UsageCount, Category: booruCategories[t.CategoryName],
 			Words: strings.Split(t.Name, "_"),
