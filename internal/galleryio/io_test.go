@@ -544,6 +544,36 @@ func TestApplyImport_AReplaceLeavesANestedGallerysFilesAlone(t *testing.T) {
 	}
 }
 
+func TestApplyImport_ALightReplaceFlagsAFileBehindALinkIntoAFence(t *testing.T) {
+	dir := t.TempDir()
+	cx := newGallery(t, dir, "stock")
+	other := t.TempDir()
+	if err := os.Symlink(other, filepath.Join(cx.GalleryPath, "lnk")); err != nil {
+		t.Fatal(err)
+	}
+	pic := makeUniquePNG(t, 77)
+	mustWriteFile(t, filepath.Join(other, "x.png"), pic, 0o644)
+	manifestJSON, err := json.Marshal(LightManifest{
+		Version: LightManifestVersion,
+		Images:  []LightManifestImage{{SHA256: sha256OfBytes(t, pic), Path: "lnk/x.png"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "tags.json")
+	mustWriteFile(t, manifest, manifestJSON, 0o644)
+	closeDB(t, cx.DB)
+
+	b := gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: other, Owner: "other", Kind: gallery.FenceGallery}}, nil)
+	if _, err := ApplyImport("json", manifest, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err != nil {
+		t.Fatalf("ApplyImport: %v", err)
+	}
+	database := reopen(t, cx.DBPath)
+	if n := countRows(t, database, "images WHERE is_missing = 1"); n != 1 {
+		t.Errorf("the other gallery's file reads present here")
+	}
+}
+
 func TestApplyImport_AReplaceRefusesAFolderAnotherGalleryShares(t *testing.T) {
 	dir := t.TempDir()
 	cx := newGallery(t, dir, "stock")
@@ -1122,5 +1152,21 @@ func TestLoadExportRoundTripsEveryTableByteForByte(t *testing.T) {
 	}
 	if sections != len(exportTables) {
 		t.Errorf("document holds %d table sections, want %d", sections, len(exportTables))
+	}
+}
+
+func TestFileMissingFlag_ALinkIntoAFencedFolderReadsMissing(t *testing.T) {
+	base := t.TempDir()
+	root, other := filepath.Join(base, "a"), filepath.Join(base, "b")
+	mustMkdirAll(t, root, 0o755)
+	mustMkdirAll(t, filepath.Join(other, "sub"), 0o755)
+	mustWriteFile(t, filepath.Join(other, "sub", "x.png"), []byte("x"), 0o644)
+	if err := os.Symlink(filepath.Join(other, "sub"), filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	b := gallery.NewBoundary(root, []gallery.Fence{{Path: other, Owner: "b", Kind: gallery.FenceGallery}}, nil)
+
+	if got := fileMissingFlag(b, "link", filepath.Join(root, "link", "x.png")); got != 1 {
+		t.Errorf("fileMissingFlag = %d, want 1 for a file reached through a link into another gallery's folder", got)
 	}
 }

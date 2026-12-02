@@ -1260,10 +1260,10 @@ func reconcileMissingFlags(x db.Execer, b *gallery.Boundary, imgs []imgPathRow) 
 
 func fileMissingFlag(b *gallery.Boundary, folder, canonical string) int {
 	path := filepath.Join(b.Root(), folder, storedBasename(canonical))
-	if _, err := os.Stat(path); err == nil && gallery.PathInside(b.Root(), path) && !b.Excludes(path) {
-		return 0
+	if gallery.CanonicalGone(b, path) {
+		return 1
 	}
-	return 1
+	return 0
 }
 
 func reconcileMissingFiles(database *db.DB, b *gallery.Boundary) error {

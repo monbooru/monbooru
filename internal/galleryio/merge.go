@@ -383,7 +383,7 @@ func ingestLightManifestEntries(database *db.DB, b *gallery.Boundary, thumbsPath
 			logx.Warnf("light import: skipping %q: its type cannot be told without the file, so its tags are not kept", r.Path)
 			continue
 		}
-		if statErr != nil || b.Excludes(path) {
+		if statErr != nil || gallery.LeftOut(b, path) {
 			imgID, err := insertMissingImageRow(database, r.SHA256, path, galleryPath, source)
 			if err != nil {
 				logx.Warnf("light import: record missing %q: %v", r.Path, err)

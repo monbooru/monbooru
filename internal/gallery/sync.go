@@ -538,12 +538,12 @@ func respelling(root, canonical, walked string) bool {
 
 // After a repoint the old copy can still be on disk, so a path outside the
 // root counts as left out whether or not it is there.
-func leftOut(bound *Boundary, path string) bool {
+func LeftOut(bound *Boundary, path string) bool {
 	return !PathInside(bound.Root(), path) || bound.Check(path) != nil
 }
 
 func CanonicalGone(bound *Boundary, path string) bool {
-	if leftOut(bound, path) {
+	if LeftOut(bound, path) {
 		return true
 	}
 	_, err := os.Stat(path)
@@ -666,7 +666,7 @@ func pruneStaleAliasPaths(ctx context.Context, database *db.DB, bound *Boundary,
 		if _, ok := foundPaths[a.path]; ok {
 			continue
 		}
-		if leftOut(bound, a.path) {
+		if LeftOut(bound, a.path) {
 			staleIDs = append(staleIDs, a.id)
 			continue
 		}
