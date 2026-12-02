@@ -448,13 +448,12 @@ type WorkerView struct {
 func (p *Pool) Workers() []WorkerView {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	remoteUp := slices.ContainsFunc(p.workers, func(w *poolWorker) bool { return !w.def.Local && !w.def.Paused && !w.def.OnDemand && w.up })
 	_, held := p.held()
 	out := make([]WorkerView, 0, len(p.workers))
 	for _, w := range p.workers {
 		v := WorkerView{
 			Name: w.def.Name, URL: w.def.URL, Local: w.def.Local, Paused: w.def.Paused, OnDemand: w.def.OnDemand, Waking: w.waking,
-			Up: w.up, Checked: w.checked, Standby: w.def.Local && remoteUp, InUse: w.inUse > 0,
+			Up: w.up, Checked: w.checked, Standby: p.standsBy(w), InUse: w.inUse > 0,
 			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Seen: w.cache.Seen,
 		}
 		for _, m := range w.cache.Models {
@@ -651,6 +650,22 @@ func (p *Pool) eligible(models []string, skip map[*poolWorker]bool, only []strin
 		return remote
 	}
 	return local
+}
+
+func (p *Pool) standsBy(w *poolWorker) bool {
+	if !w.def.Local {
+		return false
+	}
+	order, _ := p.held()
+	paired := false
+	for _, name := range order {
+		ws := p.eligible([]string{name}, nil, nil)
+		if slices.Contains(ws, w) {
+			return false
+		}
+		paired = paired || len(ws) > 0
+	}
+	return paired
 }
 
 func holdsCopy(w *poolWorker, name string, held map[string]*heldModel) bool {
@@ -863,8 +878,7 @@ func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, s
 }
 
 // Load is where the calls stand: how many wait for a slot, and the slots
-// free on the workers the running job may use or, with no job, on those that
-// take calls by themselves.
+// free on the workers the running job may use.
 type Load struct {
 	Busy    bool
 	Waiting int
@@ -875,12 +889,8 @@ func (p *Pool) Load() Load {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	l := Load{Waiting: p.waiting}
-	remoteUp := slices.ContainsFunc(p.workers, func(w *poolWorker) bool { return !w.def.Local && !w.def.OnDemand && runnable(w) && w.up })
 	for _, w := range p.workers {
 		l.Busy = l.Busy || w.inUse > 0
-		if p.job == nil && runnable(w) && w.up && (!w.def.OnDemand || w.inUse > 0) && (!w.def.Local || !remoteUp) {
-			l.Free += max(0, w.slots()-w.inUse)
-		}
 	}
 	if p.job != nil {
 		for _, w := range p.takers(p.job.groups, p.job.only) {

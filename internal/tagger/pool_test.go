@@ -155,6 +155,20 @@ func TestAWorkerThatStopsAnsweringIsDownAndItsCallGoesToAnother(t *testing.T) {
 	}
 }
 
+func TestTheLocalWorkerTakesItsCallsWhileThePairedOneHoldsNoModel(t *testing.T) {
+	local := &counting{f: newFake(t, wd())}
+	remote := &counting{f: newFake(t)}
+	p := usePool(t, "",
+		WorkerDef{Name: "gpu-box", URL: serve(t, remote), Token: "tok"},
+		WorkerDef{Name: LocalWorker, Local: true, URL: serve(t, local), Token: "tok"})
+	if v := p.Workers()[0]; v.Name != LocalWorker || v.Standby {
+		t.Errorf("local = %+v, want it not standing by", v)
+	}
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil || local.n() != 1 || remote.n() != 0 {
+		t.Errorf("tag err=%v, local %d, remote %d, want the call on the local worker", err, local.n(), remote.n())
+	}
+}
+
 func TestAWorkersRefusalIsFinal(t *testing.T) {
 	f := newFake(t, wd())
 	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, f), Token: "tok"})
@@ -541,6 +555,7 @@ func TestACallNoWorkerHoldsWholeIsSplitOverTheWorkersThatHoldItsParts(t *testing
 func TestLoadCountsTheCallsWaitingAndTheSlotsFree(t *testing.T) {
 	held := &counting{f: newFake(t, wd()), gate: make(chan struct{})}
 	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, held), Token: "tok"})
+	defer p.Running([][]string{{"wd"}}, nil)()
 	if l := p.Load(); l.Busy || l.Waiting != 0 || l.Free != 2 {
 		t.Fatalf("idle load = %+v, want two free slots and nothing waiting", l)
 	}
@@ -586,9 +601,6 @@ func TestLoadCountsTheFreeSlotsOfTheRunningJobsWorkersOnly(t *testing.T) {
 	close(local.gate)
 	wg.Wait()
 	done()
-	if l := p.Load(); l.Free != 5 {
-		t.Errorf("load with no job = %+v, want gpu-box's five free slots", l)
-	}
 }
 
 func TestAFarWorkerThatListsPNGGetsItsFramesCompressed(t *testing.T) {
