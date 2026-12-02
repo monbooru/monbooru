@@ -133,15 +133,8 @@ func (s *Server) pairTeardown(w http.ResponseWriter, r *http.Request) {
 	if !s.pairCORS(w, r) {
 		return
 	}
-	secret := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.cfgMu.RLock()
-	tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret))
-	var paired string
-	if tok != nil {
-		paired = tok.Paired
-	}
-	s.cfgMu.RUnlock()
-	if secret == "" || paired == "" {
+	paired, _ := s.pairedBy(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if paired == "" {
 		pairRefuse(w, pairing.NoPairingToken())
 		return
 	}
@@ -160,13 +153,7 @@ func (s *Server) pairCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.cfgMu.RLock()
-	var paired string
-	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil {
-		paired = tok.Paired
-	}
-	s.cfgMu.RUnlock()
-	if secret == "" || paired == "" {
+	if paired, _ := s.pairedBy(secret); paired == "" {
 		pairRefuse(w, pairing.NoPairingToken())
 		return
 	}
@@ -194,12 +181,7 @@ func (s *Server) notePeerAddress(next http.HandlerFunc) http.HandlerFunc {
 // repointPeer moves the peer holding secret to advertised, else to the
 // address it has, on the host it called from.
 func (s *Server) repointPeer(secret, advertised, source string) {
-	s.cfgMu.RLock()
-	var app, was string
-	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil {
-		app, was = tok.Paired, tok.PeerURL
-	}
-	s.cfgMu.RUnlock()
+	app, was := s.pairedBy(secret)
 	moved := peer.CallbackURL(cmp.Or(advertised, was), source)
 	if app == "" || moved == was {
 		return
@@ -212,6 +194,18 @@ func (s *Server) repointPeer(secret, advertised, source string) {
 	}
 }
 
+func (s *Server) pairedBy(secret string) (app, peerURL string) {
+	if secret == "" {
+		return "", ""
+	}
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil {
+		return tok.Paired, tok.PeerURL
+	}
+	return "", ""
+}
+
 func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	name, scopes := req.App+" (paired)", peer.GrantedScopes(req.Scopes)
 	if req.App == contract.AppMonworker {
@@ -219,7 +213,7 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	}
 	tok, secret := apitoken.New(name, scopes)
 	tok.Paired = req.Paired()
-	tok.PeerURL = peer.CallbackURL(req.URL, req.Source)
+	tok.PeerURL = req.Address()
 	if err := s.withConfig(func(c *config.Config) error {
 		peer.Grant(c, req, tok)
 		return nil
@@ -247,7 +241,7 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	// A peer monbooru cannot reach would pair dead, so approval waits
 	// until the url it will call answers.
-	base := cmp.Or(s.peerOverrideURL(req.App), peer.CallbackURL(req.URL, req.Source))
+	base := s.pairTarget(req)
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	isWorker := req.App == contract.AppMonworker

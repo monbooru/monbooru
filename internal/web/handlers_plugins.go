@@ -159,43 +159,17 @@ func (s *Server) pairedKey() string {
 	return strings.Join(ids, ".")
 }
 
-func (s *Server) pairedPeerCount() int {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	n := 0
-	for _, t := range s.cfg.Auth.Tokens {
-		if t.Paired != "" {
-			n++
-		}
-	}
-	return n
-}
-
-// pendingCounts counts the requests waiting under Plugins: a worker's
-// waits under Auto-Tagger.
-func (s *Server) pendingCounts() int {
-	n := 0
-	for _, req := range s.pairs.ListPending() {
-		if req.App != contract.AppMonworker {
-			n++
-		}
-	}
-	return n
-}
-
 // The answers carry the nav notice and the settings count too, so a
 // decision clears them at once rather than on the next job-status poll.
 func (s *Server) pairViewData() map[string]any {
 	n := s.pairNotice()
 	n.OOB = true
-	plugins := s.pendingCounts()
 	data := map[string]any{
-		"Pending":        s.pendingOffers(),
-		"Paired":         s.pairedKey(),
-		"Notice":         n,
-		"PluginsPending": plugins,
-		"PairKey":        n.Key(),
-		"AutoPaired":     s.win.list(),
+		"Pending":    s.pendingOffers(),
+		"Paired":     s.pairedKey(),
+		"Notice":     n,
+		"PairKey":    n.Key(),
+		"AutoPaired": s.win.list(),
 	}
 	if closes := s.win.closesAt(); !closes.IsZero() {
 		data["WindowSecs"] = int(time.Until(closes).Round(time.Second).Seconds())

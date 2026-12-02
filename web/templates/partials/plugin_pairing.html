@@ -88,5 +88,5 @@
   <p class="field-hint">No pending requests. When an app or plugin asks to connect, approve it here.</p>
   {{end}}
 </div>
-{{with .Notice}}{{template "webui/pair_notice" .}}<span id="settings-pair-count" class="nav-count" hx-swap-oob="true">{{with $.PluginsPending}} ({{.}}){{end}}</span>{{end}}
+{{with .Notice}}{{template "webui/pair_notice" .}}<span id="settings-pair-count" class="nav-count" hx-swap-oob="true">{{with len $.Pending}} ({{.}}){{end}}</span>{{end}}
 {{end}}
