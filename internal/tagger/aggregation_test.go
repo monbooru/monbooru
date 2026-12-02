@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sort"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 func TestResolveTopK_FallsBackToDefault(t *testing.T) {
@@ -301,8 +303,8 @@ func TestAggregation_PerCategoryCapIsIndependent(t *testing.T) {
 	}
 }
 
-func dense(frames [][]float32) []SparseScores {
-	out := make([]SparseScores, len(frames))
+func dense(frames [][]float32) []worker.FrameScores {
+	out := make([]worker.FrameScores, len(frames))
 	for f, scores := range frames {
 		for i, s := range scores {
 			out[f].I = append(out[f].I, int32(i))

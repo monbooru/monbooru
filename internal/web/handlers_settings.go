@@ -78,7 +78,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	catalog := tagger.LoadCatalog()
 	s.reconcileTaggers()
 	cfg := s.cfgSnapshot()
-	taggers := tagger.AvailableTaggers(cfg)
+	taggers := tagger.DiscoverTaggers(cfg)
 	taggerByName := map[string]tagger.TaggerStatus{}
 	for _, t := range taggers {
 		taggerByName[t.Name] = t

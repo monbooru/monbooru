@@ -53,7 +53,6 @@ func DiscoverTaggers(cfg *config.Config) []TaggerStatus {
 		status := TaggerStatus{TaggerInstance: t, Available: true}
 		h := held[name]
 		if h != nil {
-			status.ModelFile, status.TagsFile = h.model.ModelFile, h.model.LabelFile
 			status.OnDemand = h.usable && !h.standing
 		}
 		switch {
@@ -83,13 +82,6 @@ func readingReason(h *heldModel) string {
 		return reasonReading
 	}
 	return ""
-}
-
-// EnabledTaggers ignores gallery scoping; a job on one gallery uses
-// EnabledTaggersForGallery. It passes no predicate: AppliesToGallery("")
-// is false for a gallery-scoped tagger.
-func EnabledTaggers(cfg *config.Config) []TaggerStatus {
-	return enabledIn(DiscoverTaggers(cfg), nil)
 }
 
 func SelectForGallery(cfg *config.Config, gallery, name string) ([]TaggerStatus, error) {

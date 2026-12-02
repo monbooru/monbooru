@@ -319,6 +319,9 @@ func TestTaggerGalleriesNilVsEmptyRoundTrip(t *testing.T) {
 			if err := Save(cfg, path); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
+			if raw, err := os.ReadFile(path); err != nil || strings.Contains(string(raw), "model_file") || strings.Contains(string(raw), "tags_file") {
+				t.Errorf("saved %s, %v: want no model_file or tags_file", raw, err)
+			}
 			loaded := mustLoad(t, path)
 			if len(loaded.Tagger.Taggers) != 1 {
 				t.Fatalf("len(Taggers) = %d", len(loaded.Tagger.Taggers))

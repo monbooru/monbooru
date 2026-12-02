@@ -10,17 +10,6 @@ import (
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
-// Profile is the part of a model's profile monbooru reads: how its labels'
-// categories become this library's.
-type Profile struct {
-	CategoryScheme string
-	CategoryMap    map[string]string
-}
-
-func profileOf(l worker.Labels) Profile {
-	return Profile{CategoryScheme: l.CategoryScheme, CategoryMap: l.CategoryMap}
-}
-
 const profileSchemaVersion = 1
 
 // ProfileExport is the model's resolved profile as a tagger.json
@@ -48,10 +37,9 @@ func EmittedCategories(name string) []string {
 	if !ok {
 		return nil
 	}
-	profile := profileOf(h.labels)
 	set := map[string]bool{}
-	mapped := func(c string) string { return cmp.Or(profile.CategoryMap[c], c) }
-	switch profile.CategoryScheme {
+	mapped := func(c string) string { return cmp.Or(h.labels.CategoryMap[c], c) }
+	switch h.labels.CategoryScheme {
 	case worker.SchemeSingleGeneral:
 		return []string{"general"}
 	case worker.SchemeWD14Numeric:

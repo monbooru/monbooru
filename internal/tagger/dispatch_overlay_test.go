@@ -36,7 +36,7 @@ func wdModel() fakeModel {
 func TestSaveDispatchOverlay_WritesSortedRules(t *testing.T) {
 	useFakeWorker(t, wdModel())
 	dataPath := t.TempDir()
-	err := SaveDispatchOverlay(dataPath, "wd-swinv2", []DispatchEntry{
+	err := SaveDispatchOverlay(dataPath, "wd-swinv2", []worker.Mapping{
 		{Source: "zzz", Category: "meta"},
 		{Source: "aaa", Category: ""},
 	})
@@ -60,7 +60,7 @@ func TestSaveDispatchOverlay_DropsRulesIdenticalToStock(t *testing.T) {
 		t.Fatalf("stock = %+v, want the worker's one mapping", stock)
 	}
 
-	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []DispatchEntry{stock[0], {Source: "engrish", Category: ""}}); err != nil {
+	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []worker.Mapping{stock[0], {Source: "engrish", Category: ""}}); err != nil {
 		t.Fatalf("SaveDispatchOverlay: %v", err)
 	}
 	doc := readOverlayDoc(t, dataPath, "wd-swinv2")
@@ -68,7 +68,7 @@ func TestSaveDispatchOverlay_DropsRulesIdenticalToStock(t *testing.T) {
 		t.Errorf("rules = %+v, want the engrish delta only", doc.Rules)
 	}
 
-	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []DispatchEntry{stock[0]}); err != nil {
+	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []worker.Mapping{stock[0]}); err != nil {
 		t.Fatalf("SaveDispatchOverlay: %v", err)
 	}
 	if _, err := os.Stat(OverlayPath(dataPath, "wd-swinv2")); !os.IsNotExist(err) {
@@ -87,8 +87,8 @@ func TestUpdateDispatchOverlay_RefusesAnUnreadableFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dataPath := t.TempDir()
 			writeOverlay(t, dataPath, "wd-swinv2", tc.body)
-			err := UpdateDispatchOverlay(dataPath, "wd-swinv2", func(overlay map[string]DispatchEntry) error {
-				overlay["monochrome"] = DispatchEntry{Source: "monochrome", Category: "meta"}
+			err := UpdateDispatchOverlay(dataPath, "wd-swinv2", func(overlay map[string]worker.Mapping) error {
+				overlay["monochrome"] = worker.Mapping{Source: "monochrome", Category: "meta"}
 				return nil
 			})
 			if err == nil {

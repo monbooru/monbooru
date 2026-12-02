@@ -25,7 +25,7 @@ type categoryResolution struct {
 	override bool // true when a dispatch rule produced this result
 }
 
-func resolveCategory(profile Profile, label tagLabel, catIDs map[string]int64, dispatch *DispatchTable) categoryResolution {
+func resolveCategory(profile worker.Labels, label tagLabel, catIDs map[string]int64, dispatch *DispatchTable) categoryResolution {
 	if rule, ok := dispatch.Lookup(label.name); ok {
 		if rule.Drop {
 			return categoryResolution{skip: true, override: true}

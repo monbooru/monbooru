@@ -221,8 +221,8 @@ func TestOneNameWithTwoDigestsRunsOnTheFirst(t *testing.T) {
 	if ws := p.Workers(); ws[0].Differs != nil || ws[1].Differs["wd"] != "a" {
 		t.Errorf("differs a %v, b %v, want b's wd against a", ws[0].Differs, ws[1].Differs)
 	}
-	if p.Slots([][]string{{"wd"}}, nil) != 2 {
-		t.Errorf("slots = %d, want only a's 2", p.Slots([][]string{{"wd"}}, nil))
+	if n, _ := p.JobSlots([][]string{{"wd"}}, nil); n != 2 {
+		t.Errorf("slots = %d, want only a's 2", n)
 	}
 }
 
@@ -426,10 +426,10 @@ func TestAJobNamingItsWorkersSharesThemTheLocalOneIncluded(t *testing.T) {
 	open := sync.OnceFunc(func() { close(local.gate); close(named.gate) })
 	t.Cleanup(open)
 	only := []string{LocalWorker, "gpu-box"}
-	if n := p.Slots([][]string{{"wd"}}, only); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, only); n != 4 {
 		t.Errorf("slots of the named workers = %d, want 2 + 2", n)
 	}
-	if n := p.Slots([][]string{{"wd"}}, nil); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, nil); n != 4 {
 		t.Errorf("slots with no name = %d, want the two remote workers' only", n)
 	}
 	var wg sync.WaitGroup
@@ -521,7 +521,7 @@ func TestAJobsSlotsCountEveryWorkerThatTakesOneOfItsCalls(t *testing.T) {
 	p := usePool(t, "",
 		WorkerDef{Name: "all", URL: serve(t, newFake(t, wd(), joytag, pixai)), Token: "tok"},
 		WorkerDef{Name: "two", URL: serve(t, newFake(t, wd(), joytag)), Token: "tok"})
-	if n := p.Slots([][]string{{"wd", "joytag"}, {"pixai"}}, nil); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd", "joytag"}, {"pixai"}}, nil); n != 4 {
 		t.Errorf("slots = %d, want both workers' 2 + 2", n)
 	}
 }
@@ -533,7 +533,7 @@ func TestACallNoWorkerHoldsWholeIsSplitOverTheWorkersThatHoldItsParts(t *testing
 	p := usePool(t, "",
 		WorkerDef{Name: "a", URL: serve(t, a), Token: "tok"},
 		WorkerDef{Name: "b", URL: serve(t, b), Token: "tok"})
-	if n := p.Slots([][]string{{"wd", "joytag"}}, nil); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd", "joytag"}}, nil); n != 4 {
 		t.Errorf("slots = %d, want a's 2 + b's 2", n)
 	}
 	resp, by, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"joytag", "wd"}, Priority: worker.PriorityBatch, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 8*8*3)}, nil)
@@ -753,7 +753,7 @@ func TestAnOnDemandWorkerIsLeftAloneUntilAJobNamesIt(t *testing.T) {
 	}
 
 	only := []string{"rented"}
-	if n := p.Slots([][]string{{"wd"}}, only); n != 0 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, only); n != 0 {
 		t.Errorf("slots before it was ever read = %d: nothing says it holds wd yet", n)
 	}
 	var ticks int
@@ -763,7 +763,7 @@ func TestAnOnDemandWorkerIsLeftAloneUntilAJobNamesIt(t *testing.T) {
 	if rented.seen() < 3 {
 		t.Errorf("the worker was asked %d times; it answers at the third", rented.seen())
 	}
-	if n := p.Slots([][]string{{"wd"}}, only); n != 2 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, only); n != 2 {
 		t.Errorf("slots once it is up = %d, want its 2", n)
 	}
 	if _, name, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, only); err != nil || name != "rented" {

@@ -22,7 +22,7 @@ func TestDiscoverTaggers_OneListOfWhatWorkersHoldAndTheConfigNames(t *testing.T)
 	if len(order) != 3 || order[0] != "wd" || order[2] != "gone" {
 		t.Fatalf("order = %v", order)
 	}
-	if wd := got["wd"]; !wd.Available || wd.Enabled || wd.ConfidenceThreshold != 0.5 || wd.ModelFile != "model.onnx" {
+	if wd := got["wd"]; !wd.Available || wd.Enabled || wd.ConfidenceThreshold != 0.5 {
 		t.Errorf("wd = %+v, want held, the config's settings", wd)
 	}
 	if jt := got["joytag"]; !jt.Available || !jt.Enabled {
@@ -139,8 +139,8 @@ func TestGalleryTaggersPresentSeparatesAbsentFromDisabled(t *testing.T) {
 	if _, got, _ := GalleryTaggers(cfg, "default"); !got {
 		t.Error("present = false with a tagger held but disabled")
 	}
-	if len(EnabledTaggers(cfg)) != 0 {
-		t.Errorf("EnabledTaggers = %+v, want none while the tagger is disabled", EnabledTaggers(cfg))
+	if IsAvailable(cfg) {
+		t.Error("available while the tagger is disabled")
 	}
 }
 

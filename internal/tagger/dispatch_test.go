@@ -2,6 +2,8 @@ package tagger
 
 import (
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 var canonicalCatIDs = map[string]int64{
@@ -21,7 +23,7 @@ func writeOverlay(t *testing.T, dataPath, taggerName, body string) {
 	mustWriteFile(t, OverlayPath(dataPath, taggerName), []byte(body), 0o644)
 }
 
-var sampleStock = []DispatchEntry{
+var sampleStock = []worker.Mapping{
 	{Source: "monochrome", Category: "medium"},
 	{Source: "comic", Category: "medium"},
 	{Source: "photo_(medium)", Category: "medium", Name: "photo"},

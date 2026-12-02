@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 var (
@@ -30,7 +32,7 @@ func TestPrepareFrameRefusesAnEmptyImage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := prepareFrame(path, "jpeg", []inputKey{{448, white}}); err == nil {
+	if _, err := prepareFrame(path, "jpeg", []worker.Input{{Size: 448, Fill: white}}); err == nil {
 		t.Error("prepareFrame took an image with no pixels")
 	}
 }
@@ -43,7 +45,7 @@ func TestPrepareFrameTurnsByEXIFOrientation(t *testing.T) {
 	}
 	for _, c := range cases {
 		path := writeOrientation6JPEG(t, c.name)
-		inputs, err := prepareFrame(path, c.fileType, []inputKey{{40, white}})
+		inputs, err := prepareFrame(path, c.fileType, []worker.Input{{Size: 40, Fill: white}})
 		if err != nil {
 			t.Fatal(err)
 		}

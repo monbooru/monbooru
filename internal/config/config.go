@@ -332,8 +332,8 @@ type TaggerInstance struct {
 	Name                string             `toml:"name"`
 	Enabled             bool               `toml:"enabled"`
 	ConfidenceThreshold float64            `toml:"confidence_threshold"`
-	ModelFile           string             `toml:"model_file"`
-	TagsFile            string             `toml:"tags_file"`
+	ModelFile           string             `toml:"model_file,omitempty"`
+	TagsFile            string             `toml:"tags_file,omitempty"`
 	CategoryThresholds  map[string]float64 `toml:"category_thresholds,omitempty"`
 	PerCategoryTopK     map[string]int     `toml:"per_category_top_k,omitempty"`
 	DisabledCategories  []string           `toml:"disabled_categories,omitempty"`

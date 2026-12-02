@@ -674,16 +674,10 @@ func holdsCopy(w *poolWorker, name string, held map[string]*heldModel) bool {
 	return h != nil && i >= 0 && w.cache.Models[i].Ready && w.cache.Models[i].Digest == h.model.Digest
 }
 
-// Slots is how many calls, one per group of models, the workers that may
-// take a job's calls run at once, a non-nil only keeping the workers it
-// names; 0 when none may.
-func (p *Pool) Slots(groups [][]string, only []string) int {
-	n, _ := p.JobSlots(groups, only)
-	return n
-}
-
-// JobSlots is Slots, and whether a worker other than the local one is
-// among those that may take the calls.
+// JobSlots is how many calls, one per group of models, the workers that
+// may take a job's calls run at once, a non-nil only keeping the workers it
+// names, 0 when none may; and whether a worker other than the local one is
+// among them.
 func (p *Pool) JobSlots(groups [][]string, only []string) (n int, remote bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

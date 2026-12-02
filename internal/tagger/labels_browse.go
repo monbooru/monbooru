@@ -3,6 +3,8 @@ package tagger
 import (
 	"fmt"
 	"sort"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 // Rule is "" for the model's own routing, "default" for an embedded rule
@@ -25,9 +27,8 @@ func BrowseLabels(dataPath, taggerName string, catIDs map[string]int64) ([]Label
 	if len(h.labels.Labels) == 0 {
 		return nil, fmt.Errorf("its worker has not sent the labels of %q", taggerName)
 	}
-	profile := profileOf(h.labels)
 	labels := toTagLabels(h.labels)
-	embedded := compileEntries(stockRules(h.labels), catIDs)
+	embedded := compileEntries(h.labels.Mappings, catIDs)
 	overlay := compileEntries(OverlayDispatchRules(dataPath, taggerName), catIDs)
 	empty := &DispatchTable{}
 
@@ -53,7 +54,7 @@ func BrowseLabels(dataPath, taggerName string, catIDs map[string]int64) ([]Label
 				}
 			}
 		} else {
-			v.CatName = resolveCategory(profile, l, catIDs, empty).catName
+			v.CatName = resolveCategory(h.labels, l, catIDs, empty).catName
 		}
 		out = append(out, v)
 	}
@@ -61,7 +62,7 @@ func BrowseLabels(dataPath, taggerName string, catIDs map[string]int64) ([]Label
 	return out, nil
 }
 
-func compileEntries(entries []DispatchEntry, catIDs map[string]int64) map[string]DispatchRule {
+func compileEntries(entries []worker.Mapping, catIDs map[string]int64) map[string]DispatchRule {
 	out := map[string]DispatchRule{}
 	for _, e := range entries {
 		if rule, ok := compileDispatchRule(e, catIDs); ok {

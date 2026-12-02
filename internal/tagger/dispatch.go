@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 type DispatchTable struct {
@@ -20,11 +21,11 @@ type DispatchRule struct {
 
 // An overlay rule that fails to compile leaves the embedded rule for its
 // source in place.
-func LoadDispatch(stock []DispatchEntry, dataPath, taggerName string, catIDs map[string]int64) *DispatchTable {
+func LoadDispatch(stock []worker.Mapping, dataPath, taggerName string, catIDs map[string]int64) *DispatchTable {
 	return &DispatchTable{rules: compileEntries(slices.Concat(stock, OverlayDispatchRules(dataPath, taggerName)), catIDs)}
 }
 
-func compileDispatchRule(r DispatchEntry, catIDs map[string]int64) (DispatchRule, bool) {
+func compileDispatchRule(r worker.Mapping, catIDs map[string]int64) (DispatchRule, bool) {
 	rule := DispatchRule{}
 	if r.Category == "" {
 		rule.Drop = true

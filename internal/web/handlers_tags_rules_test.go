@@ -344,10 +344,10 @@ func TestTheSkipNoteIsMonloadersCondition(t *testing.T) {
 
 func TestTagRulesPanel_TaggerThresholdAndOffLanes(t *testing.T) {
 	srv, _ := newModelServer(t,
-		config.TaggerInstance{Name: "alpha", Enabled: true, ConfidenceThreshold: 0.35, CategoryThresholds: map[string]float64{"general": 0.6}, TagsFile: "tags.csv"},
-		config.TaggerInstance{Name: "beta", Enabled: true, ConfidenceThreshold: 0.35, TagsFile: "tags.csv", Galleries: []string{}},
-		config.TaggerInstance{Name: "gamma", Enabled: false, ConfidenceThreshold: 0.35, TagsFile: "tags.csv"},
-		config.TaggerInstance{Name: "delta", Enabled: true, ConfidenceThreshold: 0.35, TagsFile: "tags.csv"},
+		config.TaggerInstance{Name: "alpha", Enabled: true, ConfidenceThreshold: 0.35, CategoryThresholds: map[string]float64{"general": 0.6}},
+		config.TaggerInstance{Name: "beta", Enabled: true, ConfidenceThreshold: 0.35, Galleries: []string{}},
+		config.TaggerInstance{Name: "gamma", Enabled: false, ConfidenceThreshold: 0.35},
+		config.TaggerInstance{Name: "delta", Enabled: true, ConfidenceThreshold: 0.35},
 	)
 	taggertest.Use(t, map[string][]string{"alpha": {"watermark"}, "beta": {"watermark"}, "gamma": {"watermark"}, "delta": {"other"}})
 	cx := srv.active()

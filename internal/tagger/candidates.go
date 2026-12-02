@@ -7,7 +7,7 @@ import (
 )
 
 type plannedTagger struct {
-	input inputKey
+	input worker.Input
 	cands []CandidateLabel
 }
 
@@ -19,12 +19,11 @@ func planTagger(dataPath string, t TaggerStatus, catIDs map[string]int64, genera
 	if h.model.Input.Size < 1 || len(h.labels.Labels) == 0 {
 		return plannedTagger{}, fmt.Errorf("tagger %q: its worker has not described it", t.Name)
 	}
-	cands := taggerCandidates(h.labels, LoadDispatch(stockRules(h.labels), dataPath, t.Name, catIDs), catIDs, generalCatID, inferredCats)
-	return plannedTagger{input: inputKey{h.model.Input.Size, h.model.Input.Fill}, cands: cands}, nil
+	cands := taggerCandidates(h.labels, LoadDispatch(h.labels.Mappings, dataPath, t.Name, catIDs), catIDs, generalCatID, inferredCats)
+	return plannedTagger{input: h.model.Input, cands: cands}, nil
 }
 
 func taggerCandidates(l worker.Labels, dispatch *DispatchTable, catIDs map[string]int64, generalCatID int64, inferredCats map[string]int64) []CandidateLabel {
-	profile := profileOf(l)
 	labels := toTagLabels(l)
 	catNames := make(map[int64]string, len(catIDs))
 	for name, cid := range catIDs {
@@ -36,7 +35,7 @@ func taggerCandidates(l worker.Labels, dispatch *DispatchTable, catIDs map[strin
 			cands[idx].Placeholder = true
 			continue
 		}
-		res := resolveCategory(profile, label, catIDs, dispatch)
+		res := resolveCategory(l, label, catIDs, dispatch)
 		if res.skip {
 			cands[idx].Placeholder = true
 			continue
@@ -46,7 +45,7 @@ func taggerCandidates(l worker.Labels, dispatch *DispatchTable, catIDs map[strin
 		if rule, ok := dispatch.Lookup(label.name); ok && rule.Name != "" {
 			name = rule.Name
 		}
-		if !res.override && profile.CategoryScheme == worker.SchemeSingleGeneral && catID == generalCatID {
+		if !res.override && l.CategoryScheme == worker.SchemeSingleGeneral && catID == generalCatID {
 			if inferred, ok := inferredCats[label.name]; ok {
 				catID = inferred
 			}
@@ -57,7 +56,7 @@ func taggerCandidates(l worker.Labels, dispatch *DispatchTable, catIDs map[strin
 }
 
 // On a tie the earlier tagger keeps the tag.
-func mergeTaggers(taggers []TaggerStatus, plan []plannedTagger, scores [][]SparseScores, minHits int) map[TagKey]Scored {
+func mergeTaggers(taggers []TaggerStatus, plan []plannedTagger, scores [][]worker.FrameScores, minHits int) map[TagKey]Scored {
 	merged := map[TagKey]Scored{}
 	for tIdx, t := range taggers {
 		if tIdx >= len(scores) {

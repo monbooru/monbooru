@@ -108,9 +108,9 @@ func runScope(t *testing.T, database *db.DB, ids []int64, rec *callRecorder, slo
 	cfg.Paths.DataPath = t.TempDir()
 
 	cfg.Tagger.CPUThreads = slots
-	_, err := RunWithTaggers(context.Background(),
+	_, err := RunOn(context.Background(),
 		gallery.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: thumbs},
-		cfg, ids, taggers, mgr)
+		cfg, ids, taggers, nil, mgr)
 	return err
 }
 
@@ -141,7 +141,7 @@ func countTagged(t *testing.T, database *db.DB) int {
 	return n
 }
 
-func TestRunWithTaggers_TagsEveryImageOnce(t *testing.T) {
+func TestRunOn_TagsEveryImageOnce(t *testing.T) {
 	database := setupStoreResultsDB(t)
 	ids := insertPNGImages(t, database, 5)
 	rec := &callRecorder{}
@@ -153,7 +153,7 @@ func TestRunWithTaggers_TagsEveryImageOnce(t *testing.T) {
 	}
 }
 
-func TestRunWithTaggers_SendsTaggersThatShareAnInputTogether(t *testing.T) {
+func TestRunOn_SendsTaggersThatShareAnInputTogether(t *testing.T) {
 	database := setupStoreResultsDB(t)
 	ids := insertPNGImages(t, database, 1)
 	rec := &callRecorder{}
@@ -165,7 +165,7 @@ func TestRunWithTaggers_SendsTaggersThatShareAnInputTogether(t *testing.T) {
 	}
 }
 
-func TestRunWithTaggers_KeepsTaggedImagesWhenTheBackendFails(t *testing.T) {
+func TestRunOn_KeepsTaggedImagesWhenTheBackendFails(t *testing.T) {
 	database := setupStoreResultsDB(t)
 	ids := insertPNGImages(t, database, 4)
 	err := runScope(t, database, ids, &callRecorder{failOn: 3}, 1, map[string]int{"stub": 8}, "")
@@ -177,7 +177,7 @@ func TestRunWithTaggers_KeepsTaggedImagesWhenTheBackendFails(t *testing.T) {
 	}
 }
 
-func TestRunWithTaggers_ExtractsOneArchivePerWorker(t *testing.T) {
+func TestRunOn_ExtractsOneArchivePerWorker(t *testing.T) {
 	dir := t.TempDir()
 	pic := solidPNG(t, 8, 8, color.RGBA{0, 0, 0, 255})
 	cbz := makeCBZ(t, dir, "m.cbz", [][]byte{pic, pic, pic, pic})
@@ -239,7 +239,7 @@ func TestPrepareCount(t *testing.T) {
 	}
 }
 
-func TestRunWithTaggers_SendsAnArchivesReadyPagesTogetherInOrder(t *testing.T) {
+func TestRunOn_SendsAnArchivesReadyPagesTogetherInOrder(t *testing.T) {
 	dir := t.TempDir()
 	var pages [][]byte
 	for i := range 20 {
@@ -274,9 +274,9 @@ func TestRunWithTaggers_SendsAnArchivesReadyPagesTogetherInOrder(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Paths.DataPath = t.TempDir()
 	cfg.Tagger.PrepareParallel = 4
-	if _, err := RunWithTaggers(context.Background(),
+	if _, err := RunOn(context.Background(),
 		gallery.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: t.TempDir()},
-		cfg, []int64{id}, taggers, mgr); err != nil {
+		cfg, []int64{id}, taggers, nil, mgr); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	if rec.frames != 20 || rec.calls >= 20 {

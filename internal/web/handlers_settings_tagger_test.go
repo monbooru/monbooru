@@ -55,7 +55,7 @@ func TestSettingsTaggerPost_SavesTheAcceptedFormAndRefusesABadProvider(t *testin
 
 func TestSettingsTaggerDeletePost_RemovesTheFolderAndTheEntry(t *testing.T) {
 	srv, modelPath := newModelServer(t,
-		config.TaggerInstance{Name: "wd-swinv2", Enabled: false, ModelFile: "model.onnx", TagsFile: "tags.csv"},
+		config.TaggerInstance{Name: "wd-swinv2", Enabled: false},
 		config.TaggerInstance{Name: "joytag", Enabled: false},
 	)
 	dir := filepath.Join(modelPath, "wd-swinv2")
@@ -234,7 +234,7 @@ func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 
 func TestSettingsTaggerDeletePost_RefusesAnEnabledTagger(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
-	dir := installTagger(t, modelPath, "wd-swinv2", "")
+	dir := installTagger(t, modelPath, "wd-swinv2")
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
@@ -250,7 +250,7 @@ func TestSettingsTaggerDeletePost_RefusesAnEnabledTagger(t *testing.T) {
 
 func TestSettingsTaggerDeletePost_WaitsForARunningJob(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2"})
-	dir := installTagger(t, modelPath, "wd-swinv2", "")
+	dir := installTagger(t, modelPath, "wd-swinv2")
 	held, err := srv.jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
@@ -353,14 +353,11 @@ func newModelServer(t *testing.T, taggers ...config.TaggerInstance) (*Server, st
 	return srv, modelPath
 }
 
-func installTagger(t *testing.T, modelPath, name, csv string) string {
+func installTagger(t *testing.T, modelPath, name string) string {
 	t.Helper()
 	dir := filepath.Join(modelPath, name)
 	mustMkdirAll(t, dir, 0o755)
 	mustWriteFile(t, filepath.Join(dir, "model.onnx"), []byte("weights"), 0o644)
-	if csv != "" {
-		mustWriteFile(t, filepath.Join(dir, "tags.csv"), []byte(csv), 0o644)
-	}
 	return dir
 }
 
