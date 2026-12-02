@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
@@ -651,8 +652,11 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		s.renderPluginRows(w, r, true)
 		return
 	}
-	var removed bool
+	var removed, booru bool
 	if err := s.withConfig(func(c *config.Config) error {
+		if t := c.Auth.Tokens.ByID(id); t != nil {
+			booru = t.Class == api.BooruClass
+		}
 		removed = c.Auth.Tokens.Remove(id)
 		closeBooruEndpointIfGone(c)
 		return nil
@@ -665,7 +669,11 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-	writeInlineFlash(w, "ok", "Token revoked.")
+	if booru {
+		writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed, its addresses are disabled.")
+	} else {
+		writeInlineFlash(w, "ok", "Token revoked.")
+	}
 	s.renderAuthTokensOOB(w, r)
 }
 

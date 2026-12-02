@@ -46,6 +46,7 @@ type booruAddress struct {
 
 type booruEndpointsView struct {
 	Exists    bool
+	TokenID   string
 	Addresses []booruAddress
 	// Why a phone could not reach the addresses, if it could not.
 	Unreachable string
@@ -60,7 +61,7 @@ func (s *Server) booruEndpoints(r *http.Request) booruEndpointsView {
 	if tok == nil {
 		return booruEndpointsView{}
 	}
-	v := booruEndpointsView{Exists: true}
+	v := booruEndpointsView{Exists: true, TokenID: tok.ID}
 	origin := s.browserOrigin(r)
 	for _, g := range c.Galleries {
 		v.Addresses = append(v.Addresses, booruAddress{Gallery: g.Name, URL: origin + api.BooruPath(g.Name, api.BooruKey(tok.TokenHash, g.Name)), On: g.Booru})
@@ -118,29 +119,6 @@ func (s *Server) settingsBooruEndpointCreate(w http.ResponseWriter, r *http.Requ
 	}
 	logx.Infof("settings: Danbooru compatible endpoint created from %s", session.ClientIP(r))
 	writeInlineFlash(w, "ok", "Danbooru compatible endpoint created. Turn on the galleries to share.")
-	s.renderAuthTokensOOB(w, r)
-}
-
-// Removing the endpoint is revoking its token.
-func (s *Server) settingsBooruEndpointRemove(w http.ResponseWriter, r *http.Request) {
-	var removed bool
-	err := s.withConfig(func(c *config.Config) error {
-		if tok := c.Auth.Tokens.ByClass(api.BooruClass); tok != nil {
-			removed = c.Auth.Tokens.Remove(tok.ID)
-		}
-		closeBooruEndpointIfGone(c)
-		return nil
-	})
-	if err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	if !removed {
-		writeInlineFlash(w, "err", "There is no Danbooru compatible endpoint.")
-		return
-	}
-	logx.Infof("settings: Danbooru compatible endpoint removed from %s", session.ClientIP(r))
-	writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed, its addresses are disabled.")
 	s.renderAuthTokensOOB(w, r)
 }
 

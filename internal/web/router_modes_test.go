@@ -45,7 +45,6 @@ var wantFreeRoutes = []string{
 	"GET /images/{id}/page/{n}",
 	"GET /images/{id}/page/{n}/thumb",
 
-	"DELETE /settings/auth/booru-endpoint",
 	"DELETE /settings/auth/tokens/{id}",
 	"GET /favicon.ico",
 	"GET /health",
