@@ -942,6 +942,17 @@ func nameTaken(q db.RowQuerier, name string, catID, exceptID int64) (int64, erro
 	return existing, nil
 }
 
+func (s *Service) NameHolder(name string, catID, exceptID int64) (holder, canonical int64, err error) {
+	err = s.db.Read.QueryRow(
+		`SELECT id, COALESCE(canonical_tag_id, id) FROM tags WHERE name = ? AND category_id = ? AND id != ?`,
+		name, catID, exceptID,
+	).Scan(&holder, &canonical)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	return holder, canonical, err
+}
+
 // RenameTagKeepAlias leaves the old name behind as an alias of the renamed tag.
 func (s *Service) RenameTagKeepAlias(id int64, newName string) error {
 	return s.renameTag(id, newName, true)

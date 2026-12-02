@@ -722,11 +722,8 @@ func (s *Server) runDeleteTagsByIDs(ids []int64) {
 }
 
 func (s *Server) renameCollisionOffer(id int64, name string, catID int64) string {
-	var clash, canon int64
-	if err := s.db().Read.QueryRow(
-		`SELECT id, COALESCE(canonical_tag_id, id) FROM tags WHERE name = ? AND category_id = ? AND id != ?`,
-		name, catID, id,
-	).Scan(&clash, &canon); err != nil {
+	clash, canon, err := s.tagSvc().NameHolder(name, catID, id)
+	if err != nil || clash == 0 {
 		return ""
 	}
 	if canon == id {

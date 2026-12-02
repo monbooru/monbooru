@@ -4068,3 +4068,30 @@ func TestSuggestTagsKeepsRoomForEachTagAnAliasNames(t *testing.T) {
 		t.Errorf("SuggestTags(zz) = %+v, want crowded through zz_00, then other through zz_second", got)
 	}
 }
+
+func TestNameHolder(t *testing.T) {
+	_, svc := setupTestDB(t)
+	catID := generalCategoryID(t, svc)
+	mover, _ := svc.GetOrCreateTag("mover", catID)
+	held, _ := svc.GetOrCreateTag("held", catID)
+	alias, err := svc.CreateAlias("spelling", catID, held.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name            string
+		except          int64
+		holder, canonID int64
+	}{
+		{"free", mover.ID, 0, 0},
+		{"held", mover.ID, held.ID, held.ID},
+		{"spelling", mover.ID, alias.ID, held.ID},
+		{"spelling", held.ID, alias.ID, held.ID},
+		{"mover", mover.ID, 0, 0},
+	} {
+		holder, canonID, err := svc.NameHolder(c.name, catID, c.except)
+		if err != nil || holder != c.holder || canonID != c.canonID {
+			t.Errorf("NameHolder(%q, except %d) = %d, %d, %v; want %d, %d", c.name, c.except, holder, canonID, err, c.holder, c.canonID)
+		}
+	}
+}
