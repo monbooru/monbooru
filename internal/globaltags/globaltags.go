@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -20,7 +21,7 @@ type Report struct {
 	Global     []Key
 	ComesAlong []Key
 	Galleries  []GalleryPlan
-	Local      []Conflict
+	Local      []Skip
 }
 
 type ErrImplied struct {
@@ -123,7 +124,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 	rep := &Report{}
 	bad := map[Key]bool{}
 	seen := map[string]bool{}
-	refuse := func(c Conflict) {
+	refuse := func(c Skip) {
 		bad[c.Tag] = true
 		if id := c.Gallery + "\x00" + c.Tag.String() + "\x00" + c.Reason; !seen[id] {
 			seen[id] = true
@@ -134,10 +135,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 	for _, c := range cats {
 		plans[c.side.Name] = map[opID]op{}
 	}
-	keys := make([]Key, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
-	}
+	keys := slices.Collect(maps.Keys(set))
 	sortKeys(keys)
 
 	for _, x := range cats {
@@ -196,7 +194,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 				}
 				for v := range c.implies[r.id] {
 					if implied := c.byID[v]; implied != nil && bad[implied.key] {
-						refuse(Conflict{Gallery: c.side.Name, Tag: k, Reason: fmt.Sprintf("it implies %s, which stays local", implied.key)})
+						refuse(Skip{Gallery: c.side.Name, Tag: k, Reason: fmt.Sprintf("it implies %s, which stays local", implied.key)})
 						grew = true
 						break
 					}
@@ -229,7 +227,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 			rep.ComesAlong = append(rep.ComesAlong, k)
 		}
 	}
-	slices.SortFunc(rep.Local, func(a, b Conflict) int {
+	slices.SortFunc(rep.Local, func(a, b Skip) int {
 		return cmp.Or(cmp.Compare(a.Tag.String(), b.Tag.String()), cmp.Compare(a.Gallery, b.Gallery), cmp.Compare(a.Reason, b.Reason))
 	})
 	return rep, out, nil
@@ -370,8 +368,8 @@ func MakeLocal(side Side, ids []int64) error {
 			continue
 		}
 		var parents []Key
-		for parent, implied := range c.implies {
-			if _, ok := implied[t.id]; ok && c.byID[parent] != nil && c.byID[parent].global && !slices.Contains(ids, parent) {
+		for _, parent := range c.parents[t.id] {
+			if c.byID[parent] != nil && c.byID[parent].global && !slices.Contains(ids, parent) {
 				parents = append(parents, c.byID[parent].key)
 			}
 		}
@@ -385,10 +383,14 @@ func MakeLocal(side Side, ids []int64) error {
 }
 
 func Pending(sides []Side) bool {
+	return anyGallery(sides, `SELECT EXISTS (SELECT 1 FROM global_tag_changes WHERE tag_id > 0)
+		OR EXISTS (SELECT 1 FROM global_tag_making WHERE tag_id > 0)`)
+}
+
+func anyGallery(sides []Side, query string) bool {
 	for _, s := range sides {
 		var n int
-		if err := s.DB.Read.QueryRow(`SELECT EXISTS (SELECT 1 FROM global_tag_changes WHERE tag_id > 0)
-			OR EXISTS (SELECT 1 FROM global_tag_making WHERE tag_id > 0)`).Scan(&n); err == nil && n == 1 {
+		if err := s.DB.Read.QueryRow(query).Scan(&n); err == nil && n == 1 {
 			return true
 		}
 	}
@@ -452,17 +454,15 @@ func plan(cx, cy *catalog, changed []int64) ([]op, []Skip) {
 			if t != nil {
 				continue
 			}
-			for parent, implied := range cy.implies {
-				if _, ok := implied[d.id]; ok && cy.byID[parent] != nil && cy.byID[parent].global {
+			for _, parent := range cy.parents[d.id] {
+				if cy.byID[parent] != nil && cy.byID[parent].global {
 					ops = append(ops, op{kind: opUnimply, tag: cy.byID[parent].key, other: d.key})
 				}
 			}
 		default:
 			planned, conflicts := planTag(cx, cy, t, planOpts{removes: true})
 			ops = append(ops, planned...)
-			for _, c := range conflicts {
-				skipped = append(skipped, Skip{Gallery: c.Gallery, Tag: c.Tag, Reason: c.Reason})
-			}
+			skipped = append(skipped, conflicts...)
 		}
 	}
 	return ops, skipped
@@ -623,21 +623,14 @@ func Pull(ctx context.Context, sides []Side, into string) ([]Skip, error) {
 	}
 	var ops []op
 	var skipped []Skip
-	ids := make([]int64, 0, len(cs.byID))
-	for id := range cs.byID {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(cs.byID)) {
 		t := cs.byID[id]
 		if !t.global || t.alias {
 			continue
 		}
 		planned, conflicts := planTag(cs, ci, t, planOpts{})
 		ops = append(ops, planned...)
-		for _, c := range conflicts {
-			skipped = append(skipped, Skip{Gallery: c.Gallery, Tag: c.Tag, Reason: c.Reason})
-		}
+		skipped = append(skipped, conflicts...)
 	}
 	_, skips, err := apply(ctx, *dst, ops)
 	skipped = append(skipped, skips...)
@@ -659,11 +652,5 @@ func Pull(ctx context.Context, sides []Side, into string) ([]Skip, error) {
 }
 
 func Any(sides []Side) bool {
-	for _, s := range sides {
-		var n int
-		if err := s.DB.Read.QueryRow(`SELECT EXISTS (SELECT 1 FROM tags WHERE is_global = 1)`).Scan(&n); err == nil && n == 1 {
-			return true
-		}
-	}
-	return false
+	return anyGallery(sides, `SELECT EXISTS (SELECT 1 FROM tags WHERE is_global = 1)`)
 }

@@ -173,7 +173,7 @@ func (s *Server) makeTagsGlobalPost(w http.ResponseWriter, r *http.Request) {
 				summary += fmt.Sprintf(", %d of them implied", n)
 			}
 			if n := localTags(rep.Local); n > 0 {
-				summary += fmt.Sprintf("; %d stay%s local", n, map[bool]string{true: "s"}[n == 1])
+				summary += fmt.Sprintf("; %d %s local", n, models.Plural(n, "stays", "stay"))
 			}
 			summary += "." + skippedGlobal(skipped)
 		}
@@ -189,7 +189,7 @@ type globalCheckData struct {
 	Changes    bool
 	ComesAlong []globaltags.Key
 	MoreAlong  int
-	Local      []globaltags.Conflict
+	Local      []globaltags.Skip
 	MoreLocal  int
 	LocalTags  int
 	Mergeable  bool
@@ -260,7 +260,7 @@ func globalCounts(c globaltags.Counts) string {
 	return out
 }
 
-func localTags(conflicts []globaltags.Conflict) int {
+func localTags(conflicts []globaltags.Skip) int {
 	seen := map[globaltags.Key]bool{}
 	for _, c := range conflicts {
 		seen[c.Tag] = true
