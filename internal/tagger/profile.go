@@ -52,9 +52,9 @@ func EmittedCategories(name string) []string {
 	set := map[string]bool{}
 	mapped := func(c string) string { return cmp.Or(profile.CategoryMap[c], c) }
 	switch profile.CategoryScheme {
-	case "single_general":
+	case worker.SchemeSingleGeneral:
 		return []string{"general"}
-	case "wd14_numeric":
+	case worker.SchemeWD14Numeric:
 		for _, c := range wd14Category {
 			set[mapped(c)] = true
 		}

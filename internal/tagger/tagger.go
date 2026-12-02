@@ -146,7 +146,7 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 	inferredCats := map[string]int64{}
 	hasSingleGeneral := slices.ContainsFunc(taggers, func(t TaggerStatus) bool {
 		h, ok := CurrentPool().heldModel(t.Name)
-		return ok && h.labels.CategoryScheme == "single_general"
+		return ok && h.labels.CategoryScheme == worker.SchemeSingleGeneral
 	})
 	if hasSingleGeneral && generalCatID != 0 {
 		// A name the user has tagged as general by hand stays general.

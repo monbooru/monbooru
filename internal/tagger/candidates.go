@@ -46,7 +46,7 @@ func taggerCandidates(l worker.Labels, dispatch *DispatchTable, catIDs map[strin
 		if rule, ok := dispatch.Lookup(label.name); ok && rule.Name != "" {
 			name = rule.Name
 		}
-		if !res.override && profile.CategoryScheme == "single_general" && catID == generalCatID {
+		if !res.override && profile.CategoryScheme == worker.SchemeSingleGeneral && catID == generalCatID {
 			if inferred, ok := inferredCats[label.name]; ok {
 				catID = inferred
 			}
