@@ -817,23 +817,14 @@ func parsePairValue(raw string) (int64, int64, bool) {
 }
 
 func (s *Server) copyTagsToOriginalPost(w http.ResponseWriter, r *http.Request) {
-	cx, ok := s.relationsForm(w, r)
-	if !ok {
-		return
-	}
-	gid, ok := pathInt64(w, r, "id")
-	if !ok {
-		return
-	}
-	added, err := cx.RelationsSvc.CopyTagsFromDuplicatesToOriginal(gid)
-	if err != nil {
-		writeRelationError(w, err)
-		return
-	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Copied %d tag%s to the original.", added, plural(added)))
+	s.copyToOriginal(w, r, "tag", (*relations.Service).CopyTagsFromDuplicatesToOriginal)
 }
 
 func (s *Server) copySourcesToOriginalPost(w http.ResponseWriter, r *http.Request) {
+	s.copyToOriginal(w, r, "source", (*relations.Service).CopySourcesFromDuplicatesToOriginal)
+}
+
+func (s *Server) copyToOriginal(w http.ResponseWriter, r *http.Request, noun string, copyFrom func(*relations.Service, int64) (int, error)) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return
@@ -842,12 +833,12 @@ func (s *Server) copySourcesToOriginalPost(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	added, err := cx.RelationsSvc.CopySourcesFromDuplicatesToOriginal(gid)
+	added, err := copyFrom(cx.RelationsSvc, gid)
 	if err != nil {
 		writeRelationError(w, err)
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Copied %d source%s to the original.", added, plural(added)))
+	writeInlineFlash(w, "ok", fmt.Sprintf("Copied %d %s%s to the original.", added, noun, plural(added)))
 }
 
 func (s *Server) copySourcesToOriginalPreview(w http.ResponseWriter, r *http.Request) {
