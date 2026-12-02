@@ -1065,6 +1065,44 @@ func TestInPlaceEdit_DropsTheCopiesOfTheOldBytes(t *testing.T) {
 	}
 }
 
+func TestInPlaceEdit_ForgetsTheTaggerRunsOfTheOldBytes(t *testing.T) {
+	database, env, galleryDir := setupSyncTest(t)
+	path := createTestPNGFile(t, galleryDir, "edit.png")
+	env.sync(t, database)
+	var id int64
+	if err := database.Read.QueryRow(`SELECT id FROM images WHERE canonical_path = ?`, path).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, database.Write, `INSERT INTO image_tagger_runs (image_id, tagger_name, tagged_at) VALUES (?, 'wd', '2026-01-01T00:00:00Z')`, id)
+
+	info := mustStat(t, path)
+	overwrite := mustReadFile(t, path)
+	for i := 8; i < len(overwrite); i++ {
+		overwrite[i] = byte((i * 7) ^ 0x5a)
+	}
+	mustWriteFile(t, path, overwrite, 0o644)
+	future := info.ModTime().Add(2 * time.Second)
+	mustChtimes(t, path, future, future)
+	env.sync(t, database)
+
+	if n := countRows(t, database, "image_tagger_runs WHERE image_id = ?", id); n != 0 {
+		t.Errorf("tagger runs after an in-place edit = %d, want 0: no tagger read the new bytes", n)
+	}
+}
+
+func TestPlaceholderReadKeepsItsTaggerRuns(t *testing.T) {
+	database, env, galleryDir := setupSyncTest(t)
+	body, id := insertImportPlaceholder(t, database, galleryDir, "placed.png")
+	mustExec(t, database.Write, `INSERT INTO image_tagger_runs (image_id, tagger_name, tagged_at) VALUES (?, 'wd', '2026-01-01T00:00:00Z')`, id)
+	mustWriteFile(t, filepath.Join(galleryDir, "placed.png"), body, 0o644)
+
+	env.sync(t, database)
+
+	if n := countRows(t, database, "image_tagger_runs WHERE image_id = ?", id); n != 1 {
+		t.Errorf("tagger runs after a placeholder read = %d, want 1: its bytes did not change", n)
+	}
+}
+
 func TestInPlaceEdit_AFailedThumbnailClearsThePhash(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	path := createTestPNGFileSize(t, galleryDir, "rehash.png", 10, 10)
