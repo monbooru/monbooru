@@ -144,13 +144,6 @@ func load(side Side) (*catalog, error) {
 	return c, nil
 }
 
-func (c *catalog) knownAs(t *row) Key {
-	if k, ok := c.known[t.id]; ok {
-		return k
-	}
-	return t.key
-}
-
 func (c *catalog) reaches(from, to int64) bool {
 	seen := map[int64]bool{from: true}
 	queue := []int64{from}

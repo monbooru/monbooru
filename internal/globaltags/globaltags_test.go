@@ -737,6 +737,84 @@ func TestARefusedRenameIsKeptUntilItIsSorted(t *testing.T) {
 	want(t, "a pending", a.pending())
 }
 
+func TestAnAliasARenameLeftDoesNotRefuseTheParent(t *testing.T) {
+	a, b, c := open(t, "a"), open(t, "b"), open(t, "c")
+	all := sides(a, b, c)
+	a.implies("x", "v1")
+	c.tag("v2")
+	makeGlobal(t, a, all, false, "x")
+	if err := a.Tags.RenameTagKeepAlias(a.row("v1"), "v2"); err != nil {
+		t.Fatal(err)
+	}
+	push(t, all)
+	want(t, "b aliases", b.aliases("v2"), "v1")
+
+	if err := a.Tags.SetTagNote(a.row("x"), "a note", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range push(t, all) {
+		if s.Gallery == "b" {
+			t.Errorf("b left out %s: %s", s.Tag, s.Reason)
+		}
+	}
+	want(t, "b note", b.strings(`SELECT body FROM tag_notes WHERE tag_id = ?`, b.row("x")), "a note")
+	want(t, "b implied", b.implied("x"), "v2")
+}
+
+func TestANewEdgeOntoARenamedTagLandsWhereTheRenameLanded(t *testing.T) {
+	a, b, c := open(t, "a"), open(t, "b"), open(t, "c")
+	all := sides(a, b, c)
+	a.tag("v1")
+	a.tag("y")
+	c.tag("v2")
+	makeGlobal(t, a, all, false, "v1", "y")
+	if err := a.Tags.RenameTagKeepAlias(a.row("v1"), "v2"); err != nil {
+		t.Fatal(err)
+	}
+	push(t, all)
+	a.implies("y", "v2")
+	skipped := push(t, all)
+	want(t, "b implied", b.implied("y"), "v2")
+	want(t, "c implied", c.implied("y"))
+	if !slices.Contains(skipped, Skip{Gallery: "c", Tag: Key{"general", "y"}, Reason: "it implies v2, already a name in c"}) {
+		t.Errorf("skipped %v, want the edge left out in c", skipped)
+	}
+	push(t, all)
+	want(t, "b implied after another push", b.implied("y"), "v2")
+}
+
+func TestANewEdgeWaitsWhereTheRenameOfItsTagIsRefused(t *testing.T) {
+	a, b, c := open(t, "a"), open(t, "b"), open(t, "c")
+	all := sides(a, b, c)
+	a.tag("v1")
+	a.tag("y")
+	c.tag("v2")
+	makeGlobal(t, a, all, false, "v1", "y")
+	pic := c.image("y")
+	if err := a.Tags.RenameTag(a.row("v1"), "v2"); err != nil {
+		t.Fatal(err)
+	}
+	push(t, all)
+	a.implies("y", "v2")
+	push(t, all)
+	want(t, "b implied", b.implied("y"), "v2")
+	want(t, "c global", c.global(), "v1", "y")
+	want(t, "c implied", c.implied("y"))
+	want(t, "c image", c.tagsOn(pic), "y")
+
+	if err := c.Tags.RenameTag(c.row("v2"), "v2_(c)"); err != nil {
+		t.Fatal(err)
+	}
+	a.alias("vv", "v2")
+	if skipped := push(t, all); len(skipped) != 0 {
+		t.Errorf("skipped %v once c's own tag moved", skipped)
+	}
+	want(t, "c global after", c.global(), "v2", "y")
+	want(t, "c implied after", c.implied("y"), "v2")
+	want(t, "c image after", c.tagsOn(pic), "v2", "y")
+	want(t, "a pending", a.pending())
+}
+
 func TestAnOlderNameMatchesOnlyAGlobalTag(t *testing.T) {
 	a, b := open(t, "a"), open(t, "b")
 	makeGlobal(t, a, sides(a, b), false, "cat")

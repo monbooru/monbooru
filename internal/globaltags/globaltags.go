@@ -444,10 +444,7 @@ func plan(cx, cy *catalog, changed []int64) ([]op, []Skip) {
 		switch {
 		case t != nil && t.alias:
 		case t == nil || !t.global:
-			d := cy.byKey[cx.known[id]]
-			if (d == nil || d.alias || !d.global) && t != nil {
-				d = cy.byKey[t.key]
-			}
+			d := counterpart(cx, cy, id)
 			if d == nil || d.alias || !d.global {
 				continue
 			}

@@ -53,10 +53,7 @@ func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Conflict) {
 	}
 	in := dst.side.Name
 
-	d, now := dst.byKey[src.knownAs(t)], dst.byKey[t.key]
-	if d == nil || (!d.global && (now != nil || (!d.alias && !d.rejected))) {
-		d = now
-	}
+	d := counterpart(src, dst, t.id)
 	renamed := false
 	switch {
 	case d == nil:
@@ -110,15 +107,14 @@ func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Conflict) {
 		if vr == nil {
 			continue
 		}
-		y := dst.byKey[src.knownAs(vr)]
-		if y == nil {
-			y = dst.byKey[vr.key]
-		}
+		y := counterpart(src, dst, v)
 		switch {
 		case y != nil && y.alias:
 			refuse(false, "it implies %s, an alias of %s in %s", vr.key, canonKey(dst, y), in)
 		case y != nil && y.rejected:
 			refuse(false, "it implies %s, rejected in %s", vr.key, in)
+		case y != nil && y.key != vr.key && dst.byKey[vr.key] != nil:
+			refuse(false, "it implies %s, already a name in %s", vr.key, in)
 		case y != nil && d != nil && hasEdge(dst, d.id, y.id):
 			ops = append(ops, op{kind: opFanOut, tag: t.key, other: vr.key})
 		case y != nil && d != nil && dst.reaches(y.id, d.id):
@@ -158,6 +154,17 @@ func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Conflict) {
 		}
 	}
 	return ops, conflicts
+}
+
+func counterpart(src, dst *catalog, id int64) *row {
+	var now *row
+	if t := src.byID[id]; t != nil {
+		now = dst.byKey[t.key]
+	}
+	if d := dst.byKey[src.known[id]]; d != nil && (d.global || (now == nil && (d.alias || d.rejected))) {
+		return d
+	}
+	return now
 }
 
 func owns(c *catalog, t *row) bool {
