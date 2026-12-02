@@ -318,6 +318,22 @@ func (s *Server) teardownMonloaderPairing(r *http.Request) (saveErr, notifyErr e
 	return nil, notifyErr
 }
 
+func (s *Server) teardownWorkerPairing(r *http.Request, name string) (saveErr, notifyErr error) {
+	var url, token string
+	s.cfgMu.RLock()
+	// A worker added by address holds no pairing to be told the end of.
+	if wc := peer.FindWorker(s.cfg, name); wc != nil && !wc.Manual {
+		url, token = wc.URL, wc.Token
+	}
+	s.cfgMu.RUnlock()
+	if saveErr = s.removePairing(peer.WorkerKey(name)); saveErr != nil {
+		logx.Errorf("pairing: remove worker %s failed: %v", name, saveErr)
+		return saveErr, nil
+	}
+	logx.Infof("pairing: removed worker %s from %s", name, session.ClientIP(r))
+	return nil, peer.NotifyTeardown(name, url, token)
+}
+
 func (s *Server) removePairing(app string) error {
 	err := s.withConfig(func(c *config.Config) error {
 		peer.Revoke(c, app)

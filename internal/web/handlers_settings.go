@@ -635,10 +635,17 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-		if notifyErr != nil {
-			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+app+" - remove the pairing there too.")
-		} else {
-			writeInlineFlash(w, "ok", "Token revoked, "+app+" pairing removed.")
+		name, worker := peer.WorkerLabel(app)
+		if !worker {
+			name = app
+		}
+		switch {
+		case notifyErr == nil:
+			writeInlineFlash(w, "ok", "Token revoked, "+name+" pairing removed.")
+		case worker:
+			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+": it offers itself again at its next start.")
+		default:
+			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+" - remove the pairing there too.")
 		}
 		s.renderAuthTokensOOB(w, r)
 		s.renderPluginRows(w, r, true)

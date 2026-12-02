@@ -303,6 +303,9 @@ func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notif
 	if name == monloader.App {
 		return s.teardownMonloaderPairing(r)
 	}
+	if worker, ok := peer.WorkerLabel(name); ok {
+		return s.teardownWorkerPairing(r, worker)
+	}
 	saveErr, notifyErr = s.teardownPluginPairing(name)
 	if saveErr != nil {
 		return saveErr, nil

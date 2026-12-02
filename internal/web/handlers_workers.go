@@ -213,24 +213,14 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := r.PathValue("name")
-	var url, token string
 	s.cfgMu.RLock()
-	wc := peer.FindWorker(s.cfg, name)
-	// A worker added by address holds no pairing to be told the end of.
-	if wc != nil && !wc.Manual {
-		url, token = wc.URL, wc.Token
-	}
+	listed := peer.FindWorker(s.cfg, name) != nil
 	s.cfgMu.RUnlock()
-	if wc == nil {
+	if !listed {
 		s.renderWorkers(w, false)
 		return
 	}
-	var notifyErr error
-	saveErr := s.removePairing(peer.WorkerKey(name))
-	if saveErr == nil {
-		logx.Infof("pairing: removed worker %s from %s", name, session.ClientIP(r))
-		notifyErr = peer.NotifyTeardown(name, url, token)
-	}
+	saveErr, notifyErr := s.teardownWorkerPairing(r, name)
 	s.renderWorkers(w, false)
 	s.renderAuthTokensOOB(w, r)
 	panel := s.pairViewData()

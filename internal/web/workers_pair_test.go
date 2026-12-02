@@ -250,6 +250,36 @@ func TestRemovingAWorkerTellsItOnlyOnceTheSaveWorked(t *testing.T) {
 	}
 }
 
+func TestRevokingAWorkersTokenRowTellsTheWorker(t *testing.T) {
+	var told atomic.Bool
+	p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+		case "/api/v1/pair/remove":
+			told.Store(r.Header.Get("Authorization") == "Bearer tok-gpu-box")
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(p.Close)
+	srv := newTestServer(t)
+	id := workerOffer(t, srv, p, "gpu-box")
+	mustCode(t, pairApprove(srv, id), http.StatusOK)
+	pairStatus(t, srv, id)
+	tok := srv.cfgSnapshot().Auth.Tokens.Paired(peer.WorkerKey("gpu-box"))
+	if tok == nil {
+		t.Fatal("no worker token")
+	}
+	body := revokeToken(srv, tok.ID)
+	if !told.Load() {
+		t.Error("the worker was not told its pairing ended")
+	}
+	if n := len(srv.cfgSnapshot().Workers); n != 0 {
+		t.Errorf("workers = %d, want gpu-box gone", n)
+	}
+	wantIn(t, body, "Token revoked, gpu-box pairing removed.")
+}
+
 func TestRemovingANameNotListedTouchesNoFile(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
