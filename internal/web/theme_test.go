@@ -354,6 +354,19 @@ func TestFaviconVersionNamesTheTheme(t *testing.T) {
 	}
 }
 
+func TestBuiltinFaviconVersionNamesTheThemeAndTheBuild(t *testing.T) {
+	srv := newTestServer(t)
+	srv.cfg.Server.Theme = "legacy-dark"
+	first := themeFaviconURL(srv.activeTheme())
+	if !strings.HasSuffix(first, assetVersion) {
+		t.Errorf("legacy-dark's icon url %q does not carry the asset version", first)
+	}
+	srv.cfg.Server.Theme = "legacy-light"
+	if other := themeFaviconURL(srv.activeTheme()); other == first {
+		t.Errorf("legacy-dark and legacy-light share the icon url %q", other)
+	}
+}
+
 func TestBuiltinLightServesItsSheetAndTheAppsLightArt(t *testing.T) {
 	srv := newTestServer(t)
 	if err := os.RemoveAll(srv.themesDir()); err != nil {

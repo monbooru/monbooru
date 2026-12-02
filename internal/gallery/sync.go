@@ -97,8 +97,8 @@ func Sync(ctx context.Context, h Handle, maxFileSizeMB int, naming Naming, progr
 
 	// The walk skips unreadable directories: an unmounted root would read
 	// as an empty tree and phase 3 would flag the whole library missing.
-	if _, err := os.ReadDir(galleryPath); err != nil {
-		return result, fmt.Errorf("gallery path is unreadable: %w", err)
+	if err := RootReadable(galleryPath); err != nil {
+		return result, err
 	}
 
 	progress(0, 0, "Phase 1: scanning filesystem...")

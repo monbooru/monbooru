@@ -1214,6 +1214,21 @@ func TestDeleteImage_RedirectsToNextInSearch(t *testing.T) {
 	}
 }
 
+func TestDeleteImage_WithARefGoesBackToItAndNotToTheNext(t *testing.T) {
+	srv := newTestServer(t)
+	older, newer := insertTwoDistinctImages(t, srv.db())
+	third := insertTestImage(t, srv)
+
+	w := deleteWithCSRF(t, srv, fmt.Sprintf("/images/%d?back_q=&back_sort=newest&back_order=desc&ref=%d", newer, third))
+
+	mustCode(t, w, http.StatusOK)
+	if got := w.Header().Get("HX-Redirect"); got != "" {
+		t.Errorf("HX-Redirect = %q, want none: the client goes back to the ref", got)
+	}
+	wantIn(t, fmt.Sprint(w.Header()), fmt.Sprintf("/images/%d?", third))
+	wantNotIn(t, fmt.Sprint(w.Header()), fmt.Sprintf("/images/%d?", older))
+}
+
 func TestDeleteImage_FallsBackToGalleryOnLastImage(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)

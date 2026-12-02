@@ -1185,13 +1185,9 @@ func rebaseImagePaths(database *db.DB, b *gallery.Boundary) error {
 		}
 		for _, p := range paths {
 			// Canonical rows rebuild exactly as images.canonical_path did.
-			var newPath string
-			if p.isCanonical || sourceRoot == "" {
-				newPath = filepath.Join(root, p.folder, storedBasename(p.path))
-			} else if rel, ok := strings.CutPrefix(slashed(p.path), sourceRoot+"/"); ok {
+			newPath := filepath.Join(root, p.folder, storedBasename(p.path))
+			if rel, ok := strings.CutPrefix(slashed(p.path), sourceRoot+"/"); ok && !p.isCanonical && sourceRoot != "" {
 				newPath = filepath.Join(root, filepath.FromSlash(rel))
-			} else {
-				newPath = filepath.Join(root, p.folder, storedBasename(p.path))
 			}
 			if newPath == p.path {
 				continue

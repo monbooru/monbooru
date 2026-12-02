@@ -175,6 +175,7 @@ func TestIDBoundStart(t *testing.T) {
 		{"walk_a id:<500", false, 100},
 		{"walk_a id:>50", true, 51},
 		{"walk_a id:>=50", true, 50},
+		{`walk_a id:"> 50"`, true, 51},
 		{"walk_a id:>5", true, 10},
 		{"walk_a id:>50", false, 100},
 		{"walk_a -id:<50", false, 100},

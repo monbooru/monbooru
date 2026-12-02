@@ -1135,7 +1135,7 @@ func themeFaviconURL(e webui.Theme) string {
 
 func themeFaviconVersion(e webui.Theme) string {
 	if e.Builtin {
-		return cmp.Or(Version, "builtin")
+		return url.QueryEscape(e.Name) + "-" + assetVersion
 	}
 	info, err := os.Stat(e.Favicon)
 	if err != nil {
