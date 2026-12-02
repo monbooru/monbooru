@@ -441,6 +441,7 @@ type WorkerView struct {
 	DownSince time.Time
 	Info      worker.Info
 	Models    []worker.Model
+	Differs   map[string]string
 	Seen      time.Time
 }
 
@@ -448,26 +449,36 @@ func (p *Pool) Workers() []WorkerView {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	remoteUp := slices.ContainsFunc(p.workers, func(w *poolWorker) bool { return !w.def.Local && !w.def.Paused && !w.def.OnDemand && w.up })
+	_, held := p.held()
 	out := make([]WorkerView, 0, len(p.workers))
 	for _, w := range p.workers {
-		out = append(out, WorkerView{
+		v := WorkerView{
 			Name: w.def.Name, URL: w.def.URL, Local: w.def.Local, Paused: w.def.Paused, OnDemand: w.def.OnDemand, Waking: w.waking,
 			Up: w.up, Checked: w.checked, Standby: w.def.Local && remoteUp, InUse: w.inUse > 0,
 			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Seen: w.cache.Seen,
-		})
+		}
+		for _, m := range w.cache.Models {
+			if h := held[m.Name]; m.Digest != "" && m.Digest != h.model.Digest {
+				if v.Differs == nil {
+					v.Differs = map[string]string{}
+				}
+				v.Differs[m.Name] = h.from
+			}
+		}
+		out = append(out, v)
 	}
 	return out
 }
 
-// heldModel is the first worker's copy of a model: usable when a worker
-// holding that copy can run it now, standing when one of those is not on
-// demand, differs when another worker's copy does not match.
+// heldModel is a model's first copy with a digest, or its first while none
+// has one, and the worker it is from: usable when a worker holding that copy
+// can run it now, standing when one of those is not on demand.
 type heldModel struct {
 	model    worker.Model
 	labels   worker.Labels
+	from     string
 	usable   bool
 	standing bool
-	differs  bool
 	catalog  *worker.CatalogEntry
 }
 
@@ -479,12 +490,14 @@ func (p *Pool) held() ([]string, map[string]*heldModel) {
 	for _, w := range p.workers {
 		for _, m := range w.cache.Models {
 			h, ok := out[m.Name]
-			if !ok {
-				h = &heldModel{model: m, labels: w.cache.Labels[m.Name]}
+			switch {
+			case !ok:
+				h = &heldModel{model: m, labels: w.cache.Labels[m.Name], from: w.def.Name}
 				out[m.Name] = h
 				order = append(order, m.Name)
-			} else if m.Digest != h.model.Digest {
-				h.differs = true
+			case h.model.Digest == "" && m.Digest != "":
+				*h = heldModel{model: m, labels: w.cache.Labels[m.Name], from: w.def.Name}
+			case m.Digest != h.model.Digest:
 				continue
 			}
 			if m.Ready && runnable(w) {
@@ -559,7 +572,7 @@ func (p *Pool) JobWorkers() []JobWorker {
 		}
 		jw := JobWorker{Name: w.def.Name, Provider: w.cache.Info.Provider, Local: w.def.Local, OnDemand: w.def.OnDemand, Slots: w.slots()}
 		for _, m := range w.cache.Models {
-			if h := held[m.Name]; h != nil && m.Ready && m.Digest == h.model.Digest {
+			if holdsCopy(w, m.Name, held) {
 				jw.Holds = append(jw.Holds, m.Name)
 			}
 		}
@@ -622,16 +635,7 @@ func (p *Pool) eligible(models []string, skip map[*poolWorker]bool, only []strin
 		if skip[w] || !runnable(w) || only != nil && !slices.Contains(only, w.def.Name) || w.def.OnDemand && only == nil {
 			continue
 		}
-		ok := true
-		for _, name := range models {
-			h := held[name]
-			i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == name })
-			if h == nil || i < 0 || !w.cache.Models[i].Ready || w.cache.Models[i].Digest != h.model.Digest {
-				ok = false
-				break
-			}
-		}
-		if !ok {
+		if slices.ContainsFunc(models, func(name string) bool { return !holdsCopy(w, name, held) }) {
 			continue
 		}
 		if w.def.Local {
@@ -647,6 +651,12 @@ func (p *Pool) eligible(models []string, skip map[*poolWorker]bool, only []strin
 		return remote
 	}
 	return local
+}
+
+func holdsCopy(w *poolWorker, name string, held map[string]*heldModel) bool {
+	h := held[name]
+	i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == name })
+	return h != nil && i >= 0 && w.cache.Models[i].Ready && w.cache.Models[i].Digest == h.model.Digest
 }
 
 // Slots is how many calls, one per group of models, the workers that may

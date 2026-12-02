@@ -204,13 +204,36 @@ func TestOneNameWithTwoDigestsRunsOnTheFirst(t *testing.T) {
 	if first.n() != 3 || second.n() != 0 {
 		t.Errorf("calls a %d, b %d, want every call on a", first.n(), second.n())
 	}
-	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "wd" && !s.Differs {
-			t.Errorf("wd = %+v, want it flagged as differing", s)
-		}
+	if ws := p.Workers(); ws[0].Differs != nil || ws[1].Differs["wd"] != "a" {
+		t.Errorf("differs a %v, b %v, want b's wd against a", ws[0].Differs, ws[1].Differs)
 	}
 	if p.Slots([][]string{{"wd"}}, nil) != 2 {
 		t.Errorf("slots = %d, want only a's 2", p.Slots([][]string{{"wd"}}, nil))
+	}
+}
+
+func TestACopyStillReadingItsWeightsLeavesAReadyOneInUse(t *testing.T) {
+	reading := newFake(t, wd())
+	reading.Models[0].Digest, reading.Models[0].Ready, reading.Models[0].Reason = "", false, reasonReading
+	ready := &counting{f: newFake(t, wd())}
+	p := usePool(t, "",
+		WorkerDef{Name: LocalWorker, Local: true, URL: serve(t, reading), Token: "tok"},
+		WorkerDef{Name: "gpu-box", URL: serve(t, ready), Token: "tok"})
+	for _, s := range DiscoverTaggers(&config.Config{}) {
+		if s.Name == "wd" && !s.Available {
+			t.Errorf("wd = %+v, want it available on gpu-box", s)
+		}
+	}
+	if jw := p.JobWorkers(); !slices.ContainsFunc(jw, func(w JobWorker) bool { return w.Name == "gpu-box" && slices.Contains(w.Holds, "wd") }) {
+		t.Errorf("job workers = %+v, want gpu-box holding wd", jw)
+	}
+	for _, v := range p.Workers() {
+		if v.Differs != nil {
+			t.Errorf("%s differs %v, want no copy flagged", v.Name, v.Differs)
+		}
+	}
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil || ready.n() != 1 {
+		t.Errorf("tag err=%v, gpu-box calls %d, want one call on gpu-box", err, ready.n())
 	}
 }
 

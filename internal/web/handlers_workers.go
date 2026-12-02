@@ -85,7 +85,6 @@ func (s *Server) workersView() workersData {
 	case cfg.Tagger.LocalWorker:
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})
 	}
-	first := map[string]tagger.WorkerView{}
 	for _, v := range views {
 		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir,
 			Loaded: slices.Sorted(slices.Values(v.Info.Loaded))}
@@ -97,13 +96,7 @@ func (s *Server) workersView() workersData {
 		}
 		row.Dot, row.State = workerState(v)
 		for _, m := range v.Models {
-			wm := workerModel{Name: m.Name}
-			if f, ok := first[m.Name]; !ok {
-				first[m.Name] = v
-			} else if held := modelDigest(f, m.Name); held != "" && m.Digest != "" && held != m.Digest {
-				wm.Differs = f.Name
-			}
-			row.Models = append(row.Models, wm)
+			row.Models = append(row.Models, workerModel{Name: m.Name, Differs: v.Differs[m.Name]})
 		}
 		d.Rows = append(d.Rows, row)
 	}
@@ -150,14 +143,6 @@ func onDemandState(v tagger.WorkerView) (dot, state string) {
 		return "paused", "asleep"
 	}
 	return "paused", "asleep, last seen " + v.Seen.Local().Format("15:04")
-}
-
-func modelDigest(v tagger.WorkerView, name string) string {
-	i := slices.IndexFunc(v.Models, func(m worker.Model) bool { return m.Name == name })
-	if i < 0 {
-		return ""
-	}
-	return v.Models[i].Digest
 }
 
 func (s *Server) renderWorkers(w http.ResponseWriter, oob bool) {

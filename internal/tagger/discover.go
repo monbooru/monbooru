@@ -23,8 +23,6 @@ type TaggerStatus struct {
 	Malformed bool
 	// Set whichever Reason the row shows.
 	Missing bool
-	// Differs is a tagger two workers hold with different files.
-	Differs bool
 	// OnDemand is a tagger only on-demand workers can run now: a job that
 	// names no worker leaves it out.
 	OnDemand bool
@@ -56,7 +54,6 @@ func DiscoverTaggers(cfg *config.Config) []TaggerStatus {
 		h := held[name]
 		if h != nil {
 			status.ModelFile, status.TagsFile = h.model.ModelFile, h.model.LabelFile
-			status.Differs = h.differs
 			status.OnDemand = h.usable && !h.standing
 		}
 		switch {
