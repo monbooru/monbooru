@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
@@ -73,7 +72,7 @@ func (h *Handler) resolveTags(w http.ResponseWriter, r *http.Request) {
 			if serverError(w, err) {
 				return
 			}
-			res.Status, res.ResolvesTo = "alias", qualifiedName(canonical.CategoryName, canonical.Name)
+			res.Status, res.ResolvesTo = "alias", contract.TagForm(canonical.CategoryName, canonical.Name)
 		default:
 			res.Status = "exists"
 		}
@@ -100,15 +99,8 @@ func (h *Handler) resolveTags(w http.ResponseWriter, r *http.Request) {
 		}
 		slices.SortFunc(names, func(a, b *models.Tag) int { return cmp.Compare(a.Name, b.Name) })
 		for _, t := range names {
-			results[i].Implies = append(results[i].Implies, qualifiedName(t.CategoryName, t.Name))
+			results[i].Implies = append(results[i].Implies, contract.TagForm(t.CategoryName, t.Name))
 		}
 	}
 	contract.WriteJSON(w, http.StatusOK, map[string]any{"results": results})
-}
-
-func qualifiedName(category, name string) string {
-	if category == "general" || strings.TrimSpace(category) == "" {
-		return name
-	}
-	return category + ":" + name
 }

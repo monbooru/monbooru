@@ -19,6 +19,7 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/searchkw"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -855,8 +856,7 @@ type booruQuery struct {
 }
 
 // A Danbooru metatag monbooru spells differently. read takes one value of
-// a comma list, which becomes any of them; nil passes the value whole. An
-// empty key drops a metatag whose monbooru namesake means something else.
+// a comma list, which becomes any of them; nil passes the value whole.
 type booruRewrite struct {
 	key  string
 	read func(string) string
@@ -897,7 +897,7 @@ type booruVocabulary struct {
 func booruVocabularyOf(g *library.Gallery) booruVocabulary {
 	return booruVocabulary{
 		known: func(key string) bool {
-			if search.IsFilterKey(key) {
+			if searchkw.IsKeyword(key) {
 				return true
 			}
 			_, ok, err := tags.CategoryIDByName(g.DB, key)
@@ -995,8 +995,6 @@ func (q *booruQuery) term(tok string, vocab booruVocabulary) string {
 	out := body
 	rw, rewritten := booruRewrites[key]
 	switch {
-	case rewritten && rw.key == "":
-		return ""
 	case rewritten && rw.read == nil:
 		out = rw.key + ":" + val
 	case rewritten:
