@@ -8,6 +8,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/shared/contract"
@@ -150,8 +151,7 @@ func unsourcedOnly(cx *library.Gallery, ids []int64) []int64 {
 		chunk := ids[start:min(start+500, len(ids))]
 		placeholders, args := db.InPlaceholders(chunk)
 		found, err := db.QueryIDs(cx.DB.Read,
-			`SELECT i.id FROM images i WHERE i.id IN (`+placeholders+`)
-			   AND NOT EXISTS (SELECT 1 FROM image_sources s WHERE s.image_id = i.id AND s.url <> '')`,
+			`SELECT i.id FROM images i WHERE i.id IN (`+placeholders+`) AND NOT `+lookup.SourcedClause,
 			args...)
 		if err != nil {
 			logx.Warnf("batch lookup scope narrowing: %v", err)

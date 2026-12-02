@@ -95,6 +95,7 @@ var galleryCallsOutsideADoor = []string{
 	"lookup.DueCount",
 	"lookup.DueIDs",
 	"lookup.ForImage",
+	"lookup.SourcedIDs",
 	"lookup.StandingOf",
 	"lookup.Waiting",
 

@@ -16,6 +16,12 @@ func FlagColumn(backend string) string {
 	return "scheduled_lookup"
 }
 
+const SourcedClause = `EXISTS (SELECT 1 FROM image_sources s WHERE s.image_id = i.id AND s.url <> '')`
+
+func SourcedIDs(q db.Querier) ([]int64, error) {
+	return db.QueryIDs(q, `SELECT DISTINCT image_id FROM image_sources WHERE url <> ''`)
+}
+
 // CandidateClause expects images aliased as i. Only a source with a URL
 // disqualifies: a PTR hit writes a url-less one that must not end the
 // booru search. No index knows an archive's own hash.
@@ -23,7 +29,7 @@ func CandidateClause(backend string) string {
 	return `i.is_missing = 0
 	  AND i.` + FlagColumn(backend) + ` = 1
 	  AND i.file_type <> 'cbz'
-	  AND NOT EXISTS (SELECT 1 FROM image_sources s WHERE s.image_id = i.id AND s.url <> '')`
+	  AND NOT ` + SourcedClause
 }
 
 // DueClause expects images aliased as i. A PTR retry needs both its delay
@@ -101,8 +107,7 @@ func StandingOf(database *db.DB, imageID int64) (Standing, error) {
 	var sourced int
 	var fileType string
 	err := database.Read.QueryRow(
-		`SELECT i.scheduled_lookup_ptr, i.scheduled_lookup, i.file_type,
-		        EXISTS (SELECT 1 FROM image_sources s WHERE s.image_id = i.id AND s.url <> '')
+		`SELECT i.scheduled_lookup_ptr, i.scheduled_lookup, i.file_type, `+SourcedClause+`
 		 FROM images i WHERE i.id = ?`, imageID,
 	).Scan(&st.PTR, &st.Booru, &fileType, &sourced)
 	st.Candidate = sourced == 0 && fileType != "cbz"
