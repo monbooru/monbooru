@@ -902,6 +902,17 @@ func TestBooruPostListsANameOnce(t *testing.T) {
 	}
 }
 
+func TestBooruNotesOfAHiddenPostAreNotServed(t *testing.T) {
+	env, base, id := booruEnv(t)
+	mustExec(t, env.database.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, id)
+	wantCode(t, env.do("GET", fmt.Sprintf("%s/posts/%d.json", base, id)), http.StatusNotFound)
+	w := env.do("GET", fmt.Sprintf("%s/notes.json?search[post_id]=%d", base, id))
+	mustCode(t, w, http.StatusOK)
+	if got := strings.TrimSpace(w.Body.String()); got != "[]" {
+		t.Errorf("notes of a hidden post = %s, want []", got)
+	}
+}
+
 func TestBooruNameInTwoCategoriesAnswersUnderTheSameOneEverywhere(t *testing.T) {
 	env, base, id := booruEnv(t)
 	body, _ := json.Marshal(map[string]any{"tags": []string{"meta:sky_c", "sky_c"}})

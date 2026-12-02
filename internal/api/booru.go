@@ -119,7 +119,7 @@ func (h *Handler) mountBooru(mux *http.ServeMux) {
 	mux.HandleFunc(at+"counts/posts.json", h.booru(h.booruCount))
 	mux.HandleFunc(at+"autocomplete.json", h.booru(booruAutocomplete))
 	mux.HandleFunc(at+"tags.json", h.booru(booruTags))
-	mux.HandleFunc(at+"notes.json", h.booru(booruNotes))
+	mux.HandleFunc(at+"notes.json", h.booru(h.booruNotes))
 	mux.HandleFunc(at+"file/{name}", h.booruFile("file", fileOf))
 	mux.HandleFunc(at+"sample/{name}", h.booruFile("sample", booruSampleOf))
 	mux.HandleFunc(at+"mid/{name}", h.booruFile("mid", booruMidOf))
@@ -801,10 +801,23 @@ type booruNoteJSON struct {
 	Version   int     `json:"version"`
 }
 
-func booruNotes(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
+func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 	out := []booruNoteJSON{}
 	id, err := strconv.ParseInt(r.URL.Query().Get("search[post_id]"), 10, 64)
 	if err != nil || id <= 0 {
+		contract.WriteJSON(w, http.StatusOK, out)
+		return
+	}
+	result, err := search.Execute(r.Context(), h.searchSource(g), search.Query{
+		Expr: search.FilterExpr{Key: "id", Val: strconv.FormatInt(id, 10)}, Sort: "newest", Page: 1, Limit: 1, SkipCount: true,
+	})
+	if err != nil && r.Context().Err() != nil {
+		return
+	}
+	if serverError(w, err) {
+		return
+	}
+	if len(result.Results) == 0 {
 		contract.WriteJSON(w, http.StatusOK, out)
 		return
 	}
