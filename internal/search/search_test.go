@@ -4553,6 +4553,30 @@ func TestSuggestTagsWithFilter_KeepsRoomForEachTagAnAliasNames(t *testing.T) {
 	}
 }
 
+func TestSuggestTagsWithFilter_TiesPastTheCandidateCapGoByName(t *testing.T) {
+	database, cfg := setupSearchDB(t)
+	img := ingestTestImageWithID(t, database, cfg, "ties.png")
+	general := categoryID(t, database, "general")
+	ctx := insertTag(t, database, "context", general, 1)
+	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, img, ctx)
+	for i := suggestCandidateCap + 5; i > 0; i-- {
+		id := insertTag(t, database, fmt.Sprintf("tie_%02d", i), general, 1)
+		mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, img, id)
+	}
+
+	got, err := SuggestTagsWithFilter(testSource(database), Parse("context"), "tie", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tg := range got {
+		names = append(names, tg.Name)
+	}
+	if want := "tie_01,tie_02,tie_03,tie_04,tie_05,tie_06,tie_07,tie_08,tie_09,tie_10"; strings.Join(names, ",") != want {
+		t.Errorf("got %v, want %s", names, want)
+	}
+}
+
 func TestSuggestTagsWithFilter_ARareTagPastTheContextCapCountsExactly(t *testing.T) {
 	database, _ := setupSearchDB(t)
 	seedVisibleRows(t, database, suggestContextCap+200)
