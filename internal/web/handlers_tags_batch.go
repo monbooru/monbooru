@@ -341,6 +341,7 @@ func (s *Server) runBatchTagImply(ids, targetIDs []int64, remove bool) {
 	for _, msg := range partial.seen {
 		reasons.add(errors.New(msg))
 	}
+	reasons.dropped += partial.dropped
 
 	names := make([]string, len(targetIDs))
 	for i, id := range targetIDs {
