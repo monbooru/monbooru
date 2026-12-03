@@ -207,7 +207,7 @@ jobs:
 
       - name: Login to GHCR (legacy namespace)
         id: legacy
-        if: inputs.legacy && github.repository == 'monbooru/monbooru'
+        if: inputs.legacy && matrix.variant != 'lite' && github.repository == 'monbooru/monbooru'
         continue-on-error: true
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
