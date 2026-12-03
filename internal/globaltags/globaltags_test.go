@@ -1013,6 +1013,29 @@ func TestMakeGlobalStoppedAnywhereIsFinishedAtTheNextStart(t *testing.T) {
 	}
 }
 
+func TestAResumeMergesOnlyTheRunsThatAskedForIt(t *testing.T) {
+	a, b := open(t, "a"), open(t, "b")
+	all := sides(a, b)
+	a.alias("anime", "animation")
+	b.image("anime")
+	a.alias("kitty", "cat")
+	b.image("kitty")
+	stopped := &hookCtx{Context: context.Background(), cancel: 1}
+	if _, _, err := MakeGlobal(stopped, all, "a", []int64{a.tag("animation")}, true); err == nil {
+		t.Fatal("the stopped run reported no error")
+	}
+	if _, _, err := MakeGlobal(stopped, all, "a", []int64{a.tag("cat"), a.tag("dog")}, false); err == nil {
+		t.Fatal("the stopped run reported no error")
+	}
+	Reset(all)
+	if _, err := Resume(context.Background(), all); err != nil {
+		t.Fatal(err)
+	}
+	want(t, "b aliases of animation", b.aliases("animation"), "anime")
+	want(t, "b aliases of cat", b.aliases("cat"))
+	want(t, "b global", b.global(), "animation", "dog")
+}
+
 func TestARemovalSweepsTheImagesOutsideTheGuard(t *testing.T) {
 	a, b := open(t, "a"), open(t, "b")
 	all := sides(a, b)

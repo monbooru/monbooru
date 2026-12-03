@@ -336,18 +336,21 @@ func Resume(ctx context.Context, sides []Side) ([]Skip, error) {
 		if err != nil {
 			return skipped, err
 		}
-		if len(runs) == 0 {
-			continue
-		}
-		ids := make([]int64, len(runs))
-		merge := false
-		for i, r := range runs {
-			ids[i], merge = r.id, merge || r.merge
-		}
-		_, skips, err := MakeGlobal(ctx, sides, s.Name, ids, merge)
-		skipped = append(skipped, skips...)
-		if err != nil {
-			return skipped, err
+		for _, merge := range []bool{false, true} {
+			var ids []int64
+			for _, r := range runs {
+				if r.merge == merge {
+					ids = append(ids, r.id)
+				}
+			}
+			if len(ids) == 0 {
+				continue
+			}
+			_, skips, err := MakeGlobal(ctx, sides, s.Name, ids, merge)
+			skipped = append(skipped, skips...)
+			if err != nil {
+				return skipped, err
+			}
 		}
 	}
 	return skipped, nil
