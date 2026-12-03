@@ -640,6 +640,7 @@ func TestBooruEndpointInSettings(t *testing.T) {
 
 func TestCreatingTheBooruEndpoint(t *testing.T) {
 	srv := newTestServer(t)
+	shareBooruGalleries(srv)
 	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
 	wantIn(t, body, "endpoint created")
 	tok := srv.cfg.Auth.Tokens.ByClass(api.BooruClass)
@@ -658,16 +659,6 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	wantIn(t, body, "already exists")
 	if n := len(srv.cfg.Auth.Tokens); n != 1 {
 		t.Errorf("%d tokens after creating twice, want 1", n)
-	}
-}
-
-func TestANewBooruEndpointSharesNothingLeftOn(t *testing.T) {
-	srv := newTestServer(t)
-	shareBooruGalleries(srv)
-	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
-	wantIn(t, body, "endpoint created")
-	if srv.cfg.Galleries[0].Booru {
-		t.Error("a gallery left on by a token removed by hand is shared by the new endpoint")
 	}
 }
 

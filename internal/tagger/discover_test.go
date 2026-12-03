@@ -42,21 +42,28 @@ func TestDiscoverTaggers_AModelItsWorkerCannotRun(t *testing.T) {
 	f.Models[1].Ready, f.Models[1].Reason = false, "no inference profile: bad layout; add a tagger.json"
 	f.Mu.Unlock()
 	CurrentPool().Refresh(context.Background())
-	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "broken" && (s.Available || !s.Malformed) {
-			t.Errorf("broken = %+v, want malformed", s)
-		}
+	if s := statusOf(t, "broken"); s.Available || !s.Malformed {
+		t.Errorf("broken = %+v, want malformed", s)
 	}
 
 	f.Mu.Lock()
 	f.Token = "changed"
 	f.Mu.Unlock()
 	CurrentPool().Refresh(context.Background())
+	if s := statusOf(t, "wd"); s.Available || s.Missing || s.Reason != "the workers that hold it are off" {
+		t.Errorf("wd with its worker down = %+v", s)
+	}
+}
+
+func statusOf(t *testing.T, name string) TaggerStatus {
+	t.Helper()
 	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "wd" && (s.Available || s.Missing || s.Reason != "the workers that hold it are off") {
-			t.Errorf("wd with its worker down = %+v", s)
+		if s.Name == name {
+			return s
 		}
 	}
+	t.Fatalf("%s is not listed", name)
+	return TaggerStatus{}
 }
 
 func TestTheReasonWithNoWorkerIsNoWorker(t *testing.T) {

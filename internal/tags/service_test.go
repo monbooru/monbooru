@@ -779,7 +779,7 @@ func TestListTags_WithWildcard(t *testing.T) {
 	_, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
 
-	for _, n := range []string{"black_kimono", "white_kimono", "kimono", "kimono_dress", "50%_off", "under_score"} {
+	for _, n := range []string{"black_kimono", "white_kimono", "kimono", "kimono_dress", "50%_off", "500_off", "under_score", "underscore"} {
 		mustTag(t, svc, n, catID)
 	}
 
@@ -1810,21 +1810,6 @@ func TestListCategories(t *testing.T) {
 	}
 }
 
-func TestListTags_DefaultLimit(t *testing.T) {
-	_, svc := setupTestDB(t)
-	catID := generalCategoryID(t, svc)
-	mustTag(t, svc, "default_lim_test", catID)
-
-	tags, total, err := svc.ListTags(TagFilter{Limit: 0, ShowZero: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if total == 0 {
-		t.Error("expected at least 1 tag")
-	}
-	_ = tags
-}
-
 func TestListTags_WithPage(t *testing.T) {
 	_, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
@@ -2516,21 +2501,6 @@ func TestMergeTags_RepointsImplicationsAndKeepsImpliedRowsCleanable(t *testing.T
 	}
 }
 
-func TestListTags_PrefixEscapesLikeWildcards(t *testing.T) {
-	_, svc := setupTestDB(t)
-	catID := generalCategoryID(t, svc)
-	mustTag(t, svc, "a_b", catID)
-	mustTag(t, svc, "axb", catID)
-	tags, _ := mustListTags(t, svc, TagFilter{Prefix: "a_b", Limit: 50, ShowZero: true})
-	if len(tags) != 1 || tags[0].Name != "a_b" {
-		names := make([]string, len(tags))
-		for i, tg := range tags {
-			names[i] = tg.Name
-		}
-		t.Errorf("prefix a_b matched %v, want only [a_b]", names)
-	}
-}
-
 func TestDeleteCategoryDeleteAll_SweepsImpliedClosure(t *testing.T) {
 	database, svc := setupTestDB(t)
 	genID := generalCategoryID(t, svc)
@@ -3116,24 +3086,20 @@ func TestAddImplication_RejectsSelf(t *testing.T) {
 	}
 }
 
-func TestAddImplication_HonoursDepthBound(t *testing.T) {
-	_, svc := setupTestDB(t)
+func TestAddTagToImage_ImpliesNoDeeperThanTheBound(t *testing.T) {
+	database, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
-
-	const chainLen = 6
-	tags := make([]int64, chainLen)
-	for i := 0; i < chainLen; i++ {
-		tag, err := svc.GetOrCreateTag(fmt.Sprintf("depth_%d", i), catID)
-		if err != nil {
-			t.Fatalf("create tag %d: %v", i, err)
-		}
-		tags[i] = tag.ID
+	imgID := insertTestImage(t, database, "depth_bound")
+	chain := make([]int64, MaxImplicationDepth+2)
+	for i := range chain {
+		chain[i] = mustTag(t, svc, fmt.Sprintf("depth_%d", i), catID).ID
 	}
-	for i := 0; i < chainLen-1; i++ {
-		mustAddImply(t, svc, tags[i], tags[i+1])
+	for i := 0; i < len(chain)-1; i++ {
+		mustAddImply(t, svc, chain[i], chain[i+1])
 	}
-	if _, err := svc.AddImplication(tags[chainLen-1], tags[0]); err != ErrImplicationCycle {
-		t.Errorf("close chain expected ErrImplicationCycle, got %v", err)
+	mustAddTag(t, svc, imgID, chain[0], false, nil)
+	if n := countRows(t, database, "image_tags WHERE image_id = ? AND is_implied = 1", imgID); n != MaxImplicationDepth {
+		t.Errorf("implied rows = %d, want %d", n, MaxImplicationDepth)
 	}
 }
 

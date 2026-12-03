@@ -233,10 +233,8 @@ func TestACopyStillReadingItsWeightsLeavesAReadyOneInUse(t *testing.T) {
 	p := usePool(t, "",
 		WorkerDef{Name: LocalWorker, Local: true, URL: serve(t, reading), Token: "tok"},
 		WorkerDef{Name: "gpu-box", URL: serve(t, ready), Token: "tok"})
-	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "wd" && !s.Available {
-			t.Errorf("wd = %+v, want it available on gpu-box", s)
-		}
+	if s := statusOf(t, "wd"); !s.Available {
+		t.Errorf("wd = %+v, want it available on gpu-box", s)
 	}
 	if jw := p.JobWorkers(); !slices.ContainsFunc(jw, func(w JobWorker) bool { return w.Name == "gpu-box" && slices.Contains(w.Holds, "wd") }) {
 		t.Errorf("job workers = %+v, want gpu-box holding wd", jw)
@@ -269,10 +267,8 @@ func TestWhatAWorkerSaidSurvivesARestartWithItOff(t *testing.T) {
 	if err != nil || len(views) != 2 {
 		t.Fatalf("labels with the worker off: %+v, %v", views, err)
 	}
-	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "wd" && (s.Available || s.Missing) {
-			t.Errorf("wd = %+v, want held but unavailable", s)
-		}
+	if s := statusOf(t, "wd"); s.Available || s.Missing {
+		t.Errorf("wd = %+v, want held but unavailable", s)
 	}
 }
 

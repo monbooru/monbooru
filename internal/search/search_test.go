@@ -256,7 +256,7 @@ func TestBuildWhere(t *testing.T) {
 			args: []any{"2024/jan", "2024/jan/%"}, in: []string{"folder_path", "LIKE"}},
 
 		{name: "FolderFilterEmpty", expr: FilterExpr{Key: "folder", Val: ""},
-			out: []string{"folder_path"}},
+			in: []string{"1=1"}, out: []string{"folder_path"}},
 		{name: "FolderOnlyFilter", expr: FilterExpr{Key: "folderonly", Val: "2024/jan"},
 			args: []any{"2024/jan"}, in: []string{"folder_path = ?"}},
 		{name: "FolderOnlyFilterEmpty", expr: FilterExpr{Key: "folderonly", Val: ""},
@@ -525,11 +525,14 @@ func TestExecute_FolderFilter(t *testing.T) {
 	ingestTestImage(t, database, env, "root.png")
 	ingestTestImage(t, database, env, "2024/sub.png")
 
-	mustExecute(t, database, Query{
+	res := mustExecute(t, database, Query{
 		Expr:  FilterExpr{Key: "folder", Val: ""},
 		Page:  1,
 		Limit: 40,
 	})
+	if res.Total != 2 {
+		t.Errorf("Total = %d, want 2", res.Total)
+	}
 }
 
 func ingestTestManga(t *testing.T, database *db.DB, env *searchEnv, name string, series string) int64 {
@@ -1971,15 +1974,15 @@ func TestFastTagTotal_Wildcards(t *testing.T) {
 		{"prefix", "blue", "prefix", [3]struct {
 			name  string
 			usage int
-		}{{"blue_eyes", 40000}, {"blue_hair", 20000}, {"green_eyes", 30}}},
+		}{{"blue_eyes", 40000}, {"blue_hair", 15000}, {"green_eyes", 30}}},
 		{"substring", "blue", "substring", [3]struct {
 			name  string
 			usage int
-		}{{"blue_eyes", 40000}, {"light_blue", 20000}, {"green_eyes", 30}}},
+		}{{"blue_eyes", 40000}, {"light_blue", 15000}, {"green_eyes", 30}}},
 		{"suffix", "_eyes", "suffix", [3]struct {
 			name  string
 			usage int
-		}{{"blue_eyes", 40000}, {"green_eyes", 20000}, {"blue_hair", 30}}},
+		}{{"blue_eyes", 40000}, {"green_eyes", 15000}, {"blue_hair", 30}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1994,8 +1997,8 @@ func TestFastTagTotal_Wildcards(t *testing.T) {
 			if !ok {
 				t.Fatalf("wildcard %s should hit fast path", tc.wildcard)
 			}
-			if n != 60000 {
-				t.Errorf("count = %d, want 60000", n)
+			if n != 55000 {
+				t.Errorf("count = %d, want 55000", n)
 			}
 		})
 	}
@@ -3491,13 +3494,11 @@ func TestExecute_SortOrder_GroupsBySeriesThenOrder(t *testing.T) {
 
 func TestExecute_FavFilter(t *testing.T) {
 	database, cfg := setupSearchDB(t)
-	ingestTestImage(t, database, cfg, "fav1.png")
+	ingestTestImage(t, database, cfg, "fav0.png")
+	fav := ingestTestImageWithID(t, database, cfg, "fav1.png")
+	mustExec(t, database.Write, `UPDATE images SET is_favorited = 1 WHERE id = ?`, fav)
 
-	expr := FilterExpr{Key: "fav", Val: "true"}
-	result := mustExecute(t, database, Query{Expr: expr, Page: 1, Limit: 40})
-	if result.Total != 0 {
-		t.Errorf("expected 0 favorited images, got %d", result.Total)
-	}
+	checkSearchIDs(t, database, "fav:true", []int64{fav})
 }
 
 func TestExecute_InboxFilter(t *testing.T) {

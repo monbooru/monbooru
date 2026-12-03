@@ -117,12 +117,15 @@ func TestPadAndResize_WhiteSquare_BlendsHalfTransparentOverWhite(t *testing.T) {
 	}
 }
 
-func TestPadAndResize_MeanColorAspect_TransparentTakesTheFill(t *testing.T) {
+func TestPadAndResize_TransparentTakesTheFill(t *testing.T) {
 	src := image.NewNRGBA(image.Rect(0, 0, 4, 4))
-	dst := padAndResize(src, 8, camieFill)
-	for i := 0; i < len(dst.Pix); i += 4 {
-		if dst.Pix[i] != camieFill[0] || dst.Pix[i+1] != camieFill[1] || dst.Pix[i+2] != camieFill[2] || dst.Pix[i+3] != 0xff {
-			t.Fatalf("pix %d = %v, want the fill %v", i, dst.Pix[i:i+4], camieFill)
+	for _, fill := range [][3]uint8{camieFill, white, {}} {
+		want := []uint8{fill[0], fill[1], fill[2], 0xff}
+		dst := padAndResize(src, 8, fill)
+		for i := 0; i < len(dst.Pix); i += 4 {
+			if !slices.Equal(dst.Pix[i:i+4], want) {
+				t.Fatalf("pix %d = %v, want the fill %v", i, dst.Pix[i:i+4], fill)
+			}
 		}
 	}
 }
@@ -156,47 +159,19 @@ func TestPadAndResize_CentresOnTheFill(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 100, 50))
 	for i := 0; i+3 < len(src.Pix); i += 4 {
 		src.Pix[i+0] = 0xff
-		src.Pix[i+1] = 0x00
-		src.Pix[i+2] = 0x00
 		src.Pix[i+3] = 0xff
 	}
-	dst := padAndResize(src, 64, camieFill)
-	if dst.Bounds().Dx() != 64 || dst.Bounds().Dy() != 64 {
-		t.Fatalf("size = %v, want 64x64", dst.Bounds())
-	}
-	stride := dst.Stride
-	off := func(x, y int) int { return y*stride + x*4 }
-	if dst.Pix[off(0, 0)+0] != camieFill[0] ||
-		dst.Pix[off(0, 0)+1] != camieFill[1] ||
-		dst.Pix[off(0, 0)+2] != camieFill[2] {
-		t.Errorf("top-left = (%d,%d,%d), want camie default %v",
-			dst.Pix[off(0, 0)], dst.Pix[off(0, 0)+1], dst.Pix[off(0, 0)+2], camieFill)
-	}
-	if dst.Pix[off(32, 32)+0] != 0xff ||
-		dst.Pix[off(32, 32)+1] != 0x00 ||
-		dst.Pix[off(32, 32)+2] != 0x00 {
-		t.Errorf("centre = (%d,%d,%d), want red",
-			dst.Pix[off(32, 32)], dst.Pix[off(32, 32)+1], dst.Pix[off(32, 32)+2])
-	}
-}
-
-func TestPadAndResize_TakesTheFillItIsGiven(t *testing.T) {
-	src := image.NewRGBA(image.Rect(0, 0, 100, 50))
-	for i := 0; i+3 < len(src.Pix); i += 4 {
-		src.Pix[i+0] = 0xff
-		src.Pix[i+3] = 0xff
-	}
-	dst := padAndResize(src, 64, [3]uint8{10, 20, 30})
-
-	if p := dst.Pix[0:3]; p[0] != 10 || p[1] != 20 || p[2] != 30 {
-		t.Errorf("override fill = %v, want (10,20,30)", p)
-	}
-}
-
-func TestPadAndResize_BlackFillIsKept(t *testing.T) {
-	src := image.NewRGBA(image.Rect(0, 0, 100, 50))
-	dst := padAndResize(src, 64, [3]uint8{0, 0, 0})
-	if p := dst.Pix[0:3]; p[0] != 0 || p[1] != 0 || p[2] != 0 {
-		t.Errorf("black fill = %v, want (0,0,0)", p)
+	for _, fill := range [][3]uint8{camieFill, white, {}} {
+		dst := padAndResize(src, 64, fill)
+		if dst.Bounds().Dx() != 64 || dst.Bounds().Dy() != 64 {
+			t.Fatalf("size = %v, want 64x64", dst.Bounds())
+		}
+		off := func(x, y int) int { return y*dst.Stride + x*4 }
+		if p := dst.Pix[off(0, 0) : off(0, 0)+3]; !slices.Equal(p, fill[:]) {
+			t.Errorf("top-left = %v, want the fill %v", p, fill)
+		}
+		if p := dst.Pix[off(32, 32) : off(32, 32)+3]; !slices.Equal(p, []uint8{0xff, 0, 0}) {
+			t.Errorf("centre = %v on the fill %v, want red", p, fill)
+		}
 	}
 }

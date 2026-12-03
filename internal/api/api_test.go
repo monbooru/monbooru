@@ -724,13 +724,13 @@ func TestCreateImage_JSONPath(t *testing.T) {
 
 	imgPath := env.writePNG(t, "new_api.png", 15, 15)
 
-	body, _ := json.Marshal(map[string]any{
+	resp := createImageJSON(t, env, map[string]any{
 		"path": imgPath,
 		"tags": []string{"test_tag"},
-	})
-	w := doJSON(env.mux, "POST", "/api/v1/images", body)
-
-	wantCode(t, w, http.StatusCreated)
+	}, http.StatusCreated)
+	if n, _ := findImageTag(t, env, int64(resp["id"].(float64)), "test_tag"); n == "" {
+		t.Error("the create did not apply its tag")
+	}
 }
 
 func TestCreateImage_JSONPath_Duplicate(t *testing.T) {
@@ -2462,7 +2462,12 @@ func TestCreateImage_Multipart(t *testing.T) {
 
 	w := env.postUpload(t, "upload.png", pngFileBytes(t, 12, 12), map[string]string{"tags": `["multipart_tag"]`})
 
-	wantCode(t, w, http.StatusCreated)
+	mustCode(t, w, http.StatusCreated)
+	var created map[string]any
+	mustDecode(t, w, &created)
+	if n, _ := findImageTag(t, env, int64(created["id"].(float64)), "multipart_tag"); n == "" {
+		t.Error("the upload did not apply its tag")
+	}
 }
 
 func TestCreateImage_Multipart_RefusesANameOnTheIgnoreList(t *testing.T) {
@@ -2576,16 +2581,6 @@ func TestCreateImage_Multipart_MissingFile(t *testing.T) {
 	wantCode(t, w, http.StatusBadRequest)
 }
 
-func TestListTags_WithCategory(t *testing.T) {
-	env := newTestEnv(t)
-
-	w := env.do("GET", "/api/v1/tags?category=general")
-
-	wantCode(t, w, http.StatusOK)
-	body := w.Body.String()
-	wantIn(t, body, "results")
-}
-
 func listTagsMatchingNothing(t *testing.T, query string) {
 	t.Helper()
 	env := newTestEnv(t)
@@ -2641,6 +2636,8 @@ func TestListTags_SortOrderAndUsedBy(t *testing.T) {
 		"sort=name&used_by=my_app":     {"blue_sky", "cloud"},
 		"sort=name&used_by=api":        {"red_hair"},
 		"sort=name&used_by=nobody_yet": nil,
+		"sort=name&category=general":   {"blue_sky", "cloud", "red_hair"},
+		"sort=name&category=artist":    nil,
 	} {
 		if got := names(query); !slices.Equal(got, want) {
 			t.Errorf("%s = %v, want %v", query, got, want)
