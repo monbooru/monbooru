@@ -37,6 +37,9 @@ func TransferOneImage(srcCx, dstCx *library.Gallery, id int64, removeAfter bool)
 	if isMissing == 1 || statErr != nil || !gallery.NamedInside(srcCx.GalleryPath, canonPath) {
 		return 0, fmt.Errorf("file missing from disk")
 	}
+	if err := gallery.RootReadable(dstCx.Boundary().Root()); err != nil {
+		return 0, fmt.Errorf("target %w", err)
+	}
 
 	groups, err := transferTagGroups(srcCx.Handle, dstCx.Handle, id)
 	if err != nil {

@@ -3,7 +3,9 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"image/color"
 	"image/jpeg"
@@ -19,6 +21,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/models"
 )
 
 func seedManga(t *testing.T, srv *Server, name string, pages [][]byte) int64 {
@@ -743,6 +746,52 @@ func TestExtractMangaPage_RejectsOutOfRangeAndNonManga(t *testing.T) {
 	plain := seedImage(t, srv, "plain.png", 10, 10)
 	if w := extractPage(t, srv, plain, 1); w.Code != http.StatusNotFound {
 		t.Errorf("non-cbz row: status %d, want 404", w.Code)
+	}
+}
+
+func unmountedManga(t *testing.T, srv *Server) *models.Image {
+	t.Helper()
+	cx := srv.active()
+	id := seedManga(t, srv, "away.cbz", blankPages(t, 2))
+	img, err := loadImage(context.Background(), cx.DB, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := 1; n <= 2; n++ {
+		if _, err := gallery.EnsureMangaPage(cx.ThumbnailsPath, img.CanonicalPath, id, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(cx.GalleryPath, cx.GalleryPath+".unmounted"); err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+func TestExtractMangaPage_RefusedIntoAnUnreadableRoot(t *testing.T) {
+	srv := newTestServer(t)
+	img := unmountedManga(t, srv)
+
+	if w := extractPage(t, srv, img.ID, 1); w.Code < 400 {
+		t.Errorf("extract answered %d, want it refused", w.Code)
+	}
+	if _, err := os.Stat(srv.active().GalleryPath); !os.IsNotExist(err) {
+		t.Errorf("the gallery root was created again (%v)", err)
+	}
+	if n := countRows(t, srv.db(), "images WHERE origin = 'extract'"); n != 0 {
+		t.Errorf("extracted rows = %d, want 0", n)
+	}
+}
+
+func TestMangaCollection_RefusedIntoAnUnreadableRoot(t *testing.T) {
+	srv := newTestServer(t)
+	img := unmountedManga(t, srv)
+
+	if _, _, err := srv.runMangaCollection(context.Background(), srv.active(), img, "set", "", gallery.Naming{}); !errors.Is(err, gallery.ErrRootUnreadable) {
+		t.Errorf("generate = %v, want ErrRootUnreadable", err)
+	}
+	if _, err := os.Stat(srv.active().GalleryPath); !os.IsNotExist(err) {
+		t.Errorf("the gallery root was created again (%v)", err)
 	}
 }
 

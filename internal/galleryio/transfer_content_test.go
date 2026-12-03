@@ -344,6 +344,34 @@ func TestTransferOneImage_MoveRestoresATargetFileThatVanished(t *testing.T) {
 	}
 }
 
+func TestTransferOneImage_MoveIntoAnUnreadableTargetIsRefused(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		src, dst := newGalleryPair(t)
+		if held {
+			writeImage(t, dst, "art/dup.png", makePNGBytes(t, 8, 8, 5, 6, 7))
+		}
+		img := seedRichImage(t, src)
+		if err := os.Rename(dst.GalleryPath, dst.GalleryPath+".unmounted"); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
+
+		if !errors.Is(err, gallery.ErrRootUnreadable) {
+			t.Errorf("held=%v: transfer = %v, want ErrRootUnreadable", held, err)
+		}
+		if _, err := os.Stat(dst.GalleryPath); !os.IsNotExist(err) {
+			t.Errorf("held=%v: the target root was created again (%v)", held, err)
+		}
+		if _, err := os.Stat(img.CanonicalPath); err != nil {
+			t.Errorf("held=%v: the source file went with a refused move: %v", held, err)
+		}
+		if countRows(t, src.DB, "images WHERE id = ?", img.ID) != 1 {
+			t.Errorf("held=%v: the source row went with a refused move", held)
+		}
+	}
+}
+
 func flaggedTarget(t *testing.T, dst gallery.Handle) (int64, string) {
 	t.Helper()
 	dupPath := filepath.Join(dst.GalleryPath, "dup.png")
