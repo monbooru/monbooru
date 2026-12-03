@@ -89,7 +89,7 @@ func (g *gallery) image(tagged ...string) int64 {
 	var id int64
 	if err := g.DB.Write.QueryRow(
 		`INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES (?, ?, 'png', 100) RETURNING id`,
-		fmt.Sprintf("%s-%064d", g.Name, g.images)[:64], fmt.Sprintf("/%s/%d.png", g.Name, g.images),
+		fmt.Sprintf("%064d", g.images), fmt.Sprintf("/%s/%d.png", g.Name, g.images),
 	).Scan(&id); err != nil {
 		g.t.Fatal(err)
 	}
