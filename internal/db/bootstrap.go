@@ -269,8 +269,10 @@ func Bootstrap(db *DB) error {
 	b.ensureColumn("tags", "rejected_drops", `ALTER TABLE tags ADD COLUMN rejected_drops INTEGER NOT NULL DEFAULT 0`)
 	b.ensureColumn("tags", "is_global", `ALTER TABLE tags ADD COLUMN is_global INTEGER NOT NULL DEFAULT 0`)
 	b.exec("create idx_tags_global", `CREATE INDEX IF NOT EXISTS idx_tags_global ON tags(id) WHERE is_global = 1`)
-	// An earlier build's bodies inserted with OR IGNORE.
-	b.triggers(b.queryInt("probe the global tag triggers", `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%INSERT OR IGNORE INTO global_tag_%'`) > 0,
+	// An earlier build's bodies inserted with OR IGNORE, and its category
+	// rename left out the aliases of a global tag.
+	b.triggers(b.queryInt("probe the global tag triggers", `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'
+		AND (sql LIKE '%INSERT OR IGNORE INTO global_tag_%' OR (name = 'trg_tag_categories_global_au' AND sql NOT LIKE '%global_tag_removals%'))`) > 0,
 		globalTagTriggers())
 	// The ComfyTermsVersion its terms were derived under; 0 = never indexed.
 	b.ensureColumn("comfyui_metadata", "terms_version",
@@ -479,7 +481,13 @@ func globalTagTriggers() []trigger {
 		{"trg_tag_categories_global_au", "AFTER UPDATE OF name ON tag_categories WHEN NEW.name != OLD.name",
 			`INSERT INTO global_tag_changes (tag_id, name, category)
 			SELECT t.id, t.name, OLD.name FROM tags t
-			 WHERE t.category_id = NEW.id AND t.is_global = 1 AND t.is_alias = 0 AND ` + quiet + fresh("t.id")},
+			 WHERE t.category_id = NEW.id AND t.is_global = 1 AND t.is_alias = 0 AND ` + quiet + fresh("t.id") + `;
+			INSERT INTO global_tag_changes (tag_id, name, category)
+			SELECT DISTINCT t.id, t.name, c.name FROM tags a JOIN tags t ON t.id = a.canonical_tag_id JOIN tag_categories c ON c.id = t.category_id
+			 WHERE a.category_id = NEW.id AND a.is_alias = 1 AND t.category_id != NEW.id AND t.is_global = 1 AND ` + quiet + fresh("t.id") + `;
+			INSERT INTO global_tag_removals (tag_id, kind, name, category)
+			SELECT t.id, 'alias', a.name, OLD.name FROM tags a JOIN tags t ON t.id = a.canonical_tag_id
+			 WHERE a.category_id = NEW.id AND a.is_alias = 1 AND t.category_id != NEW.id AND t.is_global = 1 AND ` + quiet + gone("t.id", "alias", "a.name", "OLD.name")},
 	}
 }
 

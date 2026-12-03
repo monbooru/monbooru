@@ -1148,3 +1148,33 @@ func TestBootstrap_ReplacesTheGlobalTagTriggersOfAnEarlierBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestBootstrap_ACategoryRenameRecordsTheGlobalTagOfAnAliasInIt(t *testing.T) {
+	db := openTestDB(t)
+	mustBootstrap(t, db)
+	mustExec(t, db.Write, `DROP TRIGGER trg_tag_categories_global_au;
+		CREATE TRIGGER trg_tag_categories_global_au AFTER UPDATE OF name ON tag_categories WHEN NEW.name != OLD.name
+		BEGIN
+			INSERT INTO global_tag_changes (tag_id, name, category)
+			SELECT t.id, t.name, OLD.name FROM tags t
+			 WHERE t.category_id = NEW.id AND t.is_global = 1 AND t.is_alias = 0 AND NOT EXISTS (SELECT 1 FROM global_tag_applying)
+			   AND NOT EXISTS (SELECT 1 FROM global_tag_changes WHERE tag_id = t.id);
+		END`)
+	mustExec(t, db.Write, `INSERT INTO tag_categories (id, name) VALUES (50, 'studio')`)
+	mustExec(t, db.Write, `INSERT INTO tags (id, name, category_id, is_global) VALUES (101, 'animation', (SELECT id FROM tag_categories WHERE name = 'general'), 1)`)
+	mustExec(t, db.Write, `INSERT INTO tags (id, name, category_id, is_alias, canonical_tag_id) VALUES (110, 'anim', 50, 1, 101), (111, 'animu', 50, 1, 101)`)
+	mustExec(t, db.Write, `DELETE FROM global_tag_changes`)
+
+	mustBootstrap(t, db)
+	mustExec(t, db.Write, `UPDATE tag_categories SET name = 'maker' WHERE id = 50`)
+	if got := globalChanges(t, db); !slices.Equal(got, []string{"101 general:animation"}) {
+		t.Errorf("recorded %v, want the global tag the aliases point at", got)
+	}
+	removals, err := QueryStrings(db.Read, `SELECT tag_id || ' ' || kind || ' ' || category || ':' || name FROM global_tag_removals ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"101 alias studio:anim", "101 alias studio:animu"}; !slices.Equal(removals, want) {
+		t.Errorf("removals = %v, want %v", removals, want)
+	}
+}

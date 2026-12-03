@@ -368,6 +368,22 @@ func TestACategoryRenameFollowsAsARename(t *testing.T) {
 	want(t, "main image", main.tagsOn(pic), "bodyparts:tail")
 }
 
+func TestACategoryRenameHoldingOnlyAnAliasFollows(t *testing.T) {
+	a, b := open(t, "a"), open(t, "b")
+	all := sides(a, b)
+	a.alias("studio:anim", "animation")
+	makeGlobal(t, a, all, false, "animation")
+
+	if err := a.Tags.RenameCategory(a.category("studio"), "maker"); err != nil {
+		t.Fatal(err)
+	}
+	if skipped := push(t, all); len(skipped) != 0 {
+		t.Fatalf("skipped %v", skipped)
+	}
+	want(t, "b aliases", b.aliases("animation"), "maker:anim")
+	want(t, "a pending", a.pending())
+}
+
 func TestACategoryMoveLeavesTheOldCategoryWhereItHoldsMore(t *testing.T) {
 	for name, local := range map[string]bool{"a local tag beside": true, "a global tag left behind": false} {
 		main, second := open(t, "main"), open(t, "second")
