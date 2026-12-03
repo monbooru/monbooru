@@ -1962,11 +1962,19 @@ document.addEventListener('click', function(e) {
   if (!btn) return;
   e.preventDefault();
   btn.disabled = true;
-  fetch('/internal/search/ids?q=' + encodeURIComponent(btn.dataset.clusterAll), {
-    headers: {'Accept': 'application/json'},
+  var headers = pageHeaders();
+  headers['Accept'] = 'application/json';
+  fetch('/internal/search/ids', {
+    method: 'POST',
+    headers: headers,
+    body: new URLSearchParams({q: btn.dataset.clusterAll, _csrf: getCSRFToken()}).toString(),
   }).then(function(res) {
     if (sessionLost(res)) {
       showLoginNotice();
+      return null;
+    }
+    if (res.status === 409 && res.headers.get('X-Monbooru-Gallery')) {
+      res.text().then(showPageNotice);
       return null;
     }
     if (!res.ok) throw new Error('ids');
@@ -2316,6 +2324,12 @@ function activeGallery() {
   return (document.body && document.body.dataset.gallery) || '';
 }
 
+function pageHeaders() {
+  var headers = {'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': getCSRFToken()};
+  if (activeGallery()) headers['X-Monbooru-Gallery'] = activeGallery();
+  return headers;
+}
+
 // From the URL, not the box, which may hold an unsubmitted query. Sort
 // and page stay out so paging keeps the pick.
 function selectionKey() {
@@ -2348,18 +2362,13 @@ function pruneSelection() {
   if (away.length === 0) return;
   var key = selectionKey();
   var q = new URLSearchParams(location.search).get('q') || '';
-  var csrf = getCSRFToken();
-  var headers = {
-    'Accept': 'application/json',
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'HX-Request': 'true',
-    'X-CSRF-Token': csrf,
-  };
-  if (activeGallery()) headers['X-Monbooru-Gallery'] = activeGallery();
+  var headers = pageHeaders();
+  headers['Accept'] = 'application/json';
+  headers['HX-Request'] = 'true';
   fetch('/internal/search/ids', {
     method: 'POST',
     headers: headers,
-    body: new URLSearchParams({q: q, ids: away.join(','), _csrf: csrf}).toString(),
+    body: new URLSearchParams({q: q, ids: away.join(','), _csrf: getCSRFToken()}).toString(),
   }).then(function(res) {
     return res.ok ? res.json() : null;
   }).then(function(data) {
@@ -3259,12 +3268,10 @@ function confirmBatchSimple(prefix, endpoint, extraParams, failMsg, consumesScop
 // takes the answer).
 function postForm(url, params, opts) {
   opts = opts || {};
-  var csrf = getCSRFToken();
   var body = params instanceof URLSearchParams ? params : new URLSearchParams(params || {});
-  body.append('_csrf', csrf);
-  var headers = {'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': csrf};
+  body.append('_csrf', getCSRFToken());
+  var headers = pageHeaders();
   if (opts.hx) headers['HX-Request'] = 'true';
-  if (activeGallery()) headers['X-Monbooru-Gallery'] = activeGallery();
   var flash = opts.flashId ? document.getElementById(opts.flashId) : null;
   var p = fetch(url, {
     method: opts.method || 'POST',
