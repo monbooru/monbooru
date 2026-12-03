@@ -53,6 +53,7 @@ type tagsPageData struct {
 	ZeroOnly        bool
 	Scope           string
 	OtherGalleries  []string
+	Filter          []queryParam
 	BackQS          string
 	RowsOnly        bool
 	DistinctOf      map[int64][]tags.DistinctPartner
@@ -246,6 +247,7 @@ func (s *Server) tagsHandler(w http.ResponseWriter, r *http.Request) {
 		ZeroOnly:        p.ZeroOnly,
 		Scope:           p.Scope,
 		OtherGalleries:  sideNames(s.globalSides(), s.activeGallery()),
+		Filter:          p.filterQuery(),
 		BackQS:          p.backQS(),
 		RowsOnly:        rowsOnly,
 	}
@@ -340,6 +342,24 @@ func (s *Server) tagListingFilter(p tagListingParams) tags.TagFilter {
 		}
 	}
 	return f
+}
+
+type queryParam struct{ Key, Value string }
+
+func (p tagListingParams) filterQuery() []queryParam {
+	zero := "0"
+	if p.ZeroOnly {
+		zero = "only"
+	} else if p.ShowZero {
+		zero = "1"
+	}
+	folded := ""
+	if p.Folded {
+		folded = "1"
+	}
+	return []queryParam{{"q", p.Prefix}, {"sort", p.Sort}, {"order", p.Order}, {"cat", p.CatID}, {"origin", p.Origin},
+		{"used_by", p.UsedBy}, {"type", p.Type}, {"created_after", p.CreatedAfter}, {"conflicts", p.Conflicts},
+		{"stale", p.Stale}, {"folded", folded}, {"scope", p.Scope}, {"show_zero", zero}}
 }
 
 func (p tagListingParams) backQS() string {

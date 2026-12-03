@@ -59,6 +59,27 @@ func templateFuncs() template.FuncMap {
 			return template.URL(url.QueryEscape(s))
 		},
 		"qval": search.QuoteValue,
+		"tagsHref": func(filter []queryParam, kv ...any) template.URL {
+			over := map[string]string{}
+			for i := 0; i+1 < len(kv); i += 2 {
+				over[fmt.Sprint(kv[i])] = fmt.Sprint(kv[i+1])
+			}
+			parts := make([]string, len(filter))
+			for i, p := range filter {
+				v, ok := over[p.Key]
+				if !ok {
+					v = p.Value
+				}
+				parts[i] = p.Key + "=" + url.QueryEscape(v)
+			}
+			return template.URL("/tags?" + strings.Join(parts, "&"))
+		},
+		"toggle": func(cur, v string) string {
+			if cur == v {
+				return ""
+			}
+			return v
+		},
 		"pct":  func(f float64) int { return int(math.Round(f * 100)) },
 		"list": func(vs ...any) []any { return vs },
 		"groupByCategory": func(tagList []models.Tag) []tagGroup {
