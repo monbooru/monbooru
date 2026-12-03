@@ -317,6 +317,32 @@ func TestApplyLightReplace_SkipsAMissingEntryWhoseTypeCannotBeTold(t *testing.T)
 	}
 }
 
+func TestApplyLightReplace_ASecondMissingPathOfOneShaIsACopy(t *testing.T) {
+	cx := newGallery(t, t.TempDir(), "stock")
+	if err := cx.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("a", 64)
+	mf := LightManifest{Version: LightManifestVersion, Images: []LightManifestImage{
+		{SHA256: sha, Path: "a.png", Tags: []string{"x"}},
+		{SHA256: sha, Path: "b.png", Tags: []string{"y"}},
+	}}
+	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, noQuiesce); err != nil {
+		t.Fatalf("ApplyLightReplace: %v", err)
+	}
+	database, err := db.Open(cx.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	if n := countRows(t, database, "image_paths WHERE is_canonical = 1"); n != 1 {
+		t.Errorf("canonical paths = %d, want 1", n)
+	}
+	if n := countRows(t, database, "image_paths WHERE is_canonical = 0 AND path LIKE '%b.png'"); n != 1 {
+		t.Errorf("copy paths for b.png = %d, want 1", n)
+	}
+}
+
 func TestExportGalleryDB_ProducesValidSQLite(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	seedExportFixture(t, cx)

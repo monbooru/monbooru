@@ -443,6 +443,7 @@ func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin strin
 	folder := gallery.FolderPath(galleryPath, path)
 	var id int64
 	if err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+		canonical := 1
 		err := tx.QueryRow(
 			`INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size,
 			                    is_missing, source_type, origin)
@@ -452,6 +453,7 @@ func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin strin
 			sha, path, folder, ft, models.SourceTypeNone, origin,
 		).Scan(&id)
 		if err == sql.ErrNoRows {
+			canonical = 0
 			if id, err = gallery.ImageIDBySHA(tx, sha); err != nil {
 				return fmt.Errorf("fetch existing sha: %w", err)
 			}
@@ -459,8 +461,8 @@ func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin strin
 			return err
 		}
 		_, err = tx.Exec(
-			`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 1)`,
-			id, path,
+			`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, ?)`,
+			id, path, canonical,
 		)
 		return err
 	}); err != nil {
