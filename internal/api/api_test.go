@@ -2653,6 +2653,10 @@ func TestListTags_UnknownTypeMatchesNothing(t *testing.T) {
 	listTagsMatchingNothing(t, "type=nope")
 }
 
+func TestListTags_UnknownScopeMatchesNothing(t *testing.T) {
+	listTagsMatchingNothing(t, "scope=globl")
+}
+
 func TestAddImageTags_WriteFailureIs500(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "tag_write_fail.png", 10, 10)
