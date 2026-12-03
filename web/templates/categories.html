@@ -190,6 +190,10 @@ function openCatDeleteDialog(catId, catName) {
         showLoginNotice();
         return null;
       }
+      if (!r.ok) {
+        r.text().then(function(t) { setFlashText(document.getElementById('cat-flash'), 'err', t); });
+        return null;
+      }
       return r.json();
     })
     .then(function(data) {
