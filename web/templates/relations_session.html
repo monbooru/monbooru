@@ -381,27 +381,18 @@
     e.preventDefault();
     if (!e.deltaY) return;
     var p = stagePoint(e);
-    // A 100px wheel notch is about 1.2x; deltaMode 1 counts lines.
-    var dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-    setZoom(zoom * Math.exp(-dy * 0.0018), p.x, p.y);
+    setZoom(zoom * wheelZoomFactor(e), p.x, p.y);
   }
 
   // Zoomed in, one finger or the mouse pans and the split moves by its
   // handle; two fingers pinch.
   var points = {}, drag = null, lastTap = 0;
-  function pinchOf() {
-    var p = Object.values(points);
-    return {
-      x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2,
-      dist: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
-    };
-  }
   function startDrag(e) {
     if (e.button !== 0) return;
     compareStage.setPointerCapture(e.pointerId);
     var p = points[e.pointerId] = stagePoint(e);
     if (Object.keys(points).length === 2) {
-      drag = {pinch: pinchOf()};
+      drag = {pinch: pinchOf(points)};
       return;
     }
     var pan = zoom > 1 && !e.target.closest('.compare-divider-handle');
@@ -414,7 +405,7 @@
     var p = points[e.pointerId] = stagePoint(e);
     drag.moved = true;
     if (drag.pinch) {
-      var now = pinchOf();
+      var now = pinchOf(points);
       panX += now.x - drag.pinch.x;
       panY += now.y - drag.pinch.y;
       setZoom(zoom * now.dist / drag.pinch.dist, now.x, now.y);

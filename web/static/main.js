@@ -371,6 +371,20 @@ function handlePagesGridKey(e) {
   return false;
 }
 
+function pinchOf(points) {
+  var p = Object.values(points);
+  return {
+    x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2,
+    dist: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
+  };
+}
+
+// A 100px wheel notch is about 1.2x; deltaMode 1 counts lines.
+function wheelZoomFactor(e) {
+  var dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+  return Math.exp(-dy * 0.0018);
+}
+
 function zoomer(stage, opts) {
   var img = null;
   var scale = 1, tx = 0, ty = 0;
@@ -451,13 +465,6 @@ function zoomer(stage, opts) {
     tx0 = tx; ty0 = ty;
     stage.classList.add('grabbing');
   }
-  function pinchOf() {
-    var p = Object.values(points);
-    return {
-      x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2,
-      dist: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
-    };
-  }
   function onPointerEnd(e) {
     if (!points[e.pointerId]) return;
     delete points[e.pointerId];
@@ -483,9 +490,7 @@ function zoomer(stage, opts) {
     e.preventDefault();
     if (!e.deltaY) return;
     var c = fromCenter(e.clientX, e.clientY);
-    // A 100px wheel notch is about 1.2x; deltaMode 1 counts lines.
-    var dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-    zoomAt(c.x, c.y, Math.exp(-dy * 0.0018));
+    zoomAt(c.x, c.y, wheelZoomFactor(e));
   }, { passive: false });
   stage.addEventListener('pointerdown', function (e) {
     if (e.button !== 0 || !img) return;
@@ -494,7 +499,7 @@ function zoomer(stage, opts) {
     if (!side) stage.setPointerCapture(e.pointerId);
     points[e.pointerId] = { x: e.clientX, y: e.clientY };
     if (Object.keys(points).length === 2) {
-      pinch = pinchOf();
+      pinch = pinchOf(points);
       pressed = false;
       panning = false;
       return;
@@ -509,7 +514,7 @@ function zoomer(stage, opts) {
     if (!points[e.pointerId]) return;
     points[e.pointerId] = { x: e.clientX, y: e.clientY };
     if (pinch) {
-      var now = pinchOf();
+      var now = pinchOf(points);
       var c = fromCenter(now.x, now.y);
       tx += now.x - pinch.x;
       ty += now.y - pinch.y;
