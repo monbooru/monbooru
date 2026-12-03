@@ -33,19 +33,36 @@ type LightManifest struct {
 }
 
 func readLightManifest(path string) (LightManifest, error) {
+	mf := LightManifest{Version: LightManifestVersion}
+	err := eachLightManifestImage(path, func(r LightManifestImage) error {
+		mf.Images = append(mf.Images, r)
+		return nil
+	})
+	return mf, err
+}
+
+func eachLightManifestImage(path string, row func(LightManifestImage) error) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return LightManifest{}, fmt.Errorf("open tags.json: %w", err)
+		return fmt.Errorf("open tags.json: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	var mf LightManifest
-	if err := json.NewDecoder(f).Decode(&mf); err != nil {
-		return mf, fmt.Errorf("decode tags.json: %w", err)
+	version := 0
+	if err := decodeSections(f, func(key string, dec *json.Decoder) error {
+		switch key {
+		case "version":
+			return decodeValue(dec, &version)
+		case "images":
+			return streamArray(dec, row)
+		}
+		return skipValue(dec)
+	}); err != nil {
+		return err
 	}
-	if mf.Version != LightManifestVersion {
-		return mf, fmt.Errorf("unsupported light export version %d (expected %d)", mf.Version, LightManifestVersion)
+	if version != LightManifestVersion {
+		return fmt.Errorf("unsupported light export version %d (expected %d)", version, LightManifestVersion)
 	}
-	return mf, nil
+	return nil
 }
 
 // ImportSourceNative is the tagger_name of native imports; compat imports
@@ -199,7 +216,15 @@ func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsP
 		return 0, err
 	}
 	leftOut, err := extractPlanned(b, files, dsts, maxBytes)
-	if rebuildErr := rebuildFromLightManifest(dbPath, b, thumbsPath, mf.Images, source); err == nil {
+	each := func(row func(LightManifestImage) error) error {
+		for _, r := range mf.Images {
+			if err := row(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if rebuildErr := rebuildFromLightManifest(dbPath, b, thumbsPath, each, source); err == nil {
 		err = rebuildErr
 	}
 	return leftOut, err
@@ -322,19 +347,20 @@ func resetThumbs(thumbsPath string) error {
 }
 
 func replaceFromLightManifest(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, quiesce func() error) error {
-	mf, err := readLightManifest(srcPath)
-	if err != nil {
+	if err := eachLightManifestImage(srcPath, func(LightManifestImage) error { return nil }); err != nil {
 		return err
 	}
 	if err := quiesce(); err != nil {
 		return err
 	}
-	return rebuildFromLightManifest(dbPath, b, thumbsPath, mf.Images, ImportSourceNative)
+	return rebuildFromLightManifest(dbPath, b, thumbsPath, func(row func(LightManifestImage) error) error {
+		return eachLightManifestImage(srcPath, row)
+	}, ImportSourceNative)
 }
 
 // The caller quiesces the gallery first: the build's manga pages land in the
 // live cache under the new ids, so it is cleared before and after a failure.
-func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath string, images []LightManifestImage, source string) (err error) {
+func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath string, each func(func(LightManifestImage) error) error, source string) (err error) {
 	mangaCache := gallery.MangaCacheDir(thumbsPath)
 	if err := os.RemoveAll(mangaCache); err != nil {
 		return fmt.Errorf("clear manga cache: %w", err)
@@ -361,48 +387,48 @@ func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath str
 		if err := db.Bootstrap(database); err != nil {
 			return fmt.Errorf("bootstrap: %w", err)
 		}
-		ingestLightManifestEntries(database, b, newThumbs, images, source)
-		return nil
+		return ingestLightManifestEntries(database, b, newThumbs, each, source)
 	})
 }
 
 // An entry with no file on disk still gets an is_missing row to keep its tags.
-func ingestLightManifestEntries(database *db.DB, b *gallery.Boundary, thumbsPath string, entries []LightManifestImage, source string) {
+func ingestLightManifestEntries(database *db.DB, b *gallery.Boundary, thumbsPath string, each func(func(LightManifestImage) error) error, source string) error {
 	galleryPath := b.Root()
 	tagSvc := tags.New(database, nil)
 	h := gallery.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbsPath, DB: database, TagSvc: tagSvc}
 	generalID := LookupCategoryID(database, "general")
-	for _, r := range entries {
+	return each(func(r LightManifestImage) error {
 		path, err := SafeArchiveDest(galleryPath, r.Path)
 		if err != nil {
 			logx.Warnf("light import: skipping entry %q: %v", r.Path, err)
-			continue
+			return nil
 		}
 		_, statErr := os.Stat(path)
 		if statErr != nil && models.ExtFileType(path) == "" {
 			logx.Warnf("light import: skipping %q: its type cannot be told without the file, so its tags are not kept", r.Path)
-			continue
+			return nil
 		}
 		if statErr != nil || gallery.LeftOut(b, path) {
 			imgID, err := insertMissingImageRow(database, r.SHA256, path, galleryPath, source)
 			if err != nil {
 				logx.Warnf("light import: record missing %q: %v", r.Path, err)
-				continue
+				return nil
 			}
 			applyImportTagsToImage(database, tagSvc, imgID, r.Tags, generalID, source)
-			continue
+			return nil
 		}
 		if _, err := gallery.DetectFileType(path); err != nil {
 			logx.Warnf("light import: unsupported file %q: %v", r.Path, err)
-			continue
+			return nil
 		}
 		img, _, err := gallery.Ingest(h, path, source)
 		if err != nil {
 			logx.Warnf("light import: ingest %q: %v", r.Path, err)
-			continue
+			return nil
 		}
 		applyImportTagsToImage(database, tagSvc, img.ID, r.Tags, generalID, source)
-	}
+		return nil
+	})
 }
 
 func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin string) (int64, error) {
