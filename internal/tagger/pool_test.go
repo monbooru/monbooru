@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -253,11 +254,11 @@ func TestWhatAWorkerSaidSurvivesARestartWithItOff(t *testing.T) {
 	dir := t.TempDir()
 	f := newFake(t, fakeModel{name: "wd", labels: labelsOf("1girl", "solo"), mappings: []worker.Mapping{{Source: "solo", Category: ""}}})
 	url := serve(t, f)
-	usePool(t, dir, WorkerDef{Name: "a", URL: url, Token: "tok"})
+	first := usePool(t, dir, WorkerDef{Name: "a", URL: url, Token: "tok"})
 	f.Mu.Lock()
 	f.Token = "changed"
 	f.Mu.Unlock()
-	time.Sleep(50 * time.Millisecond)
+	waitFor(t, func() bool { _, err := os.Stat(first.cachePath("a")); return err == nil })
 
 	usePool(t, dir, WorkerDef{Name: "a", URL: url, Token: "tok"})
 	if !WorkersDescribed() {
@@ -290,9 +291,9 @@ func TestAnInteractiveCallPassesTheBatchOnes(t *testing.T) {
 	call("first", worker.PriorityBatch)
 	waitFor(t, func() bool { return c.n() == 1 })
 	call("batch", worker.PriorityBatch)
-	time.Sleep(20 * time.Millisecond)
+	waitFor(t, func() bool { return p.Load().Waiting == 1 })
 	call("interactive", worker.PriorityInteractive)
-	time.Sleep(20 * time.Millisecond)
+	waitFor(t, func() bool { return p.Load().Waiting == 2 })
 	close(c.gate)
 	wg.Wait()
 	close(order)
@@ -363,9 +364,7 @@ func TestAGlanceLeavesAWorkerThatIsTaggingAlone(t *testing.T) {
 		_, err := tagOne(t, p, worker.PriorityBatch)
 		done <- err
 	}()
-	for c.n() == 0 {
-		time.Sleep(time.Millisecond)
-	}
+	waitFor(t, func() bool { return c.n() > 0 })
 	c.f.Mu.Lock()
 	c.f.Models = append(c.f.Models, worker.Model{Name: "joytag", Kind: worker.KindTagger, Digest: "d-joytag", Ready: true})
 	c.f.Mu.Unlock()

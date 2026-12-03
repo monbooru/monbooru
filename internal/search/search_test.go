@@ -4750,14 +4750,8 @@ func TestExecute_CachesFullMatchListOnMultiPage(t *testing.T) {
 	if res.Total != 5 || len(res.Results) != 2 {
 		t.Fatalf("page 1 result: total=%d len=%d, want 5/2", res.Total, len(res.Results))
 	}
-	var cached []int64
-	var ok bool
-	for i := 0; i < 100; i++ {
-		if cached, ok = testSource(database).Cache.get(q.listKey(Source{})); ok {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitForFan(t, testSource(database).Cache, q.listKey(Source{}))
+	cached, ok := testSource(database).Cache.get(q.listKey(Source{}))
 	if !ok {
 		t.Fatal("multi-page render did not populate the cache")
 	}
