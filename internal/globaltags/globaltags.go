@@ -540,17 +540,73 @@ func Push(ctx context.Context, sides []Side) ([]Skip, error) {
 				left[sk.Tag] = true
 			}
 		}
-		var done []int64
+		var done, kept []int64
 		for _, id := range changed {
 			if t := cx.byID[id]; t == nil || !left[t.key] {
 				done = append(done, id)
+			} else {
+				kept = append(kept, id)
 			}
 		}
 		if err := forget(s, done); err != nil {
 			return skipped, err
 		}
+		if err := narrow(cx, ordered, kept); err != nil {
+			return skipped, err
+		}
 	}
 	return skipped, nil
+}
+
+// narrow rewrites each kept record to what a gallery still lacks: the
+// tag's current name once every gallery holds it under that name, and the
+// removals some gallery has not applied.
+func narrow(cx *catalog, sides []Side, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var others []*catalog
+	for _, s := range sides {
+		if s.Name == cx.side.Name {
+			continue
+		}
+		c, err := load(s)
+		if err != nil {
+			return err
+		}
+		others = append(others, c)
+	}
+	tx, err := cx.side.DB.Write.Begin()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		t := cx.byID[id]
+		moved := t.global && cx.known[id] != t.key
+		for _, y := range others {
+			if d := counterpart(cx, y, id); d == nil || d.key != t.key || !d.global {
+				moved = false
+			}
+		}
+		if moved {
+			if _, err := tx.Exec(`UPDATE global_tag_changes SET name = ?, category = ? WHERE tag_id = ?`, t.key.Name, t.key.Category, -id); err != nil {
+				return errors.Join(err, tx.Rollback())
+			}
+		}
+		for _, rm := range cx.removals[id] {
+			if !holds(cx, t, rm) && slices.ContainsFunc(others, func(y *catalog) bool {
+				d := counterpart(cx, y, id)
+				return d != nil && holds(y, d, rm)
+			}) {
+				continue
+			}
+			if _, err := tx.Exec(`DELETE FROM global_tag_removals WHERE tag_id = ? AND kind = ? AND name = ? AND category = ?`,
+				-id, rm.kind, rm.key.Name, rm.key.Category); err != nil {
+				return errors.Join(err, tx.Rollback())
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 // pushTo plans a gallery that left something out once more, against what

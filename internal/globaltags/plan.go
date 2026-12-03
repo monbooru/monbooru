@@ -129,22 +129,14 @@ func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Skip) {
 
 	if opts.removes && d != nil {
 		for _, rm := range src.removals[t.id] {
-			switch rm.kind {
-			case "alias":
-				if s := src.byKey[rm.key]; s != nil && s.alias && s.canon == t.id {
-					continue
-				}
-				if x := dst.byKey[rm.key]; x != nil && x.alias && x.canon == d.id {
-					ops = append(ops, op{kind: opUnalias, tag: t.key, other: rm.key})
-				}
-			case "implies":
-				if s := src.byKey[rm.key]; s != nil && hasEdge(src, t.id, s.id) {
-					continue
-				}
-				if y := dst.byKey[rm.key]; y != nil && hasEdge(dst, d.id, y.id) {
-					ops = append(ops, op{kind: opUnimply, tag: t.key, other: rm.key})
-				}
+			if holds(src, t, rm) || !holds(dst, d, rm) {
+				continue
 			}
+			kind := opUnimply
+			if rm.kind == "alias" {
+				kind = opUnalias
+			}
+			ops = append(ops, op{kind: kind, tag: t.key, other: rm.key})
 		}
 	}
 	return ops, conflicts
@@ -159,6 +151,17 @@ func counterpart(src, dst *catalog, id int64) *row {
 		return d
 	}
 	return now
+}
+
+func holds(c *catalog, t *row, rm removal) bool {
+	x := c.byKey[rm.key]
+	if x == nil {
+		return false
+	}
+	if rm.kind == "alias" {
+		return x.alias && x.canon == t.id
+	}
+	return hasEdge(c, t.id, x.id)
 }
 
 func owns(c *catalog, t *row) bool {

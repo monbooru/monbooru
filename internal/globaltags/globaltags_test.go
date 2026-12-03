@@ -465,6 +465,86 @@ func TestMakeLocalReachesAGalleryThatLeftAnAliasOutAfterARename(t *testing.T) {
 	}
 }
 
+func TestASecondEditReachesAGalleryThatLeftAnAliasOut(t *testing.T) {
+	rename := func(from, to string) func(a *gallery) error {
+		return func(a *gallery) error { return a.Tags.RenameTag(a.row(from), to) }
+	}
+	move := func(from, category string) func(a *gallery) error {
+		return func(a *gallery) error { return a.Tags.ChangeTagCategory(a.row(from), a.category(category)) }
+	}
+	for _, edit := range []struct {
+		name        string
+		first, then func(a *gallery) error
+	}{
+		{"toon", rename("animation", "cartoon"), rename("cartoon", "toon")},
+		{"style:animation", move("animation", "medium"), move("medium:animation", "style")},
+		{"medium:cartoon", move("animation", "medium"), rename("medium:animation", "cartoon")},
+	} {
+		a, b, c := open(t, "a"), open(t, "b"), open(t, "c")
+		all := sides(a, b, c)
+		makeGlobal(t, a, all, false, "animation")
+		bpic, cpic := b.image("animation"), c.image("animation")
+		b.image("anime")
+		a.alias("anime", "animation")
+		push(t, all)
+		for _, do := range []func(a *gallery) error{edit.first, edit.then} {
+			if err := do(a); err != nil {
+				t.Fatal(err)
+			}
+			if skipped := push(t, all); len(skipped) != 1 {
+				t.Errorf("%s: skipped %v, want only the alias left out in b", edit.name, skipped)
+			}
+		}
+		for _, g := range []*gallery{b, c} {
+			want(t, edit.name+": "+g.Name+" global", g.global(), edit.name)
+		}
+		want(t, edit.name+": b image", b.tagsOn(bpic), edit.name)
+		want(t, edit.name+": c image", c.tagsOn(cpic), edit.name)
+		want(t, edit.name+": c aliases", c.aliases(edit.name), "anime")
+
+		if err := MakeLocal(a.Side, []int64{a.row(edit.name)}); err != nil {
+			t.Fatal(err)
+		}
+		push(t, all)
+		want(t, edit.name+": b global after it is made local", b.global())
+		want(t, edit.name+": c global after it is made local", c.global())
+	}
+}
+
+func TestAKeptRecordDoesNotTakeOffWhatAnotherGalleryAddsBack(t *testing.T) {
+	a, b := open(t, "a"), open(t, "b")
+	all := sides(a, b)
+	a.implies("animation", "video")
+	a.alias("x", "animation")
+	makeGlobal(t, a, all, false, "animation")
+	pic := b.image("animation")
+	b.image("anime")
+	a.alias("anime", "animation")
+	push(t, all)
+	if err := a.Tags.RemoveImplication(a.row("animation"), a.row("video")); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tags.DeleteTag(a.row("x")); err != nil {
+		t.Fatal(err)
+	}
+	push(t, all)
+	want(t, "b implied after the removal", b.implied("animation"))
+	want(t, "b aliases after the removal", b.aliases("animation"))
+
+	b.implies("animation", "video")
+	if _, err := b.Tags.PropagateImplication(context.Background(), b.row("animation"), nil); err != nil {
+		t.Fatal(err)
+	}
+	b.alias("x", "animation")
+	push(t, all)
+	for _, g := range []*gallery{a, b} {
+		want(t, g.Name+" implied", g.implied("animation"), "video")
+	}
+	want(t, "a aliases", a.aliases("animation"), "anime", "x")
+	want(t, "b aliases", b.aliases("animation"), "x")
+	want(t, "b image", b.tagsOn(pic), "animation", "video")
+}
+
 func TestADeletedGlobalTagGoesLocalElsewhere(t *testing.T) {
 	a, b := open(t, "a"), open(t, "b")
 	all := sides(a, b)
