@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/search"
@@ -51,6 +52,7 @@ func templateFuncs() template.FuncMap {
 			return m
 		},
 		"catDefault": tags.DefaultCategoryColor,
+		"isVideo":    gallery.IsVideoType,
 		// template.URL, or html/template would re-escape each % and
 		// double-encode the link.
 		"urlQ": func(s string) template.URL {

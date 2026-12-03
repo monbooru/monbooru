@@ -604,15 +604,10 @@ var viewer = (function () {
   };
   var keys = { ' ': 'space', s: 'show', ArrowLeft: 'previous', ArrowRight: 'next', Home: 'first', End: 'last', r: 'restart', l: 'loop', m: 'mute', f: 'fullscreen', b: 'bar', ArrowUp: 'louder', ArrowDown: 'quieter' };
 
-  function readDuration() {
-    var seconds = 5;
-    try { seconds = parseInt(localStorage.getItem('monbooru_slideshow_duration') || '5', 10); } catch (e) {}
-    return durations.indexOf(seconds) >= 0 ? seconds : 5;
-  }
-  function readVolume() {
-    var level = 5;
-    try { level = parseInt(localStorage.getItem('monbooru_viewer_volume') || '5', 10); } catch (e) {}
-    return level >= 1 && level <= 5 ? level : 5;
+  function readPref(key, def, allowed) {
+    var v = def;
+    try { v = parseInt(localStorage.getItem(key) || String(def), 10); } catch (e) {}
+    return allowed.indexOf(v) >= 0 ? v : def;
   }
   function setVolume(level) {
     volume = Math.max(1, Math.min(5, level));
@@ -622,11 +617,6 @@ var viewer = (function () {
     var meter = document.getElementById('viewer-volume');
     Array.from(meter.children).forEach(function (block, i) { block.classList.toggle('on', i < volume); });
     meter.setAttribute('aria-valuenow', String(volume));
-  }
-  function readOpacity() {
-    var percent = 95;
-    try { percent = parseInt(localStorage.getItem('monbooru_viewer_opacity') || '95', 10); } catch (e) {}
-    return opacities.indexOf(percent) >= 0 ? percent : 95;
   }
   function press(ramp, attr, value) {
     ramp.querySelectorAll('[data-' + attr + ']').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))); });
@@ -1100,9 +1090,9 @@ var viewer = (function () {
     playing = false;
     muted = true;
     looping = false;
-    setDuration(readDuration());
-    setOpacity(readOpacity());
-    setVolume(readVolume());
+    setDuration(readPref('monbooru_slideshow_duration', 5, durations));
+    setOpacity(readPref('monbooru_viewer_opacity', 95, opacities));
+    setVolume(readPref('monbooru_viewer_volume', 5, [1, 2, 3, 4, 5]));
     document.querySelectorAll('#viewer-fullscreen button').forEach(function (b) { b.disabled = !document.fullscreenEnabled; });
     updateControls();
     document.querySelectorAll('.detail-video').forEach(function (v) { v.pause(); });

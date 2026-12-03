@@ -1115,7 +1115,7 @@
           <label class="tagger-accent"><input type="checkbox" name="run_auto_taggers"{{if $sched.RunAutoTaggers}} checked{{end}}> Run enabled auto-taggers</label>
         </div>
         {{if $at.Show}}
-        <div class="schedule-autotag-opts{{if not $sched.RunAutoTaggers}} scope-off{{end}}" data-scope-col="run_auto_taggers">
+        <div class="schedule-opts{{if not $sched.RunAutoTaggers}} scope-off{{end}}" style="--schedule-hue: var(--tagger)" data-scope-col="run_auto_taggers">
           <input type="hidden" name="autotag_opts" value="1">
           <div class="settings-cols">
             {{if $at.ShowTaggers}}
@@ -1151,7 +1151,7 @@
         <div class="field">
           <label class="peer-accent{{if not .MonloaderUsable}} label-off{{end}}"{{if not .MonloaderUsable}} title="{{monloaderOffReason .MonloaderConn}}"{{end}}><input type="checkbox" data-lookup-every="1"{{if or $sched.LookupPTR $sched.LookupBooru}} checked{{end}}> Run lookups <span class="field-hint">on unsourced images</span></label>
         </div>
-        <div class="schedule-lookup-opts{{if not (or $sched.LookupPTR $sched.LookupBooru)}} scope-off{{end}}">
+        <div class="schedule-opts{{if not (or $sched.LookupPTR $sched.LookupBooru)}} scope-off{{end}}" style="--schedule-hue: var(--peer)">
           <div class="field">
           <label{{if .MonloaderPTRSyncing}} title="monloader's PTR index is still syncing"{{else if and .MonloaderUsable (not .MonloaderPTR)}} title="the PTR index is off on monloader"{{end}}><input type="checkbox" name="lookup_ptr"{{if $sched.LookupPTR}} checked{{end}}> In the Public Tag Repository</label>
           <label><input type="checkbox" name="lookup_booru"{{if $sched.LookupBooru}} checked{{end}}> On online boorus</label>
@@ -1228,7 +1228,7 @@
     if (box.name === 'lookup_ptr' || box.name === 'lookup_booru') {
       var on = form.querySelector('input[name="lookup_ptr"]').checked || form.querySelector('input[name="lookup_booru"]').checked;
       form.querySelector('[data-lookup-every]').checked = on;
-      form.querySelector('.schedule-lookup-opts').classList.toggle('scope-off', !on);
+      form.querySelector('.schedule-lookup .schedule-opts').classList.toggle('scope-off', !on);
     }
     if (box.name === 'autotag_worker_mode') {
       form.querySelectorAll('input[name="autotag_worker"]').forEach(function(b) {

@@ -3,7 +3,7 @@
        motion that drives the duplicate-vs-variant call. The thumbnail
        jpg is just the first frame and hides exactly the signal the
        session is trying to surface. */ -}}
-{{- if or (eq .FileType "mp4") (eq .FileType "webm") -}}
+{{- if isVideo .FileType -}}
 <video class="session-cell-img" src="/images/{{.ID}}/file" muted loop autoplay playsinline preload="metadata"></video>
 {{- /* Archives have no single viewable image; the cover jpg is the only
        sensible source. */ -}}

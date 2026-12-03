@@ -940,12 +940,10 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 .schedule-runs > div { flex: 1 1 320px; min-width: 0; }
 #settings-page .schedule-lookup > .field { margin-bottom: 0; }
 #settings-page .schedule-lookup label > .field-hint { display: inline; margin: 0; }
-.schedule-lookup-opts { margin: 6px 0 0 6px; padding: 8px 0 4px 16px; border-left: 2px solid var(--peer); }
-.schedule-lookup-opts.scope-off { opacity: 0.45; }
 #settings-page .schedule-autotag > .field { margin-bottom: 0; }
-.schedule-autotag-opts { margin: 6px 0 0 6px; padding: 8px 0 4px 16px; border-left: 2px solid var(--tagger); }
-.schedule-autotag-opts.scope-off { opacity: 0.45; }
-#settings-page .schedule-autotag-opts label > .field-hint { display: inline; margin: 0; }
+.schedule-opts { margin: 6px 0 0 6px; padding: 8px 0 4px 16px; border-left: 2px solid var(--schedule-hue); }
+.schedule-opts.scope-off { opacity: 0.45; }
+#settings-page .schedule-opts label > .field-hint { display: inline; margin: 0; }
 .schedule-autotag-workers { padding-left: 1.4rem; }
 .schedule-max-input { width: 9ch; text-align: center; }
 #settings-page .field > label.schedule-time { margin-bottom: 8px; }
@@ -2380,11 +2378,12 @@ body.reader-body {
   color: var(--fg);
 }
 #reader { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-.reader-stage { flex: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; cursor: grab; user-select: none; }
-.reader-stage.grabbing { cursor: grabbing; }
-.reader-img { width: 100%; height: 100%; max-height: 100vh; max-height: 100dvh; object-fit: contain; display: block; transform-origin: center center; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+.reader-stage, .viewer-stage { flex: 1; overflow: hidden; position: relative; cursor: grab; user-select: none; touch-action: none; }
+.reader-stage.grabbing, .viewer-stage.grabbing { cursor: grabbing; }
+.reader-stage { display: flex; align-items: center; justify-content: center; }
+.reader-img, .viewer-slot img, .viewer-slot video { display: block; width: 100%; height: 100%; object-fit: contain; transform-origin: center center; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+.reader-img { max-height: 100vh; max-height: 100dvh; }
 .detail-media { touch-action: pan-y pinch-zoom; }
-.reader-stage, .viewer-stage { touch-action: none; }
 .bar-handle {
   display: none;
   position: absolute;
@@ -2447,8 +2446,9 @@ body.reader-body {
 .reader-back { margin-right: 0; }
 .reader-bar .reader-hide { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; align-self: stretch; }
 .reader-pages { margin-right: auto; }
-.reader-zoom { margin-left: auto; min-width: 6ch; border: 0; text-align: right; }
-.reader-zoom:empty { visibility: hidden; }
+.reader-zoom { margin-left: auto; border: 0; text-align: right; }
+.reader-zoom, #viewer-zoom { min-width: 6ch; }
+.reader-zoom:empty, #viewer-zoom:empty { visibility: hidden; }
 @media (max-width: 600px) {
   .reader-bar { gap: 2px; padding: 6px 8px; justify-content: space-between; }
   .reader-bar > * { white-space: nowrap; }
@@ -2472,20 +2472,13 @@ body.reader-body {
   padding: 0;
   border: 0;
   color: var(--fg);
+  background: color-mix(in srgb, var(--media-bg) var(--viewer-opacity, 95%), transparent);
   box-shadow: none;
 }
 .viewer-dialog[open], .viewer-dialog[open]::backdrop { animation: none; }
 .viewer-dialog[open] { display: flex; flex-direction: column; }
-.viewer-dialog { background: color-mix(in srgb, var(--media-bg) var(--viewer-opacity, 95%), transparent); }
 .viewer-dialog::backdrop { background: transparent; }
-.viewer-stage {
-  position: relative;
-  cursor: grab;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  user-select: none;
-}
+.viewer-stage { min-height: 0; }
 .viewer-slot {
   position: absolute;
   inset: 0;
@@ -2495,15 +2488,6 @@ body.reader-body {
   visibility: hidden;
 }
 .viewer-slot.active { visibility: visible; z-index: 1; }
-.viewer-stage.grabbing { cursor: grabbing; }
-.viewer-slot img, .viewer-slot video { transform-origin: center center; pointer-events: none; -webkit-user-drag: none; user-select: none; }
-.viewer-slot img,
-.viewer-slot video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
 .viewer-message {
   position: absolute;
   z-index: 2;
@@ -2526,8 +2510,7 @@ body.reader-body {
 .viewer-menu-row { display: grid; grid-template-columns: 16ch auto; align-items: center; gap: 10px; padding: 7px 12px; color: var(--fg-dim); }
 .viewer-menu-row + .viewer-menu-row { border-top: 1px dashed var(--border); }
 .viewer-menu-zoom { display: flex; align-items: center; gap: 8px; }
-#viewer-zoom { min-width: 6ch; justify-content: flex-end; }
-#viewer-zoom:empty { visibility: hidden; }
+#viewer-zoom { justify-content: flex-end; }
 .viewer-menu a { color: var(--link); text-decoration: none; }
 .viewer-bar [data-viewer="menu"][aria-expanded="true"] { color: var(--link); }
 @media (max-width: 600px) {
@@ -2794,15 +2777,12 @@ label.ptr-row:hover { background: var(--bg-input); }
 .tagger-jobs .range-slider-row { width: 200px; }
 .tagger-jobs .range-row > label { white-space: nowrap; }
 .tagger-jobs .range-row > output { order: 1; min-width: 4ch; }
-@media (max-width: 600px) {
-  .tagger-jobs { order: 1; flex-basis: 100%; align-items: flex-end; margin-left: 0; }
-  #settings-page .tagger-jobs .range-row { flex: 1; min-width: 0; }
-  .tagger-jobs .range-slider-row { flex: 1; width: auto; min-width: 0; }
-  #settings-page .tagger-jobs .range-row { flex-wrap: wrap; }
-  .tagger-jobs .range-row > label { flex: 1 0 100%; }
-}
 #worker-add-dialog .code-block { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
+  .tagger-jobs { order: 1; flex-basis: 100%; align-items: flex-end; margin-left: 0; }
+  #settings-page .tagger-jobs .range-row { flex: 1; flex-wrap: wrap; min-width: 0; }
+  .tagger-jobs .range-slider-row { flex: 1; width: auto; min-width: 0; }
+  .tagger-jobs .range-row > label { flex: 1 0 100%; }
   .stack-table.auto-paired thead { display: block; }
   .stack-table.auto-paired thead tr { border: 0; padding: 0; margin: 0 0 4px; }
   .stack-table.auto-paired thead th { padding: 0; }
