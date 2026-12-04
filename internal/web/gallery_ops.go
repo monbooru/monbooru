@@ -66,6 +66,9 @@ func (s *Server) renameGallery(oldName, newName string) error {
 func renameGalleryInConfig(cfg *config.Config, oldName, newName, newDB, newThumbs string) {
 	if g := cfg.FindGallery(oldName); g != nil {
 		g.Name, g.DBPath, g.ThumbnailsPath = newName, newDB, newThumbs
+		// The Danbooru address is bound to the name: after two renames an
+		// old one would open the gallery that took the name.
+		g.Booru = false
 	}
 	if cfg.DefaultGallery == oldName {
 		cfg.DefaultGallery = newName
@@ -213,16 +216,25 @@ func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Reques
 	}
 	oldName := r.PathValue("name")
 	newName := strings.TrimSpace(r.FormValue("new_name"))
+	g := s.cfgSnapshot().FindGallery(oldName)
+	shared := g != nil && g.Booru && oldName != newName
 	if err := s.renameGallery(oldName, newName); err != nil {
 		writeInlineFlash(w, "err", err.Error())
 		return
 	}
+	notes := ""
 	if oldName != newName {
 		if err := s.ml.GalleryRenamed(r.Context(), oldName, newName); err != nil {
 			logx.Warnf("gallery: telling monloader about the rename of %q: %v", oldName, err)
-			writeInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s. monloader could not be told, so its default gallery and site targets still name %s.", oldName, newName, oldName))
-			return
+			notes = fmt.Sprintf(" monloader could not be told, so its default gallery and site targets still name %s.", oldName)
 		}
+	}
+	if shared {
+		notes += " Its Danbooru compatible address is off now: turn it on again in Authentication and give the apps the new one."
+	}
+	if notes != "" {
+		writeInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s.", oldName, newName)+notes)
+		return
 	}
 	w.Header().Set("HX-Refresh", "true")
 }

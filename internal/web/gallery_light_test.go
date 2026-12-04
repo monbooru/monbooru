@@ -521,6 +521,34 @@ func TestRenameGalleryMovesTheDataDirAndRewritesTheConfig(t *testing.T) {
 	}
 }
 
+func TestRenameGalleryTurnsItsDanbooruAddressOff(t *testing.T) {
+	srv := newTestServer(t)
+	addRemovableGallery(t, srv, "before", filepath.Join(t.TempDir(), "before"))
+	srv.cfgMu.Lock()
+	srv.cfg.FindGallery("before").Booru = true
+	srv.cfgMu.Unlock()
+
+	w := postForm(t, srv, "/settings/galleries/before/rename", url.Values{"new_name": {"after"}})
+	mustCode(t, w, http.StatusOK)
+	wantIn(t, w.Body.String(), "flash-warn")
+	wantIn(t, w.Body.String(), "Renamed before to after. Its Danbooru compatible address is off now")
+	if g := srv.cfgSnapshot().FindGallery("after"); g == nil || g.Booru {
+		t.Error("the renamed gallery still answers at a Danbooru address")
+	}
+	saved, err := config.LoadWithDefaults(srv.configPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := saved.FindGallery("after"); g == nil || g.Booru {
+		t.Error("the config on disk still shares the renamed gallery")
+	}
+
+	w = postForm(t, srv, "/settings/galleries/after/rename", url.Values{"new_name": {"again"}})
+	if w.Header().Get("HX-Refresh") != "true" || strings.Contains(w.Body.String(), "Danbooru") {
+		t.Errorf("a gallery not shared: HX-Refresh %q, body %q; want a refresh and no note", w.Header().Get("HX-Refresh"), w.Body.String())
+	}
+}
+
 func TestTaggerGalleriesFollowARenameAndARemoval(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "before", filepath.Join(t.TempDir(), "before"))

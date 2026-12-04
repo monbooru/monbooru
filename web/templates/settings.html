@@ -479,8 +479,9 @@
     reloadWithGalleryFlash('flash-gallery-delete', 'gallery-delete-dialog', '.flash-ok');
   }
 
-  // A rename monloader could not hear about still renamed: the page
-  // reloads onto the new name and keeps the warning.
+  // A rename monloader could not hear about, or one that turned off a
+  // Danbooru address, still renamed: the page reloads onto the new name and
+  // keeps the warning.
   function onRenameGalleryResponse() {
     reloadWithGalleryFlash('flash-gallery-rename', 'gallery-rename-dialog', '.flash-warn');
   }
