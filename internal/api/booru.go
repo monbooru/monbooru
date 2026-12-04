@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/binary"
 	"encoding/hex"
 	"net/http"
 	"os"
@@ -281,8 +282,11 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.
 	sq := search.Query{
 		Expr: search.Parse(bq.text), Sort: bq.sort, Order: bq.order, Page: page, Limit: limit, SkipCount: true,
 	}
-	if sq.Sort == "order" {
+	switch sq.Sort {
+	case "order":
 		sq.OrderCollection = search.PinnedCollectionName(sq.Expr)
+	case "random":
+		sq.RandomSeed = booruRandomSeed(bq.text, time.Now())
 	}
 	result, err := search.Execute(r.Context(), h.searchSource(g), sq)
 	if err != nil && r.Context().Err() != nil {
@@ -305,6 +309,14 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.
 		return
 	}
 	contract.WriteJSON(w, http.StatusOK, posts)
+}
+
+// The apps page a random search with page=, so the draw is seeded by the
+// query and the hour: the pages of one scroll agree, a later visit draws
+// again.
+func booruRandomSeed(text string, now time.Time) int64 {
+	sum := sha256.Sum256([]byte(text + "\x00" + strconv.FormatInt(now.Unix()/3600, 10)))
+	return int64(binary.BigEndian.Uint64(sum[:8])>>1) | 1
 }
 
 // booruIDPage reads page=b123 or a123 into the id it pages before or

@@ -868,6 +868,35 @@ func TestBooruRenditionOfAGalleryClosedMeanwhileIsNotKept(t *testing.T) {
 	}
 }
 
+func TestBooruRandomPagesAgree(t *testing.T) {
+	env, base, _ := booruEnv(t)
+	for i := range 29 {
+		env.createTestImage(t, fmt.Sprintf("r%02d.png", i), 10+i, 10)
+	}
+	for _, tags := range []string{"random:30", "order:random"} {
+		seen := map[int64]bool{}
+		for page := 1; page <= 3; page++ {
+			w := env.do("GET", fmt.Sprintf("%s/posts.json?tags=%s&limit=10&page=%d", base, tags, page))
+			mustCode(t, w, http.StatusOK)
+			var posts []booruPost
+			mustDecode(t, w, &posts)
+			for _, p := range posts {
+				seen[p.ID] = true
+			}
+		}
+		if len(seen) != 30 {
+			t.Errorf("%s over three pages of 10: %d distinct posts, want 30", tags, len(seen))
+		}
+	}
+	at := time.Date(2026, 11, 30, 10, 5, 0, 0, time.UTC)
+	if booruRandomSeed("cat", at) != booruRandomSeed("cat", at.Add(50*time.Minute)) {
+		t.Error("two pages within the hour drew apart")
+	}
+	if booruRandomSeed("cat", at) == booruRandomSeed("cat", at.Add(time.Hour)) || booruRandomSeed("cat", at) == booruRandomSeed("dog", at) {
+		t.Error("another hour or another query drew the same")
+	}
+}
+
 func TestBooruOrderIDPagesAnImportedGallery(t *testing.T) {
 	env, base, id := booruEnv(t)
 	other := env.createTestImage(t, "other.png", 20, 20)
