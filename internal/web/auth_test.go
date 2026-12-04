@@ -746,11 +746,13 @@ func TestTurningABooruGalleryOn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
 			setTokens(srv, []apitoken.Token{tok})
+			srv.cfgMu.Lock()
 			srv.cfg.Galleries[0].Booru = tc.before
+			srv.cfgMu.Unlock()
 			form := url.Values{"gallery": {tc.gallery}, "on": {tc.on}}
 			body := postHTMXForm(t, srv, "/settings/auth/booru-gallery", form).Body.String()
 			wantIn(t, body, tc.flash)
-			if got := srv.cfg.Galleries[0].Booru; got != tc.want {
+			if got := srv.cfgSnapshot().Galleries[0].Booru; got != tc.want {
 				t.Errorf("default turned on = %v, want %v", got, tc.want)
 			}
 			if tc.flash == "Could not save" {
