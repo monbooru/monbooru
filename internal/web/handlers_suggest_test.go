@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"fmt"
+	"html"
 	"image/color"
 	"log"
 	"net/http"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/search"
 )
 
 func TestTagSuggest_TargetParam(t *testing.T) {
@@ -175,6 +178,63 @@ func TestSearchSuggest_AWordInAnORIsSuggestedByGlobalUsage(t *testing.T) {
 		if got := strings.Join(rows, " "); got != tc.want {
 			t.Errorf("%q suggests %q, want %q", tc.q, got, tc.want)
 		}
+	}
+}
+
+func TestSearchSuggest_ANameTheQueryWouldReadOtherwiseIsQuoted(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.active()
+	id := insertTestImage(t, srv)
+	for _, tc := range []struct{ name, category string }{
+		{"zq_plain", "general"},
+		{"source:zq", "general"},
+		{"-zq", "general"},
+		{`-zq\`, "general"},
+		{"or", "general"},
+		{"not", "general"},
+		{"-zq_char", "character"},
+	} {
+		mustAddTag(t, cx.TagSvc, id, mustTag(t, cx.TagSvc, tc.name, categoryIDByName(t, srv, tc.category)).ID, false, nil)
+	}
+	cx.InvalidateCaches()
+	rowRe := regexp.MustCompile(`data-tag-name="([^"]*)"`)
+	rows := func(path string) []string {
+		var out []string
+		for _, m := range rowRe.FindAllStringSubmatch(do(srv, "GET", path).Body.String(), -1) {
+			out = append(out, html.UnescapeString(m[1]))
+		}
+		slices.Sort(out)
+		return out
+	}
+	qualified := []string{"general:-zq", `general:-zq\`, "general:source:zq", "general:zq_plain"}
+	for _, tc := range []struct {
+		q    string
+		want []string
+	}{
+		{"zq", []string{`"-zq"`, `"-zq\\"`, `"source:zq"`, "character:-zq_char", "zq_plain"}},
+		{"or", []string{`"or"`}},
+		{"no", []string{`"not"`}},
+		{"general:zq", qualified},
+		{"system:general:zq", qualified},
+	} {
+		got := rows("/internal/search/suggest?q=" + url.QueryEscape(tc.q))
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q suggests %q, want %q", tc.q, got, tc.want)
+		}
+		for _, row := range got {
+			switch e := search.Parse(row).(type) {
+			case search.TagExpr:
+			case search.FilterExpr:
+				if e.Key != "general" && e.Key != "character" {
+					t.Errorf("%q: row %q reads as the filter %#v", tc.q, row, e)
+				}
+			default:
+				t.Errorf("%q: row %q reads as %#v", tc.q, row, e)
+			}
+		}
+	}
+	if got := rows("/internal/tags/suggest?tag=zq"); !slices.Equal(got, []string{"-zq", `-zq\`, "character:-zq_char", "source:zq", "zq_plain"}) {
+		t.Errorf("the tag field suggests %q, want the bare names", got)
 	}
 }
 

@@ -2852,7 +2852,6 @@ function showMoreNamePreview(btn) {
 }
 
 function applySearchSuggest(tagName) {
-  if (/^(not|or|and)$/i.test(tagName)) tagName = '"' + tagName + '"';
   var si = document.getElementById('search-input');
   if (!si) return;
   var words = si.value.split(/(\s+)/);

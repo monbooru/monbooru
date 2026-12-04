@@ -366,7 +366,7 @@ func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
 
 	suggestions, _ := search.SuggestTagsWithFilter(s.source(), contextExpr, prefix, catFilter, 10)
 
-	tags.QualifySuggestions(suggestions, catFilter, nil)
+	qualifySearchSuggestions(suggestions, catFilter)
 
 	if alreadyTyped := alreadyTypedTags(contextTokens); len(alreadyTyped) > 0 {
 		out := suggestions[:0]
@@ -380,6 +380,19 @@ func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.renderSearchSuggest(w, tagSuggestItems(suggestions))
+}
+
+func qualifySearchSuggestions(ts []models.Tag, typedCategory string) {
+	bare := make([]string, len(ts))
+	for i := range ts {
+		bare[i] = ts[i].Name
+	}
+	tags.QualifySuggestions(ts, typedCategory, nil)
+	for i := range ts {
+		if ts[i].Name == bare[i] {
+			ts[i].Name = search.QuoteTag(bare[i])
+		}
+	}
 }
 
 // Free-text values keep their case for the range scans.
@@ -510,7 +523,7 @@ func (s *Server) systemSuggestLevel2(key, valPrefix string) []webui.SuggestItem 
 	}
 	if s.categoryExists(key) {
 		suggestions, _ := search.SuggestTagsWithFilter(s.source(), nil, valPrefix, key, 10)
-		tags.QualifySuggestions(suggestions, key, nil)
+		qualifySearchSuggestions(suggestions, key)
 		return tagSuggestItems(suggestions)
 	}
 	return nil

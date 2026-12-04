@@ -370,6 +370,14 @@ func QuoteValue(s string) string {
 	return s
 }
 
+// QuoteTag spells a tag name so that the query reads it back as that tag.
+func QuoteTag(name string) string {
+	if Parse(name) == (TagExpr{Tag: name}) {
+		return name
+	}
+	return `"` + QuoteValue(name) + `"`
+}
+
 // Unreadable names what in query is skipped or matches nothing as typed: a
 // quote left open, a group or operator missing a side, and a comparison or
 // date filter whose value does not parse.
