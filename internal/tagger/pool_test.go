@@ -889,6 +889,65 @@ func TestWakeGivesUpOnAWorkerThatRefusesTheToken(t *testing.T) {
 	}
 }
 
+func TestAnOnDemandWorkerThatStopsAnsweringTakesNoMoreOfTheJobsCalls(t *testing.T) {
+	od := newFake(t, wd())
+	od.Info.Slots = 4
+	var dead atomic.Bool
+	var tries atomic.Int32
+	rented := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == worker.PathTag && dead.Load() {
+			tries.Add(1)
+			_, _ = io.Copy(io.Discard, r.Body)
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			_ = conn.(*net.TCPConn).SetLinger(0)
+			_ = conn.Close()
+			return
+		}
+		od.ServeHTTP(w, r)
+	}))
+	good := &counting{f: newFake(t, wd())}
+	defs := []WorkerDef{{Name: "rented", URL: rented, Token: "tok", OnDemand: true}, {Name: "b", URL: serve(t, good), Token: "tok"}}
+	for _, only := range [][]string{{"rented", "b"}, {"rented"}} {
+		p := usePool(t, "", defs...)
+		p.retryWait = time.Millisecond
+		call := func() (string, error) {
+			_, name, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, only)
+			return name, err
+		}
+		dead.Store(false)
+		if err := p.Wake(context.Background(), only, nil); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := call(); err != nil || name != "rented" {
+			t.Fatalf("%v: the first call went to %q, %v", only, name, err)
+		}
+		dead.Store(true)
+		tries.Store(0)
+		for range 3 {
+			name, err := call()
+			if len(only) == 1 && (err == nil || err.Error() != "worker rented stopped answering") {
+				t.Errorf("rented alone: %q, %v, want worker rented stopped answering", name, err)
+			}
+			if len(only) == 2 && (err != nil || name != "b") {
+				t.Errorf("with b: %q, %v, want b", name, err)
+			}
+		}
+		if n := tries.Load(); n != 1+sameWorkerRetries {
+			t.Errorf("%v: rented was tried %d times, want only the first call's %d", only, n, 1+sameWorkerRetries)
+		}
+		if !slices.ContainsFunc(p.JobWorkers(), func(w JobWorker) bool { return w.Name == "rented" }) {
+			t.Errorf("%v: rented is no longer offered to a job", only)
+		}
+		dead.Store(false)
+		if err := p.Wake(context.Background(), only, nil); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := call(); err != nil || name != "rented" {
+			t.Errorf("%v: once woken again the call went to %q, %v", only, name, err)
+		}
+	}
+}
+
 func TestTheWorkersAreSavedWhileTheyAreCalled(t *testing.T) {
 	defs := []WorkerDef{
 		{Name: "a", URL: serve(t, newFake(t, wd())), Token: "tok"},

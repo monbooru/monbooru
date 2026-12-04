@@ -60,6 +60,9 @@ type poolWorker struct {
 	format    string
 	// waking is a job starting an on-demand worker.
 	waking bool
+	// lost is a worker that failed a call since it last answered: an
+	// on-demand one stays runnable, but takes no more calls until woken.
+	lost bool
 }
 
 func (w *poolWorker) slots() int { return max(1, w.cache.Info.Slots) }
@@ -313,7 +316,7 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 	if !w.up && !w.downSince.IsZero() {
 		logx.Infof("tagger: worker %s is up", w.def.Name)
 	}
-	w.up, w.downSince = true, time.Time{}
+	w.up, w.downSince, w.lost = true, time.Time{}, false
 	w.format, w.client.Format = format, format
 	w.cache = next
 	p.free.Broadcast()
@@ -636,7 +639,7 @@ var errNoWorker = errors.New("no worker")
 // the local one stands by once a remote one qualifies, unless only names the
 // workers. Caller holds p.mu.
 func (p *Pool) eligible(models []string, skip map[*poolWorker]bool, only []string) []*poolWorker {
-	return p.holding(models, skip, only, runnable)
+	return p.holding(models, skip, only, func(w *poolWorker) bool { return runnable(w) && !w.lost })
 }
 
 func stopped(w *poolWorker) bool { return !w.def.Paused && w.def.URL != "" && w.checked && !w.up }
@@ -840,7 +843,7 @@ func (p *Pool) markDown(w *poolWorker, err error) {
 		logx.Warnf("tagger: worker %s is down: %v", w.def.Name, err)
 		w.downSince = time.Now()
 	}
-	w.up, w.checked = false, true
+	w.up, w.checked, w.lost = false, true, true
 	p.free.Broadcast()
 }
 
