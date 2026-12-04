@@ -3400,6 +3400,7 @@ Object.assign(suggestPairs, {
   'batch-alias-suggest': {input: 'batch-alias-canon', clearOnEmpty: true},
   'batch-imply-suggest': {input: 'batch-imply-target', clearOnEmpty: true},
   'tag-create-suggest': {input: 'tag-create-name', clearOnEmpty: true},
+  'tag-reject-suggest': {input: 'tag-reject-name', clearOnEmpty: true},
   'detail-alias-suggest': {input: 'detail-alias-canon', clearOnEmpty: true},
   'implication-add-suggest': {input: 'implication-add-input', clearOnEmpty: true},
   'implied-by-add-suggest': {input: 'implied-by-add-input', clearOnEmpty: true},
