@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tags"
 )
@@ -227,6 +230,73 @@ func TestTheLocalWorkerTakesItsCallsWhileThePairedOneHoldsNoModel(t *testing.T) 
 	}
 }
 
+func TestACallLostInTransportIsTriedAgainOnItsWorkerThoughAnotherHasMoreSlotsFree(t *testing.T) {
+	var pool atomic.Pointer[Pool]
+	a := &resetting{f: newFake(t, wd()), fail: 1}
+	good := &counting{f: newFake(t, wd())}
+	p := usePool(t, "",
+		WorkerDef{Name: "a", URL: serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if p := pool.Load(); r.URL.Path == worker.PathTag && p != nil {
+				p.mu.Lock()
+				p.workers[1].cache.Info.Slots = 8
+				p.mu.Unlock()
+			}
+			a.ServeHTTP(w, r)
+		})), Token: "tok"},
+		WorkerDef{Name: "b", URL: serve(t, good), Token: "tok"})
+	p.retryWait = time.Millisecond
+	pool.Store(p)
+	if _, name, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, nil); err != nil || name != "a" {
+		t.Errorf("the retry went to %q, %v, want a", name, err)
+	}
+	if a.calls.Load() != 2 || good.n() != 0 {
+		t.Errorf("a served %d calls, b %d, want a 2", a.calls.Load(), good.n())
+	}
+}
+
+type lockedLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *lockedLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(b)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+func TestACallOfAJobThatStopsIsNotTriedAgain(t *testing.T) {
+	out := &lockedLog{}
+	log.SetOutput(out)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	prev := logx.Get()
+	logx.Set("info")
+	t.Cleanup(func() { logx.Set(prev) })
+	c := &counting{f: newFake(t, wd()), gate: make(chan struct{})}
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, c), Token: "tok"})
+	t.Cleanup(func() { close(c.gate) })
+	ctx, stop := context.WithCancelCause(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := p.Tag(ctx, worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, nil)
+		done <- err
+	}()
+	waitFor(t, func() bool { return c.n() == 1 })
+	stop(errors.New("image 7: no worker holds wd"))
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("tag = %v, want the job's end", err)
+	}
+	if strings.Contains(out.String(), "trying it again") || !p.Workers()[0].Up {
+		t.Errorf("a call of a stopped job was taken for the worker's fault: up %v, log %q", p.Workers()[0].Up, out.String())
+	}
+}
+
 func TestAWorkersRefusalIsFinal(t *testing.T) {
 	f := newFake(t, wd())
 	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, f), Token: "tok"})
@@ -318,7 +388,7 @@ func TestWhatAWorkerSaidSurvivesARestartWithItOff(t *testing.T) {
 	waitFor(t, func() bool { _, err := os.Stat(first.cachePath("a")); return err == nil })
 
 	usePool(t, dir, WorkerDef{Name: "a", URL: url, Token: "tok"})
-	if !WorkersDescribed() {
+	if _, all := WorkersDescribed(); !all {
 		t.Error("the restarted pool does not know what a holds")
 	}
 	views, err := BrowseLabels(t.TempDir(), "wd", canonicalCatIDs)
@@ -327,6 +397,49 @@ func TestWhatAWorkerSaidSurvivesARestartWithItOff(t *testing.T) {
 	}
 	if s := statusOf(t, "wd"); s.Available || s.Missing {
 		t.Errorf("wd = %+v, want held but unavailable", s)
+	}
+}
+
+func TestARefreshUnderWayWhenTheWorkerIsRemovedLeavesNoCacheFile(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake(t, wd())
+	reached, slow := make(chan struct{}), make(chan struct{})
+	url := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == worker.PathCatalog {
+			close(reached)
+			<-slow
+		}
+		f.ServeHTTP(w, r)
+	}))
+	p := NewPool(dir)
+	p.Set([]WorkerDef{{Name: "gpu", URL: url, Token: "tok"}})
+	done := make(chan struct{})
+	go func() { p.Refresh(context.Background()); close(done) }()
+	<-reached
+	p.Set(nil)
+	p.Forget("gpu")
+	close(slow)
+	<-done
+	time.Sleep(50 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(dir, "gpu.json")); err == nil {
+		t.Error("the removed worker's cache file is back")
+	}
+}
+
+func TestOnlyTheWorkersTheRefreshAsksHoldBackWhatTheTaggersReadAs(t *testing.T) {
+	url := serve(t, newFake(t, wd()))
+	for _, extra := range []WorkerDef{
+		{Name: "rented", URL: "http://127.0.0.1:1", Token: "x", OnDemand: true},
+		{Name: "laptop", URL: "http://127.0.0.1:1", Token: "x", Paused: true},
+	} {
+		usePool(t, "", WorkerDef{Name: "a", URL: url, Token: "tok"}, extra)
+		if asked, all := WorkersDescribed(); !asked || all {
+			t.Errorf("a described, %s never asked: asked %v, all %v", extra.Name, asked, all)
+		}
+	}
+	usePool(t, "", WorkerDef{Name: "a", URL: url, Token: "tok"}, WorkerDef{Name: "gone", URL: "http://127.0.0.1:1", Token: "x"})
+	if asked, _ := WorkersDescribed(); asked {
+		t.Error("a worker the refresh asks and that never answered holds nothing back")
 	}
 }
 

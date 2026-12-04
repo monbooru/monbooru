@@ -210,6 +210,15 @@ func TestSettingsDisablesNothingBeforeAWorkerHasAnswered(t *testing.T) {
 	}
 }
 
+func TestSettingsEnablesWhatTheAskedWorkersHoldBeforeAPausedOneHasAnswered(t *testing.T) {
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
+	taggertest.UsePool(t, map[string][]string{"fresh": {"red"}}, tagger.WorkerDef{Name: "nas"}, tagger.WorkerDef{Name: "laptop", Paused: true})
+	getBody(t, srv, "/settings")
+	if !taggerEnabled(srv, "fresh") || !taggerEnabled(srv, "wd-swinv2") {
+		t.Errorf("taggers = %+v, want fresh enabled and wd-swinv2, which laptop may hold, kept", srv.cfgSnapshot().Tagger.Taggers)
+	}
+}
+
 func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	taggertest.Use(t, map[string][]string{"fresh": {"red"}})

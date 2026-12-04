@@ -766,11 +766,12 @@ func catalogEntry(catalog []worker.CatalogEntry, name string) *worker.CatalogEnt
 }
 
 // Persisted, so a model added to a worker again has to be re-enabled
-// deliberately. Until a worker has described what it holds, nothing reads
-// as missing, so nothing is disabled.
+// deliberately. Until every worker has described what it holds, nothing
+// reads as missing, so nothing is disabled.
 func (s *Server) reconcileTaggers() {
 	cfg := s.cfgSnapshot()
-	if !tagger.WorkersDescribed() {
+	asked, all := tagger.WorkersDescribed()
+	if !asked {
 		return
 	}
 	catalog := tagger.LoadCatalog()
@@ -785,7 +786,7 @@ func (s *Server) reconcileTaggers() {
 			fresh = append(fresh, d)
 		}
 	}
-	gone := func(t config.TaggerInstance) bool { return t.Enabled && missing[t.Name] }
+	gone := func(t config.TaggerInstance) bool { return all && t.Enabled && missing[t.Name] }
 	if len(fresh) == 0 && !slices.ContainsFunc(cfg.Tagger.Taggers, gone) {
 		return
 	}

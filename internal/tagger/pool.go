@@ -83,6 +83,8 @@ type Pool struct {
 	retryWait   time.Duration
 	changed     chan struct{}
 	job         *jobCalls
+	// cacheMu orders a cache file's write after Set and before Forget.
+	cacheMu sync.Mutex
 }
 
 type jobCalls struct {
@@ -200,9 +202,17 @@ func (p *Pool) loadCache(name string) workerCache {
 	return c
 }
 
-func (p *Pool) saveCache(name string, c workerCache) {
+func (p *Pool) saveCache(w *poolWorker, name string, c workerCache) {
 	path := p.cachePath(name)
 	if path == "" {
+		return
+	}
+	p.cacheMu.Lock()
+	defer p.cacheMu.Unlock()
+	p.mu.Lock()
+	listed := slices.Contains(p.workers, w)
+	p.mu.Unlock()
+	if !listed {
 		return
 	}
 	data, err := json.Marshal(c)
@@ -218,6 +228,8 @@ func (p *Pool) saveCache(name string, c workerCache) {
 
 // Forget drops a worker's kept descriptions.
 func (p *Pool) Forget(name string) {
+	p.cacheMu.Lock()
+	defer p.cacheMu.Unlock()
 	if path := p.cachePath(name); path != "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			logx.Warnf("tagger: %s: %v", path, err)
@@ -320,7 +332,7 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 	w.format, w.client.Format = format, format
 	w.cache = next
 	p.free.Broadcast()
-	go p.saveCache(w.def.Name, next)
+	go p.saveCache(w, w.def.Name, next)
 	return nil
 }
 
@@ -736,8 +748,9 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 	skip := map[*poolWorker]bool{}
 	fails := map[*poolWorker]int{}
 	var lastErr error
+	var again *poolWorker
 	for len(skip) < 3 {
-		w, err := p.acquire(ctx, req.Models, interactive, skip, only)
+		w, err := p.acquire(ctx, req.Models, interactive, skip, only, again)
 		if err != nil {
 			if lastErr != nil && errors.Is(err, errNoWorker) {
 				return worker.TagResponse{}, "", lastErr
@@ -752,11 +765,15 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 		if err == nil {
 			return resp, name, nil
 		}
-		silent := ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
+		if ctx.Err() != nil {
+			return worker.TagResponse{}, "", ctx.Err()
+		}
+		silent := errors.Is(err, context.DeadlineExceeded)
 		if !worker.IsTransport(err) && !silent {
 			return worker.TagResponse{}, "", fmt.Errorf("worker %s: %w", name, err)
 		}
 		lastErr = fmt.Errorf("worker %s stopped answering", name)
+		again = nil
 		if fails[w]++; !silent && fails[w] <= sameWorkerRetries {
 			logx.Infof("tagger: worker %s: %v; trying it again", name, err)
 			select {
@@ -764,6 +781,7 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 				return worker.TagResponse{}, "", ctx.Err()
 			case <-time.After(p.retryWait << (fails[w] - 1)):
 			}
+			again = w
 			continue
 		}
 		p.markDown(w, err)
@@ -847,7 +865,9 @@ func (p *Pool) markDown(w *poolWorker, err error) {
 	p.free.Broadcast()
 }
 
-func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, skip map[*poolWorker]bool, only []string) (*poolWorker, error) {
+// acquire takes a slot on a worker that holds models, on again while it may
+// still take the call.
+func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, skip map[*poolWorker]bool, only []string, again *poolWorker) (*poolWorker, error) {
 	stop := context.AfterFunc(ctx, func() {
 		p.mu.Lock()
 		p.free.Broadcast()
@@ -870,6 +890,9 @@ func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, s
 				return nil, fmt.Errorf("worker %s stopped answering", down[0].def.Name)
 			}
 			return nil, fmt.Errorf("%w holds %s", errNoWorker, strings.Join(models, ", "))
+		}
+		if slices.Contains(ws, again) {
+			ws = []*poolWorker{again}
 		}
 		if interactive || p.interactive == 0 {
 			// The one with the most free slots, so a worker that also
@@ -960,21 +983,24 @@ func (p *Pool) reading() bool {
 	return false
 }
 
-// WorkersDescribed is whether every worker has said once what it holds,
-// now or in a run before: until then a tagger it holds reads as missing.
-func WorkersDescribed() bool {
+// WorkersDescribed is whether every worker the refresh asks has said once
+// what it holds, now or in a run before, and whether every worker has: until
+// then a tagger one holds reads as missing.
+func WorkersDescribed() (asked, all bool) {
 	p := CurrentPool()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.workers) == 0 {
-		return false
+		return false, false
 	}
+	asked, all = true, true
 	for _, w := range p.workers {
 		if w.cache.Seen.IsZero() {
-			return false
+			all = false
+			asked = asked && (w.def.Paused || w.def.OnDemand)
 		}
 	}
-	return true
+	return asked, all
 }
 
 // farAddress is whether rawURL names a host outside this machine and its
