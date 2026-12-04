@@ -281,9 +281,16 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	p.mu.Lock()
-	client, prev := w.client, w.cache
+	client, prev, up := w.client, w.cache, w.up
 	p.mu.Unlock()
 	next, err := describe(ctx, client, prev)
+	for try := 0; !glance && up && try < sameWorkerRetries && worker.IsTransport(err); try++ {
+		select {
+		case <-ctx.Done():
+		case <-time.After(p.retryWait << try):
+		}
+		next, err = describe(ctx, client, prev)
+	}
 	format := worker.FormatRGB8
 	if err == nil && slices.Contains(next.Info.Formats, worker.FormatPNG) && p.far(ctx, client.BaseURL) {
 		format = worker.FormatPNG
@@ -300,6 +307,7 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 			logx.Infof("tagger: worker %s is down: %v", w.def.Name, err)
 		}
 		w.up = false
+		p.free.Broadcast()
 		return err
 	}
 	if !w.up && !w.downSince.IsZero() {
@@ -628,10 +636,16 @@ var errNoWorker = errors.New("no worker")
 // the local one stands by once a remote one qualifies, unless only names the
 // workers. Caller holds p.mu.
 func (p *Pool) eligible(models []string, skip map[*poolWorker]bool, only []string) []*poolWorker {
+	return p.holding(models, skip, only, runnable)
+}
+
+func stopped(w *poolWorker) bool { return !w.def.Paused && w.def.URL != "" && w.checked && !w.up }
+
+func (p *Pool) holding(models []string, skip map[*poolWorker]bool, only []string, can func(*poolWorker) bool) []*poolWorker {
 	_, held := p.held()
 	var local, remote []*poolWorker
 	for _, w := range p.workers {
-		if skip[w] || !runnable(w) || only != nil && !slices.Contains(only, w.def.Name) || w.def.OnDemand && only == nil {
+		if skip[w] || !can(w) || only != nil && !slices.Contains(only, w.def.Name) || w.def.OnDemand && only == nil {
 			continue
 		}
 		if slices.ContainsFunc(models, func(name string) bool { return !holdsCopy(w, name, held) }) {
@@ -849,6 +863,9 @@ func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, s
 		}
 		ws := p.eligible(models, skip, only)
 		if len(ws) == 0 {
+			if down := p.holding(models, skip, only, stopped); len(down) > 0 {
+				return nil, fmt.Errorf("worker %s stopped answering", down[0].def.Name)
+			}
 			return nil, fmt.Errorf("%w holds %s", errNoWorker, strings.Join(models, ", "))
 		}
 		if interactive || p.interactive == 0 {

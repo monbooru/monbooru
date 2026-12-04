@@ -130,6 +130,63 @@ func TestAWorkerThatKeepsResettingIsDownAfterItsRetries(t *testing.T) {
 	}
 }
 
+type infoDropping struct {
+	h     http.Handler
+	drops atomic.Int32
+}
+
+func (d *infoDropping) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == worker.PathInfo && d.drops.Add(-1) >= 0 {
+		conn, _, _ := w.(http.Hijacker).Hijack()
+		_ = conn.(*net.TCPConn).SetLinger(0)
+		_ = conn.Close()
+		return
+	}
+	d.h.ServeHTTP(w, r)
+}
+
+func TestARefreshThatLosesItsConnectionOnceLeavesTheWorkerUp(t *testing.T) {
+	d := &infoDropping{h: newFake(t, wd())}
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, d), Token: "tok"})
+	p.retryWait = time.Millisecond
+	d.drops.Store(sameWorkerRetries)
+	p.Refresh(context.Background())
+	if !p.Workers()[0].Up {
+		t.Fatal("a is down after a refresh it answered on the last retry")
+	}
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil {
+		t.Errorf("tag: %v", err)
+	}
+}
+
+func TestARefreshThatFindsTheOnlyWorkerDownEndsTheCallWaitingForIt(t *testing.T) {
+	c := &counting{f: newFake(t, wd()), gate: make(chan struct{})}
+	c.f.Info.Slots = 1
+	d := &infoDropping{h: c}
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, d), Token: "tok"})
+	p.retryWait = time.Millisecond
+	first := make(chan error, 1)
+	go func() { _, err := tagOne(t, p, worker.PriorityBatch); first <- err }()
+	waitFor(t, func() bool { return c.n() == 1 })
+	second := make(chan error, 1)
+	go func() { _, err := tagOne(t, p, worker.PriorityBatch); second <- err }()
+	waitFor(t, func() bool { return p.Load().Waiting == 1 })
+	d.drops.Store(1 << 30)
+	p.Refresh(context.Background())
+	select {
+	case err := <-second:
+		if err == nil || err.Error() != "worker a stopped answering" {
+			t.Errorf("the waiting call: %v, want worker a stopped answering", err)
+		}
+	case <-time.After(time.Second):
+		t.Error("the waiting call still waits for the slot of a worker that is down")
+	}
+	close(c.gate)
+	if err := <-first; err != nil {
+		t.Errorf("the call in flight: %v", err)
+	}
+}
+
 func TestAWorkerThatStopsAnsweringIsDownAndItsCallGoesToAnother(t *testing.T) {
 	silent := newFake(t, wd())
 	good := &counting{f: newFake(t, wd())}
