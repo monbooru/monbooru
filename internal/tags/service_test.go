@@ -2830,6 +2830,63 @@ func TestDeleteTag_SweepsOnlyTheDeletedTagsImages(t *testing.T) {
 	}
 }
 
+func TestDeleteTag_LeavesImpliedRowsItDoesNotImply(t *testing.T) {
+	database, svc := setupTestDB(t)
+	catID := generalCategoryID(t, svc)
+	imgID := insertTestImage(t, database, "delete_scope_unrelated")
+	deleted := mustTag(t, svc, "delete_scope_plain", catID)
+	other := mustTag(t, svc, "delete_scope_other_parent", catID)
+	child := mustTag(t, svc, "delete_scope_other_child", catID)
+	mustAddImply(t, svc, other.ID, child.ID)
+	mustAddTag(t, svc, imgID, deleted.ID, false, nil)
+	mustAddTag(t, svc, imgID, other.ID, false, nil)
+	if _, err := database.Write.Exec(`DELETE FROM image_tags WHERE image_id = ? AND tag_id = ?`, imgID, other.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.DeleteTag(deleted.ID); err != nil {
+		t.Fatalf("DeleteTag: %v", err)
+	}
+	if n := countRows(t, database, "image_tags WHERE image_id = ? AND tag_id = ?", imgID, child.ID); n != 1 {
+		t.Errorf("implied row of an unrelated parent = %d, want 1", n)
+	}
+}
+
+func TestDeleteTag_SweepsEveryImpliedRowPastTheScopeLimit(t *testing.T) {
+	database, svc := setupTestDB(t)
+	catID := generalCategoryID(t, svc)
+	imgID := insertTestImage(t, database, "delete_scope_wide")
+	parent := mustTag(t, svc, "delete_scope_wide_parent", catID)
+	tx, err := database.Write.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxSweepScope + 1 {
+		var id int64
+		if err := tx.QueryRow(`INSERT INTO tags (name, category_id) VALUES (?, ?) RETURNING id`,
+			fmt.Sprintf("delete_scope_wide_%d", i), catID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(`INSERT INTO tag_implications (parent_tag_id, implied_tag_id) VALUES (?, ?)`, parent.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	mustAddTag(t, svc, imgID, parent.ID, false, nil)
+	if n := countRows(t, database, "image_tags WHERE image_id = ? AND is_implied = 1", imgID); n != maxSweepScope+1 {
+		t.Fatalf("setup: implied rows = %d, want %d", n, maxSweepScope+1)
+	}
+
+	if err := svc.DeleteTag(parent.ID); err != nil {
+		t.Fatalf("DeleteTag: %v", err)
+	}
+	if n := countRows(t, database, "image_tags WHERE image_id = ?", imgID); n != 0 {
+		t.Errorf("rows left on the image = %d, want 0", n)
+	}
+}
+
 func TestDeleteTag_SweepsAChildWhoseLastParentIsSweptAfterIt(t *testing.T) {
 	database, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)

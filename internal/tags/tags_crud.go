@@ -840,8 +840,21 @@ func deleteTagsTx(tx *sql.Tx, ids []int64) error {
 	return nil
 }
 
-// Only the images that carried a stripped tag can have lost a parent.
+// Past this many implied tags the sweep tests every implied row instead,
+// to keep its statement under SQLite's variable limit.
+const maxSweepScope = 2000
+
+// Only the images that carried a stripped tag can have lost a parent, and
+// only a tag the stripped ones imply can have lost its justification.
 func stripTagsTx(tx *sql.Tx, ids []int64) error {
+	var implied []int64
+	if err := db.Chunked(ids, 500, func(chunk []int64) error {
+		got, err := transitiveImpliedTx(tx, chunk)
+		implied = append(implied, got...)
+		return err
+	}); err != nil {
+		return fmt.Errorf("implied closure: %w", err)
+	}
 	var carriers []int64
 	for _, id := range ids {
 		got, err := db.QueryIDs(tx, `DELETE FROM image_tags WHERE tag_id = ? RETURNING image_id`, id)
@@ -850,10 +863,18 @@ func stripTagsTx(tx *sql.Tx, ids []int64) error {
 		}
 		carriers = append(carriers, got...)
 	}
+	if len(implied) == 0 {
+		return nil
+	}
+	slices.Sort(implied)
+	implied = slices.Compact(implied)
+	if len(implied) > maxSweepScope {
+		implied = nil
+	}
 	slices.Sort(carriers)
 	carriers = slices.Compact(carriers)
 	if err := db.Chunked(carriers, 500, func(chunk []int64) error {
-		_, err := pruneOrphanedImpliedTx(tx, chunk)
+		_, err := pruneOrphanedImpliedTx(tx, chunk, implied)
 		return err
 	}); err != nil {
 		return fmt.Errorf("sweep implied: %w", err)

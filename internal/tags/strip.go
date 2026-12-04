@@ -104,7 +104,7 @@ func stripChunkTx(tx *sql.Tx, chunk []int64, pred string, extra []any) (removed,
 		return 0, 0, 0, fmt.Errorf("strip image_tags: %w", err)
 	}
 	deleted, _ := res.RowsAffected()
-	orphans, err := pruneOrphanedImpliedTx(tx, chunk)
+	orphans, err := pruneOrphanedImpliedTx(tx, chunk, nil)
 	if err != nil {
 		return 0, 0, 0, fmt.Errorf("sweep implied: %w", err)
 	}

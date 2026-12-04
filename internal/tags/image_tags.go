@@ -682,15 +682,22 @@ func (s *Service) RemoveAutoTagsFromImage(imageID int64, taggerNames []string) (
 }
 
 // Loops because a dropped row can be the only justification for another.
-func pruneOrphanedImpliedTx(tx *sql.Tx, imageIDs []int64) (int, error) {
+// A non-empty tagIDs limits the sweep to those implied tags.
+func pruneOrphanedImpliedTx(tx *sql.Tx, imageIDs, tagIDs []int64) (int, error) {
 	placeholders, args := db.InPlaceholders(imageIDs)
+	scope := ""
+	if len(tagIDs) > 0 {
+		tagPlaceholders, tagArgs := db.InPlaceholders(tagIDs)
+		scope = ` AND it.tag_id IN (` + tagPlaceholders + `)`
+		args = append(args, tagArgs...)
+	}
 	type orphan struct{ imageID, tagID int64 }
 	removed := 0
 	for {
 		orphans, err := db.QueryAll(tx, db.ScanRow(func(o *orphan) []any {
 			return []any{&o.imageID, &o.tagID}
 		}), `SELECT it.image_id, it.tag_id FROM image_tags it
-			 WHERE it.is_implied = 1 AND it.image_id IN (`+placeholders+`)
+			 WHERE it.is_implied = 1 AND it.image_id IN (`+placeholders+`)`+scope+`
 			   AND NOT EXISTS (SELECT 1 FROM tag_implications ti
 			                   JOIN image_tags p ON p.image_id = it.image_id AND p.tag_id = ti.parent_tag_id
 			                   WHERE ti.implied_tag_id = it.tag_id)`, args...)
