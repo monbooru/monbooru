@@ -2955,7 +2955,17 @@ var _lastChanges = -1;
 // page: the grid swap after a job intermittently fails to settle.
 var _pendingGalleryReload = false;
 var _pendingReloadShownAt = '';
+var _pendingReloadFlash = '';
 var _jobWhole = '';
+
+// Ahead of the viewer's own close handler, so a navigation it starts
+// outruns the reload.
+function reloadForJob() {
+  var viewing = document.querySelector('#viewer-dialog[open]');
+  if (viewing) { viewing.addEventListener('close', reloadForJob, { once: true, capture: true }); return; }
+  stashActionFlash(_pendingReloadFlash, 'ok');
+  window.location.reload();
+}
 
 function armGalleryReload() {
   _pendingGalleryReload = true;
@@ -3041,10 +3051,10 @@ document.body.addEventListener('htmx:afterSettle', function(e) {
     if (finishedAt) _lastReloadedFinishedAt = finishedAt;
     if (document.getElementById('gallery-grid') || document.getElementById('tags-page') || document.getElementById('tag-detail-page') || document.getElementById('collections-page')) {
       var pendingDone = el.querySelector('.job-done');
-      if (pendingDone) stashActionFlash(jobDoneFlash(pendingDone), 'ok');
+      _pendingReloadFlash = pendingDone ? jobDoneFlash(pendingDone) : '';
       // Left armed: reload() does not stop this script, and a navigation
       // is still pending.
-      window.location.reload();
+      reloadForJob();
       return;
     }
     _pendingGalleryReload = false;
