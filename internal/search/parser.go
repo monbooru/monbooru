@@ -49,6 +49,11 @@ func parse(query string) (Expr, []string) {
 	if len(tokens) > maxQueryTokens {
 		return TagExpr{}, []string{"query too long"}
 	}
+	p := newParser(tokens, open)
+	return p.parseOr(), p.problems
+}
+
+func newParser(tokens []token, open bool) *parser {
 	p := &parser{}
 	if open {
 		p.problem("unterminated quote")
@@ -66,7 +71,7 @@ func parse(query string) (Expr, []string) {
 		}
 		p.tokens = append(p.tokens, t)
 	}
-	return p.parseOr(), p.problems
+	return p
 }
 
 type tokenKind int
@@ -213,31 +218,38 @@ func andOf(left, right Expr) Expr {
 	return AndExpr{Left: left, Right: right}
 }
 
+func orOf(left, right Expr) Expr {
+	switch {
+	case left == nil:
+		return right
+	case right == nil:
+		return left
+	}
+	return OrExpr{Left: left, Right: right}
+}
+
 func (p *parser) parseOr() Expr {
-	expr := p.parseAnd()
+	var expr Expr
+	term := p.parseAnd(nil)
 	for t := p.peek(); t != nil && t.kind == tokOR; t = p.peek() {
 		p.next()
-		if expr == nil {
+		if expr == nil && term == nil {
 			p.problem("nothing before OR")
 		}
 		if !p.startsOperand() {
 			p.problem("nothing after OR")
+			if t := p.peek(); t != nil && t.kind == tokAND {
+				term = p.parseAnd(term)
+			}
 			continue
 		}
-		right := p.parseAnd()
-		switch {
-		case right == nil:
-		case expr == nil:
-			expr = right
-		default:
-			expr = OrExpr{Left: expr, Right: right}
-		}
+		expr = orOf(expr, term)
+		term = p.parseAnd(nil)
 	}
-	return expr
+	return orOf(expr, term)
 }
 
-func (p *parser) parseAnd() Expr {
-	var expr Expr
+func (p *parser) parseAnd(expr Expr) Expr {
 	for {
 		t := p.peek()
 		if t == nil || t.kind == tokOR || t.kind == tokClose {

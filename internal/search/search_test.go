@@ -82,6 +82,11 @@ func TestParse(t *testing.T) {
 		{"Recovery/OR at group edges", "( OR a OR ) b", AndExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/doubled OR", "a OR OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/AND without a right side", "a AND OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
+		{"Recovery/OR without a right side", "a OR AND b", AndExpr{Left: tag("a"), Right: tag("b")}},
+		{"Recovery/OR without a right side before a negation", "a OR AND -b", AndExpr{Left: tag("a"), Right: not(tag("b"))}},
+		{"Recovery/OR without a right side in a chain", "a OR b OR AND c", OrExpr{Left: tag("a"), Right: AndExpr{Left: tag("b"), Right: tag("c")}}},
+		{"Recovery/OR without either side", "OR AND -a", not(tag("a"))},
+		{"Recovery/OR without a right side in a group", "( a OR AND b ) -c", AndExpr{Left: AndExpr{Left: tag("a"), Right: tag("b")}, Right: not(tag("c"))}},
 		{"Recovery/unmatched after NOT", "NOT ) a", not(tag("a"))},
 		{"NegatedOperandBeforeOR/NOT OR b", "NOT OR b", tag("b")},
 		{"NegatedOperandBeforeOR/-a OR", "-a OR", not(tag("a"))},
@@ -149,6 +154,8 @@ func TestUnreadable_Grouping(t *testing.T) {
 		{"OR a", []string{"nothing before OR"}},
 		{"a OR", []string{"nothing after OR"}},
 		{"a OR OR b", []string{"nothing after OR"}},
+		{"a OR AND b", []string{"nothing after OR"}},
+		{"OR AND a", []string{"nothing before OR", "nothing after OR", "nothing before AND"}},
 		{"( a OR ) b", []string{"nothing after OR"}},
 		{"AND a", []string{"nothing before AND"}},
 		{"a AND", []string{"nothing after AND"}},
@@ -161,6 +168,28 @@ func TestUnreadable_Grouping(t *testing.T) {
 			t.Errorf("Unreadable(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
+}
+
+func TestParse_ConsumesEveryToken(t *testing.T) {
+	atoms := []string{"a", "c:d", "-a", "(", ")", "-(", "OR", "AND", "NOT"}
+	var walk func(terms []string)
+	walk = func(terms []string) {
+		if len(terms) > 0 {
+			q := strings.Join(terms, " ")
+			p := newParser(tokenize(q))
+			p.parseOr()
+			if p.pos != len(p.tokens) {
+				t.Errorf("%q: parser stopped at token %d of %d", q, p.pos, len(p.tokens))
+			}
+		}
+		if len(terms) == 4 {
+			return
+		}
+		for _, a := range atoms {
+			walk(append(terms, a))
+		}
+	}
+	walk(nil)
 }
 
 func TestParse_AQueryOfTooManyTermsMatchesNothing(t *testing.T) {
