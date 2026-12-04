@@ -165,6 +165,31 @@ func Bootstrap(db *DB) error {
 		BEGIN
 			UPDATE images SET tag_count = MAX(0, tag_count - 1) WHERE id = OLD.image_id;
 		END`)
+	// Bumped by every write that moves the active tag total, so a cached
+	// total survives the image tag edits that leave it alone.
+	b.exec("create tags_version", `CREATE TABLE IF NOT EXISTS tags_version (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			n  INTEGER NOT NULL
+		)`)
+	b.exec("seed tags_version", `INSERT OR IGNORE INTO tags_version (id, n) VALUES (1, 0)`)
+	b.exec("create trg_tags_version_ai", `CREATE TRIGGER IF NOT EXISTS trg_tags_version_ai
+		AFTER INSERT ON tags
+		WHEN NEW.is_alias = 0 AND NEW.rejected = 0
+		BEGIN
+			UPDATE tags_version SET n = n + 1;
+		END`)
+	b.exec("create trg_tags_version_ad", `CREATE TRIGGER IF NOT EXISTS trg_tags_version_ad
+		AFTER DELETE ON tags
+		WHEN OLD.is_alias = 0 AND OLD.rejected = 0
+		BEGIN
+			UPDATE tags_version SET n = n + 1;
+		END`)
+	b.exec("create trg_tags_version_au", `CREATE TRIGGER IF NOT EXISTS trg_tags_version_au
+		AFTER UPDATE OF is_alias, rejected ON tags
+		WHEN OLD.is_alias IS NOT NEW.is_alias OR OLD.rejected IS NOT NEW.rejected
+		BEGIN
+			UPDATE tags_version SET n = n + 1;
+		END`)
 	// Trigger-maintained so the listing reads one row per label instead
 	// of probing each membership's visibility. Rows at 0 stay; readers
 	// filter visible_count > 0.

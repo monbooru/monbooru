@@ -92,8 +92,22 @@ func (c *Tallies) InboxCount() (int, bool) {
 	return c.cachedCount(&c.inboxCount, &c.gen, `SELECT COUNT(*) FROM images WHERE is_missing = 0 AND is_inbox = 1`)
 }
 
+// TagCount is stamped with tags_version, read before the count, so a tag
+// created or deleted since cannot leave it stale.
 func (c *Tallies) TagCount() (int, bool) {
-	return c.cachedCount(&c.tagCount, &c.gen, `SELECT COUNT(*) FROM tags WHERE is_alias = 0 AND rejected = 0`)
+	var version uint64
+	if err := c.db.Read.QueryRow(`SELECT n FROM tags_version`).Scan(&version); err != nil {
+		return 0, false
+	}
+	if p := c.tagCount.Load(); p != nil && p.gen == version {
+		return p.n, true
+	}
+	var n int
+	if err := c.db.Read.QueryRow(`SELECT COUNT(*) FROM tags WHERE is_alias = 0 AND rejected = 0`).Scan(&n); err != nil {
+		return 0, false
+	}
+	c.tagCount.Store(&stampedCount{n: n, gen: version})
+	return n, true
 }
 
 func (c *Tallies) CollectionsCount() (int, bool) {

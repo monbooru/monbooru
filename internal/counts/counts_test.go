@@ -184,6 +184,58 @@ func TestPageTallies_CacheAndInvalidate(t *testing.T) {
 	}
 }
 
+func TestTagCount_FollowsTagWritesNotImageTagEdits(t *testing.T) {
+	database := openCountsTestDB(t)
+	c := New(database)
+	img := mkImage(t, database, "sha-tagcount", "/a")
+	base, ok := c.TagCount()
+	if !ok {
+		t.Fatal("TagCount failed")
+	}
+	blue := mkTag(t, database, "blue", "general", 0)
+	red := mkTag(t, database, "red", "general", 0)
+
+	steps := []struct {
+		name  string
+		write string
+		args  []any
+		want  int
+	}{
+		{"insert", ``, nil, base + 2},
+		{"image tag add", `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, []any{img, blue}, base + 2},
+		{"image tag remove", `DELETE FROM image_tags WHERE image_id = ? AND tag_id = ?`, []any{img, blue}, base + 2},
+		{"usage change", `UPDATE tags SET usage_count = 5 WHERE id = ?`, []any{blue}, base + 2},
+		{"alias", `UPDATE tags SET is_alias = 1, canonical_tag_id = ? WHERE id = ?`, []any{blue, red}, base + 1},
+		{"alias added", `INSERT INTO tags (name, category_id, is_alias, canonical_tag_id) VALUES ('teal', (SELECT id FROM tag_categories WHERE name = 'general'), 1, ?)`, []any{blue}, base + 1},
+		{"reject", `UPDATE tags SET rejected = 1 WHERE id = ?`, []any{blue}, base},
+		{"unreject", `UPDATE tags SET rejected = 0 WHERE id = ?`, []any{blue}, base + 1},
+		{"delete", `DELETE FROM tags WHERE name = 'teal' OR id = ?`, []any{red}, base + 1},
+		{"delete active", `DELETE FROM tags WHERE id = ?`, []any{blue}, base},
+	}
+	for _, st := range steps {
+		if st.write != "" {
+			mustExec(t, database, st.write, st.args...)
+		}
+		if n, ok := c.TagCount(); !ok || n != st.want {
+			t.Errorf("after %s: TagCount = (%d, %v), want %d", st.name, n, ok, st.want)
+		}
+	}
+}
+
+func TestTagCount_KeepsItsCountAcrossImageTagEdits(t *testing.T) {
+	database := openCountsTestDB(t)
+	c := New(database)
+	img := mkImage(t, database, "sha-keep", "/a")
+	tag := mkTag(t, database, "blue", "general", 0)
+	n, _ := c.TagCount()
+	c.tagCount.Store(&stampedCount{n: -1, gen: c.tagCount.Load().gen})
+	mustExec(t, database, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, img, tag)
+	c.Invalidate()
+	if got, _ := c.TagCount(); got != -1 {
+		t.Errorf("TagCount = %d, want the cached -1: an image tag edit recounted it (true count %d)", got, n)
+	}
+}
+
 func TestUntaggedVisibleCount_SkipsTheDerivedTags(t *testing.T) {
 	database := openCountsTestDB(t)
 	c := New(database)
