@@ -731,7 +731,7 @@ var viewer = (function () {
     updateControls();
     // After the controls: the bar's height sets the stage's, which the readout is measured on.
     zoom.attach(slide.media);
-    openLink.href = current.src;
+    openLink.href = '/images/' + current.id + '/file';
     if (afterShow) {
       var merge = afterShow;
       afterShow = null;
