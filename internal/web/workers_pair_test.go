@@ -188,6 +188,41 @@ func TestAnOfferUnderTheNameOfAWorkerAddedByAddressIsRefused(t *testing.T) {
 	}
 }
 
+func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testing.T) {
+	p := healthPeer(t)
+	srv := newTestServer(t)
+	approved := workerOffer(t, srv, p, "rented")
+	srv.pairs.SetState(approved, pairing.Approved)
+	pending := workerOffer(t, srv, p, "rented-too")
+	rented := config.WorkerConfig{Name: "rented", URL: "https://pod.example", Token: "operator-secret", GatewayToken: "gw-key", Manual: true, OnDemand: true}
+	if err := srv.withConfig(func(c *config.Config) error {
+		c.Workers = append(c.Workers, rented, config.WorkerConfig{Name: "rented-too", URL: "https://pod2.example", Token: "secret-2", Manual: true})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w := pairApprove(srv, pending)
+	mustCode(t, w, http.StatusOK)
+	wantIn(t, w.Body.String(), "rented-too is already listed, added by address; pairing not completed.")
+	if req, _ := srv.pairs.Get(pending); req.State != pairing.Pending {
+		t.Errorf("the refused approval left the request %q", req.State)
+	}
+	code, out := pairStatus(t, srv, approved)
+	if code != http.StatusInternalServerError || out["token"] != "" || !strings.Contains(out["error"], "a worker named rented is already listed, added by address") {
+		t.Errorf("claim = %d %v, want it refused", code, out)
+	}
+	if code, _ := pairStatus(t, srv, approved); code != http.StatusNotFound {
+		t.Errorf("a second poll = %d, want the request gone", code)
+	}
+	cfg := srv.cfgSnapshot()
+	if w := peer.FindWorker(cfg, "rented"); w == nil || *w != rented {
+		t.Errorf("rented = %+v, want the one added by address kept", w)
+	}
+	if tok := cfg.Auth.Tokens.Paired(peer.WorkerKey("rented")); tok != nil {
+		t.Errorf("a token was minted: %+v", tok)
+	}
+}
+
 func TestARePairKeepsOnDemandAndTheGatewayToken(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)

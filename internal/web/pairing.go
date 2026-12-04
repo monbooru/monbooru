@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -76,13 +77,9 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Scopes, req.Buttons = nil, nil
 		// Two machines under one name would take each other's place.
-		s.cfgMu.RLock()
-		listed := peer.FindWorker(s.cfg, req.WorkerName())
-		manual := listed != nil && listed.Manual
-		s.cfgMu.RUnlock()
 		var msg string
-		if manual {
-			msg = fmt.Sprintf("a worker named %s is already listed, added by address; set MONWORKER_NAME to another name", req.WorkerName())
+		if s.addedByAddress(req.WorkerName()) {
+			msg = listedByAddress(req.WorkerName())
 		} else if s.pairedWith(req.Paired()) {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			at, answers := s.pool.Answers(ctx, req.WorkerName())
@@ -206,6 +203,16 @@ func (s *Server) pairedBy(secret string) (app, peerURL string) {
 	return "", ""
 }
 
+func (s *Server) addedByAddress(name string) bool {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return peer.AddedByAddress(s.cfg, name)
+}
+
+func listedByAddress(name string) string {
+	return fmt.Sprintf("a worker named %s is already listed, added by address; set MONWORKER_NAME to another name", name)
+}
+
 func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	name, scopes := req.App+" (paired)", peer.GrantedScopes(req.Scopes)
 	if req.App == contract.AppMonworker {
@@ -214,10 +221,19 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	tok, secret := apitoken.New(name, scopes)
 	tok.Paired = req.Paired()
 	tok.PeerURL = req.Address()
+	var refused bool
 	if err := s.withConfig(func(c *config.Config) error {
+		if req.App == contract.AppMonworker && peer.AddedByAddress(c, req.WorkerName()) {
+			refused = true
+			return errors.New(listedByAddress(req.WorkerName()))
+		}
 		peer.Grant(c, req, tok)
 		return nil
 	}); err != nil {
+		if refused {
+			s.pairs.Remove(req.ID)
+			logx.Infof("pairing: refused the claim of %s: %v", req.Paired(), err)
+		}
 		return "", err
 	}
 	if req.Auto || s.win.approved(req.ID) {
@@ -245,6 +261,10 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	isWorker := req.App == contract.AppMonworker
+	if isWorker && s.addedByAddress(req.WorkerName()) {
+		s.workerPairDecided(w, pairing.Pending, req.WorkerName()+" is already listed, added by address; pairing not completed. Remove it first, or start this worker with another MONWORKER_NAME.")
+		return
+	}
 	if !peer.Reachable(ctx, base) {
 		msg := "no api url to reach " + req.App + "; pairing not completed."
 		if isWorker {

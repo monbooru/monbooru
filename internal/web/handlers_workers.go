@@ -296,6 +296,11 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
+	for _, q := range append(s.pairs.ListPending(), s.pairs.ListApproved()...) {
+		if q.App == contract.AppMonworker && q.WorkerName() == def.Name {
+			s.pairs.Remove(q.ID)
+		}
+	}
 	logx.Infof("settings: worker %s added at %s (monworker %s) from %s", def.Name, def.URL, info.Version, session.ClientIP(r))
 	// The taggers list and the dialogs follow the workers, so the page reloads.
 	w.Header().Set("HX-Refresh", "true")

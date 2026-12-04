@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/pairing"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
@@ -144,6 +145,31 @@ func TestAddAWorkerByAddressOnceItAnswersWithItsToken(t *testing.T) {
 	mustCode(t, postForm(t, srv, "/settings/workers/rented/remove", url.Values{}), http.StatusOK)
 	if told || len(srv.cfgSnapshot().Workers) != 0 {
 		t.Errorf("removing a worker added by address: told %v, left %+v; it holds no pairing to end", told, srv.cfgSnapshot().Workers)
+	}
+}
+
+func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
+	p := healthPeer(t)
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
+	addr := tagger.CurrentPool().Workers()[0].URL
+	pending := workerOffer(t, srv, p, "rented")
+	approved := workerOffer(t, srv, p, "rented-too")
+	srv.pairs.SetState(approved, pairing.Approved)
+	other := workerOffer(t, srv, p, "laptop")
+	for _, name := range []string{"rented", "rented-too"} {
+		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {addr}, "token": {"tok"}})
+		if w.Header().Get("HX-Refresh") != "true" {
+			t.Fatalf("add %s: %s", name, w.Body.String())
+		}
+	}
+	for _, id := range []string{pending, approved} {
+		if _, ok := srv.pairs.Get(id); ok {
+			t.Errorf("request %s is still there", id)
+		}
+	}
+	if _, ok := srv.pairs.Get(other); !ok {
+		t.Error("the offer under another name was dropped")
 	}
 }
 
