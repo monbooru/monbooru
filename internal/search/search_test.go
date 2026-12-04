@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -211,6 +212,22 @@ func TestParse_AQueryOfTooManyTermsMatchesNothing(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		} else if len(res.Results) != 0 || res.Total != 0 {
 			t.Errorf("%s: %d rows of %d, want none", name, len(res.Results), res.Total)
+		}
+	}
+}
+
+func TestParse_AHugeQueryStopsAtTheTokenCap(t *testing.T) {
+	for _, unit := range []string{"-", "a ", "( "} {
+		q := strings.Repeat(unit, 10<<20/len(unit))
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, problems := parse(q)
+		runtime.ReadMemStats(&after)
+		if !slices.Equal(problems, []string{"query too long"}) {
+			t.Errorf("10 MiB of %q: problems %q, want query too long", unit, problems)
+		}
+		if grew := after.TotalAlloc - before.TotalAlloc; grew > 1<<20 {
+			t.Errorf("10 MiB of %q: allocated %d KiB", unit, grew>>10)
 		}
 	}
 }

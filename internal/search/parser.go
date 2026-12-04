@@ -99,7 +99,7 @@ func tokenize(query string) (tokens []token, open bool) {
 	}
 
 	i := 0
-	for i < len(query) {
+	for i < len(query) && len(tokens) <= maxQueryTokens {
 		if query[i] == ' ' || query[i] == '\t' {
 			i++
 			continue
