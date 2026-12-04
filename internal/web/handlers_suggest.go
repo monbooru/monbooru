@@ -362,7 +362,7 @@ func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contextExpr := search.Parse(strings.Join(contextTokens, " "))
+	contextExpr := search.SuggestContext(strings.Join(contextTokens, " "))
 
 	suggestions, _ := search.SuggestTagsWithFilter(s.source(), contextExpr, prefix, catFilter, 10)
 

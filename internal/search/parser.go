@@ -383,3 +383,24 @@ func Unreadable(query string) []string {
 	})
 	return out
 }
+
+// SuggestContext is what a term typed after query is ANDed with, or nil
+// when the term would be an operand of an OR outside every closed group.
+func SuggestContext(query string) Expr {
+	tokens, _ := tokenize(query)
+	ors := []bool{false}
+	for _, t := range tokens {
+		switch {
+		case t.kind == tokOpen:
+			ors = append(ors, false)
+		case t.kind == tokClose && len(ors) > 1:
+			ors = ors[:len(ors)-1]
+		case t.kind == tokOR:
+			ors[len(ors)-1] = true
+		}
+	}
+	if slices.Contains(ors, true) {
+		return nil
+	}
+	return Parse(query)
+}

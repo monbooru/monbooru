@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -138,6 +139,43 @@ func TestSuggest_AnAliasRowWritesItsTag(t *testing.T) {
 		wantNotIn(t, do(srv, "GET", path).Body.String(), "hakurei_reimu")
 	}
 	wantNotIn(t, do(srv, "GET", "/internal/search/suggest?q=hakurei").Body.String(), "→")
+}
+
+func TestSearchSuggest_AWordInAnORIsSuggestedByGlobalUsage(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.active()
+	cat := mustTag(t, cx.TagSvc, "zcat", cx.GeneralCategoryID)
+	dog := mustTag(t, cx.TagSvc, "zdog", cx.GeneralCategoryID)
+	dot := mustTag(t, cx.TagSvc, "zdot", cx.GeneralCategoryID)
+	for i := range 4 {
+		id := seedImage(t, srv, fmt.Sprintf("zs%d.png", i), 20+i, 20+i)
+		if i < 2 {
+			mustAddTag(t, cx.TagSvc, id, cat.ID, false, nil)
+			mustAddTag(t, cx.TagSvc, id, dot.ID, false, nil)
+		} else {
+			mustAddTag(t, cx.TagSvc, id, dog.ID, false, nil)
+		}
+	}
+	cx.InvalidateCaches()
+	rowRe := regexp.MustCompile(`data-tag-name="([^"]*)"`)
+	for _, tc := range []struct{ q, want string }{
+		{"zcat zd", "zdot"},
+		{"-zcat zd", "zdog"},
+		{"( zcat OR zdog ) zd", "zdot"},
+		{"zcat OR zd", "zdog zdot"},
+		{"( zcat OR zd", "zdog zdot"},
+		{"zdot OR zcat zd", "zdog"},
+		{"( zdot OR zcat zd", "zdog"},
+	} {
+		var rows []string
+		for _, m := range rowRe.FindAllStringSubmatch(do(srv, "GET", "/internal/search/suggest?q="+url.QueryEscape(tc.q)).Body.String(), -1) {
+			rows = append(rows, m[1])
+		}
+		slices.Sort(rows)
+		if got := strings.Join(rows, " "); got != tc.want {
+			t.Errorf("%q suggests %q, want %q", tc.q, got, tc.want)
+		}
+	}
 }
 
 func TestLabelSuggest_CaseBoundary(t *testing.T) {
