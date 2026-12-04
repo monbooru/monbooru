@@ -1291,10 +1291,13 @@ func (s *Server) planImageBytes(w http.ResponseWriter, r *http.Request, scaled b
 			w.Header().Add("Vary", "Accept")
 		}
 		if past || (negotiated && !acceptsMediaType(r.Header.Get("Accept"), gallery.MIMEForFileType(fileType))) {
-			rendition, err := gallery.ViewRenditionFor(canonPath, cx.ThumbnailsPath, id, fileType, int(width.Int64), int(height.Int64))
-			if err != nil {
+			rendition, err := gallery.ViewRenditionFor(r.Context(), canonPath, cx.ThumbnailsPath, id, fileType, int(width.Int64), int(height.Int64))
+			switch {
+			case r.Context().Err() != nil:
+				return "", false
+			case err != nil:
 				logx.Warnf("view rendition for image %s: %v", idStr, err)
-			} else {
+			default:
 				api.SetGalleryScopedCache(w, s.activeGallery(), idStr+"-view", rendition)
 				w.Header().Set("Content-Type", "image/jpeg")
 				return rendition, true

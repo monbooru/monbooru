@@ -2,11 +2,13 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -120,10 +122,10 @@ func (h *Handler) mountBooru(mux *http.ServeMux) {
 	mux.HandleFunc(at+"autocomplete.json", h.booru(booruAutocomplete))
 	mux.HandleFunc(at+"tags.json", h.booru(booruTags))
 	mux.HandleFunc(at+"notes.json", h.booru(h.booruNotes))
-	mux.HandleFunc(at+"file/{name}", h.booruFile("file", fileOf))
+	mux.HandleFunc(at+"file/{name}", h.booruFile("file", booruReady(fileOf)))
 	mux.HandleFunc(at+"sample/{name}", h.booruFile("sample", booruSampleOf))
 	mux.HandleFunc(at+"mid/{name}", h.booruFile("mid", booruMidOf))
-	mux.HandleFunc(at+"thumb/{name}", h.booruFile("thumb", thumbnailOf))
+	mux.HandleFunc(at+"thumb/{name}", h.booruFile("thumb", booruReady(thumbnailOf)))
 	mux.HandleFunc(at+"favicon.ico", h.booru(h.booruFavicon))
 	mux.HandleFunc(at+"{rest...}", h.booru(booruEmpty))
 }
@@ -171,37 +173,78 @@ func (h *Handler) booruGallery(w http.ResponseWriter, r *http.Request) (*library
 	return g, true
 }
 
-// The lock is let go before the first byte, as the web UI's files do: a
-// gallery switch queued behind a phone's long video would stall every
-// request after it. The extension is only there for the apps that read
-// the type off the URL. The ETag is the web UI's: SQLite reuses the
-// highest id once its row is deleted, so a URL can come back with new
-// bytes.
-func (h *Handler) booruFile(kind string, plan func(http.ResponseWriter, *library.Gallery, int64) (string, bool)) http.HandlerFunc {
+// booruMedia is the path a file route serves, or the rendition build makes
+// of it, with path the fallback when the build fails.
+type booruMedia struct {
+	path, fileType string
+	build          func(context.Context) (string, error)
+}
+
+type booruPlan func(http.ResponseWriter, *library.Gallery, int64) (booruMedia, bool)
+
+func booruReady(of func(http.ResponseWriter, *library.Gallery, int64) (string, bool)) booruPlan {
+	return func(w http.ResponseWriter, g *library.Gallery, id int64) (booruMedia, bool) {
+		path, ok := of(w, g, id)
+		return booruMedia{path: path}, ok
+	}
+}
+
+// The lock is let go before a rendition is built and before the first
+// byte, as the web UI's files do: a gallery switch queued behind a phone's
+// grid or long video would stall every request after it. The extension is
+// only there for the apps that read the type off the URL. The ETag is the
+// web UI's: SQLite reuses the highest id once its row is deleted, so a URL
+// can come back with new bytes.
+func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		path, ok := func() (string, bool) {
+		var g *library.Gallery
+		var id int64
+		m, ok := func() (booruMedia, bool) {
 			if h.lock != nil {
 				defer h.lock()()
 			}
-			g, ok := h.booruGallery(w, r)
-			if !ok {
-				return "", false
+			var ok bool
+			if g, ok = h.booruGallery(w, r); !ok {
+				return booruMedia{}, false
 			}
 			stem, _, _ := strings.Cut(r.PathValue("name"), ".")
-			id, err := strconv.ParseInt(stem, 10, 64)
-			if err != nil || id <= 0 {
+			var err error
+			if id, err = strconv.ParseInt(stem, 10, 64); err != nil || id <= 0 {
 				contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
-				return "", false
+				return booruMedia{}, false
 			}
-			path, ok := plan(w, g, id)
-			if ok {
-				SetGalleryScopedCache(w, g.Name, kind+"-"+strconv.FormatInt(id, 10), path)
-			}
-			return path, ok
+			return plan(w, g, id)
 		}()
-		if ok {
-			http.ServeFile(w, r, path)
+		if !ok {
+			return
 		}
+		path := m.path
+		if m.build != nil {
+			built, err := m.build(r.Context())
+			switch {
+			case r.Context().Err() != nil:
+				return
+			case g.Closed():
+				// Removed, renamed or replaced by an import meanwhile: what the
+				// build wrote may sit in another gallery's folder.
+				if err == nil {
+					_ = os.Remove(built)
+				}
+				contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+				return
+			case err != nil:
+				// As the web UI does, a rendition that fails falls back to the file.
+				logx.Warnf("booru %s for image %d: %v", kind, id, err)
+				if !fileAt(w, m.path, m.fileType) {
+					return
+				}
+			default:
+				path = built
+				w.Header().Set("Content-Type", "image/jpeg")
+			}
+		}
+		SetGalleryScopedCache(w, g.Name, kind+"-"+strconv.FormatInt(id, 10), path)
+		http.ServeFile(w, r, path)
 	}
 }
 
@@ -610,61 +653,52 @@ func booruSampled(fileType string, width, height int) bool {
 		!gallery.IsVideoType(fileType) && gallery.NeedsViewRendition(width, height)
 }
 
-func booruSampleOf(w http.ResponseWriter, g *library.Gallery, id int64) (string, bool) {
+func booruSampleOf(w http.ResponseWriter, g *library.Gallery, id int64) (booruMedia, bool) {
 	canonPath, fileType, ok := containedCanonical(w, g, id)
 	if !ok {
-		return "", false
+		return booruMedia{}, false
 	}
 	if fileType == models.FileTypeCBZ {
 		page, err := gallery.EnsureMangaPage(g.ThumbnailsPath, canonPath, id, 1)
 		if err != nil {
 			contract.WriteError(w, http.StatusNotFound, "not_found", "page not found")
-			return "", false
+			return booruMedia{}, false
 		}
-		return page, true
+		return booruMedia{path: page}, true
 	}
 	var width, height int
 	err := g.DB.Read.QueryRow(`SELECT COALESCE(width, 0), COALESCE(height, 0) FROM images WHERE id = ?`, id).Scan(&width, &height)
 	if serverError(w, err) {
-		return "", false
+		return booruMedia{}, false
 	}
 	if !booruSampled(fileType, width, height) {
-		return fileOf(w, g, id)
+		return booruReady(fileOf)(w, g, id)
 	}
-	// As the web UI does, a rendition that fails falls back to the file.
-	rendition, err := gallery.ViewRenditionFor(canonPath, g.ThumbnailsPath, id, fileType, width, height)
-	if err != nil {
-		logx.Warnf("booru sample for image %d: %v", id, err)
-		return fileOf(w, g, id)
-	}
-	w.Header().Set("Content-Type", "image/jpeg")
-	return rendition, true
+	return booruMedia{path: canonPath, fileType: fileType, build: func(ctx context.Context) (string, error) {
+		return gallery.ViewRenditionFor(ctx, canonPath, g.ThumbnailsPath, id, fileType, width, height)
+	}}, true
 }
 
 func booruMidSized(fileType string, width, height int) bool {
 	return fileType != models.FileTypeCBZ && !gallery.IsVideoType(fileType) && gallery.NeedsMidRendition(width, height)
 }
 
-func booruMidOf(w http.ResponseWriter, g *library.Gallery, id int64) (string, bool) {
+func booruMidOf(w http.ResponseWriter, g *library.Gallery, id int64) (booruMedia, bool) {
 	canonPath, fileType, ok := containedCanonical(w, g, id)
 	if !ok {
-		return "", false
+		return booruMedia{}, false
 	}
 	var width, height int
 	err := g.DB.Read.QueryRow(`SELECT COALESCE(width, 0), COALESCE(height, 0) FROM images WHERE id = ?`, id).Scan(&width, &height)
 	if serverError(w, err) {
-		return "", false
+		return booruMedia{}, false
 	}
 	if !booruMidSized(fileType, width, height) {
 		return booruSampleOf(w, g, id)
 	}
-	rendition, err := gallery.EnsureMidRendition(canonPath, g.ThumbnailsPath, id, fileType)
-	if err != nil {
-		logx.Warnf("booru mid rendition for image %d: %v", id, err)
-		return booruSampleOf(w, g, id)
-	}
-	w.Header().Set("Content-Type", "image/jpeg")
-	return rendition, true
+	return booruMedia{path: canonPath, fileType: fileType, build: func(ctx context.Context) (string, error) {
+		return gallery.EnsureMidRendition(ctx, canonPath, g.ThumbnailsPath, id, fileType)
+	}}, true
 }
 
 type booruAutocompleteJSON struct {

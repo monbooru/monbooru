@@ -12,6 +12,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -54,8 +55,8 @@ func NeedsMidRendition(width, height int) bool { return width > MidMaxDim || hei
 
 func MidRenditionSize(width, height int) (int, int) { return ScaledSize(width, height, MidMaxDim) }
 
-func EnsureMidRendition(srcPath, dstDir string, imageID int64, fileType string) (string, error) {
-	return ensureRendition(midRenditionPath(dstDir, imageID), srcPath, dstDir, fileType, MidMaxDim)
+func EnsureMidRendition(ctx context.Context, srcPath, dstDir string, imageID int64, fileType string) (string, error) {
+	return ensureRendition(ctx, midRenditionPath(dstDir, imageID), srcPath, dstDir, fileType, MidMaxDim)
 }
 
 func NeedsViewRendition(width, height int) bool { return int64(width)*int64(height) > viewMaxPixels }
@@ -70,24 +71,29 @@ func ViewRenditionSize(width, height int) (int, int) {
 
 // ViewRenditionFor sizes the rendition from the image's dimensions: past the
 // pixel cap it is scaled to ViewMaxDim, otherwise it keeps the image's size.
-func ViewRenditionFor(srcPath, dstDir string, imageID int64, fileType string, width, height int) (string, error) {
+func ViewRenditionFor(ctx context.Context, srcPath, dstDir string, imageID int64, fileType string, width, height int) (string, error) {
 	maxDim := 0
 	if NeedsViewRendition(width, height) {
 		maxDim = ViewMaxDim
 	}
-	return EnsureViewRendition(srcPath, dstDir, imageID, fileType, maxDim)
+	return EnsureViewRendition(ctx, srcPath, dstDir, imageID, fileType, maxDim)
 }
 
 // EnsureViewRendition keeps the image's own size for maxDim 0. It is lazy:
 // only an oversized image, or an AVIF or JPEG XL the browser cannot show,
 // needs one.
-func EnsureViewRendition(srcPath, dstDir string, imageID int64, fileType string, maxDim int) (string, error) {
-	return ensureRendition(viewRenditionPath(dstDir, imageID), srcPath, dstDir, fileType, maxDim)
+func EnsureViewRendition(ctx context.Context, srcPath, dstDir string, imageID int64, fileType string, maxDim int) (string, error) {
+	return ensureRendition(ctx, viewRenditionPath(dstDir, imageID), srcPath, dstDir, fileType, maxDim)
 }
 
-func ensureRendition(dst, srcPath, dstDir, fileType string, maxDim int) (string, error) {
+// A request gone before its turn builds nothing: the builds queue one at a
+// time, and an app scrolling past a grid abandons most of them.
+func ensureRendition(ctx context.Context, dst, srcPath, dstDir, fileType string, maxDim int) (string, error) {
 	if _, err := os.Stat(dst); err == nil {
 		return dst, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 	// One build at a time: concurrent views render once, and two big
 	// decodes never share the memory budget.
@@ -96,7 +102,12 @@ func ensureRendition(dst, srcPath, dstDir, fileType string, maxDim int) (string,
 	if _, err := os.Stat(dst); err == nil {
 		return dst, nil
 	}
-	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	// Not MkdirAll: a gallery removed or renamed while the build waited
+	// must not get its data folder back.
+	if err := os.Mkdir(dstDir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", fmt.Errorf("create rendition dir: %w", err)
 	}
 	if IsFFmpegStill(fileType) {

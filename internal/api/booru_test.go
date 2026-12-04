@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -811,6 +812,59 @@ func TestBooruLetsGoOfTheLockForFiles(t *testing.T) {
 		if held {
 			t.Errorf("%s: the lock was never let go", tc.path)
 		}
+	}
+}
+
+func TestBooruBuildsRenditionsAfterTheLock(t *testing.T) {
+	env, base, id := booruEnv(t)
+	wide := env.createTestImage(t, "wide.png", 1440, 900)
+	mustExec(t, env.database.Write, `UPDATE images SET width = 20000, height = 10000 WHERE id = ?`, id)
+	var built string
+	var underLock bool
+	env.handler.WithGalleryLock(func() func() {
+		return func() {
+			if _, err := os.Stat(built); err == nil {
+				underLock = true
+			}
+		}
+	})
+	for _, tc := range []struct{ path, built string }{
+		{fmt.Sprintf("/mid/%d.jpg", wide), fmt.Sprintf("%d_mid.jpg", wide)},
+		{fmt.Sprintf("/sample/%d.jpg", id), fmt.Sprintf("%d_view.jpg", id)},
+	} {
+		built, underLock = filepath.Join(env.thumbDir, tc.built), false
+		w := env.do("GET", base+tc.path)
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" {
+			t.Errorf("%s: %d %q, want 200 image/jpeg", tc.path, w.Code, w.Header().Get("Content-Type"))
+		}
+		if underLock {
+			t.Errorf("%s: the rendition was built under the gallery lock", tc.path)
+		}
+	}
+}
+
+func TestBooruBuildsNoRenditionForARequestGone(t *testing.T) {
+	env, base, _ := booruEnv(t)
+	wide := env.createTestImage(t, "wide.png", 1440, 900)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest("GET", fmt.Sprintf("%s/mid/%d.jpg", base, wide), nil).WithContext(ctx)
+	env.mux.ServeHTTP(httptest.NewRecorder(), req)
+	if _, err := os.Stat(filepath.Join(env.thumbDir, fmt.Sprintf("%d_mid.jpg", wide))); err == nil {
+		t.Error("a rendition was built for an app that had gone")
+	}
+}
+
+func TestBooruRenditionOfAGalleryClosedMeanwhileIsNotKept(t *testing.T) {
+	env, base, _ := booruEnv(t)
+	wide := env.createTestImage(t, "wide.png", 1440, 900)
+	env.handler.WithGalleryLock(func() func() { return env.gallery.Close })
+	w := env.do("GET", fmt.Sprintf("%s/mid/%d.jpg", base, wide))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("mid of a gallery closed during the build: %d, want 404", w.Code)
+	}
+	if _, err := os.Stat(filepath.Join(env.thumbDir, fmt.Sprintf("%d_mid.jpg", wide))); err == nil {
+		t.Error("the rendition was left in the closed gallery's folder")
 	}
 }
 

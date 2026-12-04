@@ -30,14 +30,22 @@ func (h *Handler) serveImageFile(w http.ResponseWriter, r *http.Request) {
 // the caller only streams the path.
 func fileOf(w http.ResponseWriter, g *library.Gallery, id int64) (string, bool) {
 	canonPath, fileType, ok := containedCanonical(w, g, id)
-	if !ok || !canonicalOnDisk(w, canonPath) {
+	if !ok || !fileAt(w, canonPath, fileType) {
 		return "", false
+	}
+	return canonPath, true
+}
+
+// fileAt reads no gallery, so it can answer once the gallery lock is let go.
+func fileAt(w http.ResponseWriter, canonPath, fileType string) bool {
+	if !canonicalOnDisk(w, canonPath) {
+		return false
 	}
 	if ct := gallery.MIMEForFileType(fileType); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
 	w.Header().Set("Content-Disposition", gallery.ContentDispositionFor(canonPath))
-	return canonPath, true
+	return true
 }
 
 func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
