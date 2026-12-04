@@ -290,6 +290,15 @@ func TestInboxFilterActive(t *testing.T) {
 	}
 }
 
+func TestComputeActiveTagTerms_FoldsAQuotedName(t *testing.T) {
+	for _, q := range []string{`"red hair"`, `"Red  Hair"`, `general:"red hair"`, `general:"Red Hair"`, "general:Red_Hair"} {
+		got := computeActiveTagTerms(q)
+		if !got["red_hair"] && !got["general:red_hair"] {
+			t.Errorf("%s: active %v, want red_hair", q, got)
+		}
+	}
+}
+
 func TestCollectionFilterActive(t *testing.T) {
 	cases := []struct {
 		name string

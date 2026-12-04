@@ -1875,9 +1875,37 @@ function tidyQueryTerms(terms) {
   return terms;
 }
 
+// A quoted span stays inside its term, as the search parser reads it.
+function queryTerms(q) {
+  const space = c => c === ' ' || c === '\t';
+  const skipQuoted = j => {
+    for (j++; j < q.length && q[j] !== '"'; j++) if (q[j] === '\\') j++;
+    return Math.min(j + 1, q.length);
+  };
+  const terms = [];
+  for (let i = 0; i < q.length;) {
+    if (space(q[i])) { i++; continue; }
+    let j = i;
+    while (q[j] === '-') j++;
+    if (q[j] === '"') {
+      j = skipQuoted(j);
+    } else {
+      for (; j < q.length && !space(q[j]); j++) {
+        const opens = q[j] === ':' || q[j] === '=' && q.slice(i, j).indexOf(':') > 0;
+        if (opens && q[j + 1] === '"') { j = skipQuoted(j + 1); break; }
+      }
+    }
+    terms.push(q.slice(i, j));
+    i = j;
+  }
+  return terms;
+}
+
 function queryTermKey(t) {
   const m = /^([^\s":]+:)?"(.*)"$/.exec(t);
-  return (m ? (m[1] || '') + m[2].replace(/\\"/g, '"') : t).toLowerCase();
+  if (!m) return t.toLowerCase();
+  const name = m[2].replace(/\\(["\\])/g, '$1').toLowerCase().trim().replace(/\s+/g, '_');
+  return (m[1] || '').toLowerCase() + name;
 }
 
 // The button's term is category:name, but the query may hold the bare
@@ -1892,7 +1920,7 @@ document.addEventListener('click', function(e) {
   if (!si) return;
   const colon = tagName.indexOf(':');
   const bare = colon >= 0 ? tagName.slice(colon + 1) : tagName;
-  const terms = si.value.trim().split(/\s+/).filter(Boolean);
+  const terms = queryTerms(si.value);
   if (btn.classList.contains('active')) {
     const keys = [tagName, bare].map(queryTermKey);
     si.value = tidyQueryTerms(terms.filter(t => !keys.includes(queryTermKey(t)))).join(' ');

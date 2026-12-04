@@ -748,7 +748,7 @@ func computeActiveTagTerms(query string) map[string]bool {
 				set[v.Tag] = true
 			}
 		case search.FilterExpr:
-			set[v.Key+":"+strings.ToLower(v.Val)] = true
+			set[v.Key+":"+tags.NormalizeTagName(v.Val)] = true
 		}
 	})
 	return set
