@@ -1163,3 +1163,36 @@ func TestAWorkerGivenANewAddressIsNoLongerLost(t *testing.T) {
 		t.Error("a worker given a new address still takes no call")
 	}
 }
+
+func TestAFirstRefusalOfAWorkerNeverSeenIsLookedAtAgain(t *testing.T) {
+	f := newFake(t, wd())
+	f.Token = "not yet"
+	prev := CurrentPool()
+	t.Cleanup(func() { SetPool(prev) })
+	p := NewPool("")
+	SetPool(p)
+	p.Set([]WorkerDef{{Name: "a", URL: serve(t, f), Token: "tok"}})
+	p.Refresh(context.Background())
+	if w := p.Workers()[0]; w.Checked || !w.DownSince.IsZero() {
+		t.Fatalf("after one 401: %+v, want it still to be looked at", w)
+	}
+	if !p.justRefused() {
+		t.Error("the loop would wait its full interval")
+	}
+	f.Mu.Lock()
+	f.Token = "tok"
+	f.Mu.Unlock()
+	p.Refresh(context.Background())
+	if w := p.Workers()[0]; !w.Up {
+		t.Errorf("once it knows its pairing: %+v", w)
+	}
+
+	g := newFake(t, wd())
+	g.Token = "other"
+	p.Set([]WorkerDef{{Name: "b", URL: serve(t, g), Token: "tok"}})
+	p.Refresh(context.Background())
+	p.Refresh(context.Background())
+	if w := p.Workers()[0]; w.Up || w.DownSince.IsZero() {
+		t.Errorf("after two 401s: %+v, want it down", w)
+	}
+}

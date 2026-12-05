@@ -63,6 +63,9 @@ type poolWorker struct {
 	// on-demand one stays runnable, but takes no more calls until woken or
 	// given another address, token or gateway.
 	lost bool
+	// refusedAt is the 401 a worker approved a moment ago gives until it
+	// has read its pairing; the next one counts.
+	refusedAt time.Time
 }
 
 func (w *poolWorker) slots() int { return max(1, w.cache.Info.Slots) }
@@ -156,7 +159,7 @@ func (p *Pool) Set(defs []WorkerDef) {
 		if i >= 0 {
 			w = p.workers[i]
 			if w.def.URL != d.URL || w.def.Token != d.Token || w.def.Gateway != d.Gateway {
-				w.checked, w.lost = false, false
+				w.checked, w.lost, w.refusedAt = false, false, time.Time{}
 			}
 		} else {
 			w = &poolWorker{}
@@ -313,6 +316,11 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err != nil && glance {
+		return err
+	}
+	var se *worker.StatusError
+	if errors.As(err, &se) && se.Status == http.StatusUnauthorized && !w.checked && w.cache.Seen.IsZero() && !w.def.OnDemand && w.refusedAt.IsZero() {
+		w.refusedAt = time.Now()
 		return err
 	}
 	w.checked = true
@@ -974,7 +982,7 @@ func (p *Pool) Run(ctx context.Context, interval time.Duration) {
 	for {
 		p.Refresh(ctx)
 		wait := interval
-		if p.reading() || p.justDown(30*time.Second) {
+		if p.reading() || p.justDown(30*time.Second) || p.justRefused() {
 			wait = min(interval, 2*time.Second)
 		}
 		select {
@@ -992,6 +1000,12 @@ func (p *Pool) justDown(within time.Duration) bool {
 	return slices.ContainsFunc(p.workers, func(w *poolWorker) bool {
 		return !w.def.Paused && !w.up && !w.downSince.IsZero() && time.Since(w.downSince) < within
 	})
+}
+
+func (p *Pool) justRefused() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.ContainsFunc(p.workers, func(w *poolWorker) bool { return !w.def.Paused && !w.checked && !w.refusedAt.IsZero() })
 }
 
 func (p *Pool) reading() bool {
