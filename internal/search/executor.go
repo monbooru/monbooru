@@ -176,7 +176,7 @@ func Execute(ctx context.Context, src Source, q Query) (*models.SearchResult, er
 			counted, deferred = false, true
 			break
 		}
-		n, err := exactTotal(ctx, src, q.Expr, where, args)
+		n, err := exactTotal(ctx, src, q.Expr)
 		if err != nil {
 			return nil, err
 		}
@@ -278,7 +278,7 @@ func Execute(ctx context.Context, src Source, q Query) (*models.SearchResult, er
 			}
 		case len(images) == 0:
 			// A page past the end needs the total to clamp to.
-			if total, err = exactTotal(ctx, src, q.Expr, where, args); err != nil {
+			if total, err = exactTotal(ctx, src, q.Expr); err != nil {
 				return nil, err
 			}
 		default:
@@ -328,10 +328,8 @@ func fastTotal(src Source, expr Expr, hasMissingFilter bool) (total int, bound, 
 	return n, ok && !fastTotalExact(expr), ok
 }
 
-func exactTotal(ctx context.Context, src Source, expr Expr, where string, args []any) (int, error) {
-	if ceilingWrapsLoneLiteral(expr) {
-		where, args = exactCountWhere(src, expr)
-	}
+func exactTotal(ctx context.Context, src Source, expr Expr) (int, error) {
+	where, args := exactCountWhere(src, expr)
 	var total int
 	if err := src.DB.Read.QueryRowContext(ctx, "SELECT COUNT(*) FROM images i WHERE "+where, args...).Scan(&total); err != nil {
 		return 0, fmt.Errorf("count query: %w", err)
@@ -381,8 +379,7 @@ func Count(ctx context.Context, src Source, q Query) (int, error) {
 		return n, nil
 	}
 	gen := src.Cache.gen()
-	where, args := exactCountWhere(src, q.Expr)
-	n, err := exactTotal(ctx, src, q.Expr, where, args)
+	n, err := exactTotal(ctx, src, q.Expr)
 	if err == nil {
 		src.Cache.setTotal(key, n, gen)
 	}
