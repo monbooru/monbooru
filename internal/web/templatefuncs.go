@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
 )
@@ -185,6 +186,7 @@ func templateFuncs() template.FuncMap {
 		},
 		"hasPrefix":     strings.HasPrefix,
 		"providerLabel": config.ExecutionProviderLabel,
+		"taggerCall":    tagger.CallKey,
 		"urlDomain": func(s string) string {
 			u, err := url.Parse(s)
 			if err != nil || u.Host == "" {

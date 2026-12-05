@@ -564,6 +564,16 @@ func (p *Pool) heldModel(name string) (heldModel, bool) {
 	return *h, true
 }
 
+// CallKey is the same for taggers whose models go in one call, those
+// that take the same frame; "" for one no worker holds.
+func CallKey(name string) string {
+	h, ok := CurrentPool().heldModel(name)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%d-%d-%d-%d", h.model.Input.Size, h.model.Input.Fill[0], h.model.Input.Fill[1], h.model.Input.Fill[2])
+}
+
 // Catalog is every worker's catalog, by name, the first worker's entry
 // for a name the others repeat.
 func (p *Pool) Catalog() []worker.CatalogEntry {

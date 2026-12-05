@@ -226,3 +226,18 @@ func TestAddNamesTheGatewayWhenATokenForItWasTyped(t *testing.T) {
 	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"wrong"}, "gateway_token": {"key"}})
 	wantIn(t, w.Body.String(), "The worker at "+addr+" or its gateway refused the token.")
 }
+
+func TestTheAutotagDialogSaysWhichTaggersShareACall(t *testing.T) {
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"}, tagger.WorkerDef{Name: "laptop"})
+	_, body := getBody(t, srv, "/")
+	_, radio, ok := strings.Cut(body, `name="tagger_name" value="wd14"`)
+	if !ok {
+		t.Fatal("no radio for wd14")
+	}
+	radio, _, _ = strings.Cut(radio, ">")
+	if key := tagger.CallKey("wd14"); key == "" || !strings.Contains(radio, `data-call="`+key+`"`) {
+		t.Errorf("radio carries %q, want the call key %q", radio, key)
+	}
+	wantIn(t, body, `id="batch-autotag-workers" onchange="if (event.target.hasAttribute('data-local')) hintAutotagWorkers(); else updateAutotagWorkers()"`)
+}

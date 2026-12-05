@@ -128,10 +128,10 @@
     <input type="hidden" id="batch-autotag-scope">
     <div class="field" onchange="updateAutotagWorkers()">
       <label><input type="radio" name="tagger_name" value="" checked> All enabled taggers</label>
-      {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}"> {{.Name}}</label>{{end}}
+      {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}" data-call="{{taggerCall .Name}}"> {{.Name}}</label>{{end}}
     </div>
     {{if .AutotagWorkers}}
-    <div class="field" id="batch-autotag-workers" onchange="if (!event.target.hasAttribute('data-local')) updateAutotagWorkers()">
+    <div class="field" id="batch-autotag-workers" onchange="if (event.target.hasAttribute('data-local')) hintAutotagWorkers(); else updateAutotagWorkers()">
       <label>Workers</label>
       {{range .AutotagWorkers}}<label><input type="checkbox" name="workers" value="{{.Name}}" data-holds="{{range $i, $h := .Holds}}{{if $i}} {{end}}{{$h}}{{end}}"{{if .Local}} data-local onchange="this.dataset.auto = ''"{{end}}{{if .OnDemand}} data-on-demand="1"{{end}}> {{.Name}} <span class="field-hint">{{with .Provider}}{{providerLabel .}}, {{end}}{{.Slots}} at once{{if .Local}}, this machine{{end}}{{if .OnDemand}}, on demand: starts with the job{{end}}</span> <span class="field-hint" data-lacks hidden></span></label>{{end}}
       <p class="field-hint">The ticked workers share the images.</p>
@@ -652,7 +652,7 @@ function updateAutotagWorkers() {
   var covered = needed.every(function(n) {
     return ticked.some(function(b) { return (b.getAttribute('data-holds') || '').split(' ').indexOf(n) >= 0; });
   });
-  if (!local || local.disabled) return;
+  if (!local || local.disabled) { hintAutotagWorkers(); return; }
   if (!covered && !local.checked) {
     local.checked = true;
     local.dataset.auto = '1';
@@ -660,6 +660,43 @@ function updateAutotagWorkers() {
     local.checked = false;
     local.dataset.auto = '';
   }
+  hintAutotagWorkers();
+}
+
+function hintAutotagWorkers() {
+  var form = document.getElementById('batch-autotag-form');
+  if (!form) return;
+  var tagger = (form.querySelector('input[name="tagger_name"]:checked') || {}).value || '';
+  var needed = tagger ? [tagger] : Array.prototype.map.call(
+    form.querySelectorAll('input[name="tagger_name"]:not([value=""])'), function(r) { return r.value; });
+  form.querySelectorAll('#batch-autotag-workers input[name="workers"]').forEach(function(b) {
+    if (!b.disabled) b.parentNode.querySelector('[data-lacks]').hidden = true;
+  });
+  var calls = {};
+  needed.forEach(function(n) {
+    var r = form.querySelector('input[name="tagger_name"][value="' + n + '"]');
+    var k = (r && r.getAttribute('data-call')) || n;
+    (calls[k] = calls[k] || []).push(n);
+  });
+  var boxes = Array.prototype.filter.call(
+    form.querySelectorAll('#batch-autotag-workers input[name="workers"]'),
+    function(b) { return b.checked && !b.disabled; });
+  var holdsOf = function(b) { return (b.getAttribute('data-holds') || '').split(' '); };
+  var whole = function(b, g) { var h = holdsOf(b); return g.every(function(n) { return h.indexOf(n) >= 0; }); };
+  boxes.forEach(function(box) {
+    var h = holdsOf(box), taker = null;
+    var works = Object.keys(calls).some(function(k) {
+      var g = calls[k];
+      if (!g.some(function(n) { return h.indexOf(n) >= 0; })) return false;
+      if (whole(box, g)) return true;
+      var other = boxes.filter(function(b) { return whole(b, g); })[0];
+      if (other) taker = taker || other.value;
+      return !other;
+    });
+    var lacks = box.parentNode.querySelector('[data-lacks]');
+    lacks.hidden = works;
+    lacks.textContent = works ? '' : '(' + taker + ' takes these)';
+  });
 }
 
 function confirmBatchAutotag() {
