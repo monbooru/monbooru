@@ -3138,6 +3138,50 @@ func TestExecute_TaggedSource(t *testing.T) {
 	match("autotagged:", auto)
 }
 
+func TestBuildWhere_TaggedSourceResolvesTheStoredNames(t *testing.T) {
+	database, env := setupSearchDB(t)
+	ingestTestImage(t, database, env, "ts1.png")
+	ingestTestImage(t, database, env, "ts2.png")
+	ids, err := db.QueryIDs(database.Read, `SELECT id FROM images ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := getOrCreateTagID(t, database, "blue")
+	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?), (?, ?)`, ids[0], tag, ids[1], tag)
+	mustExec(t, database.Write, `UPDATE tags SET usage_count = 2 WHERE id = ?`, tag)
+	mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source) VALUES (?, ?, 'Danbooru'), (?, ?, 'danbooru')`, ids[0], tag, ids[1], tag)
+	src := testSource(database)
+
+	where, args, _ := buildWhereDB(FilterExpr{Key: "tagged", Val: "DANBOORU"}, src)
+	wantIn(t, where, "i.id IN (SELECT s.image_id FROM image_tag_sources s WHERE s.source IN (?,?))")
+	if !slices.Equal(args, []any{"Danbooru", "danbooru"}) {
+		t.Errorf("args = %v, want the two stored spellings", args)
+	}
+	if where, args, _ := buildWhereDB(FilterExpr{Key: "tagged", Val: "nobody"}, src); where != "1=0" || len(args) != 0 {
+		t.Errorf("an unknown source built %q %v, want 1=0", where, args)
+	}
+	where, _ = buildWherePerRow(FilterExpr{Key: "tagged", Val: "danbooru"}, src)
+	wantIn(t, where, "EXISTS (SELECT 1 FROM image_tag_sources s WHERE s.image_id = i.id AND s.source IN (?,?))")
+	checkSearchSet(t, database, "tagged:danbooru", ids...)
+	checkSearchSet(t, database, "blue tagged:DanBooru", ids...)
+	checkSearchSet(t, database, "-tagged:danbooru")
+}
+
+func TestBuildWhere_TaggedSourceWalksTheImagesPastTheRowLimit(t *testing.T) {
+	database, env := setupSearchDB(t)
+	img := ingestTestImageWithID(t, database, env, "bulk.png")
+	ingestTestImage(t, database, env, "other.png")
+	mustExec(t, database.Write, `INSERT INTO tags (name, category_id)
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= ?)
+		SELECT 'bulk_' || i, (SELECT id FROM tag_categories WHERE name = 'general') FROM n`, ledgerDriverMaxRows)
+	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) SELECT ?, id FROM tags WHERE name LIKE 'bulk\_%' ESCAPE '\'`, img)
+	mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source) SELECT image_id, tag_id, 'bulk' FROM image_tags WHERE image_id = ?`, img)
+
+	where, _, _ := buildWhereDB(FilterExpr{Key: "tagged", Val: "Bulk"}, testSource(database))
+	wantIn(t, where, "EXISTS (SELECT 1 FROM image_tag_sources s WHERE s.image_id = i.id AND s.source IN (?))")
+	checkSearchSet(t, database, "tagged:bulk", img)
+}
+
 func TestBuildWhere_ComparisonTolerable(t *testing.T) {
 	for _, tc := range []struct {
 		key, val string

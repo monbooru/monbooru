@@ -1251,21 +1251,69 @@ func (b *whereBuilder) boolTagsPredicate(boolExtra, ledgerExtra, val string) str
 	}
 	v, ok := searchkw.ParseBool(val)
 	if !ok {
-		b.args = append(b.args, val)
-		return b.sourceLedgerPredicate(ledgerExtra)
+		return b.sourceLedgerPredicate(ledgerExtra, val)
 	}
 	return b.imageTagsPredicate(boolExtra, !v)
 }
 
+// A source with at most this many ledger rows is read off its own rows;
+// past it, walking the images finds a page of matches sooner.
+const ledgerDriverMaxRows = 50000
+
 // Off the ledger: image_tags.tagger_name keeps only the first applier, so
-// a tag ptr re-confirmed would not answer tagged:ptr.
-func (b *whereBuilder) sourceLedgerPredicate(extra string) string {
-	if extra == "" {
-		return b.imageIDExists("image_tag_sources s", "s", "s.source = ? COLLATE NOCASE", false)
+// a tag ptr re-confirmed would not answer tagged:ptr. The name is resolved
+// first, since COLLATE NOCASE keeps idx_image_tag_sources_source out.
+func (b *whereBuilder) sourceLedgerPredicate(extra, val string) string {
+	from, cond := "image_tag_sources s", ""
+	if extra != "" {
+		from = "image_tag_sources s JOIN image_tags it ON it.image_id = s.image_id AND it.tag_id = s.tag_id"
+		cond = extra + " AND "
 	}
-	return b.imageIDExists(
-		"image_tag_sources s JOIN image_tags it ON it.image_id = s.image_id AND it.tag_id = s.tag_id",
-		"s", extra+" AND s.source = ? COLLATE NOCASE", false)
+	names, small, ok := b.ledgerSources(val)
+	if !ok {
+		b.args = append(b.args, val)
+		return b.imageIDExists(from, "s", cond+"s.source = ? COLLATE NOCASE", false)
+	}
+	if len(names) == 0 {
+		return "1=0"
+	}
+	placeholders, args := db.InPlaceholders(names)
+	b.args = append(b.args, args...)
+	if small && !b.perRow {
+		return "i.id IN (SELECT s.image_id FROM " + from + " WHERE " + cond + "s.source IN (" + placeholders + "))"
+	}
+	return b.imageIDExists(from, "s", cond+"s.source IN ("+placeholders+")", false)
+}
+
+// ledgerSources resolves val to the source names the ledger holds, and
+// whether they hold few enough rows to drive the search; ok is false when
+// the ledger could not be read.
+func (b *whereBuilder) ledgerSources(val string) (names []string, small, ok bool) {
+	if b.db == nil {
+		return nil, false, false
+	}
+	all, err := db.QueryStrings(b.db.Read, `SELECT DISTINCT source FROM image_tag_sources`)
+	if err != nil {
+		return nil, false, false
+	}
+	want := db.ASCIILower(val)
+	for _, n := range all {
+		if db.ASCIILower(n) == want {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return nil, true, true
+	}
+	placeholders, args := db.InPlaceholders(names)
+	var rows int
+	if err := b.db.Read.QueryRow(
+		`SELECT COUNT(*) FROM (SELECT 1 FROM image_tag_sources WHERE source IN (`+placeholders+`) LIMIT ?)`,
+		append(args, ledgerDriverMaxRows+1)...,
+	).Scan(&rows); err != nil {
+		return nil, false, false
+	}
+	return names, rows <= ledgerDriverMaxRows, true
 }
 
 func (b *whereBuilder) buildLookupFilter(e FilterExpr) string {
