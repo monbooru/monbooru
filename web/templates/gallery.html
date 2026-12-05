@@ -55,6 +55,7 @@
     </span></span>
     <span class="batch-ramp">
       <button type="button" onclick="openBatchCollectionDialog('selection')" title="Set collection">Collection</button>
+      <button type="button" onclick="openBatchSourceDialog('selection')" title="Set source">Source</button>
       <button type="button" id="batch-download" onclick="openBatchDownloadDialog('selection')">Download</button>
       {{if gt (len .Galleries) 1}}<button type="button" id="batch-transfer" onclick="openBatchTransferDialog('selection')">Transfer</button>{{end}}
       <button type="button" onclick="openBatchPlaceDialog('selection')">Rename / move</button>
@@ -259,6 +260,24 @@
     </div>
     <div id="batch-collection-flash"></div>
     {{template "dialog_actions" dict "ID" "batch-collection-dialog" "Submit" "Apply"}}
+  </form>
+</dialog>
+
+<dialog id="batch-source-dialog">
+  <p class="dlg-title">Set source for {{template "batch_count" "batch-source"}}:{{template "webui/dialog_x"}}</p>
+  <form id="batch-source-form" onsubmit="event.preventDefault(); confirmBatchSource();">
+    <input type="hidden" id="batch-source-scope">
+    <input type="hidden" id="batch-source-post" name="post_id">
+    <div class="field">
+      <label>Source label (max 200 chars)</label>
+{{template "suggest_input" dict "Name" "site" "InputID" "batch-source-site" "Endpoint" "/internal/source/suggest" "SuggestID" "batch-source-suggest"}}
+    </div>
+    <div class="field">
+      <label>URL (must start with http:// or https://; max 2048 chars)</label>
+      <input id="batch-source-url" type="url" name="url" maxlength="2048" placeholder="https://...">
+    </div>
+    <div id="batch-source-flash"></div>
+    {{template "dialog_actions" dict "ID" "batch-source-dialog" "Submit" "Apply"}}
   </form>
 </dialog>
 
@@ -731,6 +750,24 @@ function confirmBatchCollection() {
   confirmBatchSimple('batch-collection', '/internal/batch-collection',
     ['collection=' + encodeURIComponent(labelEl ? labelEl.value : ''),
      'mode=' + (modeEl ? modeEl.value : 'add')],
+    'Apply failed.');
+}
+
+function openBatchSourceDialog(scope) {
+  openBatchDialog('batch-source', scope, {
+    clearIds: ['batch-source-site', 'batch-source-url', 'batch-source-post', 'batch-source-suggest'],
+    focusId: 'batch-source-site'
+  });
+}
+
+function confirmBatchSource() {
+  var siteEl = document.getElementById('batch-source-site');
+  var urlEl = document.getElementById('batch-source-url');
+  var postEl = document.getElementById('batch-source-post');
+  confirmBatchSimple('batch-source', '/internal/batch-source',
+    ['site=' + encodeURIComponent(siteEl ? siteEl.value : ''),
+     'url=' + encodeURIComponent(urlEl ? urlEl.value : ''),
+     'post_id=' + encodeURIComponent(postEl ? postEl.value : '')],
     'Apply failed.');
 }
 

@@ -1466,6 +1466,8 @@ document.addEventListener('keydown', function(e) {
 
   if (e.key === 'c' && batchBarVisible()) { e.preventDefault(); openBatchCollectionDialog('selection'); return; }
 
+  if (e.key === 'S' && batchBarVisible()) { e.preventDefault(); openBatchSourceDialog('selection'); return; }
+
   if (e.key === 'd' && batchBarVisible()) { e.preventDefault(); openBatchDownloadDialog('selection'); return; }
 
   if (e.key === 'T' && batchBarVisible()) {
@@ -3392,6 +3394,7 @@ Object.assign(suggestPairs, {
   'batch-tag-suggest': {input: 'batch-tag-input', clearOnEmpty: true},
   'batch-strip-suggest': {input: 'batch-strip-input', clearOnEmpty: true},
   'source-suggest': {input: 'source-site-input'},
+  'batch-source-suggest': {input: 'batch-source-site'},
   'batch-collection-suggest': {input: 'batch-collection-input'},
   'collection-suggest': {input: 'collection-name-input'},
   'generate-collection-suggest': {input: 'generate-collection-input'},
