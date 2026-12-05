@@ -57,6 +57,10 @@ func Bootstrap(db *DB) error {
 		WHERE url <> '' AND upgrade_kept = 0 AND (md5_match = 'differ' OR (similarity > 0 AND md5_match = ''))`)
 	b.ensureColumn("images", "page_count", `ALTER TABLE images ADD COLUMN page_count INTEGER`)
 	b.ensureColumn("images", "last_read_page", `ALTER TABLE images ADD COLUMN last_read_page INTEGER`)
+	b.ensureColumn("relation_session", "last_kind", `ALTER TABLE relation_session ADD COLUMN last_kind TEXT`)
+	b.ensureColumn("relation_session", "last_a", `ALTER TABLE relation_session ADD COLUMN last_a INTEGER`)
+	b.ensureColumn("relation_session", "last_b", `ALTER TABLE relation_session ADD COLUMN last_b INTEGER`)
+	b.ensureColumn("relation_session", "last_left", `ALTER TABLE relation_session ADD COLUMN last_left INTEGER`)
 	b.exec("create idx_images_duration_visible", `CREATE INDEX IF NOT EXISTS idx_images_duration_visible ON images(duration_seconds) WHERE is_missing = 0 AND duration_seconds IS NOT NULL`)
 	// Not UNIQUE: a crafted md5 collision would abort an ingest.
 	b.exec("create idx_images_md5", `CREATE INDEX IF NOT EXISTS idx_images_md5 ON images(md5) WHERE md5 != ''`)

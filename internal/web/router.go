@@ -565,6 +565,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("GET /relations/browse-groups", s.browseGroupsRedirect)
 	rt.read("GET /relations/session", s.sessionPage)
 	rt.read("POST /relations/session/decide", s.sessionDecidePost)
+	rt.read("POST /relations/session/rollback", s.sessionRollbackPost)
 	rt.read("POST /relations/dup-group/{id}/copy-tags", s.copyTagsToOriginalPost)
 	rt.read("GET /relations/dup-group/{id}/copy-tags/preview", s.copyTagsToOriginalPreview)
 	rt.read("POST /relations/dup-group/{id}/copy-sources", s.copySourcesToOriginalPost)

@@ -69,6 +69,47 @@ func (s *Service) DropQueuedPair(a, b int64) error {
 	return err
 }
 
+// SaveLastDecision records the decision the operator just made so the
+// session page can offer to roll that one step back.
+func (s *Service) SaveLastDecision(kind string, a, b, left int64) error {
+	_, err := s.db.Write.Exec(
+		`INSERT INTO relation_session (id, last_kind, last_a, last_b, last_left)
+		 VALUES (1, ?, ?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET last_kind = excluded.last_kind,
+		   last_a = excluded.last_a, last_b = excluded.last_b, last_left = excluded.last_left`,
+		kind, a, b, left,
+	)
+	return err
+}
+
+// LastDecision returns the recorded decision, or ok=false when none is pending.
+func (s *Service) LastDecision() (kind string, a, b, left int64, ok bool) {
+	err := s.db.Read.QueryRow(
+		`SELECT last_kind, last_a, last_b, last_left FROM relation_session WHERE id = 1`,
+	).Scan(&kind, &a, &b, &left)
+	if err != nil || kind == "" {
+		return "", 0, 0, 0, false
+	}
+	return kind, a, b, left, true
+}
+
+// ClearLastDecision drops the recorded decision once it is rolled back.
+func (s *Service) ClearLastDecision() error {
+	_, err := s.db.Write.Exec(
+		`UPDATE relation_session SET last_kind = NULL, last_a = NULL, last_b = NULL, last_left = NULL WHERE id = 1`,
+	)
+	return err
+}
+
+// UnskipPair puts one skipped pair back into the walk.
+func (s *Service) UnskipPair(a, b int64) error {
+	lo, hi := canonicalPair(a, b)
+	_, err := s.db.Write.Exec(
+		`UPDATE potential_relation_pairs SET skipped_at = NULL WHERE a_image_id = ? AND b_image_id = ?`, lo, hi,
+	)
+	return err
+}
+
 // A reopened (review) pair shows in every scope: the operator asked for it.
 func detectorFilter(mode string) string {
 	switch mode {

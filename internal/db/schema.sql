@@ -313,7 +313,11 @@ CREATE TABLE IF NOT EXISTS relation_session (
     order_mode TEXT NOT NULL DEFAULT 'smallest_distance_first',
     detector   TEXT NOT NULL DEFAULT 'both',
     started_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-    paused_at  TEXT
+    paused_at  TEXT,
+    last_kind  TEXT,
+    last_a     INTEGER,
+    last_b     INTEGER,
+    last_left  INTEGER
 );
 
 -- find-pairs candidates, a < b; skipped_at sends a row to the back.
