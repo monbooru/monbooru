@@ -60,7 +60,7 @@ func (b *callRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fail := b.calls == b.failOn
 		b.mu.Unlock()
 		if fail {
-			http.Error(w, `{"error":"worker gone"}`, http.StatusInternalServerError)
+			http.Error(w, `{"error":"frames refused","code":"invalid_request"}`, http.StatusBadRequest)
 			return
 		}
 	}
@@ -415,7 +415,7 @@ func TestAFailedCallDoesNotCountTheImagesItCancelsAsSkipped(t *testing.T) {
 		for deadline := time.Now().Add(5 * time.Second); database.Read.Stats().WaitCount == waited && time.Now().Before(deadline); {
 			time.Sleep(time.Millisecond)
 		}
-		http.Error(w, `{"error":"worker gone"}`, http.StatusInternalServerError)
+		http.Error(w, `{"error":"frames refused","code":"invalid_request"}`, http.StatusBadRequest)
 	})), Token: "tok"})
 	res, err := runOn(t, database, ids, nil, "wd")
 	close(held)

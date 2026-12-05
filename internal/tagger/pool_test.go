@@ -1095,3 +1095,56 @@ func TestSpell(t *testing.T) {
 		}
 	}
 }
+
+type faulty struct {
+	h    http.Handler
+	left atomic.Int32
+	n    atomic.Int32
+}
+
+func (f *faulty) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == worker.PathTag {
+		f.n.Add(1)
+		if f.left.Add(-1) >= 0 {
+			http.Error(w, `{"error":"ipc read: EOF","code":"internal"}`, http.StatusInternalServerError)
+			return
+		}
+	}
+	f.h.ServeHTTP(w, r)
+}
+
+func TestAWorkersFaultIsTriedAgain(t *testing.T) {
+	alone := &faulty{h: newFake(t, wd())}
+	alone.left.Store(1)
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, alone), Token: "tok"})
+	p.retryWait = time.Millisecond
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil || alone.n.Load() != 2 {
+		t.Fatalf("one fault on a lone worker: %v after %d calls, want the second to pass", err, alone.n.Load())
+	}
+	if !p.Workers()[0].Up {
+		t.Error("a worker that answered 500 was marked down")
+	}
+	alone.left.Store(1 << 20)
+	alone.n.Store(0)
+	var se *worker.StatusError
+	if _, err := tagOne(t, p, worker.PriorityBatch); !errors.As(err, &se) || se.Status != http.StatusInternalServerError || alone.n.Load() != 1+sameWorkerRetries {
+		t.Errorf("a worker that keeps failing: %v after %d calls, want its 500 after %d", err, alone.n.Load(), 1+sameWorkerRetries)
+	}
+	if !p.Workers()[0].Up {
+		t.Error("a worker that keeps answering 500 was marked down")
+	}
+
+	bad := &faulty{h: newFake(t, wd())}
+	bad.left.Store(1 << 20)
+	good := &counting{f: newFake(t, wd())}
+	p = usePool(t, "", WorkerDef{Name: "a", URL: serve(t, bad), Token: "tok"}, WorkerDef{Name: "b", URL: serve(t, good), Token: "tok"})
+	p.retryWait = time.Millisecond
+	for range 4 {
+		if _, err := tagOne(t, p, worker.PriorityBatch); err != nil {
+			t.Fatalf("with another worker up: %v", err)
+		}
+	}
+	if good.n() != 4 || bad.n.Load() > 4 {
+		t.Errorf("b served %d of 4 calls, a was called %d times", good.n(), bad.n.Load())
+	}
+}

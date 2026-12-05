@@ -739,7 +739,9 @@ func (p *Pool) takers(groups [][]string, only []string) []*poolWorker {
 
 // Tag runs frames through models on the workers that hold them, waiting for
 // a free slot, and names the worker that answered; a call lost in transport
-// is retried on its worker, then on others, three workers at most.
+// is retried on its worker, then on others, three workers at most. A 5xx
+// goes to another worker at once, or is retried on a worker alone in
+// holding the models, which stays up.
 func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, only []string) (worker.TagResponse, string, error) {
 	if parts := p.split(req.Models, only); len(parts) > 1 {
 		return p.tagParts(ctx, req, frames, only, parts)
@@ -769,12 +771,27 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 			return worker.TagResponse{}, "", ctx.Err()
 		}
 		silent := errors.Is(err, context.DeadlineExceeded)
-		if !worker.IsTransport(err) && !silent {
+		var se *worker.StatusError
+		faulted := errors.As(err, &se) && se.Status >= http.StatusInternalServerError
+		if !worker.IsTransport(err) && !silent && !faulted {
 			return worker.TagResponse{}, "", fmt.Errorf("worker %s: %w", name, err)
 		}
 		lastErr = fmt.Errorf("worker %s stopped answering", name)
 		again = nil
-		if fails[w]++; !silent && fails[w] <= sameWorkerRetries {
+		fails[w]++
+		if faulted {
+			lastErr = fmt.Errorf("worker %s: %w", name, err)
+			skip[w] = true
+			p.mu.Lock()
+			others := len(p.eligible(req.Models, skip, only)) > 0
+			p.mu.Unlock()
+			if others {
+				logx.Infof("tagger: worker %s: %v; trying another", name, err)
+				continue
+			}
+			delete(skip, w)
+		}
+		if !silent && fails[w] <= sameWorkerRetries {
 			logx.Infof("tagger: worker %s: %v; trying it again", name, err)
 			select {
 			case <-ctx.Done():
@@ -784,7 +801,9 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 			again = w
 			continue
 		}
-		p.markDown(w, err)
+		if !faulted {
+			p.markDown(w, err)
+		}
 		skip[w] = true
 	}
 	return worker.TagResponse{}, "", lastErr
