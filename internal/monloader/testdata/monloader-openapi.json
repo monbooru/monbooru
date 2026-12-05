@@ -20,6 +20,47 @@
     },
     "type": "object"
    },
+   "Folder": {
+    "properties": {
+     "folders": {
+      "description": "How many subfolders it has; 0 for a leaf",
+      "type": "integer"
+     },
+     "images": {
+      "description": "Visible (non-missing) images in this folder and every folder under it",
+      "type": "integer"
+     },
+     "name": {
+      "description": "The last path segment",
+      "type": "string"
+     },
+     "path": {
+      "description": "Relative to the gallery, /-separated; what a send's folder and a listing's path take",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "Gallery": {
+    "properties": {
+     "active": {
+      "description": "monbooru's active gallery, the one an empty gallery targets",
+      "type": "boolean"
+     },
+     "images": {
+      "description": "Visible (non-missing) image count",
+      "type": "integer"
+     },
+     "name": {
+      "type": "string"
+     },
+     "tags": {
+      "description": "Non-alias tag count",
+      "type": "integer"
+     }
+    },
+    "type": "object"
+   },
    "Health": {
     "properties": {
      "api": {
@@ -487,7 +528,7 @@
       "type": "boolean"
      },
      "state": {
-      "description": "disabled, syncing, ready, paused, error",
+      "description": "disabled, opening, syncing, ready, paused, error",
       "type": "string"
      }
     },
@@ -630,6 +671,23 @@
       "type": "string"
      },
      "subcategory": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "SiteDefault": {
+    "properties": {
+     "folder": {
+      "description": "The site's folder; empty takes the default folder",
+      "type": "string"
+     },
+     "gallery": {
+      "description": "The site's gallery; empty takes the default gallery",
+      "type": "string"
+     },
+     "name": {
+      "description": "The gallery-dl category",
       "type": "string"
      }
     },
@@ -787,6 +845,87 @@
  },
  "openapi": "3.0.3",
  "paths": {
+  "/api/v1/defaults": {
+   "get": {
+    "description": "The default gallery and folder, and each site's own. A send's gallery and folder options win, then the site's, then these defaults; an empty one leaves the choice to monbooru.",
+    "operationId": "defaults",
+    "parameters": [
+     {
+      "description": "A page or file URL: the answer then names the site whose settings a send of it takes",
+      "in": "query",
+      "name": "url",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "folder": {
+           "description": "The default folder; empty for monbooru's folder for received files",
+           "type": "string"
+          },
+          "gallery": {
+           "description": "The default gallery; empty for monbooru's active gallery",
+           "type": "string"
+          },
+          "site": {
+           "description": "Only with url: the site a host-claim names for it, the one a bare file sent from it takes; empty when none does",
+           "type": "string"
+          },
+          "sites": {
+           "description": "Sites setting a gallery or folder of their own, by name; the others take the defaults",
+           "items": {
+            "$ref": "#/components/schemas/SiteDefault"
+           },
+           "type": "array"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "The settings as saved"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "unauthorized: no bearer token, or one that matches none"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "insufficient_scope: the token lacks the scope this operation needs"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "api_disabled: no API token exists yet"
+     }
+    },
+    "summary": "Where a send lands by default"
+   }
+  },
   "/api/v1/docs": {
    "get": {
     "operationId": "docs",
@@ -797,6 +936,333 @@
     },
     "security": [],
     "summary": "HTML API reference"
+   }
+  },
+  "/api/v1/folders": {
+   "get": {
+    "description": "One level of monbooru's folders, passed on, a page at a time. Only folders holding an image, or a folder under them, are listed; a send to a folder that does not exist yet still creates it.",
+    "operationId": "listFolders",
+    "parameters": [
+     {
+      "description": "The gallery; empty for monbooru's active gallery",
+      "in": "query",
+      "name": "gallery",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "The folder to list; empty for the top level",
+      "in": "query",
+      "name": "path",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "Page number",
+      "in": "query",
+      "name": "page",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "description": "Results per page (default and max 500)",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     },
+     {
+      "description": "Synonym for limit",
+      "in": "query",
+      "name": "page_size",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "limit": {
+           "type": "integer"
+          },
+          "page": {
+           "type": "integer"
+          },
+          "results": {
+           "items": {
+            "$ref": "#/components/schemas/Folder"
+           },
+           "type": "array"
+          },
+          "total": {
+           "description": "How many subfolders path has",
+           "type": "integer"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "One level, in path order"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "unauthorized: no bearer token, or one that matches none"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "insufficient_scope: the token lacks the scope this operation needs"
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "monbooru holds no image at or under path (folder_not_found)"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "No monbooru is configured (monbooru_unconfigured), or its link is paused from the footer light (monbooru_paused)"
+     },
+     "502": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "monbooru could not be reached (monbooru_unreachable), or refused (monbooru_rejected): an unknown gallery, or a monbooru too old to list folders"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "api_disabled: no API token exists yet"
+     }
+    },
+    "summary": "List a monbooru folder's subfolders"
+   }
+  },
+  "/api/v1/folders/search": {
+   "get": {
+    "description": "Folders whose path starts with q, then those holding it elsewhere, any case, as monbooru finds them.",
+    "operationId": "searchFolders",
+    "parameters": [
+     {
+      "description": "The gallery; empty for monbooru's active gallery",
+      "in": "query",
+      "name": "gallery",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "Part of the path; empty finds nothing",
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "description": "Results (default 10, max 100)",
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "results": {
+           "items": {
+            "$ref": "#/components/schemas/Folder"
+           },
+           "type": "array"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "The folders found"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "unauthorized: no bearer token, or one that matches none"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "insufficient_scope: the token lacks the scope this operation needs"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "No monbooru is configured (monbooru_unconfigured), or its link is paused from the footer light (monbooru_paused)"
+     },
+     "502": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "monbooru could not be reached (monbooru_unreachable), or refused (monbooru_rejected): an unknown gallery, or a monbooru too old to search folders"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "api_disabled: no API token exists yet"
+     }
+    },
+    "summary": "Search a monbooru gallery's folders"
+   }
+  },
+  "/api/v1/galleries": {
+   "get": {
+    "description": "monbooru's own list, passed on, so a client can offer the galleries a send can target.",
+    "operationId": "listGalleries",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "galleries": {
+           "items": {
+            "$ref": "#/components/schemas/Gallery"
+           },
+           "type": "array"
+          }
+         },
+         "type": "object"
+        }
+       }
+      },
+      "description": "The galleries, as monbooru lists them"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "unauthorized: no bearer token, or one that matches none"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "insufficient_scope: the token lacks the scope this operation needs"
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "No monbooru is configured (monbooru_unconfigured), or its link is paused from the footer light (monbooru_paused)"
+     },
+     "502": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "monbooru could not be reached (monbooru_unreachable) or refused (monbooru_rejected)"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "api_disabled: no API token exists yet"
+     }
+    },
+    "summary": "List monbooru's galleries"
    }
   },
   "/api/v1/galleries/rename": {
