@@ -2166,6 +2166,7 @@ details[open] > .relations-card-summary::before { content: "▼"; }
 .relations-compare-table .cmp-win { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--fg); }
 .relations-compare-table .cmp-match { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--fg); }
 .relations-compare-table .cmp-tag-cell { word-break: break-word; }
+.relations-compare-table .cmp-path { word-break: break-all; }
 .relations-compare-table .cmp-shared-row th,
 .relations-compare-table .cmp-shared-row td { border-color: var(--tagger); }
 .relations-compare-table tr:has(+ .cmp-shared-row) th,

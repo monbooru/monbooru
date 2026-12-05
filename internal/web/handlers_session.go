@@ -147,11 +147,17 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		Order:           order,
 		Detector:        detector,
 		TagPairs:        tagPairs,
+		CanRollback:     hasLastDecision(cx),
 		Left:            leftFacts,
 		Right:           rightFacts,
 		SharedTags:      sharedTags,
 		SharedTagsTotal: sharedTotal,
 	})
+}
+
+func hasLastDecision(cx *library.Gallery) bool {
+	_, _, _, _, ok := cx.RelationsSvc.LastDecision()
+	return ok
 }
 
 const sharedTagsShown = 6
@@ -166,6 +172,7 @@ type sessionPageData struct {
 	Order           string
 	Detector        string
 	TagPairs        bool
+	CanRollback     bool
 	Left            relationCompareFacts
 	Right           relationCompareFacts
 	SharedTags      []tags.SharedTag
@@ -220,6 +227,7 @@ type relationCompareFacts struct {
 	ResolutionW     int64
 	ResolutionH     int64
 	FileSize        int64
+	Path            string
 	AddedAt         string
 	TagCount        int
 	UniqueTags      []compareTag
@@ -259,6 +267,7 @@ func scanCompareFacts(cx *library.Gallery, id int64, dst *relationCompareFacts) 
 		return err
 	}
 	dst.AddedAt = humanISODate(addedAt)
+	dst.Path = canonical
 	if dot := strings.LastIndexByte(canonical, '.'); dot >= 0 {
 		dst.Format = strings.ToLower(canonical[dot:])
 	}
@@ -352,6 +361,7 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 			writeRelationError(w, err)
 			return
 		}
+		rememberDecision(cx, decision, a, b, left)
 		sessionRedirect(w, r)
 		return
 	}
@@ -372,6 +382,7 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 		writeRelationError(w, err)
 		return
 	}
+	rememberDecision(cx, decision, a, b, left)
 	if err := cx.RelationsSvc.DropQueuedPair(a, b); err != nil {
 		logx.Warnf("session queue drop: %v", err)
 	}
@@ -409,5 +420,74 @@ func sessionRedirect(w http.ResponseWriter, r *http.Request) {
 	if d := r.FormValue("detector"); validDetectors[d] {
 		dest += "&detector=" + url.QueryEscape(d)
 	}
+	hxRedirect(w, r, dest)
+}
+
+func rememberDecision(cx *library.Gallery, kind string, a, b, left int64) {
+	if err := cx.RelationsSvc.SaveLastDecision(kind, a, b, left); err != nil {
+		logx.Debugf("remember session decision: %v", err)
+	}
+}
+
+func imagesExist(cx *library.Gallery, a, b int64) bool {
+	var n int
+	err := cx.DB.Read.QueryRow(`SELECT COUNT(*) FROM images WHERE id IN (?, ?)`, a, b).Scan(&n)
+	return err == nil && n == 2
+}
+
+func (s *Server) sessionRollbackPost(w http.ResponseWriter, r *http.Request) {
+	cx, ok := s.relationsForm(w, r)
+	if !ok {
+		return
+	}
+	kind, a, b, left, ok := cx.RelationsSvc.LastDecision()
+	if !ok {
+		http.Redirect(w, r, "/relations/session", http.StatusSeeOther)
+		return
+	}
+	// The duplicate-cleanup flow can delete one image right after the
+	// decision, leaving nothing to re-queue the pair against.
+	if !imagesExist(cx, a, b) {
+		if err := cx.RelationsSvc.ClearLastDecision(); err != nil {
+			logx.Debugf("clear session decision: %v", err)
+		}
+		externalErr(w, r, "Rollback unavailable: the image it was linked to has been deleted.", http.StatusOK)
+		return
+	}
+	right := a
+	if left == a {
+		right = b
+	}
+	var err error
+	switch kind {
+	case "duplicate":
+		err = cx.RelationsSvc.RemoveDupMember(right)
+	case "alternate":
+		err = cx.RelationsSvc.RemoveAltMember(right)
+	case "version":
+		err = cx.RelationsSvc.RemoveVersionEdge(a, b)
+	case "derivative":
+		err = cx.RelationsSvc.RemoveDerivativeEdge(a, b)
+	case "not_related":
+		err = cx.RelationsSvc.RemoveNotRelated(a, b)
+	case "skip":
+		err = cx.RelationsSvc.UnskipPair(a, b)
+	default:
+		http.Redirect(w, r, "/relations/session", http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		writeRelationError(w, err)
+		return
+	}
+	if err := cx.RelationsSvc.QueueForReview(a, b); err != nil {
+		writeRelationError(w, err)
+		return
+	}
+	if err := cx.RelationsSvc.ClearLastDecision(); err != nil {
+		logx.Debugf("clear session decision: %v", err)
+	}
+	lo, hi := min(a, b), max(a, b)
+	dest := "/relations/session?a=" + strconv.FormatInt(lo, 10) + "&b=" + strconv.FormatInt(hi, 10)
 	hxRedirect(w, r, dest)
 }

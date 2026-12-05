@@ -6,6 +6,11 @@
     <tr><th>Field</th><th>Left <span class="cmp-col-id">#{{$L.ImageID}}</span></th><th>Right <span class="cmp-col-id">#{{$R.ImageID}}</span></th></tr>
   </thead>
   <tbody>
+    <tr>
+      <th>Path</th>
+      <td class="cmp-path">{{$L.Path}}</td>
+      <td class="cmp-path">{{$R.Path}}</td>
+    </tr>
     {{- $lwin := and (gt $L.ResolutionW 0) (or (gt $L.ResolutionW $R.ResolutionW) (and (eq $L.ResolutionW $R.ResolutionW) (gt $L.ResolutionH $R.ResolutionH))) -}}
     {{- $rwin := and (gt $R.ResolutionW 0) (or (gt $R.ResolutionW $L.ResolutionW) (and (eq $R.ResolutionW $L.ResolutionW) (gt $R.ResolutionH $L.ResolutionH))) -}}
     <tr>
