@@ -67,6 +67,41 @@ func TestBootstrap(t *testing.T) {
 	}
 }
 
+func TestBootstrap_AnalysesImagesInFullWhenAnIndexHasNoStats(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stats.db")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustBootstrap(t, first)
+	for i := range 2000 {
+		mustExec(t, first.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size, is_inbox) VALUES (?, ?, 'png', 1, ?)`,
+			fmt.Sprint("sha", i), fmt.Sprint("/g/", i), i%2)
+	}
+	_ = first.Close()
+
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = again.Close() }()
+	mustBootstrap(t, again)
+
+	var stat string
+	if err := again.Read.QueryRow(`SELECT stat FROM sqlite_stat1 WHERE tbl = 'images' AND idx = 'idx_images_missing'`).Scan(&stat); err != nil {
+		t.Fatal(err)
+	}
+	if stat != "2000 2000" {
+		t.Errorf("idx_images_missing stat = %q, want the full-scan %q", stat, "2000 2000")
+	}
+	if n := countRows(t, again, "sqlite_stat4 WHERE tbl = 'images'"); n == 0 {
+		t.Error("no stat4 samples for images: the start-up analyse sampled")
+	}
+	if n := countRows(t, again, "pragma_index_list('images') il WHERE NOT EXISTS (SELECT 1 FROM sqlite_stat1 s WHERE s.tbl = 'images' AND s.idx = il.name)"); n != 0 {
+		t.Errorf("%d images indexes still have no stat1 row", n)
+	}
+}
+
 func TestBootstrapBuiltinCategories(t *testing.T) {
 	db := openTestDB(t)
 	mustBootstrap(t, db)

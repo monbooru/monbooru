@@ -443,6 +443,8 @@ func Bootstrap(db *DB) error {
 		b.exec("reset analysis_limit", `PRAGMA analysis_limit = 0`)
 		b.exec("analyze images", `ANALYZE images`)
 		b.exec("set user_version", fmt.Sprintf(`PRAGMA user_version = %d`, bootstrapSchemaVersion))
+	} else if b.imagesStatsMissing() {
+		b.exec("analyze images", `ANALYZE images`)
 	}
 	b.exec("pragma optimize", `PRAGMA optimize`)
 	return b.err
@@ -526,6 +528,20 @@ func BackfillTaggerRuns(x Execer) error {
 type bootstrapper struct {
 	db  *DB
 	err error
+}
+
+// An index of an empty table gets no stat1 row, so a library created
+// empty has none for most images indexes, and PRAGMA optimize would fill
+// them from a sample.
+func (b *bootstrapper) imagesStatsMissing() bool {
+	if b.queryInt("probe images rows", `SELECT EXISTS (SELECT 1 FROM images)`) == 0 {
+		return false
+	}
+	if b.queryInt("probe sqlite_stat1", `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'`) == 0 {
+		return true
+	}
+	return b.queryInt("probe images stats", `SELECT COUNT(*) FROM pragma_index_list('images') il
+		WHERE NOT EXISTS (SELECT 1 FROM sqlite_stat1 s WHERE s.tbl = 'images' AND s.idx = il.name)`) > 0
 }
 
 func (b *bootstrapper) queryInt(label, query string, args ...any) int {
