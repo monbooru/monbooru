@@ -280,7 +280,11 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 	var se *worker.StatusError
 	switch {
 	case errors.As(err, &se) && se.Status == http.StatusUnauthorized:
-		writeInlineFlash(w, "err", "The worker at "+def.URL+" refused the token.")
+		who := "The worker at " + def.URL
+		if def.Gateway != "" {
+			who += " or its gateway"
+		}
+		writeInlineFlash(w, "err", who+" refused the token.")
 		return
 	case err != nil:
 		writeInlineFlash(w, "err", "No worker answered at "+def.URL+": "+err.Error())

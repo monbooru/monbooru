@@ -218,3 +218,11 @@ func TestAnOnDemandWorkerAddedByAddressCanBeNamedAtOnce(t *testing.T) {
 	_, body := getBody(t, srv, "/")
 	wantIn(t, workerBox(t, body, "rented"), `data-holds="wd14"`)
 }
+
+func TestAddNamesTheGatewayWhenATokenForItWasTyped(t *testing.T) {
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
+	addr := tagger.CurrentPool().Workers()[0].URL
+	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"wrong"}, "gateway_token": {"key"}})
+	wantIn(t, w.Body.String(), "The worker at "+addr+" or its gateway refused the token.")
+}
