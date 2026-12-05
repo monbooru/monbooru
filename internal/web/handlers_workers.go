@@ -302,6 +302,13 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	logx.Infof("settings: worker %s added at %s (monworker %s) from %s", def.Name, def.URL, info.Version, session.ClientIP(r))
+	if def.OnDemand {
+		if err := tagger.CurrentPool().Wake(ctx, []string{def.Name}, nil); err != nil {
+			logx.Warnf("settings: %v", err)
+			writeInlineFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+". Reload the page; a job cannot name it until they are.")
+			return
+		}
+	}
 	// The taggers list and the dialogs follow the workers, so the page reloads.
 	w.Header().Set("HX-Refresh", "true")
 }

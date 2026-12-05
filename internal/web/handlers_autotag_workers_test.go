@@ -201,3 +201,20 @@ func TestAnOnDemandWorkerShowsAsleepAndIsOfferedUnticked(t *testing.T) {
 		t.Errorf("the job on a started worker ended on %q, want its time", msg)
 	}
 }
+
+func TestAnOnDemandWorkerAddedByAddressCanBeNamedAtOnce(t *testing.T) {
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
+	addr := tagger.CurrentPool().Workers()[0].URL
+	srv.cfgMu.Lock()
+	srv.cfg.Workers = []config.WorkerConfig{{Name: "gpu-box", URL: addr, Token: "tok"}}
+	srv.cfgMu.Unlock()
+	srv.pool = tagger.CurrentPool()
+	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"tok"}, "on_demand": {"on"}})
+	mustCode(t, w, http.StatusOK)
+	if w.Header().Get("HX-Refresh") != "true" {
+		t.Fatalf("add: %s", w.Body.String())
+	}
+	_, body := getBody(t, srv, "/")
+	wantIn(t, workerBox(t, body, "rented"), `data-holds="wd14"`)
+}
