@@ -1148,3 +1148,18 @@ func TestAWorkersFaultIsTriedAgain(t *testing.T) {
 		t.Errorf("b served %d of 4 calls, a was called %d times", good.n(), bad.n.Load())
 	}
 }
+
+func TestAWorkerGivenANewAddressIsNoLongerLost(t *testing.T) {
+	f := newFake(t, wd())
+	def := WorkerDef{Name: "a", URL: serve(t, f), Token: "tok"}
+	p := usePool(t, "", def)
+	p.markDown(p.workers[0], errors.New("connection refused"))
+	def.URL = serve(t, f)
+	p.Set([]WorkerDef{def})
+	p.mu.Lock()
+	n := len(p.eligible([]string{"wd"}, nil, nil))
+	p.mu.Unlock()
+	if n != 1 {
+		t.Error("a worker given a new address still takes no call")
+	}
+}

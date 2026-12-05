@@ -60,7 +60,8 @@ type poolWorker struct {
 	// waking is a job starting an on-demand worker.
 	waking bool
 	// lost is a worker that failed a call since it last answered: an
-	// on-demand one stays runnable, but takes no more calls until woken.
+	// on-demand one stays runnable, but takes no more calls until woken or
+	// given another address, token or gateway.
 	lost bool
 }
 
@@ -155,7 +156,7 @@ func (p *Pool) Set(defs []WorkerDef) {
 		if i >= 0 {
 			w = p.workers[i]
 			if w.def.URL != d.URL || w.def.Token != d.Token || w.def.Gateway != d.Gateway {
-				w.checked = false
+				w.checked, w.lost = false, false
 			}
 		} else {
 			w = &poolWorker{}
