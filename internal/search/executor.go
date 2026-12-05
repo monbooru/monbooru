@@ -62,9 +62,16 @@ func Execute(ctx context.Context, src Source, q Query) (*models.SearchResult, er
 	// must not overflow into a negative offset or slice bound.
 	page = min(page, math.MaxInt/limit/driverIDBoundMargin)
 
-	if key != "" && !q.SkipCount && q.PresetTotal == nil {
+	// A preset total stays the caller's, which can differ from the list by
+	// a row mid-ingest; only a random sort, with no cursor to page on,
+	// reads the list under one.
+	if key != "" && !q.SkipCount && (q.PresetTotal == nil || q.Sort == "random") {
 		if ids, ok := src.Cache.get(key); ok {
-			return executeFromCachedIDs(ctx, database, ids, page, limit, pageStart(ids, q, page, limit))
+			res, err := executeFromCachedIDs(ctx, database, ids, page, limit, pageStart(ids, q, page, limit))
+			if err == nil && q.PresetTotal != nil {
+				res.Total = *q.PresetTotal
+			}
+			return res, err
 		}
 	}
 

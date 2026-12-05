@@ -3867,6 +3867,34 @@ func TestExecute_AListThatLandedMeanwhileIsNotFannedAgain(t *testing.T) {
 	}
 }
 
+func TestExecute_APresetRandomPageReadsTheCachedList(t *testing.T) {
+	database, env := setupSearchDB(t)
+	for i := range 5 {
+		ingestTestImage(t, database, env, "presetrand"+strconv.Itoa(i)+".png")
+	}
+	src := testSource(database)
+	total := 6
+	q := Query{Sort: "random", RandomSeed: 7, Page: 2, Limit: 2, Cached: true, PresetTotal: &total}
+	list := pageIDs(mustExecute(t, database, Query{Sort: "newest", Order: "desc", Page: 1, Limit: 5}))
+	slices.Reverse(list)
+	src.Cache.Seed(q, list)
+
+	res := mustExecute(t, database, q)
+	if got := pageIDs(res); !slices.Equal(got, list[2:4]) {
+		t.Errorf("page 2 = %v, want %v off the cached list", got, list[2:4])
+	}
+	if res.Total != total {
+		t.Errorf("total = %d, want the preset %d", res.Total, total)
+	}
+
+	q.Sort = "newest"
+	src.Cache.Seed(q, list)
+	want := pageIDs(mustExecute(t, database, Query{Sort: "newest", Page: 2, Limit: 2}))
+	if got := pageIDs(mustExecute(t, database, q)); !slices.Equal(got, want) {
+		t.Errorf("a preset newest page = %v, want %v from the database, not the list", got, want)
+	}
+}
+
 func TestExecute_AnUnknownTotalPastTheCapIsNotCached(t *testing.T) {
 	database, env := setupSearchDB(t)
 	for i := range 5 {
