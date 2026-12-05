@@ -1,7 +1,6 @@
 package tagger
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -850,10 +849,10 @@ func (p *Pool) split(models, only []string) [][]string {
 }
 
 // tagParts runs each part as its own call and answers in req's model
-// order, naming the worker of the first part.
+// order, naming the workers that answered a part, "a+b".
 func (p *Pool) tagParts(ctx context.Context, req worker.TagRequest, frames [][]byte, only []string, parts [][]string) (worker.TagResponse, string, error) {
 	got := map[string]worker.ModelScores{}
-	var by string
+	var by []string
 	for _, part := range parts {
 		sub := req
 		sub.Models = part
@@ -861,7 +860,9 @@ func (p *Pool) tagParts(ctx context.Context, req worker.TagRequest, frames [][]b
 		if err != nil {
 			return worker.TagResponse{}, "", err
 		}
-		by = cmp.Or(by, name)
+		if !slices.Contains(by, name) {
+			by = append(by, name)
+		}
 		for i, m := range part {
 			got[m] = resp.Results[i]
 		}
@@ -870,7 +871,8 @@ func (p *Pool) tagParts(ctx context.Context, req worker.TagRequest, frames [][]b
 	for _, m := range req.Models {
 		out.Results = append(out.Results, got[m])
 	}
-	return out, by, nil
+	slices.Sort(by)
+	return out, strings.Join(by, "+"), nil
 }
 
 func (p *Pool) markDown(w *poolWorker, err error) {

@@ -705,8 +705,8 @@ func TestACallNoWorkerHoldsWholeIsSplitOverTheWorkersThatHoldItsParts(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.n() != 1 || b.n() != 1 || by == "" {
-		t.Errorf("calls a %d, b %d, by %q, want one each", a.n(), b.n(), by)
+	if a.n() != 1 || b.n() != 1 || by != "a+b" {
+		t.Errorf("calls a %d, b %d, by %q, want one each and both named", a.n(), b.n(), by)
 	}
 	var got []string
 	for _, r := range resp.Results {

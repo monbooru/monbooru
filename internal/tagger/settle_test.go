@@ -72,3 +72,12 @@ func TestTheEndLineCountsEachWorkersImagesOnceThereAreTwo(t *testing.T) {
 		}
 	}
 }
+
+func TestASplitJobNamesBothWorkers(t *testing.T) {
+	if got := (Result{Tagged: map[string]int{"laptop+nas": 216}}).Shares(); got != " (laptop+nas 216)" {
+		t.Errorf("shares = %q", got)
+	}
+	if got := (Result{Tagged: map[string]int{"gpu": 216}}).Shares(); got != "" {
+		t.Errorf("one worker alone = %q, want no share", got)
+	}
+}

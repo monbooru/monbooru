@@ -51,8 +51,9 @@ func reasonFrom(taggers []TaggerStatus) string {
 }
 
 // Result is what a run left: the ids skipped, each worker's images (an image
-// counts for the worker that answered its first call), and, when a worker
-// started for the job took part, the time the operator pays.
+// counts for the worker that answered its first call, or for "a+b" when that
+// call was split between two), and, when a worker started for the job took
+// part, the time the operator pays.
 type Result struct {
 	Skipped int
 	Tagged  map[string]int
@@ -62,7 +63,7 @@ type Result struct {
 // Shares names each worker's images, most first, once more than one
 // worker tagged: " (gpu-box 171, laptop 69)".
 func (r Result) Shares() string {
-	if len(r.Tagged) < 2 {
+	if len(r.Tagged) < 2 && !slices.ContainsFunc(slices.Collect(maps.Keys(r.Tagged)), func(n string) bool { return strings.Contains(n, "+") }) {
 		return ""
 	}
 	return r.shares()
