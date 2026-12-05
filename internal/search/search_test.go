@@ -1692,9 +1692,10 @@ func TestFastCountTagged_PartitionsVisible(t *testing.T) {
 	}{
 		{"tagged", "true", 2, true},
 		{"autotagged", "true", 1, true},
-
-		{"tagged", "false", 0, false},
-		{"autotagged", "false", 0, false},
+		{"tagged", "false", 1, true},
+		{"autotagged", "false", 2, true},
+		{"tagged", "no", 1, true},
+		{"tagged", "user", 0, false},
 	}
 	for _, tc := range cases {
 		name := tc.key + ":" + tc.val
@@ -6216,6 +6217,11 @@ func TestExecute_TaggedSkipsTheDerivedTags(t *testing.T) {
 	check("tagged:true", manual)
 	check("tagged:false", derived)
 	check("tagged:monbooru", derived, manual)
+	for q, want := range map[string]int{"tagged:true": 1, "tagged:false": 1} {
+		if res := mustExecute(t, database, Query{Expr: Parse(q), Page: 1, Limit: 40}); res.Total != want {
+			t.Errorf("%s total = %d, want %d", q, res.Total, want)
+		}
+	}
 }
 
 func testHandle(database *db.DB, galleryPath, thumbnailsPath string) gallery.Handle {
