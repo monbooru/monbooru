@@ -53,9 +53,9 @@
     <form id="place-image-form"
           hx-post="/images/{{.ImageID}}/place"
           hx-target="#place-image-error" hx-swap="innerHTML">
+      {{template "partials/name_tokens.html" (dict "Targets" "place-image-folder-input place-image-name" "Folder" true)}}
       <div class="field">
         {{template "dest_row" dict "Prefix" "place-image" "Folder" .PlaceFolder "NameHint" "The extension is kept."}}
-        {{template "partials/name_tokens.html" (dict "Targets" "place-image-folder-input place-image-name" "Folder" true)}}
         <div id="place-image-preview"
              hx-get="/internal/name/preview"
              hx-trigger="input delay:200ms from:#place-image-folder-input, change from:#place-image-folder-input, input delay:200ms from:#place-image-name, preview"

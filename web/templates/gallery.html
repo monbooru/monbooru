@@ -186,9 +186,9 @@
   <p class="field-hint">A plain name adds numbers to the files (holiday gives holiday01, holiday02, ...). Use the tokens below to build each name from the image instead. Extensions are kept.</p>
   <form id="batch-place-form" onsubmit="event.preventDefault(); confirmBatchPlace();">
     <input type="hidden" id="batch-place-scope">
+    {{template "partials/name_tokens.html" (dict "Targets" "batch-place-folder-input batch-place-name" "Batch" true "Folder" true)}}
     <div class="field">
       {{template "dest_row" dict "Prefix" "batch-place" "Folder" .PlaceFolder "NamePlaceholder" "(keep each name)" "NameHint" "Blank = the name it has."}}
-      {{template "partials/name_tokens.html" (dict "Targets" "batch-place-folder-input batch-place-name" "Batch" true "Folder" true)}}
       <div id="batch-place-preview"
            hx-get="/internal/name/preview"
            hx-trigger="input delay:200ms from:#batch-place-folder-input, change from:#batch-place-folder-input, input delay:200ms from:#batch-place-name, preview"

@@ -1455,7 +1455,7 @@ dialog select { max-width: 100%; }
   min-width: unset;
 }
 #search-suggest .suggest-list { max-height: 60vh; }
-.tok-chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+.tok-chips { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0; }
 .tok-chip {
   background: var(--bg-input);
   color: var(--tagger);
