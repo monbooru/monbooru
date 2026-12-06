@@ -2852,11 +2852,18 @@ function insertToken(btn) {
   var token = btn.dataset.token;
   var at = input.selectionStart == null ? input.value.length : input.selectionStart;
   var to = input.selectionEnd == null ? at : input.selectionEnd;
+  if (input.value && input.value === input.dataset.picked && at === input.value.length) token = '/' + token;
   input.value = input.value.slice(0, at) + token + input.value.slice(to);
   input.focus();
   input.setSelectionRange(at + token.length, at + token.length);
   input.dispatchEvent(new Event('input', {bubbles: true}));
 }
+
+document.addEventListener('change', function(e) {
+  if (e.isTrusted || !e.target.matches('.folder-picker-input input')) return;
+  e.target.dataset.picked = e.target.value;
+  e.target.setSelectionRange(e.target.value.length, e.target.value.length);
+});
 
 // A search scope has no picked ids: the server reads its first rows in the
 // order the job walks, which the grid shows only on page 1.
