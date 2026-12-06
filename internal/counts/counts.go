@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +23,8 @@ type Tallies struct {
 	// Cheap, but the tag-pairs pass divides by it once per image.
 	visibleCount     atomic.Pointer[stampedCount]
 	countedTags      atomic.Pointer[CountedTags]
+	walkMu           sync.Mutex
+	countedWalk      *countedWalk
 	inboxCount       atomic.Pointer[stampedCount]
 	tagCount         atomic.Pointer[stampedCount]
 	collectionsCount atomic.Pointer[stampedCount]
@@ -156,12 +159,55 @@ const countedTagTotalsSQL = `SELECT it.image_id, count(*)
 	  GROUP BY it.image_id
 	  ORDER BY it.image_id`
 
+const CountedTagsBudget = 2 * time.Minute
+
+type countedWalk struct {
+	gen      uint64
+	maxUsage int64
+	stop     context.CancelFunc
+	done     chan struct{}
+	totals   *CountedTags
+	err      error
+}
+
 func (c *Tallies) CountedTagTotals(ctx context.Context, maxUsage int64) (*CountedTags, error) {
 	gen := c.gen.Load()
 	if t := c.countedTags.Load(); t != nil && t.gen == gen && t.maxUsage == maxUsage {
 		t.used.Store(time.Now().UnixNano())
 		return t, nil
 	}
+	c.walkMu.Lock()
+	w := c.countedWalk
+	if w == nil || w.gen != gen || w.maxUsage != maxUsage {
+		if w != nil {
+			w.stop()
+		}
+		walkCtx, stop := context.WithTimeout(context.Background(), CountedTagsBudget)
+		w = &countedWalk{gen: gen, maxUsage: maxUsage, stop: stop, done: make(chan struct{})}
+		c.countedWalk = w
+		go c.walkCountedTags(walkCtx, w)
+	}
+	c.walkMu.Unlock()
+	select {
+	case <-w.done:
+		return w.totals, w.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *Tallies) walkCountedTags(ctx context.Context, w *countedWalk) {
+	w.totals, w.err = c.readCountedTags(ctx, w.gen, w.maxUsage)
+	w.stop()
+	c.walkMu.Lock()
+	if c.countedWalk == w {
+		c.countedWalk = nil
+	}
+	c.walkMu.Unlock()
+	close(w.done)
+}
+
+func (c *Tallies) readCountedTags(ctx context.Context, gen uint64, maxUsage int64) (*CountedTags, error) {
 	rows, err := c.db.Read.QueryContext(ctx, countedTagTotalsSQL, maxUsage)
 	if err != nil {
 		return nil, fmt.Errorf("counted tag totals: %w", err)
@@ -198,4 +244,9 @@ func (c *Tallies) Invalidate() {
 	c.gen.Add(1)
 	c.phashGen.Add(1)
 	c.countedTags.Store(nil)
+	c.walkMu.Lock()
+	if c.countedWalk != nil {
+		c.countedWalk.stop()
+	}
+	c.walkMu.Unlock()
 }

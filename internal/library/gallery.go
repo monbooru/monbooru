@@ -325,6 +325,9 @@ func (cx *Gallery) Close() {
 	cx.stopMangaReclaim()
 	cx.bgMu.Unlock()
 	cx.cache.Drop()
+	if cx.tallies != nil {
+		cx.tallies.Invalidate()
+	}
 	if cx.DB != nil {
 		_ = cx.DB.Close()
 	}

@@ -263,6 +263,26 @@ func TestTallies_StaleStampedCountIsIgnored(t *testing.T) {
 	}
 }
 
+func TestCountedTagTotals_TheWalkOutlivesACallerThatLeft(t *testing.T) {
+	database := openCountsTestDB(t)
+	c := New(database)
+	image := mkImage(t, database, "sha-a", "/a")
+	mustExec(t, database, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, image, mkTag(t, database, "blue_eyes", "general", 3))
+
+	left, leave := context.WithCancel(context.Background())
+	leave()
+	_, _ = c.CountedTagTotals(left, 10)
+	for deadline := time.Now().Add(5 * time.Second); c.countedTags.Load() == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the walk a caller left was not finished and kept")
+		}
+	}
+	totals, err := c.CountedTagTotals(context.Background(), 10)
+	if err != nil || totals.Total(image) != 1 {
+		t.Fatalf("totals after the walk = %v, %v, want 1 for the image", totals, err)
+	}
+}
+
 func TestCountedTagTotals_WalksImageTagsWithoutASort(t *testing.T) {
 	database := openCountsTestDB(t)
 

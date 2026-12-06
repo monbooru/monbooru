@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/counts"
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
@@ -838,6 +839,9 @@ func ExecuteAdjacent(ctx context.Context, src Source, q Query, currentID int64) 
 // finishSimilarityFan releases the fan lock its caller took.
 func finishSimilarityFan(src Source, key string, gen uint64, seed tags.OverlapSeed, order, where string, args []any) {
 	defer src.Cache.releaseFan(key)
+	tallyCtx, stop := context.WithTimeout(context.Background(), counts.CountedTagsBudget)
+	_, _ = src.Tallies.CountedTagTotals(tallyCtx, seed.MaxUsage)
+	stop()
 	ctx, cancel := context.WithTimeout(context.Background(), fanBackgroundBudget)
 	defer cancel()
 	ids := fanSimilarityIDs(ctx, src, seed, order, where, args)
