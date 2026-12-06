@@ -491,11 +491,13 @@ func (s *Service) TagResetScope() (ratingAliases, ids, global []int64, aliases, 
 		return nil, nil, nil, 0, 0, err
 	}
 	err = s.db.Read.QueryRow(
-		`SELECT (SELECT COUNT(*) FROM tags a WHERE a.is_alias = 1
-		          AND NOT EXISTS (SELECT 1 FROM tags c WHERE c.id = a.canonical_tag_id AND c.is_global = 1)),
-		        (SELECT COUNT(*) FROM tag_implications i
-		          WHERE NOT EXISTS (SELECT 1 FROM tags p WHERE p.id = i.parent_tag_id AND p.is_global = 1)
-		             OR NOT EXISTS (SELECT 1 FROM tags v WHERE v.id = i.implied_tag_id AND v.is_global = 1))`,
+		`SELECT (SELECT COUNT(*) FROM tags WHERE is_alias = 1)
+		      - (SELECT COUNT(*) FROM tags c JOIN tags a ON a.canonical_tag_id = c.id AND a.is_alias = 1
+		          WHERE c.is_global = 1),
+		        (SELECT COUNT(*) FROM tag_implications)
+		      - (SELECT COUNT(*) FROM tags p JOIN tag_implications i ON i.parent_tag_id = p.id
+		           JOIN tags v ON v.id = i.implied_tag_id
+		          WHERE p.is_global = 1 AND v.is_global = 1)`,
 	).Scan(&aliases, &implications)
 	return ratingAliases, ids, global, aliases, implications, err
 }

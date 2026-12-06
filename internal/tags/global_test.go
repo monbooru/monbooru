@@ -63,3 +63,47 @@ func TestGlobalTagsInTheListingAndTheCleanup(t *testing.T) {
 		t.Errorf("an unused local tag is not in plain %v", plain)
 	}
 }
+
+func TestTagResetScope_LeavesOutWhatGlobalTagsHold(t *testing.T) {
+	database, svc := setupTestDB(t)
+	_, _, _, aliases0, implications0, err := svc.TagResetScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name string) int64 {
+		t.Helper()
+		tag, err := svc.GetOrCreateTag(name, svc.generalCatID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tag.ID
+	}
+	shared, also, local := mk("animation"), mk("cartoon"), mk("watercolor")
+	for name, canon := range map[string]int64{"anime": shared, "aquarelle": local} {
+		if _, err := svc.CreateAlias(name, svc.generalCatID, canon); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, pair := range [][2]int64{{shared, also}, {shared, local}, {local, also}} {
+		if _, err := svc.AddImplication(pair[0], pair[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := database.Write.Exec(`UPDATE tags SET is_global = 1 WHERE id IN (?, ?)`, shared, also); err != nil {
+		t.Fatal(err)
+	}
+
+	_, _, global, aliases, implications, err := svc.TagResetScope()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(global) != 2 {
+		t.Errorf("global tags = %v, want the two", global)
+	}
+	if got := aliases - aliases0; got != 1 {
+		t.Errorf("aliases to delete = %d, want 1: the one on a global tag stays", got)
+	}
+	if got := implications - implications0; got != 2 {
+		t.Errorf("implications to delete = %d, want 2: the one between two global tags stays", got)
+	}
+}
