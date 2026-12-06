@@ -2989,6 +2989,50 @@ func TestColumnFilterIndexHint_NegativeMembership(t *testing.T) {
 	}
 }
 
+func TestSortIndexHint_ReadsAFewTagCountCandidatesOffTheirIndex(t *testing.T) {
+	database, env := setupSearchDB(t)
+	img := ingestTestImageWithID(t, database, env, "one.png")
+	attachTag(t, database, img, insertTag(t, database, "solo", categoryID(t, database, "general"), 0))
+	ingestTestImage(t, database, env, "bare.png")
+	var n int
+	if err := database.Read.QueryRow(`SELECT tag_count FROM images WHERE id = ?`, img).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	exact := fmt.Sprintf("tagcount:%d", n)
+
+	small, walk := " INDEXED BY idx_images_tag_count_visible", " INDEXED BY idx_images_ingested_visible"
+	hint := func(q, sort string, missing bool) string {
+		return sortIndexHint(database, Parse(q), sort, missing, false)
+	}
+	for _, tc := range []struct {
+		q, sort string
+		missing bool
+		want    string
+	}{
+		{"tagcount:<10", "newest", false, small},
+		{exact, "filesize", false, small},
+		{exact + " solo", "newest", false, small},
+		{"tagcount:general>0", "newest", false, walk},
+		{"-" + exact, "newest", false, walk},
+		{exact + " OR solo", "newest", false, walk},
+		{exact, "newest", true, ""},
+	} {
+		if got := hint(tc.q, tc.sort, tc.missing); got != tc.want {
+			t.Errorf("%q under %s: hint = %q, want %q", tc.q, tc.sort, got, tc.want)
+		}
+	}
+	checkSearchSet(t, database, exact, img)
+
+	seedVisibleRows(t, database, smallSetMaxRows)
+	if got := hint("tagcount:<10", "newest", false); got != walk {
+		t.Errorf("tagcount:<10 past the cap: hint = %q, want %q", got, walk)
+	}
+	if got := hint(exact, "newest", false); got != small {
+		t.Errorf("%s past the cap: hint = %q, want %q", exact, got, small)
+	}
+	checkSearchSet(t, database, exact, img)
+}
+
 func TestColumnFilterIndexHint_NegatedWorkflowTerm(t *testing.T) {
 	for _, tc := range []struct {
 		expr Expr

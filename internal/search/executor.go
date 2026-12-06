@@ -194,7 +194,7 @@ func Execute(ctx context.Context, src Source, q Query) (*models.SearchResult, er
 		return &models.SearchResult{Page: page, Limit: limit, Total: 0}, nil
 	}
 
-	indexHint := sortIndexHint(q.Expr, q.Sort, hasMissingFilter, ceilingRewrote)
+	indexHint := sortIndexHint(database, q.Expr, q.Sort, hasMissingFilter, ceilingRewrote)
 
 	// The planner drives from a multi-leg INTERSECT anyway; the pin only turns
 	// each probe into a skip-scan of the partial index instead of a rowid seek.
@@ -689,7 +689,7 @@ func buildAdjacencyPlan(ctx context.Context, src Source, q Query, currentID int6
 		p.keyCursor = c
 	}
 
-	p.indexHint = sortIndexHint(q.Expr, q.Sort, hasMissingFilter, ceilingRewrote)
+	p.indexHint = sortIndexHint(database, q.Expr, q.Sort, hasMissingFilter, ceilingRewrote)
 	p.where, p.args = where, args
 	p.ok = true
 	return p, nil
@@ -861,7 +861,7 @@ func fanAdjacencyIDs(src Source, q Query) []int64 {
 	driverLegs, _ := pickAndDriverTag(src.DB, q.Expr, q.Sort == "random")
 	where, args, hasMissingFilter, ceilingRewrote := visibleWhere(src, q.Expr, driverLegs)
 	orderClause, orderArgs, _, _ := viewOrder(src, q.Expr, q.Sort, q.Order, q.RandomSeed, q.OrderCollection)
-	indexHint := sortIndexHint(q.Expr, q.Sort, hasMissingFilter, ceilingRewrote)
+	indexHint := sortIndexHint(src.DB, q.Expr, q.Sort, hasMissingFilter, ceilingRewrote)
 	fanCtx, cancel := context.WithTimeout(context.Background(), fanBudget(0, 0))
 	ids := fetchSortedMatchIDs(fanCtx, src.DB, indexHint, where, args, orderClause, orderArgs, adjacencyCacheMaxIDs)
 	cancel()

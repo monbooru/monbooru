@@ -47,7 +47,12 @@ func detectPureFolder(expr Expr) (active bool, eq, lo, hi string) {
 
 // Unpinned, the planner walks idx_images_missing and temp-sorts the
 // visible set for ORDER BY.
-func sortIndexHint(expr Expr, sort string, hasMissingFilter, ceilingRewrote bool) string {
+func sortIndexHint(database *db.DB, expr Expr, sort string, hasMissingFilter, ceilingRewrote bool) string {
+	if !hasMissingFilter {
+		if h := smallSetIndexHint(database, expr); h != "" {
+			return h
+		}
+	}
 	if h := columnFilterIndexHint(expr, sort); h != "" {
 		return h
 	}
@@ -67,6 +72,52 @@ func sortIndexHint(expr Expr, sort string, hasMissingFilter, ceilingRewrote bool
 		return " INDEXED BY idx_images_ingested_visible"
 	}
 	return ""
+}
+
+// Past this many candidates, walking the sort index fills a page sooner
+// than reading every candidate and sorting them.
+const smallSetMaxRows = 5000
+
+// An ANDed leaf whose candidates a small index holds beats any sort pin
+// while they are few: the walk would test most of the library to fill a
+// page of them.
+func smallSetIndexHint(database *db.DB, expr Expr) string {
+	if database == nil {
+		return ""
+	}
+	hint := ""
+	WalkAndedLeaves(expr, func(e Expr) {
+		f, ok := e.(FilterExpr)
+		if !ok || hint != "" {
+			return
+		}
+		index, cond, args := smallSetCandidates(f)
+		if index == "" {
+			return
+		}
+		var n int
+		if err := database.Read.QueryRow(
+			"SELECT COUNT(*) FROM (SELECT 1 FROM images i INDEXED BY "+index+" WHERE "+cond+" LIMIT ?)",
+			append(args, smallSetMaxRows+1)...,
+		).Scan(&n); err == nil && n <= smallSetMaxRows {
+			hint = " INDEXED BY " + index
+		}
+	})
+	return hint
+}
+
+func smallSetCandidates(f FilterExpr) (index, cond string, args []any) {
+	if f.Key == "tagcount" {
+		if _, _, ok := tagCountCategory(f.Val); ok {
+			return "", "", nil
+		}
+		sub := &whereBuilder{}
+		if cond = sub.buildCompFilter("i.tag_count %s ?", f.Val, parseIntValue); cond == "1=0" {
+			return "", "", nil
+		}
+		return "idx_images_tag_count_visible", "i.is_missing = 0 AND " + cond, sub.args
+	}
+	return "", "", nil
 }
 
 // WalkLeaves stops at the first leaf visit answers false for, and reports
