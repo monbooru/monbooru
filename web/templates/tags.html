@@ -583,21 +583,21 @@ var tagClickRoutes = [
   ['#btn-batch-clear', function() { clearTagSelection(); }],
   ['#btn-batch-category', function() {
     clearSlots('batch-category-flash');
-    document.getElementById('batch-category-scope').textContent = 'Move ' + tagScopeLabel() + ' to:';
+    document.getElementById('batch-category-scope').textContent = 'Change category of ' + tagScopeLabel();
     document.getElementById('batch-category-dialog').showModal();
   }],
   ['#btn-batch-merge', function() { openBatchMerge(); }],
   ['#btn-batch-alias', function() {
     clearSlots('batch-alias-flash', 'batch-alias-suggest');
     document.getElementById('batch-alias-canon').value = '';
-    document.getElementById('batch-alias-scope').textContent = 'Alias ' + tagScopeLabel() + ' to:';
+    document.getElementById('batch-alias-scope').textContent = 'Alias ' + tagScopeLabel();
     document.getElementById('batch-alias-dialog').showModal();
     document.getElementById('batch-alias-canon').focus();
   }],
   ['#btn-batch-imply', function() {
     clearSlots('batch-imply-flash', 'batch-imply-suggest');
     document.getElementById('batch-imply-target').value = '';
-    document.getElementById('batch-imply-scope').textContent = 'Each of ' + tagScopeLabel() + ' will imply:';
+    document.getElementById('batch-imply-scope').textContent = 'Implications of ' + tagScopeLabel();
     document.getElementById('batch-imply-dialog').showModal();
     document.getElementById('batch-imply-target').focus();
   }],
@@ -649,7 +649,7 @@ var tagClickRoutes = [
     clearSlots('batch-clean-flash', 'batch-clean-preview');
     var chars = document.getElementById('batch-clean-chars');
     chars.value = readCleanChars();
-    document.getElementById('batch-clean-scope').textContent = 'Clean the names of ' + tagScopeLabel() + '.';
+    document.getElementById('batch-clean-scope').textContent = 'Clean the names of ' + tagScopeLabel();
     document.getElementById('batch-clean-dialog').showModal();
     chars.focus();
     htmx.trigger(chars, 'preview');
@@ -917,7 +917,7 @@ function openBatchMerge() {
       label.append(name, cat);
     }));
   });
-  document.getElementById('batch-merge-scope').textContent = 'Merge ' + tagScopeLabel() + ' into:';
+  document.getElementById('batch-merge-scope').textContent = 'Merge ' + tagScopeLabel();
   document.getElementById('batch-merge-dialog').showModal();
 }
 

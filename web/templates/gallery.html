@@ -106,7 +106,7 @@
 
 <dialog id="batch-tag-dialog">
   <p class="dlg-title">
-    Add tags to {{template "batch_count" "batch-tag"}}:{{template "webui/dialog_x"}}
+    Add tags to {{template "batch_count" "batch-tag"}}{{template "webui/dialog_x"}}
   </p>
   <form id="batch-tag-form" onsubmit="event.preventDefault(); confirmBatchTag();">
     <input type="hidden" name="scope" id="batch-tag-scope">
@@ -122,7 +122,7 @@
 {{if .EnabledTaggers}}
 <dialog id="batch-autotag-dialog">
   <p class="dlg-title">
-    Auto-tag {{template "batch_count" "batch-autotag"}}. Pick which tagger to run.{{template "webui/dialog_x"}}
+    Auto-tag {{template "batch_count" "batch-autotag"}}{{template "webui/dialog_x"}}
   </p>
   <form id="batch-autotag-form" onsubmit="event.preventDefault(); confirmBatchAutotag();">
     <input type="hidden" id="batch-autotag-scope">
@@ -145,7 +145,7 @@
 
 <dialog id="batch-strip-dialog">
   <p class="dlg-title">
-    Remove tags from {{template "batch_count" "batch-strip"}}:{{template "webui/dialog_x"}}
+    Remove tags from {{template "batch_count" "batch-strip"}}{{template "webui/dialog_x"}}
   </p>
   <form id="batch-strip-form" onsubmit="event.preventDefault(); confirmBatchStrip();">
     <input type="hidden" name="scope" id="batch-strip-scope">
@@ -182,7 +182,7 @@
 </dialog>
 
 <dialog id="batch-place-dialog">
-  <p class="dlg-title">Rename / move {{template "batch_count" "batch-place"}}:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Rename / move {{template "batch_count" "batch-place"}}{{template "webui/dialog_x"}}</p>
   <p class="field-hint">A plain name adds numbers to the files (holiday gives holiday01, holiday02, ...). Use the tokens below to build each name from the image instead. Extensions are kept.</p>
   <form id="batch-place-form" onsubmit="event.preventDefault(); confirmBatchPlace();">
     <input type="hidden" id="batch-place-scope">
@@ -202,7 +202,7 @@
 </dialog>
 
 <dialog id="batch-transfer-dialog">
-  <p class="dlg-title">Transfer {{template "batch_count" "batch-transfer"}} to another gallery:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Transfer {{template "batch_count" "batch-transfer"}} to another gallery{{template "webui/dialog_x"}}</p>
   <p class="field-hint">The image and its tags, sources and notes are copied into the target gallery.</p>
   <p class="field-hint" style="color:var(--error)">Relations and collections are not carried over.</p>
   <form id="batch-transfer-form" onsubmit="event.preventDefault(); confirmBatchTransfer();">
@@ -222,7 +222,7 @@
 </dialog>
 
 <dialog id="batch-download-dialog">
-  <p class="dlg-title">Download {{template "batch_count" "batch-download"}} as a zip:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Download {{template "batch_count" "batch-download"}} as a zip{{template "webui/dialog_x"}}</p>
   <p class="field-hint" id="batch-download-summary"></p>
   <form id="batch-download-form" method="post" action="/internal/batch-download" target="batch-download-frame"
         onsubmit="event.preventDefault(); confirmBatchDownload();">
@@ -239,12 +239,12 @@
 </dialog>
 <iframe name="batch-download-frame" id="batch-download-frame" hidden></iframe>
 
-{{template "batch_toggle_dialog" dict "Prefix" "batch-inbox" "Lead" "Archive or unarchive" "Hint" "Inbox images become archived; archived become inbox." "Endpoint" "/internal/batch-inbox" "FailMsg" "Inbox update failed."}}
+{{template "batch_toggle_dialog" dict "Prefix" "batch-inbox" "Lead" "Toggle inbox for" "Hint" "Inbox images become archived; archived become inbox." "Endpoint" "/internal/batch-inbox" "FailMsg" "Inbox update failed."}}
 
-{{template "batch_toggle_dialog" dict "Prefix" "batch-fav" "Lead" "Toggle favorite state for" "Hint" "Favorited images become unfavorited; unfavorited become favorited." "Endpoint" "/internal/batch-favorite" "FailMsg" "Favorite update failed."}}
+{{template "batch_toggle_dialog" dict "Prefix" "batch-fav" "Lead" "Toggle favorite for" "Hint" "Favorited images become unfavorited; unfavorited become favorited." "Endpoint" "/internal/batch-favorite" "FailMsg" "Favorite update failed."}}
 
 <dialog id="batch-collection-dialog">
-  <p class="dlg-title">Set collection for {{template "batch_count" "batch-collection"}}:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Set collection for {{template "batch_count" "batch-collection"}}{{template "webui/dialog_x"}}</p>
   <form id="batch-collection-form" onsubmit="event.preventDefault(); confirmBatchCollection();">
     <input type="hidden" id="batch-collection-scope">
     <div class="field">
@@ -266,7 +266,7 @@
   <input type="hidden" id="batch-lookup-scope">
   <p class="dlg-title">
     Find tags for
-    {{template "batch_count" "batch-lookup"}}:{{template "webui/dialog_x"}}
+    {{template "batch_count" "batch-lookup"}}{{template "webui/dialog_x"}}
   </p>
   <div class="field">
     <label class="batch-lookup-op"><input type="radio" name="batch-lookup-mode" value="refresh" checked onchange="updateBatchLookupSummary()"> Refresh tags from each image's source page</label>

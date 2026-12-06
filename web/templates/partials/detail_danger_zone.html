@@ -20,7 +20,7 @@
 
   {{if .ImageTags}}
   <dialog id="remove-tags-dialog" data-image-id="{{.ImageID}}">
-    <p class="dlg-title">Remove tags from this image:{{template "webui/dialog_x"}}</p>
+    <p class="dlg-title">Remove tags from this image{{template "webui/dialog_x"}}</p>
     <form id="remove-tags-form" onsubmit="event.preventDefault(); confirmRemoveTags();">
       <div class="field">
         {{if .ImageSources}}
@@ -49,7 +49,7 @@
   {{end}}
 
   <dialog id="place-image-dialog" data-filename="{{.Filename}}" data-current-folder="{{.CurrentFolder}}">
-    <p class="dlg-title">Rename / move this image:{{template "webui/dialog_x"}}</p>
+    <p class="dlg-title">Rename / move this image{{template "webui/dialog_x"}}</p>
     <form id="place-image-form"
           hx-post="/images/{{.ImageID}}/place"
           hx-target="#place-image-error" hx-swap="innerHTML">

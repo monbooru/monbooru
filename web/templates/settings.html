@@ -1146,7 +1146,7 @@
   </section>
 
   <dialog id="apply-dest-dialog">
-    <p class="dlg-title">Apply the received-file destination to every image in the gallery:{{template "webui/dialog_x"}}</p>
+    <p class="dlg-title">Apply the received-file destination to every image in the gallery{{template "webui/dialog_x"}}</p>
     <p class="field-hint">Each image goes where a file found on disk would: renamed, and moved when the folder says so. An image that already follows the destination is left alone, so a second run changes nothing. <a href="#general" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in General]</a></p>
     <div id="apply-dest-dialog-body"
          hx-get="/settings/maintenance/apply-destination"

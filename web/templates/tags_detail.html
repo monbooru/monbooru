@@ -269,7 +269,7 @@
   <form hx-patch="/tags/{{.Tag.ID}}/category"
         hx-target="#tag-flash"
         hx-on::after-request="onDetailCategoryChanged(event)">
-    <p class="dlg-title">Move <strong>{{.Tag.Name}}</strong> to:{{template "webui/dialog_x"}}</p>
+    <p class="dlg-title">Change category of <strong>{{.Tag.Name}}</strong>{{template "webui/dialog_x"}}</p>
     <div class="field">
       <label>Target category</label>
       <select name="category_id" id="detail-category-select">
@@ -291,7 +291,7 @@
 
 <dialog id="detail-alias-dialog">
   <form onsubmit="event.preventDefault(); confirmDetailAlias()">
-    <p class="dlg-title">{{if .Tag.IsAlias}}Repoint{{else}}Alias{{end}} <strong>{{.Tag.Name}}</strong> to:{{template "webui/dialog_x"}}</p>
+    <p class="dlg-title">{{if .Tag.IsAlias}}Repoint{{else}}Alias{{end}} <strong>{{.Tag.Name}}</strong>{{template "webui/dialog_x"}}</p>
     <div class="field">
       <label>Target tag</label>
       {{template "tag_suggest_input" dict "Name" "canonical_id" "InputID" "detail-alias-canon" "SuggestID" "detail-alias-suggest" "Required" true}}

@@ -321,7 +321,7 @@
   </dialog>
   <dialog id="page-jump-dialog">
     <form id="page-jump-form" onsubmit="event.preventDefault(); submitPageJump();">
-      <p class="dlg-title">Go to page (1–<span id="page-jump-total">1</span>):{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title">Go to page (1–<span id="page-jump-total">1</span>){{template "webui/dialog_x"}}</p>
       <div class="field">
         <input type="number" id="page-jump-input" name="page" min="1" required>
       </div>

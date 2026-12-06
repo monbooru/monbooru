@@ -115,7 +115,7 @@
       <input type="hidden" id="source-prev-site" name="prev_site" value="">
       <input type="hidden" id="source-prev-post" name="prev_post" value="">
       <input type="hidden" id="source-post" name="post_id" value="">
-      <p class="dlg-title">Source: <strong id="source-dialog-title">add</strong>{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title"><span id="source-dialog-title">Add a source</span>{{template "webui/dialog_x"}}</p>
       <div class="field">
         <label>Source label (max 200 chars)</label>
         {{template "suggest_input" dict "Name" "site" "InputID" "source-site-input" "Endpoint" "/internal/source/suggest" "SuggestID" "source-suggest"}}
@@ -128,7 +128,7 @@
 
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "collection" "Action" "collections/set" "ImageID" .Image.ID}}
       <input type="hidden" id="collection-prev" name="prev" value="">
-      <p class="dlg-title">Collection: <strong id="collection-dialog-title">add</strong>{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title"><span id="collection-dialog-title">Add to a collection</span>{{template "webui/dialog_x"}}</p>
       <div class="field">
         <label>Collection label (max 200 chars)</label>
         {{template "suggest_input" dict "Name" "collection" "InputID" "collection-name-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "collection-suggest"}}
@@ -213,7 +213,7 @@
 
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "annotation" "Action" "annotations/set" "ImageID" .Image.ID}}
       <input type="hidden" id="annotation-id" name="id" value="">
-      <p class="dlg-title"><span id="annotation-dialog-title">Add</span> annotation{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title"><span id="annotation-dialog-title">Add an annotation</span>{{template "webui/dialog_x"}}</p>
       <p class="field-hint">Position and size in original-image pixels{{if .Image.Width}} (image is {{deref .Image.Width}} × {{deref .Image.Height}}){{end}}.</p>
       <div class="field">
         <label>x, y, width, height</label>
@@ -279,7 +279,7 @@
     <form hx-post="/images/{{.Image.ID}}/autotag"
           hx-target="#autotag-error"
           hx-on::after-request="if(event.detail.xhr.status === 202)document.getElementById('autotag-dialog').close()">
-      <p class="dlg-title">Auto-tag this image. Pick which tagger to run.{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title">Auto-tag this image{{template "webui/dialog_x"}}</p>
       <div class="field">
         <label><input type="radio" name="tagger_name" value="" checked> All enabled taggers</label>
         {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}"> {{.Name}}</label>{{end}}
@@ -295,7 +295,7 @@
           hx-target="#relation-edit-error"
           hx-on::after-request="onRelationEditResponse(event)">
       <input type="hidden" name="direction" id="relation-edit-direction" value="ab">
-      <p class="dlg-title">Declare a <strong>relation</strong> between this image and another.{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title">Add a relation{{template "webui/dialog_x"}}</p>
       <div class="relation-edit-grid" id="relation-edit-grid">
         <div class="relation-edit-side" data-side="self">
           <h4>This image</h4>
@@ -631,7 +631,7 @@
       {{template "partials/detail_danger_zone.html" (dict "ImageID" .Image.ID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "ImageTaggers" .ImageTaggers "ImageSources" .ImageSources "CanTransfer" (gt (len .Galleries) 1) "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .Image.FolderPath "PlaceFolder" .PlaceFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy)}}
       {{if gt (len .Galleries) 1}}
       <dialog id="transfer-image-dialog">
-        <p class="dlg-title">Transfer this image to another gallery:{{template "webui/dialog_x"}}</p>
+        <p class="dlg-title">Transfer this image to another gallery{{template "webui/dialog_x"}}</p>
         <p class="field-hint">The image and its tags, sources and notes are copied into the target gallery.</p>
         <p class="field-hint" style="color:var(--error)">Relations and collections are not carried over.</p>
         <form id="transfer-image-form"
@@ -706,7 +706,7 @@
         document.getElementById('source-post').value = post || '';
         document.getElementById('source-site-input').value = site || '';
         document.getElementById('source-url-input').value = url || '';
-        document.getElementById('source-dialog-title').textContent = (site || url) ? 'edit' : 'add';
+        document.getElementById('source-dialog-title').textContent = (site || url) ? 'Edit source' : 'Add a source';
         clearSlots('source-suggest', 'source-error');
         dlg.showModal();
         var input = document.getElementById('source-site-input');
@@ -718,7 +718,7 @@
         document.getElementById('collection-prev').value = name || '';
         document.getElementById('collection-name-input').value = name || '';
         document.getElementById('collection-order-input').value = order || '';
-        document.getElementById('collection-dialog-title').textContent = name ? 'edit ' + name : 'add';
+        document.getElementById('collection-dialog-title').textContent = name ? 'Edit collection ' + name : 'Add to a collection';
         clearSlots('collection-suggest', 'collection-error');
         dlg.showModal();
         var input = document.getElementById('collection-name-input');
@@ -733,7 +733,7 @@
         document.getElementById('annotation-w').value = w || '';
         document.getElementById('annotation-h').value = h || '';
         document.getElementById('annotation-body').value = body || '';
-        document.getElementById('annotation-dialog-title').textContent = id ? 'Edit' : 'Add';
+        document.getElementById('annotation-dialog-title').textContent = id ? 'Edit annotation' : 'Add an annotation';
         clearSlots('annotation-error');
         dlg.showModal();
         document.getElementById('annotation-x').focus();
