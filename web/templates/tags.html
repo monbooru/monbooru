@@ -408,7 +408,8 @@
 <dialog id="tag-create-dialog">
   <form hx-post="/tags/new"
         hx-target="#tag-create-error">
-    <p>Create tags. Separate names with spaces; a name may start with its category.</p>
+    <p class="dlg-title">Create tags{{template "webui/dialog_x"}}</p>
+    <p class="field-hint">Separate names with spaces; a name may start with its category.</p>
     <div class="field" style="position:relative">
       <label for="tag-create-name">Tag names</label>
       {{template "webui/tags_input" tagsInput "Name" "name" "InputID" "tag-create-name" "SuggestID" "tag-create-suggest" "ValsKey" "name" "Required" true}}
@@ -426,7 +427,8 @@
 <dialog id="alias-create-dialog">
   <form hx-post="/tags/aliases"
         hx-target="#alias-create-error">
-    <p>An alias is another name for a tag. The target is created if it does not exist. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
+    <p class="dlg-title">Create an alias{{template "webui/dialog_x"}}</p>
+    <p class="field-hint">An alias is another name for a tag. The target is created if it does not exist. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
     <div class="field">
       <label>Alias name</label>
       <input type="text" name="name" id="alias-create-name" required autocomplete="off">
@@ -447,7 +449,8 @@
 <dialog id="tag-reject-dialog">
   <form hx-post="/tags/reject"
         hx-target="#tag-reject-error">
-    <p>Reject names. Each is removed from every image and dropped on arrival, whatever brings it, until you un-reject it. Separate names with spaces; a name may start with its category. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
+    <p class="dlg-title">Reject tags{{template "webui/dialog_x"}}</p>
+    <p class="field-hint">Each name is removed from every image and dropped on arrival, whatever brings it, until you un-reject it. Separate names with spaces; a name may start with its category. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
     <div class="field" style="position:relative">
       <label for="tag-reject-name">Tag names</label>
       {{template "webui/tags_input" tagsInput "Name" "name" "InputID" "tag-reject-name" "SuggestID" "tag-reject-suggest" "ValsKey" "name" "Required" true}}

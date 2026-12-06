@@ -1,11 +1,12 @@
 {{define "partials/collection_order.html"}}
+<p class="dlg-title">Reorder <strong>{{.Name}}</strong>{{template "webui/dialog_x"}}</p>
 <div class="filter-group collection-order-modes">
   <button type="button" class="filter-btn active" data-order-mode="order">By order</button>
   <button type="button" class="filter-btn" data-order-mode="filename">By filename</button>
 </div>
 <p>
-  <span class="order-mode-order">Showing <strong>{{.Name}}</strong> in its current order.<br>Click images in reading order (1, 2, ...) to reorder; click a numbered image to unpick it.<br>Unclicked images stay unordered.</span>
-  <span class="order-mode-filename" hidden>Showing <strong>{{.Name}}</strong> by filename.<br>Save stores this order, or click images to set your own instead.</span>
+  <span class="order-mode-order">Click images in reading order (1, 2, ...); click a numbered image to unpick it.<br>Unclicked images stay unordered.</span>
+  <span class="order-mode-filename" hidden>Save stores the order by filename, or click images to set your own.</span>
 </p>
 {{if .CeilingHidden}}
 <p class="field-hint">{{.CeilingHidden}} {{plural .CeilingHidden "image" "images"}} in this collection {{if eq .CeilingHidden 1}}is{{else}}are{{end}} hidden by the rating ceiling;

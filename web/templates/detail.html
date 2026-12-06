@@ -213,7 +213,7 @@
 
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "annotation" "Action" "annotations/set" "ImageID" .Image.ID}}
       <input type="hidden" id="annotation-id" name="id" value="">
-      <p><span id="annotation-dialog-title">Add</span> annotation</p>
+      <p class="dlg-title"><span id="annotation-dialog-title">Add</span> annotation{{template "webui/dialog_x"}}</p>
       <p class="field-hint">Position and size in original-image pixels{{if .Image.Width}} (image is {{deref .Image.Width}} × {{deref .Image.Height}}){{end}}.</p>
       <div class="field">
         <label>x, y, width, height</label>
@@ -232,9 +232,9 @@
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "annotation"}}
 
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "note" "Action" "note" "ImageID" .Image.ID}}
-      <p>Note</p>
+      <p class="dlg-title">Personal note{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Your note (max 10000 chars)</label>
+        <label for="note-body">Note</label>
         <textarea id="note-body" name="note" rows="6" maxlength="10000"></textarea>
         {{template "partials/markup_bar.html" (dict "Target" "note-body" "PreviewURL" (printf "/images/%d/markup/preview" .Image.ID))}}
       </div>
