@@ -12,7 +12,7 @@ import (
 
 // Bootstrap runs every step on every boot, so each must be idempotent.
 // Indexes and triggers on migrated columns, and tables with a backfill,
-// go here: schema.sql runs before the ALTERs and the freshness probes.
+// go here: base-schema.sql runs before the ALTERs and the freshness probes.
 func Bootstrap(db *DB) error {
 	b := &bootstrapper{db: db}
 	// Each one-shot is pinned to the marker that introduced it, or the one
@@ -579,7 +579,7 @@ func (b *bootstrapper) exec(label, sql string) {
 }
 
 // A rebuild that dies between DROP and RENAME would strand its rows: the
-// next boot's schema.sql creates an empty table under the old name.
+// next boot's base-schema.sql creates an empty table under the old name.
 func (b *bootstrapper) execTx(label, stmts string) {
 	if b.err != nil {
 		return

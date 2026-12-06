@@ -153,6 +153,33 @@ jobs:
       - name: Test
         run: go test -race -timeout 30m ./...
 
+  schema:
+    name: Finalized Schema is Up to Date
+    needs: target
+    if: needs.target.outputs.sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.target.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Check Schema is Up to Date
+        run: |
+          cp internal/db/final-schema.sql currentSchema.sql
+          make refresh-final-schema
+          cp internal/db/final-schema.sql newSchema.sql
+          diff currentSchema.sql newSchema.sql
+
   test:
     name: Status on the commit
     needs: [target, race]
