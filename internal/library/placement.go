@@ -14,6 +14,7 @@ type Layout struct {
 	ModelPath   string
 	ThemesDir   string
 	PluginsDir  string
+	ImportDir   string
 	Ignore      []string
 	DerivePaths func(name string) (dbPath, thumbnailsPath string)
 }
@@ -34,6 +35,7 @@ func (l Layout) monbooruFolders() []ownFolder {
 		{l.ModelPath, "monbooru's model folder"},
 		{l.ThemesDir, "monbooru's theme folder"},
 		{l.PluginsDir, "monbooru's plugin folder"},
+		{l.ImportDir, "monbooru's import folder"},
 	}
 }
 

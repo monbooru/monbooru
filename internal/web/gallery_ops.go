@@ -163,21 +163,28 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 	if filePart != nil {
 		defer func() { _ = filePart.Close() }()
 	}
-	var file *bufio.Reader
-	var format string
+	name := fields["name"]
+	req := importRequest{name: name, size: r.ContentLength}
+	filename := ""
 	if filePart != nil {
-		file = bufio.NewReader(filePart)
-		if _, err := file.Peek(1); err == io.EOF {
-			file = nil
+		file := bufio.NewReader(filePart)
+		if _, err := file.Peek(1); err != io.EOF {
+			req.upload, filename = file, filePart.FileName()
+		}
+	} else if filename = fields["server_file"]; filename != "" {
+		var ok bool
+		if req.path, req.size, ok = s.importFilePath(filename); !ok {
+			writeInlineFlash(w, "err", filename+noServerFile)
+			return
 		}
 	}
-	if file != nil {
-		format = galleryio.FormatFromExt(filePart.FileName())
-		if format == "" {
+	if filename != "" {
+		req.format = galleryio.FormatFromExt(filename)
+		if req.format == "" {
 			writeInlineFlash(w, "err", "Import file must be .db, .json, or .zip.")
 			return
 		}
-		if format == "zip" {
+		if req.format == "zip" {
 			galleryPath := strings.TrimSpace(fields["gallery_path"])
 			if entries, err := os.ReadDir(galleryPath); err == nil && len(entries) > 0 {
 				writeInlineFlash(w, "err", galleryPath+" is not empty: an imported .zip replaces what a gallery folder holds, so it needs an empty folder. Add the gallery without the file, then use its Import, which asks you to confirm.")
@@ -185,14 +192,13 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	name := fields["name"]
 	if err := s.addGallery(name, fields["gallery_path"]); err != nil {
 		writeInlineFlash(w, "err", err.Error())
 		return
 	}
 
 	nesting := s.set.NestingNote(name)
-	if file == nil {
+	if filename == "" {
 		if switchErr := s.switchGallery(name); switchErr != nil {
 			logx.Infof("gallery %q: post-add switch skipped: %v", name, switchErr)
 		}
@@ -200,15 +206,14 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "ok", "Gallery "+name+" added and now active."+nesting)
 		return
 	}
-	const failed = "Gallery created. Import failed: "
-	done, err := s.startImport(importRequest{name: name, format: format, upload: file, size: r.ContentLength,
-		added: "Gallery " + name + " added and imported." + nesting})
+	req.added = "Gallery " + name + " added and imported." + nesting
+	done, err := s.startImport(req)
 	if err != nil {
 		s.queueGlobalPull(name)
-		writeInlineFlash(w, "err", failed+err.Error())
+		writeInlineFlash(w, "err", createdOnly+err.Error())
 		return
 	}
-	s.answerImport(w, name, done, failed)
+	s.answerImport(w, name, done)
 }
 
 func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Request) {
@@ -283,6 +288,7 @@ func (h setHost) Layout() library.Layout {
 		ModelPath:   c.Paths.ModelPath,
 		ThemesDir:   s.themesDir(),
 		PluginsDir:  s.pluginsDir(),
+		ImportDir:   s.importDir(),
 		Ignore:      slices.Clone(c.Gallery.Ignore),
 		DerivePaths: c.DerivePaths,
 	}

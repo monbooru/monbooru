@@ -26,6 +26,7 @@ type importRequest struct {
 	name, format string
 	merge        bool
 	upload       io.Reader
+	path         string
 	size         int64
 	added        string
 }
@@ -55,7 +56,7 @@ func (s *Server) startImport(req importRequest) (<-chan importResult, error) {
 		s.jobs.Fail(err.Error())
 		return nil, err
 	}
-	tmpPath, err := s.receiveImport(filepath.Dir(cx.DBPath), req.upload, req.size)
+	src, err := s.importSource(req, filepath.Dir(cx.DBPath))
 	if err != nil {
 		if errors.Is(err, errUploadCut) {
 			s.jobs.CompletePartial(err.Error())
@@ -66,16 +67,41 @@ func (s *Server) startImport(req importRequest) (<-chan importResult, error) {
 	}
 	done := make(chan importResult, 1)
 	go func() {
-		defer func() { _ = os.Remove(tmpPath) }()
+		if src != req.path {
+			defer func() { _ = os.Remove(src) }()
+		}
 		var res importResult
 		if req.merge {
-			res = s.runMerge(cx, req.format, tmpPath)
+			res = s.runMerge(cx, req.format, src)
 		} else {
-			res = s.runReplace(req, tmpPath)
+			res = s.runReplace(req, src)
 		}
 		done <- res
 	}()
 	return done, nil
+}
+
+const createdOnly = "Gallery created. Import failed: "
+
+const noServerFile = " is not in the import folder any more: open this again to see what is."
+
+func (s *Server) importSource(req importRequest, dataDir string) (string, error) {
+	if req.path == "" {
+		return s.storeImport(dataDir, req.upload, req.size, "receiving")
+	}
+	if req.format != "db" {
+		return req.path, nil
+	}
+	f, err := os.Open(req.path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	tmp, err := s.storeImport(dataDir, f, req.size, "copying")
+	if errors.Is(err, errUploadCut) {
+		err = fmt.Errorf("%s could not be read to its end", filepath.Base(req.path))
+	}
+	return tmp, err
 }
 
 var errUploadCut = errors.New("the upload stopped before its end: nothing was imported")
@@ -101,13 +127,13 @@ func (u *uploadReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) receiveImport(dataDir string, upload io.Reader, size int64) (string, error) {
+func (s *Server) storeImport(dataDir string, upload io.Reader, size int64, verb string) (string, error) {
 	tmp, err := os.CreateTemp(dataDir, "import-*.upload")
 	if err != nil {
 		return "", fmt.Errorf("create temp: %w", err)
 	}
 	src := &uploadReader{r: upload, tick: func(read int64) {
-		msg := "receiving " + webui.HumanBytes(read)
+		msg := verb + " " + webui.HumanBytes(read)
 		if size > 0 {
 			msg += " of " + webui.HumanBytes(size)
 		}
@@ -124,7 +150,7 @@ func (s *Server) receiveImport(dataDir string, upload io.Reader, size int64) (st
 	if src.err != nil {
 		return "", errUploadCut
 	}
-	return "", fmt.Errorf("store the upload: %w", err)
+	return "", fmt.Errorf("store the file: %w", err)
 }
 
 func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
@@ -145,16 +171,16 @@ func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
 		return err
 	})
 	s.jobs.Uncommit()
-	if err != nil && req.added != "" {
-		s.queueGlobalPull(req.name)
-	}
-	if errors.Is(err, context.Canceled) {
-		err = errors.New("import cancelled: nothing was changed")
-		s.jobs.CompletePartial(err.Error())
-		return importResult{err: err}
-	}
 	if err != nil {
-		s.jobs.Fail(err.Error())
+		end := s.jobs.Fail
+		if errors.Is(err, context.Canceled) {
+			err, end = errors.New("import cancelled: nothing was changed"), s.jobs.CompletePartial
+		}
+		if req.added != "" {
+			s.queueGlobalPull(req.name)
+			err = errors.New(createdOnly + err.Error())
+		}
+		end(err.Error())
 		return importResult{err: err}
 	}
 	logx.Infof("gallery: imported %q (format=%s)", req.name, req.format)
@@ -181,11 +207,11 @@ func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
 	return importResult{msg: msg}
 }
 
-func (s *Server) answerImport(w http.ResponseWriter, name string, done <-chan importResult, errLead string) {
+func (s *Server) answerImport(w http.ResponseWriter, name string, done <-chan importResult) {
 	select {
 	case res := <-done:
 		if res.err != nil {
-			writeInlineFlash(w, "err", errLead+res.err.Error())
+			writeInlineFlash(w, "err", res.err.Error())
 			return
 		}
 		writeInlineFlash(w, "ok", res.msg)
@@ -304,12 +330,16 @@ func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "err", "malformed upload")
 		return
 	}
-	if filePart == nil {
+	req := importRequest{name: name, size: r.ContentLength}
+	filename := fields["server_file"]
+	if filePart != nil {
+		defer func() { _ = filePart.Close() }()
+		req.upload, filename = filePart, filePart.FileName()
+	}
+	if filename == "" {
 		writeInlineFlash(w, "err", "missing file")
 		return
 	}
-	defer func() { _ = filePart.Close() }()
-	fileFilename := filePart.FileName()
 
 	mode := cmp.Or(fields["mode"], "replace")
 	if mode != "replace" && mode != "merge" {
@@ -322,18 +352,25 @@ func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	format := galleryio.FormatFromExt(fileFilename)
-	if format == "" {
+	req.merge = mode == "merge"
+	if req.format = galleryio.FormatFromExt(filename); req.format == "" {
 		writeInlineFlash(w, "err", "file must be .db, .json, or .zip")
 		return
 	}
+	if filePart == nil {
+		var ok bool
+		if req.path, req.size, ok = s.importFilePath(filename); !ok {
+			writeInlineFlash(w, "err", filename+noServerFile)
+			return
+		}
+	}
 
-	done, err := s.startImport(importRequest{name: name, format: format, merge: mode == "merge", upload: filePart, size: r.ContentLength})
+	done, err := s.startImport(req)
 	if err != nil {
 		writeInlineFlash(w, "err", err.Error())
 		return
 	}
-	s.answerImport(w, name, done, "")
+	s.answerImport(w, name, done)
 }
 
 func (s *Server) batchTransfer(w http.ResponseWriter, r *http.Request) {

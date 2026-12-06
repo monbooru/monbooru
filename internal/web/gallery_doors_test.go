@@ -76,6 +76,7 @@ var galleryCallsOutsideADoor = []string{
 	"gallery.ResolveTagRefs",
 	"gallery.RewrittenBy",
 	"gallery.RootReadable",
+	"gallery.SameFolder",
 	"gallery.SanitizeReceivedName",
 	"gallery.ScanEmptyDirs",
 	"gallery.SearchFolders",

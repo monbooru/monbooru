@@ -220,6 +220,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	go s.pool.Run(poolCtx, workerRefresh)
 	s.seedThemesDir()
 	plugins.EnsureDir(s.pluginsDir())
+	s.ensureImportDir()
 	s.peers.StartManaged(s.effectivePlugins())
 	s.openWindowOnNewInstall()
 
@@ -533,6 +534,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("GET /setup", s.setupPage)
 	// The wizard's submit repoints the default gallery.
 	rt.write("POST /setup", s.localOnly(s.setupPost))
+	rt.free("GET /internal/import-files", s.importFilesGet)
 	rt.free("GET /internal/browse", s.localOnly(s.browseDirs))
 	rt.free("POST /internal/open-folder", s.localOnly(s.openFolder))
 	rt.free("POST /settings/desktop", s.localOnly(s.settingsDesktopPost))

@@ -50,6 +50,7 @@ var wantFreeRoutes = []string{
 	"GET /health",
 	"GET /internal/browse",
 	"GET /internal/desktop-power",
+	"GET /internal/import-files",
 	"GET /login",
 	"GET /settings/auth/tokens/{id}/privileges",
 	"POST /internal/open-folder",

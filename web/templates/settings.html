@@ -250,8 +250,9 @@
         </div>
         <div class="field" id="gallery-add-import-row" hidden>
           <label>Import file (.db / .json / .zip)</label>
-          <input type="file" name="import_file" accept=".db,.sqlite,.json,.zip">
+          <input type="file" name="import_file" accept=".db,.sqlite,.json,.zip" onchange="dropServerFile(this.form)">
         </div>
+        <div class="field" data-import-files hidden></div>
         <p class="field-hint" data-import-progress hidden></p>
         <div id="flash-gallery-add"></div>
         {{template "dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
@@ -265,6 +266,7 @@
       setAddGalleryBusy(form, false);
       clearSlots('flash-gallery-add');
       syncImportToggle();
+      loadImportFiles(form);
       dlg.showModal();
     }
     function syncImportToggle() {
@@ -275,9 +277,12 @@
       row.hidden = !toggle.checked;
       file.disabled = !toggle.checked;
       if (!toggle.checked) file.value = '';
+      var slot = toggle.form.querySelector('[data-import-files]');
+      slot.hidden = !toggle.checked;
+      if (!toggle.checked) dropServerFile(toggle.form);
     }
     function setAddGalleryBusy(form, busy) {
-      startImportProgress(form, busy && form.elements.import_file.files.length > 0);
+      startImportProgress(form, busy && (form.elements.import_file.files.length > 0 || serverFile(form) !== ''));
       var submit = form.querySelector('button[type=submit]');
       if (!submit) return;
       submit.disabled = busy;
@@ -366,8 +371,9 @@
       </div>
       <div class="field">
         <label>File (.db, .json, or .zip)</label>
-        <input type="file" name="file" accept=".db,.sqlite,.json,.zip" required>
+        <input type="file" name="file" accept=".db,.sqlite,.json,.zip" required onchange="dropServerFile(this.form)">
       </div>
+      <div class="field" data-import-files></div>
       <p class="field-hint" data-import-progress hidden></p>
       <div id="flash-gallery-import"></div>
       {{template "dialog_actions" dict "ID" "gallery-import-dialog" "Submit" "Import" "Class" "btn-danger"}}
@@ -418,6 +424,7 @@
     replaceLabel.title = canReplace ? '' : 'Replace is not allowed on the active or default gallery; switch to another first.';
     mergeRadio.checked = true;
     syncImportModeFields();
+    loadImportFiles(form);
     openHxRewriteDialog('gallery-import-form', 'hx-post', '/settings/galleries/' + name + '/import', 'gallery-import-dialog');
   }
   var galleryRowRoutes = [
@@ -454,24 +461,45 @@
       submit.classList.add('btn-danger');
     }
   }
+  function loadImportFiles(form) {
+    var slot = form.querySelector('[data-import-files]');
+    slot.innerHTML = '';
+    pickServerFile(form);
+    htmx.ajax('GET', '/internal/import-files', {source: slot, target: slot, swap: 'innerHTML'});
+  }
+  function serverFile(form) {
+    var sel = form.elements.server_file;
+    return sel ? sel.value : '';
+  }
+  function pickServerFile(form) {
+    var file = form.querySelector('input[type=file]');
+    var picked = serverFile(form);
+    if (picked) file.value = '';
+    if (form.id === 'gallery-import-form') file.required = !picked;
+  }
+  function dropServerFile(form) {
+    if (form.elements.server_file) form.elements.server_file.value = '';
+    pickServerFile(form);
+  }
   function importFits(form, e, field, flashId) {
     if (e.target !== form) return false;
     var file = form.elements[field].files[0];
     var free = Number(form.dataset.free);
     var why = '';
-    if (file && document.querySelector('#job-status.job-running')) why = 'A job is running: import once it finishes.';
+    if ((file || serverFile(form)) && document.querySelector('#job-status.job-running')) why = 'A job is running: import once it finishes.';
     else if (file && free && file.size > free) why = file.name + ' is ' + humanBytes(file.size) + ' and the data folder has ' + humanBytes(free) + ' free.';
     if (!why) return true;
     e.preventDefault();
-    setFlashText(document.getElementById(flashId), 'err', why + ' Nothing was sent.');
+    setFlashText(document.getElementById(flashId), 'err', why + (file ? ' Nothing was sent.' : ''));
     return false;
   }
   var importSending = false;
   function startImportProgress(form, on) {
     var hint = form.querySelector('[data-import-progress]');
-    importSending = on;
+    var local = on && serverFile(form) !== '';
+    importSending = on && !local;
     hint.hidden = !on;
-    hint.textContent = on ? 'Uploading...' : '';
+    hint.textContent = local ? 'Reading the file. You can leave this page: the import carries on.' : on ? 'Uploading...' : '';
   }
   function showImportProgress(form, e) {
     if (e.target !== form || !importSending || !e.detail.lengthComputable || !e.detail.total) return;
@@ -518,6 +546,7 @@
     submit.textContent = busy ? 'Importing…' : 'Import';
     form.querySelector('input[name=file]').disabled = busy;
     form.querySelector('input[name=confirm_name]').disabled = busy;
+    if (form.elements.server_file) form.elements.server_file.disabled = busy;
     startImportProgress(form, busy);
   }
 

@@ -13,6 +13,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv(tzProbeEnv) == "1" {
 		time.Local = time.FixedZone("TEST-3", -3*60*60)
 	}
+	importAnswerWait = time.Minute
 	os.Exit(m.Run())
 }
 
