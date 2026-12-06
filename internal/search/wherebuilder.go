@@ -127,6 +127,9 @@ func smallSetCandidates(f FilterExpr) (index, cond string, args []any) {
 			return untaggedCandidates()
 		}
 	}
+	if f.Key == "collection" && strings.EqualFold(f.Val, "any") {
+		return "idx_images_series", "i.series != ''", nil
+	}
 	return "", "", nil
 }
 

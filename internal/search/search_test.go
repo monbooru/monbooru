@@ -3033,6 +3033,31 @@ func TestSortIndexHint_ReadsAFewTagCountCandidatesOffTheirIndex(t *testing.T) {
 	checkSearchSet(t, database, exact, img)
 }
 
+func TestSortIndexHint_ReadsAFewCollectionMembersOffTheSeriesIndex(t *testing.T) {
+	database, env := setupSearchDB(t)
+	member := ingestTestImageWithID(t, database, env, "member.png")
+	ingestTestImage(t, database, env, "loose.png")
+	mustExec(t, database.Write, `UPDATE images SET series = 'saga' WHERE id = ?`, member)
+
+	series := " INDEXED BY idx_images_series"
+	hint := func(q string) string { return sortIndexHint(database, Parse(q), "newest", false, false) }
+	if got := hint("collection:any"); got != series {
+		t.Errorf("collection:any hint = %q, want %q", got, series)
+	}
+	if got := hint("collection:ANY"); got != series {
+		t.Errorf("collection:ANY hint = %q, want %q", got, series)
+	}
+	if got := hint("collection:saga"); got == series {
+		t.Errorf("collection:saga hint = %q: a named collection seeks its own membership", got)
+	}
+	checkSearchSet(t, database, "collection:any", member)
+
+	mustExec(t, database.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size, series) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?) SELECT 'saga' || n, '/saga/' || n || '.png', 'png', 1, 'saga' FROM seq`, smallSetMaxRows)
+	if got := hint("collection:any"); got == series {
+		t.Errorf("collection:any past the cap: hint = %q", got)
+	}
+}
+
 func TestColumnFilterIndexHint_NegatedWorkflowTerm(t *testing.T) {
 	for _, tc := range []struct {
 		expr Expr
