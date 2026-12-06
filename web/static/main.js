@@ -3645,6 +3645,13 @@ function initInboxUpload() {
     // The picker's own requests bubble up here too.
     if (e.target !== e.currentTarget) return;
     uploadDone = false;
+    var total = Array.from(_pending.files).reduce(function(n, f) { return n + f.size; }, 0);
+    var max = Number(form.dataset.maxBytes);
+    if (max && total > max) {
+      e.preventDefault();
+      setFlashText(result, 'err', 'These files come to ' + humanBytes(total) + ' and one upload takes ' + humanBytes(max) + ' at most. Nothing was sent: upload them in smaller groups.');
+      return;
+    }
     if (submitBtn) submitBtn.disabled = true;
     if (result) result.innerHTML = '<div class="field-hint">Uploading...</div>';
   });

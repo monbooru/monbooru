@@ -57,12 +57,14 @@ func autotagMemoryMark() func(scope string) {
 	}
 }
 
+func uploadMaxBytes(maxFileSizeMB int) int64 { return int64(maxFileSizeMB) * 10 << 20 }
+
 func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	maxFileSizeMB := cfg.Gallery.MaxFileSizeMB
 	maxBytes := int64(maxFileSizeMB) * 1024 * 1024
-	if maxBytes > 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBytes*10+4096) // ten files at the cap, plus the other fields
+	if total := uploadMaxBytes(maxFileSizeMB); total > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, total+1<<20)
 	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		writeInlineFlash(w, "err", "Upload too large or invalid.")

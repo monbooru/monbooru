@@ -11,7 +11,8 @@
   <form id="inbox-upload-form"
         hx-post="/upload"
         hx-target="#inbox-upload-result"
-        hx-encoding="multipart/form-data">
+        hx-encoding="multipart/form-data"
+        data-max-bytes="{{.UploadMaxBytes}}">
     <div id="inbox-upload-drop" class="upload-drop-zone">
       <div class="upload-drop-prompt">
         <span class="upload-drop-hint">New images stay in the inbox until you archive them.<br>Drop images here to upload them, or</span>
