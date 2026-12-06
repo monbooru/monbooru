@@ -743,8 +743,9 @@ function confirmBatchTag() {
 function toggleFavFilter() {
   var si = document.getElementById('search-input');
   if (!si) return;
-  var tokens = si.value.split(/\s+/).filter(function(t) { return t && t.toLowerCase() !== 'fav:true'; });
-  var hadFav = tokens.length !== si.value.split(/\s+/).filter(Boolean).length;
+  var terms = queryTerms(si.value);
+  var tokens = terms.filter(function(t) { return t.toLowerCase() !== 'fav:true'; });
+  var hadFav = tokens.length !== terms.length;
   if (hadFav) {
     tokens = tidyQueryTerms(tokens);
   } else {
