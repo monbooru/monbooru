@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/models"
@@ -567,20 +568,24 @@ func TestEnsureViewRendition_TurnsByEXIFOrientation(t *testing.T) {
 	}
 }
 
+type goneWhileWaiting struct {
+	context.Context
+	looks atomic.Int32
+}
+
+func (c *goneWhileWaiting) Err() error {
+	if c.looks.Add(1) > 1 {
+		return context.Canceled
+	}
+	return nil
+}
+
 func TestEnsureMidRendition_BuildsNothingForARequestGoneWhileItWaited(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "wide.png")
 	mustWriteFile(t, src, solidPNG(t, 1440, 900, [3]uint8{200, 30, 30}), 0o644)
-	ctx, cancel := context.WithCancel(context.Background())
-	viewRenditionMu.Lock()
-	done := make(chan error)
-	go func() {
-		_, err := EnsureMidRendition(ctx, src, dir, 1, "png")
-		done <- err
-	}()
-	cancel()
-	viewRenditionMu.Unlock()
-	if err := <-done; !errors.Is(err, context.Canceled) {
+	ctx := &goneWhileWaiting{Context: context.Background()}
+	if _, err := EnsureMidRendition(ctx, src, dir, 1, "png"); !errors.Is(err, context.Canceled) {
 		t.Errorf("EnsureMidRendition = %v, want context.Canceled", err)
 	}
 	if _, err := os.Stat(midRenditionPath(dir, 1)); err == nil {
