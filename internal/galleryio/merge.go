@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
@@ -21,7 +23,9 @@ import (
 	"github.com/monbooru/monbooru/internal/galleryio/compatibility"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
@@ -279,8 +283,32 @@ func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64)
 			}
 		}
 	}
+	var need uint64
+	for i, tf := range files {
+		if !b.Excludes(dsts[i]) {
+			need += tf.file.UncompressedSize64
+		}
+	}
+	if err := checkRoom(b, need); err != nil {
+		return nil, err
+	}
 	return dsts, nil
 }
+
+func checkRoom(b *gallery.Boundary, need uint64) error {
+	_, room, err := diskUsage(b.Root())
+	if err != nil || need <= room {
+		return nil
+	}
+	room += gallery.OwnedBytes(b)
+	if need <= room {
+		return nil
+	}
+	return fmt.Errorf("the archive unpacks to %s and the gallery's disk has room for %s; nothing was changed",
+		webui.HumanBytes(int64(need)), webui.HumanBytes(int64(room)))
+}
+
+var diskUsage = desktop.DiskUsage
 
 // foldsCase tells whether dir's filesystem takes two names differing only
 // in case for one file, by probing it; where it cannot, it goes by the OS.
@@ -776,7 +804,26 @@ func newMerger(ctx context.Context, cx *library.Gallery, source string, maxFileS
 	return &merger{ctx: ctx, cx: cx, source: source, generalID: LookupCategoryID(cx.DB, "general"), maxBytes: int64(maxFileSizeMB) * 1024 * 1024}
 }
 
-// apply returns only the ctx's error, which stops the merge before r.
+var ErrDiskFull = errors.New("the disk is full")
+
+const (
+	windowsHandleDiskFull syscall.Errno = 39
+	windowsDiskFull       syscall.Errno = 112
+	sqliteFull                          = 13
+)
+
+func isDiskFull(err error) bool {
+	if runtime.GOOS == "windows" && (errors.Is(err, windowsDiskFull) || errors.Is(err, windowsHandleDiskFull)) {
+		return true
+	}
+	var coded interface{ Code() int }
+	if errors.As(err, &coded) && coded.Code()&0xff == sqliteFull {
+		return true
+	}
+	return errors.Is(err, syscall.ENOSPC)
+}
+
+// apply returns only what stops the merge: the ctx's error or ErrDiskFull.
 func (m *merger) apply(r mergeRecord) error {
 	if err := m.ctx.Err(); err != nil {
 		return err
@@ -807,6 +854,9 @@ func (m *merger) apply(r mergeRecord) error {
 	landed, err := cx.Land(m.ctx, filepath.Dir(safeBase), filepath.Base(safeBase),
 		func(dst string) error { return copyZipFile(entry, dst, m.maxBytes) }, library.LandSpec{Origin: m.source})
 	if err != nil {
+		if isDiskFull(err) {
+			return ErrDiskFull
+		}
 		if library.LandStageOf(err) == library.LandPlace {
 			m.res.LeftOut++
 		} else {

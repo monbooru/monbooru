@@ -355,6 +355,10 @@ func (s *Server) mergeGallery(name, format string, upload io.Reader) (galleryio.
 		done := res.Added + res.Tagged + res.Unchanged + res.Skipped + res.LeftOut
 		err = fmt.Errorf("merge cancelled after %d of %d record%s: %s", done, total, plural(total), res.Summary())
 		s.jobs.Complete(fmt.Sprintf("merge cancelled (%d/%d records)", done, total))
+	case errors.Is(err, galleryio.ErrDiskFull):
+		done := res.Added + res.Tagged + res.Unchanged + res.Skipped + res.LeftOut
+		err = fmt.Errorf("%w: the merge stopped after %d of %d record%s (%s). Free some space and import the same file again: what is already in is kept", err, done, total, plural(total), res.Summary())
+		s.jobs.Fail(err.Error())
 	case err != nil:
 		s.jobs.Fail(err.Error())
 	default:

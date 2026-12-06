@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1238,5 +1239,65 @@ func TestFileMissingFlag_ALinkIntoAFencedFolderReadsMissing(t *testing.T) {
 
 	if got := fileMissingFlag(b, "link", filepath.Join(root, "link", "x.png")); got != 1 {
 		t.Errorf("fileMissingFlag = %d, want 1 for a file reached through a link into another gallery's folder", got)
+	}
+}
+
+func TestReplace_AnArchiveTheDiskHasNoRoomForLeavesTheGallery(t *testing.T) {
+	cx := newGallery(t, t.TempDir(), "stock")
+	kept := writeImage(t, cx, "kept.png", makePNGBytes(t, 8, 8, 1, 2, 3))
+	old := diskUsage
+	diskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
+	t.Cleanup(func() { diskUsage = old })
+	archive := filepath.Join(t.TempDir(), "in.zip")
+	body := zipOf(t, [][2]string{{"tags.json", `{"version":1,"images":[]}`}, {"gallery/new.png", strings.Repeat("x", 1<<20)}})
+	if err := os.WriteFile(archive, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, cx.Boundary(), 0, func() error {
+		t.Error("the gallery was closed for a replace that cannot fit")
+		return nil
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "has room for") {
+		t.Errorf("err = %v, want the missing room named", err)
+	}
+	if _, err := os.Stat(kept.CanonicalPath); err != nil {
+		t.Errorf("the gallery's file is gone: %v", err)
+	}
+}
+
+func TestReplace_WhatTheWipeFreesCountsAsRoom(t *testing.T) {
+	cx := newGallery(t, t.TempDir(), "stock")
+	mustWriteFile(t, filepath.Join(cx.GalleryPath, "old.bin"), make([]byte, 2<<20), 0o644)
+	old := diskUsage
+	diskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
+	t.Cleanup(func() { diskUsage = old })
+
+	if err := checkRoom(cx.Boundary(), 1<<20); err != nil {
+		t.Errorf("1 MiB over a 2 MiB gallery: %v", err)
+	}
+	if err := checkRoom(cx.Boundary(), 3<<20); err == nil {
+		t.Error("3 MiB over a 2 MiB gallery on a full disk passed")
+	}
+}
+
+type codedError int
+
+func (e codedError) Error() string { return "coded" }
+func (e codedError) Code() int     { return int(e) }
+
+func TestIsDiskFull(t *testing.T) {
+	if !isDiskFull(fmt.Errorf("insert: %w", codedError(sqliteFull))) {
+		t.Error("a full database file is not read as a full disk")
+	}
+	if isDiskFull(codedError(5)) {
+		t.Error("a busy database is read as a full disk")
+	}
+	if !isDiskFull(fmt.Errorf("write: %w", &os.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC})) {
+		t.Error("a wrapped ENOSPC is not read as a full disk")
+	}
+	if isDiskFull(os.ErrPermission) {
+		t.Error("a refused write is read as a full disk")
 	}
 }
