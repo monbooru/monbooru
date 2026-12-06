@@ -227,6 +227,7 @@ var cancelTitles = map[string]string{
 	"tag":             "Stop tagging",
 	"transfer":        "Stop the transfer",
 	"merge":           "Stop the merge",
+	"import":          "Stop the import",
 	"check":           "Stop the check",
 }
 
@@ -249,6 +250,7 @@ var runningJobNames = map[string]string{
 	"tag":             "A tagging job",
 	"transfer":        "A transfer",
 	"merge":           "A merge",
+	"import":          "An import",
 	"vacuum":          "A vacuum",
 	"free-memory":     "A memory reclaim",
 	"fold":            "A fold",

@@ -200,13 +200,15 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "ok", "Gallery "+name+" added and now active."+nesting)
 		return
 	}
-	leftOut, err := s.importGallery(name, format, file)
+	const failed = "Gallery created. Import failed: "
+	done, err := s.startImport(importRequest{name: name, format: format, upload: file, size: r.ContentLength,
+		added: "Gallery " + name + " added and imported." + nesting})
 	if err != nil {
 		s.queueGlobalPull(name)
-		writeInlineFlash(w, "err", "Gallery created. Import failed: "+err.Error())
+		writeInlineFlash(w, "err", failed+err.Error())
 		return
 	}
-	writeInlineFlash(w, "ok", "Gallery "+name+" added and imported."+nesting+leftOutNote(leftOut))
+	s.answerImport(w, name, done, failed)
 }
 
 func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Request) {

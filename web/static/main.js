@@ -3065,6 +3065,14 @@ document.body.addEventListener('htmx:afterSettle', function(e) {
     }, 30000);
   }
 
+  if ((isDone || isErr) && 'keep' in el.dataset && window.importEnded && finishedAt !== _lastReloadedFinishedAt &&
+      (!firstSettle || document.querySelector('[data-import-running]'))) {
+    _lastReloadedFinishedAt = finishedAt;
+    var ended = el.querySelector('.job-done, .job-error');
+    importEnded(isErr ? 'err' : ended.classList.contains('job-partial') ? 'warn' : 'ok', ended.title);
+    return;
+  }
+
   if (isDone && _pendingGalleryReload && finishedAt !== _pendingReloadShownAt) {
     if (finishedAt) _lastReloadedFinishedAt = finishedAt;
     if (document.getElementById('gallery-grid') || document.getElementById('tags-page') || document.getElementById('tag-detail-page') || document.getElementById('collections-page')) {

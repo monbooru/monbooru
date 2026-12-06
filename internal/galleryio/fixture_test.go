@@ -2,9 +2,11 @@ package galleryio
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"image"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -225,7 +227,26 @@ func mustExportArchive(t *testing.T, cx gallery.Handle, format string) *bytes.Bu
 	return &buf
 }
 
-func noQuiesce() error { return nil }
+var noQuiesce = ReplaceRun{Quiesce: func() error { return nil }}
+
+func mergeUpload(ctx context.Context, cx *library.Gallery, format string, upload io.Reader) (MergeResult, error) {
+	return mergeUploadCapped(ctx, cx, format, upload, testMaxFileSizeMB)
+}
+
+func mergeUploadCapped(ctx context.Context, cx *library.Gallery, format string, upload io.Reader, maxFileSizeMB int) (MergeResult, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(cx.DBPath), "merge-*.upload")
+	if err != nil {
+		return MergeResult{}, err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := io.Copy(tmp, upload); err != nil {
+		return MergeResult{}, err
+	}
+	if err := tmp.Close(); err != nil {
+		return MergeResult{}, err
+	}
+	return MergeGallery(ctx, cx, format, tmp.Name(), maxFileSizeMB, nil)
+}
 
 func countRows(t *testing.T, database *db.DB, from string, args ...any) int {
 	t.Helper()

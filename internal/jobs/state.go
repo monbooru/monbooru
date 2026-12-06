@@ -135,11 +135,42 @@ func (m *Manager) Context() context.Context {
 func (m *Manager) Cancel() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.state != nil && m.state.Running && m.state.Committed {
+		return
+	}
 	if m.cancel != nil {
 		m.cancel()
 	}
 	if m.lane != nil {
 		m.lane.cancelled = true
+	}
+}
+
+func (m *Manager) Commit() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ctx != nil && m.ctx.Err() != nil {
+		return m.ctx.Err()
+	}
+	if m.state != nil {
+		m.state.Committed = true
+	}
+	return nil
+}
+
+func (m *Manager) Uncommit() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state != nil {
+		m.state.Committed = false
+	}
+}
+
+func (m *Manager) KeepResult() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state != nil {
+		m.state.Keep = true
 	}
 }
 
@@ -184,7 +215,9 @@ func (m *Manager) end(set func(*models.JobState)) {
 	m.state.FinishedAt = &now
 	set(m.state)
 	m.finished++
-	m.armDismiss(dismissDelay)
+	if !m.state.Keep {
+		m.armDismiss(dismissDelay)
+	}
 	if m.onEnd != nil {
 		go m.onEnd()
 	}
@@ -234,7 +267,15 @@ func (m *Manager) Finished() uint64 {
 func (m *Manager) MarkViewed() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.state == nil || m.state.Running || m.viewed || m.state.Error != "" {
+	if m.state == nil || m.state.Running || m.viewed {
+		return
+	}
+	if m.state.Keep {
+		m.viewed = true
+		m.armDismiss(dismissDelay)
+		return
+	}
+	if m.state.Error != "" {
 		return
 	}
 	m.viewed = true
@@ -265,7 +306,7 @@ func (m *Manager) SetWatcherMessage(msg string) {
 		m.state.Changes++
 		return
 	}
-	if m.state != nil && m.state.Error != "" {
+	if m.state != nil && (m.state.Error != "" || m.state.Keep) {
 		return
 	}
 	now := time.Now().UTC()

@@ -1699,9 +1699,25 @@ func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path
 
 func mustImport(t *testing.T, srv *Server, name, format string, upload io.Reader) {
 	t.Helper()
-	if _, err := srv.importGallery(name, format, upload); err != nil {
-		t.Fatalf("importGallery(%q, %q): %v", name, format, err)
+	if err := importNow(srv, name, format, upload); err != nil {
+		t.Fatalf("import %q as %q: %v", name, format, err)
 	}
+}
+
+func importNow(srv *Server, name, format string, upload io.Reader) error {
+	return runImport(srv, importRequest{name: name, format: format, upload: upload})
+}
+
+func mergeNow(srv *Server, name, format string, upload io.Reader) error {
+	return runImport(srv, importRequest{name: name, format: format, merge: true, upload: upload})
+}
+
+func runImport(srv *Server, req importRequest) error {
+	done, err := srv.startImport(req)
+	if err != nil {
+		return err
+	}
+	return (<-done).err
 }
 
 func mustAddTag(t *testing.T, svc *tags.Service, imageID, tagID int64, isAuto bool, confidence *float64) {

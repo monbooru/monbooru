@@ -5,37 +5,193 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/webui"
 )
 
-func (s *Server) importGallery(name, format string, upload io.Reader) (int, error) {
-	newCx, leftOut, err := s.replaceGalleryFromUpload(name, format, upload)
-	if err != nil {
-		return leftOut, err
-	}
-	logx.Infof("gallery: imported %q (format=%s)", name, format)
+type importRequest struct {
+	name, format string
+	merge        bool
+	upload       io.Reader
+	size         int64
+	added        string
+}
 
-	// Before the rebuild starts: switchGallery refuses while a job runs.
-	if err := s.switchGallery(name); err != nil {
-		logx.Infof("gallery %q: post-import switch skipped: %v", name, err)
+type importResult struct {
+	msg string
+	err error
+}
+
+var importAnswerWait = 5 * time.Second
+
+func (s *Server) startImport(req importRequest) (<-chan importResult, error) {
+	jobType := models.JobTypeMerge
+	if !req.merge {
+		jobType = models.JobTypeImport
+		if err := s.set.CanReplace(req.name); err != nil {
+			return nil, err
+		}
 	}
+	if err := s.jobs.Start(jobType, req.name); err != nil {
+		return nil, library.ErrJobRunning
+	}
+	s.jobs.KeepResult()
+	cx := s.set.Get(req.name)
+	if cx == nil || req.merge && cx.Closed() {
+		err := fmt.Errorf("unknown gallery %q", req.name)
+		s.jobs.Fail(err.Error())
+		return nil, err
+	}
+	tmpPath, err := s.receiveImport(filepath.Dir(cx.DBPath), req.upload, req.size)
+	if err != nil {
+		if errors.Is(err, errUploadCut) {
+			s.jobs.CompletePartial(err.Error())
+		} else {
+			s.jobs.Fail(err.Error())
+		}
+		return nil, err
+	}
+	done := make(chan importResult, 1)
+	go func() {
+		defer func() { _ = os.Remove(tmpPath) }()
+		var res importResult
+		if req.merge {
+			res = s.runMerge(cx, req.format, tmpPath)
+		} else {
+			res = s.runReplace(req, tmpPath)
+		}
+		done <- res
+	}()
+	return done, nil
+}
+
+var errUploadCut = errors.New("the upload stopped before its end: nothing was imported")
+
+type uploadReader struct {
+	r    io.Reader
+	tick func(read int64)
+	read int64
+	next time.Time
+	err  error
+}
+
+func (u *uploadReader) Read(p []byte) (int, error) {
+	n, err := u.r.Read(p)
+	u.read += int64(n)
+	if err != nil && err != io.EOF {
+		u.err = err
+	}
+	if now := time.Now(); now.After(u.next) {
+		u.next = now.Add(time.Second)
+		u.tick(u.read)
+	}
+	return n, err
+}
+
+func (s *Server) receiveImport(dataDir string, upload io.Reader, size int64) (string, error) {
+	tmp, err := os.CreateTemp(dataDir, "import-*.upload")
+	if err != nil {
+		return "", fmt.Errorf("create temp: %w", err)
+	}
+	src := &uploadReader{r: upload, tick: func(read int64) {
+		msg := "receiving " + webui.HumanBytes(read)
+		if size > 0 {
+			msg += " of " + webui.HumanBytes(size)
+		}
+		s.jobs.Update(0, 0, msg)
+	}}
+	_, err = io.Copy(tmp, src)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		return tmp.Name(), nil
+	}
+	_ = os.Remove(tmp.Name())
+	if src.err != nil {
+		return "", errUploadCut
+	}
+	return "", fmt.Errorf("store the upload: %w", err)
+}
+
+func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
+	ctx := s.jobs.Context()
+	var leftOut int
+	cx, err := s.set.Replace(req.name, func(dbPath, thumbnailsPath string, bound *gallery.Boundary, quiesce func() error) error {
+		var err error
+		leftOut, err = galleryio.ApplyImport(req.format, tmpPath, dbPath, thumbnailsPath, bound, s.maxFileSizeMB(), galleryio.ReplaceRun{
+			Ctx: ctx,
+			Quiesce: func() error {
+				if err := s.jobs.Commit(); err != nil {
+					return err
+				}
+				return quiesce()
+			},
+			Progress: s.jobs.Update,
+		})
+		return err
+	})
+	s.jobs.Uncommit()
+	if err != nil && req.added != "" {
+		s.queueGlobalPull(req.name)
+	}
+	if errors.Is(err, context.Canceled) {
+		err = errors.New("import cancelled: nothing was changed")
+		s.jobs.CompletePartial(err.Error())
+		return importResult{err: err}
+	}
+	if err != nil {
+		s.jobs.Fail(err.Error())
+		return importResult{err: err}
+	}
+	logx.Infof("gallery: imported %q (format=%s)", req.name, req.format)
 
 	// The import wiped the thumbnails directory.
-	if err := s.startRebuildThumbsJob(newCx); err != nil {
-		logx.Infof("gallery %q: skipped post-import rebuild: %v", name, err)
+	thumbs, err := rebuildThumbs(ctx, cx, func(processed, total int) {
+		s.jobs.Update(processed, total, "making thumbnails")
+	})
+	if err != nil {
+		logx.Warnf("gallery %q: post-import thumbnails: %v", req.name, err)
 	}
-	s.queueGlobalPull(name)
-	return leftOut, nil
+	msg := "Gallery " + req.name + " imported and now active."
+	if req.added != "" {
+		msg = req.added
+	}
+	msg += leftOutNote(leftOut)
+	if made := thumbs.rebuilt + thumbs.failed; made < thumbs.total {
+		msg += fmt.Sprintf(" Thumbnails stopped at %d of %d: Maintenance rebuilds them.", made, thumbs.total)
+	} else if thumbs.failed > 0 {
+		msg += fmt.Sprintf(" %d thumbnail%s failed.", thumbs.failed, plural(thumbs.failed))
+	}
+	s.queueGlobalPull(req.name)
+	s.jobs.Complete(msg)
+	return importResult{msg: msg}
+}
+
+func (s *Server) answerImport(w http.ResponseWriter, name string, done <-chan importResult, errLead string) {
+	select {
+	case res := <-done:
+		if res.err != nil {
+			writeInlineFlash(w, "err", errLead+res.err.Error())
+			return
+		}
+		writeInlineFlash(w, "ok", res.msg)
+	case <-time.After(importAnswerWait):
+		writeInlineFlashHTML(w, "ok", `<span data-import-running>Importing into `+html.EscapeString(name)+`: the status bar follows it, and you can leave this page.</span>`)
+	}
 }
 
 func leftOutNote(leftOut int) string {
@@ -46,39 +202,6 @@ func leftOutNote(leftOut int) string {
 		return " 1 file in the archive sits in a folder this gallery leaves out and was not extracted."
 	}
 	return fmt.Sprintf(" %d files in the archive sit in folders this gallery leaves out and were not extracted.", leftOut)
-}
-
-func (s *Server) replaceGalleryFromUpload(name, format string, upload io.Reader) (*library.Gallery, int, error) {
-	var tmpPath string
-	defer func() {
-		if tmpPath != "" {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	var leftOut int
-	newCx, err := s.set.Replace(name,
-		// Next to the database so the rename into place stays on one filesystem.
-		func(dataDir string) error {
-			tmp, err := os.CreateTemp(dataDir, "import-*.upload")
-			if err != nil {
-				return fmt.Errorf("create temp: %w", err)
-			}
-			tmpPath = tmp.Name()
-			_, err = io.Copy(tmp, upload)
-			if closeErr := tmp.Close(); err == nil {
-				err = closeErr
-			}
-			if err != nil {
-				return fmt.Errorf("buffer upload: %w", err)
-			}
-			return nil
-		},
-		func(dbPath, thumbnailsPath string, bound *gallery.Boundary, quiesce func() error) error {
-			var err error
-			leftOut, err = galleryio.ApplyImport(format, tmpPath, dbPath, thumbnailsPath, bound, s.maxFileSizeMB(), quiesce)
-			return err
-		})
-	return newCx, leftOut, err
 }
 
 func (s *Server) settingsGalleryExport(w http.ResponseWriter, r *http.Request) {
@@ -205,25 +328,12 @@ func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if mode == "merge" {
-		res, err := s.mergeGallery(name, format, filePart)
-		if err != nil {
-			writeInlineFlash(w, "err", err.Error())
-			return
-		}
-		writeInlineFlash(w, "ok", "Gallery "+name+" merged: "+res.Summary()+".")
-		return
-	}
-	leftOut, err := s.importGallery(name, format, filePart)
+	done, err := s.startImport(importRequest{name: name, format: format, merge: mode == "merge", upload: filePart, size: r.ContentLength})
 	if err != nil {
 		writeInlineFlash(w, "err", err.Error())
 		return
 	}
-	nowActive := ""
-	if s.activeGallery() == name {
-		nowActive = " and now active"
-	}
-	writeInlineFlash(w, "ok", "Gallery "+name+" imported"+nowActive+". Rebuilding thumbnails in the background."+leftOutNote(leftOut))
+	s.answerImport(w, name, done, "")
 }
 
 func (s *Server) batchTransfer(w http.ResponseWriter, r *http.Request) {
@@ -332,37 +442,28 @@ func (s *Server) exportGallery(name string, write func(*library.Gallery) error) 
 	return write(cx)
 }
 
-func (s *Server) mergeGallery(name, format string, upload io.Reader) (galleryio.MergeResult, error) {
-	// A job, not just a check: rename, repoint and remove refuse while one
-	// runs, and they would close the database mid-merge.
-	if err := s.jobs.Start(models.JobTypeMerge, name); err != nil {
-		return galleryio.MergeResult{}, library.ErrJobRunning
-	}
-	cx := s.get(name)
-	if cx == nil {
-		err := fmt.Errorf("unknown gallery %q", name)
-		s.jobs.Fail(err.Error())
-		return galleryio.MergeResult{}, err
-	}
-	cx.WaitIngests(s.jobs.Context())
+func (s *Server) runMerge(cx *library.Gallery, format, tmpPath string) importResult {
+	ctx := s.jobs.Context()
+	cx.WaitIngests(ctx)
 	total := 0
-	res, err := galleryio.MergeGallery(s.jobs.Context(), cx, format, upload, s.maxFileSizeMB(), func(done, n int) {
+	res, err := galleryio.MergeGallery(ctx, cx, format, tmpPath, s.maxFileSizeMB(), func(done, n int) {
 		total = n
 		s.jobs.Update(done, n, "merging")
 	})
+	done := res.Added + res.Tagged + res.Unchanged + res.Skipped + res.LeftOut
 	switch {
 	case errors.Is(err, context.Canceled):
-		done := res.Added + res.Tagged + res.Unchanged + res.Skipped + res.LeftOut
 		err = fmt.Errorf("merge cancelled after %d of %d record%s: %s", done, total, plural(total), res.Summary())
 		s.jobs.Complete(fmt.Sprintf("merge cancelled (%d/%d records)", done, total))
 	case errors.Is(err, galleryio.ErrDiskFull):
-		done := res.Added + res.Tagged + res.Unchanged + res.Skipped + res.LeftOut
 		err = fmt.Errorf("%w: the merge stopped after %d of %d record%s (%s). Free some space and import the same file again: what is already in is kept", err, done, total, plural(total), res.Summary())
 		s.jobs.Fail(err.Error())
 	case err != nil:
 		s.jobs.Fail(err.Error())
 	default:
-		s.jobs.Complete("Gallery " + name + " merged: " + res.Summary() + ".")
+		msg := "Gallery " + cx.Name + " merged: " + res.Summary() + "."
+		s.jobs.Complete(msg)
+		return importResult{msg: msg}
 	}
-	return res, err
+	return importResult{err: err}
 }

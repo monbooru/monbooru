@@ -136,7 +136,7 @@ func TestLightManifest_AGeneralNameWithAColonComesBackGeneral(t *testing.T) {
 	if !strings.Contains(buf.String(), `"general:meta:highres"`) {
 		t.Fatalf("manifest = %s, want the general name qualified", buf.String())
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(cx), "json", &buf, testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(cx), "json", &buf); err != nil {
 		t.Fatal(err)
 	}
 	if countRows(t, cx.DB, "image_tags it JOIN tags t ON t.id = it.tag_id JOIN tag_categories c ON c.id = t.category_id WHERE it.image_id = ? AND c.name = 'meta' AND t.name = 'highres'", imgID) != 0 {
@@ -160,7 +160,7 @@ func TestMergeGalleryLightJSON_AppliesTagsBySha(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := MergeGallery(context.Background(), libGallery(cx), "json", bytes.NewReader(body), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(cx), "json", bytes.NewReader(body)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	got := imageTagNames(t, cx, imgID)
@@ -243,7 +243,7 @@ func TestApplyLightReplace_AFailureBeforeTheInstallKeepsTheLiveGallery(t *testin
 		t.Fatal(err)
 	}
 
-	plantWALDir := func() error { return os.MkdirAll(filepath.Join(cx.DBPath+"-wal", "x"), 0o755) }
+	plantWALDir := ReplaceRun{Quiesce: func() error { return os.MkdirAll(filepath.Join(cx.DBPath+"-wal", "x"), 0o755) }}
 
 	mf := LightManifest{Version: LightManifestVersion}
 	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, plantWALDir); err == nil {

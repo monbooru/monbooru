@@ -355,66 +355,78 @@ func (s *Server) startRebuildThumbsJob(cx *library.Gallery) error {
 	if err := s.jobs.Start(models.JobTypeRebuildThumbs); err != nil {
 		return err
 	}
-	thumbnailsPath := cx.ThumbnailsPath
-	galleryName := cx.Name
 	go func() {
-		type imgRow struct {
-			ID       int64
-			Path     string
-			FileType string
-			Width    sql.NullInt64
-			Height   sql.NullInt64
-		}
-		imgs, err := db.QueryAll(cx.DB.Read, db.ScanRow(func(img *imgRow) []any {
-			return []any{&img.ID, &img.Path, &img.FileType, &img.Width, &img.Height}
-		}), `SELECT id, canonical_path, file_type, width, height FROM images WHERE is_missing = 0`)
-		if err != nil {
-			s.jobs.Fail(err.Error())
-			return
-		}
 		ctx := s.jobs.Context()
-		processed, rebuilt := 0, 0
-		total := len(imgs)
-		failedNote := func() string {
-			if processed == rebuilt {
-				return ""
-			}
-			return fmt.Sprintf(", %d failed", processed-rebuilt)
+		done, err := rebuildThumbs(ctx, cx, func(processed, total int) {
+			s.jobs.Update(processed, total, fmt.Sprintf("[%s] rebuilding…", cx.Name))
+		})
+		switch {
+		case err != nil:
+			s.jobs.Fail(err.Error())
+		case ctx.Err() != nil:
+			s.jobs.Complete(fmt.Sprintf("[%s] rebuild cancelled (%d/%d rebuilt%s)", cx.Name, done.rebuilt, done.total, done.failedNote()))
+		default:
+			s.jobs.Complete(fmt.Sprintf("[%s] rebuilt %d thumbnail%s%s.", cx.Name, done.rebuilt, plural(done.rebuilt), done.failedNote()))
 		}
-		for _, img := range imgs {
-			if ctx.Err() != nil {
-				s.jobs.Complete(fmt.Sprintf("[%s] rebuild cancelled (%d/%d rebuilt%s)", galleryName, rebuilt, total, failedNote()))
-				return
-			}
-			s.jobs.Update(processed, total, fmt.Sprintf("[%s] rebuilding…", galleryName))
-			if err := gallery.Rebuild(img.Path, thumbnailsPath, img.ID, img.FileType); err != nil {
-				logx.Warnf("rebuild thumbnail for %d: %v", img.ID, err)
-			} else {
-				rebuilt++
-				if _, err := cx.RecomputePhash(ctx, img.ID); err != nil {
-					logx.Debugf("rebuild phash %d: %v", img.ID, err)
-				}
-			}
-			// An AVIF or JPEG XL decodes to answer, so it is probed only
-			// when its size is missing.
-			if gallery.IsVideoType(img.FileType) || (gallery.IsFFmpegStill(img.FileType) && !img.Width.Valid) {
-				if w, h, ok := gallery.ProbeVideoDimensions(img.Path); ok {
-					if err := cx.SetDimensions(ctx, img.ID, w, h); err != nil {
-						logx.Warnf("backfill video dimensions for %d: %v", img.ID, err)
-					}
-				}
-			} else if img.FileType == models.FileTypeJPEG || img.FileType == models.FileTypeWEBP || img.FileType == models.FileTypeCBZ {
-				if w, h, ok := gallery.DisplayDimensions(img.Path, img.FileType); ok && (int64(w) != img.Width.Int64 || int64(h) != img.Height.Int64) {
-					if err := cx.SetDimensions(ctx, img.ID, w, h); err != nil {
-						logx.Warnf("backfill dimensions for %d: %v", img.ID, err)
-					}
-				}
-			}
-			processed++
-		}
-		s.jobs.Complete(fmt.Sprintf("[%s] rebuilt %d thumbnail%s%s.", galleryName, rebuilt, plural(rebuilt), failedNote()))
 	}()
 	return nil
+}
+
+type thumbsRebuilt struct{ rebuilt, failed, total int }
+
+func (d thumbsRebuilt) failedNote() string {
+	if d.failed == 0 {
+		return ""
+	}
+	return fmt.Sprintf(", %d failed", d.failed)
+}
+
+func rebuildThumbs(ctx context.Context, cx *library.Gallery, progress func(processed, total int)) (thumbsRebuilt, error) {
+	type imgRow struct {
+		ID       int64
+		Path     string
+		FileType string
+		Width    sql.NullInt64
+		Height   sql.NullInt64
+	}
+	imgs, err := db.QueryAll(cx.DB.Read, db.ScanRow(func(img *imgRow) []any {
+		return []any{&img.ID, &img.Path, &img.FileType, &img.Width, &img.Height}
+	}), `SELECT id, canonical_path, file_type, width, height FROM images WHERE is_missing = 0`)
+	if err != nil {
+		return thumbsRebuilt{}, err
+	}
+	done := thumbsRebuilt{total: len(imgs)}
+	for i, img := range imgs {
+		if ctx.Err() != nil {
+			return done, nil
+		}
+		progress(i, done.total)
+		if err := gallery.Rebuild(img.Path, cx.ThumbnailsPath, img.ID, img.FileType); err != nil {
+			logx.Warnf("rebuild thumbnail for %d: %v", img.ID, err)
+			done.failed++
+		} else {
+			done.rebuilt++
+			if _, err := cx.RecomputePhash(ctx, img.ID); err != nil {
+				logx.Debugf("rebuild phash %d: %v", img.ID, err)
+			}
+		}
+		// An AVIF or JPEG XL decodes to answer, so it is probed only
+		// when its size is missing.
+		if gallery.IsVideoType(img.FileType) || (gallery.IsFFmpegStill(img.FileType) && !img.Width.Valid) {
+			if w, h, ok := gallery.ProbeVideoDimensions(img.Path); ok {
+				if err := cx.SetDimensions(ctx, img.ID, w, h); err != nil {
+					logx.Warnf("backfill video dimensions for %d: %v", img.ID, err)
+				}
+			}
+		} else if img.FileType == models.FileTypeJPEG || img.FileType == models.FileTypeWEBP || img.FileType == models.FileTypeCBZ {
+			if w, h, ok := gallery.DisplayDimensions(img.Path, img.FileType); ok && (int64(w) != img.Width.Int64 || int64(h) != img.Height.Int64) {
+				if err := cx.SetDimensions(ctx, img.ID, w, h); err != nil {
+					logx.Warnf("backfill dimensions for %d: %v", img.ID, err)
+				}
+			}
+		}
+	}
+	return done, nil
 }
 
 // turnUpgradedThumbs rebuilds, once, the thumbnail and phash of every image

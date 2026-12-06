@@ -857,7 +857,7 @@ func TestPlanExtraction_KeepsEntriesDifferingInCaseWhereTheFilesystemTellsThemAp
 		t.Fatal(err)
 	}
 	files := []translatedFile{{rel: "X.png", file: zr.File[0]}, {rel: "x.png", file: zr.File[1]}}
-	if _, err := planExtraction(gallery.NewBoundary(root, nil, nil), files, 0); err != nil {
+	if _, err := planExtraction(gallery.NewBoundary(root, nil, nil), files, 0, noQuiesce); err != nil {
 		t.Fatalf("refused two names a case-sensitive folder holds apart: %v", err)
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
@@ -948,7 +948,7 @@ func TestLoadThenInstall_AFailedRenameKeepsTheLiveDatabase(t *testing.T) {
 
 	newPath := filepath.Join(dir, "import-1.db")
 
-	err = loadThenInstall(newPath, dbPath, filepath.Join(dir, "thumbnails"), "", noQuiesce, func(*db.DB) error {
+	err = loadThenInstall(newPath, dbPath, filepath.Join(dir, "thumbnails"), "", noQuiesce.quiesce, func(*db.DB) error {
 		return os.Remove(newPath)
 	})
 	if err == nil {
@@ -1254,10 +1254,10 @@ func TestReplace_AnArchiveTheDiskHasNoRoomForLeavesTheGallery(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, cx.Boundary(), 0, func() error {
+	_, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, cx.Boundary(), 0, ReplaceRun{Quiesce: func() error {
 		t.Error("the gallery was closed for a replace that cannot fit")
 		return nil
-	})
+	}})
 
 	if err == nil || !strings.Contains(err.Error(), "has room for") {
 		t.Errorf("err = %v, want the missing room named", err)

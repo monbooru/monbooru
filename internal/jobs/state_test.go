@@ -398,3 +398,54 @@ func TestAFailedJobIsLogged(t *testing.T) {
 		t.Errorf("log = %q", got)
 	}
 }
+
+func TestCommit_HoldsACancelOffUntilUncommit(t *testing.T) {
+	m := NewManager()
+	if err := m.Start("import"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := m.Context()
+	if err := m.Commit(); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	m.Cancel()
+	if ctx.Err() != nil {
+		t.Error("a cancel reached a committed job")
+	}
+	m.Uncommit()
+	m.Cancel()
+	if ctx.Err() == nil {
+		t.Error("a cancel was lost after Uncommit")
+	}
+	if err := m.Commit(); err == nil {
+		t.Error("a cancelled job was committed")
+	}
+}
+
+func TestKeepResult_WaitsForAPage(t *testing.T) {
+	for name, end := range map[string]func(*Manager){
+		"done":   func(m *Manager) { m.Complete("imported") },
+		"failed": func(m *Manager) { m.Fail("no room") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := NewManager()
+			if err := m.Start("import"); err != nil {
+				t.Fatal(err)
+			}
+			m.KeepResult()
+			end(m)
+			if m.timer != nil {
+				t.Error("an unseen result is already timed out")
+			}
+			m.SetWatcherMessage("1 added")
+			if st := m.Get(); st == nil || st.JobType != "import" {
+				t.Errorf("state = %+v, want the import's result kept", st)
+			}
+			m.MarkViewed()
+			if m.timer == nil {
+				t.Error("a seen result never goes")
+			}
+			m.Dismiss()
+		})
+	}
+}

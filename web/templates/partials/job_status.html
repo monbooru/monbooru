@@ -6,7 +6,7 @@
      hx-swap="outerHTML"
      hx-vals='{"pair":"{{.PairKey}}"}'
      {{if and $job $job.Running}}class="job-running"{{end}}
-     {{if $job}}data-job-type="{{$job.JobType}}" data-processed="{{$job.Processed}}" data-changes="{{$job.Changes}}"{{end}}
+     {{if $job}}data-job-type="{{$job.JobType}}" data-processed="{{$job.Processed}}" data-changes="{{$job.Changes}}"{{if $job.Keep}} data-keep{{end}}{{end}}
      {{if and $job $job.FinishedAt}}data-finished-at="{{$job.FinishedAt.UnixNano}}"{{end}}>
   {{with $job}}{{if .Running}}
     {{with $.Mascot}}<img src="{{.}}" alt="" class="job-mascot">{{end}}
@@ -16,9 +16,9 @@
     {{end}}
     <span class="job-msg" title="{{.Message}}">{{.Message}}</span>
     <span class="job-spin" aria-hidden="true">✦</span>
-    {{with cancelTitle .JobType}}
+    {{if not .Committed}}{{with cancelTitle .JobType}}
     <button class="job-dismiss" onclick="cancelJobStatus()" title="{{.}}">×</button>
-    {{end}}
+    {{end}}{{end}}
   {{else if .Summary}}
     <span class="job-done{{if .Partial}} job-partial{{end}}" id="job-done-msg" title="{{.Summary}}">✓ {{.Summary}}</span>
     <button class="job-dismiss" onclick="dismissJobStatus()" title="Dismiss">×</button>

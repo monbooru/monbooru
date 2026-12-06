@@ -92,8 +92,18 @@ func (s *Server) applyGlobalChanges(afterJob bool) {
 	if (!s.hasGlobalPulls() || s.global.stalled.Load()) && !globaltags.Pending(sides) {
 		return
 	}
+	prev, lead := s.jobs.Get(), ""
+	if prev != nil && !prev.Running && prev.Keep {
+		if prev.Error != "" {
+			return
+		}
+		lead = prev.Summary + " "
+	}
 	if err := s.jobs.Start(models.JobTypeTag, sideNames(sides, "")...); err != nil {
 		return
+	}
+	if lead != "" {
+		s.jobs.KeepResult()
 	}
 	go func(ctx context.Context) {
 		s.jobs.Update(0, 0, "applying global tags…")
@@ -118,8 +128,8 @@ func (s *Server) applyGlobalChanges(afterJob bool) {
 			skipped = append(skipped, skips...)
 		}
 		s.global.stalled.Store(err != nil)
-		_ = s.jobs.Settle(ctx, err, "Global tags: stopped, the rest is applied at the next change.",
-			"Global tags applied to the other galleries."+skippedGlobal(skipped))
+		_ = s.jobs.Settle(ctx, err, lead+"Global tags: stopped, the rest is applied at the next change.",
+			lead+"Global tags applied to the other galleries."+skippedGlobal(skipped))
 	}(s.jobs.Context())
 }
 

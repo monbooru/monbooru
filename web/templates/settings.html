@@ -458,10 +458,12 @@
     if (e.target !== form) return false;
     var file = form.elements[field].files[0];
     var free = Number(form.dataset.free);
-    if (!file || !free || file.size <= free) return true;
+    var why = '';
+    if (file && document.querySelector('#job-status.job-running')) why = 'A job is running: import once it finishes.';
+    else if (file && free && file.size > free) why = file.name + ' is ' + humanBytes(file.size) + ' and the data folder has ' + humanBytes(free) + ' free.';
+    if (!why) return true;
     e.preventDefault();
-    setFlashText(document.getElementById(flashId), 'err',
-      file.name + ' is ' + humanBytes(file.size) + ' and the data folder has ' + humanBytes(free) + ' free. Nothing was sent.');
+    setFlashText(document.getElementById(flashId), 'err', why + ' Nothing was sent.');
     return false;
   }
   var importSending = false;
@@ -480,7 +482,7 @@
       return;
     }
     importSending = false;
-    hint.textContent = 'Uploaded. monbooru is reading the file; a large one takes a few minutes. You can close this tab: the import carries on.';
+    hint.textContent = 'Uploaded. You can leave this page: the import carries on.';
   }
   function explainImportFailure(flashId, e) {
     if (e.detail.successful) return;
@@ -492,6 +494,24 @@
         : 'The connection was lost. If the upload was not finished, nothing was imported.');
   }
   window.addEventListener('beforeunload', function(e) { if (importSending) e.preventDefault(); });
+  ['gallery-import-dialog', 'gallery-add-dialog'].forEach(function(id) {
+    var dlg = document.getElementById(id);
+    dlg.addEventListener('cancel', function(e) { if (importSending && e.isTrusted && e.target === dlg) e.preventDefault(); });
+    dlg.addEventListener('close', function() { if (importSending) htmx.trigger(dlg.querySelector('form'), 'htmx:abort'); });
+  });
+  function reloadKeepingImport() {
+    var at = document.activeElement;
+    if (document.querySelector('dialog[open]') || (at && at.matches('input, select, textarea'))) return;
+    writeStash('monbooru_import_flash', {h: document.getElementById('flash-galleries').innerHTML});
+    window.location.reload();
+  }
+  function importEnded(kind, text) {
+    setFlashText(document.getElementById('flash-galleries'), kind, text);
+    reloadKeepingImport();
+  }
+  document.addEventListener('htmx:responseError', function(e) {
+    if (e.detail.xhr.status === 409 && document.querySelector('[data-import-running]')) reloadKeepingImport();
+  });
   function setImportBusy(form, busy) {
     var submit = form.querySelector('button[type=submit]');
     submit.disabled = busy;

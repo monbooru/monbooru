@@ -129,7 +129,7 @@ func TestMergeGalleryExcludesTheGalleryMutations(t *testing.T) {
 	gate := &gateReader{r: bytes.NewReader(body), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, mergeErr := srv.mergeGallery("stock", "json", gate)
+		mergeErr := mergeNow(srv, "stock", "json", gate)
 		done <- mergeErr
 	}()
 

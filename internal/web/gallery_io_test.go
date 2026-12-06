@@ -3,6 +3,7 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -13,8 +14,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
@@ -290,8 +294,7 @@ func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 	gate := &gateReader{r: bytes.NewReader(body), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, err := srv.mergeGallery("stock", "json", gate)
-		done <- err
+		done <- mergeNow(srv, "stock", "json", gate)
 	}()
 
 	<-gate.opened
@@ -319,8 +322,7 @@ func TestMergeGallery_CancelStopsBeforeTheNextRecord(t *testing.T) {
 	gate := &gateReader{r: bytes.NewReader(body), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		_, err := srv.mergeGallery("stock", "json", gate)
-		done <- err
+		done <- mergeNow(srv, "stock", "json", gate)
 	}()
 
 	<-gate.opened
@@ -346,7 +348,7 @@ func TestImportGallery_DoesNotHoldTheContextLock(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	gate := &gateReader{r: bytes.NewReader(buf.Bytes()), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() { _, err := srv.importGallery("stock", "json", gate); done <- err }()
+	go func() { done <- importNow(srv, "stock", "json", gate) }()
 
 	<-gate.opened
 	locked := srv.set.TryRLock()
@@ -530,7 +532,7 @@ func TestImportGalleryDB_FailedLoadLeavesTargetIntact(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := srv.importGallery("stock", "db", bytes.NewReader(upload)); err == nil {
+	if err := importNow(srv, "stock", "db", bytes.NewReader(upload)); err == nil {
 		t.Fatal("import of a foreign database succeeded, want error")
 	}
 
@@ -555,7 +557,7 @@ func TestImportGalleryJSON_FailedLoadLeavesTargetIntact(t *testing.T) {
 	exp.ImageTags = append(exp.ImageTags, row)
 	bad := mustMarshal(t, exp)
 
-	if _, err := srv.importGallery("stock", "json", bytes.NewReader(bad)); err == nil {
+	if err := importNow(srv, "stock", "json", bytes.NewReader(bad)); err == nil {
 		t.Fatal("import of a bad export succeeded, want error")
 	}
 
@@ -745,19 +747,99 @@ func TestImportGallery_PreservesWindowsAliasFolderOnRebase(t *testing.T) {
 	}
 }
 
-func TestImportGallery_QueuesRebuildThumbsJob(t *testing.T) {
+func TestImportGallery_MakesTheThumbnailsInItsJob(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	seedImportExportFixture(t, srv)
-
-	buf := mustExport(t, srv, "stock", "db")
-	mustImport(t, srv, "stock", "db", bytes.NewReader(buf.Bytes()))
+	writeImportedImage(t, srv, "stock")
+	mustImport(t, srv, "stock", "zip", mustExport(t, srv, "stock", "zip"))
 
 	state := srv.jobs.Get()
-	if state == nil {
-		t.Fatal("no job state after import; expected rebuild-thumbs")
+	if state == nil || state.JobType != models.JobTypeImport || state.Running || !state.Keep || !strings.Contains(state.Summary, "imported and now active") {
+		t.Fatalf("job after the import = %+v, want a kept import", state)
 	}
-	if state.JobType != "rebuild-thumbs" {
-		t.Errorf("job type = %q, want rebuild-thumbs", state.JobType)
+	cx := srv.get("stock")
+	var id int64
+	if err := cx.DB.Read.QueryRow(`SELECT id FROM images`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(gallery.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
+		t.Errorf("the import ended without its thumbnail: %v", err)
+	}
+}
+
+func writeImportedImage(t *testing.T, srv *Server, name string) string {
+	t.Helper()
+	cx := srv.get(name)
+	p := filepath.Join(cx.GalleryPath, "one.png")
+	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 9, 8, 7), 0o644)
+	if _, _, err := gallery.Ingest(cx.Handle, p, models.OriginIngest); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestImport_AnUploadCutShortLeavesTheGallery(t *testing.T) {
+	srv := newMultiGalleryServer(t)
+	seedImportExportFixture(t, srv)
+	cx := srv.get("stock")
+	cut := io.MultiReader(strings.NewReader("PK"), iotest.ErrReader(io.ErrUnexpectedEOF))
+
+	err := importNow(srv, "stock", "zip", cut)
+
+	if !errors.Is(err, errUploadCut) {
+		t.Errorf("err = %v, want the cut upload", err)
+	}
+	if srv.get("stock") != cx || countRows(t, cx.DB, "images") != 1 {
+		t.Error("a cut upload touched the gallery")
+	}
+	if st := srv.jobs.Get(); st == nil || st.Running || !st.Partial {
+		t.Errorf("job = %+v, want it ended as partial", st)
+	}
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(cx.DBPath), "import-*"))
+	if len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestImport_CancelledWhileReceivingChangesNothing(t *testing.T) {
+	srv := newMultiGalleryServer(t)
+	p := writeImportedImage(t, srv, "stock")
+	cx := srv.get("stock")
+	gate := &gateReader{r: mustExport(t, srv, "stock", "zip"), opened: make(chan struct{}), wait: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- importNow(srv, "stock", "zip", gate) }()
+
+	<-gate.opened
+	srv.jobs.Cancel()
+	close(gate.wait)
+	err := <-done
+
+	if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Errorf("err = %v, want the cancelled import", err)
+	}
+	if _, statErr := os.Stat(p); statErr != nil || srv.get("stock") != cx || srv.activeGallery() != "default" {
+		t.Errorf("the cancelled import touched the gallery (%v)", statErr)
+	}
+}
+
+func TestImportHandler_AnswersBeforeALongImportEnds(t *testing.T) {
+	old := importAnswerWait
+	importAnswerWait = 0
+	t.Cleanup(func() { importAnswerWait = old })
+	srv := newMultiGalleryServer(t)
+	writeImportedImage(t, srv, "stock")
+
+	body, ct := buildMultipart(t, map[string]string{"_csrf": srv.sessions.CSRFToken("anon"), "confirm_name": "stock"},
+		"file", "stock.zip", mustExport(t, srv, "stock", "zip").Bytes())
+	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
+
+	if !srv.jobs.WaitIdle(30 * time.Second) {
+		t.Fatal("the import did not end")
+	}
+	if got := w.Body.String(); !strings.Contains(got, "data-import-running") && !strings.Contains(got, "imported and now active") {
+		t.Errorf("answer = %q, want the import followed or done", got)
+	}
+	if srv.activeGallery() != "stock" {
+		t.Errorf("active = %q, want stock", srv.activeGallery())
 	}
 }
 
@@ -832,7 +914,7 @@ func TestImportGallery_RejectsActive(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	var buf bytes.Buffer
 
-	_, err := srv.importGallery("default", "db", &buf)
+	err := importNow(srv, "default", "db", &buf)
 	if err == nil || !strings.Contains(err.Error(), "active gallery") {
 		t.Errorf("expected active-gallery error, got %v", err)
 	}
@@ -1220,7 +1302,7 @@ func TestImportGalleryJSON_PreV10KeepsScheduledLookupOn(t *testing.T) {
 func TestImportGallery_ARefusedUploadLeavesTheGalleryOpen(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	before := srv.get("stock")
-	if _, err := srv.importGallery("stock", "db", strings.NewReader("not a database")); err == nil {
+	if err := importNow(srv, "stock", "db", strings.NewReader("not a database")); err == nil {
 		t.Fatal("import of a file that is no database succeeded, want error")
 	}
 	if srv.get("stock") != before || before.Closed() {

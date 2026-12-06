@@ -356,23 +356,11 @@ func TestRepoint_AFailedSaveKeepsTheOldFolder(t *testing.T) {
 	}
 }
 
-func TestSet_ReplaceLeavesTheGalleryOpenWhenStagingFails(t *testing.T) {
+func TestSet_ReplaceReopensAfterAFailedApply(t *testing.T) {
 	s, _, _ := openTestSet(t, "a", "b")
 	cx := s.Get("b")
-	staged := errors.New("upload cut short")
-	_, err := s.Replace("b", func(string) error { return staged },
-		func(string, string, *gallery.Boundary, func() error) error {
-			t.Fatal("applied after a failed stage")
-			return nil
-		})
-	if !errors.Is(err, staged) {
-		t.Fatalf("err %v, want the staging error", err)
-	}
-	if s.Get("b") != cx || cx.DB.Read.Ping() != nil {
-		t.Error("a failed stage closed or replaced the gallery")
-	}
 	applied := errors.New("bad archive")
-	reopened, err := s.Replace("b", func(string) error { return nil },
+	reopened, err := s.Replace("b",
 		func(_, _ string, _ *gallery.Boundary, quiesce func() error) error {
 			if err := quiesce(); err != nil {
 				return err
@@ -385,13 +373,16 @@ func TestSet_ReplaceLeavesTheGalleryOpenWhenStagingFails(t *testing.T) {
 	if err := reopened.DB.Read.Ping(); err != nil {
 		t.Errorf("the gallery reopened after a failed apply is not usable: %v", err)
 	}
+	if s.ActiveName() != "a" {
+		t.Errorf("active = %q after a failed apply, want a", s.ActiveName())
+	}
 }
 
 func TestSet_ReplaceLeavesTheGalleryOpenWhenApplyRefusesBeforeQuiescing(t *testing.T) {
 	s, _, _ := openTestSet(t, "a", "b")
 	cx := s.Get("b")
 	refused := errors.New("rejecting archive entry")
-	got, err := s.Replace("b", func(string) error { return nil },
+	got, err := s.Replace("b",
 		func(string, string, *gallery.Boundary, func() error) error { return refused })
 	if !errors.Is(err, refused) {
 		t.Fatalf("err %v, want the refusal", err)
@@ -418,7 +409,7 @@ func TestSetChanges_StartTheWatcherOutsideTheLock(t *testing.T) {
 		{"add", func() error { return s.Add("c", h.folder(t, "c")) }},
 		{"repoint", func() error { _, err := s.Repoint("c", h.folder(t, "moved")); return err }},
 		{"replace", func() error {
-			_, err := s.Replace("c", func(string) error { return nil }, func(_, _ string, _ *gallery.Boundary, quiesce func() error) error { return quiesce() })
+			_, err := s.Replace("c", func(_, _ string, _ *gallery.Boundary, quiesce func() error) error { return quiesce() })
 			return err
 		}},
 		{"rename", func() error { return s.Rename("c", "d") }},
@@ -460,7 +451,7 @@ func TestSetChanges_AShutdownCloseBeforeTheStartLeavesNothingRunning(t *testing.
 
 func TestReplace_AGalleryWhoseReopenFailedCannotBeSwitchedTo(t *testing.T) {
 	s, _, _ := openTestSet(t, "a", "b")
-	_, err := s.Replace("b", func(string) error { return nil }, func(_, thumbnailsPath string, _ *gallery.Boundary, quiesce func() error) error {
+	_, err := s.Replace("b", func(_, thumbnailsPath string, _ *gallery.Boundary, quiesce func() error) error {
 		if err := quiesce(); err != nil {
 			return err
 		}

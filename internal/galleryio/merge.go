@@ -195,12 +195,12 @@ const (
 	lightDirectRowsQuery = lightRowsSelect + ` AND it.is_implied = 0` + lightRowsJoins
 )
 
-func replaceFromLightArchive(manifest *zip.File, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, quiesce func() error) (int, error) {
+func replaceFromLightArchive(manifest *zip.File, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, run ReplaceRun) (int, error) {
 	mf, err := extractLightManifest(manifest, filepath.Dir(dbPath))
 	if err != nil {
 		return 0, err
 	}
-	return ApplyLightReplace(mf, files, dbPath, thumbsPath, b, ImportSourceNative, maxFileSizeMB, quiesce)
+	return ApplyLightReplace(mf, files, dbPath, thumbsPath, b, ImportSourceNative, maxFileSizeMB, run)
 }
 
 type translatedFile struct {
@@ -210,16 +210,16 @@ type translatedFile struct {
 
 // ApplyLightReplace rebuilds the gallery from mf and files; the count is
 // the files b leaves out.
-func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, source string, maxFileSizeMB int, quiesce func() error) (int, error) {
+func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, source string, maxFileSizeMB int, run ReplaceRun) (int, error) {
 	maxBytes := int64(maxFileSizeMB) * 1024 * 1024
-	dsts, err := planExtraction(b, files, maxBytes)
+	dsts, err := planExtraction(b, files, maxBytes, run)
 	if err != nil {
 		return 0, err
 	}
-	if err := quiesce(); err != nil {
+	if err := run.quiesce(); err != nil {
 		return 0, err
 	}
-	leftOut, err := extractPlanned(b, files, dsts, maxBytes)
+	leftOut, err := extractPlanned(b, files, dsts, maxBytes, run)
 	each := func(row func(LightManifestImage) error) error {
 		for _, r := range mf.Images {
 			if err := row(r); err != nil {
@@ -228,7 +228,7 @@ func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsP
 		}
 		return nil
 	}
-	if rebuildErr := rebuildFromLightManifest(dbPath, b, thumbsPath, each, source); err == nil {
+	if rebuildErr := rebuildFromLightManifest(dbPath, b, thumbsPath, each, len(mf.Images), source, run); err == nil {
 		err = rebuildErr
 	}
 	return leftOut, err
@@ -236,7 +236,7 @@ func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsP
 
 // planExtraction runs before anything is reset or wiped, so an archive it
 // refuses leaves the gallery whole: it reads every entry it will write.
-func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64) ([]string, error) {
+func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64, run ReplaceRun) ([]string, error) {
 	if other := b.SharedWith(); other != "" && len(files) > 0 {
 		return nil, fmt.Errorf("gallery %q indexes the same folder; a replace from an archive would delete its files", other)
 	}
@@ -253,6 +253,10 @@ func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64)
 		return name, ok && folds()
 	}
 	for i, tf := range files {
+		run.tick(i, len(files), stepChecking)
+		if err := run.err(); err != nil {
+			return nil, err
+		}
 		dst, err := SafeArchiveDest(root, tf.rel)
 		if err != nil {
 			return nil, fmt.Errorf("rejecting archive entry %q: %w", tf.file.Name, err)
@@ -326,7 +330,7 @@ var foldsCase = func(dir string) bool {
 
 // extractPlanned carries on past a file it cannot write and returns the
 // first error, so the caller's DB step still sees every file that landed.
-func extractPlanned(b *gallery.Boundary, files []translatedFile, dsts []string, maxBytes int64) (leftOut int, err error) {
+func extractPlanned(b *gallery.Boundary, files []translatedFile, dsts []string, maxBytes int64, run ReplaceRun) (leftOut int, err error) {
 	// No files means a rebuild against what is on disk; wiping would
 	// delete the files the manifest names.
 	if len(files) == 0 {
@@ -336,6 +340,7 @@ func extractPlanned(b *gallery.Boundary, files []translatedFile, dsts []string, 
 		return 0, fmt.Errorf("wipe gallery: %w", err)
 	}
 	for i, tf := range files {
+		run.tick(i, len(files), stepUnpacking)
 		if b.Excludes(dsts[i]) {
 			leftOut++
 			continue
@@ -374,21 +379,22 @@ func resetThumbs(thumbsPath string) error {
 	return nil
 }
 
-func replaceFromLightManifest(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, quiesce func() error) error {
-	if err := eachLightManifestImage(srcPath, func(LightManifestImage) error { return nil }); err != nil {
+func replaceFromLightManifest(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, run ReplaceRun) error {
+	total := 0
+	if err := eachLightManifestImage(srcPath, func(LightManifestImage) error { total++; return nil }); err != nil {
 		return err
 	}
-	if err := quiesce(); err != nil {
+	if err := run.quiesce(); err != nil {
 		return err
 	}
 	return rebuildFromLightManifest(dbPath, b, thumbsPath, func(row func(LightManifestImage) error) error {
 		return eachLightManifestImage(srcPath, row)
-	}, ImportSourceNative)
+	}, total, ImportSourceNative, run)
 }
 
 // The caller quiesces the gallery first: the build's manga pages land in the
 // live cache under the new ids, so it is cleared before and after a failure.
-func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath string, each func(func(LightManifestImage) error) error, source string) (err error) {
+func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath string, each func(func(LightManifestImage) error) error, total int, source string, run ReplaceRun) (err error) {
 	mangaCache := gallery.MangaCacheDir(thumbsPath)
 	if err := os.RemoveAll(mangaCache); err != nil {
 		return fmt.Errorf("clear manga cache: %w", err)
@@ -415,7 +421,14 @@ func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath str
 		if err := db.Bootstrap(database); err != nil {
 			return fmt.Errorf("bootstrap: %w", err)
 		}
-		return ingestLightManifestEntries(database, b, newThumbs, each, source)
+		done := 0
+		return ingestLightManifestEntries(database, b, newThumbs, func(row func(LightManifestImage) error) error {
+			return each(func(r LightManifestImage) error {
+				run.tick(done, total, stepReading)
+				done++
+				return row(r)
+			})
+		}, source)
 	})
 }
 
@@ -518,22 +531,8 @@ type MergeResult struct {
 // MergeGallery wipes nothing: db and json uploads only tag images matched
 // by sha, and a zip also ingests the images it carries files for. A
 // cancelled ctx stops it before the next record, with what it did so far.
-func MergeGallery(ctx context.Context, cx *library.Gallery, format string, upload io.Reader, maxFileSizeMB int, progress func(done, total int)) (MergeResult, error) {
+func MergeGallery(ctx context.Context, cx *library.Gallery, format, tmpPath string, maxFileSizeMB int, progress func(done, total int)) (MergeResult, error) {
 	var res MergeResult
-	dataDir := filepath.Dir(cx.DBPath)
-
-	tmp, err := os.CreateTemp(dataDir, "merge-*.upload")
-	if err != nil {
-		return res, fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }()
-	if _, err := io.Copy(tmp, upload); err != nil {
-		_ = tmp.Close()
-		return res, fmt.Errorf("buffer upload: %w", err)
-	}
-	_ = tmp.Close()
-
 	var mergeErr error
 	switch format {
 	case "db":

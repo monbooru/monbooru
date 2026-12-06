@@ -741,25 +741,59 @@ func storeEntry(zw *zip.Writer, src io.Reader, name string, info fs.FileInfo) er
 	return err
 }
 
-// quiesce closes the target just before the first write, so a refusal
-// before it leaves the gallery open and no watcher ingests what is
-// extracted; the caller reopens it after. maxFileSizeMB <= 0 lifts the
-// per-entry cap; the count is the entries b excludes.
-func ApplyImport(format, tmpPath, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, quiesce func() error) (int, error) {
+const (
+	stepChecking  = "checking"
+	stepDatabase  = "loading the database"
+	stepUnpacking = "unpacking"
+	stepReading   = "reading images"
+)
+
+type ReplaceRun struct {
+	Ctx context.Context
+	// Closes the target just before the first write, so a refusal before it
+	// leaves the gallery open and no watcher ingests what is extracted; the
+	// caller reopens it after.
+	Quiesce  func() error
+	Progress func(done, total int, step string)
+}
+
+func (r ReplaceRun) tick(done, total int, step string) {
+	if r.Progress != nil {
+		r.Progress(done, total, step)
+	}
+}
+
+func (r ReplaceRun) err() error {
+	if r.Ctx == nil {
+		return nil
+	}
+	return r.Ctx.Err()
+}
+
+func (r ReplaceRun) quiesce() error {
+	if err := r.err(); err != nil {
+		return err
+	}
+	return r.Quiesce()
+}
+
+// maxFileSizeMB <= 0 lifts the per-entry cap; the count is the entries b
+// excludes.
+func ApplyImport(format, tmpPath, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, run ReplaceRun) (int, error) {
 	switch format {
 	case "db":
-		return 0, replaceDBFromFile(tmpPath, dbPath, thumbsPath, b, quiesce)
+		return 0, replaceDBFromFile(tmpPath, dbPath, thumbsPath, b, run)
 	case "json":
 		isLight, err := isLightManifestJSON(tmpPath)
 		if err != nil {
 			return 0, fmt.Errorf("inspect json: %w", err)
 		}
 		if isLight {
-			return 0, replaceFromLightManifest(tmpPath, dbPath, thumbsPath, b, quiesce)
+			return 0, replaceFromLightManifest(tmpPath, dbPath, thumbsPath, b, run)
 		}
-		return 0, replaceDBFromJSON(tmpPath, dbPath, thumbsPath, b, quiesce)
+		return 0, replaceDBFromJSON(tmpPath, dbPath, thumbsPath, b, run)
 	case "zip":
-		return replaceFromArchive(tmpPath, dbPath, thumbsPath, b, maxFileSizeMB, quiesce)
+		return replaceFromArchive(tmpPath, dbPath, thumbsPath, b, maxFileSizeMB, run)
 	}
 	return 0, fmt.Errorf("unknown import format %q", format)
 }
@@ -789,11 +823,12 @@ func isLightManifestJSON(path string) (bool, error) {
 	return light, nil
 }
 
-func replaceDBFromFile(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, quiesce func() error) error {
+func replaceDBFromFile(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, run ReplaceRun) error {
+	run.tick(0, 0, stepDatabase)
 	if err := validateSQLiteFile(srcPath); err != nil {
 		return fmt.Errorf("uploaded file is not a valid monbooru database: %w", err)
 	}
-	return loadThenInstall(srcPath, dbPath, thumbsPath, "", quiesce, func(database *db.DB) error {
+	return loadThenInstall(srcPath, dbPath, thumbsPath, "", run.quiesce, func(database *db.DB) error {
 		// Bootstrap first: a sanitiser may read a column an older snapshot lacks.
 		if err := db.Bootstrap(database); err != nil {
 			return fmt.Errorf("bootstrap imported db: %w", err)
@@ -988,7 +1023,8 @@ func sanitizeImportedAliasChains(database *db.DB) error {
 	return nil
 }
 
-func replaceDBFromJSON(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, quiesce func() error) error {
+func replaceDBFromJSON(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, run ReplaceRun) error {
+	run.tick(0, 0, stepDatabase)
 	f, err := os.Open(srcPath)
 	if err != nil {
 		return fmt.Errorf("open json: %w", err)
@@ -1002,7 +1038,7 @@ func replaceDBFromJSON(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, 
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
 	defer func() { _ = os.Remove(tmpPath) }()
-	return loadThenInstall(tmpPath, dbPath, thumbsPath, "", quiesce, func(database *db.DB) error {
+	return loadThenInstall(tmpPath, dbPath, thumbsPath, "", run.quiesce, func(database *db.DB) error {
 		if err := db.Bootstrap(database); err != nil {
 			return fmt.Errorf("bootstrap: %w", err)
 		}
@@ -1035,7 +1071,7 @@ func classifyArchive(files []*zip.File) (innerDB, innerJSON, innerLight *zip.Fil
 	return innerDB, innerJSON, innerLight, gallery
 }
 
-func replaceFromArchive(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, quiesce func() error) (int, error) {
+func replaceFromArchive(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, run ReplaceRun) (int, error) {
 	maxBytes := int64(maxFileSizeMB) * 1024 * 1024
 	zr, err := zip.OpenReader(srcPath)
 	if err != nil {
@@ -1046,21 +1082,21 @@ func replaceFromArchive(srcPath, dbPath, thumbsPath string, b *gallery.Boundary,
 	innerDB, innerJSON, innerLight, galleryFiles := classifyArchive(zr.File)
 	if innerDB == nil && innerJSON == nil && innerLight == nil {
 		if format := compatibility.Detect(zr.File); format != "" {
-			return replaceFromCompatArchive(zr.File, format, dbPath, thumbsPath, b, maxFileSizeMB, quiesce)
+			return replaceFromCompatArchive(zr.File, format, dbPath, thumbsPath, b, maxFileSizeMB, run)
 		}
 		return 0, fmt.Errorf("archive missing monbooru.db, monbooru.json, or tags.json")
 	}
 	if innerDB == nil && innerJSON == nil {
-		return replaceFromLightArchive(innerLight, galleryFiles, dbPath, thumbsPath, b, maxFileSizeMB, quiesce)
+		return replaceFromLightArchive(innerLight, galleryFiles, dbPath, thumbsPath, b, maxFileSizeMB, run)
 	}
 
-	dsts, err := planExtraction(b, galleryFiles, maxBytes)
+	dsts, err := planExtraction(b, galleryFiles, maxBytes, run)
 	if err != nil {
 		return 0, err
 	}
 
 	var innerFile *zip.File
-	var applyInner func(string, string, string, *gallery.Boundary, func() error) error
+	var applyInner func(string, string, string, *gallery.Boundary, ReplaceRun) error
 	if innerDB != nil {
 		innerFile = innerDB
 		applyInner = replaceDBFromFile
@@ -1073,7 +1109,7 @@ func replaceFromArchive(srcPath, dbPath, thumbsPath string, b *gallery.Boundary,
 		return 0, err
 	}
 	defer func() { _ = os.Remove(innerTmpPath) }()
-	if err := applyInner(innerTmpPath, dbPath, thumbsPath, b, quiesce); err != nil {
+	if err := applyInner(innerTmpPath, dbPath, thumbsPath, b, run); err != nil {
 		return 0, err
 	}
 
@@ -1081,7 +1117,7 @@ func replaceFromArchive(srcPath, dbPath, thumbsPath string, b *gallery.Boundary,
 		return 0, nil
 	}
 
-	leftOut, err := extractPlanned(b, galleryFiles, dsts, maxBytes)
+	leftOut, err := extractPlanned(b, galleryFiles, dsts, maxBytes, run)
 	// applyInner reconciled before these files existed, so reconcile again,
 	// after a failed extraction too: the archive's rows are installed.
 	database, openErr := db.Open(dbPath)

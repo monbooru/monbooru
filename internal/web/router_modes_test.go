@@ -218,7 +218,7 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 		{"remove", func() error { _, err := srv.removeGallery("stock", false); return err }},
 		{"rename", func() error { return srv.renameGallery("stock", "other") }},
 		{"repoint", func() error { return srv.repointGallery("stock", t.TempDir()) }},
-		{"import over", func() error { _, err := srv.importGallery("stock", "json", strings.NewReader(upload)); return err }},
+		{"import over", func() error { return importNow(srv, "stock", "json", strings.NewReader(upload)) }},
 	} {
 		if err := tc.call(); err == nil || !strings.Contains(err.Error(), "is being exported") {
 			t.Errorf("%s mid-export = %v, want the export named", tc.what, err)
