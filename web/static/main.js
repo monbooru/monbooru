@@ -600,7 +600,7 @@ var viewer = (function () {
     fullscreen: toggleFullscreen,
     bar: function () { closeMenu(); toggleBar(dlg); },
     menu: function () { if (menu.hidden) openMenu(); else closeMenu(); },
-    exit: function () { dlg.close(); },
+    exit: leave,
   };
   var keys = { ' ': 'space', s: 'show', ArrowLeft: 'previous', ArrowRight: 'next', Home: 'first', End: 'last', r: 'restart', l: 'loop', m: 'mute', f: 'fullscreen', b: 'bar', ArrowUp: 'louder', ArrowDown: 'quieter' };
 
@@ -924,6 +924,28 @@ var viewer = (function () {
     press(document.getElementById('viewer-fullscreen'), 'fullscreen', document.fullscreenElement ? 1 : 0);
   }
 
+  function destination() {
+    var id = index >= 0 ? ids[index] : 0;
+    if (!id) return '';
+    if (detailStart) return id === detailStart ? '' : '/images/' + id + detailBack;
+    if (document.querySelector('.thumb-card[data-id="' + id + '"]')) return '';
+    var params = new URLSearchParams(window.location.search);
+    params.delete('page');
+    params.set('at', id);
+    return '/?' + params + '#img-' + id;
+  }
+  function leave() {
+    var url = destination();
+    if (!url) { dlg.close(); return; }
+    pause();
+    window.location.href = url;
+  }
+  function drop() {
+    if (!dlg || !dlg.open) return;
+    index = -1;
+    teardown();
+    dlg.close();
+  }
   function teardown() {
     displayEpoch++;
     preloadEpoch++;
@@ -1011,7 +1033,7 @@ var viewer = (function () {
           return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
         });
         if (side) return;
-        dlg.close();
+        leave();
         var swallow = function (c) { if (c.isTrusted) { c.preventDefault(); c.stopPropagation(); } };
         window.addEventListener('click', swallow, true);
         setTimeout(function () { window.removeEventListener('click', swallow, true); }, 500);
@@ -1021,37 +1043,26 @@ var viewer = (function () {
     dlg.addEventListener('close', function () {
       if (restacks) { restacks--; return; }
       var id = index >= 0 ? ids[index] : 0;
+      var url = destination();
       teardown();
-      if (!id) return;
-      if (detailStart) {
-        if (id !== detailStart) window.location.href = '/images/' + id + detailBack;
-        return;
-      }
+      if (url) { window.location.href = url; return; }
       var cards = Array.from(document.querySelectorAll('.thumb-card'));
-      var card = document.querySelector('.thumb-card[data-id="' + id + '"]');
-      if (card) { setFocused(cards, cards.indexOf(card)); return; }
-      var params = new URLSearchParams(window.location.search);
-      params.delete('page');
-      params.set('at', id);
-      window.location.href = '/?' + params + '#img-' + id;
+      var card = id && document.querySelector('.thumb-card[data-id="' + id + '"]');
+      if (card) setFocused(cards, cards.indexOf(card));
     });
     if (!documentBound) bindDocument();
     return true;
   }
   function bindDocument() {
     documentBound = true;
-    document.body.addEventListener('htmx:beforeHistorySave', function () {
-      if (!dlg || !dlg.open) return;
-      index = -1;
-      teardown();
-      dlg.close();
-    });
+    document.body.addEventListener('htmx:beforeHistorySave', drop);
+    window.addEventListener('pagehide', drop);
     // On the document: a button disabled under focus drops it out of the dialog.
     document.addEventListener('keydown', function (e) {
       if (!dlg || !dlg.open || chorded(e)) return;
-      if (e.key === 'Escape' && !menu.hidden) {
+      if (e.key === 'Escape') {
         e.preventDefault();
-        closeMenu();
+        if (menu.hidden) leave(); else closeMenu();
         return;
       }
       if (zoom.handleKey(e)) return;
@@ -1070,7 +1081,7 @@ var viewer = (function () {
     document.addEventListener('fullscreenchange', function () {
       if (dlg) press(document.getElementById('viewer-fullscreen'), 'fullscreen', document.fullscreenElement ? 1 : 0);
       if (document.fullscreenElement || !dlg) return;
-      if (dlg.open && !leavingFullscreen) dlg.close();
+      if (dlg.open && !leavingFullscreen) leave();
       leavingFullscreen = false;
     });
   }
