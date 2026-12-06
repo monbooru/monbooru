@@ -2,6 +2,7 @@ package tagger
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -398,6 +399,48 @@ func TestWhatAWorkerSaidSurvivesARestartWithItOff(t *testing.T) {
 	if s := statusOf(t, "wd"); s.Available || s.Missing {
 		t.Errorf("wd = %+v, want held but unavailable", s)
 	}
+}
+
+func TestTheCacheFileIsWrittenWhenTheAnswerChanged(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake(t, wd())
+	p := usePool(t, dir, WorkerDef{Name: "a", URL: serve(t, f), Token: "tok"})
+	path := p.cachePath("a")
+	saved := func() time.Time {
+		t.Helper()
+		var c workerCache
+		data, err := os.ReadFile(path)
+		if err == nil {
+			err = json.Unmarshal(data, &c)
+		}
+		if err != nil {
+			return time.Time{}
+		}
+		return c.Seen
+	}
+	waitFor(t, func() bool { return !saved().IsZero() })
+	first := saved()
+
+	p.Refresh(context.Background())
+	p.mu.Lock()
+	scheduled := p.workers[0].seenSaved
+	p.mu.Unlock()
+	if !scheduled.Equal(first) || !saved().Equal(first) {
+		t.Fatalf("the same answer was saved again: file seen %v, scheduled %v, first %v", saved(), scheduled, first)
+	}
+
+	f.Mu.Lock()
+	f.Info.Slots = 5
+	f.Mu.Unlock()
+	p.Refresh(context.Background())
+	waitFor(t, func() bool { return saved().After(first) })
+	second := saved()
+
+	old := seenSaveEvery
+	seenSaveEvery = 0
+	t.Cleanup(func() { seenSaveEvery = old })
+	p.Refresh(context.Background())
+	waitFor(t, func() bool { return saved().After(second) })
 }
 
 func TestARefreshUnderWayWhenTheWorkerIsRemovedLeavesNoCacheFile(t *testing.T) {

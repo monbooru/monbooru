@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -57,6 +58,7 @@ type poolWorker struct {
 	downSince time.Time
 	inUse     int
 	format    string
+	seenSaved time.Time
 	// waking is a job starting an on-demand worker.
 	waking bool
 	// lost is a worker that failed a call since it last answered: an
@@ -164,6 +166,7 @@ func (p *Pool) Set(defs []WorkerDef) {
 		} else {
 			w = &poolWorker{}
 			w.cache = p.loadCache(d.Name)
+			w.seenSaved = w.cache.Seen
 		}
 		w.def = d
 		w.client = worker.Client{BaseURL: d.URL, Token: d.Token, Gateway: d.Gateway, Format: w.format, HTTP: p.httpClient}
@@ -338,10 +341,21 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 	}
 	w.up, w.downSince, w.lost = true, time.Time{}, false
 	w.format, w.client.Format = format, format
+	changed := !sameAnswer(w.cache, next)
 	w.cache = next
 	p.free.Broadcast()
-	go p.saveCache(w, w.def.Name, next)
+	if changed || next.Seen.Sub(w.seenSaved) >= seenSaveEvery {
+		w.seenSaved = next.Seen
+		go p.saveCache(w, w.def.Name, next)
+	}
 	return nil
+}
+
+var seenSaveEvery = 10 * time.Minute
+
+func sameAnswer(a, b workerCache) bool {
+	a.Seen, b.Seen = time.Time{}, time.Time{}
+	return reflect.DeepEqual(a, b)
 }
 
 // Each try waits out a platform that holds a request while it starts a
