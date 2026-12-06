@@ -312,7 +312,7 @@
         hx-on::after-request="onExternalEditResponse(event, 'tag-note-dialog')">
     <p class="dlg-title">Note on <strong style="color:{{catColor .Tag.CategoryColor}}">{{.Tag.Name}}</strong>{{template "webui/dialog_x"}}</p>
     <div class="field">
-      <label for="tag-note-body">Note (max 10000 chars)</label>
+      <label for="tag-note-body">Note</label>
       <textarea id="tag-note-body" name="note" rows="6" maxlength="10000"></textarea>
       {{template "partials/markup_bar.html" (dict "Target" "tag-note-body" "PreviewURL" (printf "/tags/%d/markup/preview" .Tag.ID))}}
     </div>

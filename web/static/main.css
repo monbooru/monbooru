@@ -1029,7 +1029,7 @@ dialog select { max-width: 100%; }
 #translation-dialog .field textarea,
 #tag-note-dialog .field textarea { width: 100%; max-width: none; }
 
-#original-dialog .field textarea { width: 100%; max-width: none; height: 2.2em; }
+#original-dialog .field textarea { width: 100%; max-width: none; }
 
 .source-badge {
   font-size: 10px;

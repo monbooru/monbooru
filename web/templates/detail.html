@@ -117,11 +117,11 @@
       <input type="hidden" id="source-post" name="post_id" value="">
       <p class="dlg-title"><span id="source-dialog-title">Add a source</span>{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Source label (max 200 chars)</label>
+        <label for="source-site-input">Source label</label>
         {{template "suggest_input" dict "Name" "site" "InputID" "source-site-input" "Endpoint" "/internal/source/suggest" "SuggestID" "source-suggest"}}
       </div>
       <div class="field">
-        <label>URL (must start with http:// or https://; max 2048 chars)</label>
+        <label for="source-url-input">URL</label>
         <input id="source-url-input" type="url" name="url" maxlength="2048" placeholder="https://...">
       </div>
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "source"}}
@@ -130,11 +130,11 @@
       <input type="hidden" id="collection-prev" name="prev" value="">
       <p class="dlg-title"><span id="collection-dialog-title">Add to a collection</span>{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Collection label (max 200 chars)</label>
+        <label for="collection-name-input">Collection name</label>
         {{template "suggest_input" dict "Name" "collection" "InputID" "collection-name-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "collection-suggest"}}
       </div>
       <div class="field">
-        <label>Order within collection (optional, 1 or higher)</label>
+        <label for="collection-order-input">Order in the collection (optional)</label>
         <input id="collection-order-input" type="number" name="collection_order" min="1">
       </div>
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "collection"}}
@@ -206,8 +206,8 @@
       <input type="hidden" id="original-site" name="site" value="">
       <p class="dlg-title">Original source: <strong id="original-dialog-site"></strong>{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Where the artist first posted it (one per line; max 2048 chars)</label>
-        <textarea id="original-body" name="original" rows="2" maxlength="2048"></textarea>
+        <label for="original-body">Where the artist first posted it, one URL per line</label>
+        <textarea id="original-body" name="original" rows="3" maxlength="2048"></textarea>
       </div>
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "original"}}
 
