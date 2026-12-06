@@ -224,7 +224,8 @@
     <dialog id="gallery-add-dialog">
       <form hx-post="/settings/galleries" hx-target="#flash-gallery-add" hx-swap="innerHTML"
             hx-encoding="multipart/form-data" class="add-gallery-form"
-            hx-on::before-request="setAddGalleryBusy(this, true)"
+            data-free="{{.DataFree}}"
+            hx-on::before-request="if (importFits(this, event, 'import_file', 'flash-gallery-add')) setAddGalleryBusy(this, true)"
             hx-on::after-request="onAddGalleryResponse(this)">
         <p class="dlg-title">Add a new gallery{{template "webui/dialog_x"}}</p>
         <div class="field">
@@ -342,7 +343,8 @@
   <dialog id="gallery-import-dialog">
     <form id="gallery-import-form" hx-post="" hx-target="#flash-gallery-import" hx-swap="innerHTML"
           hx-encoding="multipart/form-data"
-          hx-on::before-request="setImportBusy(this, true)"
+          data-free="{{.DataFree}}"
+          hx-on::before-request="if (importFits(this, event, 'file', 'flash-gallery-import')) setImportBusy(this, true)"
           hx-on::after-request="onImportResponse(this)">
       <p class="dlg-title">Import into gallery <strong id="gallery-import-src"></strong>{{template "webui/dialog_x"}}</p>
       <div class="field">
@@ -445,6 +447,16 @@
       danger.hidden = false;
       submit.classList.add('btn-danger');
     }
+  }
+  function importFits(form, e, field, flashId) {
+    if (e.target !== form) return false;
+    var file = form.elements[field].files[0];
+    var free = Number(form.dataset.free);
+    if (!file || !free || file.size <= free) return true;
+    e.preventDefault();
+    setFlashText(document.getElementById(flashId), 'err',
+      file.name + ' is ' + humanBytes(file.size) + ' and the data folder has ' + humanBytes(free) + ' free. Nothing was sent.');
+    return false;
   }
   function setImportBusy(form, busy) {
     var submit = form.querySelector('button[type=submit]');

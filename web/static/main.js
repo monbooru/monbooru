@@ -3558,6 +3558,12 @@ document.addEventListener('htmx:beforeSwap', function(e) {
   if (field && e.detail.target && e.detail.target.contains(field)) _inboxUploadFolder = field.value.trim();
 });
 
+function humanBytes(n) {
+  var units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'], i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+
 function initInboxUpload() {
   var dz = document.getElementById('inbox-upload-drop');
   var input = document.getElementById('inbox-upload-file-input');

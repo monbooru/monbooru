@@ -55,7 +55,7 @@ const ExportMinSupported = 1
 // LightManifestVersion does not follow ExportVersion.
 const LightManifestVersion = 1
 
-// MaxImportBytes caps an upload and each document an archive carries;
+// MaxImportBytes caps each document an archive carries;
 // gallery.max_file_size_mb caps only the gallery files.
 const MaxImportBytes = compatibility.MaxDocumentBytes
 

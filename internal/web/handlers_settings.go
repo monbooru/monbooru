@@ -62,6 +62,7 @@ type settingsData struct {
 	BooruEndpoints     booruEndpointsView
 	TokenRevokeNotes   map[string]string
 	UploadFolder       webui.FolderPicker
+	DataFree           int64
 }
 
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +121,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		ScheduleScope:      scheduleScopeView(cfg, taggers, base.MonloaderPaired),
 		ScheduleAutotag:    scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
 		Stats:              s.gatherStats(),
+		DataFree:           dataFree(cfg.Paths.DataPath),
 		ExecutionProviders: config.ExecutionProviders,
 		Workers:            workers,
 		LocalRunning:       s.local.running(),

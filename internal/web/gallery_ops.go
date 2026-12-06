@@ -150,7 +150,6 @@ func (s *Server) gallerySwitchHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, galleryio.MaxImportBytes)
 	mr, err := r.MultipartReader()
 	if err != nil {
 		writeInlineFlash(w, "err", "bad form data: "+err.Error())

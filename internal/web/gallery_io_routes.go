@@ -171,8 +171,6 @@ func readFieldsToFile(mr *multipart.Reader) (map[string]string, *multipart.Part,
 func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	r.Body = http.MaxBytesReader(w, r.Body, galleryio.MaxImportBytes)
-
 	mr, err := r.MultipartReader()
 	if err != nil {
 		writeInlineFlash(w, "err", "expected multipart/form-data")
