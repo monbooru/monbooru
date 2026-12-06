@@ -23,7 +23,7 @@
         {{end}}
         <form hx-post="/relations/reset-skipped" hx-target="#flash-relations" hx-swap="innerHTML"
               hx-on::after-request="if(event.detail.successful){setTimeout(function(){window.location.reload()},1500)}"
-              hx-confirm="Move every skipped pair back to the unresolved queue?"
+              hx-confirm="Move every skipped pair back to the unresolved queue?" data-confirm-note=""
               data-confirm-ok="Reset"
               style="display:inline">
           <button type="submit" class="btn-sm"{{if eq .Counts.QueueSkipped 0}} disabled title="No skipped pairs to reset"{{else}} title="Put skipped pairs back in the list"{{end}}>Reset skipped{{if gt .Counts.QueueSkipped 0}} ({{.Counts.QueueSkipped}}){{end}}</button>

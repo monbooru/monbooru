@@ -80,7 +80,7 @@
       <span class="alias-badge" title="Marked distinct: same name, different things">distinct</span>
       <button type="button" class="btn-link-accent"
               hx-delete="/tags/{{$.Tag.ID}}/distinct/{{.ID}}"
-              hx-confirm="Count {{$.Tag.CategoryName}}:{{$.Tag.Name}} and {{.CategoryName}}:{{.Name}} as a conflict again?"
+              hx-confirm="Count {{$.Tag.CategoryName}}:{{$.Tag.Name}} and {{.CategoryName}}:{{.Name}} as a conflict again?" data-confirm-note=""
               data-confirm-ok="Unmark"
               title="Count this pair as a conflict again">[×]</button>
       {{else}}
@@ -399,7 +399,7 @@ function postTagPTRPull(params) {
 }
 
 function pullTagPTR(okLabel, question) {
-  showConfirm(question, function() { postTagPTRPull(null); }, null, okLabel);
+  showConfirm(question, function() { postTagPTRPull(null); }, null, okLabel, null, false, '');
 }
 
 function pullTagPTRAs(spelling) {

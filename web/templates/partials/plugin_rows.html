@@ -51,7 +51,7 @@
       {{if .Companion}}<button type="submit" form="monloader-urls" class="btn-sm">Save</button>{{end}}
       {{if .Installed}}
       <form hx-post="/settings/plugins/{{.Name}}/{{if .Enabled}}stop{{else}}start{{end}}" hx-target="#plugin-rows" hx-swap="outerHTML"
-            {{if not .Enabled}}hx-confirm="Run {{.Command}}?" data-confirm-ok="Enable"{{end}} style="display:inline">
+            {{if not .Enabled}}hx-confirm="Run {{.Command}}?" data-confirm-note="" data-confirm-ok="Enable"{{end}} style="display:inline">
         <button type="submit" class="btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
       </form>
       {{end}}

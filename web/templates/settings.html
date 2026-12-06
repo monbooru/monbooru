@@ -9,6 +9,7 @@
                   {{if .JobKick}}hx-on::after-request="if(event.detail.successful){refreshJobStatus()}"
                   {{end}}{{if .Confirm}}hx-confirm="{{.Confirm}}"
                   {{if .ConfirmDanger}}data-confirm-danger="{{.ConfirmDanger}}"
+                  {{else if not .Danger}}data-confirm-note="{{with .ConfirmNote}}{{.}}{{end}}"
                   {{end}}data-confirm-ok="{{.ConfirmOK}}"
                   {{end}}style="display:inline">
               <button type="submit" class="{{if .Danger}}btn-danger {{end}}btn-sm{{if .Accent}} {{.Accent}}{{end}}"{{if .MlGated}} data-peer-title=""{{end}}{{if .Disabled}} disabled title="{{.DisabledReason}}"{{end}}>{{.Verb}}</button>
@@ -1015,11 +1016,11 @@
           <div class="table-scroll">
           <table class="maintenance-table">
             <tbody>
-              {{template "maintenance_row" dict "Title" "Missing images" "Desc" "Forget images whose file is gone from disk, with their tags and notes" "View" "/?q=missing:true" "URL" "/settings/maintenance/prune-missing" "Verb" "Remove" "Danger" true "Confirm" "Remove the images marked missing whose file is gone from disk?" "ConfirmDanger" "Tags on those images are removed too. An image whose file is still on disk is kept. Re-mounting the gallery volume before removing them restores the files." "ConfirmOK" "Remove"}}
+              {{template "maintenance_row" dict "Title" "Missing images" "Desc" "Forget images whose file is gone from disk, with their tags and notes" "View" "/?q=missing:true" "URL" "/settings/maintenance/prune-missing" "Verb" "Remove" "Danger" true "Confirm" "Remove the images marked missing whose file is gone from disk?" "ConfirmDanger" "Tags on those images are removed too. An image whose file is still on disk is kept." "ConfirmOK" "Remove"}}
               {{template "maintenance_row" dict "Title" "Orphaned thumbnails" "Desc" "Remove thumbnail files with no matching image" "URL" "/settings/maintenance/prune-orphaned-thumbnails" "Verb" "Remove" "Confirm" "Remove every thumbnail file with no matching image?" "ConfirmOK" "Remove"}}
               {{template "maintenance_row" dict "Title" "Empty folders" "Desc" "List empty folders in the gallery, then remove the ones you pick" "URL" "/settings/maintenance/empty-folders" "Verb" "Scan" "Mark" "report"}}
               {{template "maintenance_row" dict "Title" "Apply destination" "Desc" "Rename and file the images already in the gallery the way Where received files go names new ones" "Dialog" "apply-dest-dialog" "Verb" "Preview" "Mark" "long job"}}
-              {{template "maintenance_row" dict "Title" "Rebuild thumbnails" "Desc" "Regenerate thumbnail files for every image" "URL" "/settings/maintenance/rebuild-thumbnails" "Verb" "Rebuild" "Mark" "long job" "JobKick" true "Confirm" "Rebuild thumbnails for every image in this gallery?" "ConfirmDanger" "Long-running job; blocks other jobs until it finishes." "ConfirmOK" "Rebuild"}}
+              {{template "maintenance_row" dict "Title" "Rebuild thumbnails" "Desc" "Regenerate thumbnail files for every image" "URL" "/settings/maintenance/rebuild-thumbnails" "Verb" "Rebuild" "Mark" "long job" "JobKick" true "Confirm" "Rebuild thumbnails for every image in this gallery?" "ConfirmNote" "Other jobs wait until it finishes." "ConfirmOK" "Rebuild"}}
             </tbody>
           </table>
           </div>
@@ -1047,11 +1048,11 @@
           <div class="table-scroll">
           <table class="maintenance-table">
             <tbody>
-              {{template "maintenance_row" dict "Title" "Compute hashes" "Desc" "Compute the hashes used to find look-alikes and known images, for images missing them" "URL" "/settings/maintenance/compute-hashes" "Verb" "Compute" "Mark" "long job" "JobKick" true "Confirm" "Compute the missing perceptual hashes and md5 digests?" "ConfirmDanger" "The md5 pass reads every file in the gallery from disk. Long-running; blocks other jobs until it finishes. Safe to cancel and resume." "ConfirmOK" "Compute"}}
-              {{template "maintenance_row" dict "Title" "Meta tags" "Desc" "Add highres, animated, greyscale... to existing images; new images get them automatically" "URL" "/settings/maintenance/meta-tags" "Verb" "Generate" "Mark" "long job" "JobKick" true "Confirm" "Derive meta tags for every image in this gallery?" "ConfirmDanger" "Reads a thumbnail per image. Long-running; blocks other jobs until it finishes. Safe to cancel and resume." "ConfirmOK" "Generate"}}
+              {{template "maintenance_row" dict "Title" "Compute hashes" "Desc" "Compute the hashes used to find look-alikes and known images, for images missing them" "URL" "/settings/maintenance/compute-hashes" "Verb" "Compute" "Mark" "long job" "JobKick" true "Confirm" "Compute the missing perceptual hashes and md5 digests?" "ConfirmNote" "The md5 pass reads every file in the gallery from disk. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Compute"}}
+              {{template "maintenance_row" dict "Title" "Meta tags" "Desc" "Add highres, animated, greyscale... to existing images; new images get them automatically" "URL" "/settings/maintenance/meta-tags" "Verb" "Generate" "Mark" "long job" "JobKick" true "Confirm" "Derive meta tags for every image in this gallery?" "ConfirmNote" "Reads a thumbnail per image. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Generate"}}
               {{template "maintenance_row" dict "Title" "Remove meta tags" "Desc" "Remove those tags again; a tag a source also added stays" "URL" "/settings/maintenance/meta-tags/remove" "Verb" "Remove" "Mark" "long job" "Danger" true "JobKick" true "Confirm" "Remove every meta tag monbooru derived?" "ConfirmDanger" "Tags you added by hand, and tags a source also vouches for, are kept." "ConfirmOK" "Remove"}}
-              {{template "maintenance_row" dict "Title" "Index ComfyUI workflows" "Desc" "Rebuild what comfyui: searches look through; new images are indexed automatically" "URL" "/settings/maintenance/index-workflows" "Verb" "Index" "Mark" "long job" "JobKick" true "Confirm" "Rebuild the ComfyUI workflow index?" "ConfirmDanger" "Re-reads every stored workflow. Long-running; blocks other jobs until it finishes. Safe to cancel and resume." "ConfirmOK" "Index"}}
-              {{template "maintenance_row" dict "Title" "Re-extract metadata" "Desc" "Read prompts and generation settings from every file again" "URL" "/settings/maintenance/re-extract-metadata" "Verb" "Re-extract" "Mark" "long job" "Confirm" "Re-parse metadata for every image in this gallery?" "ConfirmDanger" "Long-running job; blocks other jobs until it finishes." "ConfirmOK" "Re-extract"}}
+              {{template "maintenance_row" dict "Title" "Index ComfyUI workflows" "Desc" "Rebuild what comfyui: searches look through; new images are indexed automatically" "URL" "/settings/maintenance/index-workflows" "Verb" "Index" "Mark" "long job" "JobKick" true "Confirm" "Rebuild the ComfyUI workflow index?" "ConfirmNote" "Re-reads every stored workflow. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Index"}}
+              {{template "maintenance_row" dict "Title" "Re-extract metadata" "Desc" "Read prompts and generation settings from every file again" "URL" "/settings/maintenance/re-extract-metadata" "Verb" "Re-extract" "Mark" "long job" "Confirm" "Re-parse metadata for every image in this gallery?" "ConfirmNote" "Other jobs wait until it finishes." "ConfirmOK" "Re-extract"}}
             </tbody>
           </table>
           </div>
@@ -1063,7 +1064,7 @@
           <div class="table-scroll">
           <table class="maintenance-table">
             <tbody>
-              {{template "maintenance_row" dict "Title" "Look up unsourced images" "Accent" "peer-accent" "Desc" "Run the scheduled lookup now on the images that are due" "URL" "/settings/maintenance/lookup-due" "Verb" "Look up" "JobKick" true "Confirm" "Look up the images that are due now?" "ConfirmDanger" "Online lookups count against monloader's daily budget." "ConfirmOK" "Look up" "Disabled" (not .MonloaderUsable) "DisabledReason" (monloaderOffReason .MonloaderConn) "MlGated" true}}
+              {{template "maintenance_row" dict "Title" "Look up unsourced images" "Accent" "peer-accent" "Desc" "Run the scheduled lookup now on the images that are due" "URL" "/settings/maintenance/lookup-due" "Verb" "Look up" "JobKick" true "Confirm" "Look up the images that are due now?" "ConfirmNote" "Online lookups count against monloader's daily budget." "ConfirmOK" "Look up" "Disabled" (not .MonloaderUsable) "DisabledReason" (monloaderOffReason .MonloaderConn) "MlGated" true}}
             </tbody>
           </table>
           </div>
@@ -1075,7 +1076,7 @@
           <div class="table-scroll">
           <table class="maintenance-table">
             <tbody>
-              {{template "maintenance_row" dict "Title" "Vacuum database" "Desc" "Shrink the database file after deleting many images" "URL" "/settings/maintenance/vacuum-db" "Verb" "Vacuum" "Mark" "long job" "Confirm" "Compact the SQLite database now?" "ConfirmDanger" "Holds a database lock for the duration of the VACUUM; other jobs and queries will wait." "ConfirmOK" "Vacuum"}}
+              {{template "maintenance_row" dict "Title" "Vacuum database" "Desc" "Shrink the database file after deleting many images" "URL" "/settings/maintenance/vacuum-db" "Verb" "Vacuum" "Mark" "long job" "Confirm" "Compact the SQLite database now?" "ConfirmNote" "Edits and other jobs wait until it finishes." "ConfirmOK" "Vacuum"}}
               {{template "maintenance_row" dict "Title" "Free memory" "Desc" "Release memory monbooru holds, and the local worker's model" "URL" "/settings/maintenance/free-memory" "Verb" "Free"}}
             </tbody>
           </table>
@@ -1158,7 +1159,7 @@
     <div id="apply-dest-dialog-flash"></div>
     <form hx-post="/settings/maintenance/apply-destination" hx-target="#apply-dest-dialog-flash" hx-swap="innerHTML"
           hx-confirm="Rename and move the images that do not follow the received-file destination?"
-          data-confirm-danger="Long-running job; blocks other jobs until it finishes."
+          data-confirm-danger="Other jobs wait until it finishes."
           data-confirm-ok="Apply"
           hx-on::after-request="onMaintenanceDialogStarted('apply-dest-dialog')">
       {{template "dialog_actions" dict "ID" "apply-dest-dialog" "Submit" "Apply"}}

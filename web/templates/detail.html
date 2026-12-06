@@ -605,7 +605,7 @@
                   {{else}}disabled title="{{monloaderOffReason .MonloaderConn}}"
                   {{end}}hx-post="/images/{{.Image.ID}}/lookup" hx-vals='{"backend":"booru"}'
                   hx-target="#fetch-pending" hx-swap="innerHTML"
-                  hx-confirm="Find tags for this file on online boorus?"
+                  hx-confirm="Find tags for this file on online boorus?" data-confirm-note=""
                   data-confirm-ok="Lookup online boorus">Lookup online boorus</button>
           {{end}}
         </form>
