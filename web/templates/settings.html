@@ -226,7 +226,8 @@
             hx-encoding="multipart/form-data" class="add-gallery-form"
             data-free="{{.DataFree}}"
             hx-on::before-request="if (importFits(this, event, 'import_file', 'flash-gallery-add')) setAddGalleryBusy(this, true)"
-            hx-on::after-request="onAddGalleryResponse(this)">
+            hx-on:htmx:xhr:progress="showImportProgress(this, event)"
+            hx-on::after-request="onAddGalleryResponse(this, event)">
         <p class="dlg-title">Add a new gallery{{template "webui/dialog_x"}}</p>
         <div class="field">
           <label>Name</label>
@@ -251,6 +252,7 @@
           <label>Import file (.db / .json / .zip)</label>
           <input type="file" name="import_file" accept=".db,.sqlite,.json,.zip">
         </div>
+        <p class="field-hint" data-import-progress hidden></p>
         <div id="flash-gallery-add"></div>
         {{template "dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
       </form>
@@ -275,13 +277,16 @@
       if (!toggle.checked) file.value = '';
     }
     function setAddGalleryBusy(form, busy) {
+      startImportProgress(form, busy && form.elements.import_file.files.length > 0);
       var submit = form.querySelector('button[type=submit]');
       if (!submit) return;
       submit.disabled = busy;
       submit.textContent = busy ? 'Adding…' : 'Add';
     }
-    function onAddGalleryResponse(form) {
+    function onAddGalleryResponse(form, e) {
+      if (e.target !== form) return;
       setAddGalleryBusy(form, false);
+      explainImportFailure('flash-gallery-add', e);
       reloadWithGalleryFlash('flash-gallery-add', 'gallery-add-dialog', '.flash-ok');
     }
     </script>
@@ -345,7 +350,8 @@
           hx-encoding="multipart/form-data"
           data-free="{{.DataFree}}"
           hx-on::before-request="if (importFits(this, event, 'file', 'flash-gallery-import')) setImportBusy(this, true)"
-          hx-on::after-request="onImportResponse(this)">
+          hx-on:htmx:xhr:progress="showImportProgress(this, event)"
+          hx-on::after-request="onImportResponse(this, event)">
       <p class="dlg-title">Import into gallery <strong id="gallery-import-src"></strong>{{template "webui/dialog_x"}}</p>
       <div class="field">
         <label><input type="radio" name="mode" value="merge" checked onchange="syncImportModeFields()"> Merge: add tags from the uploaded file, and images too when it carries their files (.zip)</label>
@@ -362,7 +368,7 @@
         <label>File (.db, .json, or .zip)</label>
         <input type="file" name="file" accept=".db,.sqlite,.json,.zip" required>
       </div>
-      <p id="gallery-import-wait" class="field-hint" hidden>Uploading and restoring the database. On large galleries this can take a few minutes; keep this tab open.</p>
+      <p class="field-hint" data-import-progress hidden></p>
       <div id="flash-gallery-import"></div>
       {{template "dialog_actions" dict "ID" "gallery-import-dialog" "Submit" "Import" "Class" "btn-danger"}}
     </form>
@@ -458,13 +464,41 @@
       file.name + ' is ' + humanBytes(file.size) + ' and the data folder has ' + humanBytes(free) + ' free. Nothing was sent.');
     return false;
   }
+  var importSending = false;
+  function startImportProgress(form, on) {
+    var hint = form.querySelector('[data-import-progress]');
+    importSending = on;
+    hint.hidden = !on;
+    hint.textContent = on ? 'Uploading...' : '';
+  }
+  function showImportProgress(form, e) {
+    if (e.target !== form || !importSending || !e.detail.lengthComputable || !e.detail.total) return;
+    var hint = form.querySelector('[data-import-progress]');
+    if (e.detail.loaded < e.detail.total) {
+      hint.textContent = 'Uploading: ' + humanBytes(e.detail.loaded) + ' of ' + humanBytes(e.detail.total) +
+        ' (' + Math.floor(100 * e.detail.loaded / e.detail.total) + '%). Keep this tab open.';
+      return;
+    }
+    importSending = false;
+    hint.textContent = 'Uploaded. monbooru is reading the file; a large one takes a few minutes. You can close this tab: the import carries on.';
+  }
+  function explainImportFailure(flashId, e) {
+    if (e.detail.successful) return;
+    var status = e.detail.xhr ? e.detail.xhr.status : 0;
+    setFlashText(document.getElementById(flashId), 'err',
+      status === 413 ? 'Refused as too large by a proxy in front of monbooru: raise its upload limit, or open monbooru at its own address.'
+        : status === 502 || status === 504 ? 'A proxy in front of monbooru stopped waiting (HTTP ' + status + '). The import may still be running.'
+        : status ? 'The import failed (HTTP ' + status + ').'
+        : 'The connection was lost. If the upload was not finished, nothing was imported.');
+  }
+  window.addEventListener('beforeunload', function(e) { if (importSending) e.preventDefault(); });
   function setImportBusy(form, busy) {
     var submit = form.querySelector('button[type=submit]');
     submit.disabled = busy;
     submit.textContent = busy ? 'Importing…' : 'Import';
     form.querySelector('input[name=file]').disabled = busy;
     form.querySelector('input[name=confirm_name]').disabled = busy;
-    document.getElementById('gallery-import-wait').hidden = !busy;
+    startImportProgress(form, busy);
   }
 
   // A dialog flash matching sel moves to #flash-galleries across the
@@ -480,8 +514,10 @@
 
   // A successful import reloads the page to repaint the table, and the
   // summary rides the stash.
-  function onImportResponse(form) {
+  function onImportResponse(form, e) {
+    if (e.target !== form) return;
     setImportBusy(form, false);
+    explainImportFailure('flash-gallery-import', e);
     reloadWithGalleryFlash('flash-gallery-import', 'gallery-import-dialog', '.flash-ok');
   }
 
