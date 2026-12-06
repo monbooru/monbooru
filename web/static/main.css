@@ -791,6 +791,10 @@ body.marquee-active { user-select: none; }
 .tag-name-cell a:hover { text-decoration: underline; }
 .tag-row.focused { outline: 1px solid var(--link); outline-offset: -1px; }
 .tag-table .tag-name-cell { min-width: 140px; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 901px) {
+  .tag-table:has(.merge-arrow):not(:has(.tag-implied-edit)) .tag-name-cell { min-width: 290px; }
+  .tag-table:has(.merge-arrow):not(:has(.tag-implied-edit)) .tag-implied-cell { min-width: 0; width: 1%; }
+}
 .tag-name-line { display: flex; align-items: baseline; min-width: 0; }
 .tag-name-line > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tag-name-line > .alias-badge, .tag-name-line > .merge-arrow { flex: none; }
