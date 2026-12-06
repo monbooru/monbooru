@@ -665,11 +665,15 @@ func (s *Server) taggerLanes(tag *models.Tag, aliases []models.Tag, catColor fun
 	reaches := func(v tagger.LabelView, name, cat string) bool {
 		return v.TagName == name && (v.Muted || v.CatName == cat)
 	}
+	names := map[string]bool{tag.Name: true}
+	for _, a := range aliases {
+		names[a.Name] = true
+	}
 	for _, t := range tagger.DiscoverTaggers(cfg) {
 		if t.Malformed {
 			continue
 		}
-		views, err := tagger.BrowseLabels(s.dataPath(), t.Name, catIDs)
+		views, err := tagger.LabelsNamed(s.dataPath(), t.Name, catIDs, names)
 		if err != nil {
 			continue
 		}

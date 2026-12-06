@@ -20,6 +20,14 @@ type LabelView struct {
 // The single_general inferred-category lift needs a job's database, so
 // those labels show their static routing.
 func BrowseLabels(dataPath, taggerName string, catIDs map[string]int64) ([]LabelView, error) {
+	return labelViews(dataPath, taggerName, catIDs, nil)
+}
+
+func LabelsNamed(dataPath, taggerName string, catIDs map[string]int64, names map[string]bool) ([]LabelView, error) {
+	return labelViews(dataPath, taggerName, catIDs, names)
+}
+
+func labelViews(dataPath, taggerName string, catIDs map[string]int64, names map[string]bool) ([]LabelView, error) {
 	h, ok := CurrentPool().heldModel(taggerName)
 	if !ok {
 		return nil, fmt.Errorf("no worker holds tagger %q", taggerName)
@@ -32,7 +40,10 @@ func BrowseLabels(dataPath, taggerName string, catIDs map[string]int64) ([]Label
 	overlay := compileEntries(OverlayDispatchRules(dataPath, taggerName), catIDs)
 	empty := &DispatchTable{}
 
-	out := make([]LabelView, 0, len(labels))
+	var out []LabelView
+	if names == nil {
+		out = make([]LabelView, 0, len(labels))
+	}
 	for _, l := range labels {
 		if l.placeholder {
 			continue
@@ -44,17 +55,19 @@ func BrowseLabels(dataPath, taggerName string, catIDs map[string]int64) ([]Label
 		} else if rule, ok = embedded[l.name]; ok {
 			v.Rule = "default"
 		}
-		if ok {
-			if rule.Drop {
-				v.Muted = true
-			} else {
-				v.CatName = rule.CatName
-				if rule.Name != "" {
-					v.TagName = rule.Name
-				}
-			}
-		} else {
+		if ok && !rule.Drop && rule.Name != "" {
+			v.TagName = rule.Name
+		}
+		if names != nil && !names[v.TagName] {
+			continue
+		}
+		switch {
+		case !ok:
 			v.CatName = resolveCategory(h.labels, l, catIDs, empty).catName
+		case rule.Drop:
+			v.Muted = true
+		default:
+			v.CatName = rule.CatName
 		}
 		out = append(out, v)
 	}

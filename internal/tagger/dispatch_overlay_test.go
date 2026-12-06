@@ -154,6 +154,30 @@ func TestBrowseLabels_FollowsAnOverlayEdit(t *testing.T) {
 	}
 }
 
+func TestLabelsNamed_IsBrowseLabelsCutToTheNames(t *testing.T) {
+	useFakeWorker(t, fakeModel{name: "wd-swinv2", labels: labelsOf("1girl", "solo", "alone", "engrish"),
+		mappings: []worker.Mapping{{Source: "alone", Category: "general", Name: "solo"}, {Source: "engrish", Category: ""}}})
+	dataPath := t.TempDir()
+	all, err := BrowseLabels(dataPath, "wd-swinv2", canonicalCatIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{"solo": true, "engrish": true}
+	var want []LabelView
+	for _, v := range all {
+		if names[v.TagName] {
+			want = append(want, v)
+		}
+	}
+	got, err := LabelsNamed(dataPath, "wd-swinv2", canonicalCatIDs, names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 3 || !slices.Equal(got, want) {
+		t.Errorf("LabelsNamed = %+v, want the renamed, the plain and the muted label in source order: %+v", got, want)
+	}
+}
+
 func TestBrowseLabels_ATaggerNoWorkerHoldsIsAnError(t *testing.T) {
 	useFakeWorker(t)
 	if _, err := BrowseLabels(t.TempDir(), "gone", canonicalCatIDs); err == nil {
