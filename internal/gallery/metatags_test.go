@@ -62,6 +62,27 @@ func TestMetaTagsFor_Vocabulary(t *testing.T) {
 	}
 }
 
+func TestMetaTagsFor_StayWithinTheUntaggedBound(t *testing.T) {
+	names := map[string]bool{}
+	for _, dims := range [][2]int{{20000, 20000}, {100, 100}, {5000, 1000}, {1000, 5000}, {0, 0}} {
+		for _, ft := range []string{"mp4", "gif", "png", "webp", "avif", "jxl", "jpeg"} {
+			f := metaFacts{Width: dims[0], Height: dims[1], FileType: ft}
+			v := reflect.ValueOf(&f).Elem()
+			for i := range v.NumField() {
+				if v.Field(i).Kind() == reflect.Bool {
+					v.Field(i).SetBool(true)
+				}
+			}
+			for _, n := range metaTagsFor(f) {
+				names[n] = true
+			}
+		}
+	}
+	if len(names) > models.MaxDerivedMetaTags {
+		t.Errorf("metaTagsFor can write %d names, models.MaxDerivedMetaTags is %d", len(names), models.MaxDerivedMetaTags)
+	}
+}
+
 func TestAnimatedGIF_CountsFrames(t *testing.T) {
 	dir := t.TempDir()
 	one := writeGIF(t, dir, "one.gif", 1)

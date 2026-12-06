@@ -6338,6 +6338,36 @@ func TestExecute_TaggedSkipsTheDerivedTags(t *testing.T) {
 			t.Errorf("%s total = %d, want %d", q, res.Total, want)
 		}
 	}
+
+	small := " INDEXED BY idx_images_tag_count_visible"
+	if got := sortIndexHint(database, Parse("tagged:false"), "newest", false, false); got != small {
+		t.Errorf("tagged:false hint = %q, want %q", got, small)
+	}
+	if got := sortIndexHint(database, Parse("autotagged:false"), "newest", false, false); got == small {
+		t.Errorf("autotagged:false hint = %q: an image with no auto tag can carry any number of tags", got)
+	}
+	bounded := func() bool {
+		where, _, _ := buildWhereDB(Parse("tagged:false"), testSource(database))
+		return strings.Contains(where, counts.UntaggedBound)
+	}
+	if !bounded() {
+		t.Error("tagged:false over few candidates carries no tag_count bound")
+	}
+	seedVisibleRows(t, database, smallSetMaxRows)
+	if bounded() {
+		t.Error("tagged:false past the cap carries the tag_count bound into the covering walk")
+	}
+	if got := sortIndexHint(database, Parse("tagged:false"), "newest", false, false); got != " INDEXED BY idx_images_ingested_visible" {
+		t.Errorf("tagged:false past the cap: hint = %q", got)
+	}
+	var unbounded int
+	if err := database.Read.QueryRow(`SELECT COUNT(*) FROM images i WHERE is_missing = 0
+		AND NOT EXISTS (SELECT 1 FROM image_tags it WHERE it.image_id = i.id AND ` + notDerivedMeta + `)`).Scan(&unbounded); err != nil {
+		t.Fatal(err)
+	}
+	if res := mustExecute(t, database, Query{Expr: Parse("tagged:false"), Page: 1, Limit: 40}); res.Total != unbounded || unbounded != smallSetMaxRows+1 {
+		t.Errorf("tagged:false total = %d, unbounded count %d, want %d", res.Total, unbounded, smallSetMaxRows+1)
+	}
 }
 
 func testHandle(database *db.DB, galleryPath, thumbnailsPath string) gallery.Handle {

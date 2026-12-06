@@ -82,28 +82,33 @@ const smallSetMaxRows = 5000
 // while they are few: the walk would test most of the library to fill a
 // page of them.
 func smallSetIndexHint(database *db.DB, expr Expr) string {
-	if database == nil {
-		return ""
-	}
 	hint := ""
 	WalkAndedLeaves(expr, func(e Expr) {
 		f, ok := e.(FilterExpr)
 		if !ok || hint != "" {
 			return
 		}
-		index, cond, args := smallSetCandidates(f)
-		if index == "" {
-			return
-		}
-		var n int
-		if err := database.Read.QueryRow(
-			"SELECT COUNT(*) FROM (SELECT 1 FROM images i INDEXED BY "+index+" WHERE "+cond+" LIMIT ?)",
-			append(args, smallSetMaxRows+1)...,
-		).Scan(&n); err == nil && n <= smallSetMaxRows {
+		if index, cond, args := smallSetCandidates(f); index != "" && fewCandidates(database, index, cond, args) {
 			hint = " INDEXED BY " + index
 		}
 	})
 	return hint
+}
+
+func fewCandidates(database *db.DB, index, cond string, args []any) bool {
+	if database == nil {
+		return false
+	}
+	var n int
+	err := database.Read.QueryRow(
+		"SELECT COUNT(*) FROM (SELECT 1 FROM images i INDEXED BY "+index+" WHERE "+cond+" LIMIT ?)",
+		append(args, smallSetMaxRows+1)...,
+	).Scan(&n)
+	return err == nil && n <= smallSetMaxRows
+}
+
+func untaggedCandidates() (index, cond string, args []any) {
+	return "idx_images_tag_count_visible", "i.is_missing = 0 AND " + counts.UntaggedBound, nil
 }
 
 func smallSetCandidates(f FilterExpr) (index, cond string, args []any) {
@@ -116,6 +121,11 @@ func smallSetCandidates(f FilterExpr) (index, cond string, args []any) {
 			return "", "", nil
 		}
 		return "idx_images_tag_count_visible", "i.is_missing = 0 AND " + cond, sub.args
+	}
+	if f.Key == "tagged" {
+		if v, ok := searchkw.ParseBool(f.Val); ok && !v {
+			return untaggedCandidates()
+		}
 	}
 	return "", "", nil
 }
@@ -1285,8 +1295,17 @@ func (b *whereBuilder) buildSeedFilter(e FilterExpr) string {
 
 // The booleans leave out monbooru's derived meta tags, which nobody
 // tagged; tagged:monbooru still finds them through the ledger.
+// The bound only pays while few images fall under it: past that, it would
+// fetch the row of every image a covering walk tests.
 func (b *whereBuilder) buildTaggedFilter(e FilterExpr) string {
-	return b.boolTagsPredicate(notDerivedMeta, "", e.Val)
+	pred := b.boolTagsPredicate(notDerivedMeta, "", e.Val)
+	if v, ok := searchkw.ParseBool(e.Val); !ok || v {
+		return pred
+	}
+	if index, cond, args := untaggedCandidates(); fewCandidates(b.db, index, cond, args) {
+		return "(" + counts.UntaggedBound + " AND " + pred + ")"
+	}
+	return pred
 }
 
 // IS NOT, not !=: a UI add leaves tagger_name NULL, and NULL != 'x' is NULL.

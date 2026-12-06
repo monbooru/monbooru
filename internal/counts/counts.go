@@ -49,12 +49,16 @@ func (c *Tallies) cachedCount(slot *atomic.Pointer[stampedCount], stamp *atomic.
 	return n, true
 }
 
+// UntaggedBound holds every image that carries only derived meta rows,
+// so it bounds the untagged ones to idx_images_tag_count_visible.
+var UntaggedBound = fmt.Sprintf("i.tag_count <= %d", models.MaxDerivedMetaTags)
+
 // UntaggedVisibleCount must leave out the derived meta rows exactly as
 // the tagged: filter does, or the header count disagrees with the grid.
 func (c *Tallies) UntaggedVisibleCount() (int, bool) {
 	return c.cachedCount(&c.untaggedVisible, &c.gen,
 		`SELECT COUNT(*) FROM images i
-		 WHERE is_missing = 0
+		 WHERE is_missing = 0 AND `+UntaggedBound+`
 		   AND NOT EXISTS (SELECT 1 FROM image_tags it WHERE it.image_id = i.id
 		                    AND it.tagger_name IS NOT '`+models.TagSourceMonbooru+`')`)
 }

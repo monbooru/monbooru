@@ -37,6 +37,8 @@ const (
 	// TagSourceMonbooru attributes the meta tags monbooru derives from a
 	// file's own properties.
 	TagSourceMonbooru = "monbooru"
+	// MaxDerivedMetaTags bounds the tags an image nobody tagged can carry.
+	MaxDerivedMetaTags = 14
 )
 
 // MediaKinds lists every bucket MediaKind returns.
