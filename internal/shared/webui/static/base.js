@@ -399,6 +399,17 @@ document.body.addEventListener('htmx:sendError', function(e) {
   showUnansweredNotice();
 });
 
+// htmx swaps no error status, so a refused action would say nothing. A
+// handler that shows the refusal itself cancels the event.
+document.body.addEventListener('htmx:responseError', function(e) {
+  const xhr = e.detail.xhr;
+  const trigger = e.detail.elt && e.detail.elt.getAttribute && e.detail.elt.getAttribute('hx-trigger');
+  if (e.defaultPrevented || !xhr || xhr.status === 401 || xhr.status === 403 || (trigger && trigger.indexOf('every') !== -1)) return;
+  const plain = (xhr.getResponseHeader('Content-Type') || '').indexOf('text/plain') === 0;
+  const el = showPageNotice((plain && xhr.responseText.trim()) || 'The server refused that (' + xhr.status + ').');
+  if (el) el.dataset.session = '1';
+});
+
 function showUnansweredNotice() {
   const el = showPageNotice('The server did not answer: nothing was saved. Retry once it is back.');
   if (el) el.dataset.session = '1';
