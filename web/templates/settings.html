@@ -26,9 +26,9 @@
     <a href="#general">General</a>
     <a href="#galleries">Galleries</a>
     <a href="#plugins">Plugins<span id="settings-pair-count" class="nav-count">{{with len .PluginPairing.Pending}} ({{.}}){{end}}</span></a>
-    <a href="#tagger">Tagger<span id="settings-worker-count" class="nav-count">{{with len .Workers.Pending}} ({{.}}){{end}}</span></a>
+    <a href="#tagger">Auto-Tagger<span id="settings-worker-count" class="nav-count">{{with len .Workers.Pending}} ({{.}}){{end}}</span></a>
     <a href="#relations">Relations</a>
-    <a href="#auth">Auth</a>
+    <a href="#auth">Authentication</a>
     <a href="#maintenance">Maintenance</a>
     <a href="#schedule">Schedule</a>
     <a href="#stats">Stats</a>
@@ -627,7 +627,6 @@
   <section id="tagger" class="settings-section">
     <div class="settings-section-header">
       <h3>Auto-Tagger</h3>
-      <p class="field-hint">Settings for the workers and the tagging models.</p>
       {{template "partials/tagger_mode_badge.html" (dict "Provider" .TaggerProvider "None" .Workers.None)}}
     </div>
     <div id="flash-tagger" data-action-flash role="status"></div>
@@ -660,7 +659,7 @@
     {{end}}
     {{if not .Workers.None}}
     <div class="settings-sub">
-      <h4>Taggers list</h4>
+      <h4>Taggers</h4>
       {{if $rows}}
       <div class="table-scroll">
       <table class="tagger-table stack-table">
@@ -949,7 +948,7 @@
   </section>
 
   <section id="relations" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "Relations" "Hint" "Settings for duplicate and similar image detection."}}
+    {{template "webui/settings_section_header" dict "Title" "Relations"}}
     <div id="flash-relations-settings"></div>
     <form hx-post="/settings/relations" hx-target="#flash-relations-settings" hx-swap="innerHTML">
       <div class="settings-cols">
