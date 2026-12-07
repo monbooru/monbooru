@@ -516,6 +516,11 @@ a.btn-sm:hover { text-decoration: none; }
 .status-badge.status-off { color: var(--fg-dim); }
 .status-badge.status-enabled { color: var(--success); border-color: var(--success); }
 .status-badge.status-warn { color: var(--warning); border-color: var(--warning); }
+.st-queued, .st-running { color: var(--link); }
+.st-succeeded { color: var(--success); }
+.st-partial, .st-interrupted { color: var(--warning); }
+.st-failed { color: var(--error); }
+.st-canceled { color: var(--fg-dim); }
 .degraded-banner {
   background: var(--bg-input);
   border-bottom: 2px solid var(--warning);
