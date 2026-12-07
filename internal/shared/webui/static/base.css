@@ -521,6 +521,8 @@ a.btn-sm:hover { text-decoration: none; }
 .st-partial, .st-interrupted { color: var(--warning); }
 .st-failed { color: var(--error); }
 .st-canceled { color: var(--fg-dim); }
+.meter { height: 8px; background: var(--bg-input); border: 1px solid var(--border); }
+.meter-fill { width: 0; height: 100%; background: var(--accent); }
 .degraded-banner {
   background: var(--bg-input);
   border-bottom: 2px solid var(--warning);
