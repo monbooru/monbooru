@@ -459,6 +459,6 @@ func TestCollectionOrderDialogCapsTheLimit(t *testing.T) {
 	}
 	wantIn(t, body, "Showing the first 5000 images.")
 	if strings.Contains(body, "collection-order-more") {
-		t.Error("[Show more] offered at the cap")
+		t.Error("Show more offered at the cap")
 	}
 }
