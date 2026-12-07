@@ -632,8 +632,9 @@ body.marquee-active { user-select: none; }
   margin-bottom: 12px;
 }
 #batch-bar[hidden] { display: none; }
-#batch-bar button { white-space: nowrap; flex-shrink: 0; padding: 4px 6px; }
-#batch-bar .btn-autotag { font-size: inherit; line-height: normal; }
+#batch-bar button { white-space: nowrap; flex-shrink: 0; padding: 4px 7px; font-size: 12px; }
+@media (pointer: coarse) { #batch-bar button { padding-top: 6px; padding-bottom: 6px; } }
+#batch-bar .btn-autotag { font-size: 12px; line-height: normal; }
 #batch-bar .peer-accent { background: color-mix(in srgb, var(--monloader) 16%, transparent); }
 #batch-bar .peer-accent:hover { color: var(--bg); background: var(--monloader); }
 #batch-exit { color: var(--link); background: color-mix(in srgb, var(--accent) 22%, transparent); }
