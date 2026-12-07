@@ -6,7 +6,7 @@
   <div class="sidebar-section"
        hx-boost="true" hx-target="#collections-page" hx-select="#collections-page" hx-swap="outerHTML"
        hx-select-oob="#sidebar-inner" hx-push-url="true">
-    <h3>Filter</h3>
+    <h3 class="tags-filter-heading">Filter</h3>
     <form action="/collections" method="get" class="tags-filter-row">
       <input type="text" name="q" id="collections-q-input" value="{{$prefix}}" placeholder="Search…"
              hx-get="/collections"

@@ -968,6 +968,7 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 .range-bound-max { text-align: left; }
 .range-row .field-hint { grid-column: 1 / -1; }
 
+.tags-filter-heading { padding: 0 8px; }
 .tags-filter-row { display: flex; gap: 4px; align-items: center; padding: 0 8px; }
 .tags-filter-row input[type="text"] { flex: 1; min-width: 0; }
 .filter-group { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0; padding: 0 8px; }
@@ -1141,6 +1142,7 @@ dialog select { max-width: 100%; }
 .btn-autotag, .btn-hash-lookup { padding: 2px 8px; font-size: 13px; line-height: 1.4; }
 .btn-autotag { color: var(--tagger); background: color-mix(in srgb, var(--tagger) 16%, transparent); }
 .btn-autotag:hover { color: var(--bg); background: var(--tagger); }
+.dialog-actions .btn-autotag { padding: 4px 8px; font-size: inherit; line-height: normal; }
 .btn-hash-lookup { background: color-mix(in srgb, var(--monloader) 16%, transparent); white-space: nowrap; }
 .btn-hash-lookup:hover { color: var(--bg); background: var(--monloader); }
 #detail-danger-zone .danger-zone { gap: 6px; }
@@ -1270,7 +1272,8 @@ dialog select { max-width: 100%; }
 .detail-preview-note { margin-top: 6px; }
 .annotation-box.ann-highlight { border-color: var(--link); border-width: 2px; }
 .annotation-box.ann-highlight .annotation-body { display: block; }
-.annotation-entry { cursor: help; }
+.annotation-entry { cursor: help; display: flex; align-items: baseline; gap: 1ch; }
+.annotation-entry > :not(.meta-annotation-body) { flex: none; }
 .operator-annotation-list { margin-top: 8px; margin-left: 12px; }
 
 .detail-commentary {
@@ -1339,7 +1342,7 @@ dialog select { max-width: 100%; }
 .gen-text { white-space: pre-wrap; font-size: 11px; margin: 0; max-height: 200px; overflow-y: auto; }
 .code-block { background: var(--bg-surface); border: 1px solid var(--border); padding: 6px 8px; margin: 4px 0 8px; font-size: 11px; white-space: pre-wrap; word-break: break-all; max-height: 200px; overflow-y: auto; }
 .code-block-label { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
-.code-block-label > .code-block-copy { margin-left: auto; }
+.code-block-label > .code-block-copy { margin-left: auto; flex: none; }
 .node-list { max-height: 400px; overflow-y: auto; margin-top: 6px; font-size: 11px; }
 .node-entry { border-top: 1px solid var(--border); padding: 4px 0; }
 .node-entry:first-child { border-top: none; }
@@ -1503,14 +1506,14 @@ dialog select { max-width: 100%; }
 /* In a destination row the folder tree opens over what follows, so nothing
    moves or resizes when it opens. */
 .dest-part .folder-picker, #settings-page .dest-part .folder-picker { margin: 0; }
-.dest-part .folder-picker > label { font-size: 11px; color: var(--fg-dim); margin-bottom: 3px; }
+.dest-part .folder-picker > label, #settings-page .dest-part .folder-picker > label { font-size: 11px; color: var(--fg-dim); margin-bottom: 3px; }
 .dest-part .folder-picker-input, .dest-part .folder-picker-panel { max-width: none; }
 /* Shorter than elsewhere, scrolling past six folders or so, so it fits the
    dialogs. */
 .dest-part .folder-picker-panel { max-height: 150px; }
 /* Room under the row for the open tree, the same in both move dialogs. */
 #place-image-form > .field, #batch-place-form > .field { min-height: 205px; }
-.dest-hints { display: flex; gap: 6px; flex-wrap: wrap; }
+.dest-hints { display: flex; gap: 0 calc(12px + 1ch); flex-wrap: wrap; }
 .dest-hints > .field-hint { flex: 1 1 190px; }
 .name-preview-err { margin-top: 6px; font-size: 12px; color: var(--error); }
 
@@ -1558,6 +1561,7 @@ dialog select { max-width: 100%; }
   gap: 6px;
 }
 .detail-meta-nav { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 600px) { .detail-meta-nav:not(:has(a)) { display: none; } }
 .detail-nav-sep { color: var(--fg-dim); font-size: 13px; user-select: none; flex-shrink: 0; }
 
 .detail-sidebar-inner { padding: 8px 0; }
@@ -1982,10 +1986,10 @@ details[open] > .relations-card-summary::before { content: "▼"; }
   letter-spacing: 1px;
 }
 
-.relations-session { padding: 16px; }
 .session-order-form { display: inline-flex; gap: 12px; align-items: center; margin-left: 16px; }
 #relations-session-page .detail-topbar { flex-wrap: wrap; row-gap: 8px; }
-#relations-session-page .detail-nav-group { flex: 1 1 auto; flex-wrap: wrap; }
+#relations-session-page .detail-nav-group { flex: 1 1 100%; flex-wrap: wrap; }
+#relations-session-page .detail-nav-group + form { margin-left: 0; }
 .session-order-form > .field-hint,
 .session-order-form > label { display: inline-flex; align-items: center; gap: 4px; line-height: 1; }
 .session-order-form label { font-size: 13px; color: var(--fg-dim); }

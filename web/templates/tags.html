@@ -17,7 +17,7 @@
   <div class="sidebar-section"
        hx-boost="true" hx-target="#tags-page" hx-select="#tags-page" hx-swap="outerHTML"
        hx-select-oob="#sidebar-inner" hx-push-url="true">
-    <h3>Filter</h3>
+    <h3 class="tags-filter-heading">Filter</h3>
     <form action="/tags" method="get" class="tags-filter-row">
       <input type="text" name="q" id="tags-q-input" value="{{$prefix}}" placeholder="Search tags…"
              hx-get="/tags"
