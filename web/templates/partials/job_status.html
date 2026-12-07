@@ -5,7 +5,7 @@
      hx-trigger="every 2s"
      hx-swap="outerHTML"
      hx-vals='{"pair":"{{.PairKey}}"}'
-     {{if and $job $job.Running}}class="job-running"{{end}}
+     {{if and $job $job.Running}}class="job-running st-running"{{end}}
      {{if $job}}data-job-type="{{$job.JobType}}" data-processed="{{$job.Processed}}" data-changes="{{$job.Changes}}"{{if $job.Keep}} data-keep{{end}}{{end}}
      {{if and $job $job.FinishedAt}}data-finished-at="{{$job.FinishedAt.UnixNano}}"{{end}}>
   {{with $job}}{{if .Running}}
@@ -20,14 +20,14 @@
     <button class="job-dismiss" onclick="cancelJobStatus()" title="{{.}}">×</button>
     {{end}}{{end}}
   {{else if .Summary}}
-    <span class="job-done{{if .Partial}} job-partial{{end}}" id="job-done-msg" title="{{.Summary}}">✓ {{.Summary}}</span>
+    <span class="job-done {{if .Partial}}job-partial st-partial{{else}}st-succeeded{{end}}" id="job-done-msg" title="{{.Summary}}">✓ {{.Summary}}</span>
     <button class="job-dismiss" onclick="dismissJobStatus()" title="Dismiss">×</button>
   {{else if .Error}}
-    <span class="job-error" id="job-error-msg" title="{{.Error}}">✗ {{.Error}}</span>
+    <span class="job-error st-failed" id="job-error-msg" title="{{.Error}}">✗ {{.Error}}</span>
     <button class="job-dismiss" onclick="dismissJobStatus()" title="Dismiss">×</button>
   {{end}}{{end}}
   {{range .Downloads}}
-    <span class="job-download" title="Downloading {{.Name}}">
+    <span class="job-download st-running" title="Downloading {{.Name}}">
       <span class="job-type">zip</span>
       {{if .Sent}}
         <span class="job-progress">{{.Done}}/{{.Files}}</span>

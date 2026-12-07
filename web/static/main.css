@@ -71,7 +71,6 @@ button.footer-rating-link { color: var(--fg-dim); }
 #topbar-right { flex: 1 1 0; justify-content: flex-end; position: relative; }
 #job-status {
   font-size: 12px;
-  color: var(--fg-dim);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -79,11 +78,7 @@ button.footer-rating-link { color: var(--fg-dim); }
   overflow-x: clip;
   justify-content: flex-end;
 }
-.job-running { color: var(--warning); }
-.job-done { color: var(--success); }
-.job-partial { color: var(--warning); }
-.job-error { color: var(--error); }
-.job-download { color: var(--warning); display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.job-download { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .job-type, .job-progress, .job-msg, .job-done, .job-error {
   min-width: 0;
   overflow: hidden;
