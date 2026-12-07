@@ -382,7 +382,7 @@ func TestEmptyFolders_OutcomeGoesToTheSectionFlash(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(srv.active().GalleryPath, "listed"), 0o755)
 
 	listed := postForm(t, srv, "/settings/maintenance/empty-folders", url.Values{}).Body.String()
-	wantIn(t, listed, `<div id="flash-empty-folders" hx-swap-oob="true">`)
+	wantIn(t, listed, `<div id="flash-empty-folders" hx-swap-oob="true" hx-on:htmx:load=`)
 	wantIn(t, listed, `value="listed"`)
 	wantNotIn(t, listed, `class="flash`)
 

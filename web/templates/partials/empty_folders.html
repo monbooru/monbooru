@@ -1,5 +1,5 @@
 {{define "partials/empty_folders.html"}}
-<div id="flash-empty-folders" hx-swap-oob="true">
+<div id="flash-empty-folders" hx-swap-oob="true" hx-on:htmx:load="this.scrollIntoView({block: 'nearest'})">
 <form class="empty-folders" hx-post="/settings/maintenance/empty-folders/remove"
       hx-target="#flash-maintenance" hx-swap="innerHTML"
       hx-confirm="Remove the folders left checked?"
