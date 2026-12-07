@@ -69,6 +69,7 @@ button.footer-rating-link { color: var(--fg-dim); }
 #nav a.nav-settings    { --nav-hue: var(--nav-settings); }
 
 #topbar-right { flex: 1 1 0; justify-content: flex-end; position: relative; }
+[data-import-meter] { margin: 6px 0 8px; }
 #job-status {
   font-size: 12px;
   display: flex;

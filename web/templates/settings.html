@@ -255,6 +255,7 @@
         </div>
         <div class="field" data-import-files hidden></div>
         <p class="field-hint" data-import-progress hidden></p>
+        <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
         <div id="flash-gallery-add"></div>
         {{template "dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
       </form>
@@ -376,6 +377,7 @@
       </div>
       <div class="field" data-import-files></div>
       <p class="field-hint" data-import-progress hidden></p>
+      <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
       <div id="flash-gallery-import"></div>
       {{template "dialog_actions" dict "ID" "gallery-import-dialog" "Submit" "Import" "Class" "btn-danger"}}
     </form>
@@ -501,16 +503,25 @@
     importSending = on && !local;
     hint.hidden = !on;
     hint.textContent = local ? 'Reading the file. You can leave this page: the import carries on.' : on ? 'Uploading...' : '';
+    setImportMeter(form, importSending ? 0 : -1);
+  }
+  function setImportMeter(form, pct) {
+    var meter = form.querySelector('[data-import-meter]');
+    meter.hidden = pct < 0;
+    meter.firstElementChild.style.width = Math.max(pct, 0) + '%';
   }
   function showImportProgress(form, e) {
     if (e.target !== form || !importSending || !e.detail.lengthComputable || !e.detail.total) return;
     var hint = form.querySelector('[data-import-progress]');
     if (e.detail.loaded < e.detail.total) {
+      var pct = Math.floor(100 * e.detail.loaded / e.detail.total);
       hint.textContent = 'Uploading: ' + humanBytes(e.detail.loaded) + ' of ' + humanBytes(e.detail.total) +
-        ' (' + Math.floor(100 * e.detail.loaded / e.detail.total) + '%). Keep this tab open.';
+        ' (' + pct + '%). Keep this tab open.';
+      setImportMeter(form, pct);
       return;
     }
     importSending = false;
+    setImportMeter(form, -1);
     hint.textContent = 'Uploaded. You can leave this page: the import carries on.';
   }
   function explainImportFailure(flashId, e) {
