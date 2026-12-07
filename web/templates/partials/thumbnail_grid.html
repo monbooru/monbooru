@@ -92,7 +92,7 @@
     {{else if eq $.Query "inbox:true"}}Inbox zero. (－ω－) zzZ
     <p class="field-hint">New images land here. Press <kbd>Y</kbd> to sync now.</p>
     {{else if $.Query}}No images found. (￣～￣;)
-    <p class="field-hint">Try fewer tags, or raise the rating ceiling in the footer.</p>
+    <p class="field-hint">Try fewer tags{{if ne $.ActiveRating "explicit"}}, or raise the rating ceiling in the footer{{end}}.</p>
     {{else}}No images found.
     <p class="field-hint empty-gallery-hint">
       <button type="button" class="btn-link-accent" onclick="document.getElementById('sync-form').requestSubmit()">[Sync gallery]</button>
