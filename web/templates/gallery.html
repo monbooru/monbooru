@@ -203,7 +203,7 @@
 
 <dialog id="batch-transfer-dialog">
   <p class="dlg-title">Transfer {{template "batch_count" "batch-transfer"}} to another gallery{{template "webui/dialog_x"}}</p>
-  <p class="field-hint">The image and its tags, sources and notes are copied into the target gallery.</p>
+  <p class="field-hint">Each image is copied with its tags, sources and notes.</p>
   <p class="field-hint" style="color:var(--error)">Relations and collections are not carried over.</p>
   <form id="batch-transfer-form" onsubmit="event.preventDefault(); confirmBatchTransfer();">
     <input type="hidden" id="batch-transfer-scope">
@@ -339,13 +339,13 @@ function updateBatchLookupSummary() {
   var unsourcedCount = document.getElementById('batch-lookup-unsourced-count');
 
   refreshHint.textContent = c.total
-    ? c.sourced + ' have a source. The other ' + c.unsourced + ' are skipped.' : '';
+    ? c.sourced + ' with a source, ' + c.unsourced + ' skipped.' : '';
   unsourcedCount.textContent = c.total ? c.unsourced + ' of ' + c.total : '';
 
   var n = 0, text = '';
   if (mode === 'refresh') {
     n = c.sourced;
-    text = n + (n === 1 ? ' image' : ' images') + ' will be refreshed from their source pages.';
+    text = n + (n === 1 ? ' image' : ' images') + ' will be refreshed.';
   } else if (mode === 'hash') {
     n = unsourced.checked ? c.unsourced : c.total;
     var backends = [];

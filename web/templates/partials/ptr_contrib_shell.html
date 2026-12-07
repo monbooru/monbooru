@@ -72,7 +72,7 @@
         {{range .Petitioned}}{{template "ptr_contrib_ctx_row" (dict "Pairs" $.Pairs "Row" . "Note" "already petitioned")}}{{end}}
         {{if and (not .Petitionable) (not .Petitioned)}}<p class="field-hint">the PTR has nothing extra for this {{.Subject}}.</p>{{end}}
       </div>
-      <p class="field-hint">tick only what is factually wrong; sent petition cannot be withdrawn.</p>
+      <p class="field-hint">tick only what is factually wrong; a sent petition cannot be withdrawn.</p>
       <div class="field ptr-petition-reason" data-reason hidden>
         <label>reason - applies to every ticked petition (required)</label>
         <input type="text" name="petition_reason" list="ptr-petition-reasons" placeholder="{{.PetitionPlaceholder}}">

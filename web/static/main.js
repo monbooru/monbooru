@@ -3596,9 +3596,7 @@ function initInboxUpload() {
     var files = _pending.files;
     for (var i = 0; i < files.length; i++) {
       var li = document.createElement('li');
-      var kib = Math.round(files[i].size / 1024);
-      var sizeText = kib > 0 ? (kib + ' KiB') : '<1 KiB';
-      li.textContent = files[i].name + ' (' + sizeText + ')';
+      li.textContent = files[i].name + ' (' + humanBytes(files[i].size) + ')';
       list.appendChild(li);
     }
     input.files = _pending.files;
