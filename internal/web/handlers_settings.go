@@ -701,7 +701,7 @@ func (s *Server) settingsTokenPrivilegesGet(w http.ResponseWriter, r *http.Reque
 	}
 	s.cfgMu.RUnlock()
 	if i < 0 {
-		http.Error(w, "token not found", http.StatusNotFound)
+		http.Error(w, "Token not found.", http.StatusNotFound)
 		return
 	}
 	descs := map[string]string{

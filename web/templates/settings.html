@@ -538,8 +538,10 @@
     setFlashText(document.getElementById('flash-galleries'), kind, text);
     reloadKeepingImport();
   }
-  document.addEventListener('htmx:responseError', function(e) {
-    if (e.detail.xhr.status === 409 && document.querySelector('[data-import-running]')) reloadKeepingImport();
+  document.body.addEventListener('htmx:responseError', function(e) {
+    if (e.detail.xhr.status !== 409 || !document.querySelector('[data-import-running]')) return;
+    e.preventDefault();
+    reloadKeepingImport();
   });
   function setImportBusy(form, busy) {
     var submit = form.querySelector('button[type=submit]');

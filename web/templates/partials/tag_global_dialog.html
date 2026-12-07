@@ -34,6 +34,7 @@ function checkMakeGlobal(merge) {
   document.body.addEventListener(name, function (e) {
     var slot = document.getElementById('make-global-check');
     if (e.detail.target !== slot) return;
+    e.preventDefault();
     slot.textContent = '';
     setFlashText(document.getElementById('make-global-flash'), 'err', 'The check failed.');
   });
