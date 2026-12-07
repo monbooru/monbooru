@@ -115,9 +115,8 @@ func writeTableInserts(w io.Writer, db *sql.DB, tableName string) {
 	panicIfErr("insert gen query", err)
 	defer rows.Close()
 
-
 	first_row := rows.Next()
-	if !first_row{
+	if !first_row {
 		//nothing to insert, don't write anything
 		return
 	}
