@@ -41,12 +41,12 @@ modules:
     sources:
       - type: archive
         only-arches: [x86_64]
-        url: https://github.com/monbooru/ffmpeg-builds/releases/download/v8.1.3-mb4/ffmpeg-8.1.3-mb4-linux64.tar.xz
-        sha256: b4f4b357683462fbdbeaadf98ada904afe80c725d3ce8c0e1e84f75d1bb2108c
+        url: https://github.com/monbooru/ffmpeg-builds/releases/download/v8.1.3-mb5/ffmpeg-8.1.3-mb5-linux64.tar.xz
+        sha256: 47bbaa718a8884b62233abac73042bae4ede81620a5912e2754ddb3198c21a10
       - type: archive
         only-arches: [aarch64]
-        url: https://github.com/monbooru/ffmpeg-builds/releases/download/v8.1.3-mb4/ffmpeg-8.1.3-mb4-linuxarm64.tar.xz
-        sha256: 10d3a2683f7d5b25aab903ce316ef4c627995108bf90cf8418f0ec9eae1d1213
+        url: https://github.com/monbooru/ffmpeg-builds/releases/download/v8.1.3-mb5/ffmpeg-8.1.3-mb5-linuxarm64.tar.xz
+        sha256: 16172ad2aaa9135f25cb4ff08181c3e138213da9ab04778dedd03dbb20bf508f
 
   - name: monbooru
     buildsystem: simple
