@@ -42,10 +42,7 @@
       </form>
       {{end}}
       {{if .AuthEnabled}}
-        <form method="POST" action="/logout" style="display:inline">
-          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <button type="submit" class="topbar-action">[logout]</button>
-        </form>
+        {{template "webui/logout" .CSRFToken}}
       {{end}}
     </div>
   </div>
@@ -54,7 +51,7 @@
     ⚠ Gallery path is unreadable - sync and watch are disabled. Check your configuration.
   </div>
   {{end}}
-  <div id="page-notice" class="degraded-banner" data-login-url="/login" hidden></div>
+  {{template "webui/page_notice"}}
   <div id="main-layout"{{if .SidebarCollapsed}} class="sidebar-collapsed"{{end}}>
     <aside id="sidebar">
 {{end}}
@@ -105,7 +102,7 @@
       {{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" false}}
     </div>
     <div id="footer-right">
-      {{template "webui/peer_light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · <a href="#" id="footer-shortcuts" onclick="openShortcutSheet();return false">shortcuts</a> · </span><a href="{{.DocURL}}" target="_blank" rel="noopener">help</a><span class="footer-wide"> · <a href="/api/v1/docs" target="_blank" rel="noopener">API</a></span>
+      {{template "webui/peer_light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{template "webui/footer_links" .DocURL}}
     </div>
   </footer>
   {{template "webui/confirm_dialog"}}
