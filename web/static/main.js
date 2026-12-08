@@ -1296,13 +1296,7 @@ document.addEventListener('keydown', function(e) {
     return;
   }
 
-  if (!isInput && document.querySelector('dialog[open]')) {
-    if (e.key === '?' && document.getElementById('shortcuts-help') && document.getElementById('shortcuts-help').open) {
-      e.preventDefault();
-      document.getElementById('shortcuts-help').close();
-    }
-    return;
-  }
+  if (!isInput && keyInDialog(e)) return;
 
   if (isInput) return;
 
@@ -1323,12 +1317,7 @@ document.addEventListener('keydown', function(e) {
   if (chorded(e)) return;
 
   if (e.key === '?') {
-    var helpDlg = document.getElementById('shortcuts-help');
-    if (helpDlg) {
-      e.preventDefault();
-      if (helpDlg.open) helpDlg.close();
-      else openShortcutSheet();
-    }
+    toggleShortcutSheet(e);
     return;
   }
 
