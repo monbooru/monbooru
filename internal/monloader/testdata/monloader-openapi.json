@@ -656,7 +656,7 @@
       "type": "string"
      },
      "hosts": {
-      "description": "The curated profile's host aliases (file CDNs, mirror instances); a registrable domain covers its subdomains",
+      "description": "The hosts the site's profile claims: of its post URL, of its example and its extra hosts (file CDNs, mirror instances); a host covers its subdomains",
       "items": {
        "type": "string"
       },
