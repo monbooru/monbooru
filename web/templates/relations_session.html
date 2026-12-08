@@ -127,7 +127,7 @@
           hx-on::after-request="onSessionDecideResponse(event)">
       <input type="hidden" name="a" value="{{.Pair.A.ID}}">
       <input type="hidden" name="b" value="{{.Pair.B.ID}}">
-      <input type="hidden" name="left" id="session-left" value="{{.Pair.LeftID}}">
+      <input type="hidden" name="left" id="session-left" value="{{.Pair.LeftID}}" autocomplete="off">
       <input type="hidden" name="order" value="{{.Order}}">
       {{if .TagPairs}}<input type="hidden" name="detector" value="{{.Detector}}">{{end}}
 
@@ -217,12 +217,11 @@
   var pair = document.querySelector('.session-pair');
   var leftInput = document.getElementById('session-left');
 
-  // Form restoration can leave a previous pair's id in the input, so
-  // anything but A or B falls back to A.
   function currentLeftID() {
-    var v = leftInput ? leftInput.value : null;
-    return v === pair.dataset.b ? pair.dataset.b : pair.dataset.a;
+    var cell = pair.querySelector('.session-cell');
+    return cell && cell.dataset.side === 'B' ? pair.dataset.b : pair.dataset.a;
   }
+  if (leftInput) leftInput.value = currentLeftID();
 
   function flipSides() {
     var cells = pair.querySelector('.session-cells');

@@ -337,7 +337,12 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	}
 	decision := r.FormValue("type")
 	left := a
-	if v, err := strconv.ParseInt(r.FormValue("left"), 10, 64); err == nil && (v == a || v == b) {
+	if raw := r.FormValue("left"); raw != "" {
+		v, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || (v != a && v != b) {
+			externalErr(w, r, "The left image is not one of this pair. Reload the page.", http.StatusBadRequest)
+			return
+		}
 		left = v
 	}
 	right := a

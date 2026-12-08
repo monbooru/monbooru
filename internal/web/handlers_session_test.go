@@ -256,6 +256,31 @@ func TestSessionDecide_DuplicateSetsCleanupHeadersAndDropsQueue(t *testing.T) {
 	}
 }
 
+func TestSessionDecide_RefusesALeftThatIsNeitherImage(t *testing.T) {
+	srv := newTestServer(t)
+	a := insertBareImage(t, srv, "/tmp/stale_a.png", "png", "sha_stale_a")
+	b := insertBareImage(t, srv, "/tmp/stale_b.png", "png", "sha_stale_b")
+	queueRow(t, srv.db(), a, b, 3)
+
+	for _, kind := range []string{"duplicate", "version", "derivative"} {
+		w := postForm(t, srv, "/relations/session/decide", url.Values{
+			"a":    {strconv.FormatInt(a, 10)},
+			"b":    {strconv.FormatInt(b, 10)},
+			"left": {strconv.FormatInt(b+40, 10)},
+			"type": {kind},
+		})
+		mustCode(t, w, http.StatusBadRequest)
+	}
+	for _, table := range []string{"dup_group_members", "version_edges", "derivative_edges"} {
+		if n := countRows(t, srv.db(), table); n != 0 {
+			t.Errorf("%s holds %d rows after refused decisions, want 0", table, n)
+		}
+	}
+	if n := countRows(t, srv.db(), "potential_relation_pairs"); n != 1 {
+		t.Errorf("queue holds %d pairs, want the one refused", n)
+	}
+}
+
 func TestSessionPage_DuplicateCandidateAttributes(t *testing.T) {
 	srv := newTestServer(t)
 	root := insertBareImage(t, srv, "/tmp/cand_root.png", "png", "sha_cand_root")
