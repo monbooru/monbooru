@@ -365,7 +365,7 @@ func TestBuildWhere(t *testing.T) {
 		{name: "TaggedFalse", expr: FilterExpr{Key: "tagged", Val: "false"},
 			in: []string{"NOT EXISTS (SELECT 1 FROM image_tags"}},
 		{name: "AutotaggedFalse", expr: FilterExpr{Key: "autotagged", Val: "false"},
-			in: []string{"NOT EXISTS (SELECT 1 FROM image_tags", "it.is_auto = 1"}},
+			in: []string{"NOT (EXISTS (SELECT 1 FROM image_tags", "it.is_auto = 1", "image_tagger_runs"}},
 		{name: "NegatedMissingFalse", expr: NotExpr{Expr: FilterExpr{Key: "missing", Val: "false"}},
 			in: []string{"NOT"}, out: []string{"AND i.is_missing = 0"}},
 		{name: "NameShortFallback", expr: FilterExpr{Key: "name", Val: "im"},
@@ -3205,6 +3205,56 @@ func TestExecute_TaggedSource(t *testing.T) {
 	match("autotagged:user")
 	match("tagged:", implied, anon, shared, auto)
 	match("autotagged:", auto)
+}
+
+func TestExecute_AutotaggedCountsATaggerThatOnlyConfirmedTags(t *testing.T) {
+	database, env := setupSearchDB(t)
+	for _, name := range []string{"a1.png", "a2.png", "a3.png", "a4.png", "a5.png"} {
+		ingestTestImage(t, database, env, name)
+	}
+	ids, err := db.QueryIDs(database.Read, `SELECT id FROM images ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed, confirmed, added, nothing, copied := ids[0], ids[1], ids[2], ids[3], ids[4]
+
+	svc := tags.New(database, nil)
+	var general int64
+	if err := database.Read.QueryRow(`SELECT id FROM tag_categories WHERE name = 'general'`).Scan(&general); err != nil {
+		t.Fatal(err)
+	}
+	sky := getOrCreateTagID(t, database, "sky")
+	for _, id := range []int64{typed, confirmed, copied} {
+		if _, err := svc.AddTagToImageReportingDup(id, sky, false, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hit := tags.TaggerHit{Name: "sky", CategoryID: general, Score: 0.9, Tagger: "wd14"}
+	for id, hits := range map[int64][]tags.TaggerHit{confirmed: {hit}, added: {hit}, nothing: nil} {
+		if err := svc.ApplyTaggerResults(context.Background(), id, hits, []string{"wd14"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source) VALUES (?, ?, 'wd14')`, copied, sky)
+
+	check := func(wantTrue, wantFalse []int64) {
+		t.Helper()
+		testSource(database).Tallies.Invalidate()
+		checkSearchSet(t, database, "autotagged:true", wantTrue...)
+		checkSearchSet(t, database, "autotagged:", wantTrue...)
+		checkSearchSet(t, database, "autotagged:false", wantFalse...)
+		for val, want := range map[string]int{"true": len(wantTrue), "false": len(wantFalse)} {
+			if got, ok := fastCountTagged(testSource(database), FilterExpr{Key: "autotagged", Val: val}); !ok || got != want {
+				t.Errorf("fast count of autotagged:%s = (%d, %v), want %d", val, got, ok, want)
+			}
+		}
+	}
+	check([]int64{confirmed, added}, []int64{typed, nothing, copied})
+
+	if _, err := svc.RemoveTagFromImage(confirmed, sky); err != nil {
+		t.Fatal(err)
+	}
+	check([]int64{added}, []int64{typed, confirmed, nothing, copied})
 }
 
 func TestBuildWhere_TaggedSourceResolvesTheStoredNames(t *testing.T) {

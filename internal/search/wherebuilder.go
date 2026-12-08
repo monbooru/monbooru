@@ -1315,7 +1315,14 @@ func (b *whereBuilder) buildTaggedFilter(e FilterExpr) string {
 const notDerivedMeta = `it.tagger_name IS NOT '` + models.TagSourceMonbooru + `'`
 
 func (b *whereBuilder) buildAutotaggedFilter(e FilterExpr) string {
-	return b.boolTagsPredicate("it.is_auto = 1", "it.is_auto = 1", e.Val)
+	v, ok := searchkw.ParseBool(e.Val)
+	switch {
+	case e.Val == "" || ok && v:
+		return counts.AutoTagged
+	case ok:
+		return "NOT " + counts.AutoTagged
+	}
+	return b.sourceLedgerPredicate("it.is_auto = 1", e.Val)
 }
 
 func (b *whereBuilder) boolTagsPredicate(boolExtra, ledgerExtra, val string) string {

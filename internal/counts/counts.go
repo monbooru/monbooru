@@ -85,14 +85,14 @@ func (c *Tallies) VisibleCount() (int, bool) {
 	return c.cachedCount(&c.visibleCount, &c.gen, `SELECT COUNT(*) FROM images WHERE is_missing = 0`)
 }
 
+const AutoTagged = `(EXISTS (SELECT 1 FROM image_tags it WHERE it.image_id = i.id AND it.is_auto = 1)
+	OR EXISTS (SELECT 1 FROM image_tagger_runs r
+	           JOIN image_tag_sources s ON s.image_id = r.image_id AND s.source = r.tagger_name
+	           WHERE r.image_id = i.id))`
+
 func (c *Tallies) AutoUntaggedVisibleCount() (int, bool) {
 	return c.cachedCount(&c.autoUntaggedVisible, &c.gen,
-		`SELECT COUNT(*) FROM images i
-		 WHERE is_missing = 0
-		   AND NOT EXISTS (
-		         SELECT 1 FROM image_tags it
-		         WHERE it.image_id = i.id AND it.is_auto = 1
-		       )`)
+		`SELECT COUNT(*) FROM images i WHERE is_missing = 0 AND NOT `+AutoTagged)
 }
 
 func (c *Tallies) InboxCount() (int, bool) {
