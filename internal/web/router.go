@@ -934,6 +934,15 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 	}
 }
 
+func (s *Server) renderHTML(name string, data any) template.HTML {
+	var buf bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
+		logx.Errorf("template %q: %v", name, err)
+		return ""
+	}
+	return template.HTML(buf.String())
+}
+
 func (s *Server) renderTemplate(w http.ResponseWriter, name string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Buffered so a failed execution can still send a clean 500.

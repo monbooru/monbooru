@@ -165,7 +165,7 @@ func (s *Server) pairViewData() map[string]any {
 	n := s.pairNotice()
 	n.OOB = true
 	data := map[string]any{
-		"Pending":    s.pendingOffers(),
+		"Requests":   s.pendingOffers(),
 		"Paired":     s.pairedKey(),
 		"Notice":     n,
 		"PairKey":    n.Key(),
@@ -205,23 +205,27 @@ type pendingOffer struct {
 // A managed plugin is a process on this box, which outranks a session
 // already. The offer's name is unauthenticated, so it counts as one only
 // from loopback.
-func (s *Server) pendingOffers() []pendingOffer {
+func (s *Server) pendingOffers() webui.PairRequests {
+	out := webui.PairRequests{Route: "/settings/plugins/pair", Target: "plugin-pairing", Extra: "Buttons"}
 	pending := s.pairs.ListPending()
 	if len(pending) == 0 {
-		return nil
+		return out
 	}
 	managed := map[string]bool{}
 	for _, p := range s.effectivePlugins() {
 		managed[p.Name] = p.Installed
 	}
-	out := make([]pendingOffer, 0, len(pending))
 	for _, req := range pending {
 		if req.App == contract.AppMonworker {
 			continue
 		}
 		ip := net.ParseIP(req.Source)
 		local := managed[req.App] && ip != nil && ip.IsLoopback()
-		out = append(out, pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local})
+		out.Rows = append(out.Rows, webui.PairRow{
+			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,
+			Repair: req.Repair, ExpiresAt: req.ExpiresAt(),
+			Cell: s.renderHTML("pair_buttons_cell", pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local}),
+		})
 	}
 	return out
 }
