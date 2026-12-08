@@ -342,6 +342,38 @@ func (s *Service) BatchAddTagsTx(tx *sql.Tx, imageIDs []int64, tagIDs []int64) (
 	return added, touched, ratingsReplaced, nil
 }
 
+func (s *Service) CopyTagTx(tx *sql.Tx, to, from, tagID int64, claimants []int64) (bool, error) {
+	var isAuto, stale bool
+	var confidence *float64
+	var source sql.NullString
+	if err := tx.QueryRow(
+		`SELECT is_auto, confidence, tagger_name, stale FROM image_tags WHERE image_id = ? AND tag_id = ?`,
+		from, tagID,
+	).Scan(&isAuto, &confidence, &source, &stale); err != nil {
+		return false, err
+	}
+	if source.String == models.TagSourceMonbooru {
+		isAuto, confidence, source.String, stale = false, nil, "", false
+	}
+	added, _, _, err := addOneTagTx(tx, to, tagID, isAuto, confidence, source.String, s.ratingCatID)
+	if err != nil || !added {
+		return false, err
+	}
+	if stale {
+		if _, err := tx.Exec(`UPDATE image_tags SET stale = 1 WHERE image_id = ? AND tag_id = ?`, to, tagID); err != nil {
+			return false, err
+		}
+	}
+	placeholders, args := db.InPlaceholders(claimants)
+	_, err = tx.Exec(
+		`INSERT OR IGNORE INTO image_tag_sources (image_id, tag_id, source)
+		 SELECT ?, tag_id, source FROM image_tag_sources
+		 WHERE tag_id = ? AND source != ? AND image_id IN (`+placeholders+`)`,
+		append([]any{to, tagID, models.TagSourceMonbooru}, args...)...,
+	)
+	return err == nil, err
+}
+
 // A row a parent still justifies is kept and counted, not an error: a
 // batch names tags, not rows.
 func batchRemoveTagsTx(tx *sql.Tx, imageIDs []int64, tagIDs []int64) (removed, touched, kept int, err error) {
