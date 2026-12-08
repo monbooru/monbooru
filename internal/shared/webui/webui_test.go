@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func TestVendoredFilesAreThePinnedBuilds(t *testing.T) {
@@ -96,7 +97,7 @@ func TestTheSharedTemplatesParseWithTheirFuncs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"webui/head", "webui/login_page", "webui/peer_light", "webui/message_page", "webui/dir_picker", "webui/confirm_dialog", "webui/auth_tokens", "webui/token_privileges_dialog", "webui/auth_password_section", "webui/theme_cluster", "webui/token_created", "webui/settings_section_header", "webui/dir_picker_dialog", "webui/token_scopes_saved", "webui/pair_notice", "webui/dialog_x", "webui/desktop_section", "webui/desktop_power", "webui/memory_table", "webui/suggest_list", "webui/tags_input", "webui/dialog_actions", "webui/notfound"} {
+	for _, name := range []string{"webui/head", "webui/login_page", "webui/peer_light", "webui/message_page", "webui/dir_picker", "webui/confirm_dialog", "webui/auth_tokens", "webui/token_privileges_dialog", "webui/auth_password_section", "webui/theme_cluster", "webui/token_created", "webui/settings_section_header", "webui/dir_picker_dialog", "webui/token_scopes_saved", "webui/pair_notice", "webui/dialog_x", "webui/desktop_section", "webui/desktop_power", "webui/memory_table", "webui/suggest_list", "webui/tags_input", "webui/dialog_actions", "webui/notfound", "webui/pairing_requests"} {
 		if tmpl.Lookup(name) == nil {
 			t.Errorf("%s is not defined", name)
 		}
@@ -311,5 +312,32 @@ func TestTheNotFoundPageTakesItsWordsAsData(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), "<img") || strings.Contains(buf.String(), "or press") || strings.Contains(buf.String(), `class="field-hint"`) {
 		t.Errorf("a page given no drawing, hint or chord still shows one:\n%s", buf.String())
+	}
+}
+
+func TestThePairingTableNamesOneAppAndCountsSeveral(t *testing.T) {
+	tmpl := template.Must(template.New("").Funcs(Funcs("")).ParseFS(Templates, "*.html"))
+	render := func(p PairRequests) string {
+		var buf strings.Builder
+		if err := tmpl.ExecuteTemplate(&buf, "webui/pairing_requests", p); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	one := render(PairRequests{Route: "/pair", Target: "box", Rows: []PairRow{{ID: "a1", App: "sender", Version: "1.2.0", Repair: true, Scopes: []string{"read", "write"}, ExpiresAt: time.Now().Add(5 * time.Minute)}}})
+	for _, want := range []string{"sender wants to pair.", `<span class="field-hint">1.2.0</span>`, ">re-pair</span>", "read write",
+		`hx-post="/pair/a1/approve" hx-target="#box"`, `hx-post="/pair/a1/deny"`} {
+		if !strings.Contains(one, want) {
+			t.Errorf("one request lacks %s:\n%s", want, one)
+		}
+	}
+	if strings.Contains(one, "<th>Buttons</th>") || strings.Contains(one, "re-pair</strong>") {
+		t.Errorf("a table without an extra column shows one:\n%s", one)
+	}
+	two := render(PairRequests{Extra: "Buttons", Rows: []PairRow{{App: "a", Cell: "<em>x</em>"}, {App: "b"}}})
+	for _, want := range []string{"2 apps want to pair.", "<th>Buttons</th>", `<td data-label="Buttons"><em>x</em></td>`} {
+		if !strings.Contains(two, want) {
+			t.Errorf("two requests lack %s:\n%s", want, two)
+		}
 	}
 }
