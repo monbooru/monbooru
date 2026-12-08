@@ -1016,7 +1016,7 @@ dialog select { max-width: 100%; }
 #tag-create-dialog .field select,
 #alias-create-dialog .field select { width: 100%; max-width: 360px; }
 
-#source-dialog, #original-dialog, #worker-add-dialog { min-width: 0; width: min(480px, 100% - 2rem); }
+#source-dialog, #worker-add-dialog { min-width: 0; width: min(480px, 100% - 2rem); }
 #worker-add-dialog .field input[type="text"],
 #worker-add-dialog .field input[type="url"],
 #worker-add-dialog .field input[type="password"],
@@ -1025,13 +1025,14 @@ dialog select { max-width: 100%; }
 #source-dialog .series-input-wrap { width: 100%; max-width: none; }
 
 /* 520px keeps the format bar on one line. */
-#commentary-dialog, #translation-dialog, #tag-note-dialog { min-width: 0; width: min(520px, 100% - 2rem); }
-#commentary-dialog .field input[type="text"],
+#original-dialog, #commentary-dialog, #translation-dialog, #tag-note-dialog { width: min-content; }
+#original-dialog { min-width: min(480px, 100% - 2rem); }
+#commentary-dialog, #translation-dialog, #tag-note-dialog { min-width: min(520px, 100% - 2rem); }
+#commentary-dialog .field input[type="text"] { width: 100%; max-width: none; }
 #commentary-dialog .field textarea,
 #translation-dialog .field textarea,
-#tag-note-dialog .field textarea { width: 100%; max-width: none; }
-
-#original-dialog .field textarea { width: 100%; max-width: none; }
+#tag-note-dialog .field textarea,
+#original-dialog .field textarea { width: 100%; max-width: 100%; }
 
 .source-badge {
   font-size: 10px;
@@ -1317,7 +1318,7 @@ dialog select { max-width: 100%; }
 .annotation-coord-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .annotation-coord-row input { width: 100%; min-width: 0; }
 #annotation-dialog .field textarea,
-#note-dialog .field textarea { width: 100%; }
+#note-dialog .field textarea { width: 100%; max-width: 100%; }
 
 .mono-small { font-size: 11px; }
 .sha-truncated { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: baseline; }
