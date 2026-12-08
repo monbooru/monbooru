@@ -14,11 +14,7 @@ func TestBuiltinsAreEmbedded(t *testing.T) {
 			t.Errorf("light theme %s: %v", file, err)
 		}
 	}
-	for _, dir := range []string{registry.LegacyDarkThemeDir, registry.LegacyLightThemeDir} {
-		for _, file := range []string{"theme.css", "logo.png", "favicon.png"} {
-			if _, err := fs.ReadFile(registry.FS, path.Join(dir, file)); err != nil {
-				t.Errorf("%s %s: %v", dir, file, err)
-			}
-		}
+	if entries, err := fs.ReadDir(registry.FS, "plugins/themes"); err != nil || len(entries) != 1 {
+		t.Errorf("embedded themes = %v, %v; want light alone", entries, err)
 	}
 }

@@ -30,18 +30,6 @@ var themeVars = append(slices.Clone(webui.ThemeVars),
 var builtinThemes = []webui.Theme{
 	{Name: "dark", Builtin: true},
 	{Name: "light", Builtin: true, Path: builtinLightDir + "/theme.css"},
-	{
-		Name: "legacy-dark", Builtin: true,
-		Path:    registry.LegacyDarkThemeDir + "/theme.css",
-		Logo:    registry.LegacyDarkThemeDir + "/logo.png",
-		Favicon: registry.LegacyDarkThemeDir + "/favicon.png",
-	},
-	{
-		Name: "legacy-light", Builtin: true,
-		Path:    registry.LegacyLightThemeDir + "/theme.css",
-		Logo:    registry.LegacyLightThemeDir + "/logo.png",
-		Favicon: registry.LegacyLightThemeDir + "/favicon.png",
-	},
 }
 
 var builtinArt = map[string]string{"dark": "/static/", "light": "/static/light/"}

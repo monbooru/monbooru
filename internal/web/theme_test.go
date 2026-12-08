@@ -53,14 +53,14 @@ func TestListThemesTakesBothShapes(t *testing.T) {
 	for _, e := range got {
 		names = append(names, e.Name)
 	}
-	if strings.Join(names, ",") != "dark,light,legacy-dark,legacy-light,aurora,midnight" {
+	if strings.Join(names, ",") != "dark,light,aurora,midnight" {
 		t.Fatalf("themes = %v", names)
 	}
-	if got[4].Logo == "" {
-		t.Errorf("folder form = %+v, want aurora carrying its logo", got[4])
+	if got[2].Logo == "" {
+		t.Errorf("folder form = %+v, want aurora carrying its logo", got[2])
 	}
-	if got[5].Logo != "" || got[5].Builtin {
-		t.Errorf("bare css form = %+v", got[5])
+	if got[3].Logo != "" || got[3].Builtin {
+		t.Errorf("bare css form = %+v", got[3])
 	}
 }
 
@@ -84,7 +84,7 @@ func TestInstalledThemeOverridesABuiltin(t *testing.T) {
 	installThemes(t, srv, map[string]string{"light/theme.css": ":root{--bg:#eee}"})
 
 	got := srv.themes.List()
-	if len(got) != 4 || got[1].Name != "light" || got[1].Builtin {
+	if len(got) != 2 || got[1].Name != "light" || got[1].Builtin {
 		t.Fatalf("themes = %+v, want the installed light", got)
 	}
 	srv.cfg.Server.Theme = "light"
@@ -100,13 +100,11 @@ func TestInstalledThemeOverridesABuiltin(t *testing.T) {
 	}
 }
 
-func TestBuiltinThemesDrawTheMascotAndTheLegacyOnesDoNot(t *testing.T) {
+func TestBuiltinThemesDrawTheMascot(t *testing.T) {
 	srv := newTestServer(t)
 	for _, tc := range []struct{ theme, logo, lost string }{
 		{"dark", "/static/logo.png?v=" + assetVersion, "/static/mascot-lost.png"},
 		{"light", "/static/light/logo.png?v=" + assetVersion, "/static/light/mascot-lost.png"},
-		{"legacy-dark", "/theme.logo", ""},
-		{"legacy-light", "/theme.logo", ""},
 	} {
 		srv.cfg.Server.Theme = tc.theme
 		e := srv.themes.Active()
@@ -130,11 +128,6 @@ func TestBuiltinThemesDrawTheMascotAndTheLegacyOnesDoNot(t *testing.T) {
 		if rr := do(srv, "GET", "/static/light/"+name); len(want) == 0 || !bytes.Equal(rr.Body.Bytes(), want) {
 			t.Errorf("/static/light/%s is not the registry's %s", name, name)
 		}
-	}
-	srv.cfg.Server.Theme = "legacy-light"
-	legacy, _ := fs.ReadFile(registry.FS, registry.LegacyLightThemeDir+"/logo.png")
-	if rr := do(srv, "GET", "/theme.logo"); rr.Code != http.StatusOK || !bytes.Equal(rr.Body.Bytes(), legacy) {
-		t.Errorf("/theme.logo under legacy-light = %d, %d bytes", rr.Code, rr.Body.Len())
 	}
 }
 
@@ -301,8 +294,11 @@ func TestThemeFileRevalidatesAgainstItsMtime(t *testing.T) {
 
 func TestBuiltinThemeFileRevalidatesAgainstItsBytes(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Server.Theme = "legacy-dark"
-	for _, path := range []string{"/theme.css", "/theme.logo", "/theme.favicon"} {
+	if err := os.RemoveAll(filepath.Join(srv.themesDir(), "light")); err != nil {
+		t.Fatal(err)
+	}
+	srv.cfg.Server.Theme = "light"
+	for _, path := range []string{"/theme.css"} {
 		rr := do(srv, "GET", path)
 		etag := rr.Header().Get("ETag")
 		if rr.Code != http.StatusOK || rr.Header().Get("Cache-Control") != "no-cache" || etag == "" {
@@ -351,19 +347,6 @@ func TestFaviconVersionNamesTheTheme(t *testing.T) {
 	srv.cfg.Server.Theme = "b"
 	if other := srv.themes.FaviconURL(srv.themes.Active()); other == first {
 		t.Errorf("a and b share the icon url %q", other)
-	}
-}
-
-func TestBuiltinFaviconVersionNamesTheThemeAndTheBuild(t *testing.T) {
-	srv := newTestServer(t)
-	srv.cfg.Server.Theme = "legacy-dark"
-	first := srv.themes.FaviconURL(srv.themes.Active())
-	if !strings.HasSuffix(first, assetVersion) {
-		t.Errorf("legacy-dark's icon url %q does not carry the asset version", first)
-	}
-	srv.cfg.Server.Theme = "legacy-light"
-	if other := srv.themes.FaviconURL(srv.themes.Active()); other == first {
-		t.Errorf("legacy-dark and legacy-light share the icon url %q", other)
 	}
 }
 
@@ -596,10 +579,11 @@ func TestPagesShowTheActiveThemesDrawingOrNone(t *testing.T) {
 			t.Errorf("%s under dark: want the %s drawing", tc.path, tc.face)
 		}
 	}
-	srv.cfg.Server.Theme = "legacy-dark"
+	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
+	srv.cfg.Server.Theme = "plain"
 	for _, path := range []string{"/no/such/page", "/?q=no_such_tag"} {
 		if b := body(path); strings.Contains(b, `class="mascot"`) {
-			t.Errorf("%s under legacy-dark shows a drawing", path)
+			t.Errorf("%s under a theme without drawings shows one", path)
 		}
 	}
 	srv.cfg.Server.Theme = "light"
@@ -637,11 +621,12 @@ func TestRunningJobShowsTheSparkleHead(t *testing.T) {
 	if strings.Contains(b, "job-mascot") {
 		t.Error("a finished job still shows the sparkle head")
 	}
-	srv.cfg.Server.Theme = "legacy-light"
+	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
+	srv.cfg.Server.Theme = "plain"
 	mustStartJob(t, srv.jobs, "sync")
 	defer srv.jobs.Complete("")
 	if b := do(srv, "GET", "/internal/job/status").Body.String(); strings.Contains(b, "job-mascot") {
-		t.Error("legacy-light shows the sparkle head")
+		t.Error("a theme without drawings shows the sparkle head")
 	}
 }
 
@@ -660,8 +645,8 @@ func TestFavoriteToggleCarriesTheBurstOnlyWhenTurningOn(t *testing.T) {
 
 func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 	srv := newTestServer(t)
-	installThemes(t, srv, map[string]string{"plain.css": ":root{--bg:#222}"})
-	for theme, want := range map[string]string{"": "dark", "light": "light", "legacy-light": "light", "legacy-dark": "dark", "plain": "dark"} {
+	installThemes(t, srv, map[string]string{"plain.css": ":root{--bg:#222}", "paper.css": ":root{color-scheme:light;--bg:#fff}"})
+	for theme, want := range map[string]string{"": "dark", "light": "light", "paper": "light", "plain": "dark"} {
 		srv.cfg.Server.Theme = theme
 		wantIn(t, do(srv, "GET", "/").Body.String(), `<meta name="color-scheme" content="`+want+`">`)
 	}
