@@ -335,6 +335,26 @@ function openShortcutSheet() {
   return true;
 }
 
+// An open dialog keeps the page's keys off; ? still closes the sheet.
+function keyInDialog(e) {
+  if (!document.querySelector('dialog[open]')) return false;
+  var dlg = document.getElementById('shortcuts-help');
+  if (e.key === '?' && dlg && dlg.open) {
+    e.preventDefault();
+    dlg.close();
+  }
+  return true;
+}
+
+function toggleShortcutSheet(e) {
+  var dlg = document.getElementById('shortcuts-help');
+  if (!dlg) return false;
+  e.preventDefault();
+  if (dlg.open) dlg.close();
+  else openShortcutSheet();
+  return true;
+}
+
 document.addEventListener('click', function(e) {
   if (!e.target.closest || !e.target.closest('#shortcuts-all')) return;
   var dlg = document.getElementById('shortcuts-help');
