@@ -96,7 +96,7 @@ func TestTheSharedTemplatesParseWithTheirFuncs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"webui/head", "webui/login_page", "webui/peer_light", "webui/message_page", "webui/dir_picker", "webui/confirm_dialog", "webui/auth_tokens", "webui/token_privileges_dialog", "webui/auth_password_section", "webui/theme_cluster", "webui/token_created", "webui/settings_section_header", "webui/dir_picker_dialog", "webui/token_scopes_saved", "webui/pair_notice", "webui/dialog_x", "webui/desktop_section", "webui/desktop_power", "webui/memory_table", "webui/suggest_list", "webui/tags_input", "webui/dialog_actions"} {
+	for _, name := range []string{"webui/head", "webui/login_page", "webui/peer_light", "webui/message_page", "webui/dir_picker", "webui/confirm_dialog", "webui/auth_tokens", "webui/token_privileges_dialog", "webui/auth_password_section", "webui/theme_cluster", "webui/token_created", "webui/settings_section_header", "webui/dir_picker_dialog", "webui/token_scopes_saved", "webui/pair_notice", "webui/dialog_x", "webui/desktop_section", "webui/desktop_power", "webui/memory_table", "webui/suggest_list", "webui/tags_input", "webui/dialog_actions", "webui/notfound"} {
 		if tmpl.Lookup(name) == nil {
 			t.Errorf("%s is not defined", name)
 		}
@@ -290,5 +290,26 @@ func TestTheDialogButtonsPutASideButtonFirst(t *testing.T) {
 	side := render(map[string]any{"ID": "d", "Submit": "Save", "Side": map[string]any{"Form": "clear", "Label": "Clear key"}})
 	if i, j := strings.Index(side, `form="clear" class="btn-danger btn-side">Clear key`), strings.Index(side, ">Save<"); i < 0 || j < i {
 		t.Errorf("the side button is missing or not first:\n%s", side)
+	}
+}
+
+func TestTheNotFoundPageTakesItsWordsAsData(t *testing.T) {
+	tmpl := template.Must(template.New("").Funcs(Funcs("")).ParseFS(Templates, "*.html"))
+	var buf strings.Builder
+	if err := tmpl.ExecuteTemplate(&buf, "webui/notfound", map[string]any{"Mascot": "/m.png", "Hint": "Gone.", "Back": "home", "Chord": "g q", "ChordFor": "for the queue"}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	for _, want := range []string{`src="/m.png"`, `<p class="field-hint">Gone.</p>`, "Back to home</a>", "<kbd>g</kbd> <kbd>q</kbd> for the queue</span>"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the page lacks %s:\n%s", want, out)
+		}
+	}
+	buf.Reset()
+	if err := tmpl.ExecuteTemplate(&buf, "webui/notfound", map[string]any{"Back": "home"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "<img") || strings.Contains(buf.String(), "or press") || strings.Contains(buf.String(), `class="field-hint"`) {
+		t.Errorf("a page given no drawing, hint or chord still shows one:\n%s", buf.String())
 	}
 }
