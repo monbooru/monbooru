@@ -496,21 +496,18 @@ func (s *Set) repointMember(name, galleryPath string) (*Gallery, string, error) 
 	return newCx, oldPath, nil
 }
 
-// Replace holds the job lane rather than the lock: a held lock would freeze
-// every request for minutes. stage runs in the open gallery's data folder and
-// apply calls quiesce before its first write, so a refusal before then leaves
-// the gallery as it was; once quiesced it reopens even after a failed apply.
-func (s *Set) Replace(name string, stage func(dataDir string) error, apply func(dbPath, thumbnailsPath string, bound *gallery.Boundary, quiesce func() error) error) (*Gallery, error) {
-	r, err := s.jobs.Reserve()
-	if err != nil {
-		return nil, ErrJobRunning
-	}
-	defer r.Release()
+func (s *Set) CanReplace(name string) error {
+	_, _, _, err := s.replaceTarget(name)
+	return err
+}
+
+// Replace runs under the caller's job rather than the lock: a held lock would
+// freeze every request for minutes. apply calls quiesce before its first
+// write, so a refusal before then leaves the gallery as it was; once quiesced
+// it reopens even after a failed apply.
+func (s *Set) Replace(name string, apply func(dbPath, thumbnailsPath string, bound *gallery.Boundary, quiesce func() error) error) (*Gallery, error) {
 	cx, g, bound, err := s.replaceTarget(name)
 	if err != nil {
-		return nil, err
-	}
-	if err := stage(filepath.Dir(g.DBPath)); err != nil {
 		return nil, err
 	}
 	quiesced := false
@@ -532,9 +529,18 @@ func (s *Set) Replace(name string, stage func(dataDir string) error, apply func(
 		return nil, fmt.Errorf("reopen gallery: %w", openErr)
 	}
 	s.Lock()
-	s.publish(func(members map[string]*Gallery, _ *string) { members[name] = newCx })
+	prev := s.Active()
+	s.publish(func(members map[string]*Gallery, active *string) {
+		members[name] = newCx
+		if applyErr == nil {
+			*active = name
+		}
+	})
 	s.Redraw()
 	s.Unlock()
+	if applyErr == nil && prev != nil {
+		prev.cache.Drop()
+	}
 	s.start(newCx)
 	go newCx.warmCaches()
 	return newCx, applyErr

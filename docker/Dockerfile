@@ -1,5 +1,5 @@
 # monbooru and ffmpeg on the monworker image, which tags on CPU.
-ARG MONWORKER_VERSION=1.0.3
+ARG MONWORKER_VERSION=1.0.4
 
 FROM golang:1.27.4-trixie AS build
 WORKDIR /src
@@ -18,10 +18,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     install -d -o 1000 -g 1000 /idsrc/home
 
 # ffmpeg + ffprobe: the project's trimmed fully-static builds.
-ARG FFMPEG_BUILD=v8.1.3-mb4
-ARG FFMPEG_NAME=ffmpeg-8.1.3-mb4
-ARG FFMPEG_SHA256_LINUX64=b4f4b357683462fbdbeaadf98ada904afe80c725d3ce8c0e1e84f75d1bb2108c
-ARG FFMPEG_SHA256_LINUXARM64=10d3a2683f7d5b25aab903ce316ef4c627995108bf90cf8418f0ec9eae1d1213
+ARG FFMPEG_BUILD=v8.1.3-mb5
+ARG FFMPEG_NAME=ffmpeg-8.1.3-mb5
+ARG FFMPEG_SHA256_LINUX64=47bbaa718a8884b62233abac73042bae4ede81620a5912e2754ddb3198c21a10
+ARG FFMPEG_SHA256_LINUXARM64=16172ad2aaa9135f25cb4ff08181c3e138213da9ab04778dedd03dbb20bf508f
 RUN ARCH=$(dpkg --print-architecture) && \
     case "$ARCH" in \
       amd64) FF_ARCH="linux64";    FF_SHA="${FFMPEG_SHA256_LINUX64}" ;; \

@@ -89,7 +89,7 @@
              onkeydown="if(event.key==='Enter'){event.preventDefault();this.closest('form').requestSubmit();}">
     </div>
     <div id="save-search-result"></div>
-    {{template "dialog_actions" dict "ID" "save-search-dialog" "Submit" "Save"}}
+    {{template "webui/dialog_actions" dict "ID" "save-search-dialog" "Submit" "Save"}}
   </form>
 </dialog>
 
@@ -106,7 +106,7 @@
 
 <dialog id="batch-tag-dialog">
   <p class="dlg-title">
-    Add tags to {{template "batch_count" "batch-tag"}}:{{template "webui/dialog_x"}}
+    Add tags to {{template "batch_count" "batch-tag"}}{{template "webui/dialog_x"}}
   </p>
   <form id="batch-tag-form" onsubmit="event.preventDefault(); confirmBatchTag();">
     <input type="hidden" name="scope" id="batch-tag-scope">
@@ -115,37 +115,37 @@
       {{template "webui/tags_input" tagsInput "Name" "tags" "InputID" "batch-tag-input" "SuggestID" "batch-tag-suggest" "Placeholder" "Add tags..." "Class" "upload-wide-input" "ValsKey" "tag"}}
     </div>
     <div id="batch-tag-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-tag-dialog" "Submit" "Apply"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-tag-dialog" "Submit" "Apply"}}
   </form>
 </dialog>
 
 {{if .EnabledTaggers}}
 <dialog id="batch-autotag-dialog">
   <p class="dlg-title">
-    Auto-tag {{template "batch_count" "batch-autotag"}}. Pick which tagger to run.{{template "webui/dialog_x"}}
+    Auto-tag {{template "batch_count" "batch-autotag"}}{{template "webui/dialog_x"}}
   </p>
   <form id="batch-autotag-form" onsubmit="event.preventDefault(); confirmBatchAutotag();">
     <input type="hidden" id="batch-autotag-scope">
     <div class="field" onchange="updateAutotagWorkers()">
       <label><input type="radio" name="tagger_name" value="" checked> All enabled taggers</label>
-      {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}"> {{.Name}}</label>{{end}}
+      {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}" data-call="{{taggerCall .Name}}"> {{.Name}}</label>{{end}}
     </div>
     {{if .AutotagWorkers}}
-    <div class="field" id="batch-autotag-workers" onchange="if (!event.target.hasAttribute('data-local')) updateAutotagWorkers()">
+    <div class="field" id="batch-autotag-workers" onchange="if (event.target.hasAttribute('data-local')) hintAutotagWorkers(); else updateAutotagWorkers()">
       <label>Workers</label>
       {{range .AutotagWorkers}}<label><input type="checkbox" name="workers" value="{{.Name}}" data-holds="{{range $i, $h := .Holds}}{{if $i}} {{end}}{{$h}}{{end}}"{{if .Local}} data-local onchange="this.dataset.auto = ''"{{end}}{{if .OnDemand}} data-on-demand="1"{{end}}> {{.Name}} <span class="field-hint">{{with .Provider}}{{providerLabel .}}, {{end}}{{.Slots}} at once{{if .Local}}, this machine{{end}}{{if .OnDemand}}, on demand: starts with the job{{end}}</span> <span class="field-hint" data-lacks hidden></span></label>{{end}}
       <p class="field-hint">The ticked workers share the images.</p>
     </div>
     {{end}}
     <div id="batch-autotag-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-autotag-dialog" "Submit" "Auto-tag" "Class" "btn-autotag"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-autotag-dialog" "Submit" "Auto-tag" "Class" "btn-autotag"}}
   </form>
 </dialog>
 {{end}}
 
 <dialog id="batch-strip-dialog">
   <p class="dlg-title">
-    Remove tags from {{template "batch_count" "batch-strip"}}:{{template "webui/dialog_x"}}
+    Remove tags from {{template "batch_count" "batch-strip"}}{{template "webui/dialog_x"}}
   </p>
   <form id="batch-strip-form" onsubmit="event.preventDefault(); confirmBatchStrip();">
     <input type="hidden" name="scope" id="batch-strip-scope">
@@ -177,18 +177,18 @@
       <label><input type="radio" name="mode" value="all"> All tags</label>
     </div>
     <div id="batch-strip-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-strip-dialog" "Submit" "Remove" "Class" "btn-warning"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-strip-dialog" "Submit" "Remove" "Class" "btn-warning"}}
   </form>
 </dialog>
 
 <dialog id="batch-place-dialog">
-  <p class="dlg-title">Rename / move {{template "batch_count" "batch-place"}}:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Rename / move {{template "batch_count" "batch-place"}}{{template "webui/dialog_x"}}</p>
   <p class="field-hint">A plain name adds numbers to the files (holiday gives holiday01, holiday02, ...). Use the tokens below to build each name from the image instead. Extensions are kept.</p>
   <form id="batch-place-form" onsubmit="event.preventDefault(); confirmBatchPlace();">
     <input type="hidden" id="batch-place-scope">
+    {{template "partials/name_tokens.html" (dict "Targets" "batch-place-folder-input batch-place-name" "Batch" true "Folder" true)}}
     <div class="field">
       {{template "dest_row" dict "Prefix" "batch-place" "Folder" .PlaceFolder "NamePlaceholder" "(keep each name)" "NameHint" "Blank = the name it has."}}
-      {{template "partials/name_tokens.html" (dict "Targets" "batch-place-folder-input batch-place-name" "Batch" true "Folder" true)}}
       <div id="batch-place-preview"
            hx-get="/internal/name/preview"
            hx-trigger="input delay:200ms from:#batch-place-folder-input, change from:#batch-place-folder-input, input delay:200ms from:#batch-place-name, preview"
@@ -197,13 +197,13 @@
               onclick="checkBatchPlaceCollisions()">check every image for name clashes</button>
     </div>
     <div id="batch-place-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-place-dialog" "Submit" "Rename / move"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-place-dialog" "Submit" "Rename / move"}}
   </form>
 </dialog>
 
 <dialog id="batch-transfer-dialog">
-  <p class="dlg-title">Transfer {{template "batch_count" "batch-transfer"}} to another gallery:{{template "webui/dialog_x"}}</p>
-  <p class="field-hint">The image and its tags, sources and notes are copied into the target gallery.</p>
+  <p class="dlg-title">Transfer {{template "batch_count" "batch-transfer"}} to another gallery{{template "webui/dialog_x"}}</p>
+  <p class="field-hint">Each image is copied with its tags, sources and notes.</p>
   <p class="field-hint" style="color:var(--error)">Relations and collections are not carried over.</p>
   <form id="batch-transfer-form" onsubmit="event.preventDefault(); confirmBatchTransfer();">
     <input type="hidden" id="batch-transfer-scope">
@@ -217,12 +217,12 @@
       <label><input type="checkbox" name="remove_after" id="batch-transfer-remove" value="1"> Remove from this gallery after transfer</label>
     </div>
     <div id="batch-transfer-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-transfer-dialog" "Submit" "Transfer"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-transfer-dialog" "Submit" "Transfer"}}
   </form>
 </dialog>
 
 <dialog id="batch-download-dialog">
-  <p class="dlg-title">Download {{template "batch_count" "batch-download"}} as a zip:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Download {{template "batch_count" "batch-download"}} as a zip{{template "webui/dialog_x"}}</p>
   <p class="field-hint" id="batch-download-summary"></p>
   <form id="batch-download-form" method="post" action="/internal/batch-download" target="batch-download-frame"
         onsubmit="event.preventDefault(); confirmBatchDownload();">
@@ -234,17 +234,17 @@
       <label><input type="checkbox" name="tags" value="1" id="batch-download-tags"> Include tags (tags.json)</label>
     </div>
     <div id="batch-download-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-download-dialog" "Submit" "Download"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-download-dialog" "Submit" "Download"}}
   </form>
 </dialog>
 <iframe name="batch-download-frame" id="batch-download-frame" hidden></iframe>
 
-{{template "batch_toggle_dialog" dict "Prefix" "batch-inbox" "Lead" "Archive or unarchive" "Hint" "Inbox images become archived; archived become inbox." "Endpoint" "/internal/batch-inbox" "FailMsg" "Inbox update failed."}}
+{{template "batch_toggle_dialog" dict "Prefix" "batch-inbox" "Lead" "Toggle inbox for" "Hint" "Inbox images become archived; archived become inbox." "Endpoint" "/internal/batch-inbox" "FailMsg" "Inbox update failed."}}
 
-{{template "batch_toggle_dialog" dict "Prefix" "batch-fav" "Lead" "Toggle favorite state for" "Hint" "Favorited images become unfavorited; unfavorited become favorited." "Endpoint" "/internal/batch-favorite" "FailMsg" "Favorite update failed."}}
+{{template "batch_toggle_dialog" dict "Prefix" "batch-fav" "Lead" "Toggle favorite for" "Hint" "Favorited images become unfavorited; unfavorited become favorited." "Endpoint" "/internal/batch-favorite" "FailMsg" "Favorite update failed."}}
 
 <dialog id="batch-collection-dialog">
-  <p class="dlg-title">Set collection for {{template "batch_count" "batch-collection"}}:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Set collection for {{template "batch_count" "batch-collection"}}{{template "webui/dialog_x"}}</p>
   <form id="batch-collection-form" onsubmit="event.preventDefault(); confirmBatchCollection();">
     <input type="hidden" id="batch-collection-scope">
     <div class="field">
@@ -254,11 +254,11 @@
       </div>
     </div>
     <div class="field">
-      <label>Collection label</label>
+      <label for="batch-collection-input">Collection name</label>
 {{template "suggest_input" dict "Name" "collection" "InputID" "batch-collection-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "batch-collection-suggest"}}
     </div>
     <div id="batch-collection-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-collection-dialog" "Submit" "Apply"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-collection-dialog" "Submit" "Apply"}}
   </form>
 </dialog>
 
@@ -266,7 +266,7 @@
   <input type="hidden" id="batch-lookup-scope">
   <p class="dlg-title">
     Find tags for
-    {{template "batch_count" "batch-lookup"}}:{{template "webui/dialog_x"}}
+    {{template "batch_count" "batch-lookup"}}{{template "webui/dialog_x"}}
   </p>
   <div class="field">
     <label class="batch-lookup-op"><input type="radio" name="batch-lookup-mode" value="refresh" checked onchange="updateBatchLookupSummary()"> Refresh tags from each image's source page</label>
@@ -339,13 +339,13 @@ function updateBatchLookupSummary() {
   var unsourcedCount = document.getElementById('batch-lookup-unsourced-count');
 
   refreshHint.textContent = c.total
-    ? c.sourced + ' have a source. The other ' + c.unsourced + ' are skipped.' : '';
+    ? c.sourced + ' with a source, ' + c.unsourced + ' skipped.' : '';
   unsourcedCount.textContent = c.total ? c.unsourced + ' of ' + c.total : '';
 
   var n = 0, text = '';
   if (mode === 'refresh') {
     n = c.sourced;
-    text = n + (n === 1 ? ' image' : ' images') + ' will be refreshed from their source pages.';
+    text = n + (n === 1 ? ' image' : ' images') + ' will be refreshed.';
   } else if (mode === 'hash') {
     n = unsourced.checked ? c.unsourced : c.total;
     var backends = [];
@@ -652,7 +652,7 @@ function updateAutotagWorkers() {
   var covered = needed.every(function(n) {
     return ticked.some(function(b) { return (b.getAttribute('data-holds') || '').split(' ').indexOf(n) >= 0; });
   });
-  if (!local || local.disabled) return;
+  if (!local || local.disabled) { hintAutotagWorkers(); return; }
   if (!covered && !local.checked) {
     local.checked = true;
     local.dataset.auto = '1';
@@ -660,6 +660,43 @@ function updateAutotagWorkers() {
     local.checked = false;
     local.dataset.auto = '';
   }
+  hintAutotagWorkers();
+}
+
+function hintAutotagWorkers() {
+  var form = document.getElementById('batch-autotag-form');
+  if (!form) return;
+  var tagger = (form.querySelector('input[name="tagger_name"]:checked') || {}).value || '';
+  var needed = tagger ? [tagger] : Array.prototype.map.call(
+    form.querySelectorAll('input[name="tagger_name"]:not([value=""])'), function(r) { return r.value; });
+  form.querySelectorAll('#batch-autotag-workers input[name="workers"]').forEach(function(b) {
+    if (!b.disabled) b.parentNode.querySelector('[data-lacks]').hidden = true;
+  });
+  var calls = {};
+  needed.forEach(function(n) {
+    var r = form.querySelector('input[name="tagger_name"][value="' + n + '"]');
+    var k = (r && r.getAttribute('data-call')) || n;
+    (calls[k] = calls[k] || []).push(n);
+  });
+  var boxes = Array.prototype.filter.call(
+    form.querySelectorAll('#batch-autotag-workers input[name="workers"]'),
+    function(b) { return b.checked && !b.disabled; });
+  var holdsOf = function(b) { return (b.getAttribute('data-holds') || '').split(' '); };
+  var whole = function(b, g) { var h = holdsOf(b); return g.every(function(n) { return h.indexOf(n) >= 0; }); };
+  boxes.forEach(function(box) {
+    var h = holdsOf(box), taker = null;
+    var works = Object.keys(calls).some(function(k) {
+      var g = calls[k];
+      if (!g.some(function(n) { return h.indexOf(n) >= 0; })) return false;
+      if (whole(box, g)) return true;
+      var other = boxes.filter(function(b) { return whole(b, g); })[0];
+      if (other) taker = taker || other.value;
+      return !other;
+    });
+    var lacks = box.parentNode.querySelector('[data-lacks]');
+    lacks.hidden = works;
+    lacks.textContent = works ? '' : '(' + taker + ' takes these)';
+  });
 }
 
 function confirmBatchAutotag() {
@@ -706,8 +743,9 @@ function confirmBatchTag() {
 function toggleFavFilter() {
   var si = document.getElementById('search-input');
   if (!si) return;
-  var tokens = si.value.split(/\s+/).filter(function(t) { return t && t.toLowerCase() !== 'fav:true'; });
-  var hadFav = tokens.length !== si.value.split(/\s+/).filter(Boolean).length;
+  var terms = queryTerms(si.value);
+  var tokens = terms.filter(function(t) { return t.toLowerCase() !== 'fav:true'; });
+  var hadFav = tokens.length !== terms.length;
   if (hadFav) {
     tokens = tidyQueryTerms(tokens);
   } else {

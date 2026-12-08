@@ -37,6 +37,8 @@ const (
 	// TagSourceMonbooru attributes the meta tags monbooru derives from a
 	// file's own properties.
 	TagSourceMonbooru = "monbooru"
+	// MaxDerivedMetaTags bounds the tags an image nobody tagged can carry.
+	MaxDerivedMetaTags = 14
 )
 
 // MediaKinds lists every bucket MediaKind returns.
@@ -364,6 +366,7 @@ const (
 	JobTypeLookup        = "lookup"
 	JobTypeCheck         = "check"
 	JobTypeMerge         = "merge"
+	JobTypeImport        = "import"
 )
 
 type JobState struct {
@@ -377,6 +380,8 @@ type JobState struct {
 	Summary    string
 	Partial    bool
 	Error      string
+	Committed  bool
+	Keep       bool
 	// Changes counts the gallery changes a sync or the watcher made while a
 	// job runs; the client refreshes on it without touching the progress line.
 	Changes int

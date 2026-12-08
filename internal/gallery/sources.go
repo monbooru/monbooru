@@ -286,9 +286,7 @@ func RenameSourceMembership(database *db.DB, imageID int64, prevSite, prevPost, 
 					return err
 				}
 			}
-			if _, err := tx.Exec(
-				`UPDATE image_annotations SET site = ?, post_id = ? WHERE image_id = ? AND site = ? AND post_id = ? AND manual = 0`,
-				site, postID, imageID, prevSite, prevPost); err != nil {
+			if err := rekeyPulledAnnotationsTx(tx, imageID, prevSite, prevPost, site, postID); err != nil {
 				return err
 			}
 		}
@@ -395,9 +393,7 @@ func SetPrimarySource(database *db.DB, imageID int64, site, url string) error {
 				return err
 			}
 			if site != curSite {
-				if _, err := tx.Exec(
-					`UPDATE image_annotations SET site = ? WHERE image_id = ? AND site = ? AND post_id = ? AND manual = 0`,
-					site, imageID, curSite, curPost); err != nil {
+				if err := rekeyPulledAnnotationsTx(tx, imageID, curSite, curPost, site, curPost); err != nil {
 					return err
 				}
 			}

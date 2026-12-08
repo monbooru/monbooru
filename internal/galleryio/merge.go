@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
@@ -21,7 +23,9 @@ import (
 	"github.com/monbooru/monbooru/internal/galleryio/compatibility"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
@@ -33,19 +37,36 @@ type LightManifest struct {
 }
 
 func readLightManifest(path string) (LightManifest, error) {
+	mf := LightManifest{Version: LightManifestVersion}
+	err := eachLightManifestImage(path, func(r LightManifestImage) error {
+		mf.Images = append(mf.Images, r)
+		return nil
+	})
+	return mf, err
+}
+
+func eachLightManifestImage(path string, row func(LightManifestImage) error) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return LightManifest{}, fmt.Errorf("open tags.json: %w", err)
+		return fmt.Errorf("open tags.json: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	var mf LightManifest
-	if err := json.NewDecoder(f).Decode(&mf); err != nil {
-		return mf, fmt.Errorf("decode tags.json: %w", err)
+	version := 0
+	if err := decodeSections(f, func(key string, dec *json.Decoder) error {
+		switch key {
+		case "version":
+			return decodeValue(dec, &version)
+		case "images":
+			return streamArray(dec, row)
+		}
+		return skipValue(dec)
+	}); err != nil {
+		return err
 	}
-	if mf.Version != LightManifestVersion {
-		return mf, fmt.Errorf("unsupported light export version %d (expected %d)", mf.Version, LightManifestVersion)
+	if version != LightManifestVersion {
+		return fmt.Errorf("unsupported light export version %d (expected %d)", version, LightManifestVersion)
 	}
-	return mf, nil
+	return nil
 }
 
 // ImportSourceNative is the tagger_name of native imports; compat imports
@@ -174,12 +195,12 @@ const (
 	lightDirectRowsQuery = lightRowsSelect + ` AND it.is_implied = 0` + lightRowsJoins
 )
 
-func replaceFromLightArchive(manifest *zip.File, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, quiesce func() error) (int, error) {
+func replaceFromLightArchive(manifest *zip.File, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, run ReplaceRun) (int, error) {
 	mf, err := extractLightManifest(manifest, filepath.Dir(dbPath))
 	if err != nil {
 		return 0, err
 	}
-	return ApplyLightReplace(mf, files, dbPath, thumbsPath, b, ImportSourceNative, maxFileSizeMB, quiesce)
+	return ApplyLightReplace(mf, files, dbPath, thumbsPath, b, ImportSourceNative, maxFileSizeMB, run)
 }
 
 type translatedFile struct {
@@ -189,17 +210,25 @@ type translatedFile struct {
 
 // ApplyLightReplace rebuilds the gallery from mf and files; the count is
 // the files b leaves out.
-func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, source string, maxFileSizeMB int, quiesce func() error) (int, error) {
+func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsPath string, b *gallery.Boundary, source string, maxFileSizeMB int, run ReplaceRun) (int, error) {
 	maxBytes := int64(maxFileSizeMB) * 1024 * 1024
-	dsts, err := planExtraction(b, files, maxBytes)
+	dsts, err := planExtraction(b, files, maxBytes, run)
 	if err != nil {
 		return 0, err
 	}
-	if err := quiesce(); err != nil {
+	if err := run.quiesce(); err != nil {
 		return 0, err
 	}
-	leftOut, err := extractPlanned(b, files, dsts, maxBytes)
-	if rebuildErr := rebuildFromLightManifest(dbPath, b, thumbsPath, mf.Images, source); err == nil {
+	leftOut, err := extractPlanned(b, files, dsts, maxBytes, run)
+	each := func(row func(LightManifestImage) error) error {
+		for _, r := range mf.Images {
+			if err := row(r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if rebuildErr := rebuildFromLightManifest(dbPath, b, thumbsPath, each, len(mf.Images), source, run); err == nil {
 		err = rebuildErr
 	}
 	return leftOut, err
@@ -207,7 +236,7 @@ func ApplyLightReplace(mf LightManifest, files []translatedFile, dbPath, thumbsP
 
 // planExtraction runs before anything is reset or wiped, so an archive it
 // refuses leaves the gallery whole: it reads every entry it will write.
-func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64) ([]string, error) {
+func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64, run ReplaceRun) ([]string, error) {
 	if other := b.SharedWith(); other != "" && len(files) > 0 {
 		return nil, fmt.Errorf("gallery %q indexes the same folder; a replace from an archive would delete its files", other)
 	}
@@ -224,6 +253,10 @@ func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64)
 		return name, ok && folds()
 	}
 	for i, tf := range files {
+		run.tick(i, len(files), stepChecking)
+		if err := run.err(); err != nil {
+			return nil, err
+		}
 		dst, err := SafeArchiveDest(root, tf.rel)
 		if err != nil {
 			return nil, fmt.Errorf("rejecting archive entry %q: %w", tf.file.Name, err)
@@ -254,8 +287,32 @@ func planExtraction(b *gallery.Boundary, files []translatedFile, maxBytes int64)
 			}
 		}
 	}
+	var need uint64
+	for i, tf := range files {
+		if !b.Excludes(dsts[i]) {
+			need += tf.file.UncompressedSize64
+		}
+	}
+	if err := checkRoom(b, need); err != nil {
+		return nil, err
+	}
 	return dsts, nil
 }
+
+func checkRoom(b *gallery.Boundary, need uint64) error {
+	_, room, err := diskUsage(b.Root())
+	if err != nil || need <= room {
+		return nil
+	}
+	room += gallery.OwnedBytes(b)
+	if need <= room {
+		return nil
+	}
+	return fmt.Errorf("the archive unpacks to %s and the gallery's disk has room for %s; nothing was changed",
+		webui.HumanBytes(int64(need)), webui.HumanBytes(int64(room)))
+}
+
+var diskUsage = desktop.DiskUsage
 
 // foldsCase tells whether dir's filesystem takes two names differing only
 // in case for one file, by probing it; where it cannot, it goes by the OS.
@@ -273,7 +330,7 @@ var foldsCase = func(dir string) bool {
 
 // extractPlanned carries on past a file it cannot write and returns the
 // first error, so the caller's DB step still sees every file that landed.
-func extractPlanned(b *gallery.Boundary, files []translatedFile, dsts []string, maxBytes int64) (leftOut int, err error) {
+func extractPlanned(b *gallery.Boundary, files []translatedFile, dsts []string, maxBytes int64, run ReplaceRun) (leftOut int, err error) {
 	// No files means a rebuild against what is on disk; wiping would
 	// delete the files the manifest names.
 	if len(files) == 0 {
@@ -283,6 +340,7 @@ func extractPlanned(b *gallery.Boundary, files []translatedFile, dsts []string, 
 		return 0, fmt.Errorf("wipe gallery: %w", err)
 	}
 	for i, tf := range files {
+		run.tick(i, len(files), stepUnpacking)
 		if b.Excludes(dsts[i]) {
 			leftOut++
 			continue
@@ -321,20 +379,22 @@ func resetThumbs(thumbsPath string) error {
 	return nil
 }
 
-func replaceFromLightManifest(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, quiesce func() error) error {
-	mf, err := readLightManifest(srcPath)
-	if err != nil {
+func replaceFromLightManifest(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, run ReplaceRun) error {
+	total := 0
+	if err := eachLightManifestImage(srcPath, func(LightManifestImage) error { total++; return nil }); err != nil {
 		return err
 	}
-	if err := quiesce(); err != nil {
+	if err := run.quiesce(); err != nil {
 		return err
 	}
-	return rebuildFromLightManifest(dbPath, b, thumbsPath, mf.Images, ImportSourceNative)
+	return rebuildFromLightManifest(dbPath, b, thumbsPath, func(row func(LightManifestImage) error) error {
+		return eachLightManifestImage(srcPath, row)
+	}, total, ImportSourceNative, run)
 }
 
 // The caller quiesces the gallery first: the build's manga pages land in the
 // live cache under the new ids, so it is cleared before and after a failure.
-func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath string, images []LightManifestImage, source string) (err error) {
+func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath string, each func(func(LightManifestImage) error) error, total int, source string, run ReplaceRun) (err error) {
 	mangaCache := gallery.MangaCacheDir(thumbsPath)
 	if err := os.RemoveAll(mangaCache); err != nil {
 		return fmt.Errorf("clear manga cache: %w", err)
@@ -361,48 +421,55 @@ func rebuildFromLightManifest(dbPath string, b *gallery.Boundary, thumbsPath str
 		if err := db.Bootstrap(database); err != nil {
 			return fmt.Errorf("bootstrap: %w", err)
 		}
-		ingestLightManifestEntries(database, b, newThumbs, images, source)
-		return nil
+		done := 0
+		return ingestLightManifestEntries(database, b, newThumbs, func(row func(LightManifestImage) error) error {
+			return each(func(r LightManifestImage) error {
+				run.tick(done, total, stepReading)
+				done++
+				return row(r)
+			})
+		}, source)
 	})
 }
 
 // An entry with no file on disk still gets an is_missing row to keep its tags.
-func ingestLightManifestEntries(database *db.DB, b *gallery.Boundary, thumbsPath string, entries []LightManifestImage, source string) {
+func ingestLightManifestEntries(database *db.DB, b *gallery.Boundary, thumbsPath string, each func(func(LightManifestImage) error) error, source string) error {
 	galleryPath := b.Root()
 	tagSvc := tags.New(database, nil)
 	h := gallery.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbsPath, DB: database, TagSvc: tagSvc}
 	generalID := LookupCategoryID(database, "general")
-	for _, r := range entries {
+	return each(func(r LightManifestImage) error {
 		path, err := SafeArchiveDest(galleryPath, r.Path)
 		if err != nil {
 			logx.Warnf("light import: skipping entry %q: %v", r.Path, err)
-			continue
+			return nil
 		}
 		_, statErr := os.Stat(path)
 		if statErr != nil && models.ExtFileType(path) == "" {
 			logx.Warnf("light import: skipping %q: its type cannot be told without the file, so its tags are not kept", r.Path)
-			continue
+			return nil
 		}
-		if statErr != nil || b.Excludes(path) {
+		if statErr != nil || gallery.LeftOut(b, path) {
 			imgID, err := insertMissingImageRow(database, r.SHA256, path, galleryPath, source)
 			if err != nil {
 				logx.Warnf("light import: record missing %q: %v", r.Path, err)
-				continue
+				return nil
 			}
 			applyImportTagsToImage(database, tagSvc, imgID, r.Tags, generalID, source)
-			continue
+			return nil
 		}
 		if _, err := gallery.DetectFileType(path); err != nil {
 			logx.Warnf("light import: unsupported file %q: %v", r.Path, err)
-			continue
+			return nil
 		}
 		img, _, err := gallery.Ingest(h, path, source)
 		if err != nil {
 			logx.Warnf("light import: ingest %q: %v", r.Path, err)
-			continue
+			return nil
 		}
 		applyImportTagsToImage(database, tagSvc, img.ID, r.Tags, generalID, source)
-	}
+		return nil
+	})
 }
 
 func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin string) (int64, error) {
@@ -417,6 +484,7 @@ func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin strin
 	folder := gallery.FolderPath(galleryPath, path)
 	var id int64
 	if err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+		canonical := 1
 		err := tx.QueryRow(
 			`INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size,
 			                    is_missing, source_type, origin)
@@ -426,6 +494,7 @@ func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin strin
 			sha, path, folder, ft, models.SourceTypeNone, origin,
 		).Scan(&id)
 		if err == sql.ErrNoRows {
+			canonical = 0
 			if id, err = gallery.ImageIDBySHA(tx, sha); err != nil {
 				return fmt.Errorf("fetch existing sha: %w", err)
 			}
@@ -433,8 +502,8 @@ func insertMissingImageRow(database *db.DB, sha, path, galleryPath, origin strin
 			return err
 		}
 		_, err = tx.Exec(
-			`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 1)`,
-			id, path,
+			`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, ?)`,
+			id, path, canonical,
 		)
 		return err
 	}); err != nil {
@@ -462,22 +531,8 @@ type MergeResult struct {
 // MergeGallery wipes nothing: db and json uploads only tag images matched
 // by sha, and a zip also ingests the images it carries files for. A
 // cancelled ctx stops it before the next record, with what it did so far.
-func MergeGallery(ctx context.Context, cx *library.Gallery, format string, upload io.Reader, maxFileSizeMB int, progress func(done, total int)) (MergeResult, error) {
+func MergeGallery(ctx context.Context, cx *library.Gallery, format, tmpPath string, maxFileSizeMB int, progress func(done, total int)) (MergeResult, error) {
 	var res MergeResult
-	dataDir := filepath.Dir(cx.DBPath)
-
-	tmp, err := os.CreateTemp(dataDir, "merge-*.upload")
-	if err != nil {
-		return res, fmt.Errorf("create temp: %w", err)
-	}
-	tmpPath := tmp.Name()
-	defer func() { _ = os.Remove(tmpPath) }()
-	if _, err := io.Copy(tmp, upload); err != nil {
-		_ = tmp.Close()
-		return res, fmt.Errorf("buffer upload: %w", err)
-	}
-	_ = tmp.Close()
-
 	var mergeErr error
 	switch format {
 	case "db":
@@ -748,7 +803,26 @@ func newMerger(ctx context.Context, cx *library.Gallery, source string, maxFileS
 	return &merger{ctx: ctx, cx: cx, source: source, generalID: LookupCategoryID(cx.DB, "general"), maxBytes: int64(maxFileSizeMB) * 1024 * 1024}
 }
 
-// apply returns only the ctx's error, which stops the merge before r.
+var ErrDiskFull = errors.New("the disk is full")
+
+const (
+	windowsHandleDiskFull syscall.Errno = 39
+	windowsDiskFull       syscall.Errno = 112
+	sqliteFull                          = 13
+)
+
+func isDiskFull(err error) bool {
+	if runtime.GOOS == "windows" && (errors.Is(err, windowsDiskFull) || errors.Is(err, windowsHandleDiskFull)) {
+		return true
+	}
+	var coded interface{ Code() int }
+	if errors.As(err, &coded) && coded.Code()&0xff == sqliteFull {
+		return true
+	}
+	return errors.Is(err, syscall.ENOSPC)
+}
+
+// apply returns only what stops the merge: the ctx's error or ErrDiskFull.
 func (m *merger) apply(r mergeRecord) error {
 	if err := m.ctx.Err(); err != nil {
 		return err
@@ -779,6 +853,9 @@ func (m *merger) apply(r mergeRecord) error {
 	landed, err := cx.Land(m.ctx, filepath.Dir(safeBase), filepath.Base(safeBase),
 		func(dst string) error { return copyZipFile(entry, dst, m.maxBytes) }, library.LandSpec{Origin: m.source})
 	if err != nil {
+		if isDiskFull(err) {
+			return ErrDiskFull
+		}
 		if library.LandStageOf(err) == library.LandPlace {
 			m.res.LeftOut++
 		} else {

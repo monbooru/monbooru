@@ -1,6 +1,15 @@
 {{define "partials/tagger_workers.html"}}
 <div id="tagger-workers" class="settings-sub" hx-get="/internal/workers" hx-trigger="every 5s [!confirmOpen()]" hx-swap="outerHTML"{{if .OOB}} hx-swap-oob="true"{{end}}>
-  <h4 class="sub-with-action"><span>Workers</span><button type="button" class="btn-sm pair-window-toggle" onclick="document.getElementById('worker-add-dialog').showModal()">Add a worker</button></h4>
+  <div class="sub-with-action">
+    <h4>Workers</h4>
+    {{if not .None}}
+    <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-target="#flash-tagger" hx-swap="innerHTML" hx-preserve="true">
+      {{template "partials/range_field.html" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" .PrepareParallel "ZeroLabel" "auto"}}
+      <button type="submit" class="btn-sm">Save</button>
+    </form>
+    {{end}}
+    <button type="button" class="btn-sm pair-window-toggle" onclick="document.getElementById('worker-add-dialog').showModal()">Add a worker</button>
+  </div>
   {{if .Pending}}
   <div class="pairing-pending">
   <p class="pairing-pending-msg">{{with len .Pending}}{{if eq . 1}}A worker wants{{else}}{{.}} workers want{{end}}{{end}} to pair.</p>
@@ -47,12 +56,12 @@
           {{if and .Local $.LocalPin}}<span class="field-hint">Set by {{$.LocalPin}}</span>
           {{else}}<div class="worker-actions">
           {{if .Local}}
-            {{if .Disabled}}<button type="button" class="btn-sm btn-success worker-act-state" hx-post="/settings/workers/local/enable" hx-swap="none">Enable</button>
-            {{else}}<button type="button" class="btn-sm worker-act-state" hx-post="/settings/workers/local/disable" hx-swap="none">Disable</button>{{end}}
+            {{if .Disabled}}<button type="button" class="btn-sm btn-success" hx-post="/settings/workers/local/enable" hx-swap="none">Enable</button>
+            {{else}}<button type="button" class="btn-sm" hx-post="/settings/workers/local/disable" hx-swap="none">Disable</button>{{end}}
           {{else}}
-            {{if .Paused}}<button type="button" class="btn-sm worker-act-state" hx-post="/settings/workers/{{.Name}}/resume" hx-target="#tagger-workers" hx-swap="outerHTML">Resume</button>
-            {{else}}<button type="button" class="btn-sm worker-act-state" hx-post="/settings/workers/{{.Name}}/pause" hx-target="#tagger-workers" hx-swap="outerHTML">Pause</button>{{end}}
-            <button type="button" class="btn-sm btn-danger worker-act-remove" hx-post="/settings/workers/{{.Name}}/remove" hx-target="#tagger-workers" hx-swap="outerHTML"
+            {{if .Paused}}<button type="button" class="btn-sm" hx-post="/settings/workers/{{.Name}}/resume" hx-target="#tagger-workers" hx-swap="outerHTML">Resume</button>
+            {{else}}<button type="button" class="btn-sm" hx-post="/settings/workers/{{.Name}}/pause" hx-target="#tagger-workers" hx-swap="outerHTML">Pause</button>{{end}}
+            <button type="button" class="btn-sm btn-danger" hx-post="/settings/workers/{{.Name}}/remove" hx-target="#tagger-workers" hx-swap="outerHTML"
                     hx-confirm="Remove the worker {{.Name}}?" data-confirm-ok="Remove"
                     data-confirm-danger="{{.Name}} must {{if .Manual}}be added{{else}}pair{{end}} again before monbooru can tag with it.">Remove</button>
           {{end}}
@@ -96,7 +105,7 @@
       <span class="copy-flash" hidden>copied</span>
     </p>
     <pre class="code-block"><code id="worker-add-token-cmd">MONWORKER_TOKEN=&lt;token&gt; monworker</code></pre>
-    <div class="field"><label for="worker-add-name">Name</label><input type="text" id="worker-add-name" name="name" maxlength="32" pattern="[A-Za-z0-9_-]+" autocomplete="off" required></div>
+    <div class="field"><label for="worker-add-name">Name</label><input type="text" id="worker-add-name" name="name" maxlength="32" pattern="[A-Za-z0-9_\-]+" autocomplete="off" required></div>
     <div class="field"><label for="worker-add-url">Address</label><input type="url" id="worker-add-url" name="url" placeholder="http://" autocomplete="off" required></div>
     <div class="field"><label for="worker-add-token">Token</label><input type="password" id="worker-add-token" name="token" autocomplete="off" required></div>
     <div class="field"><label for="worker-add-gateway">Gateway token</label><input type="password" id="worker-add-gateway" name="gateway_token" autocomplete="off">
@@ -106,7 +115,7 @@
       <span class="field-hint">For a worker billed while it runs: monbooru leaves it alone until a job that names it starts.</span>
     </div>
     <div id="worker-add-flash"></div>
-    {{template "dialog_actions" dict "ID" "worker-add-dialog" "Submit" "Add"}}
+    {{template "webui/dialog_actions" dict "ID" "worker-add-dialog" "Submit" "Add"}}
   </form>
 </dialog>
 <script>

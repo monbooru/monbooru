@@ -1,0 +1,11 @@
+{{define "partials/import_files.html"}}
+{{if .Files}}
+<label>Or a file in the import folder</label>
+<select name="server_file" onchange="pickServerFile(this.form)">
+  <option value="">(none)</option>
+  {{range .Files}}<option value="{{.Name}}">{{.Name}} ({{humanBytes .Size}})</option>{{end}}
+</select>
+{{else if .Dir}}
+<p class="field-hint">For a large file, put it in <code>{{.Dir}}</code> and open this again: it is read from there, with no upload.</p>
+{{end}}
+{{end}}

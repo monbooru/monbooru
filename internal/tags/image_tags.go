@@ -342,6 +342,38 @@ func (s *Service) BatchAddTagsTx(tx *sql.Tx, imageIDs []int64, tagIDs []int64) (
 	return added, touched, ratingsReplaced, nil
 }
 
+func (s *Service) CopyTagTx(tx *sql.Tx, to, from, tagID int64, claimants []int64) (bool, error) {
+	var isAuto, stale bool
+	var confidence *float64
+	var source sql.NullString
+	if err := tx.QueryRow(
+		`SELECT is_auto, confidence, tagger_name, stale FROM image_tags WHERE image_id = ? AND tag_id = ?`,
+		from, tagID,
+	).Scan(&isAuto, &confidence, &source, &stale); err != nil {
+		return false, err
+	}
+	if source.String == models.TagSourceMonbooru {
+		isAuto, confidence, source.String, stale = false, nil, "", false
+	}
+	added, _, _, err := addOneTagTx(tx, to, tagID, isAuto, confidence, source.String, s.ratingCatID)
+	if err != nil || !added {
+		return false, err
+	}
+	if stale {
+		if _, err := tx.Exec(`UPDATE image_tags SET stale = 1 WHERE image_id = ? AND tag_id = ?`, to, tagID); err != nil {
+			return false, err
+		}
+	}
+	placeholders, args := db.InPlaceholders(claimants)
+	_, err = tx.Exec(
+		`INSERT OR IGNORE INTO image_tag_sources (image_id, tag_id, source)
+		 SELECT ?, tag_id, source FROM image_tag_sources
+		 WHERE tag_id = ? AND source != ? AND image_id IN (`+placeholders+`)`,
+		append([]any{to, tagID, models.TagSourceMonbooru}, args...)...,
+	)
+	return err == nil, err
+}
+
 // A row a parent still justifies is kept and counted, not an error: a
 // batch names tags, not rows.
 func batchRemoveTagsTx(tx *sql.Tx, imageIDs []int64, tagIDs []int64) (removed, touched, kept int, err error) {
@@ -682,15 +714,22 @@ func (s *Service) RemoveAutoTagsFromImage(imageID int64, taggerNames []string) (
 }
 
 // Loops because a dropped row can be the only justification for another.
-func pruneOrphanedImpliedTx(tx *sql.Tx, imageIDs []int64) (int, error) {
+// A non-empty tagIDs limits the sweep to those implied tags.
+func pruneOrphanedImpliedTx(tx *sql.Tx, imageIDs, tagIDs []int64) (int, error) {
 	placeholders, args := db.InPlaceholders(imageIDs)
+	scope := ""
+	if len(tagIDs) > 0 {
+		tagPlaceholders, tagArgs := db.InPlaceholders(tagIDs)
+		scope = ` AND it.tag_id IN (` + tagPlaceholders + `)`
+		args = append(args, tagArgs...)
+	}
 	type orphan struct{ imageID, tagID int64 }
 	removed := 0
 	for {
 		orphans, err := db.QueryAll(tx, db.ScanRow(func(o *orphan) []any {
 			return []any{&o.imageID, &o.tagID}
 		}), `SELECT it.image_id, it.tag_id FROM image_tags it
-			 WHERE it.is_implied = 1 AND it.image_id IN (`+placeholders+`)
+			 WHERE it.is_implied = 1 AND it.image_id IN (`+placeholders+`)`+scope+`
 			   AND NOT EXISTS (SELECT 1 FROM tag_implications ti
 			                   JOIN image_tags p ON p.image_id = it.image_id AND p.tag_id = ti.parent_tag_id
 			                   WHERE ti.implied_tag_id = it.tag_id)`, args...)

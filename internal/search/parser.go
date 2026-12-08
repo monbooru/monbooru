@@ -49,6 +49,11 @@ func parse(query string) (Expr, []string) {
 	if len(tokens) > maxQueryTokens {
 		return TagExpr{}, []string{"query too long"}
 	}
+	p := newParser(tokens, open)
+	return p.parseOr(), p.problems
+}
+
+func newParser(tokens []token, open bool) *parser {
 	p := &parser{}
 	if open {
 		p.problem("unterminated quote")
@@ -66,7 +71,7 @@ func parse(query string) (Expr, []string) {
 		}
 		p.tokens = append(p.tokens, t)
 	}
-	return p.parseOr(), p.problems
+	return p
 }
 
 type tokenKind int
@@ -94,7 +99,7 @@ func tokenize(query string) (tokens []token, open bool) {
 	}
 
 	i := 0
-	for i < len(query) {
+	for i < len(query) && len(tokens) <= maxQueryTokens {
 		if query[i] == ' ' || query[i] == '\t' {
 			i++
 			continue
@@ -213,31 +218,38 @@ func andOf(left, right Expr) Expr {
 	return AndExpr{Left: left, Right: right}
 }
 
+func orOf(left, right Expr) Expr {
+	switch {
+	case left == nil:
+		return right
+	case right == nil:
+		return left
+	}
+	return OrExpr{Left: left, Right: right}
+}
+
 func (p *parser) parseOr() Expr {
-	expr := p.parseAnd()
+	var expr Expr
+	term := p.parseAnd(nil)
 	for t := p.peek(); t != nil && t.kind == tokOR; t = p.peek() {
 		p.next()
-		if expr == nil {
+		if expr == nil && term == nil {
 			p.problem("nothing before OR")
 		}
 		if !p.startsOperand() {
 			p.problem("nothing after OR")
+			if t := p.peek(); t != nil && t.kind == tokAND {
+				term = p.parseAnd(term)
+			}
 			continue
 		}
-		right := p.parseAnd()
-		switch {
-		case right == nil:
-		case expr == nil:
-			expr = right
-		default:
-			expr = OrExpr{Left: expr, Right: right}
-		}
+		expr = orOf(expr, term)
+		term = p.parseAnd(nil)
 	}
-	return expr
+	return orOf(expr, term)
 }
 
-func (p *parser) parseAnd() Expr {
-	var expr Expr
+func (p *parser) parseAnd(expr Expr) Expr {
 	for {
 		t := p.peek()
 		if t == nil || t.kind == tokOR || t.kind == tokClose {
@@ -358,6 +370,14 @@ func QuoteValue(s string) string {
 	return s
 }
 
+// QuoteTag spells a tag name so that the query reads it back as that tag.
+func QuoteTag(name string) string {
+	if Parse(name) == (TagExpr{Tag: name}) {
+		return name
+	}
+	return `"` + QuoteValue(name) + `"`
+}
+
 // Unreadable names what in query is skipped or matches nothing as typed: a
 // quote left open, a group or operator missing a side, and a comparison or
 // date filter whose value does not parse.
@@ -370,4 +390,25 @@ func Unreadable(query string) []string {
 		return true
 	})
 	return out
+}
+
+// SuggestContext is what a term typed after query is ANDed with, or nil
+// when the term would be an operand of an OR outside every closed group.
+func SuggestContext(query string) Expr {
+	tokens, _ := tokenize(query)
+	ors := []bool{false}
+	for _, t := range tokens {
+		switch {
+		case t.kind == tokOpen:
+			ors = append(ors, false)
+		case t.kind == tokClose && len(ors) > 1:
+			ors = ors[:len(ors)-1]
+		case t.kind == tokOR:
+			ors[len(ors)-1] = true
+		}
+	}
+	if slices.Contains(ors, true) {
+		return nil
+	}
+	return Parse(query)
 }

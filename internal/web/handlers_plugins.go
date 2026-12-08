@@ -159,43 +159,17 @@ func (s *Server) pairedKey() string {
 	return strings.Join(ids, ".")
 }
 
-func (s *Server) pairedPeerCount() int {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	n := 0
-	for _, t := range s.cfg.Auth.Tokens {
-		if t.Paired != "" {
-			n++
-		}
-	}
-	return n
-}
-
-// pendingCounts counts the requests waiting under Plugins: a worker's
-// waits under Auto-Tagger.
-func (s *Server) pendingCounts() int {
-	n := 0
-	for _, req := range s.pairs.ListPending() {
-		if req.App != contract.AppMonworker {
-			n++
-		}
-	}
-	return n
-}
-
 // The answers carry the nav notice and the settings count too, so a
 // decision clears them at once rather than on the next job-status poll.
 func (s *Server) pairViewData() map[string]any {
 	n := s.pairNotice()
 	n.OOB = true
-	plugins := s.pendingCounts()
 	data := map[string]any{
-		"Pending":        s.pendingOffers(),
-		"Paired":         s.pairedKey(),
-		"Notice":         n,
-		"PluginsPending": plugins,
-		"PairKey":        n.Key(),
-		"AutoPaired":     s.win.list(),
+		"Requests":   s.pendingOffers(),
+		"Paired":     s.pairedKey(),
+		"Notice":     n,
+		"PairKey":    n.Key(),
+		"AutoPaired": s.win.list(),
 	}
 	if closes := s.win.closesAt(); !closes.IsZero() {
 		data["WindowSecs"] = int(time.Until(closes).Round(time.Second).Seconds())
@@ -231,23 +205,27 @@ type pendingOffer struct {
 // A managed plugin is a process on this box, which outranks a session
 // already. The offer's name is unauthenticated, so it counts as one only
 // from loopback.
-func (s *Server) pendingOffers() []pendingOffer {
+func (s *Server) pendingOffers() webui.PairRequests {
+	out := webui.PairRequests{Route: "/settings/plugins/pair", Target: "plugin-pairing", Extra: "Buttons"}
 	pending := s.pairs.ListPending()
 	if len(pending) == 0 {
-		return nil
+		return out
 	}
 	managed := map[string]bool{}
 	for _, p := range s.effectivePlugins() {
 		managed[p.Name] = p.Installed
 	}
-	out := make([]pendingOffer, 0, len(pending))
 	for _, req := range pending {
 		if req.App == contract.AppMonworker {
 			continue
 		}
 		ip := net.ParseIP(req.Source)
 		local := managed[req.App] && ip != nil && ip.IsLoopback()
-		out = append(out, pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local})
+		out.Rows = append(out.Rows, webui.PairRow{
+			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,
+			Repair: req.Repair, ExpiresAt: req.ExpiresAt(),
+			Cell: s.renderHTML("pair_buttons_cell", pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local}),
+		})
 	}
 	return out
 }
@@ -302,6 +280,9 @@ func (s *Server) pluginPairRemove(w http.ResponseWriter, r *http.Request) {
 func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notifyErr error) {
 	if name == monloader.App {
 		return s.teardownMonloaderPairing(r)
+	}
+	if worker, ok := peer.WorkerLabel(name); ok {
+		return s.teardownWorkerPairing(r, worker)
 	}
 	saveErr, notifyErr = s.teardownPluginPairing(name)
 	if saveErr != nil {

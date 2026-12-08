@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"strings"
 
 	"github.com/monbooru/monbooru/internal/tags"
 )
@@ -17,9 +17,10 @@ type Counts struct {
 func (c Counts) Any() bool { return c != Counts{} }
 
 type Skip struct {
-	Gallery string
-	Tag     Key
-	Reason  string
+	Gallery   string
+	Tag       Key
+	Reason    string
+	Mergeable bool
 }
 
 func phase(k opKind) int {
@@ -264,11 +265,7 @@ func (a applier) run(o op, w *walks) error {
 		if err != nil {
 			return err
 		}
-		var links []string
-		if o.note.links != "" {
-			links = strings.Split(o.note.links, "\n")
-		}
-		return svc.SetTagNote(id, o.note.body, links)
+		return svc.SetTagNote(id, o.note.body, tags.SplitLinks(o.note.links))
 	}
 	return nil
 }
@@ -314,12 +311,7 @@ func apply(ctx context.Context, dst Side, ops []op) (Counts, []Skip, error) {
 			return count(applied), skipped, context.Canceled
 		}
 	}
-	parents := make([]int64, 0, len(w.propagate))
-	for id := range w.propagate {
-		parents = append(parents, id)
-	}
-	slices.Sort(parents)
-	for _, id := range parents {
+	for _, id := range slices.Sorted(maps.Keys(w.propagate)) {
 		if p, err := dst.Tags.PropagateImplication(ctx, id, nil); err != nil {
 			return count(applied), skipped, err
 		} else if p.Cancelled {

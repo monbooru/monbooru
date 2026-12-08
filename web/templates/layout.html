@@ -34,18 +34,15 @@
       {{if not .Degraded}}
       <span id="sync-flash"></span>
       <form id="sync-form" hx-post="/internal/sync" hx-swap="none"
-            hx-on:htmx:before-request="document.getElementById('job-status').innerHTML='<span class=&quot;job-running&quot;>syncing…</span>'"
+            hx-on:htmx:before-request="document.getElementById('job-status').innerHTML='<span class=&quot;st-running&quot;>syncing…</span>'"
             hx-on:sync-started="document.getElementById('job-status').setAttribute('hx-trigger','every 2s');htmx.process('#job-status')"
-            hx-on:htmx:response-error="document.getElementById('sync-flash').innerHTML=event.detail.xhr.responseText;refreshJobStatus();setTimeout(function(){var el=document.getElementById('sync-flash');if(el)el.innerHTML='';},5000)"
+            hx-on:htmx:response-error="event.preventDefault();document.getElementById('sync-flash').innerHTML=event.detail.xhr.responseText;refreshJobStatus();setTimeout(function(){var el=document.getElementById('sync-flash');if(el)el.innerHTML='';},5000)"
             style="display:inline">
         <button type="submit" class="topbar-action" title="Look for files added, moved or deleted in the gallery folder (Y)">[⟳ sync]</button>
       </form>
       {{end}}
       {{if .AuthEnabled}}
-        <form method="POST" action="/logout" style="display:inline">
-          <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
-          <button type="submit" class="topbar-action">[logout]</button>
-        </form>
+        {{template "webui/logout" .CSRFToken}}
       {{end}}
     </div>
   </div>
@@ -54,7 +51,7 @@
     ⚠ Gallery path is unreadable - sync and watch are disabled. Check your configuration.
   </div>
   {{end}}
-  <div id="page-notice" class="degraded-banner" data-login-url="/login" hidden></div>
+  {{template "webui/page_notice"}}
   <div id="main-layout"{{if .SidebarCollapsed}} class="sidebar-collapsed"{{end}}>
     <aside id="sidebar">
 {{end}}
@@ -105,7 +102,7 @@
       {{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" false}}
     </div>
     <div id="footer-right">
-      {{template "webui/peer_light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · <a href="#" id="footer-shortcuts" onclick="openShortcutSheet();return false">shortcuts</a> · </span><a href="{{.DocURL}}" target="_blank" rel="noopener">help</a><span class="footer-wide"> · <a href="/api/v1/docs" target="_blank" rel="noopener">API</a></span>
+      {{template "webui/peer_light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{template "webui/footer_links" .DocURL}}
     </div>
   </footer>
   {{template "webui/confirm_dialog"}}
@@ -217,9 +214,9 @@
           <li><kbd>Drag</kbd><span>Pan</span></li>
           <li><kbd>0</kbd><kbd>1</kbd><kbd>Double click</kbd><span>Fit / 1:1</span></li>
           <li><kbd>s</kbd><span>Start / stop the slideshow</span></li>
-          <li><kbd>Space</kbd><span>Play / pause the video, or the slideshow on an image</span></li>
+          <li><kbd>Space</kbd><span>Play / pause video or slideshow</span></li>
           <li><kbd>r</kbd><span>Restart video</span></li>
-          <li><kbd>Shift</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Back / forward 10 s in a video</span></li>
+          <li><kbd>Shift</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Video back / forward 10 s</span></li>
           <li><kbd>l</kbd><span>Loop videos</span></li>
           <li><kbd>m</kbd><span>Sound on / off</span></li>
           <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><span>Volume</span></li>
@@ -321,11 +318,11 @@
   </dialog>
   <dialog id="page-jump-dialog">
     <form id="page-jump-form" onsubmit="event.preventDefault(); submitPageJump();">
-      <p class="dlg-title">Go to page (1–<span id="page-jump-total">1</span>):{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title">Go to page (1–<span id="page-jump-total">1</span>){{template "webui/dialog_x"}}</p>
       <div class="field">
         <input type="number" id="page-jump-input" name="page" min="1" required>
       </div>
-      {{template "dialog_actions" dict "ID" "page-jump-dialog" "Submit" "Go"}}
+      {{template "webui/dialog_actions" dict "ID" "page-jump-dialog" "Submit" "Go"}}
     </form>
   </dialog>
   {{with .Galleries}}{{if gt (len .) 1}}

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -342,6 +341,7 @@ func (s *Server) runBatchTagImply(ids, targetIDs []int64, remove bool) {
 	for _, msg := range partial.seen {
 		reasons.add(errors.New(msg))
 	}
+	reasons.dropped += partial.dropped
 
 	names := make([]string, len(targetIDs))
 	for i, id := range targetIDs {
@@ -405,13 +405,7 @@ func (s *Server) planClean(t *models.Tag, chars string, planned map[string]int64
 	key := strconv.FormatInt(t.CategoryID, 10) + ":" + normalized
 	into, ok := planned[key]
 	if !ok {
-		var clash int64
-		switch err := s.db().Read.QueryRow(
-			`SELECT id, COALESCE(canonical_tag_id, id) FROM tags WHERE name = ? AND category_id = ? AND id != ?`,
-			normalized, t.CategoryID, t.ID,
-		).Scan(&clash, &into); {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
+		if _, into, err = s.tagSvc().NameHolder(normalized, t.CategoryID, t.ID); err != nil {
 			step.Note = err.Error()
 			return step
 		}

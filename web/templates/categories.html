@@ -46,7 +46,7 @@
       <input type="text" name="name" id="cat-rename-input" required autocomplete="off">
     </div>
     <div id="cat-rename-error"></div>
-    {{template "dialog_actions" dict "ID" "cat-rename-dialog" "Submit" "Rename"}}
+    {{template "webui/dialog_actions" dict "ID" "cat-rename-dialog" "Submit" "Rename"}}
   </form>
 </dialog>
 
@@ -188,6 +188,10 @@ function openCatDeleteDialog(catId, catName) {
     .then(function(r) {
       if (sessionLost(r)) {
         showLoginNotice();
+        return null;
+      }
+      if (!r.ok) {
+        r.text().then(function(t) { setFlashText(document.getElementById('cat-flash'), 'err', t); });
         return null;
       }
       return r.json();

@@ -26,7 +26,7 @@
               {{if .PTRReady}}
               hx-post="/images/{{.ImageID}}/lookup" hx-vals='{"backend":"ptr"}'
               hx-target="#fetch-pending" hx-swap="innerHTML"
-              hx-confirm="Pull this file's tags from the Public Tag Repository?"
+              hx-confirm="Pull this file's tags from the Public Tag Repository?" data-confirm-note=""
               title="Add the tags it holds and record it as a source for the ones this image already carries"
               data-confirm-ok="Pull tags"
               {{else}}disabled title="the Public Tag Repository is still syncing"{{end}}>Pull tags</button>

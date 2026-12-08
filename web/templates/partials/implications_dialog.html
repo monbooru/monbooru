@@ -19,7 +19,7 @@
 </ul>
 {{end}}
 {{else}}
-<ul class="tag-list"><li class="no-tags">No implications declared.</li></ul>
+<p class="field-hint">This tag implies nothing.</p>
 {{end}}
 <form id="implication-add-form" class="add-tag-form"
       hx-post="/tags/{{.Parent.ID}}/implications"

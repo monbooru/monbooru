@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
@@ -49,10 +50,9 @@ type settingsData struct {
 	CPUCount           int
 	ScheduleModes      []scheduleModeRow
 	PluginPairing      map[string]any
-	PluginsPending     int
 	PluginRows         []pluginRowView
 	PluginsDir         string
-	Themes             themeCluster
+	Themes             webui.ThemeCluster
 	ThemesDir          string
 	DesktopProfile     bool
 	DesktopFolders     []string
@@ -62,6 +62,7 @@ type settingsData struct {
 	BooruEndpoints     booruEndpointsView
 	TokenRevokeNotes   map[string]string
 	UploadFolder       webui.FolderPicker
+	DataFree           int64
 }
 
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +79,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	catalog := tagger.LoadCatalog()
 	s.reconcileTaggers()
 	cfg := s.cfgSnapshot()
-	taggers := tagger.AvailableTaggers(cfg)
+	taggers := tagger.DiscoverTaggers(cfg)
 	taggerByName := map[string]tagger.TaggerStatus{}
 	for _, t := range taggers {
 		taggerByName[t.Name] = t
@@ -120,6 +121,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		ScheduleScope:      scheduleScopeView(cfg, taggers, base.MonloaderPaired),
 		ScheduleAutotag:    scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
 		Stats:              s.gatherStats(),
+		DataFree:           dataFree(cfg.Paths.DataPath),
 		ExecutionProviders: config.ExecutionProviders,
 		Workers:            workers,
 		LocalRunning:       s.local.running(),
@@ -128,10 +130,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		CPUCount:           runtime.NumCPU(),
 		ScheduleModes:      scheduleModeRows(),
 		PluginPairing:      panel,
-		PluginsPending:     panel["PluginsPending"].(int),
 		PluginRows:         s.pluginRows(),
 		PluginsDir:         s.pluginsDir(),
-		Themes:             s.themeCluster(),
+		Themes:             s.themes.Cluster(),
 		ThemesDir:          s.themesDir(),
 		DesktopProfile:     s.desktopLocal(r),
 		DesktopFolders:     s.availableFolders(),
@@ -635,17 +636,27 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-		if notifyErr != nil {
-			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+app+" - remove the pairing there too.")
-		} else {
-			writeInlineFlash(w, "ok", "Token revoked, "+app+" pairing removed.")
+		name, worker := peer.WorkerLabel(app)
+		if !worker {
+			name = app
+		}
+		switch {
+		case notifyErr == nil:
+			writeInlineFlash(w, "ok", "Token revoked, "+name+" pairing removed.")
+		case worker:
+			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+": it offers itself again at its next start.")
+		default:
+			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+" - remove the pairing there too.")
 		}
 		s.renderAuthTokensOOB(w, r)
 		s.renderPluginRows(w, r, true)
 		return
 	}
-	var removed bool
+	var removed, booru bool
 	if err := s.withConfig(func(c *config.Config) error {
+		if t := c.Auth.Tokens.ByID(id); t != nil {
+			booru = t.Class == api.BooruClass
+		}
 		removed = c.Auth.Tokens.Remove(id)
 		closeBooruEndpointIfGone(c)
 		return nil
@@ -658,7 +669,11 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-	writeInlineFlash(w, "ok", "Token revoked.")
+	if booru {
+		writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed, its addresses are disabled.")
+	} else {
+		writeInlineFlash(w, "ok", "Token revoked.")
+	}
 	s.renderAuthTokensOOB(w, r)
 }
 
@@ -686,7 +701,7 @@ func (s *Server) settingsTokenPrivilegesGet(w http.ResponseWriter, r *http.Reque
 	}
 	s.cfgMu.RUnlock()
 	if i < 0 {
-		http.Error(w, "token not found", http.StatusNotFound)
+		http.Error(w, "Token not found.", http.StatusNotFound)
 		return
 	}
 	descs := map[string]string{

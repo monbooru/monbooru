@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -57,6 +58,8 @@ type workersData struct {
 	// Swap carries the settings nav's count of requests waiting here, on
 	// every answer but the page's own render.
 	Swap bool
+	// PrepareParallel and CPUCount draw the jobs slider on the Workers line.
+	PrepareParallel, CPUCount int
 }
 
 // None is no worker to tag with, running or not.
@@ -66,7 +69,8 @@ func (d workersData) None() bool {
 
 func (s *Server) workersView() workersData {
 	cfg := s.cfgSnapshot()
-	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker")}
+	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker"),
+		PrepareParallel: cfg.Tagger.PrepareParallel, CPUCount: runtime.NumCPU()}
 	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !desktop.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
 	}
@@ -81,7 +85,6 @@ func (s *Server) workersView() workersData {
 	case cfg.Tagger.LocalWorker:
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})
 	}
-	first := map[string]tagger.WorkerView{}
 	for _, v := range views {
 		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir,
 			Loaded: slices.Sorted(slices.Values(v.Info.Loaded))}
@@ -93,13 +96,7 @@ func (s *Server) workersView() workersData {
 		}
 		row.Dot, row.State = workerState(v)
 		for _, m := range v.Models {
-			wm := workerModel{Name: m.Name}
-			if f, ok := first[m.Name]; !ok {
-				first[m.Name] = v
-			} else if held := modelDigest(f, m.Name); held != "" && m.Digest != "" && held != m.Digest {
-				wm.Differs = f.Name
-			}
-			row.Models = append(row.Models, wm)
+			row.Models = append(row.Models, workerModel{Name: m.Name, Differs: v.Differs[m.Name]})
 		}
 		d.Rows = append(d.Rows, row)
 	}
@@ -146,14 +143,6 @@ func onDemandState(v tagger.WorkerView) (dot, state string) {
 		return "paused", "asleep"
 	}
 	return "paused", "asleep, last seen " + v.Seen.Local().Format("15:04")
-}
-
-func modelDigest(v tagger.WorkerView, name string) string {
-	i := slices.IndexFunc(v.Models, func(m worker.Model) bool { return m.Name == name })
-	if i < 0 {
-		return ""
-	}
-	return v.Models[i].Digest
 }
 
 func (s *Server) renderWorkers(w http.ResponseWriter, oob bool) {
@@ -224,24 +213,14 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := r.PathValue("name")
-	var url, token string
 	s.cfgMu.RLock()
-	wc := peer.FindWorker(s.cfg, name)
-	// A worker added by address holds no pairing to be told the end of.
-	if wc != nil && !wc.Manual {
-		url, token = wc.URL, wc.Token
-	}
+	listed := peer.FindWorker(s.cfg, name) != nil
 	s.cfgMu.RUnlock()
-	if wc == nil {
+	if !listed {
 		s.renderWorkers(w, false)
 		return
 	}
-	var notifyErr error
-	saveErr := s.removePairing(peer.WorkerKey(name))
-	if saveErr == nil {
-		logx.Infof("pairing: removed worker %s from %s", name, session.ClientIP(r))
-		notifyErr = peer.NotifyTeardown(name, url, token)
-	}
+	saveErr, notifyErr := s.teardownWorkerPairing(r, name)
 	s.renderWorkers(w, false)
 	s.renderAuthTokensOOB(w, r)
 	panel := s.pairViewData()
@@ -301,7 +280,11 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 	var se *worker.StatusError
 	switch {
 	case errors.As(err, &se) && se.Status == http.StatusUnauthorized:
-		writeInlineFlash(w, "err", "The worker at "+def.URL+" refused the token.")
+		who := "The worker at " + def.URL
+		if def.Gateway != "" {
+			who += " or its gateway"
+		}
+		writeInlineFlash(w, "err", who+" refused the token.")
 		return
 	case err != nil:
 		writeInlineFlash(w, "err", "No worker answered at "+def.URL+": "+err.Error())
@@ -317,7 +300,19 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
+	for _, q := range append(s.pairs.ListPending(), s.pairs.ListApproved()...) {
+		if q.App == contract.AppMonworker && q.WorkerName() == def.Name {
+			s.pairs.Remove(q.ID)
+		}
+	}
 	logx.Infof("settings: worker %s added at %s (monworker %s) from %s", def.Name, def.URL, info.Version, session.ClientIP(r))
+	if def.OnDemand {
+		if err := tagger.CurrentPool().Wake(ctx, []string{def.Name}, nil); err != nil {
+			logx.Warnf("settings: %v", err)
+			writeInlineFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+". Reload the page; a job cannot name it until they are.")
+			return
+		}
+	}
 	// The taggers list and the dialogs follow the workers, so the page reloads.
 	w.Header().Set("HX-Refresh", "true")
 }

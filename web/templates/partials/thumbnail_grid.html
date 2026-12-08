@@ -11,7 +11,8 @@
   <form id="inbox-upload-form"
         hx-post="/upload"
         hx-target="#inbox-upload-result"
-        hx-encoding="multipart/form-data">
+        hx-encoding="multipart/form-data"
+        data-max-bytes="{{.UploadMaxBytes}}">
     <div id="inbox-upload-drop" class="upload-drop-zone">
       <div class="upload-drop-prompt">
         <span class="upload-drop-hint">New images stay in the inbox until you archive them.<br>Drop images here to upload them, or</span>
@@ -23,8 +24,8 @@
     <div class="thumb-cluster-header inbox-upload-footer">
       <span class="thumb-cluster-rule" aria-hidden="true"></span>
       {{template "webui/folder_picker" .UploadFolder}}
-      <button type="button" id="inbox-upload-reset-btn" class="btn-sm thumb-cluster-select" title="Clears files you picked but did not upload yet. Already-uploaded files stay in the inbox.">[Clear staged]</button>
-      <button type="submit" id="inbox-upload-submit-btn" class="btn-sm thumb-cluster-select">[Upload]</button>
+      <button type="button" id="inbox-upload-reset-btn" class="btn-sm thumb-cluster-select" title="Clears files you picked but did not upload yet. Already-uploaded files stay in the inbox.">Clear staged</button>
+      <button type="submit" id="inbox-upload-submit-btn" class="btn-sm thumb-cluster-select">Upload</button>
     </div>
     <div id="inbox-upload-result"></div>
   </form>
@@ -39,13 +40,13 @@
     <span class="thumb-cluster-rule" aria-hidden="true"></span>
     <span class="thumb-cluster-label mono-small">{{.DateLabel}} · {{if .RangeLink}}<a class="thumb-cluster-range" href="{{.RangeLink}}">{{.RangeLabel}}</a>{{else}}{{.RangeLabel}}{{end}} · {{.Count}} on this page</span>
     <span class="thumb-cluster-rule" aria-hidden="true"></span>
-    <button type="button" class="btn-sm thumb-cluster-select" data-cluster-unselect hidden>[Unselect]</button>
-    {{if .RangeQuery}}<button type="button" class="btn-sm thumb-cluster-select" data-cluster-all="{{.RangeQuery}}" title="The whole batch, including the part on other pages.">[Select whole batch]</button>{{end}}
-    <button type="button" class="btn-sm thumb-cluster-select" data-cluster-select>[Select these]</button>
+    <button type="button" class="btn-sm thumb-cluster-select" data-cluster-unselect hidden>Unselect</button>
+    {{if .RangeQuery}}<button type="button" class="btn-sm thumb-cluster-select" data-cluster-all="{{.RangeQuery}}" title="The whole batch, including the part on other pages.">Select whole batch</button>{{end}}
+    <button type="button" class="btn-sm thumb-cluster-select" data-cluster-select>Select these</button>
   </div>
   {{end}}{{end}}
   <div class="thumb-card" data-id="{{.ID}}"
-       {{if or (eq .FileType "mp4") (eq .FileType "webm") (eq .FileType "gif")}}data-hover="/thumbnails/{{$.ActiveGallery}}/{{.ID}}_hover.webp"{{end}}>
+       {{if or (isVideo .FileType) (eq .FileType "gif")}}data-hover="/thumbnails/{{$.ActiveGallery}}/{{.ID}}_hover.webp"{{end}}>
     <input type="checkbox" class="thumb-checkbox" name="ids" value="{{.ID}}" aria-label="Select image {{.ID}}">
     <a href="/images/{{.ID}}?back_q={{urlQ $.Query}}&back_sort={{$.Sort}}&back_order={{$.Order}}&back_page={{$.Page}}&back_idx={{$i}}{{if $.RandomSeed}}&back_seed={{$.RandomSeed}}{{end}}" class="thumb-link">
       <img src="/thumbnails/{{$.ActiveGallery}}/{{.ID}}.jpg" alt="image {{.ID}}" loading="lazy"
@@ -58,7 +59,7 @@
         <span class="badge badge-similarity" title="Tag similarity to the seed image">{{.}}%</span>
       {{end}}
       <div class="thumb-overlay">
-        {{if or (eq .FileType "mp4") (eq .FileType "webm")}}
+        {{if isVideo .FileType}}
           <span class="badge badge-video" title="Video"></span>
         {{end}}
         {{if .IsFavorited}}
@@ -91,10 +92,10 @@
     {{else if eq $.Query "inbox:true"}}Inbox zero. (－ω－) zzZ
     <p class="field-hint">New images land here. Press <kbd>Y</kbd> to sync now.</p>
     {{else if $.Query}}No images found. (￣～￣;)
-    <p class="field-hint">Try fewer tags, or raise the rating ceiling in the footer.</p>
+    <p class="field-hint">Try fewer tags{{if ne $.ActiveRating "explicit"}}, or raise the rating ceiling in the footer{{end}}.</p>
     {{else}}No images found.
     <p class="field-hint empty-gallery-hint">
-      <button type="button" class="btn-link-accent" onclick="document.getElementById('sync-form').requestSubmit()">[Sync gallery]</button>
+      <button type="button" class="btn-link-accent" onclick="document.getElementById('sync-form').requestSubmit()">[sync gallery]</button>
       scans the gallery folder for existing files.<br>
       Drop files on the <a href="/?q=inbox:true">Inbox</a> page to upload.
     </p>

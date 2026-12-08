@@ -97,8 +97,8 @@ func Sync(ctx context.Context, h Handle, maxFileSizeMB int, naming Naming, progr
 
 	// The walk skips unreadable directories: an unmounted root would read
 	// as an empty tree and phase 3 would flag the whole library missing.
-	if _, err := os.ReadDir(galleryPath); err != nil {
-		return result, fmt.Errorf("gallery path is unreadable: %w", err)
+	if err := RootReadable(galleryPath); err != nil {
+		return result, err
 	}
 
 	progress(0, 0, "Phase 1: scanning filesystem...")
@@ -538,12 +538,12 @@ func respelling(root, canonical, walked string) bool {
 
 // After a repoint the old copy can still be on disk, so a path outside the
 // root counts as left out whether or not it is there.
-func leftOut(bound *Boundary, path string) bool {
+func LeftOut(bound *Boundary, path string) bool {
 	return !PathInside(bound.Root(), path) || bound.Check(path) != nil
 }
 
 func CanonicalGone(bound *Boundary, path string) bool {
-	if leftOut(bound, path) {
+	if LeftOut(bound, path) {
 		return true
 	}
 	_, err := os.Stat(path)
@@ -666,7 +666,7 @@ func pruneStaleAliasPaths(ctx context.Context, database *db.DB, bound *Boundary,
 		if _, ok := foundPaths[a.path]; ok {
 			continue
 		}
-		if leftOut(bound, a.path) {
+		if LeftOut(bound, a.path) {
 			staleIDs = append(staleIDs, a.id)
 			continue
 		}
@@ -735,11 +735,6 @@ func applyInPlaceEdit(h Handle, path, newSHA, newMD5 string, newMtime, newMtimeN
 			newSHA, newMD5, newSize, fileType, facts.width, facts.height, facts.pageCount, facts.durationSec, facts.sourceType, newSHA, imageID,
 		); err != nil {
 			return fmt.Errorf("update images row: %w", err)
-		}
-		if oldSHA != newSHA {
-			if _, err := tx.Exec(`DELETE FROM image_tagger_runs WHERE image_id = ?`, imageID); err != nil {
-				return fmt.Errorf("forget tagger runs: %w", err)
-			}
 		}
 		// A placeholder read keeps its bytes, so its copies still match.
 		if err := rewroteBytesTx(tx, imageID, oldSHA != newSHA, facts.sd, facts.comfy); err != nil {

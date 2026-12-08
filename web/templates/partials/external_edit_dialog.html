@@ -7,7 +7,7 @@
 
 {{define "partials/external_edit_dialog_tail.html"}}
       <div id="{{.Stem}}-error"></div>
-      {{template "dialog_actions" dict "ID" (printf "%s-dialog" .Stem) "Submit" "Save"}}
+      {{template "webui/dialog_actions" dict "ID" (printf "%s-dialog" .Stem) "Submit" "Save"}}
     </form>
   </dialog>
 {{end}}

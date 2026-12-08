@@ -47,7 +47,12 @@ func detectPureFolder(expr Expr) (active bool, eq, lo, hi string) {
 
 // Unpinned, the planner walks idx_images_missing and temp-sorts the
 // visible set for ORDER BY.
-func sortIndexHint(expr Expr, sort string, hasMissingFilter, ceilingRewrote bool) string {
+func sortIndexHint(database *db.DB, expr Expr, sort string, hasMissingFilter, ceilingRewrote bool) string {
+	if !hasMissingFilter {
+		if h := smallSetIndexHint(database, expr); h != "" {
+			return h
+		}
+	}
 	if h := columnFilterIndexHint(expr, sort); h != "" {
 		return h
 	}
@@ -67,6 +72,65 @@ func sortIndexHint(expr Expr, sort string, hasMissingFilter, ceilingRewrote bool
 		return " INDEXED BY idx_images_ingested_visible"
 	}
 	return ""
+}
+
+// Past this many candidates, walking the sort index fills a page sooner
+// than reading every candidate and sorting them.
+const smallSetMaxRows = 5000
+
+// An ANDed leaf whose candidates a small index holds beats any sort pin
+// while they are few: the walk would test most of the library to fill a
+// page of them.
+func smallSetIndexHint(database *db.DB, expr Expr) string {
+	hint := ""
+	WalkAndedLeaves(expr, func(e Expr) {
+		f, ok := e.(FilterExpr)
+		if !ok || hint != "" {
+			return
+		}
+		if index, cond, args := smallSetCandidates(f); index != "" && fewCandidates(database, index, cond, args) {
+			hint = " INDEXED BY " + index
+		}
+	})
+	return hint
+}
+
+func fewCandidates(database *db.DB, index, cond string, args []any) bool {
+	if database == nil {
+		return false
+	}
+	var n int
+	err := database.Read.QueryRow(
+		"SELECT COUNT(*) FROM (SELECT 1 FROM images i INDEXED BY "+index+" WHERE "+cond+" LIMIT ?)",
+		append(args, smallSetMaxRows+1)...,
+	).Scan(&n)
+	return err == nil && n <= smallSetMaxRows
+}
+
+func untaggedCandidates() (index, cond string, args []any) {
+	return "idx_images_tag_count_visible", "i.is_missing = 0 AND " + counts.UntaggedBound, nil
+}
+
+func smallSetCandidates(f FilterExpr) (index, cond string, args []any) {
+	if f.Key == "tagcount" {
+		if _, _, ok := tagCountCategory(f.Val); ok {
+			return "", "", nil
+		}
+		sub := &whereBuilder{}
+		if cond = sub.buildCompFilter("i.tag_count %s ?", f.Val, parseIntValue); cond == "1=0" {
+			return "", "", nil
+		}
+		return "idx_images_tag_count_visible", "i.is_missing = 0 AND " + cond, sub.args
+	}
+	if f.Key == "tagged" {
+		if v, ok := searchkw.ParseBool(f.Val); ok && !v {
+			return untaggedCandidates()
+		}
+	}
+	if f.Key == "collection" && strings.EqualFold(f.Val, "any") {
+		return "idx_images_series", "i.series != ''", nil
+	}
+	return "", "", nil
 }
 
 // WalkLeaves stops at the first leaf visit answers false for, and reports
@@ -834,13 +898,6 @@ var filterBuilders = map[string]func(*whereBuilder, FilterExpr) string{
 	"upgrade":    (*whereBuilder).buildUpgradeFilter,
 }
 
-// IsFilterKey says whether key: is one of the filters; any other key: reads
-// as a category or a tag.
-func IsFilterKey(key string) bool {
-	_, ok := filterBuilders[key]
-	return ok
-}
-
 func comp(sqlTemplate string, parseVal func(string) (any, bool)) func(*whereBuilder, FilterExpr) string {
 	return func(b *whereBuilder, e FilterExpr) string {
 		return b.buildCompFilter(sqlTemplate, e.Val, parseVal)
@@ -1241,15 +1298,31 @@ func (b *whereBuilder) buildSeedFilter(e FilterExpr) string {
 
 // The booleans leave out monbooru's derived meta tags, which nobody
 // tagged; tagged:monbooru still finds them through the ledger.
+// The bound only pays while few images fall under it: past that, it would
+// fetch the row of every image a covering walk tests.
 func (b *whereBuilder) buildTaggedFilter(e FilterExpr) string {
-	return b.boolTagsPredicate(notDerivedMeta, "", e.Val)
+	pred := b.boolTagsPredicate(notDerivedMeta, "", e.Val)
+	if v, ok := searchkw.ParseBool(e.Val); !ok || v {
+		return pred
+	}
+	if index, cond, args := untaggedCandidates(); fewCandidates(b.db, index, cond, args) {
+		return "(" + counts.UntaggedBound + " AND " + pred + ")"
+	}
+	return pred
 }
 
 // IS NOT, not !=: a UI add leaves tagger_name NULL, and NULL != 'x' is NULL.
 const notDerivedMeta = `it.tagger_name IS NOT '` + models.TagSourceMonbooru + `'`
 
 func (b *whereBuilder) buildAutotaggedFilter(e FilterExpr) string {
-	return b.boolTagsPredicate("it.is_auto = 1", "it.is_auto = 1", e.Val)
+	v, ok := searchkw.ParseBool(e.Val)
+	switch {
+	case e.Val == "" || ok && v:
+		return counts.AutoTagged
+	case ok:
+		return "NOT " + counts.AutoTagged
+	}
+	return b.sourceLedgerPredicate("it.is_auto = 1", e.Val)
 }
 
 func (b *whereBuilder) boolTagsPredicate(boolExtra, ledgerExtra, val string) string {
@@ -1258,21 +1331,69 @@ func (b *whereBuilder) boolTagsPredicate(boolExtra, ledgerExtra, val string) str
 	}
 	v, ok := searchkw.ParseBool(val)
 	if !ok {
-		b.args = append(b.args, val)
-		return b.sourceLedgerPredicate(ledgerExtra)
+		return b.sourceLedgerPredicate(ledgerExtra, val)
 	}
 	return b.imageTagsPredicate(boolExtra, !v)
 }
 
+// A source with at most this many ledger rows is read off its own rows;
+// past it, walking the images finds a page of matches sooner.
+const ledgerDriverMaxRows = 50000
+
 // Off the ledger: image_tags.tagger_name keeps only the first applier, so
-// a tag ptr re-confirmed would not answer tagged:ptr.
-func (b *whereBuilder) sourceLedgerPredicate(extra string) string {
-	if extra == "" {
-		return b.imageIDExists("image_tag_sources s", "s", "s.source = ? COLLATE NOCASE", false)
+// a tag ptr re-confirmed would not answer tagged:ptr. The name is resolved
+// first, since COLLATE NOCASE keeps idx_image_tag_sources_source out.
+func (b *whereBuilder) sourceLedgerPredicate(extra, val string) string {
+	from, cond := "image_tag_sources s", ""
+	if extra != "" {
+		from = "image_tag_sources s JOIN image_tags it ON it.image_id = s.image_id AND it.tag_id = s.tag_id"
+		cond = extra + " AND "
 	}
-	return b.imageIDExists(
-		"image_tag_sources s JOIN image_tags it ON it.image_id = s.image_id AND it.tag_id = s.tag_id",
-		"s", extra+" AND s.source = ? COLLATE NOCASE", false)
+	names, small, ok := b.ledgerSources(val)
+	if !ok {
+		b.args = append(b.args, val)
+		return b.imageIDExists(from, "s", cond+"s.source = ? COLLATE NOCASE", false)
+	}
+	if len(names) == 0 {
+		return "1=0"
+	}
+	placeholders, args := db.InPlaceholders(names)
+	b.args = append(b.args, args...)
+	if small && !b.perRow {
+		return "i.id IN (SELECT s.image_id FROM " + from + " WHERE " + cond + "s.source IN (" + placeholders + "))"
+	}
+	return b.imageIDExists(from, "s", cond+"s.source IN ("+placeholders+")", false)
+}
+
+// ledgerSources resolves val to the source names the ledger holds, and
+// whether they hold few enough rows to drive the search; ok is false when
+// the ledger could not be read.
+func (b *whereBuilder) ledgerSources(val string) (names []string, small, ok bool) {
+	if b.db == nil {
+		return nil, false, false
+	}
+	all, err := db.QueryStrings(b.db.Read, `SELECT DISTINCT source FROM image_tag_sources`)
+	if err != nil {
+		return nil, false, false
+	}
+	want := db.ASCIILower(val)
+	for _, n := range all {
+		if db.ASCIILower(n) == want {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		return nil, true, true
+	}
+	placeholders, args := db.InPlaceholders(names)
+	var rows int
+	if err := b.db.Read.QueryRow(
+		`SELECT COUNT(*) FROM (SELECT 1 FROM image_tag_sources WHERE source IN (`+placeholders+`) LIMIT ?)`,
+		append(args, ledgerDriverMaxRows+1)...,
+	).Scan(&rows); err != nil {
+		return nil, false, false
+	}
+	return names, rows <= ledgerDriverMaxRows, true
 }
 
 func (b *whereBuilder) buildLookupFilter(e FilterExpr) string {

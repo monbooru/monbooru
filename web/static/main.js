@@ -371,6 +371,20 @@ function handlePagesGridKey(e) {
   return false;
 }
 
+function pinchOf(points) {
+  var p = Object.values(points);
+  return {
+    x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2,
+    dist: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
+  };
+}
+
+// A 100px wheel notch is about 1.2x; deltaMode 1 counts lines.
+function wheelZoomFactor(e) {
+  var dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+  return Math.exp(-dy * 0.0018);
+}
+
 function zoomer(stage, opts) {
   var img = null;
   var scale = 1, tx = 0, ty = 0;
@@ -451,13 +465,6 @@ function zoomer(stage, opts) {
     tx0 = tx; ty0 = ty;
     stage.classList.add('grabbing');
   }
-  function pinchOf() {
-    var p = Object.values(points);
-    return {
-      x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2,
-      dist: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y),
-    };
-  }
   function onPointerEnd(e) {
     if (!points[e.pointerId]) return;
     delete points[e.pointerId];
@@ -483,9 +490,7 @@ function zoomer(stage, opts) {
     e.preventDefault();
     if (!e.deltaY) return;
     var c = fromCenter(e.clientX, e.clientY);
-    // A 100px wheel notch is about 1.2x; deltaMode 1 counts lines.
-    var dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-    zoomAt(c.x, c.y, Math.exp(-dy * 0.0018));
+    zoomAt(c.x, c.y, wheelZoomFactor(e));
   }, { passive: false });
   stage.addEventListener('pointerdown', function (e) {
     if (e.button !== 0 || !img) return;
@@ -494,7 +499,7 @@ function zoomer(stage, opts) {
     if (!side) stage.setPointerCapture(e.pointerId);
     points[e.pointerId] = { x: e.clientX, y: e.clientY };
     if (Object.keys(points).length === 2) {
-      pinch = pinchOf();
+      pinch = pinchOf(points);
       pressed = false;
       panning = false;
       return;
@@ -509,7 +514,7 @@ function zoomer(stage, opts) {
     if (!points[e.pointerId]) return;
     points[e.pointerId] = { x: e.clientX, y: e.clientY };
     if (pinch) {
-      var now = pinchOf();
+      var now = pinchOf(points);
       var c = fromCenter(now.x, now.y);
       tx += now.x - pinch.x;
       ty += now.y - pinch.y;
@@ -595,19 +600,14 @@ var viewer = (function () {
     fullscreen: toggleFullscreen,
     bar: function () { closeMenu(); toggleBar(dlg); },
     menu: function () { if (menu.hidden) openMenu(); else closeMenu(); },
-    exit: function () { dlg.close(); },
+    exit: leave,
   };
   var keys = { ' ': 'space', s: 'show', ArrowLeft: 'previous', ArrowRight: 'next', Home: 'first', End: 'last', r: 'restart', l: 'loop', m: 'mute', f: 'fullscreen', b: 'bar', ArrowUp: 'louder', ArrowDown: 'quieter' };
 
-  function readDuration() {
-    var seconds = 5;
-    try { seconds = parseInt(localStorage.getItem('monbooru_slideshow_duration') || '5', 10); } catch (e) {}
-    return durations.indexOf(seconds) >= 0 ? seconds : 5;
-  }
-  function readVolume() {
-    var level = 5;
-    try { level = parseInt(localStorage.getItem('monbooru_viewer_volume') || '5', 10); } catch (e) {}
-    return level >= 1 && level <= 5 ? level : 5;
+  function readPref(key, def, allowed) {
+    var v = def;
+    try { v = parseInt(localStorage.getItem(key) || String(def), 10); } catch (e) {}
+    return allowed.indexOf(v) >= 0 ? v : def;
   }
   function setVolume(level) {
     volume = Math.max(1, Math.min(5, level));
@@ -617,11 +617,6 @@ var viewer = (function () {
     var meter = document.getElementById('viewer-volume');
     Array.from(meter.children).forEach(function (block, i) { block.classList.toggle('on', i < volume); });
     meter.setAttribute('aria-valuenow', String(volume));
-  }
-  function readOpacity() {
-    var percent = 95;
-    try { percent = parseInt(localStorage.getItem('monbooru_viewer_opacity') || '95', 10); } catch (e) {}
-    return opacities.indexOf(percent) >= 0 ? percent : 95;
   }
   function press(ramp, attr, value) {
     ramp.querySelectorAll('[data-' + attr + ']').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset[attr] === String(value))); });
@@ -736,7 +731,7 @@ var viewer = (function () {
     updateControls();
     // After the controls: the bar's height sets the stage's, which the readout is measured on.
     zoom.attach(slide.media);
-    openLink.href = current.src;
+    openLink.href = '/images/' + current.id + '/file';
     if (afterShow) {
       var merge = afterShow;
       afterShow = null;
@@ -929,6 +924,28 @@ var viewer = (function () {
     press(document.getElementById('viewer-fullscreen'), 'fullscreen', document.fullscreenElement ? 1 : 0);
   }
 
+  function destination() {
+    var id = index >= 0 ? ids[index] : 0;
+    if (!id) return '';
+    if (detailStart) return id === detailStart ? '' : '/images/' + id + detailBack;
+    if (document.querySelector('.thumb-card[data-id="' + id + '"]')) return '';
+    var params = new URLSearchParams(window.location.search);
+    params.delete('page');
+    params.set('at', id);
+    return '/?' + params + '#img-' + id;
+  }
+  function leave() {
+    var url = destination();
+    if (!url) { dlg.close(); return; }
+    pause();
+    window.location.href = url;
+  }
+  function drop() {
+    if (!dlg || !dlg.open) return;
+    index = -1;
+    teardown();
+    dlg.close();
+  }
   function teardown() {
     displayEpoch++;
     preloadEpoch++;
@@ -1016,7 +1033,7 @@ var viewer = (function () {
           return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
         });
         if (side) return;
-        dlg.close();
+        leave();
         var swallow = function (c) { if (c.isTrusted) { c.preventDefault(); c.stopPropagation(); } };
         window.addEventListener('click', swallow, true);
         setTimeout(function () { window.removeEventListener('click', swallow, true); }, 500);
@@ -1026,37 +1043,26 @@ var viewer = (function () {
     dlg.addEventListener('close', function () {
       if (restacks) { restacks--; return; }
       var id = index >= 0 ? ids[index] : 0;
+      var url = destination();
       teardown();
-      if (!id) return;
-      if (detailStart) {
-        if (id !== detailStart) window.location.href = '/images/' + id + detailBack;
-        return;
-      }
+      if (url) { window.location.href = url; return; }
       var cards = Array.from(document.querySelectorAll('.thumb-card'));
-      var card = document.querySelector('.thumb-card[data-id="' + id + '"]');
-      if (card) { setFocused(cards, cards.indexOf(card)); return; }
-      var params = new URLSearchParams(window.location.search);
-      params.delete('page');
-      params.set('at', id);
-      window.location.href = '/?' + params + '#img-' + id;
+      var card = id && document.querySelector('.thumb-card[data-id="' + id + '"]');
+      if (card) setFocused(cards, cards.indexOf(card));
     });
     if (!documentBound) bindDocument();
     return true;
   }
   function bindDocument() {
     documentBound = true;
-    document.body.addEventListener('htmx:beforeHistorySave', function () {
-      if (!dlg || !dlg.open) return;
-      index = -1;
-      teardown();
-      dlg.close();
-    });
+    document.body.addEventListener('htmx:beforeHistorySave', drop);
+    window.addEventListener('pagehide', drop);
     // On the document: a button disabled under focus drops it out of the dialog.
     document.addEventListener('keydown', function (e) {
       if (!dlg || !dlg.open || chorded(e)) return;
-      if (e.key === 'Escape' && !menu.hidden) {
+      if (e.key === 'Escape') {
         e.preventDefault();
-        closeMenu();
+        if (menu.hidden) leave(); else closeMenu();
         return;
       }
       if (zoom.handleKey(e)) return;
@@ -1075,7 +1081,7 @@ var viewer = (function () {
     document.addEventListener('fullscreenchange', function () {
       if (dlg) press(document.getElementById('viewer-fullscreen'), 'fullscreen', document.fullscreenElement ? 1 : 0);
       if (document.fullscreenElement || !dlg) return;
-      if (dlg.open && !leavingFullscreen) dlg.close();
+      if (dlg.open && !leavingFullscreen) leave();
       leavingFullscreen = false;
     });
   }
@@ -1095,9 +1101,9 @@ var viewer = (function () {
     playing = false;
     muted = true;
     looping = false;
-    setDuration(readDuration());
-    setOpacity(readOpacity());
-    setVolume(readVolume());
+    setDuration(readPref('monbooru_slideshow_duration', 5, durations));
+    setOpacity(readPref('monbooru_viewer_opacity', 95, opacities));
+    setVolume(readPref('monbooru_viewer_volume', 5, [1, 2, 3, 4, 5]));
     document.querySelectorAll('#viewer-fullscreen button').forEach(function (b) { b.disabled = !document.fullscreenEnabled; });
     updateControls();
     document.querySelectorAll('.detail-video').forEach(function (v) { v.pause(); });
@@ -1290,13 +1296,7 @@ document.addEventListener('keydown', function(e) {
     return;
   }
 
-  if (!isInput && document.querySelector('dialog[open]')) {
-    if (e.key === '?' && document.getElementById('shortcuts-help') && document.getElementById('shortcuts-help').open) {
-      e.preventDefault();
-      document.getElementById('shortcuts-help').close();
-    }
-    return;
-  }
+  if (!isInput && keyInDialog(e)) return;
 
   if (isInput) return;
 
@@ -1317,12 +1317,7 @@ document.addEventListener('keydown', function(e) {
   if (chorded(e)) return;
 
   if (e.key === '?') {
-    var helpDlg = document.getElementById('shortcuts-help');
-    if (helpDlg) {
-      e.preventDefault();
-      if (helpDlg.open) helpDlg.close();
-      else openShortcutSheet();
-    }
+    toggleShortcutSheet(e);
     return;
   }
 
@@ -1880,9 +1875,37 @@ function tidyQueryTerms(terms) {
   return terms;
 }
 
+// A quoted span stays inside its term, as the search parser reads it.
+function queryTerms(q) {
+  const space = c => c === ' ' || c === '\t';
+  const skipQuoted = j => {
+    for (j++; j < q.length && q[j] !== '"'; j++) if (q[j] === '\\') j++;
+    return Math.min(j + 1, q.length);
+  };
+  const terms = [];
+  for (let i = 0; i < q.length;) {
+    if (space(q[i])) { i++; continue; }
+    let j = i;
+    while (q[j] === '-') j++;
+    if (q[j] === '"') {
+      j = skipQuoted(j);
+    } else {
+      for (; j < q.length && !space(q[j]); j++) {
+        const opens = q[j] === ':' || q[j] === '=' && q.slice(i, j).indexOf(':') > 0;
+        if (opens && q[j + 1] === '"') { j = skipQuoted(j + 1); break; }
+      }
+    }
+    terms.push(q.slice(i, j));
+    i = j;
+  }
+  return terms;
+}
+
 function queryTermKey(t) {
   const m = /^([^\s":]+:)?"(.*)"$/.exec(t);
-  return (m ? (m[1] || '') + m[2].replace(/\\"/g, '"') : t).toLowerCase();
+  if (!m) return t.toLowerCase();
+  const name = m[2].replace(/\\(["\\])/g, '$1').toLowerCase().trim().replace(/\s+/g, '_');
+  return (m[1] || '').toLowerCase() + name;
 }
 
 // The button's term is category:name, but the query may hold the bare
@@ -1897,7 +1920,7 @@ document.addEventListener('click', function(e) {
   if (!si) return;
   const colon = tagName.indexOf(':');
   const bare = colon >= 0 ? tagName.slice(colon + 1) : tagName;
-  const terms = si.value.trim().split(/\s+/).filter(Boolean);
+  const terms = queryTerms(si.value);
   if (btn.classList.contains('active')) {
     const keys = [tagName, bare].map(queryTermKey);
     si.value = tidyQueryTerms(terms.filter(t => !keys.includes(queryTermKey(t)))).join(' ');
@@ -1967,11 +1990,19 @@ document.addEventListener('click', function(e) {
   if (!btn) return;
   e.preventDefault();
   btn.disabled = true;
-  fetch('/internal/search/ids?q=' + encodeURIComponent(btn.dataset.clusterAll), {
-    headers: {'Accept': 'application/json'},
+  var headers = pageHeaders();
+  headers['Accept'] = 'application/json';
+  fetch('/internal/search/ids', {
+    method: 'POST',
+    headers: headers,
+    body: new URLSearchParams({q: btn.dataset.clusterAll, _csrf: getCSRFToken()}).toString(),
   }).then(function(res) {
     if (sessionLost(res)) {
       showLoginNotice();
+      return null;
+    }
+    if (res.status === 409 && res.headers.get('X-Monbooru-Gallery')) {
+      res.text().then(showPageNotice);
       return null;
     }
     if (!res.ok) throw new Error('ids');
@@ -2321,6 +2352,12 @@ function activeGallery() {
   return (document.body && document.body.dataset.gallery) || '';
 }
 
+function pageHeaders() {
+  var headers = {'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': getCSRFToken()};
+  if (activeGallery()) headers['X-Monbooru-Gallery'] = activeGallery();
+  return headers;
+}
+
 // From the URL, not the box, which may hold an unsubmitted query. Sort
 // and page stay out so paging keeps the pick.
 function selectionKey() {
@@ -2353,18 +2390,13 @@ function pruneSelection() {
   if (away.length === 0) return;
   var key = selectionKey();
   var q = new URLSearchParams(location.search).get('q') || '';
-  var csrf = getCSRFToken();
-  var headers = {
-    'Accept': 'application/json',
-    'Content-Type': 'application/x-www-form-urlencoded',
-    'HX-Request': 'true',
-    'X-CSRF-Token': csrf,
-  };
-  if (activeGallery()) headers['X-Monbooru-Gallery'] = activeGallery();
+  var headers = pageHeaders();
+  headers['Accept'] = 'application/json';
+  headers['HX-Request'] = 'true';
   fetch('/internal/search/ids', {
     method: 'POST',
     headers: headers,
-    body: new URLSearchParams({q: q, ids: away.join(','), _csrf: csrf}).toString(),
+    body: new URLSearchParams({q: q, ids: away.join(','), _csrf: getCSRFToken()}).toString(),
   }).then(function(res) {
     return res.ok ? res.json() : null;
   }).then(function(data) {
@@ -2809,11 +2841,18 @@ function insertToken(btn) {
   var token = btn.dataset.token;
   var at = input.selectionStart == null ? input.value.length : input.selectionStart;
   var to = input.selectionEnd == null ? at : input.selectionEnd;
+  if (input.value && input.value === input.dataset.picked && at === input.value.length) token = '/' + token;
   input.value = input.value.slice(0, at) + token + input.value.slice(to);
   input.focus();
   input.setSelectionRange(at + token.length, at + token.length);
   input.dispatchEvent(new Event('input', {bubbles: true}));
 }
+
+document.addEventListener('change', function(e) {
+  if (e.isTrusted || !e.target.matches('.folder-picker-input input')) return;
+  e.target.dataset.picked = e.target.value;
+  e.target.setSelectionRange(e.target.value.length, e.target.value.length);
+});
 
 // A search scope has no picked ids: the server reads its first rows in the
 // order the job walks, which the grid shows only on page 1.
@@ -2848,7 +2887,6 @@ function showMoreNamePreview(btn) {
 }
 
 function applySearchSuggest(tagName) {
-  if (/^(not|or|and)$/i.test(tagName)) tagName = '"' + tagName + '"';
   var si = document.getElementById('search-input');
   if (!si) return;
   var words = si.value.split(/(\s+)/);
@@ -2924,7 +2962,17 @@ var _lastChanges = -1;
 // page: the grid swap after a job intermittently fails to settle.
 var _pendingGalleryReload = false;
 var _pendingReloadShownAt = '';
+var _pendingReloadFlash = '';
 var _jobWhole = '';
+
+// Ahead of the viewer's own close handler, so a navigation it starts
+// outruns the reload.
+function reloadForJob() {
+  var viewing = document.querySelector('#viewer-dialog[open]');
+  if (viewing) { viewing.addEventListener('close', reloadForJob, { once: true, capture: true }); return; }
+  stashActionFlash(_pendingReloadFlash, 'ok');
+  window.location.reload();
+}
 
 function armGalleryReload() {
   _pendingGalleryReload = true;
@@ -3006,14 +3054,22 @@ document.body.addEventListener('htmx:afterSettle', function(e) {
     }, 30000);
   }
 
+  if ((isDone || isErr) && 'keep' in el.dataset && window.importEnded && finishedAt !== _lastReloadedFinishedAt &&
+      (!firstSettle || document.querySelector('[data-import-running]'))) {
+    _lastReloadedFinishedAt = finishedAt;
+    var ended = el.querySelector('.job-done, .job-error');
+    importEnded(isErr ? 'err' : ended.classList.contains('job-partial') ? 'warn' : 'ok', ended.title);
+    return;
+  }
+
   if (isDone && _pendingGalleryReload && finishedAt !== _pendingReloadShownAt) {
     if (finishedAt) _lastReloadedFinishedAt = finishedAt;
     if (document.getElementById('gallery-grid') || document.getElementById('tags-page') || document.getElementById('tag-detail-page') || document.getElementById('collections-page')) {
       var pendingDone = el.querySelector('.job-done');
-      if (pendingDone) stashActionFlash(jobDoneFlash(pendingDone), 'ok');
+      _pendingReloadFlash = pendingDone ? jobDoneFlash(pendingDone) : '';
       // Left armed: reload() does not stop this script, and a navigation
       // is still pending.
-      window.location.reload();
+      reloadForJob();
       return;
     }
     _pendingGalleryReload = false;
@@ -3264,12 +3320,10 @@ function confirmBatchSimple(prefix, endpoint, extraParams, failMsg, consumesScop
 // takes the answer).
 function postForm(url, params, opts) {
   opts = opts || {};
-  var csrf = getCSRFToken();
   var body = params instanceof URLSearchParams ? params : new URLSearchParams(params || {});
-  body.append('_csrf', csrf);
-  var headers = {'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': csrf};
+  body.append('_csrf', getCSRFToken());
+  var headers = pageHeaders();
   if (opts.hx) headers['HX-Request'] = 'true';
-  if (activeGallery()) headers['X-Monbooru-Gallery'] = activeGallery();
   var flash = opts.flashId ? document.getElementById(opts.flashId) : null;
   var p = fetch(url, {
     method: opts.method || 'POST',
@@ -3361,6 +3415,7 @@ Object.assign(suggestPairs, {
   'batch-alias-suggest': {input: 'batch-alias-canon', clearOnEmpty: true},
   'batch-imply-suggest': {input: 'batch-imply-target', clearOnEmpty: true},
   'tag-create-suggest': {input: 'tag-create-name', clearOnEmpty: true},
+  'tag-reject-suggest': {input: 'tag-reject-name', clearOnEmpty: true},
   'detail-alias-suggest': {input: 'detail-alias-canon', clearOnEmpty: true},
   'implication-add-suggest': {input: 'implication-add-input', clearOnEmpty: true},
   'implied-by-add-suggest': {input: 'implied-by-add-input', clearOnEmpty: true},
@@ -3500,6 +3555,12 @@ document.addEventListener('htmx:beforeSwap', function(e) {
   if (field && e.detail.target && e.detail.target.contains(field)) _inboxUploadFolder = field.value.trim();
 });
 
+function humanBytes(n) {
+  var units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'], i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + ' ' + units[i];
+}
+
 function initInboxUpload() {
   var dz = document.getElementById('inbox-upload-drop');
   var input = document.getElementById('inbox-upload-file-input');
@@ -3524,9 +3585,7 @@ function initInboxUpload() {
     var files = _pending.files;
     for (var i = 0; i < files.length; i++) {
       var li = document.createElement('li');
-      var kib = Math.round(files[i].size / 1024);
-      var sizeText = kib > 0 ? (kib + ' KiB') : '<1 KiB';
-      li.textContent = files[i].name + ' (' + sizeText + ')';
+      li.textContent = files[i].name + ' (' + humanBytes(files[i].size) + ')';
       list.appendChild(li);
     }
     input.files = _pending.files;
@@ -3581,6 +3640,13 @@ function initInboxUpload() {
     // The picker's own requests bubble up here too.
     if (e.target !== e.currentTarget) return;
     uploadDone = false;
+    var total = Array.from(_pending.files).reduce(function(n, f) { return n + f.size; }, 0);
+    var max = Number(form.dataset.maxBytes);
+    if (max && total > max) {
+      e.preventDefault();
+      setFlashText(result, 'err', 'These files come to ' + humanBytes(total) + ' and one upload takes ' + humanBytes(max) + ' at most. Nothing was sent: upload them in smaller groups.');
+      return;
+    }
     if (submitBtn) submitBtn.disabled = true;
     if (result) result.innerHTML = '<div class="field-hint">Uploading...</div>';
   });

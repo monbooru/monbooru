@@ -219,23 +219,16 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	back := parseBackContext(r)
-	backQ, backSort, backOrder, backPage, backSeed := back.Q, back.Sort, back.Order, back.Page, back.Seed
+	backQ, backPage, backSeed := back.Q, back.Page, back.Seed
 	backIdx := r.URL.Query().Get("back_idx")
 
 	// After a Similar-images click, back_q may not match: no prev/next.
+	ref, backSort, backOrder, wantAdjacent := back.walk(r, id)
 	refURL := ""
 	refStrValid := ""
-	if refStr := r.URL.Query().Get("ref"); refStr != "" {
-		if refID, err := strconv.ParseInt(refStr, 10, 64); err == nil && refID != id {
-			refURL = back.DetailURL(refID)
-			refStrValid = strconv.FormatInt(refID, 10)
-		}
-	}
-
-	wantAdjacent := refURL == "" && (backSort != "" || backQ != "")
-	if wantAdjacent {
-		backSort = cmp.Or(backSort, "newest")
-		backOrder = cmp.Or(backOrder, search.DefaultOrder(backSort))
+	if ref != nil {
+		refURL = back.DetailURL(*ref)
+		refStrValid = strconv.FormatInt(*ref, 10)
 	}
 	ceiling := resolveCeiling(r, s.active())
 

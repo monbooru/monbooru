@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -76,13 +77,9 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Scopes, req.Buttons = nil, nil
 		// Two machines under one name would take each other's place.
-		s.cfgMu.RLock()
-		listed := peer.FindWorker(s.cfg, req.WorkerName())
-		manual := listed != nil && listed.Manual
-		s.cfgMu.RUnlock()
 		var msg string
-		if manual {
-			msg = fmt.Sprintf("a worker named %s is already listed, added by address; set MONWORKER_NAME to another name", req.WorkerName())
+		if s.addedByAddress(req.WorkerName()) {
+			msg = listedByAddress(req.WorkerName())
 		} else if s.pairedWith(req.Paired()) {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			at, answers := s.pool.Answers(ctx, req.WorkerName())
@@ -133,15 +130,8 @@ func (s *Server) pairTeardown(w http.ResponseWriter, r *http.Request) {
 	if !s.pairCORS(w, r) {
 		return
 	}
-	secret := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.cfgMu.RLock()
-	tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret))
-	var paired string
-	if tok != nil {
-		paired = tok.Paired
-	}
-	s.cfgMu.RUnlock()
-	if secret == "" || paired == "" {
+	paired, _ := s.pairedBy(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if paired == "" {
 		pairRefuse(w, pairing.NoPairingToken())
 		return
 	}
@@ -160,13 +150,7 @@ func (s *Server) pairCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.cfgMu.RLock()
-	var paired string
-	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil {
-		paired = tok.Paired
-	}
-	s.cfgMu.RUnlock()
-	if secret == "" || paired == "" {
+	if paired, _ := s.pairedBy(secret); paired == "" {
 		pairRefuse(w, pairing.NoPairingToken())
 		return
 	}
@@ -194,12 +178,7 @@ func (s *Server) notePeerAddress(next http.HandlerFunc) http.HandlerFunc {
 // repointPeer moves the peer holding secret to advertised, else to the
 // address it has, on the host it called from.
 func (s *Server) repointPeer(secret, advertised, source string) {
-	s.cfgMu.RLock()
-	var app, was string
-	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil {
-		app, was = tok.Paired, tok.PeerURL
-	}
-	s.cfgMu.RUnlock()
+	app, was := s.pairedBy(secret)
 	moved := peer.CallbackURL(cmp.Or(advertised, was), source)
 	if app == "" || moved == was {
 		return
@@ -212,6 +191,28 @@ func (s *Server) repointPeer(secret, advertised, source string) {
 	}
 }
 
+func (s *Server) pairedBy(secret string) (app, peerURL string) {
+	if secret == "" {
+		return "", ""
+	}
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil {
+		return tok.Paired, tok.PeerURL
+	}
+	return "", ""
+}
+
+func (s *Server) addedByAddress(name string) bool {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return peer.AddedByAddress(s.cfg, name)
+}
+
+func listedByAddress(name string) string {
+	return fmt.Sprintf("a worker named %s is already listed, added by address; set MONWORKER_NAME to another name", name)
+}
+
 func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	name, scopes := req.App+" (paired)", peer.GrantedScopes(req.Scopes)
 	if req.App == contract.AppMonworker {
@@ -219,11 +220,20 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	}
 	tok, secret := apitoken.New(name, scopes)
 	tok.Paired = req.Paired()
-	tok.PeerURL = peer.CallbackURL(req.URL, req.Source)
+	tok.PeerURL = req.Address()
+	var refused bool
 	if err := s.withConfig(func(c *config.Config) error {
+		if req.App == contract.AppMonworker && peer.AddedByAddress(c, req.WorkerName()) {
+			refused = true
+			return errors.New(listedByAddress(req.WorkerName()))
+		}
 		peer.Grant(c, req, tok)
 		return nil
 	}); err != nil {
+		if refused {
+			s.pairs.Remove(req.ID)
+			logx.Infof("pairing: refused the claim of %s: %v", req.Paired(), err)
+		}
 		return "", err
 	}
 	if req.Auto || s.win.approved(req.ID) {
@@ -247,10 +257,14 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 	}
 	// A peer monbooru cannot reach would pair dead, so approval waits
 	// until the url it will call answers.
-	base := cmp.Or(s.peerOverrideURL(req.App), peer.CallbackURL(req.URL, req.Source))
+	base := s.pairTarget(req)
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	isWorker := req.App == contract.AppMonworker
+	if isWorker && s.addedByAddress(req.WorkerName()) {
+		s.workerPairDecided(w, pairing.Pending, req.WorkerName()+" is already listed, added by address; pairing not completed. Remove it first, or start this worker with another MONWORKER_NAME.")
+		return
+	}
 	if !peer.Reachable(ctx, base) {
 		msg := "no api url to reach " + req.App + "; pairing not completed."
 		if isWorker {
@@ -316,6 +330,22 @@ func (s *Server) teardownMonloaderPairing(r *http.Request) (saveErr, notifyErr e
 	}
 	logx.Infof("pairing: removed monloader pairing from %s", session.ClientIP(r))
 	return nil, notifyErr
+}
+
+func (s *Server) teardownWorkerPairing(r *http.Request, name string) (saveErr, notifyErr error) {
+	var url, token string
+	s.cfgMu.RLock()
+	// A worker added by address holds no pairing to be told the end of.
+	if wc := peer.FindWorker(s.cfg, name); wc != nil && !wc.Manual {
+		url, token = wc.URL, wc.Token
+	}
+	s.cfgMu.RUnlock()
+	if saveErr = s.removePairing(peer.WorkerKey(name)); saveErr != nil {
+		logx.Errorf("pairing: remove worker %s failed: %v", name, saveErr)
+		return saveErr, nil
+	}
+	logx.Infof("pairing: removed worker %s from %s", name, session.ClientIP(r))
+	return nil, peer.NotifyTeardown(name, url, token)
 }
 
 func (s *Server) removePairing(app string) error {

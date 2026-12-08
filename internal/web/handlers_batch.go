@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/search"
@@ -588,8 +589,7 @@ func (s *Server) batchLookupCount(w http.ResponseWriter, r *http.Request) {
 	}
 	// One read of every sourced id, intersected in memory: a chunked EXISTS
 	// probe over a whole-library scope is thousands of round trips.
-	withURL, err := db.QueryIDs(s.db().Read,
-		`SELECT DISTINCT image_id FROM image_sources WHERE url <> ''`)
+	withURL, err := lookup.SourcedIDs(s.db().Read)
 	if err != nil {
 		flashStatus(w, http.StatusInternalServerError, "Count failed.")
 		return

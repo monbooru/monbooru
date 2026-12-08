@@ -36,8 +36,8 @@
   <div class="related-entries-header">
     <h3>Related images</h3>
     <div class="related-entries-actions">
-      {{if .Tiles}}<a class="btn-link-accent" href="/images/{{.ImageID}}/relations{{.BackQS}}">[See all]</a>{{end}}
-      <button type="button" class="btn-link-accent" data-relations-add="{{.ImageID}}">[Add a relation]</button>
+      {{if .Tiles}}<a class="btn-link-accent" href="/images/{{.ImageID}}/relations{{.BackQS}}">[see all]</a>{{end}}
+      <button type="button" class="btn-link-accent" data-relations-add="{{.ImageID}}">[add a relation]</button>
     </div>
   </div>
   {{if .Tiles}}
@@ -61,7 +61,7 @@
   <div class="related-entries-header">
     <h3>Same collection</h3>
     <div class="related-entries-actions">
-      <a class="btn-link-accent" href="/images/{{.ImageID}}/relations{{.BackQS}}">[See all]</a>
+      <a class="btn-link-accent" href="/images/{{.ImageID}}/relations{{.BackQS}}">[see all]</a>
     </div>
   </div>
   {{range $i, $c := .Collections}}

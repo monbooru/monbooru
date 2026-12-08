@@ -74,14 +74,14 @@
         ({{len .Members}} {{plural (len .Members) "member" "members"}}, original #{{.Original}})
         <form hx-post="/relations/dup-group/{{.GroupID}}/copy-tags"
               hx-target="#flash-relations" hx-swap="innerHTML"
-              hx-confirm="Copy tags from the duplicates onto the original? Rating tags are excluded."
+              hx-confirm="Copy tags from the duplicates onto the original? Rating tags are excluded." data-confirm-note=""
               data-confirm-ok="Copy"
               style="display:inline">
           <button type="submit" class="btn-link-accent">[copy tags]</button>
         </form>
         <form hx-post="/relations/dup-group/{{.GroupID}}/copy-sources"
               hx-target="#flash-relations" hx-swap="innerHTML"
-              hx-confirm="Copy sources from the duplicates onto the original? Sources it already has are skipped."
+              hx-confirm="Copy sources from the duplicates onto the original? Sources it already has are skipped." data-confirm-note=""
               data-confirm-ok="Copy"
               style="display:inline">
           <button type="submit" class="btn-link-accent">[copy sources]</button>
@@ -220,7 +220,7 @@
     <p class="field-hint">Which group's original wins on the merged row?</p>
     <ul id="merge-dup-choices" class="merge-dup-choices"></ul>
     <div id="merge-dup-flash"></div>
-    {{template "dialog_actions" dict "ID" "merge-dup-dialog" "Submit" "Merge" "Class" "btn-success"}}
+    {{template "webui/dialog_actions" dict "ID" "merge-dup-dialog" "Submit" "Merge" "Class" "btn-success"}}
   </form>
 </dialog>
 

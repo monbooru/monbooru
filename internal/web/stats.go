@@ -194,3 +194,11 @@ func usageStats(total, free uint64) mountStats {
 	}
 	return mountStats{TotalSize: int64(total), FreeSize: int64(free), UsedSize: int64(used), UsedPct: pct}
 }
+
+func dataFree(path string) int64 {
+	st, _, ok := mountUsage(path)
+	if !ok {
+		return 0
+	}
+	return st.FreeSize
+}

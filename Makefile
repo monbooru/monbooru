@@ -1,12 +1,9 @@
-.PHONY: build build-tray lint test test-race coverage
+.PHONY: build lint test test-race coverage
 
 LDFLAGS := -ldflags="$(shell . ./packaging/release-env.sh && printf '%s' "$$LDFLAGS")"
 
 build:
 	CGO_ENABLED=0 go build $(LDFLAGS) ./cmd/monbooru
-
-build-tray:
-	go build -tags tray $(LDFLAGS) ./cmd/monbooru
 
 lint:
 	golangci-lint run

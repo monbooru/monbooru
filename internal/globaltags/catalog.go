@@ -4,6 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
@@ -15,12 +16,7 @@ type Side struct {
 
 type Key struct{ Category, Name string }
 
-func (k Key) String() string {
-	if k.Category == "general" {
-		return k.Name
-	}
-	return k.Category + ":" + k.Name
-}
+func (k Key) String() string { return contract.TagForm(k.Category, k.Name) }
 
 type row struct {
 	id       int64
@@ -47,6 +43,7 @@ type catalog struct {
 	byKey    map[Key]*row
 	aliases  map[int64][]*row
 	implies  map[int64]map[int64]string
+	parents  map[int64][]int64
 	notes    map[int64]note
 	colors   map[string]string
 	known    map[int64]Key
@@ -60,6 +57,7 @@ func load(side Side) (*catalog, error) {
 		byKey:    map[Key]*row{},
 		aliases:  map[int64][]*row{},
 		implies:  map[int64]map[int64]string{},
+		parents:  map[int64][]int64{},
 		notes:    map[int64]note{},
 		colors:   map[string]string{},
 		known:    map[int64]Key{},
@@ -96,6 +94,7 @@ func load(side Side) (*catalog, error) {
 			c.implies[e.parent] = map[int64]string{}
 		}
 		c.implies[e.parent][e.implied] = e.origin
+		c.parents[e.implied] = append(c.parents[e.implied], e.parent)
 	}
 	type noteRow struct {
 		id int64
@@ -142,32 +141,6 @@ func load(side Side) (*catalog, error) {
 		c.removals[x.id] = append(c.removals[x.id], x.r)
 	}
 	return c, nil
-}
-
-func (c *catalog) knownAs(t *row) Key {
-	if k, ok := c.known[t.id]; ok {
-		return k
-	}
-	return t.key
-}
-
-func (c *catalog) reaches(from, to int64) bool {
-	seen := map[int64]bool{from: true}
-	queue := []int64{from}
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		if id == to {
-			return true
-		}
-		for next := range c.implies[id] {
-			if !seen[next] {
-				seen[next] = true
-				queue = append(queue, next)
-			}
-		}
-	}
-	return false
 }
 
 func (c *catalog) closure(ids []int64) []int64 {

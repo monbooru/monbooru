@@ -305,12 +305,12 @@ type exportLine struct {
 	Mark string
 }
 
-func exportRuleLines(embedded, overlay []tagger.DispatchEntry) []exportLine {
-	embByte := map[string]tagger.DispatchEntry{}
+func exportRuleLines(embedded, overlay []worker.Mapping) []exportLine {
+	embByte := map[string]worker.Mapping{}
 	for _, e := range embedded {
 		embByte[e.Source] = e
 	}
-	ovr := map[string]tagger.DispatchEntry{}
+	ovr := map[string]worker.Mapping{}
 	for _, e := range overlay {
 		ovr[e.Source] = e
 	}
@@ -318,12 +318,12 @@ func exportRuleLines(embedded, overlay []tagger.DispatchEntry) []exportLine {
 	maps.Copy(union, ovr)
 	sources := slices.Sorted(maps.Keys(union))
 
-	ruleText := func(e tagger.DispatchEntry) string {
+	ruleText := func(e worker.Mapping) string {
 		b, _ := json.Marshal(e)
 		return "    " + string(b) + ","
 	}
 	lines := []exportLine{{Text: "{"}, {Text: `  "version": 1,`}, {Text: `  "rules": [`}}
-	var run []tagger.DispatchEntry
+	var run []worker.Mapping
 	flushRun := func() {
 		if len(run) <= 5 {
 			for _, e := range run {
@@ -550,7 +550,7 @@ func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) 
 	// Validated before the overlay lock, so the locked section is only
 	// read, swap, write.
 	reset := r.FormValue("rule_reset") != ""
-	entry := tagger.DispatchEntry{Source: source}
+	entry := worker.Mapping{Source: source}
 	if !reset && r.FormValue("rule_mute") == "" {
 		category := r.FormValue("rule_category")
 		catIDs, _ := s.categoryChoices()
@@ -569,9 +569,9 @@ func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) 
 			last := len(contract.RatingLevels) - 1
 			return "A rating label must become " + strings.Join(contract.RatingLevels[:last], ", ") + " or " + contract.RatingLevels[last] + ", not " + target + "."
 		}
-		entry = tagger.DispatchEntry{Source: source, Category: category, Name: rename}
+		entry = worker.Mapping{Source: source, Category: category, Name: rename}
 	}
-	if err := tagger.UpdateDispatchOverlay(s.dataPath(), name, func(overlay map[string]tagger.DispatchEntry) error {
+	if err := tagger.UpdateDispatchOverlay(s.dataPath(), name, func(overlay map[string]worker.Mapping) error {
 		if reset {
 			delete(overlay, source)
 		} else {
@@ -647,8 +647,8 @@ func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("HX-Refresh", "true")
 }
 
-// Through discovery: only it fills ModelFile and TagsFile from disk, and
-// a seeded entry assumes tags.csv, which some taggers do not ship.
+// Through discovery: a tagger a worker holds may have no entry yet, and
+// reads its catalog defaults.
 func (s *Server) resolveTaggerInstance(name string) (config.TaggerInstance, bool) {
 	for _, t := range tagger.DiscoverTaggers(s.cfgSnapshot()) {
 		if t.Name == name {
@@ -766,11 +766,12 @@ func catalogEntry(catalog []worker.CatalogEntry, name string) *worker.CatalogEnt
 }
 
 // Persisted, so a model added to a worker again has to be re-enabled
-// deliberately. Until a worker has described what it holds, nothing reads
-// as missing, so nothing is disabled.
+// deliberately. Until every worker has described what it holds, nothing
+// reads as missing, so nothing is disabled.
 func (s *Server) reconcileTaggers() {
 	cfg := s.cfgSnapshot()
-	if !tagger.WorkersDescribed() {
+	asked, all := tagger.WorkersDescribed()
+	if !asked {
 		return
 	}
 	catalog := tagger.LoadCatalog()
@@ -785,7 +786,7 @@ func (s *Server) reconcileTaggers() {
 			fresh = append(fresh, d)
 		}
 	}
-	gone := func(t config.TaggerInstance) bool { return t.Enabled && missing[t.Name] }
+	gone := func(t config.TaggerInstance) bool { return all && t.Enabled && missing[t.Name] }
 	if len(fresh) == 0 && !slices.ContainsFunc(cfg.Tagger.Taggers, gone) {
 		return
 	}

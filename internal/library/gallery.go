@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -161,9 +162,7 @@ func storeByCeiling[V any](slot *atomic.Pointer[stamped[map[string]V]], gen uint
 		}
 		newMap := make(map[string]V, 4)
 		if current != nil && current.gen == gen {
-			for k, v := range current.v {
-				newMap[k] = v
-			}
+			maps.Copy(newMap, current.v)
 		}
 		newMap[level] = value
 		if slot.CompareAndSwap(current, &stamped[map[string]V]{v: newMap, gen: gen}) {
@@ -326,6 +325,9 @@ func (cx *Gallery) Close() {
 	cx.stopMangaReclaim()
 	cx.bgMu.Unlock()
 	cx.cache.Drop()
+	if cx.tallies != nil {
+		cx.tallies.Invalidate()
+	}
 	if cx.DB != nil {
 		_ = cx.DB.Close()
 	}

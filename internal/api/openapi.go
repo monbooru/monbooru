@@ -15,6 +15,27 @@ import (
 )
 
 func buildSpec(baseURL string) map[string]any {
+	tagRowProps := map[string]any{
+		"id":           map[string]any{"type": "integer"},
+		"name":         map[string]any{"type": "string"},
+		"category":     map[string]any{"type": "string"},
+		"color":        map[string]any{"type": "string"},
+		"usage_count":  map[string]any{"type": "integer"},
+		"is_alias":     map[string]any{"type": "boolean"},
+		"rejected":     map[string]any{"type": "boolean", "description": "True when the name is rejected: every add path drops it until it is un-rejected."},
+		"global":       map[string]any{"type": "boolean", "description": "True when the tag is global, the same tag in every gallery; an alias carries its canonical's mark."},
+		"origin":       map[string]any{"type": "string", "description": "Creation provenance label: 'user', a booru site, 'ptr', an auto-tagger name, an import label. Empty on rows predating the column."},
+		"last_used_at": map[string]any{"type": "string", "description": "ISO 8601; most recent application to an image. Absent when never applied."},
+	}
+	tagDetailProps := maps.Clone(tagRowProps)
+	maps.Copy(tagDetailProps, map[string]any{
+		"note":  map[string]any{"type": "string", "description": "The operator's note on the tag, in annotation markup; empty when none. An alias has none."},
+		"links": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The tag's links as stored, one entry per line; a leading '-' marks a dead link."},
+		"distinct_from": map[string]any{"type": "array", "description": "The same-name tags in other categories the operator marked as different things; they stop counting as a category conflict. Empty when none.", "items": objectSchema(nil, map[string]any{
+			"id":       map[string]any{"type": "integer"},
+			"category": map[string]any{"type": "string"},
+		})},
+	})
 	spec := map[string]any{
 		"openapi": "3.0.3",
 		"info": map[string]any{
@@ -46,36 +67,8 @@ func buildSpec(baseURL string) map[string]any {
 					"confidence":  map[string]any{"type": "number", "nullable": true},
 					"tagger_name": map[string]any{"type": "string", "nullable": true, "description": "Provenance identifier: auto-tagger subfolder name when is_auto, caller-supplied 'via' (e.g. app name) when manual, null for UI-driven user adds"},
 				}),
-				"TagRow": objectSchema(nil, map[string]any{
-					"id":           map[string]any{"type": "integer"},
-					"name":         map[string]any{"type": "string"},
-					"category":     map[string]any{"type": "string"},
-					"color":        map[string]any{"type": "string"},
-					"usage_count":  map[string]any{"type": "integer"},
-					"is_alias":     map[string]any{"type": "boolean"},
-					"rejected":     map[string]any{"type": "boolean", "description": "True when the name is rejected: every add path drops it until it is un-rejected."},
-					"global":       map[string]any{"type": "boolean", "description": "True when the tag is global, the same tag in every gallery; an alias carries its canonical's mark."},
-					"origin":       map[string]any{"type": "string", "description": "Creation provenance label: 'user', a booru site, 'ptr', an auto-tagger name, an import label. Empty on rows predating the column."},
-					"last_used_at": map[string]any{"type": "string", "description": "ISO 8601; most recent application to an image. Absent when never applied."},
-				}),
-				"TagDetail": objectSchema(nil, map[string]any{
-					"id":           map[string]any{"type": "integer"},
-					"name":         map[string]any{"type": "string"},
-					"category":     map[string]any{"type": "string"},
-					"color":        map[string]any{"type": "string"},
-					"usage_count":  map[string]any{"type": "integer"},
-					"is_alias":     map[string]any{"type": "boolean"},
-					"rejected":     map[string]any{"type": "boolean", "description": "As on TagRow."},
-					"global":       map[string]any{"type": "boolean", "description": "As on TagRow."},
-					"origin":       map[string]any{"type": "string", "description": "Creation provenance label, as on TagRow."},
-					"last_used_at": map[string]any{"type": "string", "description": "ISO 8601; absent when never applied."},
-					"note":         map[string]any{"type": "string", "description": "The operator's note on the tag, in annotation markup; empty when none. An alias has none."},
-					"links":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The tag's links as stored, one entry per line; a leading '-' marks a dead link."},
-					"distinct_from": map[string]any{"type": "array", "description": "The same-name tags in other categories the operator marked as different things; they stop counting as a category conflict. Empty when none.", "items": objectSchema(nil, map[string]any{
-						"id":       map[string]any{"type": "integer"},
-						"category": map[string]any{"type": "string"},
-					})},
-				}),
+				"TagRow":    objectSchema(nil, tagRowProps),
+				"TagDetail": objectSchema(nil, tagDetailProps),
 				"Implication": objectSchema(nil, map[string]any{
 					"parent_id":        map[string]any{"type": "integer"},
 					"implied_id":       map[string]any{"type": "integer"},

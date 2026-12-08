@@ -49,3 +49,10 @@ func FindWorker(c *config.Config, name string) *config.WorkerConfig {
 	}
 	return &c.Workers[i]
 }
+
+// AddedByAddress is whether name is listed by Add a worker, which no pairing
+// under that name may replace.
+func AddedByAddress(c *config.Config, name string) bool {
+	w := FindWorker(c, name)
+	return w != nil && w.Manual
+}

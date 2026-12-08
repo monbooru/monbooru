@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -20,7 +21,7 @@ type Report struct {
 	Global     []Key
 	ComesAlong []Key
 	Galleries  []GalleryPlan
-	Local      []Conflict
+	Local      []Skip
 }
 
 type ErrImplied struct {
@@ -123,7 +124,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 	rep := &Report{}
 	bad := map[Key]bool{}
 	seen := map[string]bool{}
-	refuse := func(c Conflict) {
+	refuse := func(c Skip) {
 		bad[c.Tag] = true
 		if id := c.Gallery + "\x00" + c.Tag.String() + "\x00" + c.Reason; !seen[id] {
 			seen[id] = true
@@ -134,10 +135,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 	for _, c := range cats {
 		plans[c.side.Name] = map[opID]op{}
 	}
-	keys := make([]Key, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
-	}
+	keys := slices.Collect(maps.Keys(set))
 	sortKeys(keys)
 
 	for _, x := range cats {
@@ -196,7 +194,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 				}
 				for v := range c.implies[r.id] {
 					if implied := c.byID[v]; implied != nil && bad[implied.key] {
-						refuse(Conflict{Gallery: c.side.Name, Tag: k, Reason: fmt.Sprintf("it implies %s, which stays local", implied.key)})
+						refuse(Skip{Gallery: c.side.Name, Tag: k, Reason: fmt.Sprintf("it implies %s, which stays local", implied.key)})
 						grew = true
 						break
 					}
@@ -229,7 +227,7 @@ func check(cats []*catalog, from string, ids []int64, merge bool) (*Report, map[
 			rep.ComesAlong = append(rep.ComesAlong, k)
 		}
 	}
-	slices.SortFunc(rep.Local, func(a, b Conflict) int {
+	slices.SortFunc(rep.Local, func(a, b Skip) int {
 		return cmp.Or(cmp.Compare(a.Tag.String(), b.Tag.String()), cmp.Compare(a.Gallery, b.Gallery), cmp.Compare(a.Reason, b.Reason))
 	})
 	return rep, out, nil
@@ -338,18 +336,21 @@ func Resume(ctx context.Context, sides []Side) ([]Skip, error) {
 		if err != nil {
 			return skipped, err
 		}
-		if len(runs) == 0 {
-			continue
-		}
-		ids := make([]int64, len(runs))
-		merge := false
-		for i, r := range runs {
-			ids[i], merge = r.id, merge || r.merge
-		}
-		_, skips, err := MakeGlobal(ctx, sides, s.Name, ids, merge)
-		skipped = append(skipped, skips...)
-		if err != nil {
-			return skipped, err
+		for _, merge := range []bool{false, true} {
+			var ids []int64
+			for _, r := range runs {
+				if r.merge == merge {
+					ids = append(ids, r.id)
+				}
+			}
+			if len(ids) == 0 {
+				continue
+			}
+			_, skips, err := MakeGlobal(ctx, sides, s.Name, ids, merge)
+			skipped = append(skipped, skips...)
+			if err != nil {
+				return skipped, err
+			}
 		}
 	}
 	return skipped, nil
@@ -370,8 +371,8 @@ func MakeLocal(side Side, ids []int64) error {
 			continue
 		}
 		var parents []Key
-		for parent, implied := range c.implies {
-			if _, ok := implied[t.id]; ok && c.byID[parent] != nil && c.byID[parent].global && !slices.Contains(ids, parent) {
+		for _, parent := range c.parents[t.id] {
+			if c.byID[parent] != nil && c.byID[parent].global && !slices.Contains(ids, parent) {
 				parents = append(parents, c.byID[parent].key)
 			}
 		}
@@ -385,10 +386,14 @@ func MakeLocal(side Side, ids []int64) error {
 }
 
 func Pending(sides []Side) bool {
+	return anyGallery(sides, `SELECT EXISTS (SELECT 1 FROM global_tag_changes WHERE tag_id > 0)
+		OR EXISTS (SELECT 1 FROM global_tag_making WHERE tag_id > 0)`)
+}
+
+func anyGallery(sides []Side, query string) bool {
 	for _, s := range sides {
 		var n int
-		if err := s.DB.Read.QueryRow(`SELECT EXISTS (SELECT 1 FROM global_tag_changes WHERE tag_id > 0)
-			OR EXISTS (SELECT 1 FROM global_tag_making WHERE tag_id > 0)`).Scan(&n); err == nil && n == 1 {
+		if err := s.DB.Read.QueryRow(query).Scan(&n); err == nil && n == 1 {
 			return true
 		}
 	}
@@ -444,10 +449,7 @@ func plan(cx, cy *catalog, changed []int64) ([]op, []Skip) {
 		switch {
 		case t != nil && t.alias:
 		case t == nil || !t.global:
-			d := cy.byKey[cx.known[id]]
-			if (d == nil || d.alias || !d.global) && t != nil {
-				d = cy.byKey[t.key]
-			}
+			d := counterpart(cx, cy, id)
 			if d == nil || d.alias || !d.global {
 				continue
 			}
@@ -455,17 +457,15 @@ func plan(cx, cy *catalog, changed []int64) ([]op, []Skip) {
 			if t != nil {
 				continue
 			}
-			for parent, implied := range cy.implies {
-				if _, ok := implied[d.id]; ok && cy.byID[parent] != nil && cy.byID[parent].global {
+			for _, parent := range cy.parents[d.id] {
+				if cy.byID[parent] != nil && cy.byID[parent].global {
 					ops = append(ops, op{kind: opUnimply, tag: cy.byID[parent].key, other: d.key})
 				}
 			}
 		default:
 			planned, conflicts := planTag(cx, cy, t, planOpts{removes: true})
 			ops = append(ops, planned...)
-			for _, c := range conflicts {
-				skipped = append(skipped, Skip{Gallery: c.Gallery, Tag: c.Tag, Reason: c.Reason})
-			}
+			skipped = append(skipped, conflicts...)
 		}
 	}
 	return ops, skipped
@@ -543,17 +543,73 @@ func Push(ctx context.Context, sides []Side) ([]Skip, error) {
 				left[sk.Tag] = true
 			}
 		}
-		var done []int64
+		var done, kept []int64
 		for _, id := range changed {
 			if t := cx.byID[id]; t == nil || !left[t.key] {
 				done = append(done, id)
+			} else {
+				kept = append(kept, id)
 			}
 		}
 		if err := forget(s, done); err != nil {
 			return skipped, err
 		}
+		if err := narrow(cx, ordered, kept); err != nil {
+			return skipped, err
+		}
 	}
 	return skipped, nil
+}
+
+// narrow rewrites each kept record to what a gallery still lacks: the
+// tag's current name once every gallery holds it under that name, and the
+// removals some gallery has not applied.
+func narrow(cx *catalog, sides []Side, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var others []*catalog
+	for _, s := range sides {
+		if s.Name == cx.side.Name {
+			continue
+		}
+		c, err := load(s)
+		if err != nil {
+			return err
+		}
+		others = append(others, c)
+	}
+	tx, err := cx.side.DB.Write.Begin()
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		t := cx.byID[id]
+		moved := t.global && cx.known[id] != t.key
+		for _, y := range others {
+			if d := counterpart(cx, y, id); d == nil || d.key != t.key || !d.global {
+				moved = false
+			}
+		}
+		if moved {
+			if _, err := tx.Exec(`UPDATE global_tag_changes SET name = ?, category = ? WHERE tag_id = ?`, t.key.Name, t.key.Category, -id); err != nil {
+				return errors.Join(err, tx.Rollback())
+			}
+		}
+		for _, rm := range cx.removals[id] {
+			if !holds(cx, t, rm) && slices.ContainsFunc(others, func(y *catalog) bool {
+				d := counterpart(cx, y, id)
+				return d != nil && holds(y, d, rm)
+			}) {
+				continue
+			}
+			if _, err := tx.Exec(`DELETE FROM global_tag_removals WHERE tag_id = ? AND kind = ? AND name = ? AND category = ?`,
+				-id, rm.kind, rm.key.Name, rm.key.Category); err != nil {
+				return errors.Join(err, tx.Rollback())
+			}
+		}
+	}
+	return tx.Commit()
 }
 
 // pushTo plans a gallery that left something out once more, against what
@@ -626,21 +682,14 @@ func Pull(ctx context.Context, sides []Side, into string) ([]Skip, error) {
 	}
 	var ops []op
 	var skipped []Skip
-	ids := make([]int64, 0, len(cs.byID))
-	for id := range cs.byID {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(cs.byID)) {
 		t := cs.byID[id]
 		if !t.global || t.alias {
 			continue
 		}
 		planned, conflicts := planTag(cs, ci, t, planOpts{})
 		ops = append(ops, planned...)
-		for _, c := range conflicts {
-			skipped = append(skipped, Skip{Gallery: c.Gallery, Tag: c.Tag, Reason: c.Reason})
-		}
+		skipped = append(skipped, conflicts...)
 	}
 	_, skips, err := apply(ctx, *dst, ops)
 	skipped = append(skipped, skips...)
@@ -662,11 +711,5 @@ func Pull(ctx context.Context, sides []Side, into string) ([]Skip, error) {
 }
 
 func Any(sides []Side) bool {
-	for _, s := range sides {
-		var n int
-		if err := s.DB.Read.QueryRow(`SELECT EXISTS (SELECT 1 FROM tags WHERE is_global = 1)`).Scan(&n); err == nil && n == 1 {
-			return true
-		}
-	}
-	return false
+	return anyGallery(sides, `SELECT EXISTS (SELECT 1 FROM tags WHERE is_global = 1)`)
 }

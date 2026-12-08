@@ -113,21 +113,12 @@ func Bootstrap(db *DB) error {
 	addRow := `INSERT OR IGNORE INTO image_source_urls (image_id, key) ` + sourceURLKeys("(SELECT NEW.image_id AS image_id, NEW.url AS url, NEW.original AS original)")
 	rebuildImage := `DELETE FROM image_source_urls WHERE image_id = OLD.image_id;
 		INSERT OR IGNORE INTO image_source_urls (image_id, key) ` + sourceURLKeys("(SELECT image_id, url, original FROM image_sources WHERE image_id = OLD.image_id)")
-	if b.queryInt("probe the source url triggers", `SELECT COUNT(*) FROM sqlite_master
-		WHERE type = 'trigger' AND name LIKE 'trg_image_sources_urls_a_' AND sql NOT LIKE '%GROUP BY%'`) > 0 {
-		b.exec("drop the source url triggers", `DROP TRIGGER IF EXISTS trg_image_sources_urls_ai;
-			DROP TRIGGER IF EXISTS trg_image_sources_urls_au; DROP TRIGGER IF EXISTS trg_image_sources_urls_ad`)
-	}
-	for _, t := range []struct{ name, event, body string }{
+	b.triggers(b.queryInt("probe the source url triggers", `SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'trigger' AND name LIKE 'trg_image_sources_urls_a_' AND sql NOT LIKE '%GROUP BY%'`) > 0, []trigger{
 		{"trg_image_sources_urls_ai", "AFTER INSERT ON image_sources", addRow},
 		{"trg_image_sources_urls_au", "AFTER UPDATE OF url, original ON image_sources WHEN NEW.url IS NOT OLD.url OR NEW.original IS NOT OLD.original", rebuildImage},
 		{"trg_image_sources_urls_ad", "AFTER DELETE ON image_sources", rebuildImage},
-	} {
-		b.exec("create "+t.name, `CREATE TRIGGER IF NOT EXISTS `+t.name+` `+t.event+`
-		BEGIN
-			`+t.body+`;
-		END`)
-	}
+	})
 	// VIRTUAL: ALTER TABLE cannot add a STORED column, and the index stores it.
 	b.ensureColumn("images", "basename_lower",
 		`ALTER TABLE images ADD COLUMN basename_lower TEXT GENERATED ALWAYS AS (lower(basename(canonical_path))) VIRTUAL`)
@@ -173,6 +164,31 @@ func Bootstrap(db *DB) error {
 		AFTER DELETE ON image_tags
 		BEGIN
 			UPDATE images SET tag_count = MAX(0, tag_count - 1) WHERE id = OLD.image_id;
+		END`)
+	// Bumped by every write that moves the active tag total, so a cached
+	// total survives the image tag edits that leave it alone.
+	b.exec("create tags_version", `CREATE TABLE IF NOT EXISTS tags_version (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			n  INTEGER NOT NULL
+		)`)
+	b.exec("seed tags_version", `INSERT OR IGNORE INTO tags_version (id, n) VALUES (1, 0)`)
+	b.exec("create trg_tags_version_ai", `CREATE TRIGGER IF NOT EXISTS trg_tags_version_ai
+		AFTER INSERT ON tags
+		WHEN NEW.is_alias = 0 AND NEW.rejected = 0
+		BEGIN
+			UPDATE tags_version SET n = n + 1;
+		END`)
+	b.exec("create trg_tags_version_ad", `CREATE TRIGGER IF NOT EXISTS trg_tags_version_ad
+		AFTER DELETE ON tags
+		WHEN OLD.is_alias = 0 AND OLD.rejected = 0
+		BEGIN
+			UPDATE tags_version SET n = n + 1;
+		END`)
+	b.exec("create trg_tags_version_au", `CREATE TRIGGER IF NOT EXISTS trg_tags_version_au
+		AFTER UPDATE OF is_alias, rejected ON tags
+		WHEN OLD.is_alias IS NOT NEW.is_alias OR OLD.rejected IS NOT NEW.rejected
+		BEGIN
+			UPDATE tags_version SET n = n + 1;
 		END`)
 	// Trigger-maintained so the listing reads one row per label instead
 	// of probing each membership's visibility. Rows at 0 stay; readers
@@ -278,18 +294,11 @@ func Bootstrap(db *DB) error {
 	b.ensureColumn("tags", "rejected_drops", `ALTER TABLE tags ADD COLUMN rejected_drops INTEGER NOT NULL DEFAULT 0`)
 	b.ensureColumn("tags", "is_global", `ALTER TABLE tags ADD COLUMN is_global INTEGER NOT NULL DEFAULT 0`)
 	b.exec("create idx_tags_global", `CREATE INDEX IF NOT EXISTS idx_tags_global ON tags(id) WHERE is_global = 1`)
-	// An earlier build's bodies inserted with OR IGNORE.
-	if b.queryInt("probe the global tag triggers", `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND sql LIKE '%INSERT OR IGNORE INTO global_tag_%'`) > 0 {
-		for _, t := range globalTagTriggers() {
-			b.exec("drop "+t.name, `DROP TRIGGER IF EXISTS `+t.name)
-		}
-	}
-	for _, t := range globalTagTriggers() {
-		b.exec("create "+t.name, `CREATE TRIGGER IF NOT EXISTS `+t.name+` `+t.event+`
-		BEGIN
-			`+t.body+`;
-		END`)
-	}
+	// An earlier build's bodies inserted with OR IGNORE, and its category
+	// rename left out the aliases of a global tag.
+	b.triggers(b.queryInt("probe the global tag triggers", `SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'
+		AND (sql LIKE '%INSERT OR IGNORE INTO global_tag_%' OR (name = 'trg_tag_categories_global_au' AND sql NOT LIKE '%global_tag_removals%'))`) > 0,
+		globalTagTriggers())
 	// The ComfyTermsVersion its terms were derived under; 0 = never indexed.
 	b.ensureColumn("comfyui_metadata", "terms_version",
 		`ALTER TABLE comfyui_metadata ADD COLUMN terms_version INTEGER NOT NULL DEFAULT 0`)
@@ -434,6 +443,8 @@ func Bootstrap(db *DB) error {
 		b.exec("reset analysis_limit", `PRAGMA analysis_limit = 0`)
 		b.exec("analyze images", `ANALYZE images`)
 		b.exec("set user_version", fmt.Sprintf(`PRAGMA user_version = %d`, bootstrapSchemaVersion))
+	} else if b.imagesStatsMissing() {
+		b.exec("analyze images", `ANALYZE images`)
 	}
 	b.exec("pragma optimize", `PRAGMA optimize`)
 	return b.err
@@ -497,7 +508,13 @@ func globalTagTriggers() []trigger {
 		{"trg_tag_categories_global_au", "AFTER UPDATE OF name ON tag_categories WHEN NEW.name != OLD.name",
 			`INSERT INTO global_tag_changes (tag_id, name, category)
 			SELECT t.id, t.name, OLD.name FROM tags t
-			 WHERE t.category_id = NEW.id AND t.is_global = 1 AND t.is_alias = 0 AND ` + quiet + fresh("t.id")},
+			 WHERE t.category_id = NEW.id AND t.is_global = 1 AND t.is_alias = 0 AND ` + quiet + fresh("t.id") + `;
+			INSERT INTO global_tag_changes (tag_id, name, category)
+			SELECT DISTINCT t.id, t.name, c.name FROM tags a JOIN tags t ON t.id = a.canonical_tag_id JOIN tag_categories c ON c.id = t.category_id
+			 WHERE a.category_id = NEW.id AND a.is_alias = 1 AND t.category_id != NEW.id AND t.is_global = 1 AND ` + quiet + fresh("t.id") + `;
+			INSERT INTO global_tag_removals (tag_id, kind, name, category)
+			SELECT t.id, 'alias', a.name, OLD.name FROM tags a JOIN tags t ON t.id = a.canonical_tag_id
+			 WHERE a.category_id = NEW.id AND a.is_alias = 1 AND t.category_id != NEW.id AND t.is_global = 1 AND ` + quiet + gone("t.id", "alias", "a.name", "OLD.name")},
 	}
 }
 
@@ -511,6 +528,20 @@ func BackfillTaggerRuns(x Execer) error {
 type bootstrapper struct {
 	db  *DB
 	err error
+}
+
+// An index of an empty table gets no stat1 row, so a library created
+// empty has none for most images indexes, and PRAGMA optimize would fill
+// them from a sample.
+func (b *bootstrapper) imagesStatsMissing() bool {
+	if b.queryInt("probe images rows", `SELECT EXISTS (SELECT 1 FROM images)`) == 0 {
+		return false
+	}
+	if b.queryInt("probe sqlite_stat1", `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'`) == 0 {
+		return true
+	}
+	return b.queryInt("probe images stats", `SELECT COUNT(*) FROM pragma_index_list('images') il
+		WHERE NOT EXISTS (SELECT 1 FROM sqlite_stat1 s WHERE s.tbl = 'images' AND s.idx = il.name)`) > 0
 }
 
 func (b *bootstrapper) queryInt(label, query string, args ...any) int {
@@ -626,6 +657,20 @@ func PairHiddenProbe(aCol, bCol string) string {
 		JOIN image_collections cb ON cb.name = ca.name AND cb.image_id = ` + bCol + `
 		WHERE ca.image_id = ` + aCol + `
 		  AND NOT EXISTS (SELECT 1 FROM collection_find_relations f WHERE f.name = ca.name))`
+}
+
+func (b *bootstrapper) triggers(stale bool, list []trigger) {
+	if stale {
+		for _, t := range list {
+			b.exec("drop "+t.name, `DROP TRIGGER IF EXISTS `+t.name)
+		}
+	}
+	for _, t := range list {
+		b.exec("create "+t.name, `CREATE TRIGGER IF NOT EXISTS `+t.name+` `+t.event+`
+		BEGIN
+			`+t.body+`;
+		END`)
+	}
 }
 
 func (b *bootstrapper) ensureColumn(table, column, alterSQL string) {

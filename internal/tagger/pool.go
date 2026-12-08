@@ -1,7 +1,6 @@
 package tagger
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -58,8 +58,16 @@ type poolWorker struct {
 	downSince time.Time
 	inUse     int
 	format    string
+	seenSaved time.Time
 	// waking is a job starting an on-demand worker.
 	waking bool
+	// lost is a worker that failed a call since it last answered: an
+	// on-demand one stays runnable, but takes no more calls until woken or
+	// given another address, token or gateway.
+	lost bool
+	// refusedAt is the 401 a worker approved a moment ago gives until it
+	// has read its pairing; the next one counts.
+	refusedAt time.Time
 }
 
 func (w *poolWorker) slots() int { return max(1, w.cache.Info.Slots) }
@@ -80,6 +88,8 @@ type Pool struct {
 	retryWait   time.Duration
 	changed     chan struct{}
 	job         *jobCalls
+	// cacheMu orders a cache file's write after Set and before Forget.
+	cacheMu sync.Mutex
 }
 
 type jobCalls struct {
@@ -151,11 +161,12 @@ func (p *Pool) Set(defs []WorkerDef) {
 		if i >= 0 {
 			w = p.workers[i]
 			if w.def.URL != d.URL || w.def.Token != d.Token || w.def.Gateway != d.Gateway {
-				w.checked = false
+				w.checked, w.lost, w.refusedAt = false, false, time.Time{}
 			}
 		} else {
 			w = &poolWorker{}
 			w.cache = p.loadCache(d.Name)
+			w.seenSaved = w.cache.Seen
 		}
 		w.def = d
 		w.client = worker.Client{BaseURL: d.URL, Token: d.Token, Gateway: d.Gateway, Format: w.format, HTTP: p.httpClient}
@@ -197,9 +208,17 @@ func (p *Pool) loadCache(name string) workerCache {
 	return c
 }
 
-func (p *Pool) saveCache(name string, c workerCache) {
+func (p *Pool) saveCache(w *poolWorker, name string, c workerCache) {
 	path := p.cachePath(name)
 	if path == "" {
+		return
+	}
+	p.cacheMu.Lock()
+	defer p.cacheMu.Unlock()
+	p.mu.Lock()
+	listed := slices.Contains(p.workers, w)
+	p.mu.Unlock()
+	if !listed {
 		return
 	}
 	data, err := json.Marshal(c)
@@ -215,6 +234,8 @@ func (p *Pool) saveCache(name string, c workerCache) {
 
 // Forget drops a worker's kept descriptions.
 func (p *Pool) Forget(name string) {
+	p.cacheMu.Lock()
+	defer p.cacheMu.Unlock()
 	if path := p.cachePath(name); path != "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			logx.Warnf("tagger: %s: %v", path, err)
@@ -281,9 +302,16 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	p.mu.Lock()
-	client, prev := w.client, w.cache
+	client, prev, up := w.client, w.cache, w.up
 	p.mu.Unlock()
 	next, err := describe(ctx, client, prev)
+	for try := 0; !glance && up && try < sameWorkerRetries && worker.IsTransport(err); try++ {
+		select {
+		case <-ctx.Done():
+		case <-time.After(p.retryWait << try):
+		}
+		next, err = describe(ctx, client, prev)
+	}
 	format := worker.FormatRGB8
 	if err == nil && slices.Contains(next.Info.Formats, worker.FormatPNG) && p.far(ctx, client.BaseURL) {
 		format = worker.FormatPNG
@@ -293,6 +321,11 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 	if err != nil && glance {
 		return err
 	}
+	var se *worker.StatusError
+	if errors.As(err, &se) && se.Status == http.StatusUnauthorized && !w.checked && w.cache.Seen.IsZero() && !w.def.OnDemand && w.refusedAt.IsZero() {
+		w.refusedAt = time.Now()
+		return err
+	}
 	w.checked = true
 	if err != nil {
 		if w.up || w.downSince.IsZero() {
@@ -300,17 +333,29 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 			logx.Infof("tagger: worker %s is down: %v", w.def.Name, err)
 		}
 		w.up = false
+		p.free.Broadcast()
 		return err
 	}
 	if !w.up && !w.downSince.IsZero() {
 		logx.Infof("tagger: worker %s is up", w.def.Name)
 	}
-	w.up, w.downSince = true, time.Time{}
+	w.up, w.downSince, w.lost = true, time.Time{}, false
 	w.format, w.client.Format = format, format
+	changed := !sameAnswer(w.cache, next)
 	w.cache = next
 	p.free.Broadcast()
-	go p.saveCache(w.def.Name, next)
+	if changed || next.Seen.Sub(w.seenSaved) >= seenSaveEvery {
+		w.seenSaved = next.Seen
+		go p.saveCache(w, w.def.Name, next)
+	}
 	return nil
+}
+
+var seenSaveEvery = 10 * time.Minute
+
+func sameAnswer(a, b workerCache) bool {
+	a.Seen, b.Seen = time.Time{}, time.Time{}
+	return reflect.DeepEqual(a, b)
 }
 
 // Each try waits out a platform that holds a request while it starts a
@@ -441,33 +486,43 @@ type WorkerView struct {
 	DownSince time.Time
 	Info      worker.Info
 	Models    []worker.Model
+	Differs   map[string]string
 	Seen      time.Time
 }
 
 func (p *Pool) Workers() []WorkerView {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	remoteUp := slices.ContainsFunc(p.workers, func(w *poolWorker) bool { return !w.def.Local && !w.def.Paused && !w.def.OnDemand && w.up })
+	_, held := p.held()
 	out := make([]WorkerView, 0, len(p.workers))
 	for _, w := range p.workers {
-		out = append(out, WorkerView{
+		v := WorkerView{
 			Name: w.def.Name, URL: w.def.URL, Local: w.def.Local, Paused: w.def.Paused, OnDemand: w.def.OnDemand, Waking: w.waking,
-			Up: w.up, Checked: w.checked, Standby: w.def.Local && remoteUp, InUse: w.inUse > 0,
+			Up: w.up, Checked: w.checked, Standby: p.standsBy(w), InUse: w.inUse > 0,
 			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Seen: w.cache.Seen,
-		})
+		}
+		for _, m := range w.cache.Models {
+			if h := held[m.Name]; m.Digest != "" && m.Digest != h.model.Digest {
+				if v.Differs == nil {
+					v.Differs = map[string]string{}
+				}
+				v.Differs[m.Name] = h.from
+			}
+		}
+		out = append(out, v)
 	}
 	return out
 }
 
-// heldModel is the first worker's copy of a model: usable when a worker
-// holding that copy can run it now, standing when one of those is not on
-// demand, differs when another worker's copy does not match.
+// heldModel is a model's first copy with a digest, or its first while none
+// has one, and the worker it is from: usable when a worker holding that copy
+// can run it now, standing when one of those is not on demand.
 type heldModel struct {
 	model    worker.Model
 	labels   worker.Labels
+	from     string
 	usable   bool
 	standing bool
-	differs  bool
 	catalog  *worker.CatalogEntry
 }
 
@@ -479,12 +534,14 @@ func (p *Pool) held() ([]string, map[string]*heldModel) {
 	for _, w := range p.workers {
 		for _, m := range w.cache.Models {
 			h, ok := out[m.Name]
-			if !ok {
-				h = &heldModel{model: m, labels: w.cache.Labels[m.Name]}
+			switch {
+			case !ok:
+				h = &heldModel{model: m, labels: w.cache.Labels[m.Name], from: w.def.Name}
 				out[m.Name] = h
 				order = append(order, m.Name)
-			} else if m.Digest != h.model.Digest {
-				h.differs = true
+			case h.model.Digest == "" && m.Digest != "":
+				*h = heldModel{model: m, labels: w.cache.Labels[m.Name], from: w.def.Name}
+			case m.Digest != h.model.Digest:
 				continue
 			}
 			if m.Ready && runnable(w) {
@@ -519,6 +576,16 @@ func (p *Pool) heldModel(name string) (heldModel, bool) {
 		return heldModel{}, false
 	}
 	return *h, true
+}
+
+// CallKey is the same for taggers whose models go in one call, those
+// that take the same frame; "" for one no worker holds.
+func CallKey(name string) string {
+	h, ok := CurrentPool().heldModel(name)
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("%d-%d-%d-%d", h.model.Input.Size, h.model.Input.Fill[0], h.model.Input.Fill[1], h.model.Input.Fill[2])
 }
 
 // Catalog is every worker's catalog, by name, the first worker's entry
@@ -559,7 +626,7 @@ func (p *Pool) JobWorkers() []JobWorker {
 		}
 		jw := JobWorker{Name: w.def.Name, Provider: w.cache.Info.Provider, Local: w.def.Local, OnDemand: w.def.OnDemand, Slots: w.slots()}
 		for _, m := range w.cache.Models {
-			if h := held[m.Name]; h != nil && m.Ready && m.Digest == h.model.Digest {
+			if holdsCopy(w, m.Name, held) {
 				jw.Holds = append(jw.Holds, m.Name)
 			}
 		}
@@ -616,22 +683,19 @@ var errNoWorker = errors.New("no worker")
 // the local one stands by once a remote one qualifies, unless only names the
 // workers. Caller holds p.mu.
 func (p *Pool) eligible(models []string, skip map[*poolWorker]bool, only []string) []*poolWorker {
+	return p.holding(models, skip, only, func(w *poolWorker) bool { return runnable(w) && !w.lost })
+}
+
+func stopped(w *poolWorker) bool { return !w.def.Paused && w.def.URL != "" && w.checked && !w.up }
+
+func (p *Pool) holding(models []string, skip map[*poolWorker]bool, only []string, can func(*poolWorker) bool) []*poolWorker {
 	_, held := p.held()
 	var local, remote []*poolWorker
 	for _, w := range p.workers {
-		if skip[w] || !runnable(w) || only != nil && !slices.Contains(only, w.def.Name) || w.def.OnDemand && only == nil {
+		if skip[w] || !can(w) || only != nil && !slices.Contains(only, w.def.Name) || w.def.OnDemand && only == nil {
 			continue
 		}
-		ok := true
-		for _, name := range models {
-			h := held[name]
-			i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == name })
-			if h == nil || i < 0 || !w.cache.Models[i].Ready || w.cache.Models[i].Digest != h.model.Digest {
-				ok = false
-				break
-			}
-		}
-		if !ok {
+		if slices.ContainsFunc(models, func(name string) bool { return !holdsCopy(w, name, held) }) {
 			continue
 		}
 		if w.def.Local {
@@ -649,16 +713,32 @@ func (p *Pool) eligible(models []string, skip map[*poolWorker]bool, only []strin
 	return local
 }
 
-// Slots is how many calls, one per group of models, the workers that may
-// take a job's calls run at once, a non-nil only keeping the workers it
-// names; 0 when none may.
-func (p *Pool) Slots(groups [][]string, only []string) int {
-	n, _ := p.JobSlots(groups, only)
-	return n
+func (p *Pool) standsBy(w *poolWorker) bool {
+	if !w.def.Local {
+		return false
+	}
+	order, _ := p.held()
+	paired := false
+	for _, name := range order {
+		ws := p.eligible([]string{name}, nil, nil)
+		if slices.Contains(ws, w) {
+			return false
+		}
+		paired = paired || len(ws) > 0
+	}
+	return paired
 }
 
-// JobSlots is Slots, and whether a worker other than the local one is
-// among those that may take the calls.
+func holdsCopy(w *poolWorker, name string, held map[string]*heldModel) bool {
+	h := held[name]
+	i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == name })
+	return h != nil && i >= 0 && w.cache.Models[i].Ready && w.cache.Models[i].Digest == h.model.Digest
+}
+
+// JobSlots is how many calls, one per group of models, the workers that
+// may take a job's calls run at once, a non-nil only keeping the workers it
+// names, 0 when none may; and whether a worker other than the local one is
+// among them.
 func (p *Pool) JobSlots(groups [][]string, only []string) (n int, remote bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -691,7 +771,9 @@ func (p *Pool) takers(groups [][]string, only []string) []*poolWorker {
 
 // Tag runs frames through models on the workers that hold them, waiting for
 // a free slot, and names the worker that answered; a call lost in transport
-// is retried on its worker, then on others, three workers at most.
+// is retried on its worker, then on others, three workers at most. A 5xx
+// goes to another worker at once, or is retried on a worker alone in
+// holding the models, which stays up.
 func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, only []string) (worker.TagResponse, string, error) {
 	if parts := p.split(req.Models, only); len(parts) > 1 {
 		return p.tagParts(ctx, req, frames, only, parts)
@@ -700,8 +782,9 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 	skip := map[*poolWorker]bool{}
 	fails := map[*poolWorker]int{}
 	var lastErr error
+	var again *poolWorker
 	for len(skip) < 3 {
-		w, err := p.acquire(ctx, req.Models, interactive, skip, only)
+		w, err := p.acquire(ctx, req.Models, interactive, skip, only, again)
 		if err != nil {
 			if lastErr != nil && errors.Is(err, errNoWorker) {
 				return worker.TagResponse{}, "", lastErr
@@ -716,21 +799,43 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 		if err == nil {
 			return resp, name, nil
 		}
-		silent := ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
-		if !worker.IsTransport(err) && !silent {
+		if ctx.Err() != nil {
+			return worker.TagResponse{}, "", ctx.Err()
+		}
+		silent := errors.Is(err, context.DeadlineExceeded)
+		var se *worker.StatusError
+		faulted := errors.As(err, &se) && se.Status >= http.StatusInternalServerError
+		if !worker.IsTransport(err) && !silent && !faulted {
 			return worker.TagResponse{}, "", fmt.Errorf("worker %s: %w", name, err)
 		}
 		lastErr = fmt.Errorf("worker %s stopped answering", name)
-		if fails[w]++; !silent && fails[w] <= sameWorkerRetries {
+		again = nil
+		fails[w]++
+		if faulted {
+			lastErr = fmt.Errorf("worker %s: %w", name, err)
+			skip[w] = true
+			p.mu.Lock()
+			others := len(p.eligible(req.Models, skip, only)) > 0
+			p.mu.Unlock()
+			if others {
+				logx.Infof("tagger: worker %s: %v; trying another", name, err)
+				continue
+			}
+			delete(skip, w)
+		}
+		if !silent && fails[w] <= sameWorkerRetries {
 			logx.Infof("tagger: worker %s: %v; trying it again", name, err)
 			select {
 			case <-ctx.Done():
 				return worker.TagResponse{}, "", ctx.Err()
 			case <-time.After(p.retryWait << (fails[w] - 1)):
 			}
+			again = w
 			continue
 		}
-		p.markDown(w, err)
+		if !faulted {
+			p.markDown(w, err)
+		}
 		skip[w] = true
 	}
 	return worker.TagResponse{}, "", lastErr
@@ -777,10 +882,10 @@ func (p *Pool) split(models, only []string) [][]string {
 }
 
 // tagParts runs each part as its own call and answers in req's model
-// order, naming the worker of the first part.
+// order, naming the workers that answered a part, "a+b".
 func (p *Pool) tagParts(ctx context.Context, req worker.TagRequest, frames [][]byte, only []string, parts [][]string) (worker.TagResponse, string, error) {
 	got := map[string]worker.ModelScores{}
-	var by string
+	var by []string
 	for _, part := range parts {
 		sub := req
 		sub.Models = part
@@ -788,7 +893,9 @@ func (p *Pool) tagParts(ctx context.Context, req worker.TagRequest, frames [][]b
 		if err != nil {
 			return worker.TagResponse{}, "", err
 		}
-		by = cmp.Or(by, name)
+		if !slices.Contains(by, name) {
+			by = append(by, name)
+		}
 		for i, m := range part {
 			got[m] = resp.Results[i]
 		}
@@ -797,7 +904,8 @@ func (p *Pool) tagParts(ctx context.Context, req worker.TagRequest, frames [][]b
 	for _, m := range req.Models {
 		out.Results = append(out.Results, got[m])
 	}
-	return out, by, nil
+	slices.Sort(by)
+	return out, strings.Join(by, "+"), nil
 }
 
 func (p *Pool) markDown(w *poolWorker, err error) {
@@ -807,11 +915,13 @@ func (p *Pool) markDown(w *poolWorker, err error) {
 		logx.Warnf("tagger: worker %s is down: %v", w.def.Name, err)
 		w.downSince = time.Now()
 	}
-	w.up, w.checked = false, true
+	w.up, w.checked, w.lost = false, true, true
 	p.free.Broadcast()
 }
 
-func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, skip map[*poolWorker]bool, only []string) (*poolWorker, error) {
+// acquire takes a slot on a worker that holds models, on again while it may
+// still take the call.
+func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, skip map[*poolWorker]bool, only []string, again *poolWorker) (*poolWorker, error) {
 	stop := context.AfterFunc(ctx, func() {
 		p.mu.Lock()
 		p.free.Broadcast()
@@ -830,7 +940,13 @@ func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, s
 		}
 		ws := p.eligible(models, skip, only)
 		if len(ws) == 0 {
+			if down := p.holding(models, skip, only, stopped); len(down) > 0 {
+				return nil, fmt.Errorf("worker %s stopped answering", down[0].def.Name)
+			}
 			return nil, fmt.Errorf("%w holds %s", errNoWorker, strings.Join(models, ", "))
+		}
+		if slices.Contains(ws, again) {
+			ws = []*poolWorker{again}
 		}
 		if interactive || p.interactive == 0 {
 			// The one with the most free slots, so a worker that also
@@ -853,8 +969,7 @@ func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, s
 }
 
 // Load is where the calls stand: how many wait for a slot, and the slots
-// free on the workers the running job may use or, with no job, on those that
-// take calls by themselves.
+// free on the workers the running job may use.
 type Load struct {
 	Busy    bool
 	Waiting int
@@ -865,12 +980,8 @@ func (p *Pool) Load() Load {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	l := Load{Waiting: p.waiting}
-	remoteUp := slices.ContainsFunc(p.workers, func(w *poolWorker) bool { return !w.def.Local && !w.def.OnDemand && runnable(w) && w.up })
 	for _, w := range p.workers {
 		l.Busy = l.Busy || w.inUse > 0
-		if p.job == nil && runnable(w) && w.up && (!w.def.OnDemand || w.inUse > 0) && (!w.def.Local || !remoteUp) {
-			l.Free += max(0, w.slots()-w.inUse)
-		}
 	}
 	if p.job != nil {
 		for _, w := range p.takers(p.job.groups, p.job.only) {
@@ -895,7 +1006,7 @@ func (p *Pool) Run(ctx context.Context, interval time.Duration) {
 	for {
 		p.Refresh(ctx)
 		wait := interval
-		if p.reading() || p.justDown(30*time.Second) {
+		if p.reading() || p.justDown(30*time.Second) || p.justRefused() {
 			wait = min(interval, 2*time.Second)
 		}
 		select {
@@ -915,6 +1026,12 @@ func (p *Pool) justDown(within time.Duration) bool {
 	})
 }
 
+func (p *Pool) justRefused() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.ContainsFunc(p.workers, func(w *poolWorker) bool { return !w.def.Paused && !w.checked && !w.refusedAt.IsZero() })
+}
+
 func (p *Pool) reading() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -926,21 +1043,24 @@ func (p *Pool) reading() bool {
 	return false
 }
 
-// WorkersDescribed is whether every worker has said once what it holds,
-// now or in a run before: until then a tagger it holds reads as missing.
-func WorkersDescribed() bool {
+// WorkersDescribed is whether every worker the refresh asks has said once
+// what it holds, now or in a run before, and whether every worker has: until
+// then a tagger one holds reads as missing.
+func WorkersDescribed() (asked, all bool) {
 	p := CurrentPool()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.workers) == 0 {
-		return false
+		return false, false
 	}
+	asked, all = true, true
 	for _, w := range p.workers {
 		if w.cache.Seen.IsZero() {
-			return false
+			all = false
+			asked = asked && (w.def.Paused || w.def.OnDemand)
 		}
 	}
-	return true
+	return asked, all
 }
 
 // farAddress is whether rawURL names a host outside this machine and its

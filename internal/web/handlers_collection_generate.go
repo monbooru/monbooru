@@ -87,9 +87,6 @@ func (s *Server) runMangaCollection(ctx context.Context, cx *library.Gallery, im
 		sub = stem + "-" + h
 	}
 	destDir = filepath.Join(destDir, sub)
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
-		return 0, 0, err
-	}
 	// os.Remove only takes an empty folder: the one a run leaves when
 	// every page folded onto an existing row.
 	defer func() { _ = os.Remove(destDir) }()

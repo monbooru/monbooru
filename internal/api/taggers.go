@@ -20,7 +20,7 @@ func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list := tagger.AvailableTaggers(h.cfg())
+	list := tagger.DiscoverTaggers(h.cfg())
 	out := make([]taggerResponse, 0, len(list))
 	for _, t := range list {
 		out = append(out, taggerResponse{

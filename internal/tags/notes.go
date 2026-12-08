@@ -28,7 +28,7 @@ func (s *Service) TagNote(id int64) (TagNote, error) {
 	if err != nil {
 		return TagNote{}, err
 	}
-	return TagNote{Body: body, Links: splitLinks(links)}, nil
+	return TagNote{Body: body, Links: SplitLinks(links)}, nil
 }
 
 // SetTagNote replaces the note and links; both empty drops the row.
@@ -92,7 +92,7 @@ func tidyLinks(lines []string) []string {
 	return out
 }
 
-func splitLinks(joined string) []string {
+func SplitLinks(joined string) []string {
 	if joined == "" {
 		return nil
 	}
@@ -124,7 +124,7 @@ func moveTagNoteTx(tx *sql.Tx, aliasID, canonicalID int64) error {
 	case body != "" && body != canonBody:
 		canonBody += "\n\nFrom " + name + ":\n" + body
 	}
-	merged := tidyLinks(append(splitLinks(canonLinks), splitLinks(links)...))
+	merged := tidyLinks(append(SplitLinks(canonLinks), SplitLinks(links)...))
 	if err := writeTagNoteTx(tx, canonicalID, canonBody, merged); err != nil {
 		return err
 	}

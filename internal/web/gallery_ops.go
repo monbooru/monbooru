@@ -66,6 +66,9 @@ func (s *Server) renameGallery(oldName, newName string) error {
 func renameGalleryInConfig(cfg *config.Config, oldName, newName, newDB, newThumbs string) {
 	if g := cfg.FindGallery(oldName); g != nil {
 		g.Name, g.DBPath, g.ThumbnailsPath = newName, newDB, newThumbs
+		// The Danbooru address is bound to the name: after two renames an
+		// old one would open the gallery that took the name.
+		g.Booru = false
 	}
 	if cfg.DefaultGallery == oldName {
 		cfg.DefaultGallery = newName
@@ -147,7 +150,6 @@ func (s *Server) gallerySwitchHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, galleryio.MaxImportBytes)
 	mr, err := r.MultipartReader()
 	if err != nil {
 		writeInlineFlash(w, "err", "bad form data: "+err.Error())
@@ -161,21 +163,28 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 	if filePart != nil {
 		defer func() { _ = filePart.Close() }()
 	}
-	var file *bufio.Reader
-	var format string
+	name := fields["name"]
+	req := importRequest{name: name, size: r.ContentLength}
+	filename := ""
 	if filePart != nil {
-		file = bufio.NewReader(filePart)
-		if _, err := file.Peek(1); err == io.EOF {
-			file = nil
+		file := bufio.NewReader(filePart)
+		if _, err := file.Peek(1); err != io.EOF {
+			req.upload, filename = file, filePart.FileName()
+		}
+	} else if filename = fields["server_file"]; filename != "" {
+		var ok bool
+		if req.path, req.size, ok = s.importFilePath(filename); !ok {
+			writeInlineFlash(w, "err", filename+noServerFile)
+			return
 		}
 	}
-	if file != nil {
-		format = galleryio.FormatFromExt(filePart.FileName())
-		if format == "" {
+	if filename != "" {
+		req.format = galleryio.FormatFromExt(filename)
+		if req.format == "" {
 			writeInlineFlash(w, "err", "Import file must be .db, .json, or .zip.")
 			return
 		}
-		if format == "zip" {
+		if req.format == "zip" {
 			galleryPath := strings.TrimSpace(fields["gallery_path"])
 			if entries, err := os.ReadDir(galleryPath); err == nil && len(entries) > 0 {
 				writeInlineFlash(w, "err", galleryPath+" is not empty: an imported .zip replaces what a gallery folder holds, so it needs an empty folder. Add the gallery without the file, then use its Import, which asks you to confirm.")
@@ -183,14 +192,13 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	name := fields["name"]
 	if err := s.addGallery(name, fields["gallery_path"]); err != nil {
 		writeInlineFlash(w, "err", err.Error())
 		return
 	}
 
 	nesting := s.set.NestingNote(name)
-	if file == nil {
+	if filename == "" {
 		if switchErr := s.switchGallery(name); switchErr != nil {
 			logx.Infof("gallery %q: post-add switch skipped: %v", name, switchErr)
 		}
@@ -198,13 +206,14 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "ok", "Gallery "+name+" added and now active."+nesting)
 		return
 	}
-	leftOut, err := s.importGallery(name, format, file)
+	req.added = "Gallery " + name + " added and imported." + nesting
+	done, err := s.startImport(req)
 	if err != nil {
 		s.queueGlobalPull(name)
-		writeInlineFlash(w, "err", "Gallery created. Import failed: "+err.Error())
+		writeInlineFlash(w, "err", createdOnly+err.Error())
 		return
 	}
-	writeInlineFlash(w, "ok", "Gallery "+name+" added and imported."+nesting+leftOutNote(leftOut))
+	s.answerImport(w, name, done)
 }
 
 func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Request) {
@@ -213,16 +222,25 @@ func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Reques
 	}
 	oldName := r.PathValue("name")
 	newName := strings.TrimSpace(r.FormValue("new_name"))
+	g := s.cfgSnapshot().FindGallery(oldName)
+	shared := g != nil && g.Booru && oldName != newName
 	if err := s.renameGallery(oldName, newName); err != nil {
 		writeInlineFlash(w, "err", err.Error())
 		return
 	}
+	notes := ""
 	if oldName != newName {
 		if err := s.ml.GalleryRenamed(r.Context(), oldName, newName); err != nil {
 			logx.Warnf("gallery: telling monloader about the rename of %q: %v", oldName, err)
-			writeInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s. monloader could not be told, so its default gallery and site targets still name %s.", oldName, newName, oldName))
-			return
+			notes = fmt.Sprintf(" monloader could not be told, so its default gallery and site targets still name %s.", oldName)
 		}
+	}
+	if shared {
+		notes += " Its Danbooru compatible address is off now: turn it on again in Authentication and give the apps the new one."
+	}
+	if notes != "" {
+		writeInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s.", oldName, newName)+notes)
+		return
 	}
 	w.Header().Set("HX-Refresh", "true")
 }
@@ -270,6 +288,7 @@ func (h setHost) Layout() library.Layout {
 		ModelPath:   c.Paths.ModelPath,
 		ThemesDir:   s.themesDir(),
 		PluginsDir:  s.pluginsDir(),
+		ImportDir:   s.importDir(),
 		Ignore:      slices.Clone(c.Gallery.Ignore),
 		DerivePaths: c.DerivePaths,
 	}

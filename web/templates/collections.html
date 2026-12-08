@@ -6,7 +6,7 @@
   <div class="sidebar-section"
        hx-boost="true" hx-target="#collections-page" hx-select="#collections-page" hx-swap="outerHTML"
        hx-select-oob="#sidebar-inner" hx-push-url="true">
-    <h3>Filter</h3>
+    <h3 class="tags-filter-heading">Filter</h3>
     <form action="/collections" method="get" class="tags-filter-row">
       <input type="text" name="q" id="collections-q-input" value="{{$prefix}}" placeholder="Search…"
              hx-get="/collections"
@@ -84,7 +84,7 @@
       {{template "suggest_input" dict "Name" "name" "InputID" "collection-rename-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "collection-rename-suggest" "Required" true}}
     </div>
     <div id="collection-rename-error"></div>
-    {{template "dialog_actions" dict "ID" "collection-rename-dialog" "Submit" "Rename"}}
+    {{template "webui/dialog_actions" dict "ID" "collection-rename-dialog" "Submit" "Rename"}}
   </form>
 </dialog>
 
@@ -357,7 +357,7 @@ document.getElementById('collection-order-form').addEventListener('submit', func
 
 function confirmDissolveCollection(btn) {
   var name = btn.dataset.name;
-  showConfirm('Dissolve "' + name + '"? The collection label is removed from every image in it.', function() {
+  showConfirm('Dissolve "' + name + '"?', function() {
     postForm('/collections/dissolve', {collection: name}, {
       okStatus: 202,
       flashId: 'collection-flash',
@@ -365,7 +365,7 @@ function confirmDissolveCollection(btn) {
       catchMsg: 'Dissolve request failed.',
       onOK: armGalleryReload
     });
-  }, 'The images and the files on disk are not deleted.', 'Dissolve');
+  }, 'Its images leave the collection. No image or file is deleted.', 'Dissolve');
 }
 
 function confirmGenerateCBZ(btn) {
@@ -378,7 +378,7 @@ function confirmGenerateCBZ(btn) {
       catchMsg: 'Generation request failed.',
       onOK: armGalleryReload
     });
-  }, 'The collection itself is not modified; its images become the pages of a new manga item.', 'Generate cbz');
+  }, null, 'Generate cbz', null, false, 'Its images become the pages of a new manga. The collection stays as it is.');
 }
 
 // Delegated: htmx swaps #collections-page on filters and the live search.

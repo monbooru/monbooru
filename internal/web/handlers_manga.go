@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -175,10 +174,6 @@ func (s *Server) extractMangaPage(w http.ResponseWriter, r *http.Request) {
 	destDir, err := cx.Boundary().ResolveSubdir(writeDir)
 	if err != nil {
 		fail("resolve folder", err)
-		return
-	}
-	if err := os.MkdirAll(destDir, 0755); err != nil {
-		fail("create folder", err)
 		return
 	}
 	stem := strings.TrimSuffix(filepath.Base(img.CanonicalPath), filepath.Ext(img.CanonicalPath))

@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
@@ -31,18 +30,6 @@ var themeVars = append(slices.Clone(webui.ThemeVars),
 var builtinThemes = []webui.Theme{
 	{Name: "dark", Builtin: true},
 	{Name: "light", Builtin: true, Path: builtinLightDir + "/theme.css"},
-	{
-		Name: "legacy-dark", Builtin: true,
-		Path:    registry.LegacyDarkThemeDir + "/theme.css",
-		Logo:    registry.LegacyDarkThemeDir + "/logo.png",
-		Favicon: registry.LegacyDarkThemeDir + "/favicon.png",
-	},
-	{
-		Name: "legacy-light", Builtin: true,
-		Path:    registry.LegacyLightThemeDir + "/theme.css",
-		Logo:    registry.LegacyLightThemeDir + "/logo.png",
-		Favicon: registry.LegacyLightThemeDir + "/favicon.png",
-	},
 }
 
 var builtinArt = map[string]string{"dark": "/static/", "light": "/static/light/"}
@@ -52,22 +39,7 @@ var ownScheme = func() string {
 	return webui.SheetScheme(sheet, "")
 }()
 
-func themeScheme(e webui.Theme) string { return webui.ThemeScheme(e, registry.FS, ownScheme) }
-
 var mascotFaces = []string{"hello", "lost", "sleep", "panic", "sparkle-head"}
-
-func themeMascots(e webui.Theme) map[string]string {
-	out := map[string]string{}
-	for _, face := range mascotFaces {
-		switch {
-		case e.Mascots[face] != "":
-			out[face] = "/theme.mascot/" + face
-		case builtinArt[e.Name] != "":
-			out[face] = builtinArt[e.Name] + "mascot-" + face + ".png"
-		}
-	}
-	return out
-}
 
 func (s *Server) themesDir() string { return s.configSubdir("themes") }
 
@@ -78,35 +50,28 @@ func (s *Server) seedThemesDir() {
 
 func logNotes(notes []webui.Note) {
 	for _, n := range notes {
-		if n.Warn {
-			logx.Warnf("%s", n.Text)
-		} else {
-			logx.Infof("%s", n.Text)
-		}
+		logNote(n)
 	}
 }
 
-func (s *Server) listThemes() []webui.Theme {
-	themes, notes := webui.ListThemes(builtinThemes, s.themesDir())
-	s.themeWarn.notesOnce(notes)
-	return themes
+func logNote(n webui.Note) {
+	if n.Warn {
+		logx.Warnf("%s", n.Text)
+	} else {
+		logx.Infof("%s", n.Text)
+	}
 }
 
-// server.theme is only matched against the listing, never used as a path.
-func (s *Server) activeTheme() webui.Theme {
-	if s.themeName() == "" {
-		return builtinThemes[0]
+func (s *Server) newThemes() *webui.Themes {
+	return &webui.Themes{
+		Builtin: builtinThemes, Art: builtinArt, Faces: mascotFaces,
+		FS: registry.FS, Own: ownScheme, Version: assetVersion,
+		Dir: s.themesDir, Name: s.themeName, Log: logNote,
+		// An archive gives every theme it unpacks one mtime.
+		Cache: func(w http.ResponseWriter, t webui.Theme, path, kind string) {
+			api.SetGalleryScopedCache(w, "custom", kind+"-"+url.PathEscape(t.Name), path)
+		},
 	}
-	return s.activeThemeIn(s.listThemes())
-}
-
-func (s *Server) activeThemeIn(entries []webui.Theme) webui.Theme {
-	name := s.themeName()
-	e, found := webui.FindTheme(entries, name)
-	if !found {
-		s.themeWarn.warnOnce(name)
-	}
-	return e
 }
 
 func (s *Server) themeName() string {
@@ -115,87 +80,12 @@ func (s *Server) themeName() string {
 	return strings.TrimSpace(s.cfg.Server.Theme)
 }
 
-type themeWarnings struct {
-	mu        sync.Mutex
-	last      string
-	lastNotes string
-}
-
-// Every page render lists the themes, so a listing's notes are logged
-// only when they differ from the last listing's.
-func (t *themeWarnings) notesOnce(notes []webui.Note) {
-	var key strings.Builder
-	for _, n := range notes {
-		key.WriteString(n.Text + "\n")
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if key.String() == t.lastNotes {
-		return
-	}
-	t.lastNotes = key.String()
-	logNotes(notes)
-}
-
-func (t *themeWarnings) warnOnce(name string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.last == name {
-		return
-	}
-	t.last = name
-	logx.Warnf("server.theme %q is not an installed or built-in theme; the shipped look is used", name)
-}
-
-func (s *Server) serveThemeCSS(w http.ResponseWriter, r *http.Request) {
-	e := s.activeTheme()
-	s.serveThemeFile(w, r, e, e.Path, "theme")
-}
-
-func (s *Server) serveThemeLogo(w http.ResponseWriter, r *http.Request) {
-	e := s.activeTheme()
-	s.serveThemeFile(w, r, e, e.Logo, "themelogo")
-}
-
-func (s *Server) serveThemeFavicon(w http.ResponseWriter, r *http.Request) {
-	e := s.activeTheme()
-	s.serveThemeFile(w, r, e, e.Favicon, "themefavicon")
-}
-
-func (s *Server) serveThemeMascot(w http.ResponseWriter, r *http.Request) {
-	e := s.activeTheme()
-	face := r.PathValue("face")
-	s.serveThemeFile(w, r, e, e.Mascots[face], "thememascot-"+face)
-}
-
-func (s *Server) serveThemeFile(w http.ResponseWriter, r *http.Request, e webui.Theme, path, kind string) {
-	if path != "" && !e.Builtin {
-		// An archive gives every theme it unpacks one mtime.
-		api.SetGalleryScopedCache(w, "custom", kind+"-"+url.PathEscape(e.Name), path)
-	}
-	webui.ServeThemeFile(w, r, e, path, registry.FS)
-}
-
-type themeCluster struct {
-	Names  []string
-	Active string
-}
-
-func (s *Server) themeCluster() themeCluster {
-	entries := s.listThemes()
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name)
-	}
-	return themeCluster{Names: names, Active: s.activeThemeIn(entries).Name}
-}
-
 func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("theme"))
-	if name != "" && !slices.ContainsFunc(s.listThemes(), func(e webui.Theme) bool { return e.Name == name }) {
+	if name != "" && !slices.ContainsFunc(s.themes.List(), func(e webui.Theme) bool { return e.Name == name }) {
 		themeRefused(w, "No theme named "+name+".")
 		return
 	}

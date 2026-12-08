@@ -2,6 +2,7 @@ package globaltags
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -33,30 +34,20 @@ type op struct {
 	categoryGone bool
 }
 
-type Conflict struct {
-	Gallery   string
-	Tag       Key
-	Reason    string
-	Mergeable bool
-}
-
 type planOpts struct {
 	merge   bool
 	removes bool
 }
 
-func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Conflict) {
+func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Skip) {
 	var ops []op
-	var conflicts []Conflict
+	var conflicts []Skip
 	refuse := func(mergeable bool, format string, args ...any) {
-		conflicts = append(conflicts, Conflict{Gallery: dst.side.Name, Tag: t.key, Reason: fmt.Sprintf(format, args...), Mergeable: mergeable})
+		conflicts = append(conflicts, Skip{Gallery: dst.side.Name, Tag: t.key, Reason: fmt.Sprintf(format, args...), Mergeable: mergeable})
 	}
 	in := dst.side.Name
 
-	d, now := dst.byKey[src.knownAs(t)], dst.byKey[t.key]
-	if d == nil || (!d.global && (now != nil || (!d.alias && !d.rejected))) {
-		d = now
-	}
+	d := counterpart(src, dst, t.id)
 	renamed := false
 	switch {
 	case d == nil:
@@ -105,23 +96,22 @@ func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Conflict) {
 		}
 	}
 
-	for _, v := range sortedIDs(src.implies[t.id]) {
+	for _, v := range slices.Sorted(maps.Keys(src.implies[t.id])) {
 		vr := src.byID[v]
 		if vr == nil {
 			continue
 		}
-		y := dst.byKey[src.knownAs(vr)]
-		if y == nil {
-			y = dst.byKey[vr.key]
-		}
+		y := counterpart(src, dst, v)
 		switch {
 		case y != nil && y.alias:
 			refuse(false, "it implies %s, an alias of %s in %s", vr.key, canonKey(dst, y), in)
 		case y != nil && y.rejected:
 			refuse(false, "it implies %s, rejected in %s", vr.key, in)
+		case y != nil && y.key != vr.key && dst.byKey[vr.key] != nil:
+			refuse(false, "it implies %s, already a name in %s", vr.key, in)
 		case y != nil && d != nil && hasEdge(dst, d.id, y.id):
 			ops = append(ops, op{kind: opFanOut, tag: t.key, other: vr.key})
-		case y != nil && d != nil && dst.reaches(y.id, d.id):
+		case y != nil && d != nil && slices.Contains(dst.closure([]int64{y.id}), d.id):
 			refuse(false, "implying %s would close a loop in %s", vr.key, in)
 		default:
 			ops = append(ops, op{kind: opImply, tag: t.key, other: vr.key, origin: src.implies[t.id][v], color: src.colors[vr.key.Category]})
@@ -139,37 +129,43 @@ func planTag(src, dst *catalog, t *row, opts planOpts) ([]op, []Conflict) {
 
 	if opts.removes && d != nil {
 		for _, rm := range src.removals[t.id] {
-			switch rm.kind {
-			case "alias":
-				if s := src.byKey[rm.key]; s != nil && s.alias && s.canon == t.id {
-					continue
-				}
-				if x := dst.byKey[rm.key]; x != nil && x.alias && x.canon == d.id {
-					ops = append(ops, op{kind: opUnalias, tag: t.key, other: rm.key})
-				}
-			case "implies":
-				if s := src.byKey[rm.key]; s != nil && hasEdge(src, t.id, s.id) {
-					continue
-				}
-				if y := dst.byKey[rm.key]; y != nil && hasEdge(dst, d.id, y.id) {
-					ops = append(ops, op{kind: opUnimply, tag: t.key, other: rm.key})
-				}
+			if holds(src, t, rm) || !holds(dst, d, rm) {
+				continue
 			}
+			kind := opUnimply
+			if rm.kind == "alias" {
+				kind = opUnalias
+			}
+			ops = append(ops, op{kind: kind, tag: t.key, other: rm.key})
 		}
 	}
 	return ops, conflicts
 }
 
+func counterpart(src, dst *catalog, id int64) *row {
+	var now *row
+	if t := src.byID[id]; t != nil {
+		now = dst.byKey[t.key]
+	}
+	if d := dst.byKey[src.known[id]]; d != nil && (d.global || (now == nil && (d.alias || d.rejected))) {
+		return d
+	}
+	return now
+}
+
+func holds(c *catalog, t *row, rm removal) bool {
+	x := c.byKey[rm.key]
+	if x == nil {
+		return false
+	}
+	if rm.kind == "alias" {
+		return x.alias && x.canon == t.id
+	}
+	return hasEdge(c, t.id, x.id)
+}
+
 func owns(c *catalog, t *row) bool {
-	if len(c.aliases[t.id]) > 0 || len(c.implies[t.id]) > 0 || c.notes[t.id] != (note{}) {
-		return true
-	}
-	for _, implied := range c.implies {
-		if _, ok := implied[t.id]; ok {
-			return true
-		}
-	}
-	return false
+	return len(c.aliases[t.id]) > 0 || len(c.implies[t.id]) > 0 || len(c.parents[t.id]) > 0 || c.notes[t.id] != (note{})
 }
 
 func hasEdge(c *catalog, parent, implied int64) bool {
@@ -189,13 +185,4 @@ func images(n int) string {
 		return "1 image"
 	}
 	return fmt.Sprintf("%d images", n)
-}
-
-func sortedIDs(m map[int64]string) []int64 {
-	ids := make([]int64, 0, len(m))
-	for id := range m {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
 }

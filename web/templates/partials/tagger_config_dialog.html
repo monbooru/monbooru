@@ -130,7 +130,6 @@
 
 {{define "tagger_export_panel"}}
   <div class="dialog-panel" id="tc-export-{{.Name}}" hidden{{if .OOB}} hx-swap-oob="true"{{end}}>
-    <p class="field-hint">Click copy to export your current configuration.</p>
     {{template "tagger_export_block" dict "Label" "rules" "Hint" (printf "%d rules - %d changes vs stock" .RuleCount .CustomRules) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
     {{if .ProfileJSON}}
     {{$hint := "tagger.json"}}{{if .ProfileStock}}{{$hint = "tagger.json - stock"}}{{end}}
@@ -150,7 +149,7 @@
 {{end}}
 
 {{define "tagger_reset_button"}}<span id="tagger-reset-{{.Name}}" class="tagger-reset-slot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .Differs}}
-  <button type="button" class="btn-sm tagger-act-reset"
+  <button type="button" class="btn-sm"
           hx-post="/settings/tagger/{{.Name}}/reset" hx-target="#flash-tagger" hx-swap="innerHTML"
           hx-confirm="Reset tagger {{.Name}} to stock?"
           data-confirm-danger="Thresholds, gallery scope and custom mapping rules will be discarded."

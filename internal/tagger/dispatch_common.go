@@ -16,16 +16,8 @@ import (
 const dispatchSchemaVersion = 1
 
 type dispatchDoc struct {
-	Version int             `json:"version"`
-	Rules   []DispatchEntry `json:"rules"`
-}
-
-// DispatchEntry routes Source into Category, renamed to Name when set; an
-// empty Category drops the label.
-type DispatchEntry struct {
-	Source   string `json:"source"`
-	Category string `json:"category"`
-	Name     string `json:"name,omitempty"`
+	Version int              `json:"version"`
+	Rules   []worker.Mapping `json:"rules"`
 }
 
 func DispatchTargetCategories(dataPath, taggerName string) []string {
@@ -42,26 +34,18 @@ func DispatchTargetCategories(dataPath, taggerName string) []string {
 }
 
 // Overlay rules come last, so a map keyed on Source keeps them.
-func allDispatchRules(dataPath, taggerName string) []DispatchEntry {
+func allDispatchRules(dataPath, taggerName string) []worker.Mapping {
 	return slices.Concat(DefaultDispatchRules(taggerName), OverlayDispatchRules(dataPath, taggerName))
 }
 
 // DefaultDispatchRules are a tagger's dispatch_default.json, as its worker
 // sends them.
-func DefaultDispatchRules(taggerName string) []DispatchEntry {
+func DefaultDispatchRules(taggerName string) []worker.Mapping {
 	h, ok := CurrentPool().heldModel(taggerName)
 	if !ok {
 		return nil
 	}
-	return stockRules(h.labels)
-}
-
-func stockRules(l worker.Labels) []DispatchEntry {
-	out := make([]DispatchEntry, len(l.Mappings))
-	for i, m := range l.Mappings {
-		out[i] = DispatchEntry{Source: m.Source, Category: m.Category, Name: m.Name}
-	}
-	return out
+	return h.labels.Mappings
 }
 
 // OverlayPath is where a tagger's mappings live: in the data folder, since
@@ -70,7 +54,7 @@ func OverlayPath(dataPath, taggerName string) string {
 	return filepath.Join(dataPath, taggerName+".dispatch.json")
 }
 
-func OverlayDispatchRules(dataPath, taggerName string) []DispatchEntry {
+func OverlayDispatchRules(dataPath, taggerName string) []worker.Mapping {
 	rules, err := ReadDispatchOverlay(dataPath, taggerName)
 	if err != nil {
 		logx.Warnf("tagger: %s: %v", OverlayPath(dataPath, taggerName), err)
@@ -81,7 +65,7 @@ func OverlayDispatchRules(dataPath, taggerName string) []DispatchEntry {
 
 // ReadDispatchOverlay is the strict read for edits: a missing file is no
 // rules, any other failure is an error.
-func ReadDispatchOverlay(dataPath, taggerName string) ([]DispatchEntry, error) {
+func ReadDispatchOverlay(dataPath, taggerName string) ([]worker.Mapping, error) {
 	data, err := os.ReadFile(OverlayPath(dataPath, taggerName))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -92,7 +76,7 @@ func ReadDispatchOverlay(dataPath, taggerName string) ([]DispatchEntry, error) {
 	return decodeDispatchDoc(data)
 }
 
-func decodeDispatchDoc(data []byte) ([]DispatchEntry, error) {
+func decodeDispatchDoc(data []byte) ([]worker.Mapping, error) {
 	var doc dispatchDoc
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parse failed: %w", err)
