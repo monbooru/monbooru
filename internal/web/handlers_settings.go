@@ -52,7 +52,7 @@ type settingsData struct {
 	PluginPairing      map[string]any
 	PluginRows         []pluginRowView
 	PluginsDir         string
-	Themes             themeCluster
+	Themes             webui.ThemeCluster
 	ThemesDir          string
 	DesktopProfile     bool
 	DesktopFolders     []string
@@ -132,7 +132,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		PluginPairing:      panel,
 		PluginRows:         s.pluginRows(),
 		PluginsDir:         s.pluginsDir(),
-		Themes:             s.themeCluster(),
+		Themes:             s.themes.Cluster(),
 		ThemesDir:          s.themesDir(),
 		DesktopProfile:     s.desktopLocal(r),
 		DesktopFolders:     s.availableFolders(),

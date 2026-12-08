@@ -112,7 +112,7 @@ type Server struct {
 
 	ml *monloader.Link
 
-	themeWarn *themeWarnings
+	themes *webui.Themes
 
 	peers *plugins.Peers
 
@@ -169,7 +169,6 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		desktopApp:   "monbooru",
 		logDir:       dk.LogDir,
 		quit:         make(chan struct{}),
-		themeWarn:    &themeWarnings{},
 	}
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
 	s.ml = monloader.NewLink(s.monloaderLink, jobManager)
@@ -218,6 +217,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		stopPool()
 	}()
 	go s.pool.Run(poolCtx, workerRefresh)
+	s.themes = s.newThemes()
 	s.seedThemesDir()
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()
@@ -379,15 +379,15 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /static/", http.StripPrefix("/static/", webui.StaticHandler(s.staticFS, assetVersion)).ServeHTTP)
 	rt.free("GET /static/shared/", http.StripPrefix("/static/shared/", webui.StaticHandler(webui.Static, assetVersion)).ServeHTTP)
 	rt.free("GET /static/light/", http.StripPrefix("/static/light/", webui.StaticHandler(s.lightFS, assetVersion)).ServeHTTP)
-	rt.free("GET /theme.css", s.serveThemeCSS)
-	rt.free("GET /theme.logo", s.serveThemeLogo)
-	rt.free("GET /theme.favicon", s.serveThemeFavicon)
-	rt.free("GET /theme.mascot/{face}", s.serveThemeMascot)
+	rt.free("GET /theme.css", s.themes.ServeCSS)
+	rt.free("GET /theme.logo", s.themes.ServeLogo)
+	rt.free("GET /theme.favicon", s.themes.ServeFavicon)
+	rt.free("GET /theme.mascot/{face}", s.themes.ServeMascot)
 	rt.free("GET /manifest.json", s.manifestHandler)
 	rt.free("GET /thumbnails/{gallery}/{file}", s.serveThumbnail)
 	// Found, not permanent: the target follows the active theme.
 	rt.free("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, themeFaviconURL(s.activeTheme()), http.StatusFound)
+		http.Redirect(w, r, s.themes.FaviconURL(s.themes.Active()), http.StatusFound)
 	})
 
 	rt.free("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -693,7 +693,7 @@ func (s *Server) registerRoutes(rt *routes) {
 		s.set.RLock()
 		return s.set.RUnlock
 	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithFavicon(func() string {
-		return themeFaviconURL(s.activeTheme())
+		return s.themes.FaviconURL(s.themes.Active())
 	}).Mount(apiMux)
 	// The exact pairing routes above answer ahead of this subtree, so
 	// they skip notePeerAddress: none of them may move a peer.
@@ -894,7 +894,7 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 	}
 	paired := s.pairedWith(monloader.App)
 	monloaderUsable := s.ml.Usable()
-	theme := s.activeTheme()
+	theme := s.themes.Active()
 	return baseData{
 		Title:               title,
 		ActiveNav:           nav,
@@ -906,12 +906,12 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 		DocURL:              DocURL,
 		Build:               BuildLabel(),
 		Theme:               theme.Path != "",
-		ColorScheme:         themeScheme(theme),
+		ColorScheme:         s.themes.Scheme(theme),
 		SidebarCollapsed:    sidebarCollapsed(r),
 		BooruName:           s.booruName(),
-		BooruLogo:           themeLogoURL(theme),
-		BooruFavicon:        themeFaviconURL(theme),
-		Mascot:              themeMascots(theme),
+		BooruLogo:           s.themes.LogoURL(theme),
+		BooruFavicon:        s.themes.FaviconURL(theme),
+		Mascot:              s.themes.Mascots(theme),
 		MonloaderPaired:     paired,
 		MonloaderUsable:     monloaderUsable,
 		MonloaderConn:       ml.Conn,
@@ -1127,33 +1127,6 @@ func (s *Server) galleries() []config.Gallery {
 }
 
 var assetVersion = webui.AssetVersion(webFS.FS, webui.Static, registry.FS)
-
-func themeLogoURL(e webui.Theme) string {
-	if e.Logo != "" {
-		return "/theme.logo"
-	}
-	return cmp.Or(builtinArt[e.Name], "/static/") + "logo.png?v=" + assetVersion
-}
-
-// Versioned: browsers keep favicons outside the page cache and Firefox
-// does not revalidate them, so a fixed URL keeps the first icon seen.
-func themeFaviconURL(e webui.Theme) string {
-	if e.Favicon == "" {
-		return cmp.Or(builtinArt[e.Name], "/static/") + "favicon.png?v=" + assetVersion
-	}
-	return "/theme.favicon?v=" + themeFaviconVersion(e)
-}
-
-func themeFaviconVersion(e webui.Theme) string {
-	if e.Builtin {
-		return url.QueryEscape(e.Name) + "-" + assetVersion
-	}
-	info, err := os.Stat(e.Favicon)
-	if err != nil {
-		return e.Name
-	}
-	return url.QueryEscape(e.Name) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
-}
 
 func (s *Server) monloaderLink() monloader.LinkConfig {
 	s.cfgMu.RLock()
