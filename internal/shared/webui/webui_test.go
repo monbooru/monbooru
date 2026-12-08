@@ -96,7 +96,7 @@ func TestTheSharedTemplatesParseWithTheirFuncs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"webui/head", "webui/login_page", "webui/peer_light", "webui/message_page", "webui/dir_picker", "webui/confirm_dialog", "webui/auth_tokens", "webui/token_privileges_dialog", "webui/auth_password_section", "webui/theme_cluster", "webui/token_created", "webui/settings_section_header", "webui/dir_picker_dialog", "webui/token_scopes_saved", "webui/pair_notice", "webui/dialog_x", "webui/desktop_section", "webui/desktop_power", "webui/memory_table", "webui/suggest_list", "webui/tags_input"} {
+	for _, name := range []string{"webui/head", "webui/login_page", "webui/peer_light", "webui/message_page", "webui/dir_picker", "webui/confirm_dialog", "webui/auth_tokens", "webui/token_privileges_dialog", "webui/auth_password_section", "webui/theme_cluster", "webui/token_created", "webui/settings_section_header", "webui/dir_picker_dialog", "webui/token_scopes_saved", "webui/pair_notice", "webui/dialog_x", "webui/desktop_section", "webui/desktop_power", "webui/memory_table", "webui/suggest_list", "webui/tags_input", "webui/dialog_actions"} {
 		if tmpl.Lookup(name) == nil {
 			t.Errorf("%s is not defined", name)
 		}
@@ -271,5 +271,24 @@ func TestAbbrevCount(t *testing.T) {
 		if got := AbbrevCount(n); len(got) > 4 {
 			t.Fatalf("AbbrevCount(%d) = %q, wider than the 4ch gutter", n, got)
 		}
+	}
+}
+
+func TestTheDialogButtonsPutASideButtonFirst(t *testing.T) {
+	tmpl := template.Must(template.New("").Funcs(Funcs("")).ParseFS(Templates, "*.html"))
+	render := func(data map[string]any) string {
+		var buf strings.Builder
+		if err := tmpl.ExecuteTemplate(&buf, "webui/dialog_actions", data); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	plain := render(map[string]any{"ID": "d", "Submit": "Save"})
+	if strings.Contains(plain, "btn-side") || !strings.Contains(plain, `getElementById('d').close()`) {
+		t.Errorf("a dialog without a side button:\n%s", plain)
+	}
+	side := render(map[string]any{"ID": "d", "Submit": "Save", "Side": map[string]any{"Form": "clear", "Label": "Clear key"}})
+	if i, j := strings.Index(side, `form="clear" class="btn-danger btn-side">Clear key`), strings.Index(side, ">Save<"); i < 0 || j < i {
+		t.Errorf("the side button is missing or not first:\n%s", side)
 	}
 }

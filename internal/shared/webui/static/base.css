@@ -368,10 +368,10 @@ dialog .dlg-title {
 .dlg-x::before { content: "[x]"; }
 .dlg-x:hover { color: var(--fg); }
 @media (pointer: coarse) { .dlg-x { top: 5px; padding: 2px 0; } }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) { border: 1px solid var(--danger); }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title { background: var(--danger); border-top-color: var(--danger); color: var(--on-danger); }
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title .dlg-x,
-dialog:has(.dialog-actions .btn-danger:not([hidden])) .dlg-title-sub { color: inherit; }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) { border: 1px solid var(--danger); }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title { background: var(--danger); border-top-color: var(--danger); color: var(--on-danger); }
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title .dlg-x,
+dialog:has(.dialog-actions .btn-danger:not([hidden], .btn-side)) .dlg-title-sub { color: inherit; }
 .copy-flash {
   display: inline-block;
   margin-left: 6px;
