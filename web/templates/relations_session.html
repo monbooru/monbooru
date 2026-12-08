@@ -66,7 +66,8 @@
   <section class="session-pair" data-a="{{.Pair.A.ID}}" data-b="{{.Pair.B.ID}}"
            data-a-type="{{.Pair.A.FileType}}" data-b-type="{{.Pair.B.FileType}}"
            data-left-a-orig="{{.Pair.LeftAOriginalID}}" data-left-a-tags="{{.Pair.LeftAHasTags}}" data-left-a-sources="{{.Pair.LeftAHasSources}}"
-           data-left-b-orig="{{.Pair.LeftBOriginalID}}" data-left-b-tags="{{.Pair.LeftBHasTags}}" data-left-b-sources="{{.Pair.LeftBHasSources}}">
+           data-left-b-orig="{{.Pair.LeftBOriginalID}}" data-left-b-tags="{{.Pair.LeftBHasTags}}" data-left-b-sources="{{.Pair.LeftBHasSources}}"
+           data-left-a-group="{{.Pair.LeftAGroupNote}}" data-left-b-group="{{.Pair.LeftBGroupNote}}">
     <div class="session-cells">
       <div class="session-cell" data-side="{{$firstSide}}">
         <h4 class="session-role" data-role="left">Left</h4>
@@ -183,6 +184,7 @@
 
     <dialog id="session-postdecide-delete-dialog">
       <h4 class="dlg-title">Mark <span id="postdecide-dup-id">#?</span> as a duplicate of <span id="postdecide-original-id">#?</span>{{template "webui/dialog_x"}}</h4>
+      <p id="postdecide-group-note" hidden></p>
       <p>Delete <span id="postdecide-dup-id-body">#?</span> from the gallery now?</p>
       <p class="field-hint">The original stays; the duplicate leaves the gallery and its file is removed from disk. This cannot be undone.</p>
       <div class="field" id="postdecide-copy-tags-label" hidden>
@@ -220,6 +222,9 @@
   function currentLeftID() {
     var cell = pair.querySelector('.session-cell');
     return cell && cell.dataset.side === 'B' ? pair.dataset.b : pair.dataset.a;
+  }
+  function groupNote() {
+    return currentLeftID() === pair.dataset.a ? pair.dataset.leftAGroup : pair.dataset.leftBGroup;
   }
   if (leftInput) leftInput.value = currentLeftID();
 
@@ -270,8 +275,9 @@
     var promptButtons = form.querySelectorAll('button[data-prompt-sentence]');
     promptButtons.forEach(function(btn) {
       var tmpl = btn.getAttribute('data-prompt-sentence');
-      btn.addEventListener('mouseenter', function() { prompt.textContent = resolvePrompt(tmpl); });
-      btn.addEventListener('focus',      function() { prompt.textContent = resolvePrompt(tmpl); });
+      function sentence() { return btn.id === 'session-btn-duplicate' && groupNote() || resolvePrompt(tmpl); }
+      btn.addEventListener('mouseenter', function() { prompt.textContent = sentence(); });
+      btn.addEventListener('focus',      function() { prompt.textContent = sentence(); });
       btn.addEventListener('mouseleave', function() { prompt.textContent = defaultPrompt; });
       btn.addEventListener('blur',       function() { prompt.textContent = defaultPrompt; });
     });
@@ -463,6 +469,8 @@
     if (dupHeaderEl) dupHeaderEl.textContent = '#' + rightID;
     if (dupBodyEl) dupBodyEl.textContent = '#' + rightID;
     if (origEl) origEl.textContent = '#' + (origID || leftID);
+    var noteEl = document.getElementById('postdecide-group-note');
+    if (noteEl) { noteEl.textContent = groupNote(); noteEl.hidden = !groupNote(); }
 
     var copyTagsLabel = document.getElementById('postdecide-copy-tags-label');
     var copyTagsBox = document.getElementById('postdecide-copy-tags');

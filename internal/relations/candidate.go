@@ -69,6 +69,11 @@ func (s *Service) DuplicateCandidateDetails(originalCandidate, dupCandidate int6
 	return effectiveOriginal, hasUniqueTags, hasUniqueSources, nil
 }
 
+func (s *Service) DuplicateOriginalOf(imageID int64) (int64, error) {
+	_, original, err := s.candidateGroup(imageID)
+	return original, err
+}
+
 func (s *Service) candidateGroup(imageID int64) (group, original int64, err error) {
 	err = s.db.Read.QueryRow(`
 		SELECT m.group_id, g.original_image_id

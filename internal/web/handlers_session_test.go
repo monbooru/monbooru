@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -302,6 +303,64 @@ func TestSessionPage_DuplicateCandidateAttributes(t *testing.T) {
 	body := mustGetBody(t, srv, "/relations/session?a="+strconv.FormatInt(left, 10)+"&b="+strconv.FormatInt(right, 10))
 	wantIn(t, body, `data-left-a-orig="`+strconv.FormatInt(root, 10)+`"`)
 	wantIn(t, body, `data-left-a-tags="true"`)
+}
+
+func TestSessionPage_DuplicateGroupNoteNamesTheOriginalThatStays(t *testing.T) {
+	srv := newTestServer(t)
+	rel := srv.active().RelationsSvc
+	img := func(name string) int64 {
+		return insertBareImage(t, srv, "/tmp/note_"+name+".png", "png", "sha_note_"+name)
+	}
+	dup := func(original, member int64) {
+		t.Helper()
+		if err := rel.AddDuplicateOf(original, member); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root, member, loose := img("root"), img("member"), img("loose")
+	dup(root, member)
+	rootTwo, memberTwo := img("root_two"), img("member_two")
+	dup(rootTwo, memberTwo)
+	rootThree, lone := img("root_three"), img("lone")
+	dup(rootThree, img("member_three"))
+
+	joins := fmt.Sprintf("#%d is already a duplicate of #%d. #%d joins that group and #%d stays the original.", member, root, loose, root)
+	cases := []struct {
+		name         string
+		a, b         int64
+		noteA, noteB string
+		original     int64
+	}{
+		{"a member and a loose image", member, loose, joins, joins, root},
+		{"two groups", member, memberTwo,
+			fmt.Sprintf("#%d and #%d are in two duplicate groups. The groups merge and #%d stays the original.", member, memberTwo, root),
+			fmt.Sprintf("#%d and #%d are in two duplicate groups. The groups merge and #%d stays the original.", memberTwo, member, root),
+			root},
+		{"an original and a loose image", rootThree, lone, "", "", 0},
+	}
+	for _, c := range cases {
+		queueRow(t, srv.db(), c.a, c.b, 2)
+		body := mustGetBody(t, srv, "/relations/session?a="+strconv.FormatInt(c.a, 10)+"&b="+strconv.FormatInt(c.b, 10))
+		wantIn(t, body, `data-left-a-group="`+c.noteA+`"`)
+		wantIn(t, body, `data-left-b-group="`+c.noteB+`"`)
+		if c.original == 0 {
+			continue
+		}
+		w := postForm(t, srv, "/relations/session/decide", url.Values{
+			"a":    {strconv.FormatInt(c.a, 10)},
+			"b":    {strconv.FormatInt(c.b, 10)},
+			"left": {strconv.FormatInt(c.b, 10)},
+			"type": {"duplicate"},
+		})
+		mustCode(t, w, http.StatusNoContent)
+		got, err := rel.DuplicateOriginalOf(c.b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.original {
+			t.Errorf("%s: the group's original is #%d after the decision, the note said #%d", c.name, got, c.original)
+		}
+	}
 }
 
 func TestSessionDecide_ConflictRefusesDecision(t *testing.T) {

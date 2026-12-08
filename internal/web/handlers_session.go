@@ -3,6 +3,7 @@ package web
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/url"
@@ -44,6 +45,8 @@ type sessionPairView struct {
 	LeftBOriginalID int64
 	LeftBHasTags    bool
 	LeftBHasSources bool
+	LeftAGroupNote  string
+	LeftBGroupNote  string
 }
 
 func (v sessionPairView) ScorePercent() int { return int(math.Round(v.Score * 100)) }
@@ -136,6 +139,16 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		pair.LeftBOriginalID = origB
 		pair.LeftBHasTags = hasTagsB
 		pair.LeftBHasSources = hasSourcesB
+		groupA, err := cx.RelationsSvc.DuplicateOriginalOf(pair.A.ID)
+		if err != nil {
+			logx.Debugf("session duplicate preview: %v", err)
+		}
+		groupB, err := cx.RelationsSvc.DuplicateOriginalOf(pair.B.ID)
+		if err != nil {
+			logx.Debugf("session duplicate preview: %v", err)
+		}
+		pair.LeftAGroupNote = duplicateGroupNote(pair.A.ID, pair.B.ID, origA, groupA, groupB)
+		pair.LeftBGroupNote = duplicateGroupNote(pair.B.ID, pair.A.ID, origB, groupB, groupA)
 	}
 	s.renderTemplate(w, "relations_session.html", sessionPageData{
 		baseData:        s.base(r, "relations", "Session - "+s.booruName()),
@@ -152,6 +165,19 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		SharedTags:      sharedTags,
 		SharedTagsTotal: sharedTotal,
 	})
+}
+
+func duplicateGroupNote(left, right, original, leftOriginal, rightOriginal int64) string {
+	switch {
+	case original == 0 || original == left || leftOriginal == rightOriginal:
+		return ""
+	case leftOriginal != 0 && rightOriginal != 0:
+		return fmt.Sprintf("#%d and #%d are in two duplicate groups. The groups merge and #%d stays the original.", left, right, original)
+	case rightOriginal != 0:
+		return fmt.Sprintf("#%d is already a duplicate of #%d. #%d joins that group and #%d stays the original.", right, original, left, original)
+	default:
+		return fmt.Sprintf("#%d is already a duplicate of #%d. #%d joins that group and #%d stays the original.", left, original, right, original)
+	}
 }
 
 const sharedTagsShown = 6
