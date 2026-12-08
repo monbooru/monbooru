@@ -89,7 +89,7 @@
              onkeydown="if(event.key==='Enter'){event.preventDefault();this.closest('form').requestSubmit();}">
     </div>
     <div id="save-search-result"></div>
-    {{template "dialog_actions" dict "ID" "save-search-dialog" "Submit" "Save"}}
+    {{template "webui/dialog_actions" dict "ID" "save-search-dialog" "Submit" "Save"}}
   </form>
 </dialog>
 
@@ -115,7 +115,7 @@
       {{template "webui/tags_input" tagsInput "Name" "tags" "InputID" "batch-tag-input" "SuggestID" "batch-tag-suggest" "Placeholder" "Add tags..." "Class" "upload-wide-input" "ValsKey" "tag"}}
     </div>
     <div id="batch-tag-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-tag-dialog" "Submit" "Apply"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-tag-dialog" "Submit" "Apply"}}
   </form>
 </dialog>
 
@@ -138,7 +138,7 @@
     </div>
     {{end}}
     <div id="batch-autotag-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-autotag-dialog" "Submit" "Auto-tag" "Class" "btn-autotag"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-autotag-dialog" "Submit" "Auto-tag" "Class" "btn-autotag"}}
   </form>
 </dialog>
 {{end}}
@@ -177,7 +177,7 @@
       <label><input type="radio" name="mode" value="all"> All tags</label>
     </div>
     <div id="batch-strip-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-strip-dialog" "Submit" "Remove" "Class" "btn-warning"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-strip-dialog" "Submit" "Remove" "Class" "btn-warning"}}
   </form>
 </dialog>
 
@@ -197,7 +197,7 @@
               onclick="checkBatchPlaceCollisions()">check every image for name clashes</button>
     </div>
     <div id="batch-place-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-place-dialog" "Submit" "Rename / move"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-place-dialog" "Submit" "Rename / move"}}
   </form>
 </dialog>
 
@@ -217,7 +217,7 @@
       <label><input type="checkbox" name="remove_after" id="batch-transfer-remove" value="1"> Remove from this gallery after transfer</label>
     </div>
     <div id="batch-transfer-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-transfer-dialog" "Submit" "Transfer"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-transfer-dialog" "Submit" "Transfer"}}
   </form>
 </dialog>
 
@@ -234,7 +234,7 @@
       <label><input type="checkbox" name="tags" value="1" id="batch-download-tags"> Include tags (tags.json)</label>
     </div>
     <div id="batch-download-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-download-dialog" "Submit" "Download"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-download-dialog" "Submit" "Download"}}
   </form>
 </dialog>
 <iframe name="batch-download-frame" id="batch-download-frame" hidden></iframe>
@@ -258,7 +258,7 @@
 {{template "suggest_input" dict "Name" "collection" "InputID" "batch-collection-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "batch-collection-suggest"}}
     </div>
     <div id="batch-collection-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-collection-dialog" "Submit" "Apply"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-collection-dialog" "Submit" "Apply"}}
   </form>
 </dialog>
 

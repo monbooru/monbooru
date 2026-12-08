@@ -420,7 +420,7 @@
       {{template "partials/category_select.html" dict "ID" "tag-create-cat" "Name" "category_id" "Categories" .Categories}}
     </div>
     <div id="tag-create-error"></div>
-    {{template "dialog_actions" dict "ID" "tag-create-dialog" "Submit" "Create"}}
+    {{template "webui/dialog_actions" dict "ID" "tag-create-dialog" "Submit" "Create"}}
   </form>
 </dialog>
 
@@ -442,7 +442,7 @@
       {{template "tag_suggest_input" dict "Name" "canonical_id" "InputID" "alias-create-canon" "SuggestID" "alias-create-suggest" "Required" true}}
     </div>
     <div id="alias-create-error"></div>
-    {{template "dialog_actions" dict "ID" "alias-create-dialog" "Submit" "Create"}}
+    {{template "webui/dialog_actions" dict "ID" "alias-create-dialog" "Submit" "Create"}}
   </form>
 </dialog>
 
@@ -460,7 +460,7 @@
       {{template "partials/category_select.html" dict "ID" "tag-reject-cat" "Name" "category_id" "Categories" .Categories}}
     </div>
     <div id="tag-reject-error"></div>
-    {{template "dialog_actions" dict "ID" "tag-reject-dialog" "Submit" "Reject" "Class" "btn-danger"}}
+    {{template "webui/dialog_actions" dict "ID" "tag-reject-dialog" "Submit" "Reject" "Class" "btn-danger"}}
   </form>
 </dialog>
 

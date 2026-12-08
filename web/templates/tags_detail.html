@@ -284,7 +284,7 @@
       Keep <span id="detail-keep-alias-name">{{.Tag.CategoryName}}:{{.Tag.Name}}</span> as an alias
     </label>
     {{end}}
-    {{template "dialog_actions" dict "ID" "detail-category-dialog" "Submit" "Move"}}
+    {{template "webui/dialog_actions" dict "ID" "detail-category-dialog" "Submit" "Move"}}
   </form>
 </dialog>
 {{end}}
@@ -301,7 +301,7 @@
     {{end}}
     <p style="color:var(--fg-dim);font-size:12px">The target is created if it does not exist.</p>
     <div id="detail-alias-flash"></div>
-    {{template "dialog_actions" dict "ID" "detail-alias-dialog" "Submit" (or (and .Tag.IsAlias "Repoint") "Alias") "Class" "btn-danger"}}
+    {{template "webui/dialog_actions" dict "ID" "detail-alias-dialog" "Submit" (or (and .Tag.IsAlias "Repoint") "Alias") "Class" "btn-danger"}}
   </form>
 </dialog>
 
@@ -322,7 +322,7 @@
       <p class="field-hint">One per line. Start a line with - for a dead link.</p>
     </div>
     <div id="tag-note-error"></div>
-    {{template "dialog_actions" dict "ID" "tag-note-dialog" "Submit" "Save"}}
+    {{template "webui/dialog_actions" dict "ID" "tag-note-dialog" "Submit" "Save"}}
   </form>
 </dialog>
 {{end}}

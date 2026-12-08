@@ -325,7 +325,7 @@
       <div class="field">
         <input type="number" id="page-jump-input" name="page" min="1" required>
       </div>
-      {{template "dialog_actions" dict "ID" "page-jump-dialog" "Submit" "Go"}}
+      {{template "webui/dialog_actions" dict "ID" "page-jump-dialog" "Submit" "Go"}}
     </form>
   </dialog>
   {{with .Galleries}}{{if gt (len .) 1}}

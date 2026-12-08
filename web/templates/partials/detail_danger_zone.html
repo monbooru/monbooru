@@ -43,7 +43,7 @@
         {{if .HasStaleTags}}<label><input type="radio" name="mode" value="stale"> Stale tags (dropped by their source)</label>{{end}}
         <label><input type="radio" name="mode" value="all"> All tags</label>
       </div>
-      {{template "dialog_actions" dict "ID" "remove-tags-dialog" "Submit" "Remove" "Class" "btn-warning"}}
+      {{template "webui/dialog_actions" dict "ID" "remove-tags-dialog" "Submit" "Remove" "Class" "btn-warning"}}
     </form>
   </dialog>
   {{end}}
@@ -63,7 +63,7 @@
              hx-vals='js:{scope: "place", ids: "{{.ImageID}}", folder: document.getElementById("place-image-folder-input").value, name: document.getElementById("place-image-name").value}'></div>
       </div>
       <div id="place-image-error"></div>
-      {{template "dialog_actions" dict "ID" "place-image-dialog" "Submit" "Rename / move"}}
+      {{template "webui/dialog_actions" dict "ID" "place-image-dialog" "Submit" "Rename / move"}}
     </form>
   </dialog>
 

@@ -137,7 +137,7 @@
         <li>A sync applies it at once, the watcher after a restart.</li>
       </ul>
       <div id="flash-ignore"></div>
-      {{template "dialog_actions" dict "ID" "ignore-dialog" "Submit" "Save"}}
+      {{template "webui/dialog_actions" dict "ID" "ignore-dialog" "Submit" "Save"}}
     </form>
   </dialog>
   <script>
@@ -257,7 +257,7 @@
         <p class="field-hint" data-import-progress hidden></p>
         <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
         <div id="flash-gallery-add"></div>
-        {{template "dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
+        {{template "webui/dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
       </form>
     </dialog>
     <script>
@@ -310,7 +310,7 @@
                placeholder="letters / digits / _ / -">
       </div>
       <div id="flash-gallery-rename"></div>
-      {{template "dialog_actions" dict "ID" "gallery-rename-dialog" "Submit" "Rename"}}
+      {{template "webui/dialog_actions" dict "ID" "gallery-rename-dialog" "Submit" "Rename"}}
     </form>
   </dialog>
 
@@ -328,7 +328,7 @@
         <input type="text" name="confirm_name" id="gallery-delete-confirm" required autocomplete="off">
       </div>
       <div id="flash-gallery-delete"></div>
-      {{template "dialog_actions" dict "ID" "gallery-delete-dialog" "Submit" "Delete" "Class" "btn-danger"}}
+      {{template "webui/dialog_actions" dict "ID" "gallery-delete-dialog" "Submit" "Delete" "Class" "btn-danger"}}
     </form>
   </dialog>
 
@@ -348,7 +348,7 @@
       <div class="field">
         <label><input type="checkbox" name="with_images" value="true" id="gallery-export-with-images"> Include image files (bundled in a .zip)</label>
       </div>
-      {{template "dialog_actions" dict "ID" "gallery-export-dialog" "Submit" "Download"}}
+      {{template "webui/dialog_actions" dict "ID" "gallery-export-dialog" "Submit" "Download"}}
     </form>
   </dialog>
 
@@ -379,7 +379,7 @@
       <p class="field-hint" data-import-progress hidden></p>
       <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
       <div id="flash-gallery-import"></div>
-      {{template "dialog_actions" dict "ID" "gallery-import-dialog" "Submit" "Import" "Class" "btn-danger"}}
+      {{template "webui/dialog_actions" dict "ID" "gallery-import-dialog" "Submit" "Import" "Class" "btn-danger"}}
     </form>
   </dialog>
 
@@ -1174,7 +1174,7 @@
           data-confirm-danger="Other jobs wait until it finishes."
           data-confirm-ok="Apply"
           hx-on::after-request="onMaintenanceDialogStarted('apply-dest-dialog')">
-      {{template "dialog_actions" dict "ID" "apply-dest-dialog" "Submit" "Apply"}}
+      {{template "webui/dialog_actions" dict "ID" "apply-dest-dialog" "Submit" "Apply"}}
     </form>
   </dialog>
 
@@ -1183,7 +1183,7 @@
           hx-on::after-request="onMaintenanceDialogStarted('unused-tags-dialog')">
       <div id="unused-tags-dialog-body" hx-get="/settings/maintenance/unused-tags" hx-trigger="preview" hx-target="this"></div>
       <div id="unused-tags-dialog-flash"></div>
-      {{template "dialog_actions" dict "ID" "unused-tags-dialog" "Submit" "Delete" "Class" "btn-danger"}}
+      {{template "webui/dialog_actions" dict "ID" "unused-tags-dialog" "Submit" "Delete" "Class" "btn-danger"}}
     </form>
   </dialog>
 
@@ -1192,7 +1192,7 @@
           hx-on::after-request="onMaintenanceDialogStarted('reset-tags-dialog')">
       <div id="reset-tags-dialog-body" hx-get="/settings/maintenance/reset-tags" hx-trigger="preview" hx-target="this"></div>
       <div id="reset-tags-dialog-flash"></div>
-      {{template "dialog_actions" dict "ID" "reset-tags-dialog" "Submit" "Reset tags" "Class" "btn-danger"}}
+      {{template "webui/dialog_actions" dict "ID" "reset-tags-dialog" "Submit" "Reset tags" "Class" "btn-danger"}}
     </form>
   </dialog>
 

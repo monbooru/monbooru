@@ -149,7 +149,7 @@
         {{template "suggest_input" dict "Name" "collection" "InputID" "generate-collection-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "generate-collection-suggest"}}
       </div>
       <div id="generate-collection-error"></div>
-      {{template "dialog_actions" dict "ID" "generate-collection-dialog" "Submit" "Generate"}}
+      {{template "webui/dialog_actions" dict "ID" "generate-collection-dialog" "Submit" "Generate"}}
     </form>
     <script>
     function openGenerateCollectionDialog(btn) {
@@ -285,7 +285,7 @@
         {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}"> {{.Name}}</label>{{end}}
       </div>
       <div id="autotag-error"></div>
-      {{template "dialog_actions" dict "ID" "autotag-dialog" "Submit" "Auto-tag"}}
+      {{template "webui/dialog_actions" dict "ID" "autotag-dialog" "Submit" "Auto-tag"}}
     </form>
   </dialog>
   {{end}}
@@ -648,7 +648,7 @@
             <label><input type="checkbox" name="remove_after" id="transfer-image-remove" value="1"> Remove from this gallery after transfer</label>
           </div>
           <div id="transfer-image-error"></div>
-          {{template "dialog_actions" dict "ID" "transfer-image-dialog" "Submit" "Transfer"}}
+          {{template "webui/dialog_actions" dict "ID" "transfer-image-dialog" "Submit" "Transfer"}}
         </form>
       </dialog>
       {{end}}
