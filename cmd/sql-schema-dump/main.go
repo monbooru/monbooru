@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,8 +15,8 @@ import (
 
 func panicIfErr(msg string, err error) {
 	if err != nil {
-		logx.Errorf("schema dump: %s: %w", msg, err)
-		panic(-1)
+		logx.Errorf("schema dump: %s: %s", msg, err)
+		panic(1)
 	}
 }
 
@@ -54,6 +55,10 @@ func main() {
 }
 
 func dumpDatabase(db *sql.DB, w io.Writer) {
+	userVersion := userVersion(db)
+	safeWrite(w, fmt.Sprintf("-- userVersion == %d\n\n", userVersion))
+	panicIfErr("at the start", errors.New("oh boy"))
+
 	tables := getSchemas(db, `
         SELECT "name", "type", "sql"
         FROM "sqlite_master"
@@ -65,10 +70,10 @@ func dumpDatabase(db *sql.DB, w io.Writer) {
 	for _, schema := range tables {
 		if schema.Name == "sqlite3_stat1" || // don't need index stats
 			strings.HasPrefix(schema.Name, "sqlite_") || // not OUR schema
-			suffixMatchesAny(schema.Name, []string{ //FTS5 tables
+			suffixMatchesAny(schema.Name, []string{ //FTS5 tables we don't want
 				"_segments", "_segdir", "_stat",
 				"_idx", "_docsize", "_config",
-				"_data", "_content", "_fts"},
+				"_data", "_content"},
 			) {
 			continue
 		}
@@ -92,7 +97,7 @@ func dumpDatabase(db *sql.DB, w io.Writer) {
 }
 
 func writeTableInserts(w io.Writer, db *sql.DB, tableName string) {
-	columnNames := columnNamesForTable(db, tableName)
+	columnNames := columnNames(db, tableName)
 	columnSelects := make([]string, len(columnNames))
 	quotedColumnNames := make([]string, len(columnNames))
 	for i, c := range columnNames {
@@ -140,7 +145,26 @@ func writeTableInserts(w io.Writer, db *sql.DB, tableName string) {
 	safeWrite(w, ";\n")
 }
 
-func columnNamesForTable(db *sql.DB, tableName string) []string {
+func userVersion(db *sql.DB) uint8 {
+	q := `PRAGMA user_version;`
+	stmt, err := db.Prepare(q)
+	panicIfErr("column prep", err)
+	defer stmt.Close()
+
+	rows, err := stmt.Query()
+	panicIfErr("column query", err)
+	defer rows.Close()
+
+	var userVersion uint8
+	for rows.Next() {
+		err = rows.Scan(&userVersion)
+		panicIfErr("column scan", err)
+	}
+	panicIfErr("schema rows", rows.Err())
+	return userVersion
+}
+
+func columnNames(db *sql.DB, tableName string) []string {
 	q := `PRAGMA table_info("` + tableName + `")`
 	stmt, err := db.Prepare(q)
 	panicIfErr("column prep", err)

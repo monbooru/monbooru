@@ -1,6 +1,7 @@
 # Built binary
 /monbooru
 /monbooru.exe
+/run-monbooru
 
 /dist/
 /stage/
