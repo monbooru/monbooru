@@ -68,7 +68,8 @@ var FileTypes = []FileType{
 	{Name: FileTypeAVIF, Exts: []string{".avif"}, MIME: "image/avif", Kind: "image", FFmpegStill: true, PageImage: true, Accept: []string{".avif"}},
 	{Name: FileTypeJXL, Exts: []string{".jxl"}, MIME: "image/jxl", Kind: "image", FFmpegStill: true, PageImage: true, Accept: []string{".jxl"}},
 	{Name: FileTypeGIF, Exts: []string{".gif"}, MIME: "image/gif", Kind: "animated", PageImage: true},
-	{Name: FileTypeMP4, Exts: []string{".mp4"}, MIME: "video/mp4", Kind: "animated", Video: true},
+	// Some OSes file .m4v under video/x-m4v, which a video/mp4 picker hides.
+	{Name: FileTypeMP4, Exts: []string{".mp4", ".m4v"}, MIME: "video/mp4", Kind: "animated", Video: true, Accept: []string{".m4v"}},
 	{Name: FileTypeWEBM, Exts: []string{".webm"}, MIME: "video/webm", Kind: "animated", Video: true},
 	// Served as what the stdlib sniffer already answers for a PK archive.
 	{Name: FileTypeCBZ, Exts: []string{".cbz", ".zip"}, MIME: "application/zip", Kind: "archive", Accept: []string{"application/vnd.comicbook+zip", "application/x-cbz"}},
