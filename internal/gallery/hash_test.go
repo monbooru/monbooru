@@ -45,6 +45,7 @@ func TestDetectFileType_Extensions(t *testing.T) {
 		{"image.JXL", "jxl"},
 		{"image.gif", "gif"},
 		{"video.mp4", "mp4"},
+		{"video.M4V", "mp4"},
 		{"video.webm", "webm"},
 	}
 	for _, tt := range tests {
@@ -92,6 +93,10 @@ func TestDetectMagic(t *testing.T) {
 		{"MP4CompatibleBrand", "mp4", []byte{
 			0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 'i', 's', 'o', '5', 0x00, 0x00, 0x02, 0x00,
 			'i', 's', 'o', '6', 'm', 'p', '4', '1',
+		}},
+		{"M4VBrandOnly", "mp4", []byte{
+			0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 'M', '4', 'V', ' ', 0x00, 0x00, 0x00, 0x01,
+			'M', '4', 'V', ' ', 'M', '4', 'A', ' ',
 		}},
 		{"RejectsMP4WithNoServableBrand", "", []byte{
 			0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, '3', 'g', 'p', '4', 0x00, 0x00, 0x03, 0x00,
