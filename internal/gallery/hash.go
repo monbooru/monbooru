@@ -241,7 +241,7 @@ func detectMagic(buf []byte) (string, error) {
 		if hasFtypBrand(buf, "avif", "avis") {
 			return models.FileTypeAVIF, nil
 		}
-		if hasFtypBrand(buf, "mp42", "mp41", "isom", "iso2", "avc1") {
+		if hasFtypBrand(buf, "mp42", "mp41", "isom", "iso2", "avc1", "M4V ") {
 			return models.FileTypeMP4, nil
 		}
 	}
