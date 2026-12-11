@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
@@ -160,6 +159,7 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		Order:           order,
 		Detector:        detector,
 		TagPairs:        tagPairs,
+		CanRollback:     cx.RelationsSvc.HasUndo(),
 		Left:            leftFacts,
 		Right:           rightFacts,
 		SharedTags:      sharedTags,
@@ -192,6 +192,7 @@ type sessionPageData struct {
 	Order           string
 	Detector        string
 	TagPairs        bool
+	CanRollback     bool
 	Left            relationCompareFacts
 	Right           relationCompareFacts
 	SharedTags      []tags.SharedTag
@@ -375,10 +376,9 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	if left == a {
 		right = b
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
 
 	if decision == "skip" {
-		if err := cx.RelationsSvc.SkipPair(a, b, now); err != nil {
+		if err := cx.RelationsSvc.SessionDecide("skip", a, b); err != nil {
 			logx.Warnf("session skip: %v", err)
 			writeRelationError(w, err)
 			return
@@ -389,17 +389,11 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 
 	// Left is the original, the parent or the source; the symmetric kinds
 	// ignore the order.
-	var err error
-	if decision == "duplicate" {
-		err = cx.RelationsSvc.AddDuplicateOf(left, right)
-	} else {
-		err = cx.RelationsSvc.Add(decision, left, right)
-	}
-	if errors.Is(err, relations.ErrUnknownKind) {
-		externalErr(w, r, "Unknown decision.", http.StatusBadRequest)
-		return
-	}
-	if err != nil {
+	if err := cx.RelationsSvc.SessionDecide(decision, left, right); err != nil {
+		if errors.Is(err, relations.ErrUnknownKind) {
+			externalErr(w, r, "Unknown decision.", http.StatusBadRequest)
+			return
+		}
 		writeRelationError(w, err)
 		return
 	}
@@ -439,6 +433,36 @@ func sessionRedirect(w http.ResponseWriter, r *http.Request) {
 	// back to both.
 	if d := r.FormValue("detector"); validDetectors[d] {
 		dest += "&detector=" + url.QueryEscape(d)
+	}
+	hxRedirect(w, r, dest)
+}
+
+// sessionRollbackPost puts back what the last decision changed. The pair it
+// touched is pinned, and the walk keeps its order and its Found by scope.
+func (s *Server) sessionRollbackPost(w http.ResponseWriter, r *http.Request) {
+	cx, ok := s.relationsForm(w, r)
+	if !ok {
+		return
+	}
+	a, b, undone, err := cx.RelationsSvc.UndoLastSessionDecision()
+	if err != nil {
+		writeRelationError(w, err)
+		return
+	}
+	q := url.Values{}
+	if undone {
+		q.Set("a", strconv.FormatInt(min(a, b), 10))
+		q.Set("b", strconv.FormatInt(max(a, b), 10))
+	}
+	if order := r.FormValue("order"); validOrderModes[order] {
+		q.Set("order", order)
+	}
+	if detector := r.FormValue("detector"); validDetectors[detector] {
+		q.Set("detector", detector)
+	}
+	dest := "/relations/session"
+	if enc := q.Encode(); enc != "" {
+		dest += "?" + enc
 	}
 	hxRedirect(w, r, dest)
 }
