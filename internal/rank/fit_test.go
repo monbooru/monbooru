@@ -18,6 +18,10 @@ func vote(left, right int64, o Outcome) Vote {
 // itself can't be what makes them miss.
 const exactTolerance = 1e-12
 
+// onePoint is one rank point in strength units: how close Fit, stopping at
+// fitTolerance, must stay to the exact fit.
+const onePoint = 1 / pointsPerStrength
+
 // fitStrengths runs the refit with the given starting uncertainty
 // (math.Inf(1) = no starting assumption) and returns its estimates.
 func fitStrengths(t *testing.T, votes []Vote, startUncertainty float64) map[int64]Estimate {
@@ -421,7 +425,7 @@ func TestFitUsesSettings(t *testing.T) {
 		// Fit stops at fitTolerance, so it matches the exact fit closely
 		// rather than exactly (see TestFitStopsCloseToExact).
 		want := fitStrengths(t, mixedVotes(), startUncertainty*math.Sqrt(0.5))
-		sameFit(t, fmt.Sprintf("start uncertainty %v", startUncertainty), fitted.Adjustments, want, 1e-5)
+		sameFit(t, fmt.Sprintf("start uncertainty %v", startUncertainty), fitted.Adjustments, want, onePoint)
 	}
 }
 

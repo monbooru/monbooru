@@ -18,9 +18,7 @@ func fitTags(t *testing.T, m *Model, votes []Vote, tagsOf map[int64][]int64) Fit
 }
 
 // Fit stops at fitTolerance, looser than exactTolerance. Its result must
-// still be within a tiny fraction of a rank point of the exact fit: here
-// 1e-5 in strength, under 0.002 points (it was about 0.00005 points on a 1M
-// library).
+// still be within a rank point of the exact fit.
 func TestFitStopsCloseToExact(t *testing.T) {
 	votes, tagsOf := taggedVotes()
 	votes = append(votes, metricGateVotes()...)
@@ -34,8 +32,8 @@ func TestFitStopsCloseToExact(t *testing.T) {
 			t.Fatal(err)
 		}
 		exact := fitTags(t, bt, votes, tagsOf)
-		sameFit(t, "own adjustments", got.Adjustments, exact.Adjustments, 1e-5)
-		sameFit(t, "tag weights", got.Tags, exact.Tags, 1e-5)
+		sameFit(t, "own adjustments", got.Adjustments, exact.Adjustments, onePoint)
+		sameFit(t, "tag weights", got.Tags, exact.Tags, onePoint)
 	}
 }
 

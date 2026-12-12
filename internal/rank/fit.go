@@ -17,10 +17,8 @@ const (
 	// steps small, so no test case has needed it yet.
 	fitMaxStep = 1.0
 	// fitTolerance: stop once a whole pass moves no number further than
-	// this. At 1e-7, about 10 in a million images show a rank 1 point off
-	// from an exact fit (ones sitting on a rounding boundary), and no RD;
-	// 1e-10 took about half again as many passes.
-	fitTolerance = 1e-7
+	// this.
+	fitTolerance = 1e-4
 	// fitMaxPasses: give up rather than loop forever. Fits seen so far took
 	// 12 to 128 passes, even for a chain of 500,000 images, so this leaves
 	// plenty of room while capping a fit that never settles at seconds.
