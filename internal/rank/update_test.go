@@ -38,7 +38,7 @@ func checkEstimate(t *testing.T, name string, got, want Estimate) {
 
 func TestUpdateTwoNewImages(t *testing.T) {
 	bt := newTest(t)
-	start := bt.Start()
+	start := bt.Start(0)
 	// spread    = √(4 + 4 + 1) = 3
 	// winChance = sigmoid(0 / 3) = ½
 	// strength  = 0 ± 4/3 × ½ = ±2/3
@@ -229,7 +229,7 @@ func TestUpdateMatchesRefitUnitsWhenCertain(t *testing.T) {
 func TestUpdateRejectsInvalidOutcomes(t *testing.T) {
 	bt := newTest(t)
 	for _, o := range []Outcome{0, 4, 255} {
-		if _, _, err := bt.Update(bt.Start(), bt.Start(), o); err == nil {
+		if _, _, err := bt.Update(bt.Start(0), bt.Start(0), o); err == nil {
 			t.Errorf("Update with outcome %+v succeeded, want an error", o)
 		}
 	}
@@ -239,8 +239,8 @@ func TestUpdateRejectsInvalidOutcomes(t *testing.T) {
 // shrinking, and an image that always wins ends up on top.
 func TestUpdateManyVotes(t *testing.T) {
 	bt := newTest(t)
-	champion := bt.Start()
-	other := bt.Start()
+	champion := bt.Start(0)
+	other := bt.Start(0)
 	for i := range 1000 {
 		before := champion.Uncertainty
 		champion, other = update(t, bt, champion, other, LeftWins)

@@ -17,7 +17,7 @@ import (
 func TestFitRecoversSimulatedStrengths(t *testing.T) {
 	truth := spacedTruth(40)
 	votes := simulateVotes(rand.New(rand.NewPCG(502, 754)), truth, 4000, sidesOnly) // about 200 votes per image
-	fit := fitStrengths(t, votes, DefaultSettings().StartUncertainty)
+	fit := fitStrengths(t, votes, testAdjustment)
 
 	fitted := make([]float64, len(truth))
 	withinTwo := 0
@@ -51,7 +51,7 @@ func TestFitRecoversSimulatedStrengths(t *testing.T) {
 func TestFitWithTiesAndSkips(t *testing.T) {
 	truth := spacedTruth(40)
 	votes := simulateVotes(rand.New(rand.NewPCG(502, 754)), truth, 4000, tiesAndSkips) // about 180 votes per image
-	fit := fitStrengths(t, votes, DefaultSettings().StartUncertainty)
+	fit := fitStrengths(t, votes, testAdjustment)
 
 	fitted := make([]float64, len(truth))
 	withinTwo := 0
@@ -85,7 +85,7 @@ func TestQuickUpdateTracksSimulatedStrengths(t *testing.T) {
 		if e, ok := estimates[id]; ok {
 			return e
 		}
-		return bt.Start()
+		return bt.Start(0)
 	}
 	for _, v := range votes {
 		l, r, err := bt.Update(get(v.Left), get(v.Right), v.Outcome)
@@ -95,7 +95,7 @@ func TestQuickUpdateTracksSimulatedStrengths(t *testing.T) {
 		estimates[v.Left], estimates[v.Right] = l, r
 	}
 
-	fit := fitStrengths(t, votes, DefaultSettings().StartUncertainty)
+	fit := fitStrengths(t, votes, testAdjustment)
 	quick := make([]float64, len(truth))
 	refit := make([]float64, len(truth))
 	for i := range truth {
@@ -165,7 +165,7 @@ func TestFitOneVoteEach(t *testing.T) {
 		truth[i] = rng.NormFloat64()
 	}
 	votes := simulateOneVoteEach(rng, truth, tiesAndSkips)
-	fit := fitStrengths(t, votes, DefaultSettings().StartUncertainty)
+	fit := fitStrengths(t, votes, testAdjustment)
 	if len(fit) != 1000 {
 		t.Errorf("%d images ranked, want the 1000 that got a vote", len(fit))
 	}
@@ -218,7 +218,7 @@ func simulatePicked(rng *rand.Rand, truth []float64, n int, a answerer, bt *Mode
 		if e, ok := estimates[i]; ok {
 			return e
 		}
-		return bt.Start()
+		return bt.Start(0)
 	}
 	votes := make([]Vote, 0, n)
 	pairs := make([][2]int, candidates)
@@ -304,10 +304,11 @@ func TestPickedPairsBeatRandomPairs(t *testing.T) {
 	random := simulateVotes(rand.New(rand.NewPCG(754, 502)), truth, shown, tiesAndSkips)
 
 	score := func(name string, votes []Vote) float64 {
-		fit, err := bt.Fit(context.Background(), votes)
+		fitted, err := bt.Fit(context.Background(), votes, nil)
 		if err != nil {
 			t.Fatalf("%s: Fit: %v", name, err)
 		}
+		fit := fitted.Adjustments          // no tags: an image's estimate is its own adjustment
 		all := make([]float64, len(truth)) // unvoted images stay at their start, 0
 		withinTwo := 0
 		for id, e := range fit {
@@ -364,13 +365,14 @@ func BenchmarkFit(b *testing.B) {
 				sortedTruth := slices.Sorted(slices.Values(poolTruth))
 				vs := simulateVotes(rand.New(rand.NewPCG(754, 502)), poolTruth, shown, tiesAndSkips)
 				bt := newTest(b)
-				var fit map[int64]Estimate
+				var fitted Fitted
 				for b.Loop() {
 					var err error
-					if fit, err = bt.Fit(context.Background(), vs); err != nil {
+					if fitted, err = bt.Fit(context.Background(), vs, nil); err != nil {
 						b.Fatal(err)
 					}
 				}
+				fit := fitted.Adjustments // no tags: an image's estimate is its own adjustment
 				avgUncertainty, impliedRange, withinRange := accuracy(fit, poolTruth, sortedTruth)
 				b.ReportMetric(float64(len(fit)), "ranked_images")
 				b.ReportMetric(avgUncertainty, "avg_uncertainty")
