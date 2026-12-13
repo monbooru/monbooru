@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// At fixed gaps, the simulated answers follow Rao & Kupper's chances.
 func TestAnswerChances(t *testing.T) {
-	const draws = 200_000 // chance moves each share by about 0.1%
+	const draws = 200_000
 	rng := rand.New(rand.NewPCG(502, 754))
 	for _, a := range []answerer{tiesAndSkips, sidesOnly} {
 		for _, gap := range []float64{-1, 0, 1, 2, 4} {
@@ -42,8 +41,6 @@ func TestAnswerChances(t *testing.T) {
 	}
 }
 
-// Over random pairs of typical images, tiesAndSkips gives its targets: 10%
-// skips, 10% ties, and left and right about 40% each.
 func TestSimulateVotesMix(t *testing.T) {
 	const shown = 100_000
 	truth := make([]float64, 1000)
@@ -59,7 +56,7 @@ func TestSimulateVotesMix(t *testing.T) {
 			t.Fatalf("vote %+v: want two different images with ids 1 to 1000", v)
 		}
 	}
-	// With 100,000 pairs, chance alone moves each share by well under 1%.
+
 	shares := []struct {
 		name      string
 		got, want float64
@@ -106,7 +103,7 @@ func TestSimulateOneVoteEach(t *testing.T) {
 			t.Errorf("image %d is in %d votes, want 1", id, n)
 		}
 	}
-	// With skips re-asked, ties are about 10/90 of the votes.
+
 	if share := float64(ties) / float64(len(votes)); !near(share, 1.0/9, 0.04) {
 		t.Errorf("tie share = %.3f, want about 0.11", share)
 	}
@@ -158,14 +155,12 @@ func TestSlope(t *testing.T) {
 }
 
 func TestAccuracy(t *testing.T) {
-	// 401 true strengths, −2 to 2 in steps of 0.01, so the middle is 0.
+
 	truth := make([]float64, 401)
 	for i := range truth {
 		truth[i] = -2 + float64(i)/100
 	}
-	// Image 201's truth is 0, inside its 0 ± 0.5; image 1's truth is −2,
-	// outside its 0 ± 1.5. The average uncertainty is 1, and −1 to 1 holds
-	// 201 of the 401 true strengths.
+
 	estimates := map[int64]Estimate{
 		201: {Strength: 0, Uncertainty: 0.5},
 		1:   {Strength: 0, Uncertainty: 1.5},
@@ -174,8 +169,7 @@ func TestAccuracy(t *testing.T) {
 	if !near(avgUncertainty, 1, 1e-12) {
 		t.Errorf("avgUncertainty = %v, want 1", avgUncertainty)
 	}
-	// A bit of tolerance: −1 and 1 themselves are computed, so they may land
-	// a hair either side.
+
 	if !near(impliedRange, 201.0/401, 1.0/401) {
 		t.Errorf("impliedRange = %v, want about %v", impliedRange, 201.0/401)
 	}
@@ -183,9 +177,6 @@ func TestAccuracy(t *testing.T) {
 		t.Errorf("withinRange = %v, want 0.5", withinRange)
 	}
 
-	// With true strengths on a bell curve of width 1 (just what we're assuming
-	// for this example, not always the case), an average uncertainty of 1
-	// spans about 68% of the library.
 	rng := rand.New(rand.NewPCG(502, 754))
 	bell := make([]float64, 200_000)
 	for i := range bell {

@@ -2,8 +2,6 @@ package rank
 
 import "testing"
 
-// The numbers are stored with every vote, so changing one would change what
-// every stored vote means.
 func TestOutcomeStoredValues(t *testing.T) {
 	cases := []struct {
 		name string
@@ -23,8 +21,7 @@ func TestOutcomeStoredValues(t *testing.T) {
 
 func TestOutcomeValid(t *testing.T) {
 	valid := map[Outcome]bool{LeftWins: true, Tie: true, RightWins: true}
-	// Every value an Outcome can hold, so unknown values on both sides of the
-	// known ones are covered.
+
 	for n := range 256 {
 		o := Outcome(n)
 		if got := o.Valid(); got != valid[o] {

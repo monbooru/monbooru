@@ -9,14 +9,9 @@ import (
 	"testing"
 )
 
-// With plenty of votes that follow the model exactly, the refit should find
-// the true strengths: closely correlated, and each within a few
-// standard deviations of the truth. This checks the fit itself; answers with ties
-// and skips are in the next test. The random numbers are seeded, so the test
-// always sees the same votes.
 func TestFitRecoversSimulatedStrengths(t *testing.T) {
 	truth := spacedTruth(40)
-	votes := simulateVotes(rand.New(rand.NewPCG(502, 754)), truth, 4000, sidesOnly) // about 200 votes per image
+	votes := simulateVotes(rand.New(rand.NewPCG(502, 754)), truth, 4000, sidesOnly)
 	fit := fitStrengths(t, votes, DefaultSettings().StartUncertainty)
 
 	fitted := make([]float64, len(truth))
@@ -35,22 +30,15 @@ func TestFitRecoversSimulatedStrengths(t *testing.T) {
 	if c := correlation(truth, fitted); c < 0.98 {
 		t.Errorf("correlation with the truth = %v, want at least 0.98", c)
 	}
-	// If the uncertainty is honest, about 95% land within 2 standard deviations.
+
 	if share := float64(withinTwo) / float64(len(truth)); share < 0.85 {
 		t.Errorf("%.0f%% of images within 2 standard deviations of the truth, want about 95%%", 100*share)
 	}
 }
 
-// With ties and skips (likelier between close images),
-// the fit should still be close: same order, about the true spread, and
-// honest uncertainty. It isn't exact, because counting a tie as half a win
-// isn't quite Rao & Kupper's model. Worked out separately in Python for
-// these 40 images, with unlimited votes: fitted ≈ 1.06 × truth. Across six
-// seeds (this one included) the measured slope was 1.03 to 1.11, and 37 to
-// 40 of the 40 images were within 2 standard deviations.
 func TestFitWithTiesAndSkips(t *testing.T) {
 	truth := spacedTruth(40)
-	votes := simulateVotes(rand.New(rand.NewPCG(502, 754)), truth, 4000, tiesAndSkips) // about 180 votes per image
+	votes := simulateVotes(rand.New(rand.NewPCG(502, 754)), truth, 4000, tiesAndSkips)
 	fit := fitStrengths(t, votes, DefaultSettings().StartUncertainty)
 
 	fitted := make([]float64, len(truth))
@@ -73,8 +61,6 @@ func TestFitWithTiesAndSkips(t *testing.T) {
 	}
 }
 
-// The quick update sees the same votes one at a time. It should get close
-// to the truth and to the refit, though less exactly than the refit.
 func TestQuickUpdateTracksSimulatedStrengths(t *testing.T) {
 	bt := newTest(t)
 	truth := spacedTruth(40)
@@ -110,17 +96,13 @@ func TestQuickUpdateTracksSimulatedStrengths(t *testing.T) {
 	}
 }
 
-// The sparse case, normal for a large library: most images get only one to
-// three votes. The refit must still finish with finite numbers, and its
-// uncertainty must be honest: a vote or two can't say much, and the
-// uncertainty has to admit it.
 func TestFitSparseVotes(t *testing.T) {
 	rng := rand.New(rand.NewPCG(502, 754))
 	truth := make([]float64, 2000)
 	for i := range truth {
 		truth[i] = rng.NormFloat64()
 	}
-	votes := simulateVotes(rng, truth, 2000, tiesAndSkips) // 2000 pairs shown: about 1800 votes
+	votes := simulateVotes(rng, truth, 2000, tiesAndSkips)
 	fit := fitStrengths(t, votes, 2)
 
 	var trueOnes, fitted []float64
@@ -138,26 +120,16 @@ func TestFitSparseVotes(t *testing.T) {
 			withinTwo++
 		}
 	}
-	// Few votes can only say so much. Across five seeds, this correlation
-	// was 0.52 to 0.54; 0.3 still shows the votes are being used.
+
 	if c := correlation(trueOnes, fitted); c < 0.3 {
 		t.Errorf("correlation with the truth = %v, want at least 0.3", c)
 	}
-	// Honest uncertainty: at least 95% within 2 standard deviations (it was over
-	// 99% across seeds, so the uncertainty is on the cautious side).
+
 	if share := float64(withinTwo) / float64(len(fit)); share < 0.95 {
 		t.Errorf("%.1f%% of images within 2 standard deviations of the truth, want at least 95%%", 100*share)
 	}
 }
 
-// The very sparse case: half the images get one vote each, the other half
-// none, so every vote is between two images that meet no one else. Each pair
-// is then the one-vote case worked out by hand in TestFitOneVote: the winner
-// at +0.7408 and the loser at −0.7408, uncertainty 1.5794; or both at 0 after
-// a tie, uncertainty 1/√(¼ + ¼) = 1.4142 (the vote's ¼ plus the starting
-// assumption's ¼). All a single vote can say is which of the two is better:
-// across six seeds the correlation with the truth was 0.38 to 0.42, and over
-// 99.8% of images were within 2 standard deviations.
 func TestFitOneVoteEach(t *testing.T) {
 	rng := rand.New(rand.NewPCG(502, 754))
 	truth := make([]float64, 2000)
@@ -206,12 +178,6 @@ func TestFitOneVoteEach(t *testing.T) {
 	}
 }
 
-// simulatePicked shows n pairs picked by information: each time it scores
-// `candidates` random pairs with PairInformation on the current
-// estimates, and shows the best, ties broken at random (PickBest).
-// After each vote, the quick update brings the two images up to date, so
-// later picks see what earlier votes taught. Skipped pairs leave no vote.
-// Image i has id i+1.
 func simulatePicked(rng *rand.Rand, truth []float64, n int, a answerer, bt *Model, candidates int) ([]Vote, error) {
 	estimates := map[int]Estimate{}
 	get := func(i int) Estimate {
@@ -249,11 +215,6 @@ func simulatePicked(rng *rand.Rand, truth []float64, n int, a answerer, bt *Mode
 	return votes, nil
 }
 
-// simulatePicked's votes are well formed: with a simulated person who never
-// skips, every pair shown becomes one vote, between two different images in
-// range; with skips allowed, there are fewer votes. (How often the simulated
-// person skips is checked in TestSimulateVotesMix, so it isn't pinned here.)
-// Whether picking chooses better pairs is TestPickedPairsBeatRandomPairs.
 func TestSimulatePicked(t *testing.T) {
 	bt := newTest(t)
 	truth := spacedTruth(300)
@@ -278,15 +239,6 @@ func TestSimulatePicked(t *testing.T) {
 	}
 }
 
-// Picking pairs by information (PairInformation, with
-// PickBest) should teach more than random pairs, as Glickman & Jensen
-// (2005) found for chess tournaments.
-//
-// 500 images, 2000 pairs shown (about 4 votes per image), the same simulated
-// person either way. Every image is scored, an unvoted one at its start (0).
-// Over 20 seeds the average correlation with the truth went from 0.759
-// (random) to 0.793 (picked), with picking ahead in all 20. The uncertainty
-// stays honest: at least 92% within 2 standard deviations with picked pairs.
 func TestPickedPairsBeatRandomPairs(t *testing.T) {
 	rng := rand.New(rand.NewPCG(502, 754))
 	truth := make([]float64, 500)
@@ -295,8 +247,7 @@ func TestPickedPairsBeatRandomPairs(t *testing.T) {
 	}
 	const shown = 2000
 	bt := newTest(t)
-	// The votes use their own seed: the same seed as the truth would give
-	// the same random numbers, quietly linking the pairs to the truth.
+
 	picked, err := simulatePicked(rand.New(rand.NewPCG(754, 502)), truth, shown, tiesAndSkips, bt, 100)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +259,7 @@ func TestPickedPairsBeatRandomPairs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: Fit: %v", name, err)
 		}
-		all := make([]float64, len(truth)) // unvoted images stay at their start, 0
+		all := make([]float64, len(truth))
 		withinTwo := 0
 		for id, e := range fit {
 			all[id-1] = e.Strength
@@ -327,22 +278,6 @@ func TestPickedPairsBeatRandomPairs(t *testing.T) {
 	}
 }
 
-// BenchmarkFit times the refit in a 1M-image library at the counts of pairs
-// shown we expect from people voting by hand (with tiesAndSkips, about 90%
-// become votes): 10k is years of casual use, and 100k is a heavy user.
-//
-// Fit only ever sees votes, so the library size matters through how spread
-// out they are: picked from the whole library, almost every vote meets two
-// images nobody has compared yet; picked within one search, votes link up.
-//
-// Besides time and memory, it reports how accurate the result is (see
-// accuracy), over the ranked images: avg_uncertainty (and as avg_RD),
-// implied_range_% (how much of the library, or of the search, that average
-// uncertainty spans), and truth_in_range_% (about 68 if the uncertainty is
-// honest). An unranked image's uncertainty is 2, which spans about 95% of a
-// library spread like this one. Run with:
-//
-//	go test -run '^$' -bench BenchmarkFit -benchmem ./internal/rank/
 func BenchmarkFit(b *testing.B) {
 	const library = 1_000_000
 	rng := rand.New(rand.NewPCG(502, 754))
