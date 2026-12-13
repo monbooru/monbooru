@@ -4,12 +4,6 @@ import (
 	"math"
 )
 
-// minShrink is Weng & Lin's κ, their Section 6 value: one vote can shrink
-// the variance (uncertainty²) to at most this fraction of what it was. In a
-// two-image vote the shrink is under ¼, so this never applies; it's kept so
-// the formula reads like their Algorithm 1.
-const minShrink = 0.0001
-
 // Update is the quick update after one vote: Weng & Lin (2011), Algorithm 1,
 // for the Bradley–Terry model, with two "teams" of one image each. Each
 // image's strength moves by how surprising the result was, scaled by how
@@ -37,6 +31,6 @@ func (m *Model) updateOne(me, opponent Estimate, score float64) Estimate {
 	// the shrinking down as an image gets more certain.
 	shrinkRate := me.Uncertainty / spread
 	shrink := shrinkRate * variance / (spread * spread) * winChance * (1 - winChance) // [ηq], eq. (50)
-	variance *= math.Max(1-shrink, minShrink)
+	variance *= 1 - shrink
 	return Estimate{Strength: strength, Uncertainty: math.Sqrt(variance)}
 }

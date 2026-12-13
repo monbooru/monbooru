@@ -43,10 +43,10 @@ func pairInformation(a, b Estimate, nodes, weights []float64) float64 {
 	for i, x := range nodes {
 		d := gap + math.Sqrt2*spread*x
 		w := weights[i]
-		p, q := winChance(d), winChance(-d)
+		p, q := sigmoid(d), sigmoid(-d)
 		meanP += w * p
-		meanPLogP += w * p * logWinChance(d)
-		meanQLogQ += w * q * logWinChance(-d)
+		meanPLogP += w * p * logSigmoid(d)
+		meanQLogQ += w * q * logSigmoid(-d)
 	}
 	meanP /= math.SqrtPi
 	meanPLogP /= math.SqrtPi
@@ -54,17 +54,6 @@ func pairInformation(a, b Estimate, nodes, weights []float64) float64 {
 	meanQ := 1 - meanP
 	info := meanPLogP + meanQLogQ - xLogX(meanP) - xLogX(meanQ)
 	return max(info, 0) // never below 0 (Jensen's inequality); guards rounding
-}
-
-// winChance is sigmoid(d): the chance of winning with a strength gap of d.
-func winChance(d float64) float64 { return 1 / (1 + math.Exp(-d)) }
-
-// logWinChance is ln(sigmoid(d)), written so a huge gap gives a finite answer.
-func logWinChance(d float64) float64 {
-	if d >= 0 {
-		return -math.Log1p(math.Exp(-d))
-	}
-	return d - math.Log1p(math.Exp(d))
 }
 
 // xLogX is x ln x, with 0 ln 0 = 0.
