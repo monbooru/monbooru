@@ -1016,7 +1016,11 @@ func tagPathSVG(tag *models.Tag, p tagPath, avail float64) template.HTML {
 	if ml {
 		b.f(`<line x1="%g" y1="6" x2="%g" y2="6" class="tp-sml" stroke-width="2"/>`, c.x1, c.x3+tp3W)
 		b.text(c.x1, 20, "set in monloader", "ml", 11, "start", true)
-		b.text(c.x3+tp3W, 20, "Settings → Sites, Rules", "dim", 10, "end", false)
+		where := "Settings → Sites, Rules"
+		if p.MLPages {
+			where = "Sites, Rules"
+		}
+		b.text(c.x3+tp3W, 20, where, "dim", 10, "end", false)
 	}
 	b.f(`<line x1="%g" y1="6" x2="%g" y2="6" class="tp-slink" stroke-width="2"/>`, c.tx, c.gx+c.gw)
 	b.text(c.tx, 20, "set in monbooru", "link", 11, "start", true)

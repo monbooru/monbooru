@@ -486,7 +486,7 @@ func TestTagRulesPanel_NamesTheSetBehindEachStep(t *testing.T) {
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 	for _, want := range []string{
-		"1 rename, drop", "your rules, then the sets", "2 skip post", "every list", "3 category", "your rules, the sets",
+		">Sites, Rules<", "1 rename, drop", "your rules, then the sets", "2 skip post", "every list", "3 category", "your rules, the sets",
 		">all sites<", "less-noise → ", "meta:watermark",
 		">e621<", "furry: ", ">drop<",
 		">sankaku<", "no-ai: post skipped",
