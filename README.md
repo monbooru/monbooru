@@ -161,7 +161,9 @@ Bugs and feature requests go in the GitHub issue tracker.
 
 Feel free to ask questions or discuss your setup in [Discussions](https://github.com/monbooru/monbooru/discussions), or on MonBooru Central, the community-run Discord. 
 
+<p align="center">
 <a href="https://discord.gg/t4TmGtKRzK"><img src="/.github/assets/discord.webp" width="640" alt="MonBooru Central, the community-run Discord. Join"/></a>
+</p>
 
 ## License
 
@@ -173,7 +175,9 @@ These cover monbooru and its companion repos ([monloader](https://github.com/mon
 
 Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helped once or many times, and special thanks to [@gary-host-laptop](https://github.com/gary-host-laptop), [@CeareDelafont](https://github.com/CeareDelafont) and [@IkariDevGIT](https://github.com/IkariDevGIT) for their outstanding contributions.
 
+<p align="center">
 <a href="CONTRIBUTORS.md"><img src="/.github/assets/contributors.svg" alt="Avatars of everyone listed in CONTRIBUTORS"/></a>
+</p>
 
 Thanks to tamaki for the mon-chan visuals.
 
