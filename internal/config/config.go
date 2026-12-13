@@ -107,6 +107,9 @@ type MonloaderConfig struct {
 	APIURL   string `toml:"api_url"`
 	APIToken string `toml:"api_token,omitempty"`
 	Paused   bool   `toml:"paused,omitempty"`
+	// AllowInstall lets the paired monloader install themes, taggers and
+	// plugins from its Registry.
+	AllowInstall bool `toml:"allow_install,omitempty"`
 }
 
 // PluginConfig never names a program: a plugin monbooru launches is a

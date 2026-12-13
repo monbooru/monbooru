@@ -42,9 +42,10 @@ type pluginRowView struct {
 	Refused      string
 	// Installed is a plugin found in the plugins folder: its Enable
 	// button is the operator's consent to a launch line they never typed.
-	Installed   bool
-	Enabled     bool
-	SelfManaged bool
+	Installed    bool
+	Enabled      bool
+	SelfManaged  bool
+	AllowInstall bool
 }
 
 func (s *Server) pluginRows() []pluginRowView {
@@ -108,7 +109,7 @@ func (s *Server) monloaderRow() pluginRowView {
 	s.cfgMu.RLock()
 	apiURL, webURL := s.cfg.Monloader.APIURL, s.cfg.Server.MonloaderURL
 	apiPinned, webPinned := s.cfg.EnvPinned("monloader.api_url"), s.cfg.EnvPinned("server.monloader_url")
-	paused := s.cfg.Monloader.Paused
+	paused, allow := s.cfg.Monloader.Paused, s.cfg.Monloader.AllowInstall
 	s.cfgMu.RUnlock()
 	name, scopes := s.pairedTokenInfo(monloader.App)
 	return pluginRowView{
@@ -126,7 +127,27 @@ func (s *Server) monloaderRow() pluginRowView {
 		WebURLHint:   "http://localhost:" + contract.PortMonloader,
 		APIURLPinned: apiPinned,
 		WebURLPinned: webPinned,
+		AllowInstall: allow,
 	}
+}
+
+func (s *Server) monloaderInstallPost(w http.ResponseWriter, r *http.Request) {
+	if !parseFormOK(w, r) {
+		return
+	}
+	allow := r.FormValue("allow_install") == "1"
+	if allow && !s.pairedWith(monloader.App) {
+		http.Error(w, "monloader is not paired", http.StatusConflict)
+		return
+	}
+	if err := s.withConfig(func(c *config.Config) error {
+		c.Monloader.AllowInstall = allow
+		return nil
+	}); err != nil {
+		logx.Errorf("plugins: monloader installs: %v", err)
+	}
+	logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
+	s.renderPluginRows(w, r, false)
 }
 
 func peerConn(paused bool, probe string) string {

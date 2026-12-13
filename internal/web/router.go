@@ -675,6 +675,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
 	rt.free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
 	rt.free("POST /settings/plugins/pair/window", s.pairWindowPost)
+	rt.free("POST /settings/plugins/monloader/install", s.monloaderInstallPost)
 	rt.free("POST /settings/plugins/{name}/remove", s.pluginPairRemove)
 	rt.free("POST /settings/plugins/{name}/pause", s.pluginPause)
 	rt.free("POST /settings/plugins/{name}/start", s.pluginStart)

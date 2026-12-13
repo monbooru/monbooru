@@ -115,6 +115,7 @@ var wantFreeRoutes = []string{
 	"POST /settings/plugins/pair/{id}/approve",
 	"POST /settings/plugins/pair/{id}/deny",
 	"POST /settings/plugins/theme",
+	"POST /settings/plugins/monloader/install",
 	"POST /settings/plugins/{name}/pause",
 	"POST /settings/plugins/{name}/remove",
 	"POST /settings/plugins/{name}/start",
