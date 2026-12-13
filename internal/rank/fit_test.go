@@ -376,6 +376,31 @@ func TestFitUncertainty(t *testing.T) {
 	}
 }
 
+func TestFitAnswersWhenTwoBusyGroupsBarelyMeet(t *testing.T) {
+	rng := rand.New(rand.NewPCG(502, 754))
+	truth := make([]float64, 30)
+	for i := range truth {
+		truth[i] = rng.NormFloat64()
+	}
+
+	votes := simulateVotes(rng, truth, 3750, sidesOnly)
+	for _, v := range simulateVotes(rng, truth, 3750, sidesOnly) {
+		votes = append(votes, vote(v.Left+30, v.Right+30, v.Outcome))
+	}
+	votes = append(votes, vote(1, 31, LeftWins))
+
+	const startUncertainty = 2
+	strengths := strengthsOf(fitStrengths(t, votes, startUncertainty))
+	if len(strengths) != 60 {
+		t.Fatalf("%d images ranked, want 60", len(strengths))
+	}
+	for id, b := range balances(t, votes, strengths) {
+		if want := strengths[id] / (startUncertainty * startUncertainty); !near(b, want, 1e-4) {
+			t.Errorf("image %d observed - expected = %v, want %v", id, b, want)
+		}
+	}
+}
+
 func TestFitReturnsOnlyVotedImages(t *testing.T) {
 	bt := newTest(t)
 	got, err := bt.Fit(context.Background(), []Vote{vote(5, 8, LeftWins), vote(8, 13, Tie)})
