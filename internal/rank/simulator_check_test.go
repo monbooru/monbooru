@@ -147,7 +147,7 @@ func TestSlope(t *testing.T) {
 		want float64
 	}{
 		{"b = 2a + 1", []float64{-3, 1, 3, 11}, 2},
-		{"b = −a/2", []float64{1, 0, -0.5, -2.5}, -0.5},
+		{"b = -a/2", []float64{1, 0, -0.5, -2.5}, -0.5},
 		{"b flat", []float64{7, 7, 7, 7}, 0},
 	}
 	for _, c := range cases {

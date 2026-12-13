@@ -122,7 +122,7 @@ func TestUpdateDirection(t *testing.T) {
 		for _, b := range updateSamples {
 			l, r := update(t, bt, a, b, LeftWins)
 			if l.Strength <= a.Strength || r.Strength >= b.Strength {
-				t.Errorf("%+v beat %+v: winner %v → %v, loser %v → %v; the winner must rise and the loser fall",
+				t.Errorf("%+v beat %+v: winner %v -> %v, loser %v -> %v; the winner must rise and the loser fall",
 					a, b, a.Strength, l.Strength, b.Strength, r.Strength)
 			}
 			// A tie pulls the two towards each other, and changes nothing
@@ -153,7 +153,7 @@ func TestUpdateBalance(t *testing.T) {
 				leftShare := (l.Strength - a.Strength) / (a.Uncertainty * a.Uncertainty)
 				rightShare := (r.Strength - b.Strength) / (b.Uncertainty * b.Uncertainty)
 				if !near(leftShare, -rightShare, 1e-9) {
-					t.Errorf("%+v vs %+v, %+v: change/uncertainty² = %v and %v, want equal and opposite", a, b, o, leftShare, rightShare)
+					t.Errorf("%+v vs %+v, %+v: change/uncertainty^2 = %v and %v, want equal and opposite", a, b, o, leftShare, rightShare)
 				}
 			}
 		}
@@ -171,7 +171,7 @@ func TestUpdateShrinksUncertaintyGently(t *testing.T) {
 				for _, pair := range [][2]Estimate{{a, l}, {b, r}} {
 					before, after := pair[0].Uncertainty, pair[1].Uncertainty
 					if after >= before || after*after < 0.75*before*before {
-						t.Errorf("%+v vs %+v, %+v: uncertainty %v → %v, want smaller, and uncertainty² down by at most ¼", a, b, o, before, after)
+						t.Errorf("%+v vs %+v, %+v: uncertainty %v -> %v, want smaller, and uncertainty^2 down by at most 1/4", a, b, o, before, after)
 					}
 				}
 			}

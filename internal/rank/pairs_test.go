@@ -36,7 +36,7 @@ func TestGaussHermitePoints(t *testing.T) {
 		}
 		want := math.Gamma(float64(k+1) / 2)
 		if math.Abs(got-want) > 1e-12*want {
-			t.Errorf("∫ x^%d e^(−x²) = %v, want %v", k, got, want)
+			t.Errorf("integral of x^%d e^(-x^2) = %v, want %v", k, got, want)
 		}
 	}
 }

@@ -26,7 +26,7 @@ func TestFitRecoversSimulatedStrengths(t *testing.T) {
 		fitted[i] = got.Strength
 		miss := math.Abs(got.Strength - want)
 		if miss > 4*got.Uncertainty {
-			t.Errorf("image %d: fitted %v ± %v, truth %v: more than 4 standard deviations off", i+1, got.Strength, got.Uncertainty, want)
+			t.Errorf("image %d: fitted %v +- %v, truth %v: more than 4 standard deviations off", i+1, got.Strength, got.Uncertainty, want)
 		}
 		if miss <= 2*got.Uncertainty {
 			withinTwo++
@@ -127,7 +127,7 @@ func TestFitSparseVotes(t *testing.T) {
 	withinTwo := 0
 	for id, s := range fit {
 		if math.IsNaN(s.Strength) || math.IsInf(s.Strength, 0) || !(s.Uncertainty > 0) || s.Uncertainty > 2 {
-			t.Fatalf("image %d = %+v, want a finite strength and 0 < uncertainty ≤ 2", id, s)
+			t.Fatalf("image %d = %+v, want a finite strength and 0 < uncertainty <= 2", id, s)
 		}
 		if math.Abs(s.Strength) > 3 {
 			t.Errorf("image %d strength = %v from a handful of votes, want it held near average", id, s.Strength)

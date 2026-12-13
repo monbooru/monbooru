@@ -140,7 +140,7 @@ func TestFitWithoutPriorObservedEqualsExpected(t *testing.T) {
 		strengths := strengthsOf(fitStrengths(t, votes, math.Inf(1)))
 		for id, b := range balances(t, votes, strengths) {
 			if !near(b, 0, 1e-7) {
-				t.Errorf("%s: image %d observed − expected = %v, want 0", name, id, b)
+				t.Errorf("%s: image %d observed - expected = %v, want 0", name, id, b)
 			}
 		}
 	}
@@ -160,7 +160,7 @@ func TestFitWithPriorBalancesVotesAndAssumption(t *testing.T) {
 			strengths := strengthsOf(fitStrengths(t, votes, startUncertainty))
 			for id, b := range balances(t, votes, strengths) {
 				if want := strengths[id] / (startUncertainty * startUncertainty); !near(b, want, 1e-7) {
-					t.Errorf("%s, start uncertainty %v: image %d observed − expected = %v, want strength/StartUncertainty² = %v",
+					t.Errorf("%s, start uncertainty %v: image %d observed - expected = %v, want strength/StartUncertainty^2 = %v",
 						name, startUncertainty, id, b, want)
 				}
 			}
