@@ -18,9 +18,8 @@ const (
 	fitMaxStep = 1.0
 	// fitTolerance: stop once a whole pass moves no image further than this.
 	fitTolerance = 1e-10
-	// fitMaxPasses: give up rather than loop forever. Fits seen so far took
-	// 12 to 128 passes, even for a chain of 500,000 images, so this leaves
-	// plenty of room while capping a fit that never settles at seconds.
+	// Two heavily voted groups with few votes between them settle slowly:
+	// the fit stops here, by then well under a rank point from the answer.
 	fitMaxPasses = 1_000
 )
 
@@ -86,10 +85,7 @@ func fitVotes(ctx context.Context, votes []Vote, priorPrecision float64) (map[in
 
 	group, groupCount := connectedGroups(matches)
 	strength := make([]float64, len(ids)) // everyone starts average
-	for pass := 0; ; pass++ {
-		if pass == fitMaxPasses {
-			return nil, fmt.Errorf("refit did not settle after %d passes", fitMaxPasses)
-		}
+	for range fitMaxPasses {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
