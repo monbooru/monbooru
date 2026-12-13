@@ -752,9 +752,17 @@
       "description": "The blacklist line that names the tag, as written; a line with other tags skips only the posts that also match them",
       "type": "string"
      },
+     "blacklist_set": {
+      "description": "The rule set whose skip line it is, absent for your own",
+      "type": "string"
+     },
      "builtin": {
       "description": "True for a site the history or a watch reached but the settings never set up: its rules are the built-in profile's",
       "type": "boolean"
+     },
+     "category_set": {
+      "description": "The rule set that dropped the tag's category for this site, when one did",
+      "type": "string"
      },
      "kept": {
       "description": "Whether the tag, as this site sends it after its rule, survives the global category drop",
@@ -794,7 +802,11 @@
       "type": "string"
      },
      "rule_list": {
-      "description": "site for the site's own tag rules, global for the rules for all sites, read when none of the site's matches",
+      "description": "site for the site's own tag rules, global for the rules for all sites, read when none of the site's matches; a set's rule reads the same way; site too for a site whose kept differs from what the lists for all sites give",
+      "type": "string"
+     },
+     "rule_set": {
+      "description": "The rule set whose rule it is, absent for your own",
       "type": "string"
      },
      "site": {
@@ -4454,7 +4466,7 @@
  "servers": [
   {
    "description": "This server",
-   "url": "http://localhost:8456"
+   "url": "http://127.0.0.1:60529"
   }
  ]
 }
