@@ -149,7 +149,7 @@ contribute back`"| loader
 It also handles reverse image lookups through boorus, IQDB and SauceNAO, and synchronizes tags, aliases and implications with the Hydrus Public Tag Repository. When a matched post has a better-quality file, you can replace your local copy with one click.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
 - **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru, on the same machine or on another one.
-- **[monbooru-plugins](https://github.com/monbooru/monbooru-plugins)**: community registry of plugins, themes and extra taggers.
+- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes and extra taggers shared by the community.
 
 ## Contributing
 
@@ -161,7 +161,9 @@ Bugs and feature requests go in the GitHub issue tracker.
 
 Feel free to ask questions or discuss your setup in [Discussions](https://github.com/monbooru/monbooru/discussions), or on MonBooru Central, the community-run Discord. 
 
+<p align="center">
 <a href="https://discord.gg/t4TmGtKRzK"><img src="/.github/assets/discord.webp" width="640" alt="MonBooru Central, the community-run Discord. Join"/></a>
+</p>
 
 ## License
 
@@ -169,9 +171,13 @@ Feel free to ask questions or discuss your setup in [Discussions](https://github
 
 ## Acknowledgements
 
-These cover monbooru and its companion repos ([monloader](https://github.com/monbooru/monloader), [monworker](https://github.com/monbooru/monworker), [monsender](https://github.com/monbooru/monsender), [mondocs](https://github.com/monbooru/mondocs), [monbooru-plugins](https://github.com/monbooru/monbooru-plugins)).
+These cover monbooru and its companion repos ([monloader](https://github.com/monbooru/monloader), [monworker](https://github.com/monbooru/monworker), [monsender](https://github.com/monbooru/monsender), [mondocs](https://github.com/monbooru/mondocs), [monbooru registry](https://github.com/monbooru/registry)).
 
 Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helped once or many times, and special thanks to [@gary-host-laptop](https://github.com/gary-host-laptop), [@CeareDelafont](https://github.com/CeareDelafont) and [@IkariDevGIT](https://github.com/IkariDevGIT) for their outstanding contributions.
+
+<p align="center">
+<a href="CONTRIBUTORS.md"><img src="/.github/assets/contributors.svg" alt="Avatars of everyone listed in CONTRIBUTORS"/></a>
+</p>
 
 Thanks to tamaki for the mon-chan visuals.
 

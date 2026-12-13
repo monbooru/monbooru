@@ -88,6 +88,9 @@ var wantFreeRoutes = []string{
 	"GET /internal/plugins/pairing",
 	"POST /api/v1/pair/check",
 	"POST /api/v1/pair/remove",
+	"GET /api/v1/install",
+	"PUT /api/v1/install/themes/{name}",
+	"POST /api/v1/install/themes/{name}/remove",
 	"POST /api/v1/pair/request",
 
 	"GET " + pluginMountPrefix + "{name}/",
@@ -115,6 +118,7 @@ var wantFreeRoutes = []string{
 	"POST /settings/plugins/pair/{id}/approve",
 	"POST /settings/plugins/pair/{id}/deny",
 	"POST /settings/plugins/theme",
+	"POST /settings/plugins/monloader/install",
 	"POST /settings/plugins/{name}/pause",
 	"POST /settings/plugins/{name}/remove",
 	"POST /settings/plugins/{name}/start",

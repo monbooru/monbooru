@@ -6,15 +6,12 @@ import (
 	"testing"
 )
 
-// Gauss–Hermite quadrature with n points is exact for x^k × e^(−x²) when
-// k ≤ 2n − 1, so with 30 points every even power up to 58 must come out as
-// its known integral, Γ((k+1)/2). (Odd powers are 0 by symmetry.)
 func TestGaussHermitePoints(t *testing.T) {
 	nodes, weights := hermiteRule()
 	if len(nodes) != 30 || len(weights) != 30 {
 		t.Fatalf("%d nodes and %d weights, want 30 of each", len(nodes), len(weights))
 	}
-	// Computed once: later calls hand back the same table.
+
 	if again, _ := hermiteRule(); &again[0] != &nodes[0] {
 		t.Errorf("hermiteRule computed a new table on its second call")
 	}
@@ -36,21 +33,11 @@ func TestGaussHermitePoints(t *testing.T) {
 		}
 		want := math.Gamma(float64(k+1) / 2)
 		if math.Abs(got-want) > 1e-12*want {
-			t.Errorf("∫ x^%d e^(−x²) = %v, want %v", k, got, want)
+			t.Errorf("integral of x^%d e^(-x^2) = %v, want %v", k, got, want)
 		}
 	}
 }
 
-// Checked against a separate Python script that integrates Glickman &
-// Jensen's eq. (4) by brute force (a 200,001-point trapezoid rule, no
-// Gauss–Hermite), so the two don't share any code or method.
-//
-// The paper's 30-point rule is itself an approximation: for the widest pairs
-// (a brand-new image) it's off by up to about 0.00005 nats (0.015%), far
-// below anything that could change which pair is picked. So the 30-point
-// answer is checked to 1e-4, and the same formula with a 100-point rule to
-// 1e-8, which shows the formula is right and only the rule's precision
-// differs.
 func TestPairInformationMatchesBruteForce(t *testing.T) {
 	newImage := UncertaintyFromRD(350)
 	cases := []struct {
@@ -78,7 +65,6 @@ func TestPairInformationMatchesBruteForce(t *testing.T) {
 	}
 }
 
-// sampleEstimates covers new, settled, strong, weak and lopsided images.
 var sampleEstimates = []Estimate{
 	{0, UncertaintyFromRD(350)},
 	{0, 0.3},
@@ -93,15 +79,15 @@ func TestPairInformationProperties(t *testing.T) {
 	for _, a := range sampleEstimates {
 		for _, b := range sampleEstimates {
 			got := PairInformation(a, b)
-			// A vote has two outcomes, so it can teach at most ln 2 nats.
+
 			if got < 0 || got > math.Ln2 || math.IsNaN(got) {
 				t.Errorf("PairInformation(%+v, %+v) = %v, want 0 to ln 2", a, b, got)
 			}
-			// It doesn't matter which side each image is on.
+
 			if other := PairInformation(b, a); !near(got, other, 1e-12) {
 				t.Errorf("PairInformation is %v one way round and %v the other, for %+v and %+v", got, other, a, b)
 			}
-			// Only the gap matters, not where the pair sits.
+
 			shifted := PairInformation(Estimate{a.Strength + 3, a.Uncertainty}, Estimate{b.Strength + 3, b.Uncertainty})
 			if !near(got, shifted, 1e-12) {
 				t.Errorf("moving both of %+v and %+v by 3 changed the information from %v to %v", a, b, got, shifted)
@@ -110,7 +96,6 @@ func TestPairInformationProperties(t *testing.T) {
 	}
 }
 
-// Two perfectly known images: the vote can't teach anything.
 func TestPairInformationOfCertainImagesIsZero(t *testing.T) {
 	for _, gap := range []float64{0, 1, 5} {
 		if got := PairInformation(Estimate{gap, 0}, Estimate{0, 0}); got != 0 {
@@ -119,8 +104,6 @@ func TestPairInformationOfCertainImagesIsZero(t *testing.T) {
 	}
 }
 
-// Glickman & Jensen's Fig. 1: for the same uncertainty, the information
-// falls as the gap grows; for the same gap, it rises with the uncertainty.
 func TestPairInformationTrends(t *testing.T) {
 	for _, u := range []float64{0.3, 1, 2, 4} {
 		previous := math.Inf(1)
@@ -144,13 +127,12 @@ func TestPairInformationTrends(t *testing.T) {
 	}
 }
 
-// Extreme pairs stay finite and in range.
 func TestPairInformationExtremes(t *testing.T) {
 	cases := []struct{ a, b Estimate }{
-		{Estimate{50, 1}, Estimate{0, 1}},     // a huge gap
-		{Estimate{0, 100}, Estimate{0, 100}},  // hugely unsure
-		{Estimate{0, 1e-9}, Estimate{0, 0}},   // almost certain
-		{Estimate{500, 0.5}, Estimate{0, 50}}, // both at once
+		{Estimate{50, 1}, Estimate{0, 1}},
+		{Estimate{0, 100}, Estimate{0, 100}},
+		{Estimate{0, 1e-9}, Estimate{0, 0}},
+		{Estimate{500, 0.5}, Estimate{0, 50}},
 	}
 	for _, c := range cases {
 		if got := PairInformation(c.a, c.b); math.IsNaN(got) || got < 0 || got > math.Ln2 {
@@ -159,7 +141,6 @@ func TestPairInformationExtremes(t *testing.T) {
 	}
 }
 
-// The single best is always picked.
 func TestPickBestPicksTheBest(t *testing.T) {
 	rng := rand.New(rand.NewPCG(502, 754))
 	scores := []float64{0.1, 0.5, 0.3, 0.9, 0.2, 0.7}
@@ -170,8 +151,6 @@ func TestPickBestPicksTheBest(t *testing.T) {
 	}
 }
 
-// Pairs tied for the best are picked at random, about equally often, and
-// nothing below them ever is.
 func TestPickBestBreaksTiesAtRandom(t *testing.T) {
 	rng := rand.New(rand.NewPCG(502, 754))
 	scores := []float64{0.5, 0.9, 0.2, 0.9, 0.9, 0.85}
@@ -184,17 +163,13 @@ func TestPickBestBreaksTiesAtRandom(t *testing.T) {
 		t.Errorf("picked %v, want only indexes 1, 3 and 4", counts)
 	}
 	for _, i := range []int{1, 3, 4} {
-		// Standard deviation is 0.00272, so the odds of being off 0.02 through
-		// through chance alone is 1 in 5 trillion. If this test failed for you
-		// by pure random chance, buy a lottery tricket.
+
 		if share := float64(counts[i]) / draws; !near(share, 1.0/3, 0.02) {
 			t.Errorf("index %d picked %.3f of the time, want about 1/3", i, share)
 		}
 	}
 }
 
-// Before anything is ranked, every pair of new images scores exactly the
-// same, so the first pick can be any of them.
 func TestPickBestAllTied(t *testing.T) {
 	rng := rand.New(rand.NewPCG(502, 754))
 	newImage := Estimate{Strength: 0, Uncertainty: UncertaintyFromRD(350)}
@@ -211,8 +186,6 @@ func TestPickBestAllTied(t *testing.T) {
 	}
 }
 
-// Ties allow for rounding: two scores a hair apart count as tied, but a real
-// difference, however small to the eye, doesn't.
 func TestPickBestTieTolerance(t *testing.T) {
 	rng := rand.New(rand.NewPCG(502, 754))
 	rounding := []float64{0.3, 0.3 + 1e-15}
@@ -239,7 +212,7 @@ func TestPickBestNothingToPick(t *testing.T) {
 	if got := PickBest([]float64{math.NaN(), math.NaN()}, rng); got != -1 {
 		t.Errorf("PickBest(only NaN) = %d, want -1", got)
 	}
-	// A NaN among real scores is never picked.
+
 	for range 1000 {
 		if got := PickBest([]float64{math.NaN(), 0.2, math.NaN(), 0.1}, rng); got != 1 {
 			t.Fatalf("PickBest with NaNs = %d, want 1", got)
@@ -247,8 +220,6 @@ func TestPickBestNothingToPick(t *testing.T) {
 	}
 }
 
-// BenchmarkPairInformation: about a microsecond per pair, so a few
-// hundred candidates score in well under a millisecond.
 func BenchmarkPairInformation(b *testing.B) {
 	a, c := Estimate{0.3, 1.2}, Estimate{-0.4, 0.8}
 	for b.Loop() {

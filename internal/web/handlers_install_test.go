@@ -1,0 +1,191 @@
+package web
+
+import (
+	"archive/tar"
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+)
+
+type installTokens struct{ monloader, handMade, plugin string }
+
+func installServer(t *testing.T, allow bool) (*Server, installTokens) {
+	t.Helper()
+	srv := newTestServer(t)
+	ml, mlSecret := apitoken.New("monloader (paired)", config.AllScopes)
+	ml.Paired = "monloader"
+	hand, handSecret := apitoken.New("everything", config.AllScopes)
+	pl, plSecret := apitoken.New("monedit (paired)", config.AllScopes)
+	pl.Paired = "monedit"
+	setTokens(srv, []apitoken.Token{ml, hand, pl})
+	srv.cfgMu.Lock()
+	srv.cfg.Monloader.AllowInstall = allow
+	srv.cfgMu.Unlock()
+	return srv, installTokens{"Bearer " + mlSecret, "Bearer " + handSecret, "Bearer " + plSecret}
+}
+
+func send(srv *Server, method, target, bearer string, body []byte) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, bytes.NewReader(body))
+	req.Header.Set("Authorization", bearer)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	return w
+}
+
+func themeTar(t *testing.T, files map[string]string, extra ...*tar.Header) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for name, data := range files {
+		_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: 0o644, Size: int64(len(data))})
+		_, _ = tw.Write([]byte(data))
+	}
+	for _, h := range extra {
+		_ = tw.WriteHeader(h)
+	}
+	_ = tw.Close()
+	return buf.Bytes()
+}
+
+const okThemeCSS = ":root { --bg: #101010; --fg: #eeeeee; }\n"
+
+func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
+	srv, tok := installServer(t, false)
+	w := send(srv, "GET", "/api/v1/install", tok.monloader, nil)
+	mustCode(t, w, http.StatusOK)
+	if strings.TrimSpace(w.Body.String()) != `{"allowed":false}` {
+		t.Errorf("switch off: %s", w.Body.String())
+	}
+	tarball := themeTar(t, map[string]string{"theme.css": okThemeCSS})
+	for _, c := range []struct{ method, path string }{{"PUT", "/api/v1/install/themes/mine"}, {"POST", "/api/v1/install/themes/mine/remove"}} {
+		mustCode(t, send(srv, c.method, c.path, tok.monloader, tarball), http.StatusForbidden)
+	}
+	srv.cfgMu.Lock()
+	srv.cfg.Monloader.AllowInstall = true
+	srv.cfgMu.Unlock()
+	for _, bearer := range []string{tok.handMade, tok.plugin} {
+		mustCode(t, send(srv, "GET", "/api/v1/install", bearer, nil), http.StatusForbidden)
+		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", bearer, tarball), http.StatusForbidden)
+	}
+	mustCode(t, send(srv, "GET", "/api/v1/install", "", nil), http.StatusUnauthorized)
+	w = send(srv, "GET", "/api/v1/install", tok.monloader, nil)
+	mustCode(t, w, http.StatusOK)
+	var v installView
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || !v.Allowed || v.Version == "" || !strings.Contains(v.Platform, "_") || len(v.Themes) < 2 || v.ListedPlugins == nil {
+		t.Errorf("answer = %s (%v)", w.Body.String(), err)
+	}
+}
+
+func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
+	srv, tok := installServer(t, true)
+	good := map[string]string{"theme.css": okThemeCSS, "logo.png": "\x89PNG\r\n\x1a\nxx", "LICENSE": "x"}
+	mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, good)), http.StatusNoContent)
+	themes, _ := webui.ListThemes(builtinThemes, srv.themesDir())
+	if _, found := webui.FindTheme(themes, "mine"); !found {
+		t.Fatal("the theme is not in the picker's list")
+	}
+	page := do(srv, "GET", "/settings")
+	mustCode(t, page, http.StatusOK)
+	wantIn(t, page.Body.String(), ">mine<")
+	for name, body := range map[string][]byte{
+		"a link":               themeTar(t, map[string]string{"theme.css": okThemeCSS}, &tar.Header{Typeflag: tar.TypeSymlink, Name: "logo.png", Linkname: "/etc/passwd"}),
+		"a path out":           themeTar(t, map[string]string{"theme.css": okThemeCSS, "../x.css": "x"}),
+		"another file":         themeTar(t, map[string]string{"theme.css": okThemeCSS, "script.js": "x"}),
+		"no css":               themeTar(t, map[string]string{"LICENSE": "x"}),
+		"a css that fetches":   themeTar(t, map[string]string{"theme.css": ":root { --bg: url(https://x.test/a.png); }"}),
+		"an image that is not": themeTar(t, map[string]string{"theme.css": okThemeCSS, "logo.png": "GIF89a"}),
+	} {
+		if w := send(srv, "PUT", "/api/v1/install/themes/other", tok.monloader, body); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if _, err := os.Stat(filepath.Join(srv.themesDir(), "other")); !os.IsNotExist(err) {
+		t.Error("a refused theme left a folder")
+	}
+	for _, name := range []string{"light", "dark"} {
+		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, themeTar(t, good)), http.StatusUnprocessableEntity)
+	}
+	srv.cfgMu.Lock()
+	srv.cfg.Server.Theme = "mine"
+	srv.cfgMu.Unlock()
+	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusConflict)
+	srv.cfgMu.Lock()
+	srv.cfg.Server.Theme = ""
+	srv.cfgMu.Unlock()
+	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusNoContent)
+	mustCode(t, send(srv, "POST", "/api/v1/install/themes/light/remove", tok.monloader, nil), http.StatusNotFound)
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(srv.themesDir(), 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(srv.themesDir(), 0o755) })
+		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, good)), http.StatusConflict)
+	}
+}
+
+func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
+	catalog := []worker.CatalogEntry{
+		{Name: "half", Files: []worker.CatalogFile{{Filename: "model.onnx", Size: 3, SHA256: "abc"}}, Command: "curl ..."},
+		{Name: "broken", Files: []worker.CatalogFile{{Filename: "model.onnx", Size: 3, SHA256: "abc"}}},
+	}
+	got := modelStates([]worker.Model{
+		{Name: "ready", Ready: true},
+		{Name: "half", Reason: "model.onnx missing"},
+		{Name: "broken", Reason: "bad labels"},
+		{Name: "checked", Ready: true},
+	}, catalog, map[string]bool{"ready": true}, func(m string) string {
+		if m == "checked" {
+			return "tagged nothing"
+		}
+		return ""
+	})
+	want := []installModel{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
+		{Name: "broken", State: "failing", Reason: "bad labels"}, {Name: "checked", State: "failing", Reason: "tagged nothing"}}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	for v, want := range map[*tagger.WorkerView]string{
+		{Up: true}: "online", {OnDemand: true}: "asleep", {Paused: true, Up: true}: "paused", {}: "offline",
+	} {
+		if got := installWorkerState(*v); got != want {
+			t.Errorf("%+v: %s, want %s", *v, got, want)
+		}
+	}
+}
+
+func TestTheAnswerListsAWorkersOwnCatalog(t *testing.T) {
+	srv, tok := installServer(t, true)
+	w := taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
+	free := int64(5 << 30)
+	f := w.Fake()
+	f.Mu.Lock()
+	f.Info.FreeBytes, f.Info.ModelsWritable = &free, true
+	f.Catalog = []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: "https://huggingface.co/x/model.onnx", Filename: "model.onnx", Size: 467, SHA256: "ab12"}}}}
+	f.Mu.Unlock()
+	w.Refresh()
+	resp := send(srv, "GET", "/api/v1/install", tok.monloader, nil)
+	mustCode(t, resp, http.StatusOK)
+	var v installView
+	_ = json.Unmarshal(resp.Body.Bytes(), &v)
+	if len(v.Workers) != 1 {
+		t.Fatalf("workers = %s", resp.Body.String())
+	}
+	got := v.Workers[0]
+	if got.State != "online" || got.FreeBytes == nil || *got.FreeBytes != free || !got.Writable || len(got.Catalog) != 1 || got.Catalog[0].Files[0].SHA256 != "ab12" || got.Models[0].State != "installed" {
+		t.Errorf("worker = %+v", got)
+	}
+}

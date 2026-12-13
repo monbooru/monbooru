@@ -604,6 +604,19 @@ func (p *Pool) Catalog() []worker.CatalogEntry {
 	return out
 }
 
+// WorkerCatalog is one worker's catalog as it last answered, nil when it
+// never did.
+func (p *Pool) WorkerCatalog(name string) []worker.CatalogEntry {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workers {
+		if w.def.Name == name {
+			return slices.Clone(w.cache.Catalog)
+		}
+	}
+	return nil
+}
+
 // JobWorker is a worker a job can be given to now, up or started on demand
 // and not paused, with the models it can run.
 type JobWorker struct {

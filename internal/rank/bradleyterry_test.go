@@ -130,11 +130,11 @@ func TestStart(t *testing.T) {
 func TestSigmoid(t *testing.T) {
 	cases := []struct{ x, want float64 }{
 		{0, 0.5},
-		{1, 0.7310585786300049}, // "a gap of 1 is 73% to 27% odds" (Estimate.Strength)
+		{1, 0.7310585786300049},
 		{-1, 0.2689414213699951},
 		{2, 0.8807970779778823},
 		{3, 0.9525741268224334},
-		// Huge gaps must give 0 or 1, not NaN.
+
 		{1000, 1},
 		{-1000, 0},
 	}
@@ -146,13 +146,13 @@ func TestSigmoid(t *testing.T) {
 }
 
 func TestLogSigmoid(t *testing.T) {
-	// Where sigmoid is comfortably inside 0–1, it's just log(sigmoid).
+
 	for _, x := range []float64{-30, -5, -1, -0.5, 0, 0.5, 1, 5, 30} {
 		if got, want := logSigmoid(x), math.Log(sigmoid(x)); !near(got, want, 1e-12) {
 			t.Errorf("logSigmoid(%v) = %v, want log(sigmoid(%v)) = %v", x, got, x, want)
 		}
 	}
-	// At huge gaps, log(sigmoid) would be log(0) = −∞; logSigmoid stays exact.
+
 	if got := logSigmoid(-1000); !near(got, -1000, 1e-9) {
 		t.Errorf("logSigmoid(-1000) = %v, want -1000", got)
 	}

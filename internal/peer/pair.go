@@ -139,6 +139,7 @@ func Revoke(c *config.Config, app string) {
 		if c.EnvPinned("monloader.api_token") == "" {
 			c.Monloader.APIToken = ""
 		}
+		c.Monloader.AllowInstall = false
 		return
 	}
 	if p := c.FindPlugin(app); p != nil {

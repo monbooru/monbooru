@@ -8,20 +8,12 @@ import (
 	"slices"
 )
 
-// How the refit searches. These only control how precisely the best guess
-// is found, not what it is, so they aren't settings.
 const (
-	// fitMaxStep caps how far one image moves in one step (a gap of 1 is
-	// 73% to 27% odds). A guard: Newton's method can overshoot wildly when
-	// it starts far from the answer. Starting everyone at 0 keeps the
-	// steps small, so no test case has needed it yet.
-	fitMaxStep = 1.0
-	// fitTolerance: stop once a whole pass moves no number further than
-	// this.
+	// Newton's method can overshoot when it starts far from the answer.
+	fitMaxStep   = 1.0
 	fitTolerance = 1e-4
-	// fitMaxPasses: give up rather than loop forever. Fits seen so far took
-	// 12 to 128 passes, even for a chain of 500,000 images, so this leaves
-	// plenty of room while capping a fit that never settles at seconds.
+	// Two heavily voted groups with few votes between them settle slowly:
+	// the fit stops here, by then well under a rank point from the answer.
 	fitMaxPasses = 1_000
 )
 
@@ -69,36 +61,15 @@ func (m *Model) Estimate(f Fitted, imageID int64, tags []int64) Estimate {
 	return Estimate{Strength: strength, Uncertainty: math.Sqrt(variance)}
 }
 
-// match is one vote, seen from one of its images.
 type match struct {
-	opponent int     // the opponent's position in the fit
-	score    float64 // this image's result: 1 won, ½ tie, 0 lost
+	opponent int
+	score    float64
 }
 
-// fitVotes is Fit with the starting assumptions given as their certainties,
-// 1 / adjustmentUncertainty² and 1 / tagUncertainty², and the stopping
-// tolerance given (Fit uses fitTolerance). An image
-// adjustment certainty of 0, with no tags, means no starting assumption:
-// plain textbook Bradley–Terry (maximum likelihood), which the tests compare
-// with published examples.
-//
-// An image's strength is its own adjustment plus its tags' weights. It uses
-// Newton's method one number at a time: each own adjustment, then each tag
-// weight, moves to where its votes and its starting assumption balance,
-// given everything else. For an own adjustment:
-//
-//	balance    = Σ (score − win chance) − adjustment / adjustmentUncertainty²
-//	certainty  = Σ win chance × (1 − win chance) + 1 / adjustmentUncertainty²
-//	adjustment += balance / certainty   (at most fitMaxStep either way)
-//
-// The sums are over the image's votes, where score is 1 for a win, ½ for a
-// tie and 0 for a loss. A tag weight is the same over the votes where only
-// one side has the tag, with tagUncertainty; a tag on both sides cancels out.
-// After each pass, the own adjustments of each group of linked images are
-// shifted to average 0 (see shiftToAverageZero), and passes repeat until
-// nothing moves. At the best guess every balance is 0, and each number's
-// uncertainty is 1/√certainty (a per-number approximation, known as
-// "diagonal Laplace").
+// fitVotes runs Newton's method one number at a time, each own adjustment
+// then each tag weight, then shifts the adjustments of each group of linked
+// images to average 0. An adjPrecision of 0 with no tags is maximum
+// likelihood, with no starting assumption.
 func fitVotes(ctx context.Context, votes []Vote, tagsOf map[int64][]int64, adjPrecision, tagPrecision, tolerance float64) (Fitted, error) {
 	scores := make([]float64, len(votes))
 	position := map[int64]int{}
@@ -113,8 +84,7 @@ func fitVotes(ctx context.Context, votes []Vote, tagsOf map[int64][]int64, adjPr
 		scores[k] = score
 		position[v.Left], position[v.Right] = 0, 0
 	}
-	// Number the images and tags in id order, so vote order can't change the
-	// result.
+	// In id order, so that vote order cannot change the result.
 	ids := slices.Sorted(maps.Keys(position))
 	for i, id := range ids {
 		position[id] = i
@@ -187,13 +157,10 @@ func fitVotes(ctx context.Context, votes []Vote, tagsOf map[int64][]int64, adjPr
 	}
 
 	group, groupCount := connectedGroups(matches)
-	adjustment := make([]float64, len(ids)) // everyone starts average
+	adjustment := make([]float64, len(ids))
 	weight := make([]float64, len(tagIDs))
 	strength := make([]float64, len(ids)) // adjustment + tag weights
-	for pass := 0; ; pass++ {
-		if pass == fitMaxPasses {
-			return Fitted{}, fmt.Errorf("refit did not settle after %d passes", fitMaxPasses)
-		}
+	for range fitMaxPasses {
 		if err := ctx.Err(); err != nil {
 			return Fitted{}, err
 		}
@@ -232,10 +199,11 @@ func fitVotes(ctx context.Context, votes []Vote, tagsOf map[int64][]int64, adjPr
 	out := Fitted{Tags: map[int64]Estimate{}, Adjustments: make(map[int64]Estimate, len(ids))}
 	for i, id := range ids {
 		_, certainty := imageBalance(strength, adjustment, i, matches[i], adjPrecision)
+		// The diagonal Laplace approximation.
 		e := Estimate{Strength: adjustment[i], Uncertainty: 1 / math.Sqrt(certainty)}
 		if !usable(e) {
-			// Only possible without a starting assumption, e.g. for an image
-			// that never lost, whose strength runs off to infinity.
+			// Without a starting assumption, an image that never lost runs
+			// off to infinity.
 			return Fitted{}, fmt.Errorf("the votes can't pin down image %d's strength", id)
 		}
 		out.Adjustments[id] = e
@@ -254,24 +222,21 @@ func fitVotes(ctx context.Context, votes []Vote, tagsOf map[int64][]int64, adjPr
 	return out, nil
 }
 
-// imageBalance is image i's balance and certainty for its own adjustment, at
-// the current strengths (see fitVotes).
 func imageBalance(strength, adjustment []float64, i int, matches []match, priorPrecision float64) (balance, certainty float64) {
 	balance = -adjustment[i] * priorPrecision
 	certainty = priorPrecision
 	for _, m := range matches {
 		gap := strength[i] - strength[m.opponent]
-		// The win chance and 1 − win chance, each computed directly so
-		// neither rounds to 0 while the other is close to 1.
+		// Each computed directly, so that neither rounds to 0 while the
+		// other is close to 1.
 		win, lose := sigmoid(gap), sigmoid(-gap)
-		balance += m.score*lose - (1-m.score)*win // = score − win chance
+		balance += m.score*lose - (1-m.score)*win
 		certainty += win * lose
 	}
 	return balance, certainty
 }
 
-// connectedGroups numbers the groups of images linked by chains of votes:
-// group[i] is image i's group, from 0 to count − 1.
+// connectedGroups numbers the groups of images linked by chains of votes.
 func connectedGroups(matches [][]match) (group []int, count int) {
 	group = make([]int, len(matches))
 	for i := range group {
@@ -299,18 +264,9 @@ func connectedGroups(matches [][]match) (group []int, count int) {
 	return group, count
 }
 
-// shiftToAverageZero moves the own adjustments of each group of linked
-// images, all by the same amount, so they average 0, and their strengths
-// with them.
-//
-// Why that's always a step towards the best guess: moving a whole group
-// changes no gap that any vote sees, so the votes are explained exactly as
-// well; and at the best guess the group's own adjustments average 0 (their
-// balances add up to Σ adjustment / adjustmentUncertainty², and each
-// vote adds equal and opposite amounts to its two images, so that sum is 0).
-// Tag weights don't move. Without a starting assumption only gaps matter at
-// all, and average 0 is just the convention. The one-at-a-time steps are
-// slowest in exactly this direction, so this saves many passes.
+// shiftToAverageZero changes no gap a vote sees, and the best guess averages
+// 0 in each group: the direction the image-by-image steps are slowest in.
+// It relies on every image having the same starting assumption.
 func shiftToAverageZero(adjustment, strength []float64, group []int, groupCount int) {
 	sum := make([]float64, groupCount)
 	size := make([]float64, groupCount)
@@ -325,11 +281,8 @@ func shiftToAverageZero(adjustment, strength []float64, group []int, groupCount 
 	}
 }
 
-// logLikelihood is how well the strengths explain the votes: the log of the
-// chance the model gave each result, added up, with a tie as half a win and
-// half a loss (Weng & Lin 2011, eq. 51). 0 is a perfect fit; more negative
-// is worse. Images missing from strengths count as 0. MetricGate's
-// "deviance" is −2 times this.
+// logLikelihood counts a tie as half a win and half a loss (Weng & Lin 2011,
+// eq. 51).
 func logLikelihood(votes []Vote, strengths map[int64]float64) (float64, error) {
 	total := 0.0
 	for _, v := range votes {

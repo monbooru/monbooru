@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -22,10 +23,15 @@ import (
 
 func rulesStub(t *testing.T, body string) *httptest.Server {
 	t.Helper()
+	return rulesStubAt(t, "v-stub", body)
+}
+
+func rulesStubAt(t *testing.T, version, body string) *httptest.Server {
+	t.Helper()
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
-			_, _ = w.Write([]byte(`{"version":"v-stub"}`))
+			_, _ = w.Write([]byte(`{"version":"` + version + `"}`))
 		case "/api/v1/rules":
 			var asked struct {
 				Names []struct{ Tag, Category string } `json:"names"`
@@ -335,7 +341,7 @@ func TestTheSkipNoteIsMonloadersCondition(t *testing.T) {
 		{"watermark", nil, "stop", "global list: post skipped"},
 	} {
 		r := contract.TagRule{Site: "danbooru", Kind: "booru", Rule: contract.RuleNone, Blacklist: contract.ListGlobal, BlacklistLine: c.line, BlacklistCondition: c.condition, Kept: true}
-		step := siteLane("watermark", "general", r, "", func(string) string { return "" }).Steps[1]
+		step := siteLane("watermark", "general", r, mlWeb{}, func(string) string { return "" }).Steps[1]
 		if step.State != c.state || step.Note != c.note {
 			t.Errorf("%q with condition %v = %s %q, want %s %q", c.line, c.condition, step.State, step.Note, c.state, c.note)
 		}
@@ -456,4 +462,75 @@ func TestTagRulesPanel_DrawsToThePageWidth(t *testing.T) {
 	w = do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules)
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), fmt.Sprintf(`<svg viewBox="0 0 %g `, tpColumns(false, 0).w))
+}
+
+func TestTagRulesPanel_NamesTheSetBehindEachStep(t *testing.T) {
+	stub := rulesStub(t, `{"category_kept":true,"sites":[
+ {"site":"danbooru","kind":"booru","rule":"move","target":"meta:watermark","rule_key":"watermark","rule_list":"global","rule_set":"less-noise","kept":true},
+ {"site":"e621","kind":"booru","rule":"drop","rule_key":"watermark","rule_list":"site","rule_set":"furry","kept":false},
+ {"site":"gelbooru","kind":"booru","rule":"move","target":"meta:watermark","rule_key":"watermark","rule_list":"global","rule_set":"less-noise","kept":true},
+ {"site":"konachan","kind":"booru","rule":"none","rule_list":"site","kept":true},
+ {"site":"pixiv","kind":"booru","rule":"none","mapped_from":["meta"],"kept":true},
+ {"site":"rule34","kind":"booru","rule":"none","kept":true},
+ {"site":"sankaku","kind":"booru","rule":"none","blacklist":"global","blacklist_line":"watermark","blacklist_set":"no-ai","kept":true},
+ {"site":"yandere","kind":"booru","rule":"none","rule_list":"site","category_set":"less-noise","kept":false},
+ {"site":"zerochan","kind":"booru","rule":"none","kept":true},
+ {"site":"ptr","kind":"lookup","rule":"none","kept":true}]}`)
+	srv := newTestServer(t)
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	srv.cfg.Server.MonloaderURL = stub.URL
+	cx := srv.active()
+	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
+
+	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+	for _, want := range []string{
+		">Sites, Rules<", "1 rename, drop", "your rules, then the sets", "2 skip post", "every list", "3 category", "your rules, the sets",
+		">all sites<", "less-noise → ", "meta:watermark",
+		">e621<", "furry: ", ">drop<",
+		">sankaku<", "no-ai: post skipped",
+		">yandere<", "less-noise: post sent without it",
+		">konachan<", "2 other sites",
+		`href="` + stub.URL + `/rules?q=watermark"`,
+		`href="` + stub.URL + `/rules?q=watermark&amp;site=e621"`,
+		`href="` + stub.URL + `/rules?q=watermark&amp;site=konachan"`,
+		`href="` + stub.URL + `/sites?site=pixiv"`,
+	} {
+		wantIn(t, body, want)
+	}
+	for _, gone := range []string{"/settings", "1 mappings", ">tag rule", ">rule34<", ">zerochan<"} {
+		wantNotIn(t, body, gone)
+	}
+}
+
+func TestTagRulesPanel_AMonloaderFromV1_16LinksToItsPages(t *testing.T) {
+	for _, c := range []struct {
+		version string
+		pages   bool
+	}{{"v1.16.0", true}, {"v1.15.1", false}} {
+		stub := rulesStubAt(t, c.version, rulesAnswer)
+		srv := newTestServer(t)
+		pairPeer(srv, "monloader")
+		srv.cfg.Monloader.APIURL = stub.URL
+		srv.cfg.Monloader.APIToken = "tok"
+		srv.cfg.Server.MonloaderURL = stub.URL
+		tag := mustTag(t, srv.active().TagSvc, "watermark", srv.active().GeneralCategoryID)
+		srv.ml.Refresh(context.Background())
+		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+		if got := strings.Contains(body, `href="`+stub.URL+`/rules?q=watermark&amp;site=danbooru"`); got != c.pages {
+			t.Errorf("%s: links to the Rules page = %v, want %v", c.version, got, c.pages)
+		}
+		if got := strings.Contains(body, "site=danbooru&amp;tab=mapping"); got == c.pages {
+			t.Errorf("%s: links to the Settings tab = %v, want %v", c.version, got, !c.pages)
+		}
+	}
+}
+
+func TestVersionAtLeast(t *testing.T) {
+	for v, want := range map[string]bool{"v1.16.0": true, "v1.16.0-rc1": true, "v2.0.0": true, "1.17.3": true, "v1.15.1": false, "v0.99.0": false, "v-stub": false, "dev": false, "": false} {
+		if got := versionAtLeast(v, 1, 16); got != want {
+			t.Errorf("versionAtLeast(%q) = %v", v, got)
+		}
+	}
 }

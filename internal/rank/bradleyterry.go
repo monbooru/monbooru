@@ -5,22 +5,17 @@ import (
 	"math"
 )
 
-// Settings are Bradley–Terry's tunable values.
 type Settings struct {
-	// StartUncertainty is a brand-new image's uncertainty, for an image with
-	// the library's average number of tags, in strength units. There's no
-	// standard value; 2 (RD ≈ 347) is close to Glicko-2's starting RD of 350.
+	// The standard deviation of a new image with the library's average number
+	// of tags; 2 is close to Glicko-2's starting deviation of 350 points.
 	StartUncertainty float64
-	// TagShare is how much of that starting variance comes from the image's
-	// tags, between 0 and 1: how much of an image's appeal its tags are
-	// assumed to explain. The rest is the image's own adjustment. Starting
-	// from an overall variance and splitting it between a model's parts
-	// follows Zhang, Naughton, Bondell & Reich (2022), "Bayesian Regression
-	// Using a Prior on the Model Fit: The R2-D2 Shrinkage Prior".
+	// How much of the starting variance comes from the tags, between 0 and 1.
+	// Splitting an overall variance between a model's parts follows Zhang,
+	// Naughton, Bondell & Reich (2022), "Bayesian Regression Using a Prior on
+	// the Model Fit: The R2-D2 Shrinkage Prior".
 	TagShare float64
-	// PerfVariance is how much a single vote varies around the true
-	// strengths, for the quick update (Weng & Lin's β²). At ½, the quick
-	// update predicts like the refit once both images are certain.
+	// Weng & Lin's beta squared; at 0.5 the quick update predicts like the
+	// refit once both images are certain.
 	PerfVariance float64
 }
 
@@ -30,7 +25,6 @@ func DefaultSettings() Settings {
 	return Settings{StartUncertainty: 2, TagShare: 0.75, PerfVariance: 0.5}
 }
 
-// Model is Bradley–Terry with a given set of settings, for one library.
 type Model struct {
 	settings Settings
 	// adjustmentUncertainty and tagUncertainty are how unsure we are, before
@@ -39,14 +33,9 @@ type Model struct {
 	adjustmentUncertainty, tagUncertainty float64
 }
 
-// New returns Bradley–Terry with the given settings, for a library whose
-// images have averageTags tags on average, or an error if they aren't
-// usable. The tags' share of the starting variance is spread evenly over the
-// average image's tags, so every tag starts equally unsure.
-//
-// In a library without tags, there's no average to spread the tags' share
-// over, so a tag's uncertainty falls back to the whole share, as if images
-// averaged one tag.
+// New spreads the tags' share of the starting variance evenly over
+// averageTags, the library's average number of tags per image. At 0 a tag
+// gets the whole share.
 func New(settings Settings, averageTags float64) (*Model, error) {
 	if !positiveFinite(settings.StartUncertainty) {
 		return nil, fmt.Errorf("start uncertainty must be a positive number, got %v", settings.StartUncertainty)
@@ -72,28 +61,20 @@ func New(settings Settings, averageTags float64) (*Model, error) {
 	}, nil
 }
 
-// positiveFinite is false for NaN too, since NaN > 0 is false.
 func positiveFinite(x float64) bool { return x > 0 && !math.IsInf(x, 1) }
 
-// usable reports whether e is a real estimate: a finite strength and a
-// positive, finite uncertainty.
 func usable(e Estimate) bool {
 	return !math.IsNaN(e.Strength) && !math.IsInf(e.Strength, 0) && positiveFinite(e.Uncertainty)
 }
 
-// Start is a brand-new image with the given number of tags, before any
-// votes: "probably average", strength 0. Its variance is the sum of its
-// parts' variances.
 func (m *Model) Start(tags int) Estimate {
 	a, t := m.adjustmentUncertainty, m.tagUncertainty
 	return Estimate{Strength: 0, Uncertainty: math.Sqrt(a*a + float64(tags)*t*t)}
 }
 
-// sigmoid is 1 / (1 + e^(−x)): the chance that an image beats one x weaker.
 func sigmoid(x float64) float64 { return 1 / (1 + math.Exp(-x)) }
 
-// logSigmoid is log(sigmoid(x)), written so a huge gap gives a finite answer
-// instead of log(0).
+// logSigmoid stays finite where log(sigmoid(x)) would be log(0).
 func logSigmoid(x float64) float64 {
 	if x >= 0 {
 		return -math.Log1p(math.Exp(-x))
