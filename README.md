@@ -173,6 +173,8 @@ These cover monbooru and its companion repos ([monloader](https://github.com/mon
 
 Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helped once or many times, and special thanks to [@gary-host-laptop](https://github.com/gary-host-laptop), [@CeareDelafont](https://github.com/CeareDelafont) and [@IkariDevGIT](https://github.com/IkariDevGIT) for their outstanding contributions.
 
+<a href="CONTRIBUTORS.md"><img src="/.github/assets/contributors.svg" alt="Avatars of everyone listed in CONTRIBUTORS"/></a>
+
 Thanks to tamaki for the mon-chan visuals.
 
 Thanks to [Danbooru](https://danbooru.donmai.us/) for shaping the booru style, and to [Hydrus Network](https://hydrusnetwork.github.io/hydrus/) a precursor in personal image and tag management that inspired monbooru.
