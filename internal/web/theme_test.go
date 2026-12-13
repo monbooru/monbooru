@@ -651,3 +651,13 @@ func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 		wantIn(t, do(srv, "GET", "/").Body.String(), `<meta name="color-scheme" content="`+want+`">`)
 	}
 }
+
+func TestTheStylesheetReadsNoThemeVariableAsAURL(t *testing.T) {
+	css, err := fs.ReadFile(webFS.FS, "static/main.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lines := webui.ThemeVarsAsURL(string(css)); len(lines) != 0 {
+		t.Errorf("main.css reads a theme variable where a browser fetches or prints it, lines %v", lines)
+	}
+}
