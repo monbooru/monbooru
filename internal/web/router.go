@@ -114,6 +114,10 @@ type Server struct {
 
 	themes *webui.Themes
 
+	// failed keeps, by "worker/model", why a model's last check failed.
+	installMu sync.Mutex
+	failed    map[string]string
+
 	peers *plugins.Peers
 
 	win pairWindow
@@ -686,6 +690,10 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /internal/plugin/relay", s.pluginRelay)
 	rt.free("GET "+pluginMountPrefix+"{name}/", s.pluginMount)
 	rt.free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
+
+	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, true)))
+	rt.free("PUT /api/v1/install/themes/{name}", s.notePeerAddress(s.installAuth(s.installThemePut, false)))
+	rt.free("POST /api/v1/install/themes/{name}/remove", s.notePeerAddress(s.installAuth(s.installThemeRemove, false)))
 
 	// A mux of its own so the API subtree takes the read mode. The
 	// methods are spelled out: a bare "/api/v1/" conflicts with "GET /".

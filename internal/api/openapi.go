@@ -1068,6 +1068,34 @@ func buildSpec(baseURL string) map[string]any {
 						"200": map[string]any{"description": "Every tagger found under paths.model_path or configured, in the Settings order", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Tagger"}}}}},
 					}),
 			},
+			"/install": map[string]any{
+				"get": op("Read what monloader may install here", "installState",
+					nil,
+					map[string]any{
+						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, listed_plugins and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, partial or failing, and enabled)", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object"}}}},
+						"403": resp("Any token but monloader's paired one: install_not_allowed", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/themes/{name}": map[string]any{
+				"put": op("Install a theme sent by monloader", "installTheme",
+					[]map[string]any{pathParam("name", "The theme's folder name, as the registry names it; light and dark are refused")},
+					map[string]any{
+						"204": map[string]any{"description": "Written through a temporary folder; it is in the theme picker at once"},
+						"403": resp("Installs are off, or not monloader's paired token", "#/components/schemas/Error"),
+						"409": resp("read_only: the themes folder cannot be written", "#/components/schemas/Error"),
+						"413": resp("The tar is over 1 MiB", "#/components/schemas/Error"),
+						"422": resp("A link, a file a theme does not hold, a name twice, a theme.css the check refuses, an image that is not a PNG, or a built-in's name", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/themes/{name}/remove": map[string]any{
+				"post": op("Remove a theme monloader installed", "removeTheme",
+					[]map[string]any{pathParam("name", "The theme's folder name")},
+					map[string]any{
+						"204": map[string]any{"description": "The folder is gone"},
+						"404": resp("No such theme, or a built-in", "#/components/schemas/Error"),
+						"409": resp("in_use: the theme is the one in use", "#/components/schemas/Error"),
+					}),
+			},
 		},
 	}
 	declareRequestErrors(spec["paths"].(map[string]any))
