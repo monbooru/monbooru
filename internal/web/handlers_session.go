@@ -246,6 +246,7 @@ type relationCompareFacts struct {
 	ResolutionW     int64
 	ResolutionH     int64
 	FileSize        int64
+	Path            string
 	AddedAt         string
 	TagCount        int
 	UniqueTags      []compareTag
@@ -285,6 +286,7 @@ func scanCompareFacts(cx *library.Gallery, id int64, dst *relationCompareFacts) 
 		return err
 	}
 	dst.AddedAt = humanISODate(addedAt)
+	dst.Path = canonical
 	if dot := strings.LastIndexByte(canonical, '.'); dot >= 0 {
 		dst.Format = strings.ToLower(canonical[dot:])
 	}
