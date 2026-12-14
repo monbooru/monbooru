@@ -674,8 +674,8 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 		srv.settingsThemeRemovePost(rr, pluginFormRequest("/settings/plugins/theme/remove", "theme="+v))
 		return rr
 	}
-	if rr := post("dusk"); rr.Code != http.StatusNoContent || rr.Header().Get("HX-Refresh") != "true" {
-		t.Errorf("remove dusk = %d %q", rr.Code, rr.Body.String())
+	if rr := post("dusk"); rr.Code != http.StatusNoContent || rr.Header().Get("HX-Refresh") != "true" || !strings.Contains(rr.Header().Get("HX-Trigger"), "Removed theme dusk.") {
+		t.Errorf("remove dusk = %d %q, trigger %q", rr.Code, rr.Body.String(), rr.Header().Get("HX-Trigger"))
 	}
 	if _, err := os.Stat(filepath.Join(srv.themesDir(), "dusk.css")); !os.IsNotExist(err) {
 		t.Errorf("dusk.css stays: %v", err)

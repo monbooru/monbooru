@@ -111,6 +111,7 @@ func (s *Server) settingsThemeRemovePost(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	logx.Infof("settings: theme %q removed", name)
+	setFlashHeader(w, "Removed theme "+name+".", "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }
