@@ -36,13 +36,17 @@ func (s *Server) taggerSetRules(name string) []tagger.SetMapping {
 	return out
 }
 
-func (s *Server) taggerSetsAll() []contract.TaggerRule {
+func (s *Server) taggerSetsAll() []contract.TaggerRule { return s.taggerSets(false) }
+
+// taggerSets asks monloader again when fresh is set, and its answer serves
+// the next tag jobs too.
+func (s *Server) taggerSets(fresh bool) []contract.TaggerRule {
 	if s.ml == nil || !s.pairedWith(monloader.App) || s.ml.Paused() || !s.ml.Usable() {
 		return nil
 	}
 	s.tsets.mu.Lock()
 	defer s.tsets.mu.Unlock()
-	if !s.tsets.at.IsZero() && time.Since(s.tsets.at) < taggerSetsFresh {
+	if !fresh && !s.tsets.at.IsZero() && time.Since(s.tsets.at) < taggerSetsFresh {
 		return s.tsets.rules
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

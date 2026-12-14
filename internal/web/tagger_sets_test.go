@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 )
 
 func TestTaggingAsksMonloaderForTheSetsRulesOnceAWhile(t *testing.T) {
@@ -51,5 +53,44 @@ func TestTaggingAsksMonloaderForTheSetsRulesOnceAWhile(t *testing.T) {
 	}
 	if n := calls.Load(); n != 2 {
 		t.Errorf("asked %d times, want a second call once the window passed", n)
+	}
+}
+
+func TestTheMappingsPanelAsksMonloaderFresh(t *testing.T) {
+	var calls atomic.Int32
+	var category atomic.Value
+	category.Store("medium")
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			_, _ = w.Write([]byte(`{"version":"v1.16.0"}`))
+		case "/api/v1/rules/taggers":
+			calls.Add(1)
+			_, _ = w.Write([]byte(`{"rules":[{"set":"example","tagger":"wd-swinv2","label":"monochrome","category":"` + category.Load().(string) + `"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(stub.Close)
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	if got := srv.taggerSetRules("wd-swinv2"); len(got) != 1 || got[0].Category != "medium" {
+		t.Fatalf("first answer: %+v", got)
+	}
+	category.Store("meta")
+	body := mustGetBody(t, srv, "/settings/tagger/wd-swinv2/labels?q=monochrome")
+	wantIn(t, body, "meta")
+	wantIn(t, body, "set example")
+	if n := calls.Load(); n != 2 {
+		t.Errorf("monloader asked %d times, want the panel to ask again within the window", n)
+	}
+	if got := srv.taggerSetRules("wd-swinv2"); len(got) != 1 || got[0].Category != "meta" {
+		t.Errorf("a tag job after the panel reads %+v, want the panel's answer", got)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("monloader asked %d times, want the tag job to keep the cache", n)
 	}
 }

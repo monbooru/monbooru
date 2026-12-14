@@ -496,6 +496,7 @@ func (s *Server) settingsTaggerLabelsGet(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "tagger not found", http.StatusNotFound)
 		return
 	}
+	s.taggerSets(true)
 	s.renderTaggerLabels(w, r, inst)
 }
 
