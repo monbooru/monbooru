@@ -384,48 +384,83 @@ var installIdle = 60 * time.Second
 // installWake bounds the wait for an on-demand worker to come up.
 var installWake = 9 * time.Minute
 
+type installRefusal struct {
+	status int
+	code   string
+	msg    string
+}
+
+func (e *installRefusal) Error() string { return e.msg }
+
+// writeInstallError writes a refusal as it is and a worker's answer through
+// workerAnswer.
+func writeInstallError(w http.ResponseWriter, err error) {
+	var ir *installRefusal
+	if errors.As(err, &ir) {
+		contract.WriteError(w, ir.status, ir.code, ir.msg)
+		return
+	}
+	workerAnswer(w, err)
+}
+
 // installTarget reads W, M and F against monbooru's own list, W's catalog
 // and M's files, and gets W up, before anything reaches the worker.
 func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool) (pool *tagger.Pool, wv tagger.WorkerView, ok bool) {
-	pool = tagger.CurrentPool()
-	name, model := r.PathValue("worker"), r.PathValue("model")
-	i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == name })
-	if i < 0 {
-		contract.WriteError(w, http.StatusNotFound, "unknown_worker", fmt.Sprintf("no worker %q", name))
+	pool, wv, entry, err := findTarget(r.PathValue("worker"), r.PathValue("model"), file)
+	if err == nil && file && !slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.Filename == r.PathValue("file") }) {
+		err = &installRefusal{http.StatusNotFound, "unknown_file", fmt.Sprintf("%s/%s has no file %q", wv.Name, entry.Name, r.PathValue("file"))}
+	}
+	if err == nil && file && r.ContentLength < 0 {
+		err = &installRefusal{http.StatusLengthRequired, "length_required", "send the file's length"}
+	}
+	if err == nil {
+		err = readyTarget(r.Context(), pool, wv)
+	}
+	if err != nil {
+		writeInstallError(w, err)
 		return nil, wv, false
 	}
-	wv = pool.Workers()[i]
+	return pool, wv, true
+}
+
+// findTarget reads W against monbooru's own list and M against W's catalog,
+// or, without a file to send, against the models W lists too.
+func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
+	pool := tagger.CurrentPool()
+	i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == name })
+	if i < 0 {
+		return nil, tagger.WorkerView{}, worker.CatalogEntry{}, &installRefusal{http.StatusNotFound, "unknown_worker", fmt.Sprintf("no worker %q", name)}
+	}
+	wv := pool.Workers()[i]
 	catalog := pool.WorkerCatalog(name)
 	j := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == model })
 	inModels := slices.ContainsFunc(wv.Models, func(m worker.Model) bool { return m.Name == model })
 	if j < 0 && (file || !inModels) {
-		contract.WriteError(w, http.StatusNotFound, "unknown_model", fmt.Sprintf("%s lists no model %q", name, model))
-		return nil, wv, false
+		return nil, wv, worker.CatalogEntry{}, &installRefusal{http.StatusNotFound, "unknown_model", fmt.Sprintf("%s lists no model %q", name, model)}
 	}
-	if file && !slices.ContainsFunc(catalog[j].Files, func(f worker.CatalogFile) bool { return f.Filename == r.PathValue("file") }) {
-		contract.WriteError(w, http.StatusNotFound, "unknown_file", fmt.Sprintf("%s/%s has no file %q", name, model, r.PathValue("file")))
-		return nil, wv, false
+	var entry worker.CatalogEntry
+	if j >= 0 {
+		entry = catalog[j]
 	}
-	if file && r.ContentLength < 0 {
-		contract.WriteError(w, http.StatusLengthRequired, "length_required", "send the file's length")
-		return nil, wv, false
-	}
+	return pool, wv, entry, nil
+}
+
+// readyTarget refuses a paused or offline worker and wakes an on-demand
+// one.
+func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) error {
 	switch installWorkerState(wv) {
 	case "paused":
-		contract.WriteError(w, http.StatusConflict, "worker_paused", name+" is paused")
-		return nil, wv, false
+		return &installRefusal{http.StatusConflict, "worker_paused", wv.Name + " is paused"}
 	case "offline":
-		contract.WriteError(w, http.StatusConflict, "worker_offline", name+" does not answer")
-		return nil, wv, false
+		return &installRefusal{http.StatusConflict, "worker_offline", wv.Name + " does not answer"}
 	case "asleep":
-		ctx, cancel := context.WithTimeout(r.Context(), installWake)
+		ctx, cancel := context.WithTimeout(ctx, installWake)
 		defer cancel()
-		if err := pool.Wake(ctx, []string{name}, nil); err != nil {
-			contract.WriteError(w, http.StatusGatewayTimeout, "worker_asleep", name+" did not come up: "+err.Error())
-			return nil, wv, false
+		if err := pool.Wake(ctx, []string{wv.Name}, nil); err != nil {
+			return &installRefusal{http.StatusGatewayTimeout, "worker_asleep", wv.Name + " did not come up: " + err.Error()}
 		}
 	}
-	return pool, wv, true
+	return nil
 }
 
 // workerAnswer writes the worker's refusal as it is when it is one the
@@ -518,38 +553,60 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model := r.PathValue("model")
-	others := 0
-	for _, v := range pool.Workers() {
-		if v.Name != wv.Name && slices.ContainsFunc(v.Models, func(m worker.Model) bool { return m.Name == model && m.Ready }) && pool.Failing(v.Name, model) == "" {
-			others++
-		}
-	}
-	if s.taggerEnabled()[model] && others == 0 {
-		contract.WriteError(w, http.StatusConflict, "enabled", model+" is enabled and "+wv.Name+" holds its last working copy")
-		return
-	}
-	res, err := s.jobs.Reserve()
-	if err != nil {
-		contract.WriteError(w, http.StatusConflict, "job_running", "a job is running; try again when it finishes")
-		return
-	}
-	defer res.Release()
 	client, _ := pool.InstallClient(wv.Name)
-	if err := client.DeleteModel(r.Context(), model); err != nil {
-		workerAnswer(w, err)
+	if err := s.removeModel(r.Context(), pool, wv.Name, model, true, func() error { return client.DeleteModel(r.Context(), model) }); err != nil {
+		writeInstallError(w, err)
 		return
-	}
-	pool.SetFailing(wv.Name, model, "")
-	pool.Refresh(r.Context())
-	if others == 0 {
-		if err := s.withConfig(func(c *config.Config) error {
-			c.Tagger.Taggers = slices.DeleteFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == model })
-			return nil
-		}); err != nil {
-			contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
-			return
-		}
 	}
 	logx.Infof("install: removed %s from %s for monloader", model, wv.Name)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// removeModel removes model from the worker name through remove, holding
+// the job runner's reservation so no job sends it frames meanwhile. An
+// enabled tagger whose last working copy goes is turned off with turnOff,
+// refused without; its entry goes once no other worker holds it.
+func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model string, turnOff bool, remove func() error) error {
+	others, holders := 0, 0
+	for _, v := range pool.Workers() {
+		i := slices.IndexFunc(v.Models, func(m worker.Model) bool { return m.Name == model })
+		if v.Name == name || i < 0 {
+			continue
+		}
+		holders++
+		if v.Models[i].Ready && pool.Failing(v.Name, model) == "" {
+			others++
+		}
+	}
+	last := s.taggerEnabled()[model] && others == 0
+	if last && !turnOff {
+		return &installRefusal{http.StatusConflict, "enabled", model + " is enabled and " + name + " holds its last working copy"}
+	}
+	res, err := s.jobs.Reserve()
+	if err != nil {
+		return &installRefusal{http.StatusConflict, "job_running", "a job is running; try again when it finishes"}
+	}
+	defer res.Release()
+	if err := remove(); err != nil {
+		return err
+	}
+	pool.SetFailing(name, model, "")
+	pool.Refresh(ctx)
+	if holders > 0 && !last {
+		return nil
+	}
+	if err := s.withConfig(func(c *config.Config) error {
+		if holders == 0 {
+			c.Tagger.Taggers = slices.DeleteFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == model })
+		} else if i := slices.IndexFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == model }); i >= 0 {
+			c.Tagger.Taggers[i].Enabled = false
+		}
+		return nil
+	}); err != nil {
+		return &installRefusal{http.StatusInternalServerError, "internal_error", err.Error()}
+	}
+	if last {
+		logx.Infof("settings: tagger %q turned off, its last working copy removed from %s", model, name)
+	}
+	return nil
 }
