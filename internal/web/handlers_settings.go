@@ -59,7 +59,7 @@ type settingsData struct {
 	DesktopFolders     []string
 	Desktop            desktop.Integration
 	DesktopPower       webui.DesktopPower
-	PluginsRepoURL     string
+	RegistryURL        string
 	// MLRegistry is monloader's Registry tab, when a paired monloader of
 	// v1.16.0 or later has its browser address set.
 	MLRegistry       string
@@ -142,7 +142,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		DesktopFolders:     s.availableFolders(),
 		Desktop:            s.desktopIntegration(),
 		DesktopPower:       s.desktopPower(r),
-		PluginsRepoURL:     pluginsRepoURL(RepoURL),
+		RegistryURL:        registryURL(RepoURL),
 		MLRegistry:         s.monloaderRegistry(),
 		BooruEndpoints:     s.booruEndpoints(r),
 		TokenRevokeNotes:   tokenRevokeNotes(),
@@ -151,9 +151,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // The registry sits beside this repository on whichever forge serves it.
-func pluginsRepoURL(repo string) string {
+func registryURL(repo string) string {
 	repo = strings.TrimRight(repo, "/")
-	return repo[:strings.LastIndex(repo, "/")+1] + "monbooru-plugins"
+	return repo[:strings.LastIndex(repo, "/")+1] + "registry"
 }
 
 func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {

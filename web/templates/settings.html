@@ -748,7 +748,7 @@
       {{else}}
       <p class="field-hint">No tagger in the workers' models folders.</p>
       {{end}}
-      <p class="field-hint" id="tagger-registry">More taggers: see <code>TAGGERS.md</code> in the <a href="{{.PluginsRepoURL}}" target="_blank" rel="noopener">monbooru-plugins</a> registry.{{with .MLRegistry}} <a href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get taggers in monloader's Registry ↗</a>{{end}}</p>
+      <p class="field-hint" id="tagger-registry">More taggers: see the <a href="{{.RegistryURL}}/tree/main/taggers" target="_blank" rel="noopener">taggers folder</a> of the registry.{{with .MLRegistry}} <a href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get taggers in monloader's Registry ↗</a>{{end}}</p>
     </div>
     {{end}}
     {{range $rows}}{{if and .Installed (not .Malformed)}}

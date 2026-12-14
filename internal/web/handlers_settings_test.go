@@ -147,13 +147,13 @@ func TestLocalWorkerToggleKeepsAnEnvPinnedKey(t *testing.T) {
 	}
 }
 
-func TestPluginsRepoURL_SitsBesideTheRepository(t *testing.T) {
+func TestRegistryURL_SitsBesideTheRepository(t *testing.T) {
 	for repo, want := range map[string]string{
-		"https://github.com/monbooru/monbooru":  "https://github.com/monbooru/monbooru-plugins",
-		"https://github.com/monbooru/monbooru/": "https://github.com/monbooru/monbooru-plugins",
+		"https://github.com/monbooru/monbooru":  "https://github.com/monbooru/registry",
+		"https://github.com/monbooru/monbooru/": "https://github.com/monbooru/registry",
 	} {
-		if got := pluginsRepoURL(repo); got != want {
-			t.Errorf("pluginsRepoURL(%q) = %q, want %q", repo, got, want)
+		if got := registryURL(repo); got != want {
+			t.Errorf("registryURL(%q) = %q, want %q", repo, got, want)
 		}
 	}
 }
