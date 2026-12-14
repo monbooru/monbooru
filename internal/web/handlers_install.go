@@ -606,7 +606,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 		return &installRefusal{http.StatusInternalServerError, "internal_error", err.Error()}
 	}
 	if last {
-		logx.Infof("settings: tagger %q turned off, its last working copy removed from %s", model, name)
+		logx.Infof("install: turned off tagger %q, its last working copy removed from %s", model, name)
 	}
 	return nil
 }
