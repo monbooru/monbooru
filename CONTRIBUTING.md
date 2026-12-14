@@ -299,8 +299,8 @@ References:
 - [Pairing](https://monbooru.github.io/mondocs/addons/pairing.html)
 - [Plugins: button kinds and installing](https://monbooru.github.io/mondocs/addons/plugins.html)
 - [Themes: making your own and the variables](https://monbooru.github.io/mondocs/advanced/themes.html)
-- [simple-edit, an example plugin](https://github.com/monbooru/monbooru-plugins/tree/main/examples/simple-edit)
-- [The shipped themes, as examples](https://github.com/monbooru/monbooru-plugins/tree/main/themes)
+- [simple-edit, an example plugin](https://github.com/monbooru/registry/tree/main/examples/plugins/simple-edit)
+- [A starter theme, every variable commented](https://github.com/monbooru/registry/tree/main/examples/themes/starter)
 
 ## Credit
 
