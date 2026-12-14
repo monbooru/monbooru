@@ -690,6 +690,8 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, true)))
 	rt.free("PUT /api/v1/install/themes/{name}", s.notePeerAddress(s.installAuth(s.installThemePut, false)))
 	rt.free("POST /api/v1/install/themes/{name}/remove", s.notePeerAddress(s.installAuth(s.installThemeRemove, false)))
+	rt.free("PUT /api/v1/install/plugins/{name}", s.notePeerAddress(s.installAuth(s.installPluginPut, false)))
+	rt.free("POST /api/v1/install/plugins/{name}/remove", s.notePeerAddress(s.installAuth(s.installPluginRemove, false)))
 	rt.free("PUT /api/v1/install/workers/{worker}/models/{model}/files/{file}", s.notePeerAddress(s.installAuth(s.installModelFile, false)))
 	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/check", s.notePeerAddress(s.installAuth(s.installModelCheck, false)))
 	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.notePeerAddress(s.installAuth(s.installModelRemove, false)))

@@ -128,6 +128,9 @@ type installView struct {
 func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
 	v := installView{Allowed: true, Version: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH,
 		Themes: s.installThemes(), Plugins: s.installPlugins(), ListedPlugins: map[string]listedPlugin{}, Workers: s.installWorkers()}
+	for name, a := range listedPlugins() {
+		v.ListedPlugins[name] = listedPlugin(a)
+	}
 	contract.WriteJSON(w, http.StatusOK, v)
 }
 

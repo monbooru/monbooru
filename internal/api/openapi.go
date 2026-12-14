@@ -1087,6 +1087,25 @@ func buildSpec(baseURL string) map[string]any {
 						"422": resp("A link, a file a theme does not hold, a name twice, a theme.css the check refuses, an image that is not a PNG, or a built-in's name", "#/components/schemas/Error"),
 					}),
 			},
+			"/install/plugins/{name}": map[string]any{
+				"put": op("Install a plugin this release lists", "installPlugin",
+					[]map[string]any{pathParam("name", "The plugin's name, as the registry names it")},
+					map[string]any{
+						"204": map[string]any{"description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled"},
+						"409": resp("running: the plugin runs; read_only: the plugins folder cannot be written", "#/components/schemas/Error"),
+						"413": resp("The archive is over 64 MiB", "#/components/schemas/Error"),
+						"422": resp("not_listed: no asset of this release for this platform; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, or over 256 MiB unpacked", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/plugins/{name}/remove": map[string]any{
+				"post": op("Remove an installed plugin", "removePlugin",
+					[]map[string]any{pathParam("name", "The plugin's folder name")},
+					map[string]any{
+						"204": map[string]any{"description": "The folder is gone"},
+						"404": resp("No such plugin folder", "#/components/schemas/Error"),
+						"409": resp("running: stop it first", "#/components/schemas/Error"),
+					}),
+			},
 			"/install/workers/{worker}/models/{model}/files/{file}": map[string]any{
 				"put": op("Send a model file to a worker", "installModelFile",
 					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model of that worker's catalog"), pathParam("file", "One of that model's files in the catalog")},
