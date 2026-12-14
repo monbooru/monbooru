@@ -41,10 +41,16 @@ type taggerRow struct {
 	HostCommand         string
 	// The browser fetches these itself, which keeps the server's
 	// no-outbound-request promise.
-	Files     []worker.CatalogFile
-	TargetDir string
-	// LocalFolder is a folder of this name under model_path.
-	LocalFolder bool
+	Files       []worker.CatalogFile
+	TargetDir   string
+	DeleteLines []deleteLine
+}
+
+// deleteLine is a worker holding a tagger in its Delete dialog: Reason says
+// why it cannot delete there, empty when it can.
+type deleteLine struct {
+	Worker, URL, Dot, Reason, Dir string
+	Local, OnDemand, Asleep       bool
 }
 
 func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, entry *worker.CatalogEntry) taggerRow {
@@ -59,8 +65,81 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
 		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
 		Installed:           true,
-		LocalFolder:         isDir(filepath.Join(s.modelPath(), t.Name)),
+		DeleteLines:         s.deleteLines(t.Name, t.Enabled),
 	}
+}
+
+// deleteLines are the workers that hold name, with a line for this
+// machine's folder under model_path while no running local worker lists
+// it, as that folder is removed with the worker off.
+func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
+	pool := tagger.CurrentPool()
+	views := pool.Workers()
+	works := func(v tagger.WorkerView) bool {
+		return slices.ContainsFunc(v.Models, func(m worker.Model) bool { return m.Name == name && m.Ready }) && pool.Failing(v.Name, name) == ""
+	}
+	working := 0
+	for _, v := range views {
+		working += btoi(works(v))
+	}
+	dir := filepath.Join(s.modelPath(), name)
+	var out []deleteLine
+	local := false
+	for _, v := range views {
+		holds := slices.ContainsFunc(v.Models, func(m worker.Model) bool { return m.Name == name })
+		if v.Local && isDir(dir) {
+			holds, local = true, true
+		}
+		if !holds {
+			continue
+		}
+		dot, _ := workerState(v)
+		l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Dir: dir}
+		switch state := installWorkerState(v); {
+		case v.Local:
+		case state == "paused":
+			l.Reason = "paused"
+		case state == "offline":
+			l.Reason = "offline"
+		case s.oldWorker(v, pool.WorkerCatalog(v.Name)):
+			l.Reason = "needs monworker v1.1.0"
+		case !v.Info.ModelsWritable:
+			l.Reason = "read-only"
+		default:
+			l.Asleep = state == "asleep"
+		}
+		if l.Reason == "" && enabled && working-btoi(works(v)) == 0 {
+			l.Reason = "disable it first"
+		}
+		out = append(out, l)
+	}
+	if !local && isDir(dir) {
+		l := deleteLine{Worker: tagger.LocalWorker, Dot: "paused", Local: true, Dir: dir}
+		if enabled && working == 0 {
+			l.Reason = "disable it first"
+		}
+		out = append([]deleteLine{l}, out...)
+	}
+	return out
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// oldWorker is a monworker without the delete route: one that answered a
+// delete with 404 or 405 at the version it runs now, or whose catalog, as
+// before v1.1.0, gives no file a sha256.
+func (s *Server) oldWorker(v tagger.WorkerView, catalog []worker.CatalogEntry) bool {
+	if at, ok := s.noDelete.Load(v.Name); ok && at == v.Info.Version {
+		return true
+	}
+	return len(catalog) > 0 && !slices.ContainsFunc(catalog, func(e worker.CatalogEntry) bool {
+		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
+	})
 }
 
 func taggerConfigSummary(inst config.TaggerInstance, totalGalleries, ruleCount int) string {
@@ -849,47 +928,70 @@ func (s *Server) reconcileTaggers() {
 	}
 }
 
+// settingsTaggerDeletePost removes the tagger from one worker, on this
+// machine by removing its folder under model_path, so it works with the
+// local worker off.
 func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request) {
-	name, ok := pathTaggerName(w, r)
+	name, ok := taggerNameAndForm(w, r)
 	if !ok {
 		return
 	}
-	s.cfgMu.RLock()
-	for _, t := range s.cfg.Tagger.Taggers {
-		if t.Name == name && t.Enabled {
-			s.cfgMu.RUnlock()
-			writeInlineFlash(w, "err", "Disable tagger "+name+" before deleting it.")
+	on := cmp.Or(r.FormValue("worker"), tagger.LocalWorker)
+	pool := tagger.CurrentPool()
+	var remove func() error
+	if on == tagger.LocalWorker {
+		dir := filepath.Join(s.modelPath(), name)
+		remove = func() error { return os.RemoveAll(dir) }
+	} else {
+		p, wv, _, err := findTarget(on, name, false)
+		if err == nil {
+			err = readyTarget(r.Context(), p, wv)
+		}
+		if err != nil {
+			s.deleteRefused(w, name, on, wv.Info.Version, err)
 			return
 		}
+		client, _ := p.InstallClient(on)
+		remove = func() error { return client.DeleteModel(r.Context(), name) }
 	}
-	// Not through modelPath: a second RLock deadlocks behind a waiting
-	// writer.
-	dir := filepath.Join(s.cfg.Paths.ModelPath, name)
-	s.cfgMu.RUnlock()
-	// A running job may still be sending this tagger's frames.
-	res, err := s.jobs.Reserve()
-	if err != nil {
-		writeInlineFlash(w, "err", "A job is running; try again when it finishes.")
+	if err := s.removeModel(r.Context(), pool, on, name, false, remove); err != nil {
+		version := ""
+		if i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == on }); i >= 0 {
+			version = pool.Workers()[i].Info.Version
+		}
+		s.deleteRefused(w, name, on, version, err)
 		return
 	}
-	defer res.Release()
-	// The folder goes first: an entry dropped before a failed removal
-	// leaves memory and the TOML disagreeing.
-	if err := os.RemoveAll(dir); err != nil {
-		logx.Warnf("delete tagger %q: remove %q: %v", name, dir, err)
-		writeInlineFlash(w, "err", "Could not delete the tagger folder: "+err.Error())
-		return
-	}
-	if err := s.withConfig(func(c *config.Config) error {
-		c.Tagger.Taggers = slices.DeleteFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == name })
-		return nil
-	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	logx.Infof("settings: tagger %q deleted (folder %s removed)", name, dir)
-	setFlashHeader(w, "Tagger "+name+" deleted.", "ok", nil)
+	logx.Infof("settings: tagger %q deleted from %s", name, on)
+	setFlashHeader(w, "Tagger "+name+" deleted from "+on+".", "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
+}
+
+func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, err error) {
+	var ir *installRefusal
+	var se *worker.StatusError
+	msg := "Could not delete " + name + " from " + on + ": " + err.Error()
+	switch {
+	case errors.As(err, &ir) && ir.code == "unknown_worker":
+		msg = "No worker " + on + "."
+	case errors.As(err, &ir) && ir.code == "unknown_model":
+		msg = on + " does not hold " + name + "."
+	case errors.As(err, &ir) && ir.code == "enabled":
+		msg = "Disable tagger " + name + " first: " + on + " holds its last working copy."
+	case errors.As(err, &ir) && ir.code == "job_running":
+		msg = "A job is running; try again when it finishes."
+	case errors.As(err, &ir):
+		msg = "Could not delete " + name + ": " + ir.msg + "."
+	case errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == ""):
+		s.noDelete.Store(on, version)
+		msg = on + " needs monworker v1.1.0 to delete a model."
+	case errors.As(err, &se) && se.Msg != "":
+		msg = "Could not delete " + name + " from " + on + ": " + se.Msg + "."
+	}
+	if !errors.As(err, &ir) {
+		logx.Warnf("settings: delete tagger %q from %s: %v", name, on, err)
+	}
+	writeInlineFlash(w, "err", msg)
 }
 
 func isDir(path string) bool {

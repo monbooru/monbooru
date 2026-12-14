@@ -113,6 +113,10 @@ type Server struct {
 	ml    *monloader.Link
 	tsets taggerSets
 
+	// noDelete holds, by worker name, the version that answered a model's
+	// delete with 404 or 405: a monworker older than v1.1.0.
+	noDelete sync.Map
+
 	themes *webui.Themes
 
 	peers *plugins.Peers

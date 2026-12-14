@@ -730,12 +730,9 @@
                         hx-post="/settings/tagger/{{$r.Name}}/enable" hx-target="#flash-tagger" hx-swap="innerHTML">Enable</button>
                 {{end}}
                 {{template "tagger_reset_button" (dict "Name" $r.Name "Differs" $r.Differs)}}
-                {{if and $r.LocalFolder (not $r.Enabled)}}
+                {{if $r.DeleteLines}}
                 <button type="button" class="btn-sm btn-danger"
-                        hx-post="/settings/tagger/{{$r.Name}}/delete" hx-target="#flash-tagger" hx-swap="innerHTML"
-                        hx-confirm="Delete tagger {{$r.Name}}?"
-                        data-confirm-danger="The folder under model_path will be permanently removed from disk."
-                        data-confirm-ok="Delete">Delete</button>
+                        onclick="document.getElementById('tagger-delete-{{$r.Name}}').showModal()">Delete</button>
                 {{end}}
               {{end}}
               </div>
@@ -755,6 +752,36 @@
     <dialog id="tagger-config-{{.Name}}" class="tagger-config-dialog">
       <h4 class="dlg-title">{{.Name}}{{template "webui/dialog_x"}}</h4>
       <div id="tagger-config-{{.Name}}-body">Loading...</div>
+    </dialog>
+    {{end}}{{end}}
+    {{range $rows}}{{if and .Installed (not .Malformed) .DeleteLines}}{{$name := .Name}}
+    <dialog id="tagger-delete-{{.Name}}" class="tagger-delete-dialog">
+      <p class="dlg-title">Delete {{.Name}}{{template "webui/dialog_x"}}</p>
+      <p class="field-hint">Deletes the model's folder on the worker. Once no worker holds it, its thresholds and galleries go too.</p>
+      <div class="table-scroll">
+      <table class="data-table stack-table">
+        <thead><tr><th>Worker</th><th>Where</th><th class="cell-action"></th></tr></thead>
+        <tbody>
+          {{range .DeleteLines}}
+          <tr>
+            <td class="stack-head"><span class="footer-dot footer-dot-{{.Dot}}"></span> <strong>{{.Worker}}</strong>{{if .OnDemand}} <span class="status-badge">on demand</span>{{end}}</td>
+            <td data-label="Where">{{if .Local}}this machine{{else}}<code class="peer-address">{{.URL}}</code>{{end}}</td>
+            <td class="cell-action">{{if .Reason}}<span class="field-hint">{{.Reason}}</span>{{else}}
+              <button type="button" class="btn-sm btn-danger"
+                      hx-post="/settings/tagger/{{$name}}/delete" hx-vals='{"worker": "{{.Worker}}"}'
+                      hx-target="#flash-tagger-delete-{{$name}}" hx-swap="innerHTML"
+                      hx-confirm="Delete {{$name}} from {{.Worker}}?"
+                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes, then removes the model's folder.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}"
+                      data-confirm-ok="Delete">Delete</button>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+      <div id="flash-tagger-delete-{{.Name}}"></div>
+      <div class="dialog-actions">
+        <button type="button" onclick="this.closest('dialog').close()">Close</button>
+      </div>
     </dialog>
     {{end}}{{end}}
     {{if .DesktopProfile}}

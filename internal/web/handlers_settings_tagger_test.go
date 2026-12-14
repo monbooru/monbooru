@@ -67,7 +67,7 @@ func TestSettingsTaggerDeletePost_RemovesTheFolderAndTheEntry(t *testing.T) {
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted.")
+	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from local.")
 	if w.Header().Get("HX-Refresh") != "true" {
 		t.Error("the delete no longer refreshes the page")
 	}
@@ -241,13 +241,13 @@ func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 	}
 }
 
-func TestSettingsTaggerDeletePost_RefusesAnEnabledTagger(t *testing.T) {
+func TestSettingsTaggerDeletePost_RefusesAnEnabledTaggersLastCopy(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	dir := installTagger(t, modelPath, "wd-swinv2")
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), "Disable tagger wd-swinv2 before deleting it.")
+	wantIn(t, w.Body.String(), "Disable tagger wd-swinv2 first: local holds its last working copy.")
 
 	if _, err := os.Stat(filepath.Join(dir, "model.onnx")); err != nil {
 		t.Errorf("the refused delete wiped the folder anyway: %v", err)

@@ -1705,6 +1705,7 @@ section#tagger .tagger-table .tagger-row-desc { display: block; margin-top: 2px;
   section#tagger .tagger-table.stack-table td.stack-head:nth-child(n) { display: block; }
 }
 .tagger-config-dialog { width: min(720px, 92vw); max-height: 85vh; overflow-y: auto; }
+.tagger-delete-dialog { width: min(560px, 92vw); }
 .tagger-config-dialog .field-hint { margin-bottom: 8px; }
 
 .tagger-config-dialog:has(.tc-mappings:not([hidden])) { width: min(1200px, 92vw); }
