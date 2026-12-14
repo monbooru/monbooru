@@ -621,7 +621,7 @@
     {{$themes := .Themes}}
     <div class="settings-sub">
       <h4>Themes</h4>
-      {{template "webui/theme_cluster" (dict "Names" $themes.Names "Active" $themes.Active "PostURL" "/settings/plugins/theme")}}
+      {{template "webui/theme_cluster" (dict "Names" $themes.Names "Active" $themes.Active "PostURL" "/settings/plugins/theme" "Removable" $themes.Removable "RemoveURL" "/settings/plugins/theme/remove")}}
       <p class="field-hint">To add a theme, put its folder in <code>{{.ThemesDir}}</code>.{{with .MLRegistry}} <a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a>{{end}}</p>
     </div>
   </section>

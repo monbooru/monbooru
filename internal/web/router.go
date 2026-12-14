@@ -683,6 +683,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /settings/plugins/{name}/start", s.pluginStart)
 	rt.free("POST /settings/plugins/{name}/stop", s.pluginStop)
 	rt.free("POST /settings/plugins/theme", s.settingsThemePost)
+	rt.free("POST /settings/plugins/theme/remove", s.settingsThemeRemovePost)
 	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
 	rt.free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
 	rt.free("POST /internal/plugin/relay", s.pluginRelay)

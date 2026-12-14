@@ -359,17 +359,18 @@ func writeFolder(dir, name string, files map[string][]byte) error {
 
 func (s *Server) installThemeRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	themes, _ := webui.ListThemes(builtinThemes, s.themesDir())
-	_, found := webui.FindTheme(themes, name)
-	switch {
-	case !installName.MatchString(name) || !found || builtinTheme(name):
+	if !installName.MatchString(name) {
 		contract.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
 		return
-	case s.themes.ActiveIn(themes).Name == name:
+	}
+	switch err := s.themes.Remove(name); {
+	case errors.Is(err, webui.ErrThemeBundled), errors.Is(err, webui.ErrThemeMissing):
+		contract.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
+		return
+	case errors.Is(err, webui.ErrThemeInUse):
 		contract.WriteError(w, http.StatusConflict, "in_use", name+" is the theme in use")
 		return
-	}
-	if err := os.RemoveAll(filepath.Join(s.themesDir(), name)); err != nil {
+	case err != nil:
 		contract.WriteError(w, http.StatusConflict, "read_only", err.Error())
 		return
 	}

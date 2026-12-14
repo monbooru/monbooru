@@ -661,3 +661,28 @@ func TestTheStylesheetReadsNoThemeVariableAsAURL(t *testing.T) {
 		t.Errorf("main.css reads a theme variable where a browser fetches or prints it, lines %v", lines)
 	}
 }
+
+func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testing.T) {
+	srv := newTestServer(t)
+	installThemes(t, srv, map[string]string{"aurora/theme.css": ":root{--bg:#101820}", "dusk.css": ":root{--bg:#111}", "light/theme.css": ":root{--bg:#fff}"})
+	srv.cfg.Server.Theme = "aurora"
+	if c := srv.themes.Cluster(); !c.Removable["dusk"] || c.Removable["aurora"] || c.Removable["light"] || c.Removable["dark"] {
+		t.Errorf("removable = %v, want dusk alone", c.Removable)
+	}
+	post := func(v string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		srv.settingsThemeRemovePost(rr, pluginFormRequest("/settings/plugins/theme/remove", "theme="+v))
+		return rr
+	}
+	if rr := post("dusk"); rr.Code != http.StatusNoContent || rr.Header().Get("HX-Refresh") != "true" {
+		t.Errorf("remove dusk = %d %q", rr.Code, rr.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(srv.themesDir(), "dusk.css")); !os.IsNotExist(err) {
+		t.Errorf("dusk.css stays: %v", err)
+	}
+	for _, name := range []string{"aurora", "light", "dark"} {
+		if rr := post(name); rr.Header().Get("HX-Retarget") != "#flash-plugins" {
+			t.Errorf("removing %s was not refused: %d %q", name, rr.Code, rr.Body.String())
+		}
+	}
+}

@@ -101,6 +101,20 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) settingsThemeRemovePost(w http.ResponseWriter, r *http.Request) {
+	if !parseFormOK(w, r) {
+		return
+	}
+	name := strings.TrimSpace(r.FormValue("theme"))
+	if err := s.themes.Remove(name); err != nil {
+		themeRefused(w, "Could not remove "+name+": "+err.Error()+".")
+		return
+	}
+	logx.Infof("settings: theme %q removed", name)
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // The cluster's buttons swap nothing, and the page's first action-flash slot
 // is another section's.
 func themeRefused(w http.ResponseWriter, msg string) {
