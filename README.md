@@ -61,7 +61,7 @@ Monbooru is fully functional as a standalone application. The app itself never t
 - **Optional password login**
 - **REST API** with scoped tokens, an OpenAPI spec, and built-in docs
 - **Booru client apps**: a read-only Danbooru-compatible address per gallery, for Boorusama, LoliSnatcher, Grabber and others
-- **Plugins and themes**: drop one in the plugins or themes folder and turn it on in Settings; monbooru launches and supervises plugins for you
+- **Plugins and themes**: drop one in the plugins or themes folder, or install one the registry lists from monloader's Registry tab, and turn it on in Settings; monbooru launches and supervises plugins for you
 - **Downloads and reverse lookup** through the optional [monloader](#related-applications) companion
 
 ## Install
