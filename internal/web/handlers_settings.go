@@ -18,6 +18,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
@@ -59,10 +60,13 @@ type settingsData struct {
 	Desktop            desktop.Integration
 	DesktopPower       webui.DesktopPower
 	PluginsRepoURL     string
-	BooruEndpoints     booruEndpointsView
-	TokenRevokeNotes   map[string]string
-	UploadFolder       webui.FolderPicker
-	DataFree           int64
+	// MLRegistry is monloader's Registry tab, when a paired monloader of
+	// v1.16.0 or later has its browser address set.
+	MLRegistry       string
+	BooruEndpoints   booruEndpointsView
+	TokenRevokeNotes map[string]string
+	UploadFolder     webui.FolderPicker
+	DataFree         int64
 }
 
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +143,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Desktop:            s.desktopIntegration(),
 		DesktopPower:       s.desktopPower(r),
 		PluginsRepoURL:     pluginsRepoURL(RepoURL),
+		MLRegistry:         s.monloaderRegistry(),
 		BooruEndpoints:     s.booruEndpoints(r),
 		TokenRevokeNotes:   tokenRevokeNotes(),
 		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
@@ -778,4 +783,12 @@ func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Reque
 	s.sessions.Clear()
 	writeInlineFlash(w, "ok", "Password removed. Authentication is now disabled.")
 	s.renderAuthPasswordOOB(w, r)
+}
+
+func (s *Server) monloaderRegistry() string {
+	web := s.monloaderWebBase()
+	if web == "" || !s.pairedWith(monloader.App) || !versionAtLeast(s.ml.Status().Version, 1, 16) {
+		return ""
+	}
+	return web + "/registry"
 }

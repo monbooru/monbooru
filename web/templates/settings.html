@@ -613,7 +613,7 @@
     <div class="settings-sub">
       <div class="settings-sub-head">
         <h4>Installed</h4>
-        <p class="field-hint">Put a plugin folder in <code>{{.PluginsDir}}</code>.</p>
+        <p class="field-hint">Put a plugin folder in <code>{{.PluginsDir}}</code>.{{with .MLRegistry}} <a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a>{{end}}</p>
       </div>
       {{template "partials/plugin_rows.html" (dict "Rows" $pluginRows)}}
     </div>
@@ -622,7 +622,7 @@
     <div class="settings-sub">
       <h4>Themes</h4>
       {{template "webui/theme_cluster" (dict "Names" $themes.Names "Active" $themes.Active "PostURL" "/settings/plugins/theme")}}
-      <p class="field-hint">To add a theme, put its folder in <code>{{.ThemesDir}}</code>.</p>
+      <p class="field-hint">To add a theme, put its folder in <code>{{.ThemesDir}}</code>.{{with .MLRegistry}} <a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a>{{end}}</p>
     </div>
   </section>
   <script>
@@ -748,7 +748,7 @@
       {{else}}
       <p class="field-hint">No tagger in the workers' models folders.</p>
       {{end}}
-      <p class="field-hint" id="tagger-registry">More taggers: see <code>TAGGERS.md</code> in the <a href="{{.PluginsRepoURL}}" target="_blank" rel="noopener">monbooru-plugins</a> registry.</p>
+      <p class="field-hint" id="tagger-registry">More taggers: see <code>TAGGERS.md</code> in the <a href="{{.PluginsRepoURL}}" target="_blank" rel="noopener">monbooru-plugins</a> registry.{{with .MLRegistry}} <a href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get taggers in monloader's Registry ↗</a>{{end}}</p>
     </div>
     {{end}}
     {{range $rows}}{{if and .Installed (not .Malformed)}}
