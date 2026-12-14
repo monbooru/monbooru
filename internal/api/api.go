@@ -211,6 +211,7 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/folders", h.auth(h.listFolders))
 	mux.HandleFunc("GET /api/v1/folders/search", h.auth(h.searchFolders))
 	mux.HandleFunc("GET /api/v1/taggers", h.auth(h.listTaggers))
+	mux.HandleFunc("GET /api/v1/tagger/rules", h.auth(h.listTaggerRules))
 	mux.HandleFunc("GET /api/v1/jobs/current", h.auth(h.currentJob))
 
 	mux.HandleFunc("GET /api/v1/images/{id}/relations", h.auth(h.relationsForImage))

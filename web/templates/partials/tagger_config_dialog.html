@@ -138,7 +138,8 @@
     {{template "tagger_export_block" dict "Label" "profile" "Hint" $hint "ID" (printf "tc-profile-json-%s" .Name) "Title" "Copy the effective tagger.json" "Lines" .ProfileLines "JSON" .ProfileJSON}}
     {{end}}
     {{if .SetJSON}}
-    {{template "tagger_export_block" dict "Label" "for a rule set" "Hint" "your rules as a rule set's tagger rules, to paste into a set's file" "ID" (printf "tc-set-json-%s" .Name) "Title" "Copy your rules as a rule set's lines" "Lines" .SetLines "JSON" .SetJSON}}
+    {{$hint := "your rules as a rule set's tagger rules, to paste into a set's file"}}{{if .MLShare}}{{$hint = "your rules as a rule set's tagger rules"}}{{end}}
+    {{template "tagger_export_block" dict "Label" "for a rule set" "Hint" $hint "ID" (printf "tc-set-json-%s" .Name) "Title" "Copy your rules as a rule set's lines" "Lines" .SetLines "JSON" .SetJSON "Share" .MLShare}}
     {{end}}
   </div>
 {{end}}
@@ -147,6 +148,7 @@
     <p class="code-block-label"><strong>{{.Label}}</strong>
       <span class="field-hint">{{.Hint}}</span>
       <button type="button" class="btn-sm" data-copy-from="#{{.ID}}" title="{{.Title}}">Copy</button>
+      {{with .Share}}<a class="btn-sm" href="{{.}}" target="_blank" rel="noopener">Share in monloader ↗</a>{{end}}
       <span class="copy-flash" hidden>copied</span>
     </p>
     <pre class="export-block">{{range .Lines}}<span{{if .Mark}} class="exp-{{.Mark}}"{{end}}>{{.Text}}</span>{{end}}</pre>

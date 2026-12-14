@@ -88,4 +88,10 @@ func TestSettingsLinksToADevMonloaderThatServesTheSetsRules(t *testing.T) {
 	page := do(srv, "GET", "/settings").Body.String()
 	wantIn(t, page, `href="`+stub.URL+`/registry?view=taggers"`)
 	wantIn(t, page, `id="registry-plugins"`)
+
+	w := postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"smile"}, "rule_category": {"meta"}})
+	wantIn(t, w.Body.String(), `href="`+stub.URL+`/rules/share"`)
+	wantIn(t, do(srv, "GET", "/settings/tagger/wd-swinv2/config").Body.String(), `href="`+stub.URL+`/rules/share"`)
+	srv.cfg.Server.MonloaderURL = ""
+	wantNotIn(t, do(srv, "GET", "/settings/tagger/wd-swinv2/config").Body.String(), "Share in monloader")
 }

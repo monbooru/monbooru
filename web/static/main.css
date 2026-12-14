@@ -1707,6 +1707,8 @@ section#tagger .tagger-table .tagger-row-desc { display: block; margin-top: 2px;
 .tagger-config-dialog { width: min(720px, 92vw); max-height: 85vh; overflow-y: auto; }
 .tagger-delete-dialog { width: min(560px, 92vw); }
 .tagger-config-dialog .field-hint { margin-bottom: 8px; }
+.tagger-config-dialog .code-block-label { flex-wrap: wrap; }
+.tagger-config-dialog .code-block-label .btn-sm { flex: none; }
 .tc-scope { margin: 0 0 4px; }
 .tc-scope .status-badge:first-child { margin-left: 0; }
 

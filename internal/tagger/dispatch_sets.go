@@ -41,3 +41,17 @@ func setLayer(sets []SetMapping) []worker.Mapping {
 	}
 	return out
 }
+
+// ShareableRules are a tagger's mappings as a rule set's tagger rules, left
+// out what a set may not hold: a rating label, a rule into rating, a
+// category that is not built in.
+func ShareableRules(taggerName string, mappings []worker.Mapping) []contract.TaggerRule {
+	out := []contract.TaggerRule{}
+	for _, m := range mappings {
+		if contract.RatingRank(m.Source) >= 0 || m.Category != "" && (m.Category == "rating" || !slices.Contains(contract.BuiltinCategories, m.Category)) {
+			continue
+		}
+		out = append(out, contract.TaggerRule{Tagger: taggerName, Label: m.Source, Category: m.Category, Name: m.Name})
+	}
+	return out
+}

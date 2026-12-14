@@ -786,6 +786,15 @@ func (s *Server) monloaderPages() string {
 	return web
 }
 
+// monloaderShare is monloader's Share page, where your mappings go out as a
+// rule set.
+func (s *Server) monloaderShare() string {
+	if web := s.monloaderPages(); web != "" {
+		return web + "/rules/share"
+	}
+	return ""
+}
+
 func (s *Server) monloaderRegistry() string {
 	if web := s.monloaderPages(); web != "" {
 		return web + "/registry"

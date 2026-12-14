@@ -332,6 +332,7 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 	}
 
 	export, overlayErr := taggerExport(s.dataPath(), name)
+	export["MLShare"] = s.monloaderShare()
 	data := map[string]any{
 		"Name":       name,
 		"Global":     global,
@@ -347,17 +348,13 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 }
 
 // taggerSetLines are your mappings as a rule set's tagger rules, one per
-// line as a set's file writes them. Only what a set may hold is written: no
-// rating label, nothing into rating, only the built-in categories.
+// line as a set's file writes them.
 func taggerSetLines(name string, overlay []worker.Mapping) ([]exportLine, string) {
 	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	var lines []exportLine
 	var texts []string
-	for _, r := range overlay {
-		if contract.RatingRank(r.Source) >= 0 || (r.Category != "" && (r.Category == "rating" || !slices.Contains(contract.BuiltinCategories, r.Category))) {
-			continue
-		}
-		text := `{"tagger": ` + quote(name) + `, "label": ` + quote(r.Source)
+	for _, r := range tagger.ShareableRules(name, overlay) {
+		text := `{"tagger": ` + quote(name) + `, "label": ` + quote(r.Label)
 		switch {
 		case r.Category == "":
 			text += `, "drop": true}`
@@ -654,7 +651,7 @@ func (s *Server) settingsTaggerMappingPost(w http.ResponseWriter, r *http.Reques
 	writeFlashOOB(w, "flash-tagger-config-"+name, "", "")
 	s.renderTaggerLabels(w, r, inst)
 	export, _ := taggerExport(s.dataPath(), name)
-	export["OOB"] = true
+	export["OOB"], export["MLShare"] = true, s.monloaderShare()
 	s.renderTemplate(w, "tagger_export_panel", export)
 	summary := taggerConfigSummary(inst, len(s.galleries()), len(tagger.OverlayDispatchRules(s.dataPath(), name)))
 	_, _ = fmt.Fprintf(w, `<span id="tagger-config-summary-%s" class="field-hint" hx-swap-oob="true">%s</span>`, name, html.EscapeString(summary))

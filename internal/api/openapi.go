@@ -101,6 +101,13 @@ func buildSpec(baseURL string) map[string]any {
 					"applies":   map[string]any{"type": "boolean", "description": "An auto-tag in the selected gallery runs it: enabled, available and in scope for the gallery"},
 					"reason":    map[string]any{"type": "string", "description": "Why it is unavailable; absent when it is"},
 				}),
+				"TaggerRule": objectSchema(nil, map[string]any{
+					"set":      map[string]any{"type": "string", "description": "Always empty: the rule is this install's, not a set's"},
+					"tagger":   map[string]any{"type": "string", "description": "The tagger the rule is for"},
+					"label":    map[string]any{"type": "string", "description": "The model's label it routes"},
+					"category": map[string]any{"type": "string", "description": "A built-in category the label goes to; absent drops the label"},
+					"name":     map[string]any{"type": "string", "description": "The tag name it becomes; absent keeps the label"},
+				}),
 				"CurrentJob": objectSchema(nil, map[string]any{
 					"running":  map[string]any{"type": "boolean", "description": "The job slot is held: a job runs, or a scheduled run sits between its phases. A job started now would wait or be refused"},
 					"finished": map[string]any{"type": "integer", "description": "Jobs finished since the server started. It only grows, so a poller that saw it below this value knows a job ended even after the status bar dropped it"},
@@ -1066,6 +1073,15 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{galleryParam()},
 					map[string]any{
 						"200": map[string]any{"description": "Every tagger found under paths.model_path or configured, in the Settings order", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Tagger"}}}}},
+					}),
+			},
+			"/tagger/rules": map[string]any{
+				"get": op("List your mappings as rule set rules", "listTaggerRules",
+					nil,
+					map[string]any{
+						"200": map[string]any{"description": "Every tagger's mappings (Settings -> Auto-Tagger -> Configure -> mappings) in the taggers' order, each tagger's by label, leaving out what a rule set may not hold: a rule on a rating label, into rating, or into a category that is not built in", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema(nil, map[string]any{
+							"rules": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/TaggerRule"}},
+						})}}},
 					}),
 			},
 			"/install": map[string]any{
