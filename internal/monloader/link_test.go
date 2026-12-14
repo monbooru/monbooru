@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -436,5 +437,26 @@ func TestTagRulesForNamesAMonloaderWithoutTheCall(t *testing.T) {
 		if _, err := l.TagRulesFor(t.Context(), []contract.TagName{{Tag: "miku", Category: "character"}}); !errors.Is(err, ErrNoRules) {
 			t.Errorf("%d: err = %v, want ErrNoRules", status, err)
 		}
+	}
+}
+
+func TestTaggerRulesReadsTheSetsRulesInOrder(t *testing.T) {
+	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/rules/taggers" {
+			t.Errorf("%s %s, want GET /api/v1/rules/taggers", r.Method, r.URL.Path)
+		}
+		_, _ = io.WriteString(w, `{"rules":[{"set":"a","tagger":"wd-swinv2","label":"monochrome","category":"medium"},{"set":"b","tagger":"joytag","label":"photo"}]}`)
+	})
+	got, err := l.TaggerRules(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []contract.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "monochrome", Category: "medium"}, {Set: "b", Tagger: "joytag", Label: "photo"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	old := stubLink(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNotFound) })
+	if _, err := old.TaggerRules(t.Context()); !errors.Is(err, ErrNoRules) {
+		t.Errorf("a monloader without the call: %v, want ErrNoRules", err)
 	}
 }

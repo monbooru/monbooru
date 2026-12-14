@@ -839,6 +839,42 @@
      }
     },
     "type": "object"
+   },
+   "TaggerRule": {
+    "properties": {
+     "category": {
+      "description": "The category the label goes to; absent for a drop",
+      "type": "string"
+     },
+     "label": {
+      "description": "The label as the tagger sends it",
+      "type": "string"
+     },
+     "name": {
+      "description": "The tag name the label takes; absent to keep the label",
+      "type": "string"
+     },
+     "set": {
+      "description": "The rule set it comes from",
+      "type": "string"
+     },
+     "tagger": {
+      "description": "The auto-tagger's name, a folder of the registry's taggers/",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "TaggerRules": {
+    "properties": {
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/TaggerRule"
+      },
+      "type": "array"
+     }
+    },
+    "type": "object"
    }
   },
   "securitySchemes": {
@@ -4254,6 +4290,55 @@
     "summary": "What each site does with several tags"
    }
   },
+  "/api/v1/rules/taggers": {
+   "get": {
+    "description": "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your mappings.",
+    "operationId": "taggerRules",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaggerRules"
+        }
+       }
+      },
+      "description": "Every tagger rule of the sets that are on"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "unauthorized: no bearer token, or one that matches none"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "insufficient_scope: the token lacks the scope this operation needs"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "api_disabled: no API token exists yet"
+     }
+    },
+    "summary": "The rule sets' rules for auto-taggers"
+   }
+  },
   "/api/v1/sites": {
    "get": {
     "operationId": "listSites",
@@ -4466,7 +4551,7 @@
  "servers": [
   {
    "description": "This server",
-   "url": "http://127.0.0.1:60529"
+   "url": "http://localhost:8456"
   }
  ]
 }
