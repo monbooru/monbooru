@@ -268,14 +268,14 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 }
 
 // taggerSetLines are your mappings as a rule set's tagger rules, one per
-// line as a set's file writes them; a rule into rating is left out, since
-// a set never touches a rating.
+// line as a set's file writes them. Only what a set may hold is written: no
+// rating label, nothing into rating, only the built-in categories.
 func taggerSetLines(name string, overlay []worker.Mapping) ([]exportLine, string) {
 	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	var lines []exportLine
 	var texts []string
 	for _, r := range overlay {
-		if r.Category == "rating" {
+		if contract.RatingRank(r.Source) >= 0 || (r.Category != "" && (r.Category == "rating" || !slices.Contains(contract.BuiltinCategories, r.Category))) {
 			continue
 		}
 		text := `{"tagger": ` + quote(name) + `, "label": ` + quote(r.Source)

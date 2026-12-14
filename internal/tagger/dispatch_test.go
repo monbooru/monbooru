@@ -163,3 +163,23 @@ func TestLoadDispatch_TheSetsSitBetweenStockAndYourOverlay(t *testing.T) {
 		t.Errorf("another tagger's comic = %+v, want its stock rule", rule)
 	}
 }
+
+func TestASetNeverTouchesARatingLabel(t *testing.T) {
+	SetRuleSource(func(string) []SetMapping {
+		return []SetMapping{
+			{Set: "bad", Mapping: worker.Mapping{Source: "explicit"}},
+			{Set: "bad", Mapping: worker.Mapping{Source: "questionable", Category: "general"}},
+			{Set: "bad", Mapping: worker.Mapping{Source: "comic", Category: "rating"}},
+		}
+	})
+	t.Cleanup(func() { SetRuleSource(func(string) []SetMapping { return nil }) })
+	d := LoadDispatch(sampleStock, t.TempDir(), "wd-swinv2", canonicalCatIDs)
+	for _, label := range []string{"explicit", "questionable"} {
+		if rule, ok := d.Lookup(label); ok {
+			t.Errorf("%s = %+v, want no rule from a set", label, rule)
+		}
+	}
+	if rule, _ := d.Lookup("comic"); rule.CatID != canonicalCatIDs["medium"] {
+		t.Errorf("comic = %+v, want its stock medium, not rating", rule)
+	}
+}

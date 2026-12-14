@@ -2,7 +2,6 @@ package tagger
 
 import (
 	"fmt"
-	"slices"
 	"sort"
 
 	"github.com/monbooru/monbooru/internal/shared/worker"
@@ -42,8 +41,13 @@ func labelViews(dataPath, taggerName string, catIDs map[string]int64, names map[
 	sets := setMappings(taggerName)
 	fromSets := compileEntries(setLayer(sets), catIDs)
 	setOf := map[string]string{}
-	for _, m := range slices.Backward(sets) {
-		setOf[m.Source] = m.Set
+	for _, m := range sets {
+		if _, named := setOf[m.Source]; named || len(setLayer([]SetMapping{m})) == 0 {
+			continue
+		}
+		if _, ok := compileDispatchRule(m.Mapping, catIDs); ok {
+			setOf[m.Source] = m.Set
+		}
 	}
 	overlay := compileEntries(OverlayDispatchRules(dataPath, taggerName), catIDs)
 	empty := &DispatchTable{}

@@ -4,6 +4,7 @@ import (
 	"slices"
 	"sync/atomic"
 
+	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
@@ -28,10 +29,14 @@ func setMappings(taggerName string) []SetMapping {
 }
 
 // setLayer lays the sets' rules out for a map keyed on the label, the
-// last entry kept: the first set's rule comes last.
+// last entry kept: the first set's rule comes last. A set never touches a
+// rating, so a rule on a rating label or into rating is left out.
 func setLayer(sets []SetMapping) []worker.Mapping {
 	out := make([]worker.Mapping, 0, len(sets))
 	for _, m := range slices.Backward(sets) {
+		if contract.RatingRank(m.Source) >= 0 || m.Category == "rating" {
+			continue
+		}
 		out = append(out, m.Mapping)
 	}
 	return out

@@ -420,3 +420,29 @@ func TestTheExportWritesYourMappingsAsARuleSetsLines(t *testing.T) {
 		t.Error("no mapping still writes lines")
 	}
 }
+
+func TestTheExportLeavesOutWhatASetMayNotHold(t *testing.T) {
+	_, text := taggerSetLines("wd-swinv2", []worker.Mapping{
+		{Source: "explicit"},
+		{Source: "sketch", Category: "my_own_category"},
+		{Source: "monochrome", Category: "medium"},
+	})
+	if text != `{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}`+"\n" {
+		t.Errorf("got\n%s", text)
+	}
+}
+
+func TestTheMappingsPanelNamesTheSetWhoseRuleApplies(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	tagger.SetRuleSource(func(string) []tagger.SetMapping {
+		return []tagger.SetMapping{
+			{Set: "first", Mapping: worker.Mapping{Source: "monochrome", Category: "not_in_this_gallery"}},
+			{Set: "second", Mapping: worker.Mapping{Source: "monochrome", Category: "meta"}},
+		}
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/labels?q=monochrome")
+	wantIn(t, body, ">set second</span>")
+	wantIn(t, body, "meta:monochrome")
+}
