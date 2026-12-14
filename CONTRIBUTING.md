@@ -216,8 +216,7 @@ flowchart TD
 
 References:
 
-- [TAGGERS.md: the model.json, profile and dispatch formats](https://github.com/monbooru/monbooru-plugins/blob/main/TAGGERS.md)
-- [The shipped tagger folders, as examples](https://github.com/monbooru/monbooru-plugins/tree/main/taggers)
+- [The shipped tagger folders, as examples](https://github.com/monbooru/registry/tree/main/taggers)
 - [Your own models](https://monbooru.github.io/mondocs/advanced/auto-tagger.html#your-own-models)
 - [Label rules (dispatch.json)](https://monbooru.github.io/mondocs/advanced/auto-tagger.html#label-rules-dispatchjson)
 - [Auto-tagger guide: installing and tuning a model](https://monbooru.github.io/mondocs/guides/auto-tagger.html)
@@ -278,8 +277,8 @@ flowchart TD
     want{{"You want to..."}}
     want -->|"share a plugin or theme"| own["`**Publish it in your own repo**
     it needs no change in monbooru: build it against the plugin contract, in any language`"]
-    own --> list["`**PR one row to PLUGINS.md or THEMES.md** in monbooru-plugins
-    listing is not a review`"]
+    own --> list["`**PR its file to the registry**
+    plugins/*name*.json, or a themes/*name*/ folder; listing is not a review`"]
     want -->|"report a bug in a listed plugin or theme"| third["`**Its own tracker**`"]
     want -->|"report a contract problem, or ask for new surface"| booru["`**Issue in monbooru**`"]
 
