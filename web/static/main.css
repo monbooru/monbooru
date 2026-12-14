@@ -1707,6 +1707,8 @@ section#tagger .tagger-table .tagger-row-desc { display: block; margin-top: 2px;
 .tagger-config-dialog { width: min(720px, 92vw); max-height: 85vh; overflow-y: auto; }
 .tagger-delete-dialog { width: min(560px, 92vw); }
 .tagger-config-dialog .field-hint { margin-bottom: 8px; }
+.tc-scope { margin: 0 0 4px; }
+.tc-scope .status-badge:first-child { margin-left: 0; }
 
 .tagger-config-dialog:has(.tc-mappings:not([hidden])) { width: min(1200px, 92vw); }
 .tc-search-row { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
@@ -1738,8 +1740,8 @@ section#tagger .tagger-table .tagger-row-desc { display: block; margin-top: 2px;
 .tc-editor-fields input[type=text] { width: 12em; }
 
 .exp-gap { color: var(--fg-dim); }
-.tagger-thresh-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
-.tagger-thresh-table th { font-size: 12px; }
+.tagger-thresh-table { width: 100%; border-collapse: collapse; margin-bottom: 8px; overflow-wrap: normal; }
+.tagger-thresh-table th { font-size: 12px; white-space: nowrap; }
 .tagger-thresh-table td { padding: 4px 8px; vertical-align: middle; }
 .tagger-thresh-table th:nth-child(2),
 .tagger-thresh-table td:nth-child(2),

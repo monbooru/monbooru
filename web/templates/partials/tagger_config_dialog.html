@@ -31,9 +31,10 @@
     </div>
   </div>
   <div class="dialog-panel" id="tc-thresholds-{{.Name}}" hidden>
-    <p class="field-hint">Threshold sets the minimum confidence a tag in this category needs to be added. <span class="status-badge status-ok">this tagger</span><span class="status-badge status-off">at tagging</span><br>
-      Max tags caps how many tags the auto-tagger adds in this category per image. (set to 0 to keep every tag)<br>
-      Disable a category to stop this tagger emitting it at all.</p>
+    <p class="tc-scope"><span class="status-badge status-ok">this tagger</span><span class="status-badge status-off">at tagging</span></p>
+    <p class="field-hint">Threshold sets the minimum confidence a tag in this category needs to be added.<br>
+      Max tags caps how many tags of this category the tagger adds to an image; 0 keeps every tag.<br>
+      Untick Enable to stop this tagger adding the category at all.</p>
     <div class="table-scroll">
     <table class="tagger-thresh-table">
       <thead><tr><th>Category</th><th>Threshold</th><th>Max tags</th><th>Enable</th><th></th></tr></thead>
@@ -79,7 +80,8 @@
     </div>
   </div>
   <div class="dialog-panel tc-mappings" id="tc-mappings-{{.Name}}" hidden>
-    <p class="field-hint">Rules rename a label, change its category, or drop it for this tagger. <span class="status-badge status-ok">this tagger</span><span class="status-badge status-off">at tagging</span><br>
+    <p class="tc-scope"><span class="status-badge status-ok">this tagger</span><span class="status-badge status-off">at tagging</span></p>
+    <p class="field-hint">Rules rename a label, change its category, or drop it for this tagger.<br>
       Applied edits take effect on the next run.<br>
       {{.LabelCount}} labels - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
     <div class="tc-search-row" id="tc-search-row-{{.Name}}">
