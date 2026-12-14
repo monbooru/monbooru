@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestSettingsLinksToMonloadersRegistryOnlyWhenItCanAnswer(t *testing.T) {
 	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
 	links := []string{`id="registry-taggers"`, `id="registry-themes"`, `id="registry-plugins"`}
 	page := do(srv, "GET", "/settings").Body.String()
-	for _, l := range links {
+	for _, l := range append(links, "Put a plugin folder", "To add a theme", "More taggers", `id="tagger-registry"`) {
 		wantNotIn(t, page, l)
 	}
 	pairPeer(srv, "monloader")
@@ -63,4 +64,28 @@ func TestSettingsLinksToMonloadersRegistryOnlyWhenItCanAnswer(t *testing.T) {
 	srv.cfg.Monloader.APIURL, srv.cfg.Server.MonloaderURL = old.URL, old.URL
 	srv.ml.Cache.Store(srv.ml.Probe(context.Background()))
 	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), links[0])
+}
+
+func TestSettingsLinksToADevMonloaderThatServesTheSetsRules(t *testing.T) {
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			_, _ = w.Write([]byte(`{"version":"v1.15.1"}`))
+		case "/api/v1/rules/taggers":
+			_, _ = w.Write([]byte(`{"rules":[]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(stub.Close)
+	srv := newTestServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	srv.cfg.Server.MonloaderURL = stub.URL
+	srv.ml.Refresh(context.Background())
+	page := do(srv, "GET", "/settings").Body.String()
+	wantIn(t, page, `href="`+stub.URL+`/registry?view=taggers"`)
+	wantIn(t, page, `id="registry-plugins"`)
 }

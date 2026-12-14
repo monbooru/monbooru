@@ -52,16 +52,12 @@ type settingsData struct {
 	ScheduleModes      []scheduleModeRow
 	PluginPairing      map[string]any
 	PluginRows         []pluginRowView
-	PluginsDir         string
 	Themes             webui.ThemeCluster
-	ThemesDir          string
 	DesktopProfile     bool
 	DesktopFolders     []string
 	Desktop            desktop.Integration
 	DesktopPower       webui.DesktopPower
-	RegistryURL        string
-	// MLRegistry is monloader's Registry tab, when a paired monloader of
-	// v1.16.0 or later has its browser address set.
+	// MLRegistry is monloader's Registry tab, when monloaderPages allows it.
 	MLRegistry       string
 	BooruEndpoints   booruEndpointsView
 	TokenRevokeNotes map[string]string
@@ -135,25 +131,16 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		ScheduleModes:      scheduleModeRows(),
 		PluginPairing:      panel,
 		PluginRows:         s.pluginRows(),
-		PluginsDir:         s.pluginsDir(),
 		Themes:             s.themes.Cluster(),
-		ThemesDir:          s.themesDir(),
 		DesktopProfile:     s.desktopLocal(r),
 		DesktopFolders:     s.availableFolders(),
 		Desktop:            s.desktopIntegration(),
 		DesktopPower:       s.desktopPower(r),
-		RegistryURL:        registryURL(RepoURL),
 		MLRegistry:         s.monloaderRegistry(),
 		BooruEndpoints:     s.booruEndpoints(r),
 		TokenRevokeNotes:   tokenRevokeNotes(),
 		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
 	})
-}
-
-// The registry sits beside this repository on whichever forge serves it.
-func registryURL(repo string) string {
-	repo = strings.TrimRight(repo, "/")
-	return repo[:strings.LastIndex(repo, "/")+1] + "registry"
 }
 
 func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
@@ -785,10 +772,23 @@ func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Reque
 	s.renderAuthPasswordOOB(w, r)
 }
 
-func (s *Server) monloaderRegistry() string {
+// monloaderPages is monloader's web address while the paired monloader has
+// its Registry and Share pages: v1.16.0 or later, or one that serves its
+// sets' tagger rules, as a dev build reports the last release's version.
+func (s *Server) monloaderPages() string {
 	web := s.monloaderWebBase()
-	if web == "" || !s.pairedWith(monloader.App) || !versionAtLeast(s.ml.Status().Version, 1, 16) {
+	if web == "" || !s.pairedWith(monloader.App) {
 		return ""
 	}
-	return web + "/registry"
+	if !versionAtLeast(s.ml.Status().Version, 1, 16) && !s.taggerSetsAnswered() {
+		return ""
+	}
+	return web
+}
+
+func (s *Server) monloaderRegistry() string {
+	if web := s.monloaderPages(); web != "" {
+		return web + "/registry"
+	}
+	return ""
 }

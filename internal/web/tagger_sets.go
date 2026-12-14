@@ -21,6 +21,9 @@ type taggerSets struct {
 	mu    sync.Mutex
 	at    time.Time
 	rules []contract.TaggerRule
+	// answered is a monloader that served the call, which ships with its
+	// Registry and Share pages.
+	answered bool
 }
 
 // taggerSetRules are the paired monloader's rule sets' rules for a tagger;
@@ -54,12 +57,22 @@ func (s *Server) taggerSets(fresh bool) []contract.TaggerRule {
 	rules, err := s.ml.TaggerRules(ctx)
 	switch {
 	case errors.Is(err, monloader.ErrNoRules):
-		s.tsets.rules = nil
+		s.tsets.rules, s.tsets.answered = nil, false
 	case err != nil:
 		logx.Debugf("monloader tagger rules: %v", err)
 	default:
-		s.tsets.rules = rules
+		s.tsets.rules, s.tsets.answered = rules, true
 	}
 	s.tsets.at = time.Now()
 	return s.tsets.rules
+}
+
+// taggerSetsAnswered is whether the paired monloader served its sets'
+// tagger rules the last time it was asked; a call that failed keeps the
+// answer before it.
+func (s *Server) taggerSetsAnswered() bool {
+	s.taggerSetsAll()
+	s.tsets.mu.Lock()
+	defer s.tsets.mu.Unlock()
+	return s.tsets.answered
 }
