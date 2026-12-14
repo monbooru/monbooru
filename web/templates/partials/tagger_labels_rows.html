@@ -14,7 +14,7 @@
         {{- else}}<span style="color:{{catColor .Color}}">{{.CatName}}:{{.TagName}}</span>{{if .CategoryOff}} <span class="status-dim">dropped (category off)</span>{{end}}{{end -}}
       </td>
       <td class="tc-rule">
-        {{- if eq .Rule "custom"}}<span class="status-badge status-custom">custom</span>{{else}}<span class="status-badge">default</span>{{end -}}
+        {{- if eq .Rule "custom"}}<span class="status-badge status-custom">custom</span>{{else if eq .Rule "set"}}<span class="status-badge" title="From monloader's rule set {{.Set}}">set {{.Set}}</span>{{else}}<span class="status-badge">default</span>{{end -}}
       </td>
       <td class="tc-actions">
         <button type="button" class="btn-sm tc-edit">Edit</button>

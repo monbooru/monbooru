@@ -135,6 +135,9 @@
     {{$hint := "tagger.json"}}{{if .ProfileStock}}{{$hint = "tagger.json - stock"}}{{end}}
     {{template "tagger_export_block" dict "Label" "profile" "Hint" $hint "ID" (printf "tc-profile-json-%s" .Name) "Title" "Copy the effective tagger.json" "Lines" .ProfileLines "JSON" .ProfileJSON}}
     {{end}}
+    {{if .SetJSON}}
+    {{template "tagger_export_block" dict "Label" "for a rule set" "Hint" "your rules as a rule set's tagger rules, to paste into a set's file" "ID" (printf "tc-set-json-%s" .Name) "Title" "Copy your rules as a rule set's lines" "Lines" .SetLines "JSON" .SetJSON}}
+    {{end}}
   </div>
 {{end}}
 

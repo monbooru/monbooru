@@ -1,0 +1,38 @@
+package tagger
+
+import (
+	"slices"
+	"sync/atomic"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
+)
+
+// SetMapping is a rule set's rule for a tagger's label, as the paired
+// monloader serves it.
+type SetMapping struct {
+	Set string
+	worker.Mapping
+}
+
+var setRuleSource atomic.Pointer[func(tagger string) []SetMapping]
+
+// SetRuleSource gives the tagging the rule sets' rules of a tagger, in the
+// sets' order.
+func SetRuleSource(f func(tagger string) []SetMapping) { setRuleSource.Store(&f) }
+
+func setMappings(taggerName string) []SetMapping {
+	if f := setRuleSource.Load(); f != nil {
+		return (*f)(taggerName)
+	}
+	return nil
+}
+
+// setLayer lays the sets' rules out for a map keyed on the label, the
+// last entry kept: the first set's rule comes last.
+func setLayer(sets []SetMapping) []worker.Mapping {
+	out := make([]worker.Mapping, 0, len(sets))
+	for _, m := range slices.Backward(sets) {
+		out = append(out, m.Mapping)
+	}
+	return out
+}

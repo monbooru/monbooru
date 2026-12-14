@@ -1,0 +1,61 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/monbooru/monbooru/internal/monloader"
+	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
+)
+
+// taggerSetsFresh is how long monloader's answer serves, so a batch of tag
+// jobs asks once.
+const taggerSetsFresh = 30 * time.Second
+
+type taggerSets struct {
+	mu    sync.Mutex
+	at    time.Time
+	rules []contract.TaggerRule
+}
+
+// taggerSetRules are the paired monloader's rule sets' rules for a tagger;
+// none while it is unpaired, paused, unreachable or older than v1.16.0. A
+// call that fails keeps the last answer.
+func (s *Server) taggerSetRules(name string) []tagger.SetMapping {
+	var out []tagger.SetMapping
+	for _, r := range s.taggerSetsAll() {
+		if r.Tagger == name {
+			out = append(out, tagger.SetMapping{Set: r.Set, Mapping: worker.Mapping{Source: r.Label, Category: r.Category, Name: r.Name}})
+		}
+	}
+	return out
+}
+
+func (s *Server) taggerSetsAll() []contract.TaggerRule {
+	if s.ml == nil || !s.pairedWith(monloader.App) || s.ml.Paused() || !s.ml.Usable() {
+		return nil
+	}
+	s.tsets.mu.Lock()
+	defer s.tsets.mu.Unlock()
+	if !s.tsets.at.IsZero() && time.Since(s.tsets.at) < taggerSetsFresh {
+		return s.tsets.rules
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	rules, err := s.ml.TaggerRules(ctx)
+	switch {
+	case errors.Is(err, monloader.ErrNoRules):
+		s.tsets.rules = nil
+	case err != nil:
+		logx.Debugf("monloader tagger rules: %v", err)
+	default:
+		s.tsets.rules = rules
+	}
+	s.tsets.at = time.Now()
+	return s.tsets.rules
+}

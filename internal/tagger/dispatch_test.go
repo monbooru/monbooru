@@ -129,3 +129,37 @@ func TestDispatchTable_LookupOnNilTable(t *testing.T) {
 		t.Errorf("nil DispatchTable Lookup should always be a miss")
 	}
 }
+
+func TestLoadDispatch_TheSetsSitBetweenStockAndYourOverlay(t *testing.T) {
+	SetRuleSource(func(name string) []SetMapping {
+		if name != "wd-swinv2" {
+			return nil
+		}
+		return []SetMapping{
+			{Set: "first", Mapping: worker.Mapping{Source: "comic", Category: "meta"}},
+			{Set: "second", Mapping: worker.Mapping{Source: "comic", Category: "general"}},
+			{Set: "second", Mapping: worker.Mapping{Source: "monochrome", Category: "artist", Name: "bw"}},
+			{Set: "second", Mapping: worker.Mapping{Source: "photo_(medium)", Category: "no_such_category"}},
+			{Set: "second", Mapping: worker.Mapping{Source: "lineart"}},
+		}
+	})
+	t.Cleanup(func() { SetRuleSource(func(string) []SetMapping { return nil }) })
+	tmp := t.TempDir()
+	writeOverlay(t, tmp, "wd-swinv2", `{"version": 1, "rules": [{"source": "monochrome", "category": "meta"}]}`)
+	d := LoadDispatch(sampleStock, tmp, "wd-swinv2", canonicalCatIDs)
+	if rule, _ := d.Lookup("comic"); rule.CatID != canonicalCatIDs["meta"] {
+		t.Errorf("comic = %+v, want the first set's meta", rule)
+	}
+	if rule, _ := d.Lookup("monochrome"); rule.CatID != canonicalCatIDs["meta"] || rule.Name != "" {
+		t.Errorf("monochrome = %+v, want your overlay's meta over the set", rule)
+	}
+	if rule, _ := d.Lookup("photo_(medium)"); rule.CatID != canonicalCatIDs["medium"] || rule.Name != "photo" {
+		t.Errorf("photo_(medium) = %+v, want the stock rule under a set rule that fails", rule)
+	}
+	if rule, ok := d.Lookup("lineart"); !ok || !rule.Drop {
+		t.Errorf("lineart = %+v ok=%v, want a set's drop", rule, ok)
+	}
+	if rule, _ := LoadDispatch(sampleStock, tmp, "joytag", canonicalCatIDs).Lookup("comic"); rule.CatID != canonicalCatIDs["medium"] {
+		t.Errorf("another tagger's comic = %+v, want its stock rule", rule)
+	}
+}

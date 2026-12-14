@@ -718,7 +718,7 @@ func (s *Server) taggerLanes(tag *models.Tag, aliases []models.Tag, catColor fun
 func taggerLane(t tagger.TaggerStatus, v tagger.LabelView, name, cat string, catColor func(string) string) pathLane {
 	lane := pathLane{Kind: "tagger", Name: t.Name, NameClass: "tg"}
 	configure := "/settings?tagger=" + url.QueryEscape(t.Name) + "&panel="
-	layer := map[string]string{"custom": "yours", "default": "bundled"}[v.Rule]
+	layer := map[string]string{"custom": "yours", "default": "bundled", "set": "set " + v.Set}[v.Rule]
 	maps := &pathBox{Href: configure + "mappings&q=" + url.QueryEscape(v.Source), Right: layer}
 	switch {
 	case v.Muted:

@@ -384,3 +384,39 @@ func TestSettingsTaggerJobsSavesThePreparationCount(t *testing.T) {
 		t.Errorf("a negative count was taken: %s, now %d", w.Body.String(), srv.cfg.Tagger.PrepareParallel)
 	}
 }
+
+func TestTheMappingsPanelNamesTheSetARuleComesFrom(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"engrish", "monochrome"}})
+	tagger.SetRuleSource(func(name string) []tagger.SetMapping {
+		return []tagger.SetMapping{{Set: "names", Mapping: worker.Mapping{Source: "monochrome", Category: "meta"}}}
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/labels?q=monochrome")
+	wantIn(t, body, ">set names</span>")
+	wantIn(t, body, "meta:monochrome")
+	_, custom := getBody(t, srv, "/settings/tagger/wd-swinv2/labels?filter=customized")
+	wantNotIn(t, custom, "monochrome")
+	postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"monochrome"}, "rule_category": {"medium"}})
+	_, body = getBody(t, srv, "/settings/tagger/wd-swinv2/labels?q=monochrome")
+	wantIn(t, body, "status-custom")
+	wantIn(t, body, "medium:monochrome")
+}
+
+func TestTheExportWritesYourMappingsAsARuleSetsLines(t *testing.T) {
+	lines, text := taggerSetLines("wd-swinv2", []worker.Mapping{
+		{Source: "monochrome", Category: "medium"},
+		{Source: "safe", Category: "rating", Name: "general"},
+		{Source: "sketch", Category: "meta", Name: "sketch_medium"},
+		{Source: "watermark"},
+	})
+	want := `{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"},` + "\n" +
+		`{"tagger": "wd-swinv2", "label": "sketch", "category": "meta", "rename": "sketch_medium"},` + "\n" +
+		`{"tagger": "wd-swinv2", "label": "watermark", "drop": true}` + "\n"
+	if text != want || len(lines) != 3 {
+		t.Errorf("got %d lines:\n%s\nwant\n%s", len(lines), text, want)
+	}
+	if lines, text := taggerSetLines("wd-swinv2", nil); lines != nil || text != "" {
+		t.Error("no mapping still writes lines")
+	}
+}

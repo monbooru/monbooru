@@ -267,6 +267,40 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 	s.renderTemplate(w, "partials/tagger_config_dialog.html", data)
 }
 
+// taggerSetLines are your mappings as a rule set's tagger rules, one per
+// line as a set's file writes them; a rule into rating is left out, since
+// a set never touches a rating.
+func taggerSetLines(name string, overlay []worker.Mapping) ([]exportLine, string) {
+	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	var lines []exportLine
+	var texts []string
+	for _, r := range overlay {
+		if r.Category == "rating" {
+			continue
+		}
+		text := `{"tagger": ` + quote(name) + `, "label": ` + quote(r.Source)
+		switch {
+		case r.Category == "":
+			text += `, "drop": true}`
+		case r.Name != "":
+			text += `, "category": ` + quote(r.Category) + `, "rename": ` + quote(r.Name) + `}`
+		default:
+			text += `, "category": ` + quote(r.Category) + `}`
+		}
+		texts = append(texts, text)
+	}
+	for i, text := range texts {
+		if i < len(texts)-1 {
+			text += ","
+		}
+		lines = append(lines, exportLine{Text: text, Mark: "add"})
+	}
+	if len(texts) == 0 {
+		return nil, ""
+	}
+	return lines, strings.Join(texts, ",\n") + "\n"
+}
+
 func taggerExport(dataPath, name string) (map[string]any, error) {
 	embedded := tagger.DefaultDispatchRules(name)
 	overlay, overlayErr := tagger.ReadDispatchOverlay(dataPath, name)
@@ -288,8 +322,11 @@ func taggerExport(dataPath, name string) (map[string]any, error) {
 			profileLines = append(profileLines, exportLine{Text: line, Mark: mark})
 		}
 	}
+	setLines, setJSON := taggerSetLines(name, overlay)
 	return map[string]any{
 		"Name":         name,
+		"SetLines":     setLines,
+		"SetJSON":      setJSON,
 		"CustomRules":  len(overlay),
 		"ExportRules":  exportRuleLines(embedded, overlay),
 		"ExportJSON":   exportJSON,
@@ -360,6 +397,7 @@ type taggerLabelRow struct {
 	Muted       bool
 	CategoryOff bool
 	Rule        string
+	Set         string
 }
 
 // Growing stops at taggerLabelMaxRows: past it the table costs more to
@@ -435,6 +473,7 @@ func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst
 			Muted:       v.Muted,
 			CategoryOff: catOff,
 			Rule:        v.Rule,
+			Set:         v.Set,
 		})
 	}
 	s.renderTemplate(w, "partials/tagger_labels_rows.html", map[string]any{

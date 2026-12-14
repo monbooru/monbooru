@@ -110,7 +110,8 @@ type Server struct {
 
 	sched *schedule.Scheduler
 
-	ml *monloader.Link
+	ml    *monloader.Link
+	tsets taggerSets
 
 	themes *webui.Themes
 
@@ -211,6 +212,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	s.local = newLocalWorker()
 	s.syncWorkers()
 	tagger.SetPool(s.pool)
+	tagger.SetRuleSource(s.taggerSetRules)
 	poolCtx, stopPool := context.WithCancel(context.Background())
 	go func() {
 		<-s.done
