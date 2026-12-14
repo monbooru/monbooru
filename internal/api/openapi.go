@@ -1087,6 +1087,36 @@ func buildSpec(baseURL string) map[string]any {
 						"422": resp("A link, a file a theme does not hold, a name twice, a theme.css the check refuses, an image that is not a PNG, or a built-in's name", "#/components/schemas/Error"),
 					}),
 			},
+			"/install/workers/{worker}/models/{model}/files/{file}": map[string]any{
+				"put": op("Send a model file to a worker", "installModelFile",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model of that worker's catalog"), pathParam("file", "One of that model's files in the catalog")},
+					map[string]any{
+						"204": map[string]any{"description": "The worker kept the file: its size and sha256 match its catalog's. Passed on as it arrives, never stored here; an asleep on-demand worker is woken first"},
+						"404": resp("unknown_worker, unknown_model or unknown_file, before the worker is called; or the worker's own 404", "#/components/schemas/Error"),
+						"408": resp("idle: no byte moved for 60 seconds", "#/components/schemas/Error"),
+						"409": resp("worker_offline, worker_paused, or the worker's in_use", "#/components/schemas/Error"),
+						"411": resp("length_required", "#/components/schemas/Error"),
+						"422": resp("The worker's bad_hash", "#/components/schemas/Error"),
+						"502": resp("worker_refused: any other answer of the worker", "#/components/schemas/Error"),
+						"504": resp("worker_asleep: the on-demand worker did not come up", "#/components/schemas/Error"),
+						"507": resp("The worker's no_space", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/workers/{worker}/models/{model}/check": map[string]any{
+				"post": op("Check a model on a worker", "checkModel",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model that worker lists")},
+					map[string]any{
+						"200": map[string]any{"description": "{\"ok\": true}, or {\"ok\": false, \"reason\"}: the worker's models are read again, then a built-in picture is tagged with the model on it alone. A failure marks that copy failing until a check or an install passes; a failing copy takes no tag job", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object"}}}},
+					}),
+			},
+			"/install/workers/{worker}/models/{model}/remove": map[string]any{
+				"post": op("Remove a model from a worker", "removeModel",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model that worker lists")},
+					map[string]any{
+						"204": map[string]any{"description": "The worker removed the folder; removing the last working copy drops the tagger's entry"},
+						"409": resp("enabled: the model is enabled and this worker holds its last working copy; job_running", "#/components/schemas/Error"),
+					}),
+			},
 			"/install/themes/{name}/remove": map[string]any{
 				"post": op("Remove a theme monloader installed", "removeTheme",
 					[]map[string]any{pathParam("name", "The theme's folder name")},

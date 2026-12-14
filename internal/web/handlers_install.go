@@ -3,11 +3,16 @@ package web
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +20,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
@@ -24,6 +31,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	webFS "github.com/monbooru/monbooru/web"
 )
 
 const (
@@ -234,11 +242,7 @@ func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled m
 }
 
 // failing is why a check of (w, m) last failed, empty when none did.
-func (s *Server) failing(w, m string) string {
-	s.installMu.Lock()
-	defer s.installMu.Unlock()
-	return s.failed[w+"/"+m]
-}
+func (s *Server) failing(w, m string) string { return tagger.CurrentPool().Failing(w, m) }
 
 var errThemeTar = errors.New("theme")
 
@@ -367,5 +371,181 @@ func (s *Server) installThemeRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("install: removed theme %s from monloader", name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// installIdle ends a file's send once no byte moved for this long.
+var installIdle = 60 * time.Second
+
+// installWake bounds the wait for an on-demand worker to come up.
+var installWake = 9 * time.Minute
+
+// installTarget reads W, M and F against monbooru's own list, W's catalog
+// and M's files, and gets W up, before anything reaches the worker.
+func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool) (pool *tagger.Pool, wv tagger.WorkerView, ok bool) {
+	pool = tagger.CurrentPool()
+	name, model := r.PathValue("worker"), r.PathValue("model")
+	i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == name })
+	if i < 0 {
+		contract.WriteError(w, http.StatusNotFound, "unknown_worker", fmt.Sprintf("no worker %q", name))
+		return nil, wv, false
+	}
+	wv = pool.Workers()[i]
+	catalog := pool.WorkerCatalog(name)
+	j := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == model })
+	inModels := slices.ContainsFunc(wv.Models, func(m worker.Model) bool { return m.Name == model })
+	if j < 0 && (file || !inModels) {
+		contract.WriteError(w, http.StatusNotFound, "unknown_model", fmt.Sprintf("%s lists no model %q", name, model))
+		return nil, wv, false
+	}
+	if file && !slices.ContainsFunc(catalog[j].Files, func(f worker.CatalogFile) bool { return f.Filename == r.PathValue("file") }) {
+		contract.WriteError(w, http.StatusNotFound, "unknown_file", fmt.Sprintf("%s/%s has no file %q", name, model, r.PathValue("file")))
+		return nil, wv, false
+	}
+	if file && r.ContentLength < 0 {
+		contract.WriteError(w, http.StatusLengthRequired, "length_required", "send the file's length")
+		return nil, wv, false
+	}
+	switch installWorkerState(wv) {
+	case "paused":
+		contract.WriteError(w, http.StatusConflict, "worker_paused", name+" is paused")
+		return nil, wv, false
+	case "offline":
+		contract.WriteError(w, http.StatusConflict, "worker_offline", name+" does not answer")
+		return nil, wv, false
+	case "asleep":
+		ctx, cancel := context.WithTimeout(r.Context(), installWake)
+		defer cancel()
+		if err := pool.Wake(ctx, []string{name}, nil); err != nil {
+			contract.WriteError(w, http.StatusGatewayTimeout, "worker_asleep", name+" did not come up: "+err.Error())
+			return nil, wv, false
+		}
+	}
+	return pool, wv, true
+}
+
+// workerAnswer writes the worker's refusal as it is when it is one the
+// install routes name, else 502 worker_refused.
+func workerAnswer(w http.ResponseWriter, err error) {
+	var se *worker.StatusError
+	if errors.As(err, &se) {
+		switch se.Status {
+		case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusInsufficientStorage:
+			contract.WriteError(w, se.Status, cmp.Or(se.Code, "worker_refused"), se.Msg)
+			return
+		}
+		contract.WriteError(w, http.StatusBadGateway, "worker_refused", fmt.Sprintf("the worker answered %d: %s", se.Status, se.Msg))
+		return
+	}
+	contract.WriteError(w, http.StatusBadGateway, "worker_refused", err.Error())
+}
+
+// idleReader cancels the send when no byte has moved for idle.
+type idleReader struct {
+	r     io.Reader
+	timer *time.Timer
+	idle  time.Duration
+}
+
+func (ir *idleReader) Read(p []byte) (int, error) {
+	n, err := ir.r.Read(p)
+	if n > 0 {
+		ir.timer.Reset(ir.idle)
+	}
+	return n, err
+}
+
+func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
+	pool, wv, ok := s.installTarget(w, r, true)
+	if !ok {
+		return
+	}
+	client, _ := pool.InstallClient(wv.Name)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	timer := time.AfterFunc(installIdle, cancel)
+	defer timer.Stop()
+	model, file := r.PathValue("model"), r.PathValue("file")
+	err := client.PutModelFile(ctx, model, file, r.ContentLength, &idleReader{r: r.Body, timer: timer, idle: installIdle})
+	if err != nil {
+		if ctx.Err() != nil && r.Context().Err() == nil {
+			contract.WriteError(w, http.StatusRequestTimeout, "idle", fmt.Sprintf("no byte moved for %s", installIdle))
+			return
+		}
+		workerAnswer(w, err)
+		return
+	}
+	pool.SetFailing(wv.Name, model, "")
+	logx.Infof("install: %s/%s/%s from monloader", wv.Name, model, file)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) installModelCheck(w http.ResponseWriter, r *http.Request) {
+	pool, wv, ok := s.installTarget(w, r, false)
+	if !ok {
+		return
+	}
+	model := r.PathValue("model")
+	pool.Refresh(r.Context())
+	err := pool.CheckModel(r.Context(), wv.Name, model, checkPicture())
+	if err != nil {
+		pool.SetFailing(wv.Name, model, err.Error())
+		contract.WriteJSON(w, http.StatusOK, map[string]any{"ok": false, "reason": err.Error()})
+		return
+	}
+	pool.SetFailing(wv.Name, model, "")
+	s.reconcileTaggers()
+	contract.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// checkPicture is the built-in picture a check tags.
+var checkPicture = sync.OnceValue(func() image.Image {
+	data, _ := fs.ReadFile(webFS.FS, "static/mascot-hello.png")
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return image.NewRGBA(image.Rect(0, 0, 64, 64))
+	}
+	return img
+})
+
+func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
+	pool, wv, ok := s.installTarget(w, r, false)
+	if !ok {
+		return
+	}
+	model := r.PathValue("model")
+	others := 0
+	for _, v := range pool.Workers() {
+		if v.Name != wv.Name && slices.ContainsFunc(v.Models, func(m worker.Model) bool { return m.Name == model && m.Ready }) && pool.Failing(v.Name, model) == "" {
+			others++
+		}
+	}
+	if s.taggerEnabled()[model] && others == 0 {
+		contract.WriteError(w, http.StatusConflict, "enabled", model+" is enabled and "+wv.Name+" holds its last working copy")
+		return
+	}
+	res, err := s.jobs.Reserve()
+	if err != nil {
+		contract.WriteError(w, http.StatusConflict, "job_running", "a job is running; try again when it finishes")
+		return
+	}
+	defer res.Release()
+	client, _ := pool.InstallClient(wv.Name)
+	if err := client.DeleteModel(r.Context(), model); err != nil {
+		workerAnswer(w, err)
+		return
+	}
+	pool.SetFailing(wv.Name, model, "")
+	pool.Refresh(r.Context())
+	if others == 0 {
+		if err := s.withConfig(func(c *config.Config) error {
+			c.Tagger.Taggers = slices.DeleteFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == model })
+			return nil
+		}); err != nil {
+			contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+	}
+	logx.Infof("install: removed %s from %s for monloader", model, wv.Name)
 	w.WriteHeader(http.StatusNoContent)
 }

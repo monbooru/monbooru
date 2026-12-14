@@ -1,0 +1,248 @@
+package web
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+)
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func sumOf(r io.Reader, n int64) string {
+	h := sha256.New()
+	_, _ = io.CopyN(h, r, n)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func installPool(t *testing.T, size int64) (*Server, installTokens, *worker.Fake) {
+	t.Helper()
+	srv, tok := installServer(t, true)
+	w := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
+	f := w.Fake()
+	f.Mu.Lock()
+	f.Catalog = []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size, SHA256: sumOf(zeros{}, size)}}}}
+	f.Mu.Unlock()
+	w.Refresh()
+	return srv, tok, f
+}
+
+func put(srv *Server, path, bearer string, body io.Reader, size int64) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("PUT", path, body)
+	req.ContentLength = size
+	req.Header.Set("Authorization", bearer)
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	return w
+}
+
+const modelPath = "/api/v1/install/workers/NAS/models/wd-swinv2"
+
+func TestAModelFileIsCheckedHereThenPassedOn(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	for path, want := range map[string]int{
+		"/api/v1/install/workers/local/models/wd-swinv2/files/model.onnx":  http.StatusNotFound,
+		"/api/v1/install/workers/NAS/models/joytag/files/model.onnx":       http.StatusNotFound,
+		modelPath + "/files/tags.csv":                                      http.StatusNotFound,
+		modelPath + "/files/..%2Fx":                                        http.StatusNotFound,
+		"/api/v1/install/workers/..%2Fx/models/wd-swinv2/files/model.onnx": http.StatusNotFound,
+	} {
+		if w := put(srv, path, tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != want {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), -1); w.Code != http.StatusLengthRequired {
+		t.Errorf("no length: %d", w.Code)
+	}
+	if len(f.Puts) != 0 {
+		t.Fatalf("the worker was called: %v", f.Puts)
+	}
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, bytes.NewReader(bytes.Repeat([]byte{1}, 1024)), 1024); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "bad_hash") {
+		t.Errorf("a wrong hash: %d %s", w.Code, w.Body.String())
+	}
+	free := int64(10)
+	f.Mu.Lock()
+	f.Info.FreeBytes = &free
+	f.Mu.Unlock()
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusInsufficientStorage {
+		t.Errorf("no space: %d %s", w.Code, w.Body.String())
+	}
+	f.Mu.Lock()
+	f.Info.FreeBytes = nil
+	f.Mu.Unlock()
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusNoContent {
+		t.Fatalf("a good file: %d %s", w.Code, w.Body.String())
+	}
+	if len(f.Puts) != 1 || f.Puts[0] != "wd-swinv2/model.onnx" {
+		t.Errorf("puts = %v", f.Puts)
+	}
+	tagger.CurrentPool().SetFailing("NAS", "wd-swinv2", "x")
+	put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
+	if tagger.CurrentPool().Failing("NAS", "wd-swinv2") != "" {
+		t.Error("an install that passes clears the failing mark")
+	}
+}
+
+type stall struct{ first bool }
+
+func (s *stall) Read(p []byte) (int, error) {
+	if !s.first {
+		s.first = true
+		clear(p[:10])
+		return 10, nil
+	}
+	time.Sleep(time.Second)
+	return 0, io.EOF
+}
+
+func TestASendThatStopsMovingEnds(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
+	old := installIdle
+	installIdle = 100 * time.Millisecond
+	t.Cleanup(func() { installIdle = old })
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, &stall{}, 1024); w.Code != http.StatusRequestTimeout {
+		t.Errorf("a stalled send: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAPausedOrAsleepWorkerIsAnswered(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
+	srv.cfgMu.Lock()
+	srv.cfg.Workers = append(srv.cfg.Workers, config.WorkerConfig{Name: "NAS"})
+	srv.cfgMu.Unlock()
+	p := tagger.CurrentPool()
+	views := p.Workers()
+	def := tagger.WorkerDef{Name: "NAS", URL: views[0].URL, Token: "tok", Paused: true}
+	p.Set([]tagger.WorkerDef{def})
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "worker_paused") {
+		t.Errorf("paused: %d %s", w.Code, w.Body.String())
+	}
+	old := installWake
+	installWake = 200 * time.Millisecond
+	t.Cleanup(func() { installWake = old })
+	dir := t.TempDir()
+	seen := tagger.NewPool(dir)
+	seen.Set([]tagger.WorkerDef{{Name: "NAS", URL: views[0].URL, Token: "tok"}})
+	seen.Refresh(t.Context())
+	for i := 0; i < 100; i++ {
+		p = tagger.NewPool(dir)
+		p.Set([]tagger.WorkerDef{{Name: "NAS", URL: "http://127.0.0.1:1", Token: "tok", OnDemand: true}})
+		if len(p.WorkerCatalog("NAS")) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	tagger.SetPool(p)
+	if v := p.Workers()[0]; installWorkerState(v) != "asleep" || len(p.WorkerCatalog("NAS")) == 0 {
+		t.Fatalf("the worker reads %s with %d catalog entries", installWorkerState(v), len(p.WorkerCatalog("NAS")))
+	}
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusGatewayTimeout {
+		t.Errorf("asleep: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestACheckMarksAFailingCopyAndARemoveKeepsTheLastEnabledOne(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	w := send(srv, "POST", modelPath+"/check", tok.monloader, nil)
+	mustCode(t, w, http.StatusOK)
+	if strings.TrimSpace(w.Body.String()) != `{"ok":true}` {
+		t.Fatalf("check: %s", w.Body.String())
+	}
+	f.Mu.Lock()
+	f.Models[0].Ready, f.Models[0].Reason = false, "the model does not load"
+	f.Mu.Unlock()
+	w = send(srv, "POST", modelPath+"/check", tok.monloader, nil)
+	var ans struct {
+		OK     bool   `json:"ok"`
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &ans)
+	if ans.OK || ans.Reason == "" || tagger.CurrentPool().Failing("NAS", "wd-swinv2") == "" {
+		t.Errorf("a failing check: %s", w.Body.String())
+	}
+	f.Mu.Lock()
+	f.Models[0].Ready, f.Models[0].Reason = true, ""
+	f.Mu.Unlock()
+	tagger.CurrentPool().Refresh(t.Context())
+	for _, jw := range tagger.CurrentPool().JobWorkers() {
+		for _, h := range jw.Holds {
+			if h == "wd-swinv2" {
+				t.Error("a failing copy is offered for a tag job")
+			}
+		}
+	}
+	srv.cfgMu.Lock()
+	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
+	srv.cfgMu.Unlock()
+	tagger.CurrentPool().SetFailing("NAS", "wd-swinv2", "")
+	if w := send(srv, "POST", modelPath+"/remove", tok.monloader, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "enabled") {
+		t.Errorf("removing the last enabled copy: %d %s", w.Code, w.Body.String())
+	}
+	srv.cfgMu.Lock()
+	srv.cfg.Tagger.Taggers[0].Enabled = false
+	srv.cfgMu.Unlock()
+	mustCode(t, send(srv, "POST", modelPath+"/remove", tok.monloader, nil), http.StatusNoContent)
+	if len(f.Deletes) != 1 || len(srv.cfg.Tagger.Taggers) != 0 {
+		t.Errorf("deletes %v, taggers %v", f.Deletes, srv.cfg.Tagger.Taggers)
+	}
+}
+
+func rss(t *testing.T) int64 {
+	data, err := os.ReadFile("/proc/self/statm")
+	if err != nil {
+		t.Skip("no /proc/self/statm")
+	}
+	pages, _ := strconv.ParseInt(strings.Fields(string(data))[1], 10, 64)
+	return pages * int64(os.Getpagesize())
+}
+
+func TestTwoGiBGoThroughWithoutBeingHeld(t *testing.T) {
+	if testing.Short() {
+		t.Skip("sends 2 GiB")
+	}
+	const size = 2 << 30
+	srv, tok, f := installPool(t, size)
+	before := rss(t)
+	var peak atomic.Int64
+	done := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(20 * time.Millisecond):
+				if r := rss(t); r > peak.Load() {
+					peak.Store(r)
+				}
+			}
+		}
+	}()
+	w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, size), size)
+	close(done)
+	mustCode(t, w, http.StatusNoContent)
+	if grew := peak.Load() - before; grew > 64<<20 {
+		t.Errorf("resident memory grew %d MiB", grew>>20)
+	}
+	if len(f.Puts) != 1 {
+		t.Errorf("puts = %v", f.Puts)
+	}
+}

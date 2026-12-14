@@ -68,6 +68,8 @@ type poolWorker struct {
 	// refusedAt is the 401 a worker approved a moment ago gives until it
 	// has read its pairing; the next one counts.
 	refusedAt time.Time
+	// failing names, by model, why its last check failed.
+	failing map[string]string
 }
 
 func (w *poolWorker) slots() int { return max(1, w.cache.Info.Slots) }
@@ -745,7 +747,7 @@ func (p *Pool) standsBy(w *poolWorker) bool {
 func holdsCopy(w *poolWorker, name string, held map[string]*heldModel) bool {
 	h := held[name]
 	i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == name })
-	return h != nil && i >= 0 && w.cache.Models[i].Ready && w.cache.Models[i].Digest == h.model.Digest
+	return h != nil && i >= 0 && w.cache.Models[i].Ready && w.cache.Models[i].Digest == h.model.Digest && w.failing[name] == ""
 }
 
 // JobSlots is how many calls, one per group of models, the workers that
