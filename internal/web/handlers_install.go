@@ -185,8 +185,6 @@ func (s *Server) taggerEnabled() map[string]bool {
 	return out
 }
 
-// An on-demand worker is asleep unless a job has it: nothing reads it
-// otherwise, so its last read says nothing of now.
 func installWorkerState(v tagger.WorkerView) string {
 	switch {
 	case v.Paused:
@@ -252,7 +250,6 @@ func themeRefusal(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{errThemeTar}, args...)...)
 }
 
-// tarError keeps a body over its limit as it is, for a 413.
 func tarError(err error, why string) error {
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
@@ -335,8 +332,6 @@ func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// cssThemeClash says which CSS-only theme a folder named name would
-// replace or hide, "" when none.
 func cssThemeClash(dir, name string) string {
 	if fi, err := os.Stat(filepath.Join(dir, name)); err == nil && !fi.IsDir() {
 		return fmt.Sprintf("the themes folder holds a file named %s, a CSS-only theme: rename or remove it first", name)
@@ -545,9 +540,6 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 	client, _ := pool.InstallClient(wv.Name)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	// The transport waits for its body read to return before it answers,
-	// and a stalled caller's read returns only once the connection's read
-	// deadline passes.
 	rc := http.NewResponseController(w)
 	var mu sync.Mutex
 	idled, done := false, false

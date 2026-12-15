@@ -121,8 +121,6 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 	}
 }
 
-// withManifest refuses a folder without plugin.toml, which would land as
-// no plugin at all, and a name that is a file and a folder at once.
 func withManifest(files map[string]unpackedFile) (map[string]unpackedFile, error) {
 	if _, ok := files["plugin.toml"]; !ok {
 		return nil, pluginRefusal("the folder has no plugin.toml")

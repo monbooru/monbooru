@@ -42,11 +42,10 @@ type pluginRowView struct {
 	Refused      string
 	// Installed is a plugin found in the plugins folder: its Enable
 	// button is the operator's consent to a launch line they never typed.
-	Installed    bool
-	Enabled      bool
-	SelfManaged  bool
-	AllowInstall bool
-	// InstallOffered is a monloader that has its Registry to install from.
+	Installed      bool
+	Enabled        bool
+	SelfManaged    bool
+	AllowInstall   bool
 	InstallOffered bool
 }
 
@@ -115,23 +114,21 @@ func (s *Server) monloaderRow() pluginRowView {
 	s.cfgMu.RUnlock()
 	name, scopes := s.pairedTokenInfo(monloader.App)
 	return pluginRowView{
-		Name:         monloader.App,
-		Version:      ml.Version,
-		Address:      s.ml.Base(),
-		Conn:         peerConn(paused, ml.Conn),
-		TokenName:    name,
-		Scopes:       scopes,
-		Paused:       paused,
-		Paired:       s.pairedWith(monloader.App),
-		Companion:    true,
-		APIURL:       apiURL,
-		WebURL:       webURL,
-		WebURLHint:   "http://localhost:" + contract.PortMonloader,
-		APIURLPinned: apiPinned,
-		WebURLPinned: webPinned,
-		AllowInstall: allow,
-		// Shown while on, so it can still be turned off for a monloader
-		// that has no Registry.
+		Name:           monloader.App,
+		Version:        ml.Version,
+		Address:        s.ml.Base(),
+		Conn:           peerConn(paused, ml.Conn),
+		TokenName:      name,
+		Scopes:         scopes,
+		Paused:         paused,
+		Paired:         s.pairedWith(monloader.App),
+		Companion:      true,
+		APIURL:         apiURL,
+		WebURL:         webURL,
+		WebURLHint:     "http://localhost:" + contract.PortMonloader,
+		APIURLPinned:   apiPinned,
+		WebURLPinned:   webPinned,
+		AllowInstall:   allow,
 		InstallOffered: allow || s.monloaderHasRegistry(),
 	}
 }

@@ -101,8 +101,6 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// backToThemes reloads Settings on the Themes block: htmx follows the
-// redirect, a move within the page when it is open there, then reloads.
 func backToThemes(w http.ResponseWriter) {
 	w.Header().Set("HX-Redirect", "/settings#themes")
 	w.Header().Set("HX-Refresh", "true")

@@ -788,9 +788,6 @@ func tpColumns(ml bool, avail float64) tpCols {
 	return c
 }
 
-// widen gives the step-1 boxes the width their widest run needs, up to
-// tp1Max, taking it from the gallery's growth first and the drawing's width
-// after.
 func (c *tpCols) widen(ml bool, need float64) {
 	need = min(math.Ceil(need), tp1Max)
 	if need <= c.w1 {
@@ -805,7 +802,6 @@ func (c *tpCols) widen(ml bool, need float64) {
 	c.place(ml)
 }
 
-// step1Need is the width the widest step-1 box needs to show its run whole.
 func step1Need(p tagPath) float64 {
 	need := 0.0
 	for _, band := range p.Bands {

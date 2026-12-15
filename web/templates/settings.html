@@ -635,8 +635,6 @@
       el.textContent = 'Closes in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     });
   }, 1000);
-  // A reload keeps #themes in the address but not where the page scrolled
-  // to, which a browser restores instead of the anchor.
   if (location.hash === '#themes') {
     window.addEventListener('load', function() { document.getElementById('themes').scrollIntoView(); });
   }
