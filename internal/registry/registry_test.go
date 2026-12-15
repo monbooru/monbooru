@@ -14,6 +14,11 @@ func TestBuiltinsAreEmbedded(t *testing.T) {
 			t.Errorf("light theme %s: %v", file, err)
 		}
 	}
+	for _, file := range []string{"LICENSE", "theme.json"} {
+		if _, err := fs.Stat(registry.FS, path.Join(registry.LightThemeDir, file)); err == nil {
+			t.Errorf("light theme %s is embedded; the app's own licence covers the theme", file)
+		}
+	}
 	if entries, err := fs.ReadDir(registry.FS, "plugins/themes"); err != nil || len(entries) != 1 {
 		t.Errorf("embedded themes = %v, %v; want light alone", entries, err)
 	}
