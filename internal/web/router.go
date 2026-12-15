@@ -44,7 +44,6 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
 	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -229,10 +228,11 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	}()
 	go s.pool.Run(poolCtx, workerRefresh)
 	s.themes = s.newThemes()
-	s.signed = registry.OpenSigned(s.configSubdir("registry.json"), manifest.Key())
+	s.signed = registry.OpenSigned(s.configSubdir("registry.json"), registryKey())
 	s.seedThemesDir()
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()
+	s.turnOffWithdrawn()
 	s.peers.StartManaged(s.effectivePlugins())
 	s.openWindowOnNewInstall()
 

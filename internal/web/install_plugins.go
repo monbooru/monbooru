@@ -148,6 +148,9 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "withdrawn", "the registry withdrew "+name)
 		return
 	case inRelease:
+	case errors.Is(unsigned, manifest.ErrStale):
+		contract.WriteError(w, http.StatusUnprocessableEntity, "stale_manifest", staleManifest)
+		return
 	case unsigned != nil:
 		contract.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin this release or the registry's signed manifest lists for this platform")
 		return

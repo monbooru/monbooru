@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/fsx"
@@ -63,18 +64,22 @@ func listed(m manifest.Manifest, files map[string][]byte) map[string][]byte {
 	return out
 }
 
-// Accept takes a bundle once its signature and files check and it is not
-// older than the newest manifest taken. The files kept before stay while
+// Accept takes a bundle once its signature and files check, it is at most
+// manifest.MaxAge old and it is not older than the newest manifest taken;
+// newer when it is newer than that one. The files kept before stay while
 // the new manifest lists them with their bytes.
-func (s *Signed) Accept(b manifest.Bundle) error {
+func (s *Signed) Accept(b manifest.Bundle) (newer bool, err error) {
 	m, err := b.Verify(s.key)
 	if err != nil {
-		return err
+		return false, err
+	}
+	if err := m.Fresh(time.Now()); err != nil {
+		return false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := m.NotOlder(s.m.At); err != nil {
-		return err
+		return false, err
 	}
 	files := listed(m, s.kept.Files)
 	for p, data := range b.Files {
@@ -87,15 +92,23 @@ func (s *Signed) Accept(b manifest.Bundle) error {
 			err = fsx.WriteFile(s.file, data)
 		}
 		if err != nil {
-			return fmt.Errorf("keep the registry's manifest: %w", err)
+			return false, fmt.Errorf("keep the registry's manifest: %w", err)
 		}
 	}
+	newer = m.At.After(s.m.At)
 	s.kept, s.m = kept, m
-	return nil
+	return newer, nil
+}
+
+// Withdraws reports whether the kept manifest withdraws kind/name.
+func (s *Signed) Withdraws(kind, name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m.IsWithdrawn(kind, name)
 }
 
 // Plugin is the asset of plugin name for platform, as the kept
-// plugins/<name>.json lists it.
+// plugins/<name>.json lists it while the kept manifest is fresh.
 func (s *Signed) Plugin(name, platform string) (contract.PluginAsset, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -106,17 +119,23 @@ func (s *Signed) Plugin(name, platform string) (contract.PluginAsset, error) {
 	if !ok {
 		return contract.PluginAsset{}, fmt.Errorf("plugins/%s.json for %s: %w", name, platform, manifest.ErrNotListed)
 	}
+	if err := s.m.Fresh(time.Now()); err != nil {
+		return contract.PluginAsset{}, err
+	}
 	return a, nil
 }
 
 // Tagger is the kept manifest with tagger name's registry files, for a
-// worker; false when its model.json was not passed.
-func (s *Signed) Tagger(name string) (manifest.Bundle, bool) {
+// worker, while the kept manifest is fresh.
+func (s *Signed) Tagger(name string) (manifest.Bundle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	prefix := "taggers/" + name + "/"
 	if _, ok := s.kept.Files[prefix+"model.json"]; !ok {
-		return manifest.Bundle{}, false
+		return manifest.Bundle{}, fmt.Errorf("%smodel.json: %w", prefix, manifest.ErrNotListed)
+	}
+	if err := s.m.Fresh(time.Now()); err != nil {
+		return manifest.Bundle{}, err
 	}
 	b := manifest.Bundle{Signed: s.kept.Signed, Files: map[string][]byte{}}
 	for p, data := range s.kept.Files {
@@ -124,5 +143,5 @@ func (s *Signed) Tagger(name string) (manifest.Bundle, bool) {
 			b.Files[p] = data
 		}
 	}
-	return b, true
+	return b, nil
 }

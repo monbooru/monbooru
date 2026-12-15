@@ -692,6 +692,7 @@
             </td>
             <td data-label="Status">
               {{if not $r.Installed}}<span class="status-badge status-faint" title="Not installed">not installed</span>
+              {{else if and $r.Withdrawn (not $r.Enabled)}}<span class="status-badge status-warn">withdrawn by the registry</span>
               {{else if not $r.Available}}<span class="status-badge status-warn" title="{{$r.Reason}}">unavailable</span>
               {{else if $r.Enabled}}<span class="status-badge status-enabled" title="Enabled">enabled</span>
               {{else}}<span class="status-badge status-off" title="Disabled">disabled</span>{{end}}
@@ -728,7 +729,7 @@
                 {{if $r.Enabled}}
                 <button type="button" class="btn-sm"
                         hx-post="/settings/tagger/{{$r.Name}}/disable" hx-target="#flash-tagger" hx-swap="innerHTML">Disable</button>
-                {{else if $r.Available}}
+                {{else if and $r.Available (not $r.Withdrawn)}}
                 <button type="button" class="btn-sm btn-success"
                         hx-post="/settings/tagger/{{$r.Name}}/enable" hx-target="#flash-tagger" hx-swap="innerHTML">Enable</button>
                 {{end}}

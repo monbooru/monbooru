@@ -101,6 +101,8 @@ func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
 
 const maxBundle = 4 << 20
 
+const staleManifest = "the registry's signed list is more than 7 days old"
+
 func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 	var b manifest.Bundle
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBundle)).Decode(&b)
@@ -113,16 +115,26 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
 		return
 	}
-	switch err := s.signed.Accept(b); {
+	switch newer, err := s.signed.Accept(b); {
 	case errors.Is(err, manifest.ErrOlder):
 		contract.WriteError(w, http.StatusConflict, "older_manifest", err.Error())
+	case errors.Is(err, manifest.ErrStale):
+		contract.WriteError(w, http.StatusConflict, "stale_manifest", staleManifest)
 	case errors.Is(err, manifest.ErrSignature), errors.Is(err, manifest.ErrFormat), errors.Is(err, manifest.ErrNotListed):
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_manifest", err.Error())
 	case err != nil:
 		logx.Warnf("install: %v", err)
 		contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
 	default:
-		logx.Infof("install: the registry's signed manifest from monloader, with %s", strings.Join(slices.Sorted(maps.Keys(b.Files)), ", "))
+		if len(b.Files) == 0 {
+			logx.Infof("install: the registry's signed manifest from monloader")
+		} else {
+			logx.Infof("install: the registry's signed manifest from monloader, with %s", strings.Join(slices.Sorted(maps.Keys(b.Files)), ", "))
+		}
+		s.turnOffWithdrawn()
+		if newer {
+			s.passManifest(r.Context(), b.Signed)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -163,6 +175,8 @@ func (s *Server) installPlugins() []contract.InstallPlugin {
 		switch {
 		case p.Refused != "":
 			ip.State, ip.Reason = contract.InstallFailing, p.Refused
+		case !p.Enabled && s.signed.Withdraws("plugins", p.Name):
+			ip.Reason = contract.ReasonWithdrawn
 		case waiting[p.Name]:
 			ip.State = contract.InstallWaiting
 		case !p.Enabled:
@@ -211,6 +225,11 @@ func (s *Server) installWorkers() []installWorker {
 			iw.Catalog = []worker.CatalogEntry{}
 		}
 		iw.Models = modelStates(v.Models, iw.Catalog, enabled, func(m string) string { return s.failing(v.Name, m) })
+		for i, m := range iw.Models {
+			if m.Reason == "" && !m.Enabled && s.signed.Withdraws("taggers", m.Name) {
+				iw.Models[i].Reason = contract.ReasonWithdrawn
+			}
+		}
 		out = append(out, iw)
 	}
 	return out
@@ -409,8 +428,11 @@ func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool
 	pool, wv, entry, err := findTarget(r.PathValue("worker"), r.PathValue("model"), file)
 	var ir *installRefusal
 	if file && errors.As(err, &ir) && ir.code == "unknown_model" {
-		if b, kept := s.signed.Tagger(r.PathValue("model")); kept {
+		switch b, kerr := s.signed.Tagger(r.PathValue("model")); {
+		case kerr == nil:
 			pool, wv, entry, err = passTagger(r.Context(), wv, r.PathValue("model"), b)
+		case errors.Is(kerr, manifest.ErrStale):
+			err = &installRefusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
 		}
 	}
 	if err == nil && file && !slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.Filename == r.PathValue("file") }) {
@@ -463,9 +485,8 @@ func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manif
 		return nil, wv, worker.CatalogEntry{}, err
 	}
 	client, _ := pool.InstallClient(wv.Name)
-	var se *worker.StatusError
 	switch err := client.PutRegistry(ctx, data); {
-	case errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == ""):
+	case lacksRegistry(err):
 		return nil, wv, worker.CatalogEntry{}, &installRefusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to take a tagger its release does not list"}
 	case err != nil:
 		return nil, wv, worker.CatalogEntry{}, err
@@ -473,6 +494,13 @@ func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manif
 	logx.Infof("install: the registry's files of %s to %s", model, wv.Name)
 	pool.Refresh(ctx)
 	return findTarget(wv.Name, model, true)
+}
+
+// lacksRegistry is a worker's answer to its registry route when it has
+// none, a monworker before v1.1.0.
+func lacksRegistry(err error) bool {
+	var se *worker.StatusError
+	return errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == "")
 }
 
 // readyTarget refuses a paused or offline worker and wakes an on-demand

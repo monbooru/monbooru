@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -37,12 +38,12 @@ func sign(t *testing.T, priv ed25519.PrivateKey, at time.Time, listed map[string
 func TestAKeptFileStaysWhileTheNewestManifestListsIt(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	s := registry.OpenSigned(filepath.Join(t.TempDir(), "registry.json"), pub)
-	at := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	at := time.Now().UTC().Truncate(time.Second)
 	both := map[string]string{"plugins/a.json": entry, "plugins/b.json": entry}
-	if err := s.Accept(sign(t, priv, at, both, "plugins/a.json")); err != nil {
+	if _, err := s.Accept(sign(t, priv, at, both, "plugins/a.json")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Accept(sign(t, priv, at, both, "plugins/b.json")); err != nil {
+	if _, err := s.Accept(sign(t, priv, at, both, "plugins/b.json")); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"a", "b"} {
@@ -54,7 +55,7 @@ func TestAKeptFileStaysWhileTheNewestManifestListsIt(t *testing.T) {
 		t.Errorf("another platform: %v", err)
 	}
 	moved := map[string]string{"plugins/a.json": `{"assets":{}}`, "plugins/b.json": entry}
-	if err := s.Accept(sign(t, priv, at.Add(time.Hour), moved)); err != nil {
+	if _, err := s.Accept(sign(t, priv, at.Add(time.Hour), moved)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Plugin("a", "linux_amd64"); !errors.Is(err, manifest.ErrNotListed) {
@@ -62,5 +63,40 @@ func TestAKeptFileStaysWhileTheNewestManifestListsIt(t *testing.T) {
 	}
 	if _, err := s.Plugin("b", "linux_amd64"); err != nil {
 		t.Errorf("a file the newer manifest still lists is dropped: %v", err)
+	}
+}
+
+func TestAManifestMoreThanAWeekOldIsRefused(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	s := registry.OpenSigned(filepath.Join(t.TempDir(), "registry.json"), pub)
+	old := time.Now().Add(-manifest.MaxAge - time.Hour)
+	if _, err := s.Accept(sign(t, priv, old, map[string]string{"plugins/a.json": entry}, "plugins/a.json")); !errors.Is(err, manifest.ErrStale) {
+		t.Errorf("a manifest past a week: %v", err)
+	}
+	if _, err := s.Plugin("a", "linux_amd64"); !errors.Is(err, manifest.ErrNotListed) {
+		t.Errorf("a refused manifest vouches: %v", err)
+	}
+}
+
+func TestAKeptManifestThatWentStaleNoLongerVouches(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	file := filepath.Join(t.TempDir(), "registry.json")
+	listed := map[string]string{"plugins/a.json": entry, "taggers/t/model.json": "{}"}
+	data, _ := json.Marshal(sign(t, priv, time.Now().Add(-manifest.MaxAge-time.Hour), listed, "plugins/a.json", "taggers/t/model.json"))
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := registry.OpenSigned(file, pub)
+	if _, err := s.Plugin("a", "linux_amd64"); !errors.Is(err, manifest.ErrStale) {
+		t.Errorf("a stale manifest's plugin: %v", err)
+	}
+	if _, err := s.Plugin("b", "linux_amd64"); !errors.Is(err, manifest.ErrNotListed) {
+		t.Errorf("a plugin it does not list: %v", err)
+	}
+	if _, err := s.Tagger("t"); !errors.Is(err, manifest.ErrStale) {
+		t.Errorf("a stale manifest's tagger: %v", err)
+	}
+	if _, err := s.Tagger("u"); !errors.Is(err, manifest.ErrNotListed) {
+		t.Errorf("a tagger it does not hold: %v", err)
 	}
 }

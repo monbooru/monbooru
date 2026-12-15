@@ -44,6 +44,7 @@ type pluginRowView struct {
 	// button is the operator's consent to a launch line they never typed.
 	Installed      bool
 	Enabled        bool
+	Withdrawn      bool
 	SelfManaged    bool
 	AllowInstall   bool
 	InstallOffered bool
@@ -66,6 +67,7 @@ func (s *Server) pluginRows() []pluginRowView {
 			Installed: p.Installed,
 			Enabled:   p.Enabled,
 			Refused:   p.Refused,
+			Withdrawn: p.Installed && s.signed.Withdraws("plugins", p.Name),
 		}
 		if p.PeerToken != "" {
 			row.Conn = peerConn(p.Paused, s.peers.ProbeSeed(p.Name).Conn)
@@ -342,7 +344,13 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
 	}
-	if p, ok := s.effective(r.PathValue("name")); ok && p.Installed {
+	p, ok := s.effective(r.PathValue("name"))
+	if ok && p.Installed && s.signed.Withdraws("plugins", p.Name) {
+		s.renderPluginRows(w, r, false)
+		writeFlashOOB(w, "flash-plugins", "err", p.Name+" is "+contract.ReasonWithdrawn+".")
+		return
+	}
+	if ok && p.Installed {
 		s.setPluginEnabled(p.Name, true)
 		s.peers.Run(p)
 		logx.Infof("plugins: started %s from %s", p.Name, session.ClientIP(r))

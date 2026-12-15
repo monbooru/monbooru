@@ -25,7 +25,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
-var signedAt = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+var signedAt = time.Now().UTC().Truncate(time.Second)
 
 func useTestKey(t *testing.T, srv *Server) (ed25519.PublicKey, ed25519.PrivateKey) {
 	t.Helper()
@@ -237,5 +237,47 @@ func TestAWorkersRefusalOfTheManifestReachesMonloader(t *testing.T) {
 	w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "the registry withdrew it") {
 		t.Errorf("a refusal: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func keepStale(t *testing.T, srv *Server, pub ed25519.PublicKey, priv ed25519.PrivateKey, files map[string]string) {
+	t.Helper()
+	if err := os.WriteFile(srv.configSubdir("registry.json"), signedBundle(t, priv, time.Now().Add(-manifest.MaxAge-time.Hour), files), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+}
+
+func TestAManifestMoreThanAWeekOldIsRefused(t *testing.T) {
+	srv, tok := installServer(t, true)
+	_, priv := useTestKey(t, srv)
+	old := signedBundle(t, priv, time.Now().Add(-manifest.MaxAge-time.Hour), map[string]string{"plugins/simple-edit.json": pluginJSON([]byte("x"))})
+	if w := send(srv, "PUT", manifestPath, tok.monloader, old); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"stale_manifest"`) || !strings.Contains(w.Body.String(), "more than 7 days old") {
+		t.Errorf("a stale manifest: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAStaleKeptManifestNoLongerVouchesForAPlugin(t *testing.T) {
+	srv, tok := installServer(t, true)
+	listing(t, nil)
+	pub, priv := useTestKey(t, srv)
+	archive := pluginTarGz(t, goodPlugin...)
+	keepStale(t, srv, pub, priv, map[string]string{"plugins/simple-edit.json": pluginJSON(archive)})
+	if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"stale_manifest"`) {
+		t.Errorf("a plugin only a stale manifest lists: %d %s", w.Code, w.Body.String())
+	}
+	listing(t, map[string][]byte{"simple-edit": archive})
+	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
+}
+
+func TestAStaleKeptManifestNoLongerVouchesForATagger(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	pub, priv := useTestKey(t, srv)
+	f.Mu.Lock()
+	f.Registry = func([]byte) error { return nil }
+	f.Mu.Unlock()
+	keepStale(t, srv, pub, priv, newTagger(1024))
+	if w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"stale_manifest"`) {
+		t.Errorf("a tagger only a stale manifest holds: %d %s", w.Code, w.Body.String())
 	}
 }

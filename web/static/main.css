@@ -2664,8 +2664,8 @@ dialog input[type="file"] { max-width: 100%; }
 .copy-tags-preview-list li { padding: 1px 0; font-size: 12px; }
 
 
-#plugin-rows { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 8px; }
-@media (max-width: 900px) { #plugin-rows { grid-template-columns: 1fr; grid-auto-rows: auto; } }
+#plugin-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; }
+@media (max-width: 900px) { #plugin-rows { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; } }
 .peer-row {
   border: 1px solid var(--border);
   padding: 8px 10px;
@@ -2674,6 +2674,7 @@ dialog input[type="file"] { max-width: 100%; }
 }
 .peer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .peer-address { color: var(--fg-dim); }
+.peer-address, .peer-line code { overflow-wrap: anywhere; }
 .worker-table .worker-name { white-space: nowrap; }
 .worker-table .worker-name strong { white-space: normal; overflow-wrap: anywhere; }
 .worker-actions { display: inline-flex; gap: 6px; }

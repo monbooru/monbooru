@@ -11,6 +11,7 @@
       {{if .Address}}<code class="peer-address">{{.Address}}</code>{{end}}
       {{if .Command}}<span class="status-badge {{if eq .RunState "running"}}status-enabled{{else if eq .RunState "stopped"}}status-off{{else}}status-warn{{end}}">managed - {{.RunState}}</span>{{end}}
       {{if .Refused}}<span class="status-badge status-warn">refused - {{.Refused}}</span>{{end}}
+      {{if .Withdrawn}}<span class="status-badge status-warn">withdrawn by the registry</span>{{end}}
     </div>
     {{if .Companion}}
     <div class="peer-line field-hint">Downloads from boorus and other sites, and finds tags for your images.</div>
@@ -55,7 +56,7 @@
     {{end}}
     <div class="peer-actions">
       {{if .Companion}}<button type="submit" form="monloader-urls" class="btn-sm">Save</button>{{end}}
-      {{if .Installed}}
+      {{if and .Installed (or .Enabled (not .Withdrawn))}}
       <form hx-post="/settings/plugins/{{.Name}}/{{if .Enabled}}stop{{else}}start{{end}}" hx-target="#plugin-rows" hx-swap="outerHTML"
             {{if not .Enabled}}hx-confirm="Run {{.Command}}?" data-confirm-note="" data-confirm-ok="Enable"{{end}} style="display:inline">
         <button type="submit" class="btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>

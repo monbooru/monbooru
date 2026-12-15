@@ -33,6 +33,7 @@ type taggerRow struct {
 	Reason              string
 	Malformed           bool
 	Enabled             bool
+	Withdrawn           bool
 	ConfidenceThreshold float64
 	ConfigSummary       string
 	Differs             bool
@@ -64,6 +65,7 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		Reason:              t.Reason,
 		Malformed:           t.Malformed,
 		Enabled:             t.Enabled,
+		Withdrawn:           s.signed.Withdraws("taggers", t.Name),
 		ConfidenceThreshold: t.ConfidenceThreshold,
 		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
 		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
@@ -296,6 +298,10 @@ func (s *Server) updateTagger(name string, mutate func(*config.TaggerInstance)) 
 func (s *Server) applyTaggerEnabled(w http.ResponseWriter, name string, enabled bool) {
 	if err := tagger.ValidateTaggerName(name); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if enabled && s.signed.Withdraws("taggers", name) {
+		writeInlineFlash(w, "err", name+" is "+contract.ReasonWithdrawn+".")
 		return
 	}
 	if err := s.updateTagger(name, func(t *config.TaggerInstance) {
@@ -918,7 +924,7 @@ func (s *Server) reconcileTaggers() {
 			if known(c, d.Name) {
 				continue
 			}
-			c.Tagger.Taggers = append(c.Tagger.Taggers, tagger.SeedTaggerInstance(d.Name, true, catalogEntry(catalog, d.Name)))
+			c.Tagger.Taggers = append(c.Tagger.Taggers, tagger.SeedTaggerInstance(d.Name, !s.signed.Withdraws("taggers", d.Name), catalogEntry(catalog, d.Name)))
 			logx.Infof("settings: auto-enabled discovered tagger %q", d.Name)
 		}
 		return nil

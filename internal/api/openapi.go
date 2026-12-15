@@ -127,7 +127,7 @@ func buildSpec(baseURL string) map[string]any {
 				"InstallPlugin": objectSchema(nil, map[string]any{
 					"name":   map[string]any{"type": "string"},
 					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing}},
-					"reason": map[string]any{"type": "string"},
+					"reason": map[string]any{"type": "string", "description": "Why it is failing, or withdrawn by the registry for one turned off that the kept manifest withdraws"},
 				}),
 				"PluginAsset": objectSchema(nil, map[string]any{
 					"url":    map[string]any{"type": "string"},
@@ -146,7 +146,7 @@ func buildSpec(baseURL string) map[string]any {
 				"InstallModel": objectSchema(nil, map[string]any{
 					"name":    map[string]any{"type": "string"},
 					"state":   map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallPartial, contract.InstallFailing}},
-					"reason":  map[string]any{"type": "string"},
+					"reason":  map[string]any{"type": "string", "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a tagger turned off that the kept manifest withdraws"},
 					"enabled": map[string]any{"type": "boolean"},
 				}),
 				"InstallCheck": objectSchema([]string{"ok"}, map[string]any{
@@ -1141,10 +1141,10 @@ func buildSpec(baseURL string) map[string]any {
 				"put": op("Pass the registry's signed manifest and an entry's registry files", "installManifest",
 					nil,
 					map[string]any{
-						"204": map[string]any{"description": "Body: {\"manifest\", \"signature\", \"files\"}, the manifest's bytes, their ed25519 signature and each registry file by its path, base64. Checked with the registry's key built into this release and kept, in memory and on disk, for the installs that follow: a plugin whose plugins/<name>.json lists the archive, a tagger whose files go to the worker first"},
+						"204": map[string]any{"description": "Body: {\"manifest\", \"signature\", \"files\"}, the manifest's bytes, their ed25519 signature and each registry file by its path, base64. Checked with the registry's key built into this release and kept, in memory and on disk, for the installs that follow: a plugin whose plugins/<name>.json lists the archive, a tagger whose files go to the worker first. An installed plugin and a tagger the manifest withdraws are turned off, and a manifest newer than the one kept goes on, without files, to every worker online"},
 						"400": resp("invalid_request: not a bundle", "#/components/schemas/Error"),
 						"403": resp("Installs are off, or not monloader's paired token", "#/components/schemas/Error"),
-						"409": resp("older_manifest: older than the newest manifest taken", "#/components/schemas/Error"),
+						"409": resp("older_manifest: older than the newest manifest taken; stale_manifest: more than 7 days old", "#/components/schemas/Error"),
 						"413": resp("The bundle is over 4 MiB", "#/components/schemas/Error"),
 						"422": resp("bad_manifest: the signature, the format or a file's sha256 does not check", "#/components/schemas/Error"),
 					}),
@@ -1167,7 +1167,7 @@ func buildSpec(baseURL string) map[string]any {
 						"204": map[string]any{"description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled. One whose plugin.toml is refused reads failing in GET /install, with the reason, and can be removed"},
 						"409": resp("running: the plugin runs; read_only: the plugins folder cannot be written", "#/components/schemas/Error"),
 						"413": resp("The archive is over 64 MiB", "#/components/schemas/Error"),
-						"422": resp("not_listed: no asset of this release or of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked", "#/components/schemas/Error"),
+						"422": resp("not_listed: no asset of this release or of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: only the kept manifest lists it and it is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked", "#/components/schemas/Error"),
 					}),
 			},
 			"/install/plugins/{name}/remove": map[string]any{
@@ -1186,9 +1186,9 @@ func buildSpec(baseURL string) map[string]any {
 						"204": map[string]any{"description": "The worker kept the file: its size and sha256 match its catalog's. Passed on as it arrives, never stored here; an asleep on-demand worker is woken first. A model the worker's catalog lacks whose registry files the kept signed manifest holds has them sent to the worker first"},
 						"404": resp("unknown_worker, unknown_model or unknown_file, before the worker is called; or the worker's own 404", "#/components/schemas/Error"),
 						"408": resp("idle: no byte moved for 60 seconds", "#/components/schemas/Error"),
-						"409": resp("worker_offline, worker_paused, worker_too_old (a model out of the worker's catalog, whose registry files the kept manifest holds, and a worker older than monworker v1.1.0), or the worker's in_use or older_manifest", "#/components/schemas/Error"),
+						"409": resp("worker_offline, worker_paused, worker_too_old (a model out of the worker's catalog, whose registry files the kept manifest holds, and a worker older than monworker v1.1.0), or the worker's in_use, older_manifest or stale_manifest", "#/components/schemas/Error"),
 						"411": resp("length_required", "#/components/schemas/Error"),
-						"422": resp("The worker's bad_hash, bad_manifest or withdrawn", "#/components/schemas/Error"),
+						"422": resp("stale_manifest: the kept manifest that holds the model's registry files is more than 7 days old; or the worker's bad_hash, bad_manifest or withdrawn", "#/components/schemas/Error"),
 						"502": resp("worker_refused: any other answer of the worker, or a worker that stopped answering", "#/components/schemas/Error"),
 						"504": resp("worker_asleep: the on-demand worker did not come up", "#/components/schemas/Error"),
 						"507": resp("The worker's no_space", "#/components/schemas/Error"),
