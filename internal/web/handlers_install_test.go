@@ -149,6 +149,7 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 		{Name: "half", Reason: "model.onnx missing"},
 		{Name: "broken", Reason: "bad labels"},
 		{Name: "checked", Ready: true},
+		{Name: "half", Reason: "reading the weights"},
 	}, catalog, map[string]bool{"ready": true}, func(m string) string {
 		if m == "checked" {
 			return "tagged nothing"
@@ -156,7 +157,8 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 		return ""
 	})
 	want := []contract.InstallModel{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
-		{Name: "broken", State: "failing", Reason: "bad labels"}, {Name: "checked", State: "failing", Reason: "tagged nothing"}}
+		{Name: "broken", State: "failing", Reason: "bad labels"}, {Name: "checked", State: "failing", Reason: "tagged nothing"},
+		{Name: "half", State: "installed", Reason: "reading the weights"}}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
@@ -164,6 +166,7 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 	}
 	for v, want := range map[*tagger.WorkerView]string{
 		{Up: true}: "online", {OnDemand: true}: "asleep", {Paused: true, Up: true}: "paused", {}: "offline",
+		{OnDemand: true, Up: true}: "asleep", {OnDemand: true, Up: true, InUse: true}: "online",
 	} {
 		if got := installWorkerState(*v); got != want {
 			t.Errorf("%+v: %s, want %s", *v, got, want)
@@ -240,5 +243,28 @@ func TestInstallingAThemeLeavesOneNamedAfterItAndOld(t *testing.T) {
 		if _, found := webui.FindTheme(themes, name); !found {
 			t.Errorf("%s is gone after installing blue twice", name)
 		}
+	}
+}
+
+func TestAThemeDoesNotReplaceACSSOnlyOne(t *testing.T) {
+	srv, tok := installServer(t, true)
+	own := filepath.Join(srv.themesDir(), "solo2.css")
+	mustWriteFile(t, own, []byte(okThemeCSS), 0o644)
+	tarball := themeTar(t, map[string]string{"theme.css": okThemeCSS})
+	for _, name := range []string{"solo2.css", "solo2"} {
+		if w := send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, tarball); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"name_taken"`) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if data, err := os.ReadFile(own); err != nil || string(data) != okThemeCSS {
+		t.Errorf("the CSS-only theme is gone: %q %v", data, err)
+	}
+}
+
+func TestAThemeOverItsLimitIsTooLarge(t *testing.T) {
+	srv, tok := installServer(t, true)
+	big := themeTar(t, map[string]string{"theme.css": okThemeCSS + "/*" + strings.Repeat("x", maxThemeTar) + "*/\n"})
+	if w := send(srv, "PUT", "/api/v1/install/themes/big", tok.monloader, big); w.Code != http.StatusRequestEntityTooLarge || !strings.Contains(w.Body.String(), `"too_large"`) {
+		t.Errorf("a theme over 1 MiB: %d %s", w.Code, w.Body.String())
 	}
 }

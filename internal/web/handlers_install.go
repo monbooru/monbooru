@@ -151,11 +151,11 @@ func builtinTheme(name string) bool {
 func (s *Server) installPlugins() []contract.InstallPlugin {
 	out := []contract.InstallPlugin{}
 	waiting := map[string]bool{}
-	for _, req := range s.pairs.ListApproved() {
+	for _, req := range append(s.pairs.ListPending(), s.pairs.ListApproved()...) {
 		waiting[req.App] = true
 	}
 	for _, p := range s.effectivePlugins() {
-		if !p.Installed {
+		if !p.Installed && p.Refused == "" {
 			continue
 		}
 		ip := contract.InstallPlugin{Name: p.Name, State: contract.InstallInstalled}
@@ -185,14 +185,16 @@ func (s *Server) taggerEnabled() map[string]bool {
 	return out
 }
 
+// An on-demand worker is asleep unless a job has it: nothing reads it
+// otherwise, so its last read says nothing of now.
 func installWorkerState(v tagger.WorkerView) string {
 	switch {
 	case v.Paused:
 		return contract.WorkerPaused
+	case v.OnDemand && !v.InUse:
+		return contract.WorkerAsleep
 	case v.Up:
 		return contract.WorkerOnline
-	case v.OnDemand:
-		return contract.WorkerAsleep
 	}
 	return contract.WorkerOffline
 }
@@ -216,9 +218,10 @@ func (s *Server) installWorkers() []installWorker {
 	return out
 }
 
-// modelStates reads a worker's models: installed when ready, partial when
-// not and its catalog still lists files missing for it, failing otherwise
-// or when its last check failed.
+// modelStates reads a worker's models: installed when ready or while its
+// worker reads the weights of a complete folder, partial when not and its
+// catalog still lists files missing for it, failing otherwise or when its
+// last check failed.
 func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled map[string]bool, failed func(string) string) []contract.InstallModel {
 	out := []contract.InstallModel{}
 	for _, m := range models {
@@ -226,7 +229,10 @@ func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled m
 		if why := failed(m.Name); why != "" {
 			im.State, im.Reason = contract.InstallFailing, why
 		}
-		if !m.Ready {
+		switch {
+		case tagger.ReadingWeights(m):
+			im.State, im.Reason = contract.InstallInstalled, m.Reason
+		case !m.Ready:
 			im.State, im.Reason = contract.InstallFailing, m.Reason
 			if i := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == m.Name }); i >= 0 && catalog[i].Command != "" {
 				im.State, im.Reason = contract.InstallPartial, ""
@@ -246,6 +252,15 @@ func themeRefusal(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{errThemeTar}, args...)...)
 }
 
+// tarError keeps a body over its limit as it is, for a 413.
+func tarError(err error, why string) error {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return err
+	}
+	return themeRefusal("%s", why)
+}
+
 // readThemeTar reads a theme folder sent as a tar: regular files only, each
 // one of a theme's file names once, theme.css passing the shared check and
 // each image a PNG.
@@ -258,7 +273,7 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 			break
 		}
 		if err != nil {
-			return nil, themeRefusal("not a tar")
+			return nil, tarError(err, "not a tar")
 		}
 		name := strings.TrimPrefix(h.Name, "./")
 		if h.Typeflag == tar.TypeDir && (name == "" || name == "/") {
@@ -274,7 +289,7 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 		}
 		data, err := io.ReadAll(io.LimitReader(tr, maxThemeTar+1))
 		if err != nil {
-			return nil, themeRefusal("the tar is cut")
+			return nil, tarError(err, "the tar is cut")
 		}
 		if strings.HasSuffix(name, ".png") && !bytes.HasPrefix(data, pngMagic) {
 			return nil, themeRefusal("%s is not a PNG", name)
@@ -297,6 +312,10 @@ func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a theme can take here", name))
 		return
 	}
+	if why := cssThemeClash(s.themesDir(), name); why != "" {
+		contract.WriteError(w, http.StatusConflict, "name_taken", why)
+		return
+	}
 	body := http.MaxBytesReader(w, r.Body, maxThemeTar)
 	files, err := readThemeTar(body)
 	var tooBig *http.MaxBytesError
@@ -314,6 +333,18 @@ func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 	}
 	logx.Infof("install: theme %s from monloader", name)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// cssThemeClash says which CSS-only theme a folder named name would
+// replace or hide, "" when none.
+func cssThemeClash(dir, name string) string {
+	if fi, err := os.Stat(filepath.Join(dir, name)); err == nil && !fi.IsDir() {
+		return fmt.Sprintf("the themes folder holds a file named %s, a CSS-only theme: rename or remove it first", name)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, name+".css")); err == nil && !fi.IsDir() {
+		return fmt.Sprintf("%s is a CSS-only theme here, %s.css: remove it first", name, name)
+	}
+	return ""
 }
 
 // writeFolder puts files in dir/name, a reader never seeing half of it.
@@ -368,13 +399,13 @@ func (e *installRefusal) Error() string { return e.msg }
 
 // writeInstallError writes a refusal as it is and a worker's answer through
 // workerAnswer.
-func writeInstallError(w http.ResponseWriter, err error) {
+func writeInstallError(w http.ResponseWriter, name string, err error) {
 	var ir *installRefusal
 	if errors.As(err, &ir) {
 		contract.WriteError(w, ir.status, ir.code, ir.msg)
 		return
 	}
-	workerAnswer(w, err)
+	workerAnswer(w, name, err)
 }
 
 // installTarget reads W, M and F against monbooru's own list, W's catalog
@@ -397,7 +428,7 @@ func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool
 		err = readyTarget(r.Context(), pool, wv)
 	}
 	if err != nil {
-		writeInstallError(w, err)
+		writeInstallError(w, wv.Name, err)
 		return nil, wv, false
 	}
 	return pool, wv, true
@@ -468,8 +499,9 @@ func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) e
 }
 
 // workerAnswer writes the worker's refusal as it is when it is one the
-// install routes name, else 502 worker_refused.
-func workerAnswer(w http.ResponseWriter, err error) {
+// install routes name, else 502 worker_refused; an error that is no answer
+// goes to the log, the caller told the worker stopped answering.
+func workerAnswer(w http.ResponseWriter, name string, err error) {
 	var se *worker.StatusError
 	if errors.As(err, &se) {
 		switch se.Status {
@@ -480,7 +512,8 @@ func workerAnswer(w http.ResponseWriter, err error) {
 		contract.WriteError(w, http.StatusBadGateway, "worker_refused", fmt.Sprintf("the worker answered %d: %s", se.Status, se.Msg))
 		return
 	}
-	contract.WriteError(w, http.StatusBadGateway, "worker_refused", err.Error())
+	logx.Warnf("install: worker %s: %v", name, err)
+	contract.WriteError(w, http.StatusBadGateway, "worker_refused", name+" stopped answering")
 }
 
 // idleReader cancels the send when no byte has moved for idle, until the
@@ -512,19 +545,43 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 	client, _ := pool.InstallClient(wv.Name)
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	timer := time.AfterFunc(installIdle, cancel)
-	defer timer.Stop()
+	// The transport waits for its body read to return before it answers,
+	// and a stalled caller's read returns only once the connection's read
+	// deadline passes.
+	rc := http.NewResponseController(w)
+	var mu sync.Mutex
+	idled, done := false, false
+	timer := time.AfterFunc(installIdle, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if done {
+			return
+		}
+		idled = true
+		cancel()
+		_ = rc.SetReadDeadline(time.Now())
+	})
+	defer func() {
+		mu.Lock()
+		done = true
+		mu.Unlock()
+		timer.Stop()
+	}()
 	model, file := r.PathValue("model"), r.PathValue("file")
 	err := client.PutModelFile(ctx, model, file, r.ContentLength, &idleReader{r: r.Body, timer: timer, idle: installIdle, left: r.ContentLength})
 	if err != nil {
-		if ctx.Err() != nil && r.Context().Err() == nil {
+		mu.Lock()
+		timedOut := idled
+		mu.Unlock()
+		if timedOut {
 			contract.WriteError(w, http.StatusRequestTimeout, "idle", fmt.Sprintf("no byte moved for %s", installIdle))
 			return
 		}
-		workerAnswer(w, err)
+		workerAnswer(w, wv.Name, err)
 		return
 	}
 	logx.Infof("install: %s/%s/%s from monloader", wv.Name, model, file)
+	pool.Reread(r.Context(), wv.Name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -565,7 +622,7 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 	client, _ := pool.InstallClient(wv.Name)
 	off, err := s.removeModel(r.Context(), pool, wv.Name, model, func() error { return client.DeleteModel(r.Context(), model) })
 	if err != nil {
-		writeInstallError(w, err)
+		writeInstallError(w, wv.Name, err)
 		return
 	}
 	logx.Infof("install: removed %s from %s for monloader", model, wv.Name)

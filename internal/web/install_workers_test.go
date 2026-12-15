@@ -1,11 +1,14 @@
 package web
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -294,5 +297,86 @@ func TestTwoGiBGoThroughWithoutBeingHeld(t *testing.T) {
 	}
 	if len(f.Puts) != 1 {
 		t.Errorf("puts = %v", f.Puts)
+	}
+}
+
+func TestAStalledCallerOverTheNetworkGetsItsTimeout(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
+	old := installIdle
+	installIdle = 200 * time.Millisecond
+	t.Cleanup(func() { installIdle = old })
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	conn, err := net.Dial("tcp", ts.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "PUT %s/files/model.onnx HTTP/1.1\r\nHost: %s\r\nAuthorization: %s\r\nContent-Length: 1024\r\n\r\n%s",
+		modelPath, ts.Listener.Addr(), tok.monloader, strings.Repeat("\x00", 100))
+	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	res, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no answer to a stalled send: %v", err)
+	}
+	if res.StatusCode != http.StatusRequestTimeout {
+		body, _ := io.ReadAll(res.Body)
+		t.Errorf("a stalled send: %d %s", res.StatusCode, body)
+	}
+}
+
+func TestTheLastFileLeavesTheModelReadingNotPartial(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	f.Mu.Lock()
+	f.Models[0].Ready, f.Models[0].Reason = false, "model.onnx missing"
+	f.Catalog[0].Command = "curl ..."
+	f.Mu.Unlock()
+	tagger.CurrentPool().Refresh(t.Context())
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"models":[{"name":"wd-swinv2","state":"partial","enabled":false}]`)
+	f.Mu.Lock()
+	f.Models[0].Reason = "reading the weights"
+	f.Catalog[0].Command = ""
+	f.Mu.Unlock()
+	mustCode(t, put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024), http.StatusNoContent)
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"models":[{"name":"wd-swinv2","state":"installed","reason":"reading the weights","enabled":false}]`)
+}
+
+func TestAnOnDemandWorkerReadOnceIsWokenForTheInstall(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	p := tagger.CurrentPool()
+	p.Set([]tagger.WorkerDef{{Name: "NAS", URL: p.Workers()[0].URL, Token: "tok", OnDemand: true}})
+	if err := p.Wake(t.Context(), []string{"NAS"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"name":"NAS","state":"asleep"`)
+	mustCode(t, put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024), http.StatusNoContent)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	if len(f.Puts) != 1 {
+		t.Errorf("puts = %v", f.Puts)
+	}
+}
+
+func TestAWorkerThatStopsAnsweringIsNamedNotQuoted(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
+	p := tagger.CurrentPool()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	defer ln.Close()
+	p.Set([]tagger.WorkerDef{{Name: "NAS", URL: "http://" + ln.Addr().String(), Token: "tok"}})
+	w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "NAS stopped answering") || strings.Contains(w.Body.String(), ln.Addr().String()) {
+		t.Errorf("a worker gone mid-send: %d %s", w.Code, w.Body.String())
 	}
 }

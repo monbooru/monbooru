@@ -97,7 +97,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 				return nil, err
 			}
 		}
-		return files, nil
+		return withManifest(files)
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -107,7 +107,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			return files, nil
+			return withManifest(files)
 		}
 		if err != nil {
 			return nil, pluginRefusal("the archive is cut")
@@ -119,6 +119,22 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 			return nil, err
 		}
 	}
+}
+
+// withManifest refuses a folder without plugin.toml, which would land as
+// no plugin at all, and a name that is a file and a folder at once.
+func withManifest(files map[string]unpackedFile) (map[string]unpackedFile, error) {
+	if _, ok := files["plugin.toml"]; !ok {
+		return nil, pluginRefusal("the folder has no plugin.toml")
+	}
+	for rel := range files {
+		for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
+			if _, ok := files[dir]; ok {
+				return nil, pluginRefusal("%s is both a file and a folder", dir)
+			}
+		}
+	}
+	return files, nil
 }
 
 func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
@@ -197,12 +213,22 @@ func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	p, ok := s.effective(name)
 	switch {
-	case !contract.ValidPluginName(name) || !ok || !p.Installed:
+	case !contract.ValidPluginName(name) || !ok || !p.Installed && p.Refused == "":
 		contract.WriteError(w, http.StatusNotFound, "unknown_plugin", fmt.Sprintf("no plugin %q in the plugins folder", name))
 		return
 	case s.peers.State(name) == "running":
 		contract.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
 		return
+	}
+	switch {
+	case p.PeerToken != "" || s.pairedWith(name):
+		if saveErr, _ := s.removePeerPairing(r, name); saveErr != nil {
+			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+saveErr.Error())
+			return
+		}
+	case p.Enabled:
+		s.setPluginEnabled(name, false)
+		s.peers.Retire(s.pairs, name)
 	}
 	if err := os.RemoveAll(filepath.Join(s.pluginsDir(), name)); err != nil {
 		contract.WriteError(w, http.StatusConflict, "read_only", err.Error())

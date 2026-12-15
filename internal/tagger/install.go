@@ -7,6 +7,7 @@ import (
 	"image"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/shared/worker"
 )
@@ -24,6 +25,21 @@ func (p *Pool) InstallClient(name string) (worker.Client, bool) {
 	c.HTTP = &http.Client{Transport: p.httpClient.Transport}
 	return c, true
 }
+
+// Reread asks the named worker again what it holds, 2 s at most; one that
+// does not answer keeps what it said last.
+func (p *Pool) Reread(ctx context.Context, name string) {
+	p.mu.Lock()
+	w := p.find(name)
+	p.mu.Unlock()
+	if w != nil {
+		_ = p.refreshOne(ctx, w, true, 2*time.Second)
+	}
+}
+
+// ReadingWeights is a model whose files are all there and whose worker
+// still reads the weights for its digest.
+func ReadingWeights(m worker.Model) bool { return !m.Ready && m.Reason == reasonReading }
 
 func (p *Pool) find(name string) *poolWorker {
 	i := slices.IndexFunc(p.workers, func(w *poolWorker) bool { return w.def.Name == name })
