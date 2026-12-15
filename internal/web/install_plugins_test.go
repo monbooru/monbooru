@@ -101,6 +101,18 @@ func TestAListedPluginIsUnpackedAndLeftDisabled(t *testing.T) {
 	}
 }
 
+func TestAPluginInstalledAgainLandsDisabled(t *testing.T) {
+	srv, tok := installServer(t, true)
+	archive := pluginTarGz(t, goodPlugin...)
+	listing(t, map[string][]byte{"simple-edit": archive})
+	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
+	srv.setPluginEnabled("simple-edit", true)
+	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
+	if p, ok := srv.effective("simple-edit"); !ok || !p.Installed || p.Enabled {
+		t.Errorf("plugin = %+v, %v: installed again and not enabled", p, ok)
+	}
+}
+
 func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 	srv, tok := installServer(t, true)
 	good := pluginTarGz(t, goodPlugin...)

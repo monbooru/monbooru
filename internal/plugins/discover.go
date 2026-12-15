@@ -65,7 +65,7 @@ func Discover(dir string, skip func(name string) (string, bool)) ([]Launch, []Re
 	for _, it := range items {
 		name := it.Name()
 		folder := filepath.Join(dir, name)
-		if !it.IsDir() && (it.Type()&os.ModeSymlink == 0 || !isDir(folder)) {
+		if strings.HasPrefix(name, ".") || !it.IsDir() && (it.Type()&os.ModeSymlink == 0 || !isDir(folder)) {
 			continue
 		}
 		launch, reason, ok := inspect(folder, name, skip)

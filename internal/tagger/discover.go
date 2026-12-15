@@ -62,6 +62,9 @@ func DiscoverTaggers(cfg *config.Config) []TaggerStatus {
 		case h == nil:
 			status.Available, status.Missing = false, true
 			status.Reason = "no worker holds it"
+		case !h.usable && h.failing != "":
+			status.Available = false
+			status.Reason = "its check failed: " + h.failing
 		case !h.usable && h.model.Reason != "" && h.model.Reason != reasonReading:
 			status.Available, status.Malformed = false, true
 			status.Reason = h.model.Reason

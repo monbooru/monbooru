@@ -84,6 +84,22 @@ func TestDiscover(t *testing.T) {
 	}
 }
 
+func TestDiscoverSkipsWhatAnInstallLeftBehind(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"simple-edit", ".install-simple-edit-123", ".old-simple-edit"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name, "plugin.toml"), []byte("command = \"./run\"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, refused := Discover(dir, nil)
+	if len(found) != 1 || found[0].Name != "simple-edit" || len(refused) != 0 {
+		t.Errorf("found %+v, refused %+v: want simple-edit alone", found, refused)
+	}
+}
+
 func TestDiscoverFollowsASymlinkedFolder(t *testing.T) {
 	dir, target := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(target, "plugin.toml"), []byte("command = \"python3\"\n"), 0o644); err != nil {

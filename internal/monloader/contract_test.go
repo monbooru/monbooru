@@ -87,6 +87,7 @@ func TestMonloaderDocumentsEveryFieldThisClientUses(t *testing.T) {
 		{"get", "/api/v1/ptr/status", nil, reflect.TypeFor[ptrStatus]()},
 		{"get", "/api/v1/rules", nil, reflect.TypeFor[contract.TagRules]()},
 		{"post", "/api/v1/rules", reflect.TypeFor[contract.TagRulesRequest](), reflect.TypeFor[contract.TagRulesBatch]()},
+		{"get", "/api/v1/rules/taggers", nil, reflect.TypeFor[contract.TaggerRules]()},
 	} {
 		op, _ := dig(doc, "paths", x.path, x.method).(map[string]any)
 		if op == nil {

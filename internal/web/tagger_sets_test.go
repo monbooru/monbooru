@@ -94,3 +94,39 @@ func TestTheMappingsPanelAsksMonloaderFresh(t *testing.T) {
 		t.Errorf("monloader asked %d times, want the tag job to keep the cache", n)
 	}
 }
+
+func TestASlowCallToMonloaderDoesNotHoldBackTheLastAnswer(t *testing.T) {
+	release := make(chan struct{})
+	var calls atomic.Int32
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			_, _ = w.Write([]byte(`{"version":"v1.16.0"}`))
+		case "/api/v1/rules/taggers":
+			if calls.Add(1) > 1 {
+				<-release
+			}
+			_, _ = w.Write([]byte(`{"rules":[{"set":"a","tagger":"wd-swinv2","label":"monochrome","category":"medium"}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(stub.Close)
+	t.Cleanup(func() { close(release) })
+	srv := newTestServer(t)
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	if got := srv.taggerSetRules("wd-swinv2"); len(got) != 1 {
+		t.Fatalf("first answer: %+v", got)
+	}
+	go srv.taggerSets(true)
+	for calls.Load() < 2 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	start := time.Now()
+	got := srv.taggerSetRules("wd-swinv2")
+	if d := time.Since(start); d > time.Second || len(got) != 1 {
+		t.Errorf("a tag job read %+v after %s while a call was out, want the last answer at once", got, d)
+	}
+}

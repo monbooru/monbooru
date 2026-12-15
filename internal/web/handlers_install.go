@@ -422,16 +422,22 @@ func workerAnswer(w http.ResponseWriter, err error) {
 	contract.WriteError(w, http.StatusBadGateway, "worker_refused", err.Error())
 }
 
-// idleReader cancels the send when no byte has moved for idle.
+// idleReader cancels the send when no byte has moved for idle, until the
+// last one: the worker's write after it takes as long as its disk does.
 type idleReader struct {
 	r     io.Reader
 	timer *time.Timer
 	idle  time.Duration
+	left  int64
 }
 
 func (ir *idleReader) Read(p []byte) (int, error) {
 	n, err := ir.r.Read(p)
-	if n > 0 {
+	ir.left -= int64(n)
+	switch {
+	case err != nil || ir.left <= 0:
+		ir.timer.Stop()
+	case n > 0:
 		ir.timer.Reset(ir.idle)
 	}
 	return n, err
@@ -448,7 +454,7 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 	timer := time.AfterFunc(installIdle, cancel)
 	defer timer.Stop()
 	model, file := r.PathValue("model"), r.PathValue("file")
-	err := client.PutModelFile(ctx, model, file, r.ContentLength, &idleReader{r: r.Body, timer: timer, idle: installIdle})
+	err := client.PutModelFile(ctx, model, file, r.ContentLength, &idleReader{r: r.Body, timer: timer, idle: installIdle, left: r.ContentLength})
 	if err != nil {
 		if ctx.Err() != nil && r.Context().Err() == nil {
 			contract.WriteError(w, http.StatusRequestTimeout, "idle", fmt.Sprintf("no byte moved for %s", installIdle))
@@ -457,7 +463,6 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 		workerAnswer(w, err)
 		return
 	}
-	pool.SetFailing(wv.Name, model, "")
 	logx.Infof("install: %s/%s/%s from monloader", wv.Name, model, file)
 	w.WriteHeader(http.StatusNoContent)
 }

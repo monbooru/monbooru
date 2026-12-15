@@ -55,6 +55,22 @@ func TestDiscoverTaggers_AModelItsWorkerCannotRun(t *testing.T) {
 	}
 }
 
+func TestDiscoverTaggers_ACopyThatFailedItsCheckIsNotUsable(t *testing.T) {
+	useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("a")})
+	CurrentPool().SetFailing("fake", "wd", "the model does not load")
+	if s := statusOf(t, "wd"); s.Available || s.Reason != "its check failed: the model does not load" {
+		t.Errorf("wd with a failing copy = %+v", s)
+	}
+	cfg := &config.Config{Tagger: config.TaggerConfig{Taggers: []config.TaggerInstance{{Name: "wd", Enabled: true}}}}
+	if IsAvailable(cfg) {
+		t.Error("available with its only copy failing")
+	}
+	CurrentPool().SetFailing("fake", "wd", "")
+	if s := statusOf(t, "wd"); !s.Available {
+		t.Errorf("wd once its check passed = %+v", s)
+	}
+}
+
 func statusOf(t *testing.T, name string) TaggerStatus {
 	t.Helper()
 	for _, s := range DiscoverTaggers(&config.Config{}) {

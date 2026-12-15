@@ -95,10 +95,20 @@ func TestAModelFileIsCheckedHereThenPassedOn(t *testing.T) {
 	if len(f.Puts) != 1 || f.Puts[0] != "wd-swinv2/model.onnx" {
 		t.Errorf("puts = %v", f.Puts)
 	}
+}
+
+func TestOnlyACheckThatPassesClearsTheFailingMark(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
 	tagger.CurrentPool().SetFailing("NAS", "wd-swinv2", "x")
-	put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
-	if tagger.CurrentPool().Failing("NAS", "wd-swinv2") != "" {
-		t.Error("an install that passes clears the failing mark")
+	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusNoContent {
+		t.Fatalf("a good file: %d %s", w.Code, w.Body.String())
+	}
+	if tagger.CurrentPool().Failing("NAS", "wd-swinv2") == "" {
+		t.Error("a file kept cleared the failing mark before the check")
+	}
+	mustCode(t, send(srv, "POST", modelPath+"/check", tok.monloader, nil), http.StatusOK)
+	if why := tagger.CurrentPool().Failing("NAS", "wd-swinv2"); why != "" {
+		t.Errorf("a check that passes left the mark %q", why)
 	}
 }
 
@@ -121,6 +131,24 @@ func TestASendThatStopsMovingEnds(t *testing.T) {
 	t.Cleanup(func() { installIdle = old })
 	if w := put(srv, modelPath+"/files/model.onnx", tok.monloader, &stall{}, 1024); w.Code != http.StatusRequestTimeout {
 		t.Errorf("a stalled send: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestAWorkerSlowToKeepTheLastByteIsWaitedFor(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	old := installIdle
+	installIdle = 100 * time.Millisecond
+	t.Cleanup(func() { installIdle = old })
+
+	f.Mu.Lock()
+	done := make(chan *httptest.ResponseRecorder)
+	go func() {
+		done <- put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
+	}()
+	time.Sleep(5 * installIdle)
+	f.Mu.Unlock()
+	if w := <-done; w.Code != http.StatusNoContent {
+		t.Errorf("a slow write after the last byte: %d %s", w.Code, w.Body.String())
 	}
 }
 

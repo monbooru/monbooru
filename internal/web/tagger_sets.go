@@ -24,6 +24,8 @@ type taggerSets struct {
 	// answered is a monloader that served the call, which ships with its
 	// Registry and Share pages.
 	answered bool
+	// asking is closed once the call out to monloader returns.
+	asking chan struct{}
 }
 
 // taggerSetRules are the paired monloader's rule sets' rules for a tagger;
@@ -42,19 +44,39 @@ func (s *Server) taggerSetRules(name string) []tagger.SetMapping {
 func (s *Server) taggerSetsAll() []contract.TaggerRule { return s.taggerSets(false) }
 
 // taggerSets asks monloader again when fresh is set, and its answer serves
-// the next tag jobs too.
+// the next tag jobs too. While a call is out, a caller with an answer in hand
+// and no need of a fresh one takes it rather than wait.
 func (s *Server) taggerSets(fresh bool) []contract.TaggerRule {
 	if s.ml == nil || !s.pairedWith(monloader.App) || s.ml.Paused() || !s.ml.Usable() {
 		return nil
 	}
 	s.tsets.mu.Lock()
-	defer s.tsets.mu.Unlock()
-	if !fresh && !s.tsets.at.IsZero() && time.Since(s.tsets.at) < taggerSetsFresh {
+	asked := !s.tsets.at.IsZero()
+	if !fresh && asked && time.Since(s.tsets.at) < taggerSetsFresh {
+		defer s.tsets.mu.Unlock()
 		return s.tsets.rules
 	}
+	if wait := s.tsets.asking; wait != nil {
+		rules := s.tsets.rules
+		s.tsets.mu.Unlock()
+		if !fresh && asked {
+			return rules
+		}
+		<-wait
+		s.tsets.mu.Lock()
+		defer s.tsets.mu.Unlock()
+		return s.tsets.rules
+	}
+	done := make(chan struct{})
+	s.tsets.asking = done
+	s.tsets.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	rules, err := s.ml.TaggerRules(ctx)
+	s.tsets.mu.Lock()
+	defer s.tsets.mu.Unlock()
+	defer close(done)
+	s.tsets.asking = nil
 	switch {
 	case errors.Is(err, monloader.ErrNoRules):
 		s.tsets.rules, s.tsets.answered = nil, false

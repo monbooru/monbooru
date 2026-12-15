@@ -150,6 +150,10 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_archive", strings.TrimPrefix(err.Error(), "plugin: "))
 		return
 	}
+	if p, ok := s.effective(name); ok && p.Enabled {
+		s.setPluginEnabled(name, false)
+		s.peers.Halt(name)
+	}
 	if err := writePlugin(s.pluginsDir(), name, files); err != nil {
 		contract.WriteError(w, http.StatusConflict, "read_only", "the plugins folder cannot be written: "+err.Error())
 		return

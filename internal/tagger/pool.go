@@ -1,6 +1,7 @@
 package tagger
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -518,13 +519,16 @@ func (p *Pool) Workers() []WorkerView {
 
 // heldModel is a model's first copy with a digest, or its first while none
 // has one, and the worker it is from: usable when a worker holding that copy
-// can run it now, standing when one of those is not on demand.
+// can run it now and its check has not failed, standing when one of those is
+// not on demand; failing is why a check of a copy that could otherwise run
+// failed.
 type heldModel struct {
 	model    worker.Model
 	labels   worker.Labels
 	from     string
 	usable   bool
 	standing bool
+	failing  string
 	catalog  *worker.CatalogEntry
 }
 
@@ -546,7 +550,11 @@ func (p *Pool) held() ([]string, map[string]*heldModel) {
 			case m.Digest != h.model.Digest:
 				continue
 			}
-			if m.Ready && runnable(w) {
+			switch {
+			case !m.Ready || !runnable(w):
+			case w.failing[m.Name] != "":
+				h.failing = cmp.Or(h.failing, w.failing[m.Name])
+			default:
 				h.usable = true
 				h.standing = h.standing || !w.def.OnDemand
 			}
