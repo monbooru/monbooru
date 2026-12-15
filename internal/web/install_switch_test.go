@@ -161,3 +161,25 @@ func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
 	body = do(srv, "GET", "/settings?tagger=joytag&panel=mappings&q=smile").Body.String()
 	wantIn(t, body, flash+`<a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.`)
 }
+
+func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
+	srv := newTestServer(t)
+	tok := pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIToken = "tok"
+	old := rulesStubAt(t, "v1.15.1", `{"category_kept":true,"sites":[]}`)
+	srv.cfg.Monloader.APIURL = old.URL
+	srv.ml.Refresh(context.Background())
+	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), `id="monloader-allow-install"`)
+
+	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.ml.Cache.Store(srv.ml.Probe(context.Background()))
+	for i := range srv.cfg.Auth.Tokens {
+		if srv.cfg.Auth.Tokens[i].ID == tok.ID {
+			srv.cfg.Auth.Tokens[i].PeerURL = "http://192.168.1.20:8456"
+		}
+	}
+	page := do(srv, "GET", "/settings").Body.String()
+	wantIn(t, page, `id="monloader-allow-install"`)
+	wantIn(t, page, `href="http://192.168.1.20:8456/registry?view=themes"`)
+}

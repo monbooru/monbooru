@@ -26,7 +26,7 @@
         {{if .WebURLPinned}}<span class="field-hint">Set by {{.WebURLPinned}} in the environment.</span>{{end}}
       </div>
     </form>
-    {{if .Paired}}
+    {{if and .Paired .InstallOffered}}
     <form hx-post="/settings/plugins/monloader/install" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change" class="peer-line">
       <input type="hidden" name="allow_install" value="{{if .AllowInstall}}0{{else}}1{{end}}">
       <label class="checkbox-inline"><input type="checkbox" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> installs themes, taggers and plugins from its Registry</label>

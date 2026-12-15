@@ -97,8 +97,15 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: theme set to %q", name)
-	w.Header().Set("HX-Refresh", "true")
+	backToThemes(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// backToThemes reloads Settings on the Themes block: htmx follows the
+// redirect, a move within the page when it is open there, then reloads.
+func backToThemes(w http.ResponseWriter) {
+	w.Header().Set("HX-Redirect", "/settings#themes")
+	w.Header().Set("HX-Refresh", "true")
 }
 
 func (s *Server) settingsThemeRemovePost(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +119,7 @@ func (s *Server) settingsThemeRemovePost(w http.ResponseWriter, r *http.Request)
 	}
 	logx.Infof("settings: theme %q removed", name)
 	setFlashHeader(w, "Removed theme "+name+".", "ok", nil)
-	w.Header().Set("HX-Refresh", "true")
+	backToThemes(w)
 	w.WriteHeader(http.StatusNoContent)
 }
 

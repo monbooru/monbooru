@@ -49,10 +49,11 @@ type taggerRow struct {
 
 // deleteLine is a worker holding a tagger in its Delete dialog: Reason says
 // why it cannot delete there, empty when it can; Last is an enabled
-// tagger's last working copy, whose delete turns the tagger off.
+// tagger's last working copy, whose delete turns the tagger off; Sole is
+// the only copy, whose delete drops the tagger's entry.
 type deleteLine struct {
-	Worker, URL, Dot, Reason, Dir string
-	Local, OnDemand, Asleep, Last bool
+	Worker, URL, Dot, Reason, Dir       string
+	Local, OnDemand, Asleep, Last, Sole bool
 }
 
 func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, entry *worker.CatalogEntry) taggerRow {
@@ -116,6 +117,9 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 	if !local && isDir(dir) {
 		l := deleteLine{Worker: tagger.LocalWorker, Dot: "paused", Local: true, Dir: dir, Last: enabled && working == 0}
 		out = append([]deleteLine{l}, out...)
+	}
+	if len(out) == 1 {
+		out[0].Sole = true
 	}
 	return out
 }

@@ -1340,6 +1340,11 @@ dialog select { max-width: 100%; }
 .code-block { background: var(--bg-surface); border: 1px solid var(--border); padding: 6px 8px; margin: 4px 0 8px; font-size: 11px; white-space: pre-wrap; word-break: break-all; max-height: 200px; overflow-y: auto; }
 .code-block-label { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
 .code-block-label > .code-block-copy { margin-left: auto; flex: none; }
+.code-block-label > strong { flex: none; }
+@media (max-width: 600px) {
+  .code-block-label { flex-wrap: wrap; }
+  .code-block-label > .field-hint { order: 1; flex-basis: 100%; }
+}
 .node-list { max-height: 400px; overflow-y: auto; margin-top: 6px; font-size: 11px; }
 .node-entry { border-top: 1px solid var(--border); padding: 4px 0; }
 .node-entry:first-child { border-top: none; }
@@ -1736,6 +1741,14 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
 .tagger-labels-table .tc-reset { grid-column: 2; }
 .tagger-labels-table tr.tc-more td { color: var(--fg-dim); font-size: 12px; padding-top: 8px; }
 .tagger-labels-table .status-badge { margin-left: 0; }
+@media (max-width: 600px) {
+  .tagger-labels-table, .tagger-labels-table tbody, .tagger-labels-table tr, .tagger-labels-table td { display: block; }
+  .tagger-labels-table thead { display: none; }
+  .tagger-labels-table tr[data-source] { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px dashed var(--border); }
+  .tagger-labels-table tr[data-source] td { width: auto; padding: 2px 0; white-space: normal; overflow-wrap: anywhere; }
+  .tagger-labels-table td.tc-rule { grid-column: 2; grid-row: 1; justify-self: end; }
+  .tagger-labels-table td.tc-actions { display: grid; grid-column: 2; justify-self: end; }
+}
 .status-badge.status-custom { color: var(--tagger); border-color: var(--tagger); }
 .tc-editor-row td { background: var(--bg); padding: 8px; }
 .tc-editor-fields { display: flex; gap: 12px; align-items: center; font-size: 12px; flex-wrap: wrap; }

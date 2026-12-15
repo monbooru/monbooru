@@ -152,7 +152,11 @@ func (p tagPath) rows() []pathRow {
 				if first.State != "off" {
 					num = []pathPart{part("1 ", "dim")}
 				}
-				row.Mid = linked(first.Href, partsHTML(slices.Concat(num, first.Parts, stateMark[first.State])))
+				var layer []pathPart
+				if first.Right != "" {
+					layer = []pathPart{part("  "+first.Right, "dim")}
+				}
+				row.Mid = linked(first.Href, partsHTML(slices.Concat(num, first.Parts, stateMark[first.State], layer)))
 				var end []pathPart
 				href := ""
 				for i, st := range l.Steps[1:] {
@@ -760,6 +764,7 @@ const (
 	tpSX, tpSW     = 8, 120
 	tpGap          = 12
 	tp1Min, tpGMin = 180, 230
+	tp1Max         = 300
 	tp2W, tp3W     = 76, 150
 	tpMaxW         = 2000
 	tpCharW        = 0.6
@@ -781,6 +786,49 @@ func tpColumns(ml bool, avail float64) tpCols {
 		c.place(ml)
 	}
 	return c
+}
+
+// widen gives the step-1 boxes the width their widest run needs, up to
+// tp1Max, taking it from the gallery's growth first and the drawing's width
+// after.
+func (c *tpCols) widen(ml bool, need float64) {
+	need = min(math.Ceil(need), tp1Max)
+	if need <= c.w1 {
+		return
+	}
+	more := need - c.w1
+	if ml {
+		more *= 2
+	}
+	c.gw -= min(c.gw-tpGMin, more)
+	c.w1 = need
+	c.place(ml)
+}
+
+// step1Need is the width the widest step-1 box needs to show its run whole.
+func step1Need(p tagPath) float64 {
+	need := 0.0
+	for _, band := range p.Bands {
+		for _, l := range band.Lanes {
+			bx := l.Steps[0]
+			if l.Kind != "site" && l.Kind != "tagger" || bx == nil || bx.State == "off" {
+				continue
+			}
+			n := cells("1 ")
+			for _, pt := range bx.Parts {
+				n += cells(pt.Text)
+			}
+			w := n*12*tpCharW + 16
+			if bx.State == "stop" || bx.State == "cond" {
+				w += 16
+			}
+			if bx.Right != "" {
+				w += cells(bx.Right)*11*tpCharW + 8
+			}
+			need = max(need, w)
+		}
+	}
+	return need
 }
 
 func (c *tpCols) place(ml bool) {
@@ -993,13 +1041,17 @@ func (b *svgWriter) box(x, w, cy float64, num string, bx *pathBox) {
 	}
 	b.spans(x+8, cy+4, parts, 12, room)
 	b.close(opened)
-	switch {
-	case bx.State == "stop":
-		b.text(x+w-8, cy+5, "×", "err", 14, "end", true)
-	case bx.State == "cond":
-		b.text(x+w-8, cy+4, "?", "warn", 12, "end", true)
-	case bx.Right != "":
-		b.text(x+w-8, cy+4, bx.Right, "dim", 11, "end", false)
+	right := x + w - 8
+	switch bx.State {
+	case "stop":
+		b.text(right, cy+5, "×", "err", 14, "end", true)
+		right -= 16
+	case "cond":
+		b.text(right, cy+4, "?", "warn", 12, "end", true)
+		right -= 16
+	}
+	if bx.Right != "" {
+		b.text(right, cy+4, bx.Right, "dim", 11, "end", false)
 	}
 	if bx.Note != "" {
 		class := "dim"
@@ -1013,6 +1065,7 @@ func (b *svgWriter) box(x, w, cy float64, num string, bx *pathBox) {
 func tagPathSVG(tag *models.Tag, p tagPath, avail float64) template.HTML {
 	ml := p.Monloader == "live"
 	c := tpColumns(ml, avail)
+	c.widen(ml, step1Need(p))
 	var b svgWriter
 	b.f(`<defs><marker id="tp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="tp-dim"/></marker></defs>`)
 	if ml {

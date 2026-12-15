@@ -467,7 +467,7 @@ func TestThemeSwitchPersistsAndRefuses(t *testing.T) {
 		srv.settingsThemePost(rr, pluginFormRequest("/settings/plugins/theme", "theme="+v))
 		return rr
 	}
-	if rr := post("light"); rr.Header().Get("HX-Refresh") != "true" {
+	if rr := post("light"); rr.Header().Get("HX-Refresh") != "true" || rr.Header().Get("HX-Redirect") != "/settings#themes" {
 		t.Errorf("switch should repaint the page: %d %q", rr.Code, rr.Body.String())
 	}
 	if srv.cfg.Server.Theme != "light" {
@@ -674,7 +674,7 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 		srv.settingsThemeRemovePost(rr, pluginFormRequest("/settings/plugins/theme/remove", "theme="+v))
 		return rr
 	}
-	if rr := post("dusk"); rr.Code != http.StatusNoContent || rr.Header().Get("HX-Refresh") != "true" || !strings.Contains(rr.Header().Get("HX-Trigger"), "Removed theme dusk.") {
+	if rr := post("dusk"); rr.Code != http.StatusNoContent || rr.Header().Get("HX-Refresh") != "true" || rr.Header().Get("HX-Redirect") != "/settings#themes" || !strings.Contains(rr.Header().Get("HX-Trigger"), "Removed theme dusk.") {
 		t.Errorf("remove dusk = %d %q, trigger %q", rr.Code, rr.Body.String(), rr.Header().Get("HX-Trigger"))
 	}
 	if _, err := os.Stat(filepath.Join(srv.themesDir(), "dusk.css")); !os.IsNotExist(err) {

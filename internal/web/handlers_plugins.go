@@ -46,6 +46,8 @@ type pluginRowView struct {
 	Enabled      bool
 	SelfManaged  bool
 	AllowInstall bool
+	// InstallOffered is a monloader that has its Registry to install from.
+	InstallOffered bool
 }
 
 func (s *Server) pluginRows() []pluginRowView {
@@ -128,6 +130,9 @@ func (s *Server) monloaderRow() pluginRowView {
 		APIURLPinned: apiPinned,
 		WebURLPinned: webPinned,
 		AllowInstall: allow,
+		// Shown while on, so it can still be turned off for a monloader
+		// that has no Registry.
+		InstallOffered: allow || s.monloaderHasRegistry(),
 	}
 }
 

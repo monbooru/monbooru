@@ -49,12 +49,17 @@ func UpdateDispatchOverlay(dataPath, taggerName string, mutate func(map[string]w
 	return SaveDispatchOverlay(dataPath, taggerName, slices.Collect(maps.Values(overlay)))
 }
 
-// The overlay stays a pure delta against stock, and an empty one is
-// deleted: the file existing is what "differs from stock" means.
+// The overlay stays a pure delta against what would apply without it, and
+// an empty one is deleted: the file existing is what "differs from stock"
+// means. A rule equal to stock stays while a set's rule for its label would
+// replace stock.
 func SaveDispatchOverlay(dataPath, taggerName string, rules []worker.Mapping) error {
 	embedded := map[string]worker.Mapping{}
 	for _, e := range DefaultDispatchRules(taggerName) {
 		embedded[e.Source] = e
+	}
+	for _, m := range setLayer(setMappings(taggerName)) {
+		delete(embedded, m.Source)
 	}
 	kept := make([]worker.Mapping, 0, len(rules))
 	for _, r := range rules {

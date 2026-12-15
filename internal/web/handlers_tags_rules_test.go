@@ -118,7 +118,7 @@ func TestTagRulesPanel_DrawsEveryLane(t *testing.T) {
 	} {
 		wantIn(t, body, want)
 	}
-	shared := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(stub.URL) + `/settings#rules" target="_blank" rel="noopener"><rect x="` + fmt.Sprint(tpColumns(true, 0).x3) + `" y="[0-9.]+" width="` + fmt.Sprint(tp3W) + `" height="62"`)
+	shared := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(stub.URL) + `/settings#rules" target="_blank" rel="noopener"><rect x="[0-9.]+" y="[0-9.]+" width="` + fmt.Sprint(tp3W) + `" height="62"`)
 	if !shared.MatchString(body) {
 		t.Error("the step-3 box two lanes share does not open monloader's Rules")
 	}
@@ -579,4 +579,42 @@ func TestVersionAtLeast(t *testing.T) {
 			t.Errorf("versionAtLeast(%q) = %v", v, got)
 		}
 	}
+}
+
+func TestTagRulesPanel_ASetsRuleShowsTheSetWhole(t *testing.T) {
+	srv, _ := newModelServer(t,
+		config.TaggerInstance{Name: "alpha", Enabled: true, ConfidenceThreshold: 0.35},
+		config.TaggerInstance{Name: "beta", Enabled: true, ConfidenceThreshold: 0.35},
+	)
+	taggertest.Use(t, map[string][]string{"alpha": {"watermark"}, "beta": {"english_text"}})
+	tagger.SetRuleSource(func(name string) []tagger.SetMapping {
+		switch name {
+		case "alpha":
+			return []tagger.SetMapping{{Set: "verify-two", Mapping: worker.Mapping{Source: "watermark"}}}
+		case "beta":
+			return []tagger.SetMapping{{Set: "verify-two", Mapping: worker.Mapping{Source: "english_text", Category: "copyright"}}}
+		}
+		return nil
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	cx := srv.active()
+	for _, c := range []struct{ name, cat string }{{"watermark", "general"}, {"english_text", "copyright"}} {
+		tag := mustTag(t, cx.TagSvc, c.name, categoryIDByName(t, srv, c.cat))
+		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules?w=1150", tag.ID), hxRules).Body.String()
+		if n := strings.Count(body, "set verify-two"); n != 2 {
+			t.Errorf("%s: the set is named %d times across the drawing and the list, want 2", c.name, n)
+		}
+		wantNotIn(t, body, "<title>")
+	}
+}
+
+func TestTagPathSVG_AStepOneRunIsNotCutWithMonloaderBeside(t *testing.T) {
+	lane := pathLane{Kind: "tagger", Name: "wd-swinv2", Steps: [3]*pathBox{
+		{Parts: []pathPart{part("to ", "fg"), part("copyright", "fg")}, Right: "set verify-two"},
+		{Parts: []pathPart{part("copyright ≥ 0.35", "fg")}},
+	}}
+	p := tagPath{Monloader: "live", GalleryName: "default", Category: "copyright", Bands: []pathBand{{Label: "as english_text", Lanes: []pathLane{lane}}}}
+	svg := string(tagPathSVG(&models.Tag{Name: "english_text", CategoryName: "copyright"}, p, 1150))
+	wantNotIn(t, svg, "<title>")
+	wantIn(t, svg, ">set verify-two<")
 }

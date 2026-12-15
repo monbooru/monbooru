@@ -228,12 +228,13 @@ func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 		}
 	case p.Enabled:
 		s.setPluginEnabled(name, false)
-		s.peers.Retire(s.pairs, name)
+		s.peers.Halt(name)
 	}
 	if err := os.RemoveAll(filepath.Join(s.pluginsDir(), name)); err != nil {
 		contract.WriteError(w, http.StatusConflict, "read_only", err.Error())
 		return
 	}
+	s.pairs.DropPending(name)
 	logx.Infof("install: removed plugin %s for monloader", name)
 	w.WriteHeader(http.StatusNoContent)
 }

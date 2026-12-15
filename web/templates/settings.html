@@ -619,7 +619,7 @@
     </div>
 
     {{$themes := .Themes}}
-    <div class="settings-sub">
+    <div class="settings-sub" id="themes">
       <h4>Themes</h4>
       {{template "webui/theme_cluster" (dict "Names" $themes.Names "Active" $themes.Active "PostURL" "/settings/plugins/theme" "Removable" $themes.Removable "RemoveURL" "/settings/plugins/theme/remove")}}
       {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}
@@ -635,6 +635,11 @@
       el.textContent = 'Closes in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     });
   }, 1000);
+  // A reload keeps #themes in the address but not where the page scrolled
+  // to, which a browser restores instead of the anchor.
+  if (location.hash === '#themes') {
+    window.addEventListener('load', function() { document.getElementById('themes').scrollIntoView(); });
+  }
   </script>
 
   <section id="tagger" class="settings-section">
@@ -771,7 +776,7 @@
                       hx-post="/settings/tagger/{{$name}}/delete" hx-vals='{"worker": "{{.Worker}}"}'
                       hx-target="#flash-tagger-delete-{{$name}}" hx-swap="innerHTML"
                       hx-confirm="Delete {{$name}} from {{.Worker}}?"
-                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes, then removes the model's folder.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Last}} No other worker has a working copy, so {{$name}} is turned off. Once no worker holds it, its thresholds and galleries go too.{{end}}"
+                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes, then removes the model's folder.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Sole}} No other worker holds {{$name}}, so its thresholds and galleries go with it.{{else if .Last}} No other worker has a working copy, so {{$name}} is turned off. Once no worker holds it, its thresholds and galleries go too.{{end}}"
                       data-confirm-ok="Delete">Delete</button>{{end}}</td>
           </tr>
           {{end}}

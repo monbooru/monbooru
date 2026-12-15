@@ -244,3 +244,15 @@ func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 	}
 	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `{"name":"monedit","state":"waiting"}`)
 }
+
+func TestRemovingAPluginDropsTheOfferItLeftWaiting(t *testing.T) {
+	srv, tok := installServer(t, true)
+	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
+	if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit"}, URL: "http://127.0.0.1:1"}); !ok {
+		t.Fatal("offer refused")
+	}
+	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
+	if pending := srv.pairs.ListPending(); len(pending) != 0 {
+		t.Errorf("pending = %+v, want the removed plugin's offer dropped", pending)
+	}
+}

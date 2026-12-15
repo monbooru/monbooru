@@ -170,8 +170,8 @@ func TestTheSettingsPageOffersDeleteOnAnEnabledTagger(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	installTagger(t, modelPath, "wd-swinv2")
 	body := mustGetBody(t, srv, "/settings")
-	if !strings.Contains(body, `id="tagger-delete-wd-swinv2"`) || !strings.Contains(body, "so wd-swinv2 is turned off.") {
-		t.Errorf("the page has no Delete dialog for the enabled tagger, or its last copy's confirm does not say it turns it off")
+	if !strings.Contains(body, `id="tagger-delete-wd-swinv2"`) || !strings.Contains(body, "No other worker holds wd-swinv2, so its thresholds and galleries go with it.") {
+		t.Errorf("the page has no Delete dialog for the enabled tagger, or its only copy's confirm does not say its entry goes")
 	}
 }
 
@@ -203,4 +203,13 @@ func TestTaggerDeleteLinesForAnOfflineAndAnOnDemandWorker(t *testing.T) {
 	}
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}})
 	wantIn(t, w.Body.String(), "NAS does not answer")
+}
+
+func TestTaggerDeleteOfTheOnlyCopySaysTheEntryGoes(t *testing.T) {
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
+	ws := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})
+	writable(t, ws...)
+	body := mustGetBody(t, srv, "/settings")
+	wantIn(t, body, "No other worker holds wd-swinv2, so its thresholds and galleries go with it.")
+	wantNotIn(t, body, "so wd-swinv2 is turned off")
 }
