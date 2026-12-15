@@ -24,6 +24,9 @@ const (
 	PathModels  = "/v1/models"
 	PathCatalog = "/v1/catalog"
 	PathTag     = "/v1/tag"
+	// PathRegistry takes the registry's signed manifest with a tagger's
+	// registry files, which replace those the worker ran it with.
+	PathRegistry = "/v1/registry"
 )
 
 func PathLabels(model string) string { return PathModels + "/" + model + "/labels" }
@@ -148,6 +151,9 @@ type CatalogEntry struct {
 	DefaultTopK       map[string]int     `json:"default_top_k,omitempty"`
 	// The operator runs it in the models directory; empty when nothing is missing.
 	Command string `json:"command,omitempty"`
+	// Registry is the sha256 of each registry file the worker runs the
+	// tagger with, by file name; empty for a folder of the operator's.
+	Registry map[string]string `json:"registry,omitempty"`
 }
 
 // A file without Size and SHA256 cannot be sent to the worker.
@@ -156,6 +162,23 @@ type CatalogFile struct {
 	Filename string `json:"filename"`
 	Size     int64  `json:"size,omitempty"`
 	SHA256   string `json:"sha256,omitempty"`
+}
+
+// ModelFile is a tagger's model.json, in the registry's written form.
+type ModelFile struct {
+	Version           int                `json:"version"`
+	Description       string             `json:"description"`
+	By                string             `json:"by"`
+	Files             []CatalogFile      `json:"files"`
+	Gated             bool               `json:"gated"`
+	DefaultThreshold  float64            `json:"default_threshold"`
+	DefaultThresholds map[string]float64 `json:"default_thresholds,omitempty"`
+	DefaultTopK       map[string]int     `json:"default_top_k,omitempty"`
+}
+
+func (m ModelFile) Entry(name string) CatalogEntry {
+	return CatalogEntry{Name: name, Description: m.Description, Files: m.Files, Gated: m.Gated,
+		DefaultThreshold: m.DefaultThreshold, DefaultThresholds: m.DefaultThresholds, DefaultTopK: m.DefaultTopK}
 }
 
 type TagRequest struct {
@@ -215,6 +238,13 @@ const (
 	CodeInUse        = "in_use"
 	CodeBadHash      = "bad_hash"
 	CodeNoSpace      = "no_space"
+	// The registry's bundle: its signature, format or a file does not
+	// check, it is older than one the worker took, it is more than a week
+	// old, or it withdraws the tagger.
+	CodeBadManifest   = "bad_manifest"
+	CodeOlderManifest = "older_manifest"
+	CodeStaleManifest = "stale_manifest"
+	CodeWithdrawn     = "withdrawn"
 )
 
 // 0 when the spec is not one a call may carry.

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -315,5 +316,66 @@ func TestClientSendsAndRemovesAModelThroughTheFake(t *testing.T) {
 	}
 	if err := c.DeleteModel(ctx, "wd"); !errors.As(err, &se) || se.Status != http.StatusNotFound {
 		t.Errorf("removing a model twice: %v", err)
+	}
+}
+
+func TestAModelFileReadsAsItsCatalogEntry(t *testing.T) {
+	data := []byte(`{"version": 1, "description": "A tagger", "by": "someone", "files": [{"url": "https://x/m.onnx", "filename": "model.onnx", "size": 5, "sha256": "ab"}], "gated": true, "default_threshold": 0.35, "default_thresholds": {"character": 0.5}, "default_top_k": {"general": 40}}`)
+	var m ModelFile
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	got := m.Entry("wd")
+	want := CatalogEntry{Name: "wd", Description: "A tagger", Files: []CatalogFile{{URL: "https://x/m.onnx", Filename: "model.onnx", Size: 5, SHA256: "ab"}},
+		Gated: true, DefaultThreshold: 0.35, DefaultThresholds: map[string]float64{"character": 0.5}, DefaultTopK: map[string]int{"general": 40}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Entry = %+v, want %+v", got, want)
+	}
+}
+
+func TestACatalogEntryCarriesTheHashesOfItsRegistryFiles(t *testing.T) {
+	e := CatalogEntry{Name: "wd", Registry: map[string]string{"model.json": "ab", "dispatch_default.json": "cd"}}
+	data, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"registry":{"dispatch_default.json":"cd","model.json":"ab"}`) {
+		t.Errorf("entry = %s", data)
+	}
+	var back CatalogEntry
+	if err := json.Unmarshal(data, &back); err != nil || !reflect.DeepEqual(back.Registry, e.Registry) {
+		t.Errorf("read back = %+v, %v", back, err)
+	}
+	if data, _ := json.Marshal(CatalogEntry{Name: "folder"}); strings.Contains(string(data), "registry") {
+		t.Errorf("an entry without registry files = %s", data)
+	}
+}
+
+func TestClientSendsTheRegistryBundleThroughTheFake(t *testing.T) {
+	f, c := fakeServer(t)
+	ctx := context.Background()
+	var se *StatusError
+	if err := c.PutRegistry(ctx, []byte(`{}`)); !errors.As(err, &se) || se.Status != http.StatusNotFound {
+		t.Errorf("a worker without the route: %v", err)
+	}
+	var got []byte
+	f.Mu.Lock()
+	f.Registry = func(b []byte) error {
+		if string(b) == "bad" {
+			return errors.New("the registry's signature does not match")
+		}
+		got = b
+		f.Catalog = append(f.Catalog, CatalogEntry{Name: "new"})
+		return nil
+	}
+	f.Mu.Unlock()
+	if err := c.PutRegistry(ctx, []byte(`{"files":{}}`)); err != nil || string(got) != `{"files":{}}` {
+		t.Fatalf("put: %v, got %q", err, got)
+	}
+	if cat, err := c.Catalog(ctx); err != nil || len(cat) != 1 || cat[0].Name != "new" {
+		t.Errorf("catalog after the bundle = %+v, %v", cat, err)
+	}
+	if err := c.PutRegistry(ctx, []byte("bad")); !errors.As(err, &se) || se.Status != http.StatusUnprocessableEntity || se.Code != CodeBadManifest {
+		t.Errorf("a refused bundle: %v", err)
 	}
 }
