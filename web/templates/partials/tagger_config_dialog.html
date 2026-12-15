@@ -83,7 +83,7 @@
     <p class="tc-scope"><span class="status-badge status-ok">this tagger</span><span class="status-badge status-off">at tagging</span></p>
     <p class="field-hint">Rules rename a label, change its category, or drop it for this tagger.<br>
       Applied edits take effect on the next run.<br>
-      {{.LabelCount}} labels - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
+      {{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
     <div class="tc-search-row" id="tc-search-row-{{.Name}}">
       <input type="search" name="q" placeholder="search labels"
              hx-get="/settings/tagger/{{.Name}}/labels"
@@ -132,7 +132,7 @@
 
 {{define "tagger_export_panel"}}
   <div class="dialog-panel" id="tc-export-{{.Name}}" hidden{{if .OOB}} hx-swap-oob="true"{{end}}>
-    {{template "tagger_export_block" dict "Label" "rules" "Hint" (printf "%d rules - %d changes vs stock" .RuleCount .CustomRules) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
+    {{template "tagger_export_block" dict "Label" "rules" "Hint" (printf "%d %s - %d %s vs stock" .RuleCount (plural .RuleCount "rule" "rules") .CustomRules (plural .CustomRules "change" "changes")) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
     {{if .ProfileJSON}}
     {{$hint := "tagger.json"}}{{if .ProfileStock}}{{$hint = "tagger.json - stock"}}{{end}}
     {{template "tagger_export_block" dict "Label" "profile" "Hint" $hint "ID" (printf "tc-profile-json-%s" .Name) "Title" "Copy the effective tagger.json" "Lines" .ProfileLines "JSON" .ProfileJSON}}

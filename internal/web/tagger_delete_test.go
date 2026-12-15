@@ -55,18 +55,43 @@ func TestTaggerDeleteOnAWorkerKeepsTheEntryWhileAnotherHoldsIt(t *testing.T) {
 	if got := srv.cfgSnapshot().Tagger.Taggers; len(got) != 1 || !got[0].Enabled {
 		t.Errorf("taggers = %v, want wd-swinv2 kept on", got)
 	}
-	if l := deleteLineOf(t, srv, "wd-swinv2", "box"); l.Reason != "disable it first" {
-		t.Errorf("box, now the last copy, reads %q", l.Reason)
+	if l := deleteLineOf(t, srv, "wd-swinv2", "box"); l.Reason != "" || !l.Last {
+		t.Errorf("box, now the last copy, reads %+v", l)
 	}
 	w = postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"box"}})
-	wantIn(t, w.Body.String(), "Disable tagger wd-swinv2 first: box holds its last working copy.")
-
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers[0].Enabled = false
-	srv.cfgMu.Unlock()
-	postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"box"}})
+	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from box and turned off.")
 	if got := srv.cfgSnapshot().Tagger.Taggers; len(got) != 0 {
 		t.Errorf("taggers = %v, want the entry gone with the last copy", got)
+	}
+}
+
+func TestTaggerDeleteOfTheLastWorkingCopyTurnsTheTaggerOff(t *testing.T) {
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true, ConfidenceThreshold: 0.5})
+	ws := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"}, tagger.WorkerDef{Name: "box"})
+	writable(t, ws...)
+	tagger.CurrentPool().SetFailing("box", "wd-swinv2", "tagged nothing")
+	if l := deleteLineOf(t, srv, "wd-swinv2", "NAS"); l.Reason != "" || !l.Last {
+		t.Fatalf("NAS, the last working copy, reads %+v", l)
+	}
+	body := mustGetBody(t, srv, "/settings")
+	wantIn(t, body, "No other worker has a working copy, so wd-swinv2 is turned off. Once no worker holds it, its thresholds and galleries go too.")
+
+	held, err := srv.jobs.Reserve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}})
+	held.Release()
+	wantIn(t, w.Body.String(), "A job is running")
+	if len(ws[0].Fake().Deletes) != 0 || !srv.taggerEnabled()["wd-swinv2"] {
+		t.Fatal("a delete under a running job went through")
+	}
+
+	w = postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}})
+	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from NAS and turned off.")
+	got := srv.cfgSnapshot().Tagger.Taggers
+	if len(got) != 1 || got[0].Enabled || got[0].ConfidenceThreshold != 0.5 {
+		t.Errorf("taggers = %+v, want wd-swinv2 kept, turned off, while box holds a copy", got)
 	}
 }
 
@@ -145,8 +170,8 @@ func TestTheSettingsPageOffersDeleteOnAnEnabledTagger(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	installTagger(t, modelPath, "wd-swinv2")
 	body := mustGetBody(t, srv, "/settings")
-	if !strings.Contains(body, `id="tagger-delete-wd-swinv2"`) || !strings.Contains(body, "disable it first") {
-		t.Errorf("the page has no Delete dialog for the enabled tagger, or no reason on its last copy")
+	if !strings.Contains(body, `id="tagger-delete-wd-swinv2"`) || !strings.Contains(body, "so wd-swinv2 is turned off.") {
+		t.Errorf("the page has no Delete dialog for the enabled tagger, or its last copy's confirm does not say it turns it off")
 	}
 }
 

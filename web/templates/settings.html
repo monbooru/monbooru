@@ -642,7 +642,7 @@
       <h3>Auto-Tagger</h3>
       {{template "partials/tagger_mode_badge.html" (dict "Provider" .TaggerProvider "None" .Workers.None)}}
     </div>
-    <div id="flash-tagger" data-action-flash role="status"></div>
+    <div id="flash-tagger" data-action-flash role="status">{{with .TaggerUnknown}}<div class="flash flash-warn">No tagger named {{.}} here. Install it from {{with $.MLRegistry}}<a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>{{else}}monloader's Registry{{end}}.</div>{{end}}</div>
     {{$taggers := .Taggers}}
     {{$rows := .TaggerRows}}
     {{template "partials/tagger_workers.html" .Workers}}
@@ -771,7 +771,7 @@
                       hx-post="/settings/tagger/{{$name}}/delete" hx-vals='{"worker": "{{.Worker}}"}'
                       hx-target="#flash-tagger-delete-{{$name}}" hx-swap="innerHTML"
                       hx-confirm="Delete {{$name}} from {{.Worker}}?"
-                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes, then removes the model's folder.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}"
+                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes, then removes the model's folder.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Last}} No other worker has a working copy, so {{$name}} is turned off. Once no worker holds it, its thresholds and galleries go too.{{end}}"
                       data-confirm-ok="Delete">Delete</button>{{end}}</td>
           </tr>
           {{end}}
@@ -788,6 +788,7 @@
     {{range $rows}}{{if .Files}}
     <dialog id="tagger-get-{{.Name}}" class="tagger-get-dialog">
       <p class="dlg-title">{{.Name}} <span class="dlg-title-sub">- {{.Description}}</span>{{template "webui/dialog_x"}}</p>
+      {{with $.MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
       {{if .Gated}}
       <p class="field-hint">This model is login-gated on Hugging Face: accept its terms on the model page while signed in to this browser, then use the links below.</p>
       {{end}}
@@ -813,6 +814,7 @@
     {{else}}
     <dialog id="tagger-cmd-dialog">
       <p class="dlg-title"><span id="tagger-cmd-name"></span> <span class="dlg-title-sub">- <span id="tagger-cmd-desc"></span></span>{{template "webui/dialog_x"}}</p>
+      {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
       {{$targets := .InstallTargets}}
       {{if gt (len $targets) 1}}
       <div class="field"><label>Worker</label><div class="radio-grid">
@@ -905,7 +907,10 @@
     var btn = Array.prototype.find.call(document.querySelectorAll('button[hx-get]'), function(b) {
       return b.getAttribute('hx-get') === '/settings/tagger/' + name + '/config';
     });
-    if (!btn) return;
+    if (!btn) {
+      document.getElementById('tagger').scrollIntoView();
+      return;
+    }
     var panel = params.get('panel'), q = params.get('q');
     document.body.addEventListener('htmx:afterSwap', function onSwap(e) {
       if (e.target.id !== 'tagger-config-' + name + '-body') return;

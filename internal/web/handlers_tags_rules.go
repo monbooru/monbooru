@@ -261,6 +261,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answers, state := s.tagRulesAnswers(r.Context(), tag, aliases)
+	pages := state == "live" && (namesSets(answers) || versionAtLeast(s.ml.Status().Version, 1, 16) || s.taggerSetsAnswered())
 	s.set.RLock()
 	defer s.set.RUnlock()
 	if s.active() != cx {
@@ -270,7 +271,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 	}
 	// The page sends its width; the frame's padding and border come off it.
 	avail, _ := strconv.ParseFloat(r.URL.Query().Get("w"), 64)
-	path := s.buildTagPath(tag, aliases, answers, state)
+	path := s.buildTagPath(tag, aliases, answers, state, pages)
 	s.renderTemplate(w, "partials/tag_rules.html", map[string]any{
 		"SVG":       tagPathSVG(tag, path, avail-30),
 		"Rows":      path.rows(),
@@ -310,15 +311,14 @@ func (s *Server) tagRulesAnswers(ctx context.Context, tag *models.Tag, aliases [
 	return answers, "live"
 }
 
-func (s *Server) buildTagPath(tag *models.Tag, aliases []models.Tag, answers []contract.TagRules, state string) tagPath {
+// pages is whether monloader has its Rules and Sites pages: it names a set,
+// reports v1.16.0 or later, or serves its sets' tagger rules, as a dev build
+// reports the last release's version.
+func (s *Server) buildTagPath(tag *models.Tag, aliases []models.Tag, answers []contract.TagRules, state string, pages bool) tagPath {
 	colors := s.categoryColors()
 	catColor := func(cat string) string { return string(webui.CategoryColor(colors[cat])) }
-	p := tagPath{Monloader: state, GalleryName: s.activeGallery(), Category: tag.CategoryName, CatColor: catColor(tag.CategoryName)}
-	web := mlWeb{base: s.monloaderWebBase()}
-	if state == "live" {
-		web.pages = namesSets(answers) || versionAtLeast(s.ml.Status().Version, 1, 16)
-	}
-	p.MLPages = web.pages
+	p := tagPath{Monloader: state, GalleryName: s.activeGallery(), Category: tag.CategoryName, CatColor: catColor(tag.CategoryName), MLPages: pages}
+	web := mlWeb{base: s.monloaderWebBase(), pages: pages}
 
 	var own, spelled []pathLane
 	quiet := aliases
@@ -727,6 +727,8 @@ func taggerLane(t tagger.TaggerStatus, v tagger.LabelView, name, cat string, cat
 		return lane
 	case v.Source != name:
 		maps.Parts = []pathPart{part(v.Source, "dim"), part(" → here", "fg")}
+	case v.Rule != "":
+		maps.Parts = []pathPart{part("to ", "fg"), colored(cat, catColor(cat))}
 	default:
 		maps.Parts = []pathPart{part("no rule", "dim")}
 	}

@@ -18,6 +18,8 @@ import (
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 )
 
@@ -28,10 +30,21 @@ func rulesStub(t *testing.T, body string) *httptest.Server {
 
 func rulesStubAt(t *testing.T, version, body string) *httptest.Server {
 	t.Helper()
+	return rulesStubWith(t, version, body, "")
+}
+
+func rulesStubWith(t *testing.T, version, body, taggerRules string) *httptest.Server {
+	t.Helper()
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
 			_, _ = w.Write([]byte(`{"version":"` + version + `"}`))
+		case "/api/v1/rules/taggers":
+			if taggerRules == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(taggerRules))
 		case "/api/v1/rules":
 			var asked struct {
 				Names []struct{ Tag, Category string } `json:"names"`
@@ -373,6 +386,36 @@ func TestTagRulesPanel_TaggerThresholdAndOffLanes(t *testing.T) {
 	wantNotIn(t, body, ">delta<")
 }
 
+func TestTagRulesPanel_ATaggerRuleThatMovesTheLabelNamesTheCategory(t *testing.T) {
+	srv, _ := newModelServer(t,
+		config.TaggerInstance{Name: "alpha", Enabled: true, ConfidenceThreshold: 0.35},
+		config.TaggerInstance{Name: "beta", Enabled: true, ConfidenceThreshold: 0.35},
+	)
+	taggertest.Use(t, map[string][]string{"alpha": {"english_text"}, "beta": {"english_text"}})
+	tagger.SetRuleSource(func(name string) []tagger.SetMapping {
+		if name != "alpha" {
+			return nil
+		}
+		return []tagger.SetMapping{{Set: "example", Mapping: worker.Mapping{Source: "english_text", Category: "meta"}}}
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	if err := tagger.SaveDispatchOverlay(srv.dataPath(), "beta", []worker.Mapping{{Source: "english_text", Category: "meta"}}); err != nil {
+		t.Fatal(err)
+	}
+	tag := mustTag(t, srv.active().TagSvc, "english_text", categoryIDByName(t, srv, "meta"))
+
+	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+	for _, lane := range []string{">alpha<", ">beta<"} {
+		wantIn(t, body, lane)
+	}
+	if n := strings.Count(body, `-fg">to </`); n != 4 {
+		t.Errorf("%d lanes read \"to <category>\" across the drawing and the list, want 2 each", n)
+	}
+	wantIn(t, body, ">set example<")
+	wantIn(t, body, ">yours<")
+	wantNotIn(t, body, "no rule")
+}
+
 func TestTagPathSVG_GalleryFrameStaysInsideTheDrawing(t *testing.T) {
 	frame := regexp.MustCompile(`<rect x="([0-9.]+)" y="[0-9.]+" width="([0-9.]+)" height="[0-9.]+" fill="none" class="tp-slink" stroke-dasharray="2 3"`)
 	tag := &models.Tag{Name: "watermark", CategoryName: "general"}
@@ -506,10 +549,10 @@ func TestTagRulesPanel_NamesTheSetBehindEachStep(t *testing.T) {
 
 func TestTagRulesPanel_AMonloaderFromV1_16LinksToItsPages(t *testing.T) {
 	for _, c := range []struct {
-		version string
-		pages   bool
-	}{{"v1.16.0", true}, {"v1.15.1", false}} {
-		stub := rulesStubAt(t, c.version, rulesAnswer)
+		version, taggerRules string
+		pages                bool
+	}{{"v1.16.0", "", true}, {"v1.15.1", "", false}, {"v1.15.1", `{"rules":[]}`, true}} {
+		stub := rulesStubWith(t, c.version, rulesAnswer, c.taggerRules)
 		srv := newTestServer(t)
 		pairPeer(srv, "monloader")
 		srv.cfg.Monloader.APIURL = stub.URL
@@ -519,10 +562,13 @@ func TestTagRulesPanel_AMonloaderFromV1_16LinksToItsPages(t *testing.T) {
 		srv.ml.Refresh(context.Background())
 		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 		if got := strings.Contains(body, `href="`+stub.URL+`/rules?q=watermark&amp;site=danbooru"`); got != c.pages {
-			t.Errorf("%s: links to the Rules page = %v, want %v", c.version, got, c.pages)
+			t.Errorf("%s %q: links to the Rules page = %v, want %v", c.version, c.taggerRules, got, c.pages)
 		}
 		if got := strings.Contains(body, "site=danbooru&amp;tab=mapping"); got == c.pages {
-			t.Errorf("%s: links to the Settings tab = %v, want %v", c.version, got, !c.pages)
+			t.Errorf("%s %q: links to the Settings tab = %v, want %v", c.version, c.taggerRules, got, !c.pages)
+		}
+		if got := strings.Contains(body, ">Sites, Rules<") && strings.Contains(body, "1 rename, drop"); got != c.pages {
+			t.Errorf("%s %q: draws the Rules page heads = %v, want %v", c.version, c.taggerRules, got, c.pages)
 		}
 	}
 }

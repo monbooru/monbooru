@@ -47,10 +47,11 @@ type taggerRow struct {
 }
 
 // deleteLine is a worker holding a tagger in its Delete dialog: Reason says
-// why it cannot delete there, empty when it can.
+// why it cannot delete there, empty when it can; Last is an enabled
+// tagger's last working copy, whose delete turns the tagger off.
 type deleteLine struct {
 	Worker, URL, Dot, Reason, Dir string
-	Local, OnDemand, Asleep       bool
+	Local, OnDemand, Asleep, Last bool
 }
 
 func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, entry *worker.CatalogEntry) taggerRow {
@@ -108,16 +109,11 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 		default:
 			l.Asleep = state == "asleep"
 		}
-		if l.Reason == "" && enabled && working-btoi(works(v)) == 0 {
-			l.Reason = "disable it first"
-		}
+		l.Last = l.Reason == "" && enabled && working-btoi(works(v)) == 0
 		out = append(out, l)
 	}
 	if !local && isDir(dir) {
-		l := deleteLine{Worker: tagger.LocalWorker, Dot: "paused", Local: true, Dir: dir}
-		if enabled && working == 0 {
-			l.Reason = "disable it first"
-		}
+		l := deleteLine{Worker: tagger.LocalWorker, Dot: "paused", Local: true, Dir: dir, Last: enabled && working == 0}
 		out = append([]deleteLine{l}, out...)
 	}
 	return out
@@ -952,7 +948,8 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 		client, _ := p.InstallClient(on)
 		remove = func() error { return client.DeleteModel(r.Context(), name) }
 	}
-	if err := s.removeModel(r.Context(), pool, on, name, false, remove); err != nil {
+	off, err := s.removeModel(r.Context(), pool, on, name, remove)
+	if err != nil {
 		version := ""
 		if i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == on }); i >= 0 {
 			version = pool.Workers()[i].Info.Version
@@ -960,8 +957,14 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 		s.deleteRefused(w, name, on, version, err)
 		return
 	}
-	logx.Infof("settings: tagger %q deleted from %s", name, on)
-	setFlashHeader(w, "Tagger "+name+" deleted from "+on+".", "ok", nil)
+	msg := "Tagger " + name + " deleted from " + on + "."
+	if off {
+		logx.Infof("settings: turned off tagger %q, its last working copy deleted from %s", name, on)
+		msg = "Tagger " + name + " deleted from " + on + " and turned off."
+	} else {
+		logx.Infof("settings: tagger %q deleted from %s", name, on)
+	}
+	setFlashHeader(w, msg, "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 }
 
@@ -974,8 +977,6 @@ func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, 
 		msg = "No worker " + on + "."
 	case errors.As(err, &ir) && ir.code == "unknown_model":
 		msg = on + " does not hold " + name + "."
-	case errors.As(err, &ir) && ir.code == "enabled":
-		msg = "Disable tagger " + name + " first: " + on + " holds its last working copy."
 	case errors.As(err, &ir) && ir.code == "job_running":
 		msg = "A job is running; try again when it finishes."
 	case errors.As(err, &ir):

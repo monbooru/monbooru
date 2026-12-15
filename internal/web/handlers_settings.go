@@ -59,6 +59,7 @@ type settingsData struct {
 	DesktopPower       webui.DesktopPower
 	// MLRegistry is monloader's Registry tab, when monloaderPages allows it.
 	MLRegistry       string
+	TaggerUnknown    string
 	BooruEndpoints   booruEndpointsView
 	TokenRevokeNotes map[string]string
 	UploadFolder     webui.FolderPicker
@@ -110,6 +111,10 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		unsupportedRows = append(unsupportedRows, s.installedTaggerRow(t, totalGalleries, nil))
 	}
 	taggerRows := append(supportedRows, unsupportedRows...)
+	unknown := r.URL.Query().Get("tagger")
+	if slices.ContainsFunc(taggerRows, func(row taggerRow) bool { return row.Installed && row.Name == unknown }) {
+		unknown = ""
+	}
 	workers := s.workersView()
 	s.renderTemplate(w, "settings.html", settingsData{
 		baseData:           base,
@@ -137,6 +142,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Desktop:            s.desktopIntegration(),
 		DesktopPower:       s.desktopPower(r),
 		MLRegistry:         s.monloaderRegistry(),
+		TaggerUnknown:      unknown,
 		BooruEndpoints:     s.booruEndpoints(r),
 		TokenRevokeNotes:   tokenRevokeNotes(),
 		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
@@ -790,7 +796,7 @@ func (s *Server) monloaderPages() string {
 // rule set.
 func (s *Server) monloaderShare() string {
 	if web := s.monloaderPages(); web != "" {
-		return web + "/rules/share"
+		return web + "/rules/share?from=monbooru"
 	}
 	return ""
 }

@@ -153,7 +153,7 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 	})
 	body := w.Body.String()
 	export := oob(body, "tc-export-wd-swinv2")
-	wantIn(t, export, "1 changes vs stock")
+	wantIn(t, export, "1 rule - 1 change vs stock")
 	wantIn(t, export[strings.Index(export, `id="tc-export-json-wd-swinv2"`):], "monochrome")
 	wantIn(t, oob(body, "tagger-config-summary-wd-swinv2"), ", 1 rule<")
 	wantIn(t, oob(body, "tagger-reset-wd-swinv2"), ">Reset</button>")
@@ -162,9 +162,18 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 		"rule_source": {"monochrome"}, "rule_reset": {"1"},
 	})
 	body = w.Body.String()
-	wantIn(t, oob(body, "tc-export-wd-swinv2"), "0 changes vs stock")
+	wantIn(t, oob(body, "tc-export-wd-swinv2"), "0 rules - 0 changes vs stock")
 	wantNotIn(t, oob(body, "tagger-config-summary-wd-swinv2"), "rule")
 	wantNotIn(t, oob(body, "tagger-reset-wd-swinv2"), "Reset")
+}
+
+func TestTheConfigDialogCountsOneInTheSingular(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"monochrome"}, "rule_category": {"meta"}})
+	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/config")
+	wantIn(t, body, "1 label - ")
+	wantIn(t, body, "1 rule - 1 change vs stock")
 }
 
 func TestSettingsShowsAMalformedTaggerFolderWithoutActions(t *testing.T) {
@@ -241,19 +250,21 @@ func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 	}
 }
 
-func TestSettingsTaggerDeletePost_RefusesAnEnabledTaggersLastCopy(t *testing.T) {
+func TestSettingsTaggerDeletePost_DeletesAnEnabledTaggersLastCopy(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	dir := installTagger(t, modelPath, "wd-swinv2")
+	if l := deleteLineOf(t, srv, "wd-swinv2", tagger.LocalWorker); l.Reason != "" || !l.Last {
+		t.Fatalf("this machine's line reads %+v, want the last copy offered", l)
+	}
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), "Disable tagger wd-swinv2 first: local holds its last working copy.")
-
-	if _, err := os.Stat(filepath.Join(dir, "model.onnx")); err != nil {
-		t.Errorf("the refused delete wiped the folder anyway: %v", err)
+	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from local and turned off.")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the folder survived: %v", err)
 	}
-	if names := taggerNames(srv); len(names) != 1 {
-		t.Errorf("configured taggers = %v, want the entry kept", names)
+	if names := taggerNames(srv); len(names) != 0 {
+		t.Errorf("configured taggers = %v, want the entry gone with the last copy", names)
 	}
 }
 

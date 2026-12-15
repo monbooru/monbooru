@@ -554,19 +554,23 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	model := r.PathValue("model")
 	client, _ := pool.InstallClient(wv.Name)
-	if err := s.removeModel(r.Context(), pool, wv.Name, model, true, func() error { return client.DeleteModel(r.Context(), model) }); err != nil {
+	off, err := s.removeModel(r.Context(), pool, wv.Name, model, func() error { return client.DeleteModel(r.Context(), model) })
+	if err != nil {
 		writeInstallError(w, err)
 		return
 	}
 	logx.Infof("install: removed %s from %s for monloader", model, wv.Name)
+	if off {
+		logx.Infof("install: turned off tagger %q, its last working copy removed from %s", model, wv.Name)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // removeModel removes model from the worker name through remove, holding
 // the job runner's reservation so no job sends it frames meanwhile. An
-// enabled tagger whose last working copy goes is turned off with turnOff,
-// refused without; its entry goes once no other worker holds it.
-func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model string, turnOff bool, remove func() error) error {
+// enabled tagger whose last working copy goes is turned off, and off says
+// so; its entry goes once no other worker holds it.
+func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model string, remove func() error) (off bool, err error) {
 	others, holders := 0, 0
 	for _, v := range pool.Workers() {
 		i := slices.IndexFunc(v.Models, func(m worker.Model) bool { return m.Name == model })
@@ -579,21 +583,18 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 		}
 	}
 	last := s.taggerEnabled()[model] && others == 0
-	if last && !turnOff {
-		return &installRefusal{http.StatusConflict, "enabled", model + " is enabled and " + name + " holds its last working copy"}
-	}
 	res, err := s.jobs.Reserve()
 	if err != nil {
-		return &installRefusal{http.StatusConflict, "job_running", "a job is running; try again when it finishes"}
+		return false, &installRefusal{http.StatusConflict, "job_running", "a job is running; try again when it finishes"}
 	}
 	defer res.Release()
 	if err := remove(); err != nil {
-		return err
+		return false, err
 	}
 	pool.SetFailing(name, model, "")
 	pool.Refresh(ctx)
 	if holders > 0 && !last {
-		return nil
+		return false, nil
 	}
 	if err := s.withConfig(func(c *config.Config) error {
 		if holders == 0 {
@@ -603,10 +604,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 		}
 		return nil
 	}); err != nil {
-		return &installRefusal{http.StatusInternalServerError, "internal_error", err.Error()}
+		return false, &installRefusal{http.StatusInternalServerError, "internal_error", err.Error()}
 	}
-	if last {
-		logx.Infof("install: turned off tagger %q, its last working copy removed from %s", model, name)
-	}
-	return nil
+	return last, nil
 }
