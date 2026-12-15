@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -29,6 +30,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/manifest"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -86,14 +88,43 @@ type installView struct {
 	Themes        []contract.InstallTheme         `json:"themes"`
 	Plugins       []contract.InstallPlugin        `json:"plugins"`
 	ListedPlugins map[string]contract.PluginAsset `json:"listed_plugins"`
+	Signed        bool                            `json:"signed"`
 	Workers       []installWorker                 `json:"workers"`
 }
 
 func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
 	v := installView{Allowed: true, Version: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH,
-		Themes: s.installThemes(), Plugins: s.installPlugins(), ListedPlugins: map[string]contract.PluginAsset{}, Workers: s.installWorkers()}
+		Themes: s.installThemes(), Plugins: s.installPlugins(), ListedPlugins: map[string]contract.PluginAsset{}, Signed: true, Workers: s.installWorkers()}
 	maps.Copy(v.ListedPlugins, listedPlugins())
 	contract.WriteJSON(w, http.StatusOK, v)
+}
+
+const maxBundle = 4 << 20
+
+func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
+	var b manifest.Bundle
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBundle)).Decode(&b)
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		contract.WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "the registry's bundle is 4 MiB at most")
+		return
+	case err != nil:
+		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
+		return
+	}
+	switch err := s.signed.Accept(b); {
+	case errors.Is(err, manifest.ErrOlder):
+		contract.WriteError(w, http.StatusConflict, "older_manifest", err.Error())
+	case errors.Is(err, manifest.ErrSignature), errors.Is(err, manifest.ErrFormat), errors.Is(err, manifest.ErrNotListed):
+		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_manifest", err.Error())
+	case err != nil:
+		logx.Warnf("install: %v", err)
+		contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
+	default:
+		logx.Infof("install: the registry's signed manifest from monloader, with %s", strings.Join(slices.Sorted(maps.Keys(b.Files)), ", "))
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (s *Server) installThemes() []contract.InstallTheme {
@@ -350,6 +381,12 @@ func writeInstallError(w http.ResponseWriter, err error) {
 // and M's files, and gets W up, before anything reaches the worker.
 func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool) (pool *tagger.Pool, wv tagger.WorkerView, ok bool) {
 	pool, wv, entry, err := findTarget(r.PathValue("worker"), r.PathValue("model"), file)
+	var ir *installRefusal
+	if file && errors.As(err, &ir) && ir.code == "unknown_model" {
+		if b, kept := s.signed.Tagger(r.PathValue("model")); kept {
+			pool, wv, entry, err = passTagger(r.Context(), wv, r.PathValue("model"), b)
+		}
+	}
 	if err == nil && file && !slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.Filename == r.PathValue("file") }) {
 		err = &installRefusal{http.StatusNotFound, "unknown_file", fmt.Sprintf("%s/%s has no file %q", wv.Name, entry.Name, r.PathValue("file"))}
 	}
@@ -386,6 +423,30 @@ func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView,
 		entry = catalog[j]
 	}
 	return pool, wv, entry, nil
+}
+
+// passTagger sends a tagger's registry files, with the signed manifest, to
+// a worker whose catalog lacks it, then reads the worker's catalog again.
+func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manifest.Bundle) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
+	pool := tagger.CurrentPool()
+	if err := readyTarget(ctx, pool, wv); err != nil {
+		return nil, wv, worker.CatalogEntry{}, err
+	}
+	data, err := json.Marshal(b)
+	if err != nil {
+		return nil, wv, worker.CatalogEntry{}, err
+	}
+	client, _ := pool.InstallClient(wv.Name)
+	var se *worker.StatusError
+	switch err := client.PutRegistry(ctx, data); {
+	case errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == ""):
+		return nil, wv, worker.CatalogEntry{}, &installRefusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to take a tagger its release does not list"}
+	case err != nil:
+		return nil, wv, worker.CatalogEntry{}, err
+	}
+	logx.Infof("install: the registry's files of %s to %s", model, wv.Name)
+	pool.Refresh(ctx)
+	return findTarget(wv.Name, model, true)
 }
 
 // readyTarget refuses a paused or offline worker and wakes an on-demand

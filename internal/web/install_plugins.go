@@ -22,6 +22,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/manifest"
 )
 
 const (
@@ -126,9 +127,15 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a plugin can take", name))
 		return
 	}
-	listed, ok := listedPlugins()[name]
-	if !ok {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin this release lists for this platform")
+	listed, inRelease := listedPlugins()[name]
+	signed, unsigned := s.signed.Plugin(name, runtime.GOOS+"_"+runtime.GOARCH)
+	switch {
+	case errors.Is(unsigned, manifest.ErrWithdrawn):
+		contract.WriteError(w, http.StatusUnprocessableEntity, "withdrawn", "the registry withdrew "+name)
+		return
+	case inRelease:
+	case unsigned != nil:
+		contract.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin this release or the registry's signed manifest lists for this platform")
 		return
 	}
 	if s.peers.State(name) == "running" {
@@ -141,8 +148,11 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sum := sha256.Sum256(data)
-	if hex.EncodeToString(sum[:]) != listed.SHA256 {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "hash_mismatch", "the archive is not the one this release lists")
+	got := hex.EncodeToString(sum[:])
+	byRelease := inRelease && got == listed.SHA256
+	byManifest := unsigned == nil && got == signed.SHA256 && int64(len(data)) == signed.Size
+	if !byRelease && !byManifest {
+		contract.WriteError(w, http.StatusUnprocessableEntity, "hash_mismatch", "the archive is not the one this release or the registry's signed manifest lists")
 		return
 	}
 	files, err := unpackPlugin(name, data)

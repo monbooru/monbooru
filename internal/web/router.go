@@ -44,6 +44,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/manifest"
 	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -118,6 +119,10 @@ type Server struct {
 	noDelete sync.Map
 
 	themes *webui.Themes
+
+	// signed is the registry's manifest monloader passed last, and the
+	// registry files with it.
+	signed *registry.Signed
 
 	peers *plugins.Peers
 
@@ -224,6 +229,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	}()
 	go s.pool.Run(poolCtx, workerRefresh)
 	s.themes = s.newThemes()
+	s.signed = registry.OpenSigned(s.configSubdir("registry.json"), manifest.Key())
 	s.seedThemesDir()
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()
@@ -695,6 +701,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
 
 	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, true)))
+	rt.free("PUT /api/v1/install/manifest", s.notePeerAddress(s.installAuth(s.installManifestPut, false)))
 	rt.free("PUT /api/v1/install/themes/{name}", s.notePeerAddress(s.installAuth(s.installThemePut, false)))
 	rt.free("POST /api/v1/install/themes/{name}/remove", s.notePeerAddress(s.installAuth(s.installThemeRemove, false)))
 	rt.free("PUT /api/v1/install/plugins/{name}", s.notePeerAddress(s.installAuth(s.installPluginPut, false)))
