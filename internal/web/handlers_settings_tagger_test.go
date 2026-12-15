@@ -360,6 +360,20 @@ func TestSettingsOffersWhatAWorkersCatalogLacks(t *testing.T) {
 	wantNotIn(t, body, `data-tagger-name="camie-v2"`)
 }
 
+func TestATaggerRowSaysWhatItsFilesWeigh(t *testing.T) {
+	srv, _ := newModelServer(t)
+	w := taggertest.Use(t, nil)
+	w.Fake().Mu.Lock()
+	w.Fake().Catalog = []worker.CatalogEntry{{
+		Name: "wd", Description: "Anime tagger",
+		Files: []worker.CatalogFile{{URL: "https://example.invalid/m.onnx", Filename: "model.onnx", Size: 3 << 20}, {URL: "https://example.invalid/t.csv", Filename: "tags.csv", Size: 1 << 20}},
+	}}
+	w.Fake().Mu.Unlock()
+	w.Refresh()
+	_, body := getBody(t, srv, "/settings")
+	wantIn(t, body, `Anime tagger · <span class="tagger-row-size">4.0 MiB</span>`)
+}
+
 func newModelServer(t *testing.T, taggers ...config.TaggerInstance) (*Server, string) {
 	t.Helper()
 	var modelPath string

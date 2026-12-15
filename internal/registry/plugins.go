@@ -5,19 +5,14 @@ import (
 	"io/fs"
 	"path"
 	"strings"
-)
 
-// Asset is one platform's build of a plugin, as the registry lists it.
-type Asset struct {
-	URL    string `json:"url"`
-	Size   int64  `json:"size"`
-	SHA256 string `json:"sha256"`
-}
+	"github.com/monbooru/monbooru/internal/shared/contract"
+)
 
 // Listed is each plugin this release lists for the platform, by name: the
 // only archives an install may unpack.
-func Listed(fsys fs.FS, platform string) map[string]Asset {
-	out := map[string]Asset{}
+func Listed(fsys fs.FS, platform string) map[string]contract.PluginAsset {
+	out := map[string]contract.PluginAsset{}
 	files, _ := fs.Glob(fsys, "plugins/plugins/*.json")
 	for _, f := range files {
 		data, err := fs.ReadFile(fsys, f)
@@ -25,7 +20,7 @@ func Listed(fsys fs.FS, platform string) map[string]Asset {
 			continue
 		}
 		var p struct {
-			Assets map[string]Asset `json:"assets"`
+			Assets map[string]contract.PluginAsset `json:"assets"`
 		}
 		if json.Unmarshal(data, &p) != nil {
 			continue

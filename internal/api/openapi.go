@@ -108,6 +108,50 @@ func buildSpec(baseURL string) map[string]any {
 					"category": map[string]any{"type": "string", "description": "A built-in category the label goes to; absent drops the label"},
 					"name":     map[string]any{"type": "string", "description": "The tag name it becomes; absent keeps the label"},
 				}),
+				"InstallState": objectSchema([]string{"allowed"}, map[string]any{
+					"allowed":        map[string]any{"type": "boolean", "description": "false while installs are off on monloader's row; nothing else is sent then"},
+					"version":        map[string]any{"type": "string"},
+					"platform":       map[string]any{"type": "string", "description": "GOOS_GOARCH, the key of a plugin's assets"},
+					"themes":         map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallTheme"}},
+					"plugins":        map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallPlugin"}},
+					"listed_plugins": map[string]any{"type": "object", "description": "The plugins this release lists for this platform, by name", "additionalProperties": map[string]any{"$ref": "#/components/schemas/PluginAsset"}},
+					"workers":        map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallWorker"}},
+				}),
+				"InstallTheme": objectSchema(nil, map[string]any{
+					"name":    map[string]any{"type": "string"},
+					"builtin": map[string]any{"type": "boolean"},
+					"active":  map[string]any{"type": "boolean"},
+					"sha256":  map[string]any{"type": "string", "description": "Of an installed theme's theme.css"},
+				}),
+				"InstallPlugin": objectSchema(nil, map[string]any{
+					"name":   map[string]any{"type": "string"},
+					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing}},
+					"reason": map[string]any{"type": "string"},
+				}),
+				"PluginAsset": objectSchema(nil, map[string]any{
+					"url":    map[string]any{"type": "string"},
+					"size":   map[string]any{"type": "integer"},
+					"sha256": map[string]any{"type": "string"},
+				}),
+				"InstallWorker": objectSchema(nil, map[string]any{
+					"name":       map[string]any{"type": "string"},
+					"state":      map[string]any{"type": "string", "enum": []string{contract.WorkerOnline, contract.WorkerOffline, contract.WorkerPaused, contract.WorkerAsleep}},
+					"version":    map[string]any{"type": "string"},
+					"free_bytes": map[string]any{"type": "integer", "description": "When the worker says"},
+					"writable":   map[string]any{"type": "boolean"},
+					"catalog":    map[string]any{"type": "array", "description": "The worker's own /v1/catalog", "items": map[string]any{"type": "object"}},
+					"models":     map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallModel"}},
+				}),
+				"InstallModel": objectSchema(nil, map[string]any{
+					"name":    map[string]any{"type": "string"},
+					"state":   map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallPartial, contract.InstallFailing}},
+					"reason":  map[string]any{"type": "string"},
+					"enabled": map[string]any{"type": "boolean"},
+				}),
+				"InstallCheck": objectSchema([]string{"ok"}, map[string]any{
+					"ok":     map[string]any{"type": "boolean"},
+					"reason": map[string]any{"type": "string", "description": "Why the check failed"},
+				}),
 				"CurrentJob": objectSchema(nil, map[string]any{
 					"running":  map[string]any{"type": "boolean", "description": "The job slot is held: a job runs, or a scheduled run sits between its phases. A job started now would wait or be refused"},
 					"finished": map[string]any{"type": "integer", "description": "Jobs finished since the server started. It only grows, so a poller that saw it below this value knows a job ended even after the status bar dropped it"},
@@ -1088,7 +1132,7 @@ func buildSpec(baseURL string) map[string]any {
 				"get": op("Read what monloader may install here", "installState",
 					nil,
 					map[string]any{
-						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, listed_plugins and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, partial or failing, and enabled)", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object"}}}},
+						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, listed_plugins and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
 						"403": resp("Any token but monloader's paired one: install_not_allowed", "#/components/schemas/Error"),
 					}),
 			},
@@ -1141,7 +1185,7 @@ func buildSpec(baseURL string) map[string]any {
 				"post": op("Check a model on a worker", "checkModel",
 					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model that worker lists")},
 					map[string]any{
-						"200": map[string]any{"description": "{\"ok\": true}, or {\"ok\": false, \"reason\"}: the worker's models are read again, then a built-in picture is tagged with the model on it alone. A failure marks that copy failing until a check or an install passes; a failing copy takes no tag job", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object"}}}},
+						"200": map[string]any{"description": "{\"ok\": true}, or {\"ok\": false, \"reason\"}: the worker's models are read again, then a built-in picture is tagged with the model on it alone. A failure marks that copy failing until a check or an install passes; a failing copy takes no tag job", "content": jsonContent("#/components/schemas/InstallCheck")},
 					}),
 			},
 			"/install/workers/{worker}/models/{model}/remove": map[string]any{

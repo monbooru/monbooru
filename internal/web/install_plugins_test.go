@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/registry"
+	"github.com/monbooru/monbooru/internal/shared/contract"
 )
 
 type pluginEntry struct {
@@ -59,11 +59,11 @@ func pluginZip(t *testing.T, entries ...pluginEntry) []byte {
 func listing(t *testing.T, archives map[string][]byte) {
 	t.Helper()
 	old := listedPlugins
-	listedPlugins = func() map[string]registry.Asset {
-		out := map[string]registry.Asset{}
+	listedPlugins = func() map[string]contract.PluginAsset {
+		out := map[string]contract.PluginAsset{}
 		for name, data := range archives {
 			sum := sha256.Sum256(data)
-			out[name] = registry.Asset{URL: "https://github.com/x", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
+			out[name] = contract.PluginAsset{URL: "https://github.com/x", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
 		}
 		return out
 	}

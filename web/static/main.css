@@ -1700,6 +1700,7 @@ section#tagger .tagger-table td:nth-child(1) .status-badge { margin-left: 6px; }
 section#tagger .tagger-table td:nth-child(2) .status-badge { margin-left: 0; }
 section#tagger .tagger-table .field-hint { display: inline; margin-left: 8px; }
 section#tagger .tagger-table .tagger-row-desc { display: block; margin-top: 2px; margin-left: 0; font-size: 11px; }
+section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
 @media (max-width: 600px) {
   section#tagger .tagger-table.stack-table td:nth-child(n) { width: auto; max-width: none; text-align: left; white-space: normal; padding-right: 0; }
   section#tagger .tagger-table.stack-table td.stack-head:nth-child(n) { display: block; }

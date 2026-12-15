@@ -685,7 +685,7 @@
             <td class="stack-head">
               <strong>{{$r.Name}}</strong>
               {{if and $r.Installed (not $r.Supported)}}<span class="status-badge status-off" title="Not in the catalog">not in catalog</span>{{end}}
-              {{if $r.Description}}<div class="field-hint tagger-row-desc">{{$r.Description}}</div>{{end}}
+              {{if or $r.Description $r.Size}}<div class="field-hint tagger-row-desc">{{$r.Description}}{{if $r.Size}}{{if $r.Description}} · {{end}}<span class="tagger-row-size">{{humanBytes $r.Size}}</span>{{end}}</div>{{end}}
             </td>
             <td data-label="Status">
               {{if not $r.Installed}}<span class="status-badge status-faint" title="Not installed">not installed</span>

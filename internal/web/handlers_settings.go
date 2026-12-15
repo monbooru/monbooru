@@ -97,6 +97,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		row.Name = e.Name
 		row.Supported = true
 		row.Description = e.Description
+		for _, f := range e.Files {
+			row.Size += f.Size
+		}
 		row.Gated = e.Gated
 		row.HostCommand = e.Command
 		if e.Command != "" {

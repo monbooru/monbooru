@@ -28,6 +28,7 @@ import (
 type taggerRow struct {
 	Name                string
 	Description         string
+	Size                int64
 	Available           bool
 	Reason              string
 	Malformed           bool

@@ -15,13 +15,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
@@ -30,11 +29,8 @@ const (
 	maxPluginUnpacked = 256 << 20
 )
 
-// The registry's names for a plugin, less the ones monbooru keeps.
-var pluginName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
-
 // listedPlugins is what this release lists for this platform.
-var listedPlugins = func() map[string]registry.Asset {
+var listedPlugins = func() map[string]contract.PluginAsset {
 	return registry.Listed(registry.FS, runtime.GOOS+"_"+runtime.GOARCH)
 }
 
@@ -126,7 +122,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 
 func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !pluginName.MatchString(name) || slices.Contains([]string{"monbooru", "monloader", "api", "default"}, name) {
+	if !contract.ValidPluginName(name) || contract.ReservedPluginName(name) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a plugin can take", name))
 		return
 	}
@@ -162,53 +158,32 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// writePlugin puts the files in dir/name through a temporary folder, the
-// executable bit kept and nothing else of a file's mode.
+// writePlugin puts the files in dir/name, the executable bit kept and
+// nothing else of a file's mode.
 func writePlugin(dir, name string, files map[string]unpackedFile) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(dir, ".install-"+name+"-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	for rel, f := range files {
-		dst := filepath.Join(tmp, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return err
+	return fsx.ReplaceDir(filepath.Join(dir, name), func(tmp string) error {
+		for rel, f := range files {
+			dst := filepath.Join(tmp, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return err
+			}
+			mode := fs.FileMode(0o644)
+			if f.exec {
+				mode = 0o755
+			}
+			if err := os.WriteFile(dst, f.data, mode); err != nil {
+				return err
+			}
 		}
-		mode := fs.FileMode(0o644)
-		if f.exec {
-			mode = 0o755
-		}
-		if err := os.WriteFile(dst, f.data, mode); err != nil {
-			return err
-		}
-	}
-	if err := os.Chmod(tmp, 0o755); err != nil {
-		return err
-	}
-	final := filepath.Join(dir, name)
-	old := final + ".old"
-	_ = os.RemoveAll(old)
-	if _, err := os.Stat(final); err == nil {
-		if err := os.Rename(final, old); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(tmp, final); err != nil {
-		_ = os.Rename(old, final)
-		return err
-	}
-	return os.RemoveAll(old)
+		return nil
+	})
 }
 
 func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	p, ok := s.effective(name)
 	switch {
-	case !pluginName.MatchString(name) || !ok || !p.Installed:
+	case !contract.ValidPluginName(name) || !ok || !p.Installed:
 		contract.WriteError(w, http.StatusNotFound, "unknown_plugin", fmt.Sprintf("no plugin %q in the plugins folder", name))
 		return
 	case s.peers.State(name) == "running":

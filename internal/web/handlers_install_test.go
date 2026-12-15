@@ -4,15 +4,19 @@ import (
 	"archive/tar"
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -151,7 +155,7 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 		}
 		return ""
 	})
-	want := []installModel{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
+	want := []contract.InstallModel{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
 		{Name: "broken", State: "failing", Reason: "bad labels"}, {Name: "checked", State: "failing", Reason: "tagged nothing"}}
 	for i := range want {
 		if got[i] != want[i] {
@@ -187,5 +191,54 @@ func TestTheAnswerListsAWorkersOwnCatalog(t *testing.T) {
 	got := v.Workers[0]
 	if got.State != "online" || got.FreeBytes == nil || *got.FreeBytes != free || !got.Writable || len(got.Catalog) != 1 || got.Catalog[0].Files[0].SHA256 != "ab12" || got.Models[0].State != "installed" {
 		t.Errorf("worker = %+v", got)
+	}
+}
+
+func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
+	srv, _ := installServer(t, true)
+	w := send(srv, "GET", "/api/v1/openapi.json", "", nil)
+	mustCode(t, w, http.StatusOK)
+	var doc struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for schema, typ := range map[string]reflect.Type{
+		"InstallState":  reflect.TypeFor[installView](),
+		"InstallWorker": reflect.TypeFor[installWorker](),
+		"InstallTheme":  reflect.TypeFor[contract.InstallTheme](),
+		"InstallPlugin": reflect.TypeFor[contract.InstallPlugin](),
+		"PluginAsset":   reflect.TypeFor[contract.PluginAsset](),
+		"InstallModel":  reflect.TypeFor[contract.InstallModel](),
+		"InstallCheck":  reflect.TypeFor[contract.InstallCheck](),
+	} {
+		var names []string
+		for f := range typ.Fields() {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			names = append(names, name)
+		}
+		declared := slices.Sorted(maps.Keys(doc.Components.Schemas[schema].Properties))
+		if slices.Sort(names); !slices.Equal(names, declared) {
+			t.Errorf("%s declares %v, %s sends %v", schema, declared, typ, names)
+		}
+	}
+}
+
+func TestInstallingAThemeLeavesOneNamedAfterItAndOld(t *testing.T) {
+	srv, tok := installServer(t, true)
+	tarball := themeTar(t, map[string]string{"theme.css": okThemeCSS, "LICENSE": "x"})
+	for _, name := range []string{"blue.old", "blue", "blue"} {
+		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, tarball), http.StatusNoContent)
+	}
+	themes, _ := webui.ListThemes(builtinThemes, srv.themesDir())
+	for _, name := range []string{"blue", "blue.old"} {
+		if _, found := webui.FindTheme(themes, name); !found {
+			t.Errorf("%s is gone after installing blue twice", name)
+		}
 	}
 }
