@@ -430,7 +430,7 @@ func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool
 	if file && errors.As(err, &ir) && ir.code == "unknown_model" {
 		switch b, kerr := s.signed.Tagger(r.PathValue("model")); {
 		case kerr == nil:
-			pool, wv, entry, err = passTagger(r.Context(), wv, r.PathValue("model"), b)
+			pool, wv, entry, err = passTagger(r.Context(), wv, r.PathValue("model"), b, "to take a tagger its release does not list")
 		case errors.Is(kerr, manifest.ErrStale):
 			err = &installRefusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
 		}
@@ -474,8 +474,9 @@ func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView,
 }
 
 // passTagger sends a tagger's registry files, with the signed manifest, to
-// a worker whose catalog lacks it, then reads the worker's catalog again.
-func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manifest.Bundle) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
+// a worker, then reads the worker's catalog again; tooOld ends the refusal
+// of a worker without the route.
+func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manifest.Bundle, tooOld string) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
 	pool := tagger.CurrentPool()
 	if err := readyTarget(ctx, pool, wv); err != nil {
 		return nil, wv, worker.CatalogEntry{}, err
@@ -487,7 +488,7 @@ func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manif
 	client, _ := pool.InstallClient(wv.Name)
 	switch err := client.PutRegistry(ctx, data); {
 	case lacksRegistry(err):
-		return nil, wv, worker.CatalogEntry{}, &installRefusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to take a tagger its release does not list"}
+		return nil, wv, worker.CatalogEntry{}, &installRefusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 " + tooOld}
 	case err != nil:
 		return nil, wv, worker.CatalogEntry{}, err
 	}
@@ -602,6 +603,31 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 	}
 	logx.Infof("install: %s/%s/%s from monloader", wv.Name, model, file)
 	pool.Reread(r.Context(), wv.Name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) installModelRegistry(w http.ResponseWriter, r *http.Request) {
+	model := r.PathValue("model")
+	_, wv, _, err := findTarget(r.PathValue("worker"), model, false)
+	var ir *installRefusal
+	if errors.As(err, &ir) && ir.code == "unknown_worker" {
+		writeInstallError(w, wv.Name, err)
+		return
+	}
+	b, err := s.signed.Tagger(model)
+	switch {
+	case errors.Is(err, manifest.ErrStale):
+		err = &installRefusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
+	case err != nil:
+		err = &installRefusal{http.StatusConflict, "not_kept", "no registry files of " + model + " are kept here: monloader sends them with the manifest first"}
+	default:
+		_, _, _, err = passTagger(r.Context(), wv, model, b, "to update a tagger's registry files")
+	}
+	if err != nil {
+		writeInstallError(w, wv.Name, err)
+		return
+	}
+	logx.Infof("install: updated the registry's files of %s on %s for monloader", model, wv.Name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

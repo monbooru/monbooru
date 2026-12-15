@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -23,6 +24,7 @@ import (
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/shared/manifest"
 	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
 )
 
 var signedAt = time.Now().UTC().Truncate(time.Second)
@@ -279,5 +281,90 @@ func TestAStaleKeptManifestNoLongerVouchesForATagger(t *testing.T) {
 	keepStale(t, srv, pub, priv, newTagger(1024))
 	if w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"stale_manifest"`) {
 		t.Errorf("a tagger only a stale manifest holds: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestTheInstallStatePassesOnTheRegistryHashesAWorkerReports(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	f.Mu.Lock()
+	f.Catalog[0].Registry = map[string]string{"model.json": "ab", "dispatch_default.json": "cd"}
+	f.Mu.Unlock()
+	tagger.CurrentPool().Refresh(context.Background())
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"registry":{"dispatch_default.json":"cd","model.json":"ab"}`)
+}
+
+const updatePath = modelPath + "/registry"
+
+func sha(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+func takeRegistry(f *worker.Fake, got *manifest.Bundle) {
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Registry = func(body []byte) error {
+		if err := json.Unmarshal(body, got); err != nil {
+			return err
+		}
+		for i, e := range f.Catalog {
+			prefix := "taggers/" + e.Name + "/"
+			for p, data := range got.Files {
+				if file, ok := strings.CutPrefix(p, prefix); ok {
+					if f.Catalog[i].Registry == nil {
+						f.Catalog[i].Registry = map[string]string{}
+					}
+					f.Catalog[i].Registry[file] = sha(string(data))
+				}
+			}
+		}
+		return nil
+	}
+}
+
+func TestAnUpdateSendsTheKeptRegistryFilesOfATaggerTheWorkerHas(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	pub, priv := useTestKey(t, srv)
+	var got manifest.Bundle
+	takeRegistry(f, &got)
+	if w := send(srv, "POST", updatePath, tok.monloader, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"not_kept"`) {
+		t.Fatalf("without kept files: %d %s", w.Code, w.Body.String())
+	}
+	mustCode(t, send(srv, "POST", updatePath, tok.handMade, nil), http.StatusForbidden)
+	mustCode(t, send(srv, "POST", "/api/v1/install/workers/local/models/wd-swinv2/registry", tok.monloader, nil), http.StatusNotFound)
+	files := map[string]string{
+		"taggers/wd-swinv2/model.json":            `{"version":1,"description":"wd","files":[]}`,
+		"taggers/wd-swinv2/dispatch_default.json": `{"version":1,"rules":[{"source":"x","category":""}]}`,
+		"taggers/joytag/model.json":               `{"version":1}`,
+	}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, files)), http.StatusNoContent)
+	mustCode(t, send(srv, "POST", updatePath, tok.monloader, nil), http.StatusNoContent)
+	if paths := slices.Sorted(maps.Keys(got.Files)); !slices.Equal(paths, []string{"taggers/wd-swinv2/dispatch_default.json", "taggers/wd-swinv2/model.json"}) {
+		t.Errorf("the worker got %v, want the tagger's files alone", paths)
+	}
+	if _, err := got.Verify(pub); err != nil {
+		t.Errorf("the worker got a bundle that does not check: %v", err)
+	}
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(),
+		fmt.Sprintf(`"registry":{"dispatch_default.json":%q,"model.json":%q}`, sha(files["taggers/wd-swinv2/dispatch_default.json"]), sha(files["taggers/wd-swinv2/model.json"])))
+}
+
+func TestAnUpdateCarriesTheWorkersRefusals(t *testing.T) {
+	srv, tok, f := installPool(t, 1024)
+	pub, priv := useTestKey(t, srv)
+	files := map[string]string{"taggers/wd-swinv2/model.json": `{"version":1}`}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, files)), http.StatusNoContent)
+	if w := send(srv, "POST", updatePath, tok.monloader, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"worker_too_old"`) {
+		t.Errorf("a worker without the route: %d %s", w.Code, w.Body.String())
+	}
+	f.Mu.Lock()
+	f.Registry = func([]byte) error { return errors.New("the registry withdrew it") }
+	f.Mu.Unlock()
+	if w := send(srv, "POST", updatePath, tok.monloader, nil); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "the registry withdrew it") {
+		t.Errorf("a refusal: %d %s", w.Code, w.Body.String())
+	}
+	keepStale(t, srv, pub, priv, files)
+	if w := send(srv, "POST", updatePath, tok.monloader, nil); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"stale_manifest"`) {
+		t.Errorf("a stale kept manifest: %d %s", w.Code, w.Body.String())
 	}
 }

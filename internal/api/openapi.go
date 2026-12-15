@@ -140,7 +140,7 @@ func buildSpec(baseURL string) map[string]any {
 					"version":    map[string]any{"type": "string"},
 					"free_bytes": map[string]any{"type": "integer", "description": "When the worker says"},
 					"writable":   map[string]any{"type": "boolean"},
-					"catalog":    map[string]any{"type": "array", "description": "The worker's own /v1/catalog", "items": map[string]any{"type": "object"}},
+					"catalog":    map[string]any{"type": "array", "description": "The worker's own /v1/catalog; an entry's registry is the sha256 of each registry file the worker runs the tagger with, by file name", "items": map[string]any{"type": "object"}},
 					"models":     map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallModel"}},
 				}),
 				"InstallModel": objectSchema(nil, map[string]any{
@@ -1192,6 +1192,18 @@ func buildSpec(baseURL string) map[string]any {
 						"502": resp("worker_refused: any other answer of the worker, or a worker that stopped answering", "#/components/schemas/Error"),
 						"504": resp("worker_asleep: the on-demand worker did not come up", "#/components/schemas/Error"),
 						"507": resp("The worker's no_space", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/workers/{worker}/models/{model}/registry": map[string]any{
+				"post": op("Send a tagger's registry files to a worker", "updateModelRegistry",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A tagger whose registry files the kept signed manifest holds")},
+					map[string]any{
+						"204": map[string]any{"description": "The kept signed manifest with the files under taggers/<model>/ went to the worker, which runs the tagger with them from then on, one its catalog already lists or its release ships included; the worker's catalog is read again, its registry hashes the new files'. Files the new model.json lists that the folder lacks are then sent with the file route"},
+						"404": resp("unknown_worker; or the worker's own 404", "#/components/schemas/Error"),
+						"409": resp("not_kept: no kept bundle holds taggers/<model>/model.json; worker_offline, worker_paused, worker_too_old (a worker older than monworker v1.1.0), or the worker's older_manifest or stale_manifest", "#/components/schemas/Error"),
+						"422": resp("stale_manifest: the kept manifest is more than 7 days old; or the worker's bad_manifest or withdrawn", "#/components/schemas/Error"),
+						"502": resp("worker_refused: any other answer of the worker, or a worker that stopped answering", "#/components/schemas/Error"),
+						"504": resp("worker_asleep: the on-demand worker did not come up", "#/components/schemas/Error"),
 					}),
 			},
 			"/install/workers/{worker}/models/{model}/check": map[string]any{
