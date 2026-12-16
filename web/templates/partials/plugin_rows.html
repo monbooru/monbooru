@@ -110,14 +110,16 @@
     {{if .Awaiting}}<div class="peer-line field-hint">Approved. Waiting for {{.Name}} to finish.</div>
     {{else if .V2.Gone}}<div class="peer-line field-hint">Neither paired nor in the plugins folder. Its tags, data and settings stay until Remove.</div>{{end}}
     <div class="peer-actions">
-      {{if .Installed}}
-      {{if .Enabled}}
+      {{if or .Installed .V2.Live}}
+      {{if or .Enabled .V2.Live}}
       <form hx-post="/settings/plugins/{{.Name}}/stop" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
         <button type="submit" class="btn-sm">Disable</button>
       </form>
+      {{if .Installed}}
       <form hx-post="/settings/plugins/{{.Name}}/restart" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
         <button type="submit" class="btn-sm">Restart</button>
       </form>
+      {{end}}
       {{else if not .Withdrawn}}{{template "plugin_dialog_button" dict "Name" .Name "What" "enable" "Label" "Enable"}}{{end}}
       {{else if .Paired}}
       <form hx-post="/settings/plugins/{{.Name}}/pause" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">

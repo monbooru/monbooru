@@ -23,6 +23,10 @@ var (
 	errWithdrawn    = errors.New("it is " + contract.ReasonWithdrawn)
 )
 
+// pluginsChanged runs once a config write may have moved what plugins.Heard
+// says, before a plugin starts on it. The caller holds no gallery lock.
+func (s *Server) pluginsChanged() {}
+
 func (s *Server) ownsToken(name string) bool {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
@@ -33,7 +37,7 @@ func (s *Server) ownsToken(name string) bool {
 // pluginDataDir is the plugin's own folder for what it keeps, outside the
 // one its code is in. Absolute: the process has another working directory.
 func (s *Server) pluginDataDir(name string) (string, error) {
-	return filepath.Abs(filepath.Join(s.dataPath(), "plugin-data", name))
+	return filepath.Abs(filepath.Join(s.dataPath(), config.PluginDataDir, name))
 }
 
 // startPlugins runs at boot, before any request: a token left by a monbooru
@@ -105,12 +109,13 @@ func (s *Server) startPlugin(e plugins.Effective) error {
 		c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == e.Name })
 		c.Auth.Tokens = append(c.Auth.Tokens, tok)
 		if p := c.FindPlugin(e.Name); p != nil {
-			p.PeerToken, p.Buttons, p.Version = "", nil, m.Version
+			p.PeerToken, p.Buttons, p.Version, p.Paused = "", nil, m.Version, false
 		}
 		return plugins.Approve(c, e)
 	}); err != nil {
 		return err
 	}
+	s.pluginsChanged()
 	s.peers.ForgetHello(e.Name)
 	s.peers.ForgetFault(e.Name)
 	e.Launch.Env = append(slices.Clone(e.Launch.Env),
@@ -138,7 +143,8 @@ func (s *Server) revokePlugins(match func(name string) bool) {
 	if !slices.ContainsFunc(s.cfgSnapshot().Auth.Tokens, owned) {
 		return
 	}
-	drop := func(c *config.Config) error {
+	// What a file that cannot be written keeps, the next start drops first.
+	_ = s.writeConfig(func(c *config.Config) error {
 		for _, t := range c.Auth.Tokens {
 			if p := c.FindPlugin(t.Paired); p != nil && owned(t) {
 				p.PeerToken = ""
@@ -146,13 +152,7 @@ func (s *Server) revokePlugins(match func(name string) bool) {
 		}
 		c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, owned)
 		return nil
-	}
-	if err := s.withConfig(drop); err != nil {
-		// The file keeps it until the next start, which drops it first.
-		s.cfgMu.Lock()
-		_ = drop(s.cfg)
-		s.cfgMu.Unlock()
-	}
+	}, true)
 }
 
 // enablePlugin approves what the operator read, seen, and runs the plugin.
@@ -175,6 +175,8 @@ func (s *Server) enablePlugin(name, seen string) error {
 	}); err != nil {
 		return err
 	}
+	// An offer made under the name before the folder came has lost its place.
+	s.pairs.DropPending(name)
 	return s.startPlugin(e)
 }
 
@@ -183,6 +185,8 @@ func (s *Server) restartPlugin(name string) error {
 	s.stopPlugin(name)
 	e, ok := s.effective(name)
 	switch {
+	case ok && e.Refused != "":
+		return errors.New(e.Refused)
 	case !ok || !e.Contract2():
 		return errNotInstalled
 	case s.signed.Withdraws("plugins", name):
@@ -205,6 +209,7 @@ func (s *Server) turnOff(name string) error {
 		plugins.SetEnabled(c, name, false)
 		return nil
 	})
+	s.pluginsChanged()
 	s.stopPlugin(name)
 	return err
 }

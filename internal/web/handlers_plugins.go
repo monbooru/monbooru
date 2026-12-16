@@ -72,7 +72,7 @@ func (s *Server) pluginRows() []pluginRowView {
 			Withdrawn: p.Installed && s.signed.Withdraws("plugins", p.Name),
 			V2:        s.contract2Row(p),
 		}
-		if row.V2 != nil && p.Dir != "" {
+		if row.V2 != nil && (p.Dir != "" || row.V2.Live) {
 			row.Address = s.pluginBase(p.PluginConfig)
 			row.TokenName, row.Scopes = s.pairedTokenInfo(p.Name)
 			if row.Address != "" {
@@ -384,6 +384,9 @@ func (s *Server) pluginPause(w http.ResponseWriter, r *http.Request) {
 		logx.Errorf("plugins: pause %s: %v", name, err)
 	}
 	logx.Infof("plugins: %s %s from %s", name, map[bool]string{true: "paused", false: "resumed"}[paused], session.ClientIP(r))
+	if !paused {
+		go s.sendSettings(name)
+	}
 	s.renderPluginRows(w, r, false)
 }
 
@@ -438,6 +441,7 @@ func (s *Server) setPluginEnabled(name string, enabled bool) {
 	if err != nil {
 		logx.Errorf("plugins: persist enabled=%v for %s: %v", enabled, name, err)
 	}
+	s.pluginsChanged()
 }
 
 func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bool) {
@@ -448,6 +452,7 @@ func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bo
 }
 
 func (s *Server) setPluginPaused(name string, paused bool) error {
+	defer s.pluginsChanged()
 	return s.withConfig(func(c *config.Config) error {
 		peer.SetPaused(c, name, paused)
 		return nil

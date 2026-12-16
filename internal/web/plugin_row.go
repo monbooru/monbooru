@@ -15,6 +15,8 @@ type contract2Row struct {
 	// Gone is a plugin neither paired nor in the plugins folder any more,
 	// whose block Remove alone takes away.
 	Gone, Removable bool
+	// Live is a process to stop, whatever its folder has become since.
+	Live bool
 	// Settings is a plugin whose approved manifest has some.
 	Settings bool
 	Fault    *plugins.Fault
@@ -70,10 +72,14 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	if f, ok := s.peers.Fault(e.Name); ok {
 		row.Fault = &f
 	}
+	row.Live = s.peers.State(e.Name) != contract.InstallStopped
 	if e.Contract2() {
 		m, shown = e.Launch.Manifest, true
+		row.Command = e.CommandLine()
+	}
+	if e.Contract2() || row.Live {
 		row.State, row.Why = s.contract2State(e)
-		row.Command, row.Tail = e.CommandLine(), s.peers.Tail(e.Name)
+		row.Tail = s.peers.Tail(e.Name)
 	}
 	if shown {
 		asks := plugins.ConsentFor(m)

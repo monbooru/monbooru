@@ -12,7 +12,6 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -110,6 +109,7 @@ func (s *Server) removePlugin(e plugins.Effective, dataFolder, settings bool) er
 	}); err != nil {
 		return fmt.Errorf("could not save: %w", err)
 	}
+	s.pluginsChanged()
 	s.pairs.DropPending(name)
 	s.peers.ClearProbe(name)
 	return nil
@@ -137,33 +137,23 @@ func (s *Server) removePluginWrites(ctx context.Context, name string, what plugi
 	var failed error
 	for _, cx := range s.allContexts() {
 		cx.WaitIngests(ctx)
-		if what.tags {
-			n, err := s.dropSourceTags(ctx, cx, plugins.Source(name))
-			removed, failed = removed+n, errors.Join(failed, err)
-		}
-		if what.data {
-			failed = errors.Join(failed, dropPluginData(cx, name))
-		}
-		cx.InvalidateCaches()
+		failed = errors.Join(failed, cx.Edit(func(d *db.DB) error {
+			if what.tags {
+				n, err := gallery.DropSource(ctx, cx.Handle, plugins.Source(name), func(p, total int, _ string) { s.jobs.Update(p, total, "Removing tags…") })
+				removed += n
+				if err != nil {
+					return err
+				}
+			}
+			if what.data {
+				return dropPluginData(d, name)
+			}
+			return nil
+		}))
 	}
 	_ = s.jobs.Settle(ctx, failed, "removal of "+name+" cancelled",
 		fmt.Sprintf("Removed %s: %d tag%s taken off.", name, removed, plural(removed)))
 }
 
-func (s *Server) dropSourceTags(ctx context.Context, cx *library.Gallery, source string) (int, error) {
-	ids, err := db.QueryIDs(cx.DB.Read, `SELECT DISTINCT image_id FROM image_tag_sources WHERE source = ? ORDER BY image_id`, source)
-	if err != nil {
-		return 0, err
-	}
-	removed := 0
-	_, _, err = gallery.BackfillWalk(ctx, ids, func(p, total int, _ string) { s.jobs.Update(p, total, "Removing tags…") },
-		"removing "+source, "", func(id int64) error {
-			_, n, err := cx.TagSvc.DropSourceFromImageTags(id, source, nil)
-			removed += n
-			return err
-		})
-	return removed, err
-}
-
-// dropPluginData waits for the table plugins write their data in.
-func dropPluginData(*library.Gallery, string) error { return nil }
+// dropPluginData waits for the table plugins keep their image data in.
+func dropPluginData(*db.DB, string) error { return nil }

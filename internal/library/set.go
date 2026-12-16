@@ -252,7 +252,7 @@ func (s *Set) switchMember(name string) (*Gallery, error) {
 // Add refuses a folder it cannot read, which a configured gallery still
 // opens on, degraded.
 func (s *Set) Add(name, galleryPath string) error {
-	if err := config.ValidateGalleryName(name); err != nil {
+	if err := config.ValidateNewGalleryName(name); err != nil {
 		return err
 	}
 	if galleryPath == "" {

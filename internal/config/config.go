@@ -126,7 +126,7 @@ type PluginConfig struct {
 	Enabled bool `toml:"enabled,omitempty"`
 	// Contract and Manifest are what the operator approved for a contract 2
 	// plugin, the manifest as its JSON; a contract 1 block holds neither.
-	Contract int            `toml:"contract,omitempty"`
+	Contract int            `toml:"contract,omitzero"`
 	Manifest string         `toml:"manifest,omitempty"`
 	Buttons  []PluginButton `toml:"button,omitempty"`
 	// Settings is replaced whole, never written into: snapshots share it.
@@ -882,6 +882,18 @@ func ValidateFolderName(kind, name string) error {
 }
 
 func ValidateGalleryName(name string) error { return ValidateFolderName("gallery", name) }
+
+// PluginDataDir is the folder of the data path where plugins keep their own.
+const PluginDataDir = "plugin-data"
+
+// ValidateNewGalleryName also refuses the name whose folder plugins keep
+// their data in: removing that gallery would take theirs.
+func ValidateNewGalleryName(name string) error {
+	if strings.EqualFold(name, PluginDataDir) {
+		return fmt.Errorf("gallery name %q is reserved", name)
+	}
+	return ValidateGalleryName(name)
+}
 
 func fillDerivedPaths(cfg *Config) {
 	for i := range cfg.Galleries {

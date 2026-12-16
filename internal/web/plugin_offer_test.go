@@ -112,3 +112,27 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 		t.Errorf("block = %+v", p)
 	}
 }
+
+func TestAnOfferOlderThanTheFolderCannotTakeItsToken(t *testing.T) {
+	srv := pluginServer(t)
+	offer := func(name string) string {
+		mustCode(t, offerAs(srv, `{"app":"`+name+`","url":"http://p:1","peer_token":"theirs"}`), http.StatusOK)
+		return srv.pairs.ListPending()[0].ID
+	}
+	approved := offer("quality")
+	srv.pairs.SetState(approved, pairing.Approved)
+	offer("quality")
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	enable(t, srv, "quality")
+	run := plugintest.WaitRun(t, folder, 1)
+	if pending := srv.pairs.ListPending(); len(pending) != 0 {
+		t.Errorf("pending = %+v", pending)
+	}
+	if code, st := pairStatus(t, srv, approved); code == http.StatusOK || st["token"] != "" {
+		t.Errorf("claim = %d %v", code, st)
+	}
+	p, _ := srv.plugin("quality")
+	if tok := ownToken(srv, "quality"); tok == nil || tok.TokenHash != apitoken.Hash(run.Env["MONBOORU_TOKEN"]) || p.PeerToken != run.Peer {
+		t.Errorf("token = %+v, block = %+v", tok, p)
+	}
+}

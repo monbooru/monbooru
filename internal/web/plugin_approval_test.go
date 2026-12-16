@@ -373,3 +373,36 @@ func withdraw(t *testing.T, srv *Server, tokens installTokens, kind, name string
 	_, priv := useTestKey(t, srv)
 	mustCode(t, send(srv, "PUT", manifestPath, tokens.monloader, signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: kind, Name: name})), http.StatusNoContent)
 }
+
+func TestAPluginWhoseFolderChangedUnderItCanBeStopped(t *testing.T) {
+	for name, change := range map[string]func(dir string) error{
+		"refused": func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "plugin.toml"), []byte("contract = 2\ngrants = [\"root\"]\n"), 0o644)
+		},
+		"deleted": os.RemoveAll,
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := pluginServer(t)
+			folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+			enable(t, srv, "quality")
+			run := plugintest.WaitRun(t, folder, 1)
+			if err := change(folder); err != nil {
+				t.Fatal(err)
+			}
+			row := rowOf(t, srv, "quality")
+			if !row.V2.Live || row.V2.State != "running" || row.V2.Gone || row.SelfManaged {
+				t.Errorf("row = %+v %+v", row, row.V2)
+			}
+			page := do(srv, "GET", "/settings").Body.String()
+			wantIn(t, page, `hx-post="/settings/plugins/quality/stop"`)
+			wantNotIn(t, page, `hx-post="/settings/plugins/quality/pause"`)
+			disable(t, srv, "quality")
+			if galleriesAs(srv, run.Env["MONBOORU_TOKEN"]) != http.StatusUnauthorized || srv.peers.State("quality") != "stopped" {
+				t.Error("it runs on")
+			}
+			if row := rowOf(t, srv, "quality"); !row.V2.Removable {
+				t.Errorf("row = %+v %+v", row, row.V2)
+			}
+		})
+	}
+}

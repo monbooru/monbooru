@@ -290,6 +290,11 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 			refused = true
 			return errors.New(listedByAddress(req.WorkerName()))
 		}
+		// Its folder came after the offer.
+		if t := c.Auth.Tokens.Paired(req.App); t != nil && t.Class == apitoken.ClassPlugin {
+			refused = true
+			return errors.New("monbooru runs " + req.App + " itself")
+		}
 		peer.Grant(c, req, tok)
 		if p := c.FindPlugin(req.App); p != nil && req.Manifest != "" {
 			m, _ := p.Approved()
@@ -308,6 +313,7 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	} else {
 		s.win.forget(req.Paired())
 	}
+	s.pluginsChanged()
 	logx.Infof("pairing: issued token to %s", req.Paired())
 	if req.Manifest != "" {
 		go s.sendSettings(req.App)
@@ -424,6 +430,7 @@ func (s *Server) removePairing(app string) error {
 		return nil
 	})
 	if err == nil {
+		s.pluginsChanged()
 		s.win.forget(app)
 		if name, ok := peer.WorkerLabel(app); ok {
 			tagger.CurrentPool().Forget(name)

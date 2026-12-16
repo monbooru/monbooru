@@ -141,6 +141,22 @@ func RemoveMetaTags(ctx context.Context, h Handle, progress func(processed, tota
 	return processed, dropped, err
 }
 
+// DropSource withdraws a tag source from every image: a tag another source
+// also gives stays.
+func DropSource(ctx context.Context, h Handle, source string, progress func(processed, total int, message string)) (removed int, err error) {
+	ids, err := db.QueryIDs(h.DB.Read,
+		`SELECT DISTINCT image_id FROM image_tag_sources WHERE source = ? ORDER BY image_id`, source)
+	if err != nil {
+		return 0, err
+	}
+	_, _, err = BackfillWalk(ctx, ids, progress, "removing "+source, "", func(id int64) error {
+		_, n, err := h.TagSvc.DropSourceFromImageTags(id, source, nil)
+		removed += n
+		return err
+	})
+	return removed, err
+}
+
 func metaCategoryID(database *db.DB) (int64, error) {
 	id, ok, err := tags.CategoryIDByName(database, "meta")
 	if err != nil {

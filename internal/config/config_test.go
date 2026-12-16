@@ -1227,6 +1227,10 @@ func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	onDisk, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(onDisk), "contract = 0") {
+		t.Errorf("a contract 1 block says so in the file (%v)", err)
+	}
 	good, later := got.FindPlugin("good"), got.FindPlugin("later")
 	if m, ok := good.Approved(); !ok || len(m.Slots) != 1 || good.Manifest != approved || good.Settings["size"] != int64(3) {
 		t.Errorf("good = %+v", good)
@@ -1249,5 +1253,13 @@ func TestAGalleryRenameFollowsIntoPluginSettings(t *testing.T) {
 	}
 	if before["where"] != "old" {
 		t.Error("a snapshot's settings were written into")
+	}
+}
+
+func TestANewGalleryCannotTakeThePluginsDataFolder(t *testing.T) {
+	for name, ok := range map[string]bool{"plugin-data": false, "Plugin-Data": false, "plugins": true, "a b": false} {
+		if err := ValidateNewGalleryName(name); (err == nil) != ok {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

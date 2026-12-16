@@ -1367,7 +1367,11 @@ func (s *Server) Close() {
 	s.set.Close()
 }
 
-func (s *Server) withConfig(fn func(*config.Config) error) error {
+func (s *Server) withConfig(fn func(*config.Config) error) error { return s.writeConfig(fn, false) }
+
+// writeConfig with keep leaves the edit live when the file cannot take it:
+// for a credential that has to stop working now.
+func (s *Server) writeConfig(fn func(*config.Config) error, keep bool) error {
 	s.cfgMu.Lock()
 	before := cloneConfig(s.cfg)
 	if err := fn(s.cfg); err != nil {
@@ -1376,7 +1380,9 @@ func (s *Server) withConfig(fn func(*config.Config) error) error {
 		return err
 	}
 	if err := config.Save(s.cfg, s.configPath); err != nil {
-		*s.cfg = *before
+		if !keep {
+			*s.cfg = *before
+		}
 		s.cfgMu.Unlock()
 		logx.Errorf("config save: %v", err)
 		return err
