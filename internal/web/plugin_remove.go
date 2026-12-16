@@ -138,7 +138,7 @@ func (s *Server) removePluginWrites(ctx context.Context, name string, what plugi
 	for _, cx := range s.allContexts() {
 		cx.WaitIngests(ctx)
 		if what.tags {
-			n, err := s.dropSourceTags(ctx, cx, tagSourceOf(name))
+			n, err := s.dropSourceTags(ctx, cx, plugins.Source(name))
 			removed, failed = removed+n, errors.Join(failed, err)
 		}
 		if what.data {
@@ -149,8 +149,6 @@ func (s *Server) removePluginWrites(ctx context.Context, name string, what plugi
 	_ = s.jobs.Settle(ctx, failed, "removal of "+name+" cancelled",
 		fmt.Sprintf("Removed %s: %d tag%s taken off.", name, removed, plural(removed)))
 }
-
-func tagSourceOf(name string) string { return "plugin:" + name }
 
 func (s *Server) dropSourceTags(ctx context.Context, cx *library.Gallery, source string) (int, error) {
 	ids, err := db.QueryIDs(cx.DB.Read, `SELECT DISTINCT image_id FROM image_tag_sources WHERE source = ? ORDER BY image_id`, source)

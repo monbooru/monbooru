@@ -11,13 +11,16 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/fsx"
@@ -201,24 +204,104 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 }
 
 // writePlugin puts the files in dir/name, the executable bit kept and
-// nothing else of a file's mode.
+// nothing else of a file's mode. What the folder held beyond its last archive,
+// a token or a cache the plugin keeps there, comes along.
 func writePlugin(dir, name string, files map[string]unpackedFile) error {
-	return fsx.ReplaceDir(filepath.Join(dir, name), func(tmp string) error {
+	delete(files, plugins.InstalledList)
+	dst := filepath.Join(dir, name)
+	return fsx.ReplaceDir(dst, func(tmp string) error {
 		for rel, f := range files {
-			dst := filepath.Join(tmp, filepath.FromSlash(rel))
-			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			at := filepath.Join(tmp, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
 				return err
 			}
 			mode := fs.FileMode(0o644)
 			if f.exec {
 				mode = 0o755
 			}
-			if err := os.WriteFile(dst, f.data, mode); err != nil {
+			if err := os.WriteFile(at, f.data, mode); err != nil {
 				return err
 			}
 		}
-		return nil
+		if err := carryOver(dst, tmp, files); err != nil {
+			return err
+		}
+		list := strings.Join(slices.Sorted(maps.Keys(files)), "\n") + "\n"
+		return os.WriteFile(filepath.Join(tmp, plugins.InstalledList), []byte(list), 0o644)
 	})
+}
+
+// carryOver copies what old holds and neither its last archive nor the new
+// one does. A name the new archive uses as a folder, or under which it has a
+// file, is the archive's. Copied, so a fill that fails leaves old whole.
+func carryOver(old, tmp string, files map[string]unpackedFile) error {
+	root, err := filepath.EvalSymlinks(old)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	shipped := map[string]bool{plugins.InstalledList: true}
+	if list, err := os.ReadFile(filepath.Join(root, plugins.InstalledList)); err == nil {
+		for rel := range strings.Lines(string(list)) {
+			shipped[strings.TrimSuffix(rel, "\n")] = true
+		}
+	}
+	return filepath.WalkDir(root, func(from string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, from)
+		if err != nil {
+			return err
+		}
+		if _, taken := files[filepath.ToSlash(rel)]; taken {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() || shipped[filepath.ToSlash(rel)] {
+			return nil
+		}
+		to := filepath.Join(tmp, rel)
+		if _, err := os.Lstat(to); err == nil {
+			return nil
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
+		return carryFile(from, to, d)
+	})
+}
+
+func carryFile(from, to string, d fs.DirEntry) error {
+	switch {
+	case d.Type()&fs.ModeSymlink != 0:
+		target, err := os.Readlink(from)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(target, to)
+	case !d.Type().IsRegular():
+		return nil
+	}
+	info, err := d.Info()
+	if err != nil {
+		return err
+	}
+	src, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+	dst, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	return errors.Join(err, dst.Close())
 }
 
 // The code folder alone: what a contract 2 plugin wrote, and what was set for

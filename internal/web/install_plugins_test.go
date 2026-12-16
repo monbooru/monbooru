@@ -7,6 +7,8 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -254,5 +256,107 @@ func TestRemovingAPluginDropsTheOfferItLeftWaiting(t *testing.T) {
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
 	if pending := srv.pairs.ListPending(); len(pending) != 0 {
 		t.Errorf("pending = %+v, want the removed plugin's offer dropped", pending)
+	}
+}
+
+func folderFiles(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		data, err := os.ReadFile(path)
+		out[filepath.ToSlash(rel)] = string(data)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestAnInstallKeepsWhatThePluginPutInItsFolder(t *testing.T) {
+	dir := t.TempDir()
+	at := func(rel string) string { return filepath.Join(dir, "simple-edit", filepath.FromSlash(rel)) }
+	first := map[string]unpackedFile{"plugin.toml": {data: []byte("one")}, "gone.txt": {data: []byte("one")}, "lib/a.txt": {data: []byte("one")}, "x": {data: []byte("one")}}
+	if err := writePlugin(dir, "simple-edit", first); err != nil {
+		t.Fatal(err)
+	}
+	mustMkdirAll(t, at("cache/deep"), 0o755)
+	mustMkdirAll(t, at("taken"), 0o755)
+	for rel, mode := range map[string]os.FileMode{"credentials.json": 0o600, "cache/deep/1.bin": 0o644, "lib/mine.txt": 0o644, "taken/by-the-archive": 0o644, "folder": 0o644} {
+		mustWriteFile(t, at(rel), []byte("mine"), mode)
+	}
+	if err := os.Symlink("cache", at("link")); err != nil {
+		t.Skip("no links here")
+	}
+
+	second := map[string]unpackedFile{"plugin.toml": {data: []byte("two")}, "lib/b.txt": {data: []byte("two")}, "taken": {data: []byte("two")}, "folder/new.txt": {data: []byte("two")}}
+	if err := writePlugin(dir, "simple-edit", second); err != nil {
+		t.Fatal(err)
+	}
+	if target, err := os.Readlink(at("link")); err != nil || target != "cache" {
+		t.Errorf("link = %q, %v", target, err)
+	}
+	if err := os.Remove(at("link")); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"plugin.toml": "two", "lib/b.txt": "two", "taken": "two", "folder/new.txt": "two",
+		"credentials.json": "mine", "cache/deep/1.bin": "mine", "lib/mine.txt": "mine",
+		".installed": "folder/new.txt\nlib/b.txt\nplugin.toml\ntaken\n"}
+	if got := folderFiles(t, at("")); !maps.Equal(got, want) {
+		t.Errorf("folder = %v\nwant %v", got, want)
+	}
+	if fi, err := os.Stat(at("credentials.json")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("credentials.json = %v, %v, want its own mode", fi, err)
+	}
+
+	if err := writePlugin(dir, "simple-edit", map[string]unpackedFile{"plugin.toml": {data: []byte("three")}}); err != nil {
+		t.Fatal(err)
+	}
+	got := folderFiles(t, at(""))
+	if got["credentials.json"] != "mine" || got["plugin.toml"] != "three" || got["lib/b.txt"] != "" || got["taken"] != "" {
+		t.Errorf("folder = %v", got)
+	}
+}
+
+func TestAnInstallOverAFolderPutByHandKeepsItsFiles(t *testing.T) {
+	srv, tok := installServer(t, true)
+	archive := pluginTarGz(t, goodPlugin...)
+	listing(t, map[string][]byte{"simple-edit": archive})
+	dir := installPluginFolder(t, srv, "simple-edit", "command = \"./old\"\n", "")
+	mustWriteFile(t, filepath.Join(dir, "credentials.json"), []byte("{}"), 0o600)
+	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
+	got := folderFiles(t, dir)
+	if got["credentials.json"] != "{}" || strings.Contains(got["plugin.toml"], "./old") {
+		t.Errorf("folder = %v", got)
+	}
+}
+
+func TestAnInstallThatFailsLeavesTheFolderWhole(t *testing.T) {
+	dir := t.TempDir()
+	at := filepath.Join(dir, "simple-edit")
+	if err := writePlugin(dir, "simple-edit", map[string]unpackedFile{"plugin.toml": {data: []byte("one")}}); err != nil {
+		t.Fatal(err)
+	}
+	secret := filepath.Join(at, "locked")
+	mustWriteFile(t, secret, []byte("mine"), 0o000)
+	if f, err := os.Open(secret); err == nil {
+		_ = f.Close()
+		t.Skip("this user reads every file")
+	}
+	if err := writePlugin(dir, "simple-edit", map[string]unpackedFile{"plugin.toml": {data: []byte("two")}}); err == nil {
+		t.Fatal("a file that cannot be read was left behind in silence")
+	}
+	if err := os.Chmod(secret, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := folderFiles(t, at); got["plugin.toml"] != "one" || got["locked"] != "mine" {
+		t.Errorf("folder = %v", got)
+	}
+	left, err := os.ReadDir(dir)
+	if err != nil || len(left) != 1 {
+		t.Errorf("the plugins folder holds %v, %v", left, err)
 	}
 }
