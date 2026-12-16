@@ -4,7 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/shared/contract"
 )
 
 func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
@@ -35,13 +41,19 @@ func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
 		mustCode(t, w, http.StatusOK)
 		var p page
 		mustDecode(t, w, &p)
+		for i := range p.Results {
+			if p.Results[i].ID == 0 {
+				t.Errorf("%s: %s has no id", query, p.Results[i].Name)
+			}
+			p.Results[i].ID = 0
+		}
 		return p
 	}
 
-	if got := list(""); got.Total != 2 || !slices.Equal(got.Results, []collectionResponse{{"Beach Trip", 3}, {"alps", 1}}) {
+	if got := list(""); got.Total != 2 || !slices.Equal(got.Results, []collectionResponse{{Name: "Beach Trip", Count: 3}, {Name: "alps", Count: 1}}) {
 		t.Errorf("default = %+v, want both live collections, biggest first", got)
 	}
-	if got := list("sort=name"); !slices.Equal(got.Results, []collectionResponse{{"alps", 1}, {"Beach Trip", 3}}) {
+	if got := list("sort=name"); !slices.Equal(got.Results, []collectionResponse{{Name: "alps", Count: 1}, {Name: "Beach Trip", Count: 3}}) {
 		t.Errorf("sort=name = %+v, want case-insensitive name order", got)
 	}
 	if got := list("q=BEACH"); got.Total != 1 || len(got.Results) != 1 || got.Results[0].Name != "Beach Trip" {
@@ -53,4 +65,116 @@ func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
 	if got := list("q=nothing_like_it"); got.Total != 0 || got.Results == nil || len(got.Results) != 0 {
 		t.Errorf("no match = %+v, want an empty page", got)
 	}
+}
+
+type collectionEnv struct {
+	*testEnv
+	ids []int64
+	col collectionResponse
+}
+
+func newCollectionEnv(t *testing.T) *collectionEnv {
+	t.Helper()
+	env := &collectionEnv{testEnv: newTestEnv(t)}
+	for i := range 3 {
+		env.ids = append(env.ids, env.createTestImage(t, fmt.Sprintf("m%d.png", i), 10+i, 10))
+	}
+	mustCode(t, doJSON(env.mux, "PATCH", fmt.Sprintf("/api/v1/images/%d", env.ids[0]), []byte(`{"collection":"Beach"}`)), http.StatusOK)
+	env.col = env.list(t)[0]
+	return env
+}
+
+func (e *collectionEnv) list(t *testing.T) []collectionResponse {
+	t.Helper()
+	w := e.do("GET", "/api/v1/collections?sort=name")
+	mustCode(t, w, http.StatusOK)
+	var p struct {
+		Results []collectionResponse `json:"results"`
+	}
+	mustDecode(t, w, &p)
+	return p.Results
+}
+
+func (e *collectionEnv) call(t *testing.T, method, path, body string, want int) collectionResponse {
+	t.Helper()
+	w := doJSON(e.mux, method, fmt.Sprintf("/api/v1/collections/%d%s", e.col.ID, path), []byte(body))
+	mustCode(t, w, want)
+	var out collectionResponse
+	if want == http.StatusOK {
+		mustDecode(t, w, &out)
+	}
+	if want == http.StatusAccepted {
+		if !strings.Contains(w.Body.String(), `"job":"collection `) {
+			t.Errorf("%s %s = %s, want a job", method, path, w.Body.String())
+		}
+		if !e.handler.jobs.WaitIdle(5 * time.Second) {
+			t.Fatal("the job never ended")
+		}
+	}
+	return out
+}
+
+func TestCollectionByID_RenamesAndDissolvesAsJobs(t *testing.T) {
+	env := newCollectionEnv(t)
+	if got := env.call(t, "GET", "", "", http.StatusOK); got != env.col || got.Name != "Beach" || got.Count != 1 {
+		t.Errorf("GET = %+v, want %+v", got, env.col)
+	}
+	if got := env.call(t, "PATCH", "", `{"name":"Beach"}`, http.StatusOK); got != env.col {
+		t.Errorf("a rename to its own name = %+v", got)
+	}
+	env.call(t, "PATCH", "", `{"name":" Sea "}`, http.StatusAccepted)
+	if got := env.call(t, "GET", "", "", http.StatusOK); got.Name != "Sea" || got.Count != 1 {
+		t.Errorf("after the rename = %+v, want Sea under the same id", got)
+	}
+	env.call(t, "PATCH", "", `{"name":" "}`, http.StatusBadRequest)
+	env.call(t, "PATCH", "", `{"name":"`+strings.Repeat("a", contract.MaxCollection+1)+`"}`, http.StatusBadRequest)
+
+	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+		t.Fatal(err)
+	}
+	env.call(t, "PATCH", "", `{"name":"Other"}`, http.StatusConflict)
+	env.call(t, "DELETE", "", "", http.StatusConflict)
+	env.handler.jobs.Complete("")
+
+	env.call(t, "DELETE", "", "", http.StatusAccepted)
+	for _, method := range []string{"GET", "PATCH", "DELETE"} {
+		env.call(t, method, "", `{"name":"x"}`, http.StatusNotFound)
+	}
+}
+
+func TestCollectionByID_AddsRemovesAndOrders(t *testing.T) {
+	env := newCollectionEnv(t)
+	a, b, c := env.ids[0], env.ids[1], env.ids[2]
+	order := func() string {
+		t.Helper()
+		got, err := db.QueryStrings(env.database.Read,
+			`SELECT image_id || ':' || COALESCE(position, '-') FROM image_collections ORDER BY position IS NULL, position, image_id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got, " ")
+	}
+	if got := env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[%d,%d,999]}`, a, b), http.StatusOK); got.Count != 2 || got.ID != env.col.ID {
+		t.Errorf("add = %+v, want 2 members", got)
+	}
+	env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[%d,%d,999],"position":5}`, c, a), http.StatusOK)
+	if got, want := order(), fmt.Sprintf("%d:5 %d:6 %d:-", c, a, b); got != want {
+		t.Errorf("after an add at 5: %s, want %s", got, want)
+	}
+	env.call(t, "PUT", "/order", fmt.Sprintf(`{"ids":[%d,%d]}`, b, c), http.StatusOK)
+	if got, want := order(), fmt.Sprintf("%d:1 %d:2 %d:-", b, c, a); got != want {
+		t.Errorf("after an order: %s, want %s", got, want)
+	}
+	tooMany := `{"ids":[` + strings.Repeat("1,", maxBatchIDs) + `1]}`
+	for _, body := range []string{`{}`, `{"ids":[]}`, tooMany, `nope`} {
+		env.call(t, "POST", "/images", body, http.StatusBadRequest)
+		env.call(t, "DELETE", "/images", body, http.StatusBadRequest)
+	}
+	env.call(t, "PUT", "/order", `{}`, http.StatusBadRequest)
+	if got := env.call(t, "DELETE", "/images", fmt.Sprintf(`{"ids":[%d,%d,%d]}`, a, b, c), http.StatusOK); got.Count != 0 {
+		t.Errorf("remove = %+v, want none left", got)
+	}
+	env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[%d]}`, a), http.StatusNotFound)
+	env.call(t, "DELETE", "/images", fmt.Sprintf(`{"ids":[%d]}`, a), http.StatusNotFound)
+	env.call(t, "PUT", "/order", fmt.Sprintf(`{"ids":[%d]}`, a), http.StatusNotFound)
 }

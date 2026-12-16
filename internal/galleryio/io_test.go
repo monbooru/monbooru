@@ -391,6 +391,9 @@ func TestImportGalleryJSON_ReadsSectionsInAnyOrder(t *testing.T) {
 	if err := loadExportStream(inOrder, bytes.NewReader(body)); err != nil {
 		t.Fatal(err)
 	}
+	if names := tableRows(t, inOrder, "collections"); len(names) != 1 || !strings.Contains(names[0], "set") {
+		t.Errorf("collections = %v, want set", names)
+	}
 	var tagCount, rank int
 	if err := inOrder.Read.QueryRow(`SELECT tag_count, rating_rank FROM images WHERE id = ?`, img.ID).Scan(&tagCount, &rank); err != nil {
 		t.Fatal(err)
@@ -407,7 +410,7 @@ func TestImportGalleryJSON_ReadsSectionsInAnyOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, table := range []string{"images", "image_tags", "image_tag_sources", "image_collections", "collection_counts",
+	for _, table := range []string{"images", "image_tags", "image_tag_sources", "image_collections", "collection_counts", "collections",
 		"image_paths", "image_sources", "tags", "tag_categories"} {
 		if got, want := tableRows(t, shuffled, table), tableRows(t, inOrder, table); !slices.Equal(got, want) {
 			t.Errorf("%s:\n got %v\nwant %v", table, got, want)

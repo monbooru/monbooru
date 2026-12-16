@@ -17,6 +17,7 @@ var galleryCallsOutsideADoor = []string{
 	"gallery.AnnotationsForImage",
 	"gallery.CanonicalGone",
 	"gallery.ChildIDsByParentURL",
+	"gallery.CollectionByID",
 	"gallery.CollectionCBZMembers",
 	"gallery.CollectionCeilingHidden",
 	"gallery.CollectionHiddenOrderedIDs",

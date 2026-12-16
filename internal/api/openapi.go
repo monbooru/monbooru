@@ -52,7 +52,7 @@ func buildSpec(baseURL string) map[string]any {
 					"type":         "http",
 					"scheme":       "bearer",
 					"bearerFormat": "token",
-					"description":  "Named, scoped token from Settings -> Authentication. Scopes: read (GET), write (POST/PATCH), delete (DELETE); a token missing the scope gets 403 insufficient_scope.",
+					"description":  "Named, scoped token from Settings -> Authentication. Scopes: read (GET), write (POST/PUT/PATCH), delete (DELETE); a token missing the scope gets 403 insufficient_scope.",
 				},
 			},
 			"schemas": map[string]any{
@@ -180,8 +180,12 @@ func buildSpec(baseURL string) map[string]any {
 					}),
 				}),
 				"Collection": objectSchema(nil, map[string]any{
+					"id":    map[string]any{"type": "integer", "description": "Stable across a rename, and gone with the last member. Absent in a list while a rename is moving the members left under this name"},
 					"name":  map[string]any{"type": "string", "description": "The label; images/search?q=collection:\"<name>\"&sort=order pages its members in reading order"},
 					"count": map[string]any{"type": "integer", "description": "Members whose file is present"},
+				}),
+				"JobStarted": objectSchema([]string{"job"}, map[string]any{
+					"job": map[string]any{"type": "string", "description": "GET /jobs/current follows the run"},
 				}),
 				"PaginatedCollections": paginatedSchema("#/components/schemas/Collection"),
 				"PaginatedFolders":     paginatedSchema("#/components/schemas/Folder"),
@@ -1092,6 +1096,68 @@ func buildSpec(baseURL string) map[string]any {
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 					}),
 			},
+			"/collections/{id}": map[string]any{
+				"get": op("Get a collection", "getCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					map[string]any{
+						"200": resp("The collection", "#/components/schemas/Collection"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+				"patch": opBody("Rename a collection", "patchCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"name"}, map[string]any{
+						"name": map[string]any{"type": "string", "maxLength": contract.MaxCollection, "description": "The new label, which keeps the id. One another collection holds merges into it, under that one's id"},
+					})),
+					map[string]any{
+						"200": resp("The name is already that one", "#/components/schemas/Collection"),
+						"202": resp("The rename runs as a job", "#/components/schemas/JobStarted"),
+						"400": resp("Empty or too long name", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+						"409": resp("Another background job is running", "#/components/schemas/Error"),
+					}),
+				"delete": op("Dissolve a collection", "deleteCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					map[string]any{
+						"202": resp("Its members leave it as a job; the images stay", "#/components/schemas/JobStarted"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+						"409": resp("Another background job is running", "#/components/schemas/Error"),
+					}),
+			},
+			"/collections/{id}/images": map[string]any{
+				"post": opBody("Add images to a collection", "addCollectionImages",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
+						"ids":      idListSchema("Image ids; an unknown one is skipped"),
+						"position": map[string]any{"type": "integer", "description": "Where the first id goes, the others after it in the order given; a member already there moves. Omitted, a new member has no position and a present one keeps its own"},
+					})),
+					map[string]any{
+						"200": resp("The collection, with its new count", "#/components/schemas/Collection"),
+						"400": resp("No ids, or over 1000", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+				"delete": opBody("Take images out of a collection", "removeCollectionImages",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
+						"ids": idListSchema("Image ids; one that is no member is skipped"),
+					})),
+					map[string]any{
+						"200": resp("The collection, with its new count; at 0 with no missing member left, its id is gone", "#/components/schemas/Collection"),
+						"400": resp("No ids, or over 1000", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+			},
+			"/collections/{id}/order": map[string]any{
+				"put": opBody("Order a collection", "orderCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
+						"ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Members in reading order, positions 1 and up; a member left out loses its position"},
+					})),
+					map[string]any{
+						"200": resp("The collection", "#/components/schemas/Collection"),
+						"400": resp("No ids", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+			},
 			"/galleries": map[string]any{
 				"get": op("List configured galleries", "listGalleries",
 					nil,
@@ -1355,6 +1421,10 @@ func op(summary, id string, params []map[string]any, responses map[string]any) m
 		m["parameters"] = params
 	}
 	return m
+}
+
+func idListSchema(desc string) map[string]any {
+	return map[string]any{"type": "array", "minItems": 1, "maxItems": maxBatchIDs, "items": map[string]any{"type": "integer"}, "description": desc}
 }
 
 func propagateParam() map[string]any {

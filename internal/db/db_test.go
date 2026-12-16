@@ -56,7 +56,7 @@ func TestBootstrap(t *testing.T) {
 
 	tables := []string{
 		"tag_categories", "tags", "tag_notes",
-		"images", "image_paths", "image_tags",
+		"images", "image_paths", "image_tags", "collections",
 		"sd_metadata", "comfyui_metadata", "manga_metadata", "saved_searches",
 	}
 	for _, tbl := range tables {
@@ -1211,5 +1211,102 @@ func TestBootstrap_ACategoryRenameRecordsTheGlobalTagOfAnAliasInIt(t *testing.T)
 	}
 	if want := []string{"101 alias studio:anim", "101 alias studio:animu"}; !slices.Equal(removals, want) {
 		t.Errorf("removals = %v, want %v", removals, want)
+	}
+}
+
+func openRelease(t *testing.T, version string) *DB {
+	t.Helper()
+	dump, err := os.ReadFile(filepath.Join("testdata", version+"-schema.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := openTestDB(t)
+	mustExec(t, d.Write, string(dump))
+	return d
+}
+
+const seedImageRows = `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES
+	(1, 'a', '/g/a.png', 'png', 1), (2, 'b', '/g/b.png', 'png', 1), (3, 'c', '/g/c.png', 'png', 1)`
+
+func collectionRows(t *testing.T, d *DB) map[string]int64 {
+	t.Helper()
+	type row struct {
+		name string
+		id   int64
+	}
+	rows, err := QueryAll(d.Read, ScanRow(func(r *row) []any { return []any{&r.name, &r.id} }), `SELECT name, id FROM collections`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int64{}
+	for _, r := range rows {
+		out[r.name] = r.id
+	}
+	return out
+}
+
+func TestBootstrap_AnOlderLibrarysCollectionsGetIDs(t *testing.T) {
+	d := openRelease(t, "v1.25.1")
+	mustExec(t, d.Write, seedImageRows)
+	mustExec(t, d.Write, `INSERT INTO image_collections (image_id, name, position) VALUES (1, 'Beach', 1), (2, 'beach', 2), (3, 'Alps', NULL)`)
+	mustExec(t, d.Write, `UPDATE images SET is_missing = 1 WHERE id = 3`)
+	counts := func() []string {
+		t.Helper()
+		out, err := QueryStrings(d.Read, `SELECT name || ' ' || visible_count FROM collection_counts ORDER BY name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := counts()
+	mustBootstrap(t, d)
+	if got := counts(); !slices.Equal(got, before) {
+		t.Errorf("counts = %v, want %v", got, before)
+	}
+	ids := collectionRows(t, d)
+	if len(ids) != 2 || ids["Beach"] == 0 || ids["Alps"] == 0 {
+		t.Fatalf("collections = %v, want an id for Beach and Alps", ids)
+	}
+	mustBootstrap(t, d)
+	if again := collectionRows(t, d); again["Beach"] != ids["Beach"] || again["Alps"] != ids["Alps"] {
+		t.Errorf("a reboot changed the ids: %v, then %v", ids, again)
+	}
+}
+
+func TestCollectionRowsFollowTheirMembers(t *testing.T) {
+	d := openTestDB(t)
+	mustBootstrap(t, d)
+	mustExec(t, d.Write, seedImageRows)
+	mustExec(t, d.Write, `INSERT OR IGNORE INTO image_collections (image_id, name) VALUES (1, 'Old'), (2, 'Old')`)
+	old := collectionRows(t, d)["Old"]
+
+	mustExec(t, d.Write, `UPDATE image_collections SET name = 'New' WHERE image_id = 1`)
+	split := collectionRows(t, d)
+	if split["Old"] != old || split["New"] == 0 || split["New"] == old {
+		t.Fatalf("after a split: %v, want Old still %d and New apart", split, old)
+	}
+	mustExec(t, d.Write, `UPDATE image_collections SET name = 'new' WHERE name = 'New'`)
+	if got := collectionRows(t, d); got["new"] != split["New"] {
+		t.Errorf("after a recase: %v, want new under %d", got, split["New"])
+	}
+	mustExec(t, d.Write, `DELETE FROM images WHERE id = 2`)
+	if got := collectionRows(t, d); len(got) != 1 {
+		t.Errorf("deleting the last member's image left %v", got)
+	}
+	mustExec(t, d.Write, `INSERT INTO image_collections (image_id, name) VALUES (3, 'Old')`)
+	if got := collectionRows(t, d)["Old"]; got <= split["New"] {
+		t.Errorf("a name used again got id %d, want a new one", got)
+	}
+}
+
+func TestBootstrapSettlesARenameKilledHalfWay(t *testing.T) {
+	d := openTestDB(t)
+	mustBootstrap(t, d)
+	mustExec(t, d.Write, seedImageRows)
+	mustExec(t, d.Write, `INSERT INTO image_collections (image_id, name) VALUES (1, 'Old'), (2, 'Old')`)
+	mustExec(t, d.Write, `UPDATE collections SET name = 'New'; UPDATE image_collections SET name = 'New' WHERE image_id = 1`)
+	mustBootstrap(t, d)
+	if got := collectionRows(t, d); len(got) != 2 || got["Old"] == 0 || got["New"] == 0 {
+		t.Errorf("collections = %v, want Old and New", got)
 	}
 }

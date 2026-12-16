@@ -207,6 +207,12 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/categories/{id}", h.auth(h.deleteCategory))
 
 	mux.HandleFunc("GET /api/v1/collections", h.auth(h.listCollections))
+	mux.HandleFunc("GET /api/v1/collections/{id}", h.auth(h.getCollection))
+	mux.HandleFunc("PATCH /api/v1/collections/{id}", h.auth(h.patchCollection))
+	mux.HandleFunc("DELETE /api/v1/collections/{id}", h.auth(h.deleteCollection))
+	mux.HandleFunc("POST /api/v1/collections/{id}/images", h.auth(h.addCollectionImages))
+	mux.HandleFunc("DELETE /api/v1/collections/{id}/images", h.auth(h.removeCollectionImages))
+	mux.HandleFunc("PUT /api/v1/collections/{id}/order", h.auth(h.orderCollection))
 
 	mux.HandleFunc("GET /api/v1/galleries", h.auth(h.listGalleries))
 	mux.HandleFunc("GET /api/v1/folders", h.auth(h.listFolders))

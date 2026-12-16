@@ -244,6 +244,17 @@ func Bootstrap(db *DB) error {
 			UPDATE collection_counts SET visible_count = MAX(0, visible_count - 1)
 			WHERE name IN (SELECT name FROM image_collections WHERE image_id = OLD.id);
 		END`)
+	b.backfillIfFreshTable("collections",
+		`CREATE TABLE IF NOT EXISTS collections (
+			id   INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT    NOT NULL UNIQUE COLLATE NOCASE
+		)`,
+		`INSERT INTO collections (name) SELECT MIN(name) FROM image_collections GROUP BY name ORDER BY name`,
+		"backfill collections")
+	b.triggers(false, collectionTriggers)
+	// A rename names its collection first and its members after: one killed
+	// half-way leaves members under a name with no row, or a row with none.
+	b.exec("settle collections", settleCollections)
 	b.exec("create trg_potential_pairs_hidden_ai", `CREATE TRIGGER IF NOT EXISTS trg_potential_pairs_hidden_ai
 		AFTER INSERT ON potential_relation_pairs
 		WHEN `+PairHiddenProbe("NEW.a_image_id", "NEW.b_image_id")+`
@@ -592,6 +603,23 @@ func (b *bootstrapper) execTx(label, stmts string) {
 		b.err = fmt.Errorf("%s: %w", label, err)
 	}
 }
+
+var collectionTriggers = []trigger{
+	{"trg_collections_ai", "AFTER INSERT ON image_collections WHEN NOT EXISTS (SELECT 1 FROM collections WHERE name = NEW.name)",
+		`INSERT INTO collections (name) VALUES (NEW.name)`},
+	{"trg_collections_ad", "AFTER DELETE ON image_collections WHEN NOT EXISTS (SELECT 1 FROM image_collections WHERE name = OLD.name)",
+		`DELETE FROM collections WHERE name = OLD.name`},
+	{"trg_collections_au", "AFTER UPDATE OF name ON image_collections",
+		`INSERT INTO collections (name) SELECT NEW.name WHERE NOT EXISTS (SELECT 1 FROM collections WHERE name = NEW.name);
+			UPDATE collections SET name = NEW.name WHERE name = NEW.name AND name != NEW.name COLLATE BINARY;
+			DELETE FROM collections WHERE name = OLD.name AND NOT EXISTS (SELECT 1 FROM image_collections WHERE name = OLD.name)`},
+}
+
+const settleCollections = `DELETE FROM collections WHERE NOT EXISTS (SELECT 1 FROM image_collections c WHERE c.name = collections.name);
+	INSERT INTO collections (name)
+	SELECT (SELECT MIN(c.name) FROM image_collections c WHERE c.name = k.name) FROM collection_counts k
+	 WHERE NOT EXISTS (SELECT 1 FROM collections WHERE name = k.name)
+	   AND EXISTS (SELECT 1 FROM image_collections c WHERE c.name = k.name)`
 
 const collectionCountsFill = `INSERT INTO collection_counts (name, visible_count)
 	SELECT c.name, SUM(EXISTS (SELECT 1 FROM images i WHERE i.id = c.image_id AND i.is_missing = 0))
