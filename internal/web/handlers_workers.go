@@ -41,6 +41,7 @@ type workerRow struct {
 	// Dot is the footer dot's state: ok, down or paused.
 	Dot, State string
 	Models     []workerModel
+	Others     []worker.Model
 	Loaded     []string
 }
 
@@ -86,7 +87,7 @@ func (s *Server) workersView() workersData {
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})
 	}
 	for _, v := range views {
-		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir,
+		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir, Others: v.Others,
 			Loaded: slices.Sorted(slices.Values(v.Info.Loaded))}
 		if wc := peer.FindWorker(cfg, v.Name); wc != nil && !v.Local {
 			row.Manual = wc.Manual

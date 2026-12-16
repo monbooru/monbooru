@@ -43,6 +43,7 @@ type WorkerDef struct {
 type workerCache struct {
 	Info    worker.Info              `json:"info"`
 	Models  []worker.Model           `json:"models"`
+	Others  []worker.Model           `json:"others,omitempty"`
 	Catalog []worker.CatalogEntry    `json:"catalog"`
 	Labels  map[string]worker.Labels `json:"labels"`
 	Seen    time.Time                `json:"seen"`
@@ -448,9 +449,11 @@ func describe(ctx context.Context, c worker.Client, prev workerCache) (workerCac
 	if next.Info, err = c.Info(ctx); err != nil {
 		return prev, err
 	}
-	if next.Models, err = c.Models(ctx); err != nil {
+	models, err := c.Models(ctx)
+	if err != nil {
 		return prev, err
 	}
+	next.Models, next.Others = splitKinds(models)
 	if next.Catalog, err = c.Catalog(ctx); err != nil {
 		return prev, err
 	}
@@ -475,6 +478,18 @@ func describe(ctx context.Context, c worker.Client, prev workerCache) (workerCac
 	return next, nil
 }
 
+// A worker that names no kind holds taggers alone.
+func splitKinds(models []worker.Model) (taggers, others []worker.Model) {
+	for _, m := range models {
+		if m.Kind == "" || m.Kind == worker.KindTagger {
+			taggers = append(taggers, m)
+		} else {
+			others = append(others, m)
+		}
+	}
+	return taggers, others
+}
+
 type WorkerView struct {
 	Name      string
 	URL       string
@@ -489,8 +504,10 @@ type WorkerView struct {
 	DownSince time.Time
 	Info      worker.Info
 	Models    []worker.Model
-	Differs   map[string]string
-	Seen      time.Time
+	// Others are the models that are no taggers.
+	Others  []worker.Model
+	Differs map[string]string
+	Seen    time.Time
 }
 
 func (p *Pool) Workers() []WorkerView {
@@ -502,7 +519,7 @@ func (p *Pool) Workers() []WorkerView {
 		v := WorkerView{
 			Name: w.def.Name, URL: w.def.URL, Local: w.def.Local, Paused: w.def.Paused, OnDemand: w.def.OnDemand, Waking: w.waking,
 			Up: w.up, Checked: w.checked, Standby: p.standsBy(w), InUse: w.inUse > 0,
-			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Seen: w.cache.Seen,
+			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Others: slices.Clone(w.cache.Others), Seen: w.cache.Seen,
 		}
 		for _, m := range w.cache.Models {
 			if h := held[m.Name]; m.Digest != "" && m.Digest != h.model.Digest {

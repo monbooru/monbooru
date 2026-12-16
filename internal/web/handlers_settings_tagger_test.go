@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,6 +210,26 @@ func TestSettingsDisablesATaggerNoWorkerHolds(t *testing.T) {
 	if taggerEnabled(srv, "wd-swinv2") || !taggerEnabled(srv, "joytag") {
 		t.Error("want wd-swinv2, which no worker holds, disabled, and joytag kept")
 	}
+}
+
+func TestSettingsListsAModelOfAnotherKindUnderItsWorkerAlone(t *testing.T) {
+	srv, _ := newModelServer(t)
+	w := taggertest.Use(t, map[string][]string{"joytag": {"solo"}})
+	w.Fake().Mu.Lock()
+	w.Fake().Models = append(w.Fake().Models,
+		worker.Model{Name: "kindless", Digest: "d", Ready: true},
+		worker.Model{Name: "realesrgan-x4", Kind: "upscaler", Digest: "d", Ready: true})
+	w.Fake().Mu.Unlock()
+	w.Refresh()
+	_, body := getBody(t, srv, "/settings")
+	if !taggerEnabled(srv, "joytag") || !taggerEnabled(srv, "kindless") {
+		t.Errorf("taggers = %+v, want joytag and kindless enabled", srv.cfgSnapshot().Tagger.Taggers)
+	}
+	if slices.ContainsFunc(srv.cfgSnapshot().Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == "realesrgan-x4" }) {
+		t.Error("the upscaler became a tagger")
+	}
+	wantIn(t, workerRowHTML(t, body, "fake"), "other models: realesrgan-x4 (upscaler)")
+	wantNotIn(t, body, "/settings/tagger/realesrgan-x4/")
 }
 
 func TestSettingsDisablesNothingBeforeAWorkerHasAnswered(t *testing.T) {

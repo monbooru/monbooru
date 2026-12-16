@@ -2,6 +2,7 @@ package tagger
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
@@ -68,6 +69,28 @@ func TestDiscoverTaggers_ACopyThatFailedItsCheckIsNotUsable(t *testing.T) {
 	CurrentPool().SetFailing("fake", "wd", "")
 	if s := statusOf(t, "wd"); !s.Available {
 		t.Errorf("wd once its check passed = %+v", s)
+	}
+}
+
+func TestDiscoverTaggers_OnlyATaggersModelIsOne(t *testing.T) {
+	f := useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("a")}, fakeModel{name: "old", labels: labelsOf("a")}, fakeModel{name: "realesrgan-x4"})
+	f.Mu.Lock()
+	f.Models[1].Kind, f.Models[2].Kind = "", "upscaler"
+	f.Mu.Unlock()
+	CurrentPool().Refresh(context.Background())
+	var names []string
+	for _, s := range DiscoverTaggers(&config.Config{}) {
+		names = append(names, s.Name)
+		if !s.Enabled {
+			t.Errorf("%s is not seeded enabled", s.Name)
+		}
+	}
+	if !slices.Equal(names, []string{"wd", "old"}) {
+		t.Errorf("taggers = %v, want wd and the model without a kind", names)
+	}
+	w := CurrentPool().Workers()[0]
+	if len(w.Others) != 1 || w.Others[0].Name != "realesrgan-x4" {
+		t.Errorf("others = %+v, want the upscaler", w.Others)
 	}
 }
 
