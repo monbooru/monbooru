@@ -616,7 +616,7 @@
         {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a></p>{{end}}
       </div>
       {{template "partials/plugin_rows.html" (dict "Rows" $pluginRows)}}
-      <dialog id="plugin-dialog"><div id="plugin-dialog-body"></div></dialog>
+      <dialog id="plugin-dialog" class="plugin-dialog"><div id="plugin-dialog-body"></div></dialog>
     </div>
 
     {{$themes := .Themes}}
@@ -636,6 +636,14 @@
       el.textContent = 'Closes in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     });
   }, 1000);
+  function replaceSecret(btn) {
+    var field = btn.closest('.field');
+    var input = field.querySelector('input[type=password]');
+    field.querySelector('input[type=hidden]').value = '1';
+    btn.parentElement.hidden = true;
+    input.hidden = false;
+    input.focus();
+  }
   function openPluginDialog() {
     document.getElementById('plugin-dialog-body').textContent = 'Loading...';
     document.getElementById('plugin-dialog').showModal();

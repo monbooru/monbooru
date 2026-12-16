@@ -58,27 +58,38 @@ type RelayAnswer struct {
 func CallRelay(ctx context.Context, name, target, token string, payload RelayRequest) (RelayAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, RelayTimeout)
 	defer cancel()
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return RelayAnswer{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
-	if err != nil {
-		return RelayAnswer{}, err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := peer.Client.Do(req)
+	resp, err := call(ctx, name, http.MethodPost, target, token, payload)
 	if err != nil {
 		return RelayAnswer{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return RelayAnswer{}, peer.StatusError{Peer: name, Status: resp.Status}
-	}
 	var answer RelayAnswer
 	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<16)).Decode(&answer); err != nil {
 		return RelayAnswer{}, peer.StatusError{Peer: name, Status: "an unreadable answer"}
 	}
 	return answer, nil
+}
+
+// call sends body as JSON with the secret the plugin gave monbooru. An answer
+// outside 2xx is a peer.StatusError.
+func call(ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := peer.Client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		_ = resp.Body.Close()
+		return nil, peer.StatusError{Peer: name, Status: resp.Status}
+	}
+	return resp, nil
 }

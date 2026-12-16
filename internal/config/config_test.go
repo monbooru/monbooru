@@ -1238,3 +1238,16 @@ func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
 		t.Error("a block under a name plugins can no longer take was dropped")
 	}
 }
+
+func TestAGalleryRenameFollowsIntoPluginSettings(t *testing.T) {
+	before := map[string]any{"where": "old", "word": "old"}
+	cfg := &Config{Plugins: []PluginConfig{{Name: "notes", Contract: 2, Settings: before,
+		Manifest: `{"contract":2,"settings":{"where":{"type":"gallery","label":"Where"},"word":{"type":"text","label":"Word"}}}`}}}
+	cfg.RenameGalleryRefs("old", "new")
+	if got := cfg.Plugins[0].Settings; got["where"] != "new" || got["word"] != "old" {
+		t.Errorf("settings = %v", got)
+	}
+	if before["where"] != "old" {
+		t.Error("a snapshot's settings were written into")
+	}
+}

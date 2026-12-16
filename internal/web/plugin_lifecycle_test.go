@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"log"
 	"maps"
 	"net"
@@ -431,4 +432,22 @@ func TestRevokingAPluginsTokenTurnsThePluginOff(t *testing.T) {
 	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
 		t.Errorf("block = %+v, %s", p, srv.peers.State("quality"))
 	}
+}
+
+func serve(srv *Server, r *http.Request) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, r)
+	return w
+}
+
+func newRecorder(t *testing.T, got chan<- string) string {
+	t.Helper()
+	up := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/settings" {
+			body, _ := io.ReadAll(r.Body)
+			got <- r.Header.Get("Authorization") + " " + string(body)
+		}
+	}))
+	t.Cleanup(up.Close)
+	return up.URL
 }

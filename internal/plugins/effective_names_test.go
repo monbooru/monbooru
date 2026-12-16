@@ -99,3 +99,9 @@ func TestHeardAreTheEventsOfPluginsThatAreOn(t *testing.T) {
 		t.Errorf("heard = %v", got)
 	}
 }
+
+func ownTokenConfig(at string) *config.Config {
+	c := &config.Config{}
+	c.Auth.Tokens = apitoken.List{{Paired: "q", Class: apitoken.ClassPlugin, PeerURL: at}}
+	return c
+}

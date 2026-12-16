@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -804,6 +805,16 @@ func (cfg *Config) RenameGalleryRefs(oldName, newName string) {
 		cfg.Tagger.Taggers[i].Galleries = rename(cfg.Tagger.Taggers[i].Galleries)
 	}
 	cfg.Schedule.Galleries = editLists(cfg.Schedule.Galleries, rename)
+	for i := range cfg.Plugins {
+		p := &cfg.Plugins[i]
+		m, _ := p.Approved()
+		for _, s := range m.Settings {
+			if s.Type == plugin.TypeGallery && p.Settings[s.Key] == oldName {
+				p.Settings = maps.Clone(p.Settings)
+				p.Settings[s.Key] = newName
+			}
+		}
+	}
 }
 
 // DropGalleryRefs leaves an emptied list empty, not nil, which would mean

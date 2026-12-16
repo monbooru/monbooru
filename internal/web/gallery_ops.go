@@ -60,7 +60,15 @@ func (s *Server) removeGallery(name string, removeFolder bool) ([]string, error)
 }
 
 func (s *Server) renameGallery(oldName, newName string) error {
-	return s.set.Rename(strings.TrimSpace(oldName), strings.TrimSpace(newName))
+	if err := s.set.Rename(strings.TrimSpace(oldName), strings.TrimSpace(newName)); err != nil {
+		return err
+	}
+	for _, p := range s.plugins() {
+		if len(p.Settings) > 0 {
+			go s.sendSettings(p.Name)
+		}
+	}
+	return nil
 }
 
 func renameGalleryInConfig(cfg *config.Config, oldName, newName, newDB, newThumbs string) {

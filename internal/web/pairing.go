@@ -291,6 +291,10 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 			return errors.New(listedByAddress(req.WorkerName()))
 		}
 		peer.Grant(c, req, tok)
+		if p := c.FindPlugin(req.App); p != nil && req.Manifest != "" {
+			m, _ := p.Approved()
+			p.Settings = plugins.KeptSettings(m, p.Settings)
+		}
 		return nil
 	}); err != nil {
 		if refused {
@@ -305,6 +309,9 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 		s.win.forget(req.Paired())
 	}
 	logx.Infof("pairing: issued token to %s", req.Paired())
+	if req.Manifest != "" {
+		go s.sendSettings(req.App)
+	}
 	return secret, nil
 }
 

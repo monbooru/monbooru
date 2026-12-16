@@ -181,6 +181,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		quit:         make(chan struct{}),
 	}
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
+	s.peers.Secrets = s.pluginSecrets
 	s.ml = monloader.NewLink(s.monloaderLink, jobManager)
 	jobManager.OnEnd(func() { s.applyGlobalChanges(true) })
 
@@ -685,6 +686,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /api/v1/pair/remove", s.pairTeardown)
 	rt.free("POST /api/v1/pair/check", s.pairCheck)
 	rt.free("POST /api/v1/plugin/hello", s.pluginAuth(s.pluginHello, apitoken.ClassPlugin))
+	rt.free("GET /api/v1/plugin/settings", s.pluginAuth(s.pluginSettings, contract2Classes...))
 	rt.free("GET /internal/plugins/pairing", s.pluginPairingFragment)
 	rt.free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
 	rt.free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
@@ -696,6 +698,8 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /settings/plugins/{name}/stop", s.pluginStop)
 	rt.free("POST /settings/plugins/{name}/restart", s.pluginRestart)
 	rt.free("GET /settings/plugins/{name}/enable", s.pluginEnableDialog)
+	rt.read("GET /settings/plugins/{name}/settings", s.pluginSettingsDialog)
+	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
 	rt.free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
 	rt.free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
 	rt.free("POST /settings/plugins/theme", s.settingsThemePost)

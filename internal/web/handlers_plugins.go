@@ -197,6 +197,29 @@ func (s *Server) pairedKey() string {
 	return strings.Join(ids, ".")
 }
 
+// rowsKey changes with what the plugin rows show of a pairing or of a plugin
+// coming up, so the panel's poll knows to draw them again.
+func (s *Server) rowsKey() string {
+	key := s.pairedKey()
+	for _, p := range s.plugins() {
+		if p.Contract < 2 {
+			continue
+		}
+		state := "failing"
+		if run := s.peers.State(p.Name); run == "stopped" || run == "running" {
+			state = run
+			if s.peers.Hello(p.Name) {
+				state = "up"
+			}
+		}
+		if _, ok := s.peers.Fault(p.Name); ok {
+			state += "!"
+		}
+		key += "." + p.Name + "-" + state
+	}
+	return key
+}
+
 // The answers carry the nav notice and the settings count too, so a
 // decision clears them at once rather than on the next job-status poll.
 func (s *Server) pairViewData() map[string]any {
@@ -204,7 +227,7 @@ func (s *Server) pairViewData() map[string]any {
 	n.OOB = true
 	data := map[string]any{
 		"Requests":   s.pendingOffers(),
-		"Paired":     s.pairedKey(),
+		"Paired":     s.rowsKey(),
 		"Notice":     n,
 		"PairKey":    n.Key(),
 		"AutoPaired": s.win.list(),

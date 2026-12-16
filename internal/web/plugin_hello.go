@@ -93,6 +93,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var settings map[string]any
 	err = s.withConfig(func(c *config.Config) error {
 		t, p := c.Auth.Tokens.ByID(tok.ID), c.FindPlugin(name)
 		if t == nil || p == nil {
@@ -105,6 +106,8 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 		if body.Version != "" {
 			p.Version = body.Version
 		}
+		m, _ := p.Approved()
+		settings = plugins.Values(m, p.Settings)
 		return nil
 	})
 	switch {
@@ -121,7 +124,9 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	s.peers.SaidHello(name)
 	s.peers.SetProbe(name, plugins.Probe{Conn: peer.ConnOK, Version: body.Version, CheckedAt: time.Now()})
 	logx.Infof("plugin %s: hello from %s", name, base)
-	contract.WriteJSON(w, http.StatusOK, helloAnswer{Contract: plugins.Contract, Settings: map[string]any{},
+	go s.sendSettings(name)
+	w.Header().Set("Cache-Control", "no-store")
+	contract.WriteJSON(w, http.StatusOK, helloAnswer{Contract: plugins.Contract, Settings: settings,
 		Slots: plugin.Slots(), Blocks: plugins.Blocks, Events: plugin.Events, Providers: plugins.Providers})
 }
 

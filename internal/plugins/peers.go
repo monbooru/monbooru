@@ -28,21 +28,30 @@ type Peers struct {
 	holds  map[string]*sync.Mutex
 	// hellos holds, by plugin, the run that last said hello.
 	hellos map[string]int
+	faults map[string]Fault
+	// sends are held, by plugin, while its settings go out.
+	sends map[string]*sync.Mutex
 }
 
 func NewPeers(callbackURL func() string, done <-chan struct{}) *Peers {
 	return &Peers{Supervisor: New(callbackURL, done), probes: map[string]Probe{},
-		holds: map[string]*sync.Mutex{}, hellos: map[string]int{}}
+		holds: map[string]*sync.Mutex{}, hellos: map[string]int{}, faults: map[string]Fault{}, sends: map[string]*sync.Mutex{}}
 }
 
 // Hold makes one step of what starts, stops or replaces a plugin: its
 // token, its process and its block in the config move together.
-func (p *Peers) Hold(name string) (release func()) {
+func (p *Peers) Hold(name string) (release func()) { return p.hold(p.holds, name) }
+
+// Sending keeps the sends of one plugin's settings in order: the last one
+// out is the last one saved.
+func (p *Peers) Sending(name string) (release func()) { return p.hold(p.sends, name) }
+
+func (p *Peers) hold(by map[string]*sync.Mutex, name string) (release func()) {
 	p.mu.Lock()
-	m, ok := p.holds[name]
+	m, ok := by[name]
 	if !ok {
 		m = &sync.Mutex{}
-		p.holds[name] = m
+		by[name] = m
 	}
 	p.mu.Unlock()
 	m.Lock()

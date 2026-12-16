@@ -112,6 +112,7 @@ func (s *Server) startPlugin(e plugins.Effective) error {
 		return err
 	}
 	s.peers.ForgetHello(e.Name)
+	s.peers.ForgetFault(e.Name)
 	e.Launch.Env = append(slices.Clone(e.Launch.Env),
 		"MONBOORU_TOKEN="+secret, "MONBOORU_PLUGIN="+e.Name, "MONBOORU_PLUGIN_DATA="+dir, fmt.Sprintf("MONBOORU_CONTRACT=%d", plugins.Contract))
 	e.Launch.Secrets = []string{secret}

@@ -15,6 +15,10 @@ type contract2Row struct {
 	// Gone is a plugin neither paired nor in the plugins folder any more,
 	// whose block Remove alone takes away.
 	Gone, Removable bool
+	// Settings is a plugin whose approved manifest has some.
+	Settings bool
+	Fault    *plugins.Fault
+	Tail     []string
 }
 
 func (c contract2Row) StateClass() string {
@@ -62,10 +66,14 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	}
 	row := &contract2Row{Removable: s.removable(e), Warnings: e.Launch.Warnings, Gone: e.Dir == "" && !s.pairedWith(e.Name)}
 	m, shown := e.Approved()
+	row.Settings = len(m.Settings) > 0
+	if f, ok := s.peers.Fault(e.Name); ok {
+		row.Fault = &f
+	}
 	if e.Contract2() {
 		m, shown = e.Launch.Manifest, true
 		row.State, row.Why = s.contract2State(e)
-		row.Command = e.CommandLine()
+		row.Command, row.Tail = e.CommandLine(), s.peers.Tail(e.Name)
 	}
 	if shown {
 		asks := plugins.ConsentFor(m)

@@ -104,6 +104,9 @@
     {{if .TokenName}}<div class="peer-line plugin-ask"><span class="peer-label">token</span><span>{{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{else}}no scope{{end}}</span></div>{{end}}
     {{range .V2.Warnings}}<div class="peer-line plugin-ask"><span class="peer-label">ignored</span><span>{{.}}</span></div>
     {{end}}
+    {{with .V2.Fault}}<div class="peer-line plugin-ask"><span class="peer-label">failed</span><span class="plugin-fault">{{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</span></div>{{end}}
+    {{with .V2.Tail}}<details class="peer-line plugin-log"><summary>output</summary><pre>{{range .}}{{.}}
+{{end}}</pre></details>{{end}}
     {{if .Awaiting}}<div class="peer-line field-hint">Approved. Waiting for {{.Name}} to finish.</div>
     {{else if .V2.Gone}}<div class="peer-line field-hint">Neither paired nor in the plugins folder. Its tags, data and settings stay until Remove.</div>{{end}}
     <div class="peer-actions">
@@ -122,6 +125,7 @@
         <button type="submit" class="btn-sm">{{if .Paused}}Resume{{else}}Pause{{end}}</button>
       </form>
       {{end}}
+      {{if and .V2.Settings (not .V2.Gone)}}{{template "plugin_dialog_button" dict "Name" .Name "What" "settings" "Label" "Settings"}}{{end}}
       {{if .V2.Removable}}{{template "plugin_dialog_button" dict "Name" .Name "What" "uninstall" "Label" "Remove" "Class" " btn-danger"}}{{end}}
     </div>
   </div>

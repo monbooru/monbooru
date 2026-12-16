@@ -1161,6 +1161,17 @@ func buildSpec(baseURL string) map[string]any {
 						"409": resp("The address of an earlier hello still answers (already_running)", "#/components/schemas/Error"),
 					}),
 			},
+			"/plugin/settings": map[string]any{
+				"get": op("Read the plugin's settings", "pluginSettings",
+					nil,
+					map[string]any{
+						"200": map[string]any{"description": "What the plugin gets after its hello and after each save, as POST /settings on its own address", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"values"}, map[string]any{
+							"values": map[string]any{"type": "object", "additionalProperties": true, "description": "By key: what the operator saved, else the manifest's default, else the type's empty value, null for an int; secrets included"},
+						})}}},
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token of a contract 2 plugin (no_plugin)", "#/components/schemas/Error"),
+					}),
+			},
 			"/install": map[string]any{
 				"get": op("Read what monloader may install here", "installState",
 					nil,

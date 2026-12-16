@@ -41,6 +41,9 @@ type Launch struct {
 type Supervisor struct {
 	CallbackURL func() string
 	Done        <-chan struct{}
+	// Secrets are further words to keep out of a process's log lines, read
+	// at each line: a plugin's change while it runs. Nil is none.
+	Secrets func(name string) []string
 
 	mu      sync.Mutex
 	managed map[string]*managedPlugin
@@ -75,6 +78,7 @@ type managedPlugin struct {
 	base    []string
 	env     []string
 	secrets []string
+	live    func(name string) []string
 
 	mu          sync.Mutex
 	proc        *exec.Cmd
@@ -84,6 +88,7 @@ type managedPlugin struct {
 	stopped     bool
 	restarts    int
 	runs        int
+	tail        []string
 	stop        chan struct{}
 }
 
@@ -110,7 +115,7 @@ func (s *Supervisor) Start(p Launch) bool {
 	}
 	m.command, m.args = p.Command, p.Args
 	m.dir, m.base, m.env = p.Dir, p.Base, env
-	m.secrets = p.Secrets
+	m.secrets, m.live = p.Secrets, s.Secrets
 	m.stopped, m.restarts = false, 0
 	// Fresh even when a supervisor runs: it would read the closed old
 	// channel at its next backoff and quit with the plugin enabled, and a
@@ -176,6 +181,7 @@ func (s *Supervisor) supervise(m *managedPlugin) {
 		started := time.Now()
 		if err := m.run(); err != nil {
 			logx.Errorf("%s: %v", label, err)
+			m.keep("[" + err.Error() + "]")
 		}
 		if m.over() {
 			return
@@ -211,7 +217,7 @@ func (m *managedPlugin) run() error {
 		m.mu.Unlock()
 		return nil
 	}
-	label, secrets := m.label, m.secrets
+	label, secrets, live := m.label, m.secrets, m.live
 	cmd := exec.Command(m.command, m.args...)
 	desktop.HideConsole(cmd)
 	cmd.Dir = m.dir
@@ -244,6 +250,10 @@ func (m *managedPlugin) run() error {
 		var last string
 		for scanner.Scan() {
 			last = hide(scanner.Text(), secrets)
+			if live != nil {
+				last = hide(last, live(m.name))
+			}
+			m.keep(last)
 			logx.Infof("%s: %s", label, last)
 		}
 		if scanner.Err() != nil {
@@ -270,6 +280,39 @@ func (m *managedPlugin) run() error {
 		return fmt.Errorf("%w: %s", err, last)
 	}
 	return err
+}
+
+// The row shows the last lines a process printed, each cut to a length a
+// page can hold.
+const (
+	tailLines = 50
+	tailWidth = 500
+)
+
+func (m *managedPlugin) keep(line string) {
+	if r := []rune(line); len(r) > tailWidth {
+		line = string(r[:tailWidth]) + "..."
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.tail = append(m.tail, line)
+	if len(m.tail) > tailLines {
+		m.tail = slices.Clone(m.tail[len(m.tail)-tailLines:])
+	}
+}
+
+// Tail are the last lines name's process printed, the runs before a crash
+// included.
+func (s *Supervisor) Tail(name string) []string {
+	s.mu.Lock()
+	m := s.managed[name]
+	s.mu.Unlock()
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.tail)
 }
 
 func hide(line string, secrets []string) string {

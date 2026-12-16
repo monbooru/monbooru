@@ -2683,6 +2683,12 @@ dialog input[type="file"] { max-width: 100%; }
 .peer-label { display: inline-block; min-width: 64px; color: var(--fg-dim); }
 .plugin-ask { display: flex; }
 .plugin-ask .peer-label { flex: none; }
+.plugin-fault { color: var(--warning); overflow-wrap: anywhere; }
+.plugin-log summary { color: var(--fg-dim); cursor: pointer; }
+.plugin-log pre { max-height: 240px; overflow: auto; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.plugin-dialog { width: min(560px, 92vw); }
+.plugin-secret .status-badge { margin-left: 0; }
+.plugin-settings-fields { max-height: 60vh; overflow-y: auto; }
 #plugins .peer-row .field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 0 8px; margin: 4px 0 0; font-size: 12px; }
 #plugins .peer-row .field label { margin-bottom: 0; }
 #plugins .peer-row .field input[type="text"] { max-width: none; }
