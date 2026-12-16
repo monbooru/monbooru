@@ -17,6 +17,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 type Launch struct {
@@ -28,6 +29,9 @@ type Launch struct {
 	Env []string
 	// Label names the process in the log; "" is "plugin <name>".
 	Label string
+	// Manifest and Warnings are what discovery read in the folder.
+	Manifest plugin.Manifest
+	Warnings []string
 }
 
 type Supervisor struct {

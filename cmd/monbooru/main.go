@@ -31,6 +31,9 @@ func main() {
 		runHealthcheck(os.Args[2:])
 		return
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "plugin" {
+		os.Exit(runPlugin(os.Args[2:], os.Stdout, os.Stderr))
+	}
 
 	configPath := flag.String("config", "./monbooru.toml", "path to monbooru.toml config file")
 	hashPassword := flag.String("hash-password", "", "print bcrypt hash of the given password and exit")

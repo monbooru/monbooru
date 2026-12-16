@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,22 +10,13 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// Contract moves on any change a plugin built against the old one would
-// trip over: MONBOORU_URL, the stdin-close stop, the pair offer and its
-// buttons, the /health and /api/v1/pair/remove calls back, the bearer
-// tokens, or the relay call and the mount.
-const Contract = 1
+// Contract is the plugin contract this monbooru speaks.
+const Contract = plugin.Contract
 
-// Contract is the plugin contract the folder was built for; 0 reads as 1.
-type Manifest struct {
-	Command        string   `toml:"command"`
-	Args           []string `toml:"args"`
-	CommandWindows string   `toml:"command_windows"`
-	ArgsWindows    []string `toml:"args_windows"`
-	Contract       int      `toml:"contract"`
-}
+type Manifest plugin.Manifest
 
 func (m Manifest) launchFor(goos string) (string, []string) {
 	if goos == "windows" && m.CommandWindows != "" {
@@ -38,9 +28,11 @@ func (m Manifest) launchFor(goos string) (string, []string) {
 	return m.Command, m.Args
 }
 
+// Contract is 0 when plugin.toml could not be read.
 type Refusal struct {
-	Name   string
-	Reason string
+	Name     string
+	Reason   string
+	Contract int
 }
 
 var (
@@ -77,7 +69,7 @@ func Discover(dir string, skip func(name string) (string, bool)) ([]Launch, []Re
 				logx.Warnf("plugins: skipping %s: %s", folder, reason)
 			}
 			reasons[name] = reason
-			refused = append(refused, Refusal{Name: name, Reason: reason})
+			refused = append(refused, Refusal{Name: name, Reason: reason, Contract: launch.Manifest.Contract})
 			continue
 		}
 		out = append(out, launch)
@@ -87,31 +79,47 @@ func Discover(dir string, skip func(name string) (string, bool)) ([]Launch, []Re
 }
 
 func inspect(folder, name string, skip func(name string) (string, bool)) (Launch, string, bool) {
-	var m Manifest
-	if _, err := toml.DecodeFile(filepath.Join(folder, "plugin.toml"), &m); err != nil {
-		if os.IsNotExist(err) {
-			return Launch{}, "", false
-		}
-		return Launch{}, err.Error(), true
+	data, err := os.ReadFile(filepath.Join(folder, "plugin.toml"))
+	if err != nil {
+		return Launch{}, err.Error(), !os.IsNotExist(err)
 	}
-	if m.Contract > Contract {
-		return Launch{}, fmt.Sprintf("it needs plugin contract %d, this monbooru speaks %d", m.Contract, Contract), true
+	m, report := readManifest(data)
+	launch := Launch{Name: name, Dir: folder, Manifest: m, Warnings: report.Warnings}
+	if err := report.Err(); err != nil {
+		return launch, err.Error(), true
 	}
 	if skip != nil {
 		if reason, refused := skip(name); refused {
-			return Launch{}, reason, true
+			return launch, reason, true
 		}
 	}
-	command, args := m.launchFor(runtime.GOOS)
+	command, args := Manifest(m).launchFor(runtime.GOOS)
 	if command == "" {
-		return Launch{}, "plugin.toml names no command", true
+		return launch, "plugin.toml names no command", true
 	}
-	return Launch{
-		Name:    name,
-		Command: resolveCommand(folder, command),
-		Args:    args,
-		Dir:     folder,
-	}, "", true
+	launch.Command, launch.Args = resolveCommand(folder, command), args
+	return launch, "", true
+}
+
+// A contract 1 file was read for its launch keys alone, so a key of its own
+// that contract 2 gives a type must not refuse it.
+func readManifest(data []byte) (plugin.Manifest, plugin.Report) {
+	m, report := plugin.Parse(data)
+	if report.Err() == nil {
+		return m, report
+	}
+	var old struct {
+		Command        string   `toml:"command"`
+		Args           []string `toml:"args"`
+		CommandWindows string   `toml:"command_windows"`
+		ArgsWindows    []string `toml:"args_windows"`
+		Contract       int      `toml:"contract"`
+	}
+	if _, err := toml.Decode(string(data), &old); err != nil || old.Contract != 0 && old.Contract != 1 {
+		m.Contract = max(m.Contract, old.Contract)
+		return m, report
+	}
+	return plugin.Manifest{Command: old.Command, Args: old.Args, CommandWindows: old.CommandWindows, ArgsWindows: old.ArgsWindows, Contract: 1}, plugin.Report{}
 }
 
 func isDir(path string) bool {
