@@ -180,7 +180,7 @@ func TestAPluginItsManifestRefusesIsListedFailingAndRemoved(t *testing.T) {
 	future := pluginTarGz(t, goodPlugin[0], pluginEntry{name: "simple-edit/plugin.toml", body: "command = \"./simple-edit\"\ncontract = 99\n", mode: 0o644}, goodPlugin[2])
 	listing(t, map[string][]byte{"simple-edit": future})
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, future), http.StatusNoContent)
-	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"plugins":[{"name":"simple-edit","state":"failing","reason":"it needs plugin contract 99, this monbooru speaks 1"}]`)
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"plugins":[{"name":"simple-edit","state":"failing","reason":"it needs plugin contract 99, this monbooru speaks 2"}]`)
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/simple-edit/remove", tok.monloader, nil), http.StatusNoContent)
 	if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "simple-edit")); !os.IsNotExist(err) {
 		t.Error("remove left the folder")

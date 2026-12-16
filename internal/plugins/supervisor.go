@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,8 +26,11 @@ type Launch struct {
 	Command string
 	Args    []string
 	Dir     string
-	// Env joins MONBOORU_URL in the process's environment.
-	Env []string
+	// Env joins Base and MONBOORU_URL in the process's environment. A nil
+	// Base is monbooru's own, whole.
+	Base, Env []string
+	// Secrets are kept out of the log when the process prints them.
+	Secrets []string
 	// Label names the process in the log; "" is "plugin <name>".
 	Label string
 	// Manifest and Warnings are what discovery read in the folder.
@@ -40,6 +44,7 @@ type Supervisor struct {
 
 	mu      sync.Mutex
 	managed map[string]*managedPlugin
+	closed  bool
 }
 
 func New(callbackURL func() string, done <-chan struct{}) *Supervisor {
@@ -67,7 +72,9 @@ type managedPlugin struct {
 	command string
 	args    []string
 	dir     string
+	base    []string
 	env     []string
+	secrets []string
 
 	mu          sync.Mutex
 	proc        *exec.Cmd
@@ -76,27 +83,34 @@ type managedPlugin struct {
 	supervising bool
 	stopped     bool
 	restarts    int
+	runs        int
 	stop        chan struct{}
 }
 
-func (s *Supervisor) Start(p Launch) {
+// Start reports false once StopAll ran: nothing starts behind a shutdown.
+func (s *Supervisor) Start(p Launch) bool {
+	env := append([]string{"MONBOORU_URL=" + s.CallbackURL()}, p.Env...)
+
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return false
+	}
 	m, ok := s.managed[p.Name]
 	if !ok {
 		m = &managedPlugin{name: p.Name}
 		s.managed[p.Name] = m
 	}
-	s.mu.Unlock()
-
-	env := append([]string{"MONBOORU_URL=" + s.CallbackURL()}, p.Env...)
-
+	// Under both locks, so StopAll finds either no plugin or one it can stop.
 	m.mu.Lock()
+	s.mu.Unlock()
 	m.label = p.Label
 	if m.label == "" {
 		m.label = "plugin " + p.Name
 	}
 	m.command, m.args = p.Command, p.Args
-	m.dir, m.env = p.Dir, env
+	m.dir, m.base, m.env = p.Dir, p.Base, env
+	m.secrets = p.Secrets
 	m.stopped, m.restarts = false, 0
 	// Fresh even when a supervisor runs: it would read the closed old
 	// channel at its next backoff and quit with the plugin enabled, and a
@@ -104,11 +118,12 @@ func (s *Supervisor) Start(p Launch) {
 	m.stop = make(chan struct{})
 	if m.supervising {
 		m.mu.Unlock()
-		return
+		return true
 	}
 	m.supervising = true
 	m.mu.Unlock()
 	go s.supervise(m)
+	return true
 }
 
 func (s *Supervisor) Stop(name string) {
@@ -129,6 +144,7 @@ func (s *Supervisor) Stop(name string) {
 
 func (s *Supervisor) StopAll() {
 	s.mu.Lock()
+	s.closed = true
 	names := slices.Collect(maps.Keys(s.managed))
 	s.mu.Unlock()
 	for _, name := range names {
@@ -136,30 +152,35 @@ func (s *Supervisor) StopAll() {
 	}
 }
 
-func (s *Supervisor) supervise(m *managedPlugin) {
-	defer func() {
-		m.mu.Lock()
+// over ends the supervision of a stopped plugin. Both are one step under the
+// lock: a Start between them would count on a supervisor that is leaving.
+func (m *managedPlugin) over() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped {
 		m.supervising = false
-		m.mu.Unlock()
-	}()
+	}
+	return m.stopped
+}
+
+func (s *Supervisor) supervise(m *managedPlugin) {
 	for {
 		// The flag, not the channel, is the authority: the backoff select
 		// can miss a stop, so it is read again before each run.
-		m.mu.Lock()
-		stopped, label := m.stopped, m.label
-		m.mu.Unlock()
-		if stopped {
+		if m.over() {
 			return
 		}
+		m.mu.Lock()
+		label := m.label
+		m.mu.Unlock()
 		started := time.Now()
 		if err := m.run(); err != nil {
 			logx.Errorf("%s: %v", label, err)
 		}
-		m.mu.Lock()
-		if m.stopped {
-			m.mu.Unlock()
+		if m.over() {
 			return
 		}
+		m.mu.Lock()
 		if time.Since(started) >= managedHealthyAfter {
 			m.restarts = 0
 		}
@@ -173,13 +194,10 @@ func (s *Supervisor) supervise(m *managedPlugin) {
 		case <-stop:
 			// An Enable may have followed the stop that closed this; the
 			// flag decides.
-			m.mu.Lock()
-			stopped := m.stopped
-			m.mu.Unlock()
-			if stopped {
-				return
-			}
 		case <-s.Done:
+			m.mu.Lock()
+			m.supervising = false
+			m.mu.Unlock()
 			return
 		}
 	}
@@ -193,11 +211,15 @@ func (m *managedPlugin) run() error {
 		m.mu.Unlock()
 		return nil
 	}
-	label := m.label
+	label, secrets := m.label, m.secrets
 	cmd := exec.Command(m.command, m.args...)
 	desktop.HideConsole(cmd)
 	cmd.Dir = m.dir
-	cmd.Env = append(os.Environ(), m.env...)
+	base := m.base
+	if base == nil {
+		base = os.Environ()
+	}
+	cmd.Env = append(slices.Clone(base), m.env...)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		m.mu.Unlock()
@@ -211,6 +233,7 @@ func (m *managedPlugin) run() error {
 		return err
 	}
 	m.proc, m.stdin, m.running = cmd, stdin, true
+	m.runs++
 	m.mu.Unlock()
 	logx.Infof("%s: started (pid %d)", label, cmd.Process.Pid)
 
@@ -220,7 +243,7 @@ func (m *managedPlugin) run() error {
 		scanner.Buffer(nil, LogLineMax)
 		var last string
 		for scanner.Scan() {
-			last = scanner.Text()
+			last = hide(scanner.Text(), secrets)
 			logx.Infof("%s: %s", label, last)
 		}
 		if scanner.Err() != nil {
@@ -247,6 +270,15 @@ func (m *managedPlugin) run() error {
 		return fmt.Errorf("%w: %s", err, last)
 	}
 	return err
+}
+
+func hide(line string, secrets []string) string {
+	for _, secret := range secrets {
+		if secret != "" {
+			line = strings.ReplaceAll(line, secret, "***")
+		}
+	}
+	return line
 }
 
 // Closing stdin is the exit signal a managed plugin must honour.
@@ -295,6 +327,19 @@ func (s *Supervisor) State(name string) string {
 	default:
 		return "starting"
 	}
+}
+
+// Runs counts the processes started under name, a crash's respawn included.
+func (s *Supervisor) Runs(name string) int {
+	s.mu.Lock()
+	m := s.managed[name]
+	s.mu.Unlock()
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.runs
 }
 
 func (s *Supervisor) PID(name string) int {

@@ -219,6 +219,7 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 		"PluginAsset":   reflect.TypeFor[contract.PluginAsset](),
 		"InstallModel":  reflect.TypeFor[contract.InstallModel](),
 		"InstallCheck":  reflect.TypeFor[contract.InstallCheck](),
+		"PluginHello":   reflect.TypeFor[helloAnswer](),
 	} {
 		var names []string
 		for f := range typ.Fields() {

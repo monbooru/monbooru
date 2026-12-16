@@ -20,6 +20,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/tagger"
 )
@@ -48,10 +49,17 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 		pairing.RequestBody
 		Buttons  []config.PluginButton `json:"buttons"`
 		Contract int                   `json:"contract"`
+		Manifest json.RawMessage       `json:"manifest"`
 	}
 	if f := pairing.DecodeOffer(w, r, &body); f != nil {
 		pairRefuse(w, f)
 		return
+	}
+	if string(body.Manifest) == "null" || companionApp(body.App) {
+		body.Manifest = nil
+	}
+	if body.Manifest != nil {
+		body.Buttons = nil
 	}
 	if err := peer.ValidateOffer(body.App, body.Version, body.Buttons); err != nil {
 		pairRefuse(w, &pairing.Refusal{Status: http.StatusBadRequest, Code: pairing.CodeInvalidRequest, Msg: err.Error()})
@@ -69,6 +77,13 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 		Request:   pairing.Request{App: body.App, Label: body.Label, Source: session.ClientIP(r), Scopes: peer.GrantedScopes(body.RequestedScopes)},
 		URL:       body.URL,
 		PeerToken: body.PeerToken, Version: body.Version, Buttons: body.Buttons,
+	}
+	if !companionApp(body.App) {
+		if f := s.offeredManifest(&req, body.Contract, body.Manifest); f != nil {
+			logx.Infof("pairing: refused %s from %s: %s", body.App, req.Source, f.Msg)
+			pairRefuse(w, f)
+			return
+		}
 	}
 	if body.App == contract.AppMonworker {
 		if req.WorkerName() == tagger.LocalWorker {
@@ -108,6 +123,46 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 		logx.Infof("pairing: approved request %s from %s without a click", accepted.RequestID, req.Source)
 	}
 	contract.WriteJSON(w, http.StatusOK, accepted)
+}
+
+// offeredManifest reads what a contract 2 offer asks for into req. A plugin
+// monbooru runs pairs through its folder alone: an offer under its name could
+// otherwise take its place, the name being the offer's own claim.
+func (s *Server) offeredManifest(req *peer.Req, contract int, sent json.RawMessage) *pairing.Refusal {
+	offers2 := contract >= 2 || sent != nil
+	for _, e := range s.effectivePlugins() {
+		if strings.EqualFold(e.Name, req.App) && (e.Folder >= 2 || e.Folder == 1 && offers2) {
+			return &pairing.Refusal{Status: http.StatusConflict, Code: "managed_plugin",
+				Msg: fmt.Sprintf("monbooru runs %s from its plugins folder, with contract %d: Enable gives it its token", e.Name, e.Folder)}
+		}
+	}
+	if !offers2 {
+		return nil
+	}
+	refuse := func(msg string) *pairing.Refusal {
+		return &pairing.Refusal{Status: http.StatusBadRequest, Code: pairing.CodeInvalidRequest, Msg: msg}
+	}
+	if sent == nil {
+		return refuse("a contract 2 offer carries its manifest")
+	}
+	if reason, refused := plugins.ReserveName(req.App); refused {
+		return refuse(reason)
+	}
+	m, report := plugin.ParseJSON(sent)
+	if err := report.Err(); err != nil {
+		return refuse(err.Error())
+	}
+	for _, w := range report.Warnings {
+		logx.Warnf("pairing: %s: %s", req.App, w)
+	}
+	approved, err := json.Marshal(m)
+	if err != nil {
+		return refuse(err.Error())
+	}
+	req.Manifest, req.Buttons = string(approved), nil
+	req.Scopes = plugins.Scopes(m)
+	req.Version = cmp.Or(req.Version, m.Version)
+	return nil
 }
 
 func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request) {
@@ -191,13 +246,15 @@ func (s *Server) repointPeer(secret, advertised, source string) {
 	}
 }
 
+// A token monbooru gave a plugin it runs is no pairing: nothing is removed
+// or moved with it but by its own hello.
 func (s *Server) pairedBy(secret string) (app, peerURL string) {
 	if secret == "" {
 		return "", ""
 	}
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil {
+	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil && tok.Class != apitoken.ClassPlugin {
 		return tok.Paired, tok.PeerURL
 	}
 	return "", ""
@@ -218,8 +275,14 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	if req.App == contract.AppMonworker {
 		name, scopes = req.WorkerName()+" (worker)", []string{}
 	}
+	if req.Manifest != "" {
+		scopes = req.Scopes
+	}
 	tok, secret := apitoken.New(name, scopes)
 	tok.Paired = req.Paired()
+	if req.Manifest != "" {
+		tok.Class = apitoken.ClassPluginPaired
+	}
 	tok.PeerURL = req.Address()
 	var refused bool
 	if err := s.withConfig(func(c *config.Config) error {

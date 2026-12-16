@@ -616,6 +616,7 @@
         {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a></p>{{end}}
       </div>
       {{template "partials/plugin_rows.html" (dict "Rows" $pluginRows)}}
+      <dialog id="plugin-dialog"><div id="plugin-dialog-body"></div></dialog>
     </div>
 
     {{$themes := .Themes}}
@@ -635,6 +636,10 @@
       el.textContent = 'Closes in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     });
   }, 1000);
+  function openPluginDialog() {
+    document.getElementById('plugin-dialog-body').textContent = 'Loading...';
+    document.getElementById('plugin-dialog').showModal();
+  }
   if (location.hash === '#themes') {
     window.addEventListener('load', function() { document.getElementById('themes').scrollIntoView(); });
   }
@@ -1039,7 +1044,7 @@
       <div class="settings-sub">
         <h4>API Tokens</h4>
         <p class="field-hint">For scripts and apps that talk to monbooru. A token is shown once, when you create it.</p>
-        {{template "webui/auth_tokens" (dict "Tokens" $cfg.Auth.Tokens "RevokeNotes" .TokenRevokeNotes)}}
+        {{template "webui/auth_tokens" (dict "Tokens" .Tokens "RevokeNotes" .TokenRevokeNotes)}}
         <form hx-post="/settings/auth/tokens" hx-target="#flash-auth" hx-swap="innerHTML" style="margin-top:8px"
               hx-on:token-created="this.reset()">
           <input type="text" name="name" placeholder="token name" maxlength="64" required>

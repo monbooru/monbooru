@@ -84,7 +84,7 @@ func inspect(folder, name string, skip func(name string) (string, bool)) (Launch
 		return Launch{}, err.Error(), !os.IsNotExist(err)
 	}
 	m, report := readManifest(data)
-	launch := Launch{Name: name, Dir: folder, Manifest: m, Warnings: report.Warnings}
+	launch := Launch{Name: name, Dir: folder, Base: pluginEnv(os.Environ()), Manifest: m, Warnings: report.Warnings}
 	if err := report.Err(); err != nil {
 		return launch, err.Error(), true
 	}

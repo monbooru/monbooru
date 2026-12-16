@@ -177,6 +177,11 @@ func (s *Server) installPlugins() []contract.InstallPlugin {
 			ip.State, ip.Reason = contract.InstallFailing, p.Refused
 		case !p.Enabled && s.signed.Withdraws("plugins", p.Name):
 			ip.Reason = contract.ReasonWithdrawn
+		case p.Contract2():
+			state, why := s.contract2State(p)
+			if p.Enabled || state == contract.InstallAsksMore {
+				ip.State, ip.Reason = state, why
+			}
 		case waiting[p.Name]:
 			ip.State = contract.InstallWaiting
 		case !p.Enabled:

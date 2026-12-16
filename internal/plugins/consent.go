@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
@@ -16,7 +18,7 @@ type Consent struct {
 	Session bool
 }
 
-const SessionNote = "Its pages run inside monbooru with your session."
+func (Consent) SessionNote() string { return "Its pages run inside monbooru with your session." }
 
 var grantWords = map[string]string{
 	plugin.GrantRead:   "read the library",
@@ -63,8 +65,14 @@ var slotWords = map[string]string{
 	plugin.SlotStatus:            "status in the footer",
 }
 
+// Scopes are the grants a plugin's token carries: infer is checked against
+// the approved manifest, not the token.
+func Scopes(m plugin.Manifest) []string {
+	return append([]string{}, apitoken.Filter(m.Grants, config.AllScopes)...)
+}
+
 func ConsentFor(m plugin.Manifest) Consent {
-	c := asked(m.Asks())
+	c := Asked(m.Asks())
 	for _, s := range m.Slots {
 		words := slotWords[s.Slot]
 		if s.Label != "" {
@@ -76,7 +84,8 @@ func ConsentFor(m plugin.Manifest) Consent {
 	return c
 }
 
-func asked(a plugin.Asks) Consent {
+// Asked is the part of a Consent an update can widen.
+func Asked(a plugin.Asks) Consent {
 	var c Consent
 	for _, g := range plugin.Grants {
 		if slices.Contains(a.Grants, g) {
@@ -90,6 +99,11 @@ func asked(a plugin.Asks) Consent {
 		}
 	}
 	return c
+}
+
+// Names spells what is asked in the manifest's own words.
+func Names(a plugin.Asks) string {
+	return strings.Join(slices.Concat(a.Grants, a.Models, a.Events), ", ")
 }
 
 type ConsentLine struct {

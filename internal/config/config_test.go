@@ -1210,3 +1210,31 @@ workers = ["attic", "gpu-box"]
 		t.Errorf("the last worker left, yet the table stays: %+v", cfg.Schedule.Autotag)
 	}
 }
+
+func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monbooru.toml")
+	cfg := Default()
+	approved := `{"contract":2,"grants":["read"],"slot":[{"id":"box","slot":"tag-panel","label":"Box","path":"/t/{tag}"}]}`
+	cfg.Plugins = []PluginConfig{
+		{Name: "good", Enabled: true, Contract: 2, Manifest: approved, Settings: map[string]any{"size": int64(3), "tags": []string{"a", "b"}}},
+		{Name: "later", Enabled: true, Contract: 3, Manifest: `{"contract":3}`},
+		{Name: "user", Enabled: true},
+	}
+	if err := Save(cfg, path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadWithDefaults(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good, later := got.FindPlugin("good"), got.FindPlugin("later")
+	if m, ok := good.Approved(); !ok || len(m.Slots) != 1 || good.Manifest != approved || good.Settings["size"] != int64(3) {
+		t.Errorf("good = %+v", good)
+	}
+	if _, ok := later.Approved(); ok || later.Manifest != "" || !later.Enabled {
+		t.Errorf("later = %+v, want its approval gone and the rest kept", later)
+	}
+	if got.FindPlugin("user") == nil {
+		t.Error("a block under a name plugins can no longer take was dropped")
+	}
+}

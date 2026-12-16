@@ -14,7 +14,7 @@ func Check(folder string) (text string, ok bool) {
 		return fmt.Sprintf("refused: %v\n", err), false
 	}
 	name := filepath.Base(abs)
-	l, reason, found := inspect(abs, name, reserveName)
+	l, reason, found := inspect(abs, name, ReserveName)
 	if !found {
 		reason = "there is no plugin.toml in " + abs
 	}
@@ -46,7 +46,7 @@ func Check(folder string) (text string, ok bool) {
 		fmt.Fprintf(&b, "  %-5s  %s\n", line.Label, line.Text())
 	}
 	if c.Session {
-		fmt.Fprintf(&b, "  %s\n", SessionNote)
+		fmt.Fprintf(&b, "  %s\n", c.SessionNote())
 	}
 	return b.String(), true
 }

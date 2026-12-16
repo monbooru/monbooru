@@ -61,6 +61,7 @@ type settingsData struct {
 	MLRegistry       string
 	TaggerUnknown    string
 	BooruEndpoints   booruEndpointsView
+	Tokens           apitoken.List
 	TokenRevokeNotes map[string]string
 	UploadFolder     webui.FolderPicker
 	DataFree         int64
@@ -147,6 +148,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		MLRegistry:         s.monloaderRegistry(),
 		TaggerUnknown:      unknown,
 		BooruEndpoints:     s.booruEndpoints(r),
+		Tokens:             shownTokens(cfg.Auth.Tokens),
 		TokenRevokeNotes:   tokenRevokeNotes(),
 		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
 	})
@@ -631,6 +633,7 @@ func (s *Server) tokenPeer(id string) string {
 func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if app := s.tokenPeer(id); app != "" {
+		own := s.ownsToken(app)
 		saveErr, notifyErr := s.removePeerPairing(r, app)
 		if saveErr != nil {
 			writeInlineFlash(w, "err", "Could not save: "+saveErr.Error())
@@ -642,6 +645,8 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 			name = app
 		}
 		switch {
+		case own:
+			writeInlineFlash(w, "ok", "Token revoked, "+name+" is off.")
 		case notifyErr == nil:
 			writeInlineFlash(w, "ok", "Token revoked, "+name+" pairing removed.")
 		case worker:
@@ -680,7 +685,7 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderAuthTokensOOB(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.RLock()
-	tokens := slices.Clone(s.cfg.Auth.Tokens)
+	tokens := shownTokens(s.cfg.Auth.Tokens)
 	s.cfgMu.RUnlock()
 	s.renderTemplate(w, "webui/auth_tokens", map[string]any{
 		"Tokens":      tokens,
@@ -698,7 +703,7 @@ func (s *Server) settingsTokenPrivilegesGet(w http.ResponseWriter, r *http.Reque
 	i := slices.IndexFunc(s.cfg.Auth.Tokens, func(t apitoken.Token) bool { return t.ID == id })
 	if i >= 0 {
 		scopes = slices.Clone(s.cfg.Auth.Tokens[i].Scopes)
-		paired = s.cfg.Auth.Tokens[i].Paired != ""
+		paired = s.cfg.Auth.Tokens[i].Paired != "" && s.cfg.Auth.Tokens[i].Class != apitoken.ClassPlugin
 	}
 	s.cfgMu.RUnlock()
 	if i < 0 {
@@ -723,12 +728,12 @@ func (s *Server) settingsTokenPrivilegesPost(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	id := r.PathValue("id")
-	if s.tokenPeer(id) != "" {
-		writeInlineFlash(w, "err", "This token is managed by a pairing; its privileges can't be changed.")
-		return
-	}
 	if by := s.tokenManagedBy(id); by != "" {
 		writeInlineFlash(w, "err", "This token is managed by "+by+"; its privileges can't be changed.")
+		return
+	}
+	if s.tokenPeer(id) != "" {
+		writeInlineFlash(w, "err", "This token is managed by a pairing; its privileges can't be changed.")
 		return
 	}
 	scopes := apitoken.Filter(r.Form["scope"], config.AllScopes)

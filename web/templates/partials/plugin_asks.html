@@ -1,0 +1,2 @@
+{{define "partials/plugin_asks.html"}}{{range .Lines}}<div class="peer-line plugin-ask"><span class="peer-label">{{.Label}}</span><span>{{.Text}}</span></div>
+{{end}}{{if .Session}}<div class="peer-line field-hint">{{.SessionNote}}</div>{{end}}{{end}}

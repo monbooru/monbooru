@@ -57,6 +57,6 @@
 </div>
 {{with .Notice}}{{template "webui/pair_notice" .}}<span id="settings-pair-count" class="nav-count" hx-swap-oob="true">{{with len $.Requests.Rows}} ({{.}}){{end}}</span>{{end}}
 {{end}}
-{{define "pair_buttons_cell"}}{{template "partials/plugin_button_decl.html" .Buttons}}
+{{define "pair_buttons_cell"}}{{with .Asks}}{{template "partials/plugin_asks.html" .}}{{else}}{{template "partials/plugin_button_decl.html" .Buttons}}
 {{if not .Buttons}}<span class="status-dim">none</span>{{end}}
-{{if .SessionNote}}<div class="field-hint">Its open pages run with your session and can do anything you can do here, whatever its scopes.</div>{{end}}{{end}}
+{{if .SessionNote}}<div class="field-hint">Its open pages run with your session and can do anything you can do here, whatever its scopes.</div>{{end}}{{end}}{{end}}

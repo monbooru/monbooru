@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 )
@@ -48,6 +49,7 @@ type pluginRowView struct {
 	SelfManaged    bool
 	AllowInstall   bool
 	InstallOffered bool
+	V2             *contract2Row
 }
 
 func (s *Server) pluginRows() []pluginRowView {
@@ -55,7 +57,7 @@ func (s *Server) pluginRows() []pluginRowView {
 	for _, p := range s.effectivePlugins() {
 		// Residue, typically of a folder removed after being enabled: the
 		// block stays but earns no row.
-		if p.PeerToken == "" && !p.Installed && p.APIURL == "" && p.Refused == "" {
+		if p.PeerToken == "" && !p.Installed && p.APIURL == "" && p.Refused == "" && p.Contract < 2 {
 			continue
 		}
 		row := pluginRowView{
@@ -68,6 +70,17 @@ func (s *Server) pluginRows() []pluginRowView {
 			Enabled:   p.Enabled,
 			Refused:   p.Refused,
 			Withdrawn: p.Installed && s.signed.Withdraws("plugins", p.Name),
+			V2:        s.contract2Row(p),
+		}
+		if row.V2 != nil && p.Dir != "" {
+			row.Address = s.pluginBase(p.PluginConfig)
+			row.TokenName, row.Scopes = s.pairedTokenInfo(p.Name)
+			if row.Address != "" {
+				row.Conn = peerConn(false, s.peers.ProbeSeed(p.Name).Conn)
+			}
+			row.Version = cmp.Or(row.Version, p.Launch.Manifest.Version)
+			managed = append(managed, row)
+			continue
 		}
 		if p.PeerToken != "" {
 			row.Conn = peerConn(p.Paused, s.peers.ProbeSeed(p.Name).Conn)
@@ -84,7 +97,7 @@ func (s *Server) pluginRows() []pluginRowView {
 			managed = append(managed, row)
 			continue
 		}
-		row.SelfManaged = true
+		row.SelfManaged = row.V2 == nil || !row.V2.Gone
 		paired = append(paired, row)
 	}
 	byName := func(a, b pluginRowView) int { return strings.Compare(a.Name, b.Name) }
@@ -225,6 +238,8 @@ func (s *Server) pairNotice() webui.PairNotice {
 type pendingOffer struct {
 	peer.Req
 	SessionNote bool
+	// Asks is what the manifest of a contract 2 offer asks for.
+	Asks *plugins.Consent
 }
 
 // A managed plugin is a process on this box, which outranks a session
@@ -246,10 +261,15 @@ func (s *Server) pendingOffers() webui.PairRequests {
 		}
 		ip := net.ParseIP(req.Source)
 		local := managed[req.App] && ip != nil && ip.IsLoopback()
+		offer := pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local}
+		if m, r := plugin.ParseJSON([]byte(req.Manifest)); req.Manifest != "" && r.Err() == nil {
+			asks := plugins.ConsentFor(m)
+			offer.Asks, out.Extra = &asks, "Asks for"
+		}
 		out.Rows = append(out.Rows, webui.PairRow{
 			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,
 			Repair: req.Repair, ExpiresAt: req.ExpiresAt(),
-			Cell: s.renderHTML("pair_buttons_cell", pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local}),
+			Cell: s.renderHTML("pair_buttons_cell", offer),
 		})
 	}
 	return out
@@ -309,6 +329,10 @@ func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notif
 	if worker, ok := peer.WorkerLabel(name); ok {
 		return s.teardownWorkerPairing(r, worker)
 	}
+	if s.ownsToken(name) {
+		logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
+		return s.disablePlugin(name), nil
+	}
 	saveErr, notifyErr = s.teardownPluginPairing(name)
 	if saveErr != nil {
 		return saveErr, nil
@@ -350,7 +374,12 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 		writeFlashOOB(w, "flash-plugins", "err", p.Name+" is "+contract.ReasonWithdrawn+".")
 		return
 	}
+	if ok && p.Contract2() {
+		s.pluginEnable(w, r, p.Name)
+		return
+	}
 	if ok && p.Installed {
+		s.dropApproval(p)
 		s.setPluginEnabled(p.Name, true)
 		s.peers.Run(p)
 		logx.Infof("plugins: started %s from %s", p.Name, session.ClientIP(r))
@@ -363,7 +392,14 @@ func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if p, ok := s.effective(name); ok && p.Installed {
+	p, ok := s.effective(name)
+	if ok && p.Contract2() || s.ownsToken(name) {
+		err := s.disablePlugin(name)
+		logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
+		s.pluginSettled(w, r, name, "is stopped, but that could not be saved", err)
+		return
+	}
+	if ok && p.Installed {
 		s.setPluginEnabled(name, false)
 	}
 	s.peers.Halt(name)

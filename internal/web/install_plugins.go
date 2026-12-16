@@ -177,7 +177,18 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_archive", strings.TrimPrefix(err.Error(), "plugin: "))
 		return
 	}
-	if p, ok := s.effective(name); ok && p.Enabled {
+	defer s.peers.Hold(name)()
+	p, ok := s.effective(name)
+	switch {
+	case s.peers.State(name) == "running":
+		contract.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
+		return
+	case ok && p.Contract2() || s.ownsToken(name):
+		if err := s.turnOff(name); err != nil {
+			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
+			return
+		}
+	case ok && p.Enabled:
 		s.setPluginEnabled(name, false)
 		s.peers.Halt(name)
 	}
@@ -210,8 +221,11 @@ func writePlugin(dir, name string, files map[string]unpackedFile) error {
 	})
 }
 
+// The code folder alone: what a contract 2 plugin wrote, and what was set for
+// it, stay until Remove on its row.
 func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	defer s.peers.Hold(name)()
 	p, ok := s.effective(name)
 	switch {
 	case !contract.ValidPluginName(name) || !ok || !p.Installed && p.Refused == "":
@@ -222,6 +236,11 @@ func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case p.Contract2() || s.ownsToken(name):
+		if err := s.turnOff(name); err != nil {
+			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
+			return
+		}
 	case p.PeerToken != "" || s.pairedWith(name):
 		if saveErr, _ := s.removePeerPairing(r, name); saveErr != nil {
 			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+saveErr.Error())

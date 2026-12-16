@@ -41,6 +41,7 @@ import (
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -233,7 +234,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()
 	s.turnOffWithdrawn()
-	s.peers.StartManaged(s.effectivePlugins())
+	s.startPlugins()
 	s.openWindowOnNewInstall()
 
 	return s, nil
@@ -683,6 +684,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /api/v1/pair/status", s.pairStatus)
 	rt.free("POST /api/v1/pair/remove", s.pairTeardown)
 	rt.free("POST /api/v1/pair/check", s.pairCheck)
+	rt.free("POST /api/v1/plugin/hello", s.pluginAuth(s.pluginHello, apitoken.ClassPlugin))
 	rt.free("GET /internal/plugins/pairing", s.pluginPairingFragment)
 	rt.free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
 	rt.free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
@@ -692,6 +694,10 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /settings/plugins/{name}/pause", s.pluginPause)
 	rt.free("POST /settings/plugins/{name}/start", s.pluginStart)
 	rt.free("POST /settings/plugins/{name}/stop", s.pluginStop)
+	rt.free("POST /settings/plugins/{name}/restart", s.pluginRestart)
+	rt.free("GET /settings/plugins/{name}/enable", s.pluginEnableDialog)
+	rt.free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
+	rt.free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
 	rt.free("POST /settings/plugins/theme", s.settingsThemePost)
 	rt.free("POST /settings/plugins/theme/remove", s.settingsThemeRemovePost)
 	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
@@ -1353,6 +1359,7 @@ func (s *Server) Close() {
 		logx.Warnf("shutdown: a job was still running %s after its cancel", jobWait)
 	}
 	s.peers.StopAll()
+	s.revokePlugins(func(string) bool { return true })
 	s.set.Close()
 }
 

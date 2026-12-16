@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
@@ -25,15 +26,37 @@ const (
 // tokenRevokeNotes is what revoking a token of each class also does. The
 // shared token table reads it as RevokeNotes; an app without classed
 // tokens passes none.
-func tokenRevokeNotes() map[string]string { return map[string]string{api.BooruClass: booruRevokeNote} }
+func tokenRevokeNotes() map[string]string {
+	return map[string]string{
+		api.BooruClass:       booruRevokeNote,
+		apitoken.ClassPlugin: "This turns the plugin off. Enable gives it a new token.",
+	}
+}
+
+// shownTokens reads a plugin's own token as one of a feature, not as a
+// pairing: there is no other side to pair again.
+func shownTokens(list apitoken.List) apitoken.List {
+	out := slices.Clone(list)
+	for i := range out {
+		if out[i].Class == apitoken.ClassPlugin {
+			out[i].Paired = ""
+		}
+	}
+	return out
+}
 
 // The feature a token's class says manages it, or "" for one the
 // operator manages.
 func (s *Server) tokenManagedBy(id string) string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	if t := s.cfg.Auth.Tokens.ByID(id); t != nil && t.Class == api.BooruClass {
+	t := s.cfg.Auth.Tokens.ByID(id)
+	switch {
+	case t == nil:
+	case t.Class == api.BooruClass:
 		return booruManagedBy
+	case t.Class == apitoken.ClassPlugin:
+		return "the plugin " + t.Paired
 	}
 	return ""
 }

@@ -21,8 +21,14 @@ var registryKey = manifest.Key
 func (s *Server) turnOffWithdrawn() {
 	for _, p := range s.effectivePlugins() {
 		if p.Installed && p.Enabled && s.signed.Withdraws("plugins", p.Name) {
-			s.setPluginEnabled(p.Name, false)
-			s.peers.Halt(p.Name)
+			if p.Contract2() {
+				if err := s.disablePlugin(p.Name); err != nil {
+					logx.Errorf("plugins: persist enabled=false for %s: %v", p.Name, err)
+				}
+			} else {
+				s.setPluginEnabled(p.Name, false)
+				s.peers.Halt(p.Name)
+			}
 			logx.Infof("install: turned off plugin %s, withdrawn by the registry", p.Name)
 		}
 	}

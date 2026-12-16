@@ -1,6 +1,7 @@
 {{define "partials/plugin_rows.html"}}
 <div id="plugin-rows"{{if .OOB}} hx-swap-oob="true"{{end}}>
   {{range .Rows}}
+  {{if .V2}}{{template "plugin_row_contract2" .}}{{else}}
   <div class="peer-row">
     <div class="peer-head">
       {{if .Paired}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span>{{end}}
@@ -80,8 +81,49 @@
     </div>
   </div>
   {{end}}
+  {{end}}
   {{if le (len .Rows) 1}}
   <p class="field-hint">No other plugins.</p>
   {{end}}
 </div>
 {{end}}
+{{define "plugin_row_contract2"}}
+  <div class="peer-row" data-plugin="{{.Name}}">
+    <div class="peer-head">
+      {{if .Conn}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span>{{end}}
+      <strong>{{.Name}}</strong>
+      {{if .Version}}<span class="field-hint">{{.Version}}</span>{{end}}
+      {{if .V2.Gone}}<span class="status-badge status-off">gone</span>{{else if .SelfManaged}}<span class="status-badge status-faint">self-managed</span>{{end}}
+      {{if .Address}}<code class="peer-address">{{.Address}}</code>{{end}}
+      {{if .V2.State}}<span class="status-badge {{.V2.StateClass}}">managed - {{.V2.StateText}}</span>{{end}}
+      {{if .Refused}}<span class="status-badge status-warn">refused - {{.Refused}}</span>{{end}}
+      {{if .Withdrawn}}<span class="status-badge status-warn">withdrawn by the registry</span>{{end}}
+    </div>
+    {{with .V2.Asks}}{{template "partials/plugin_asks.html" .}}{{end}}
+    {{with .V2.Command}}<div class="peer-line plugin-ask"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}
+    {{if .TokenName}}<div class="peer-line plugin-ask"><span class="peer-label">token</span><span>{{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{else}}no scope{{end}}</span></div>{{end}}
+    {{range .V2.Warnings}}<div class="peer-line plugin-ask"><span class="peer-label">ignored</span><span>{{.}}</span></div>
+    {{end}}
+    {{if .Awaiting}}<div class="peer-line field-hint">Approved. Waiting for {{.Name}} to finish.</div>
+    {{else if .V2.Gone}}<div class="peer-line field-hint">Neither paired nor in the plugins folder. Its tags, data and settings stay until Remove.</div>{{end}}
+    <div class="peer-actions">
+      {{if .Installed}}
+      {{if .Enabled}}
+      <form hx-post="/settings/plugins/{{.Name}}/stop" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
+        <button type="submit" class="btn-sm">Disable</button>
+      </form>
+      <form hx-post="/settings/plugins/{{.Name}}/restart" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
+        <button type="submit" class="btn-sm">Restart</button>
+      </form>
+      {{else if not .Withdrawn}}{{template "plugin_dialog_button" dict "Name" .Name "What" "enable" "Label" "Enable"}}{{end}}
+      {{else if .Paired}}
+      <form hx-post="/settings/plugins/{{.Name}}/pause" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
+        <input type="hidden" name="paused" value="{{if .Paused}}0{{else}}1{{end}}">
+        <button type="submit" class="btn-sm">{{if .Paused}}Resume{{else}}Pause{{end}}</button>
+      </form>
+      {{end}}
+      {{if .V2.Removable}}{{template "plugin_dialog_button" dict "Name" .Name "What" "uninstall" "Label" "Remove" "Class" " btn-danger"}}{{end}}
+    </div>
+  </div>
+{{end}}
+{{define "plugin_dialog_button"}}<button type="button" class="btn-sm{{.Class}}" hx-get="/settings/plugins/{{.Name}}/{{.What}}" hx-target="#plugin-dialog-body" onclick="openPluginDialog()">{{.Label}}</button>{{end}}

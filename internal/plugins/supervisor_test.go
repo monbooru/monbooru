@@ -1,6 +1,9 @@
 package plugins
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -133,4 +136,60 @@ func TestStopEndsARunWhoseGrandchildHoldsTheOutput(t *testing.T) {
 
 	s.Stop("forker")
 	waitForState(t, s, "forker", "stopped")
+}
+
+func TestNothingStartsAfterStopAll(t *testing.T) {
+	s, _ := newTestSupervisor(t)
+	launch := Launch{Name: "late", Command: "/bin/sh", Args: []string{"-c", "cat"}}
+	for range 50 {
+		go s.Start(launch)
+	}
+	s.StopAll()
+	if s.Start(launch) {
+		t.Error("a start after the shutdown was taken")
+	}
+	waitForState(t, s, "late", "stopped")
+	time.Sleep(50 * time.Millisecond)
+	if pid := s.PID("late"); pid != 0 {
+		t.Errorf("process %d outlives the shutdown", pid)
+	}
+}
+
+func TestAStartRightAfterAStopIsSupervised(t *testing.T) {
+	s, _ := newTestSupervisor(t)
+	launch := Launch{Name: "quick", Command: "/bin/sh", Args: []string{"-c", "cat"}}
+	for range 30 {
+		s.Start(launch)
+		waitForRun(t, s, "quick")
+		go s.Stop("quick")
+		for s.State("quick") == "running" {
+			time.Sleep(100 * time.Microsecond)
+		}
+	}
+	s.Start(launch)
+	defer s.Stop("quick")
+	waitForRun(t, s, "quick")
+}
+
+func waitForRun(t *testing.T, s *Supervisor, name string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); s.PID(name) == 0; time.Sleep(100 * time.Microsecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s is %q with no process", name, s.State(name))
+		}
+	}
+}
+
+func TestASecretIsHiddenInTheLog(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	m := &managedPlugin{name: "loud", command: "/bin/sh", args: []string{"-c", "echo token=s3cret; echo died of s3cret; exit 1"}, secrets: []string{"", "s3cret"}}
+	err := m.run()
+	if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "died of ***") {
+		t.Errorf("error = %v", err)
+	}
+	if strings.Contains(buf.String(), "s3cret") {
+		t.Errorf("the log holds the secret:\n%s", buf.String())
+	}
 }

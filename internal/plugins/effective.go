@@ -1,13 +1,20 @@
 package plugins
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 // The launch line stays off PluginConfig and out of monbooru.toml, so a
@@ -17,6 +24,10 @@ type Effective struct {
 	Launch    Launch
 	Installed bool
 	Refused   string
+	// Dir is the plugin's folder, "" without one, and Folder the contract its
+	// plugin.toml names, 0 when that could not be read.
+	Dir    string
+	Folder int
 }
 
 // Seeds nothing: an example here would be executable code.
@@ -29,14 +40,43 @@ func EnsureDir(dir string) {
 	}
 }
 
-func reserveName(name string) (string, bool) {
-	if name == contract.AppMonloader {
+// ReserveName refuses the names a folder cannot take. A block that already
+// has one is kept: only discovery and Enable ask.
+func ReserveName(name string) (string, bool) {
+	lower := strings.ToLower(name)
+	if lower == contract.AppMonloader {
 		return "the name belongs to the companion", true
 	}
 	if err := config.ValidatePluginName(name); err != nil {
 		return err.Error(), true
 	}
+	if contract.ReservedPluginName(lower) {
+		return fmt.Sprintf("plugin name %q is one of monbooru's own tag sources", name), true
+	}
 	return "", false
+}
+
+// oneCase keeps one folder of those whose names differ by case alone: the one
+// that has a block, else the first. A search reads their tag sources as one.
+func oneCase(found []Launch, blocks map[string]int) ([]Launch, []Refusal) {
+	first := map[string]string{}
+	for _, l := range found {
+		lower := strings.ToLower(l.Name)
+		_, held := blocks[l.Name]
+		if _, ok := first[lower]; !ok || held {
+			first[lower] = l.Name
+		}
+	}
+	var refused []Refusal
+	kept := slices.DeleteFunc(found, func(l Launch) bool {
+		other := first[strings.ToLower(l.Name)]
+		if other == l.Name {
+			return false
+		}
+		refused = append(refused, Refusal{Name: l.Name, Reason: "its name is " + other + "'s but for the case", Contract: l.Manifest.Contract})
+		return true
+	})
+	return kept, refused
 }
 
 func EffectiveList(blocks []config.PluginConfig, dir string) []Effective {
@@ -46,26 +86,25 @@ func EffectiveList(blocks []config.PluginConfig, dir string) []Effective {
 		byName[p.Name] = len(out)
 		out = append(out, Effective{PluginConfig: p})
 	}
-	found, refused := Discover(dir, reserveName)
-	for _, ins := range found {
-		i, ok := byName[ins.Name]
+	found, refused := Discover(dir, ReserveName)
+	found, twins := oneCase(found, byName)
+	refused = append(refused, twins...)
+	at := func(name string) *Effective {
+		i, ok := byName[name]
 		if !ok {
-			out = append(out, Effective{
-				PluginConfig: config.PluginConfig{Name: ins.Name},
-				Launch:       ins,
-				Installed:    true,
-			})
-			continue
+			i = len(out)
+			out = append(out, Effective{PluginConfig: config.PluginConfig{Name: name}})
 		}
-		out[i].Launch, out[i].Installed = ins, true
+		out[i].Dir = filepath.Join(dir, name)
+		return &out[i]
+	}
+	for _, ins := range found {
+		e := at(ins.Name)
+		e.Launch, e.Installed, e.Folder = ins, true, ins.Manifest.Contract
 	}
 	for _, r := range refused {
-		i, ok := byName[r.Name]
-		if !ok {
-			out = append(out, Effective{PluginConfig: config.PluginConfig{Name: r.Name}, Refused: r.Reason})
-			continue
-		}
-		out[i].Refused = r.Reason
+		e := at(r.Name)
+		e.Refused, e.Folder = r.Reason, r.Contract
 	}
 	return out
 }
@@ -80,6 +119,72 @@ func FindEffective(list []Effective, name string) (Effective, bool) {
 
 func (e Effective) CommandLine() string {
 	return strings.TrimSpace(e.Launch.Command + " " + strings.Join(e.Launch.Args, " "))
+}
+
+// Contract2 is a folder monbooru runs on a token of its own making.
+func (e Effective) Contract2() bool { return e.Installed && e.Folder >= 2 }
+
+// InstalledList names, in a folder the registry filled, the files of its
+// last archive, one a line.
+const InstalledList = ".installed"
+
+func (e Effective) FromRegistry() bool {
+	if e.Dir == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(e.Dir, InstalledList))
+	return err == nil
+}
+
+// More is what the folder asks beyond what was approved. Only an approved
+// plugin, or one still marked to run, has something to compare with: a new
+// folder asks for everything at its first Enable.
+func (e Effective) More() plugin.Asks {
+	if !e.Contract2() {
+		return plugin.Asks{}
+	}
+	approved, ok := e.Approved()
+	if !ok && !e.Enabled {
+		return plugin.Asks{}
+	}
+	return e.Launch.Manifest.Asks().Beyond(approved.Asks())
+}
+
+// Seen names what the operator reads before an Enable, so that a folder that
+// changed behind the dialog is not approved unread.
+func (e Effective) Seen() string {
+	data, err := json.Marshal(e.Launch.Manifest)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(append(data, e.CommandLine()...))
+	return hex.EncodeToString(sum[:16])
+}
+
+// Approve keeps the folder's manifest as what the operator approved.
+func Approve(c *config.Config, e Effective) error {
+	data, err := json.Marshal(e.Launch.Manifest)
+	if err != nil {
+		return err
+	}
+	if p := c.FindPlugin(e.Name); p != nil {
+		p.Contract, p.Manifest = e.Folder, string(data)
+	}
+	return nil
+}
+
+// Heard are the event types a plugin that is on was approved to hear.
+func Heard(c *config.Config) []string {
+	var out []string
+	for _, p := range c.Plugins {
+		t := c.Auth.Tokens.Paired(p.Name)
+		on := p.Enabled || t != nil && t.Class == apitoken.ClassPluginPaired && !p.Paused
+		if m, ok := p.Approved(); ok && on {
+			out = append(out, m.Events...)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func SetEnabled(c *config.Config, name string, enabled bool) {

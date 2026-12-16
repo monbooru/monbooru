@@ -1,0 +1,75 @@
+package web
+
+import (
+	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/shared/contract"
+)
+
+// contract2Row is what the row of a contract 2 plugin shows beyond its name
+// and address.
+type contract2Row struct {
+	State, Why string
+	Asks       *plugins.Consent
+	Warnings   []string
+	Command    string
+	// Gone is a plugin neither paired nor in the plugins folder any more,
+	// whose block Remove alone takes away.
+	Gone, Removable bool
+}
+
+func (c contract2Row) StateClass() string {
+	switch c.State {
+	case contract.InstallRunning:
+		return "status-enabled"
+	case contract.InstallStopped:
+		return "status-off"
+	}
+	return "status-warn"
+}
+
+func (c contract2Row) StateText() string {
+	text := c.State
+	if text == contract.InstallAsksMore {
+		return "asks for more: " + c.Why
+	}
+	if c.Why != "" {
+		text += ", " + c.Why
+	}
+	return text
+}
+
+// contract2State is the state of a plugin monbooru runs on a token of its
+// own, and why when that needs a word.
+func (s *Server) contract2State(e plugins.Effective) (state, why string) {
+	switch run := s.peers.State(e.Name); {
+	case run == contract.InstallStopped:
+		if more := e.More(); !more.Empty() {
+			return contract.InstallAsksMore, plugins.Names(more)
+		}
+		return contract.InstallStopped, ""
+	case run == contract.InstallRunning && s.peers.Hello(e.Name):
+		return contract.InstallRunning, ""
+	case run == contract.InstallRunning || run == contract.InstallStarting:
+		return contract.InstallStarting, ""
+	default:
+		return contract.InstallFailing, run
+	}
+}
+
+func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
+	if e.Contract < 2 && e.Folder < 2 {
+		return nil
+	}
+	row := &contract2Row{Removable: s.removable(e), Warnings: e.Launch.Warnings, Gone: e.Dir == "" && !s.pairedWith(e.Name)}
+	m, shown := e.Approved()
+	if e.Contract2() {
+		m, shown = e.Launch.Manifest, true
+		row.State, row.Why = s.contract2State(e)
+		row.Command = e.CommandLine()
+	}
+	if shown {
+		asks := plugins.ConsentFor(m)
+		row.Asks = &asks
+	}
+	return row
+}

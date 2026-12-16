@@ -2681,6 +2681,8 @@ dialog input[type="file"] { max-width: 100%; }
 .worker-table th.cell-action { padding-right: 8px; }
 .peer-line { margin-top: 4px; font-size: 12px; }
 .peer-label { display: inline-block; min-width: 64px; color: var(--fg-dim); }
+.plugin-ask { display: flex; }
+.plugin-ask .peer-label { flex: none; }
 #plugins .peer-row .field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 0 8px; margin: 4px 0 0; font-size: 12px; }
 #plugins .peer-row .field label { margin-bottom: 0; }
 #plugins .peer-row .field input[type="text"] { max-width: none; }

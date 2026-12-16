@@ -22,6 +22,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 type Config struct {
@@ -121,8 +122,24 @@ type PluginConfig struct {
 	PeerToken string `toml:"peer_token,omitempty"`
 	Paused    bool   `toml:"paused,omitempty"`
 	// Boot-start switch for a plugin found under the plugins folder.
-	Enabled bool           `toml:"enabled,omitempty"`
-	Buttons []PluginButton `toml:"button,omitempty"`
+	Enabled bool `toml:"enabled,omitempty"`
+	// Contract and Manifest are what the operator approved for a contract 2
+	// plugin, the manifest as its JSON; a contract 1 block holds neither.
+	Contract int            `toml:"contract,omitempty"`
+	Manifest string         `toml:"manifest,omitempty"`
+	Buttons  []PluginButton `toml:"button,omitempty"`
+	// Settings is replaced whole, never written into: snapshots share it.
+	Settings map[string]any `toml:"settings,omitempty"`
+}
+
+// Approved is the approved copy of the manifest. Load drops one that no
+// longer reads, so false is a plugin nobody approved yet.
+func (p PluginConfig) Approved() (plugin.Manifest, bool) {
+	if p.Contract < 2 || p.Manifest == "" {
+		return plugin.Manifest{}, false
+	}
+	m, r := plugin.ParseJSON([]byte(p.Manifest))
+	return m, r.Err() == nil
 }
 
 type PluginButton struct {
@@ -1172,6 +1189,14 @@ func dropInvalidPlugins(cfg *Config) {
 	})
 	for i := range cfg.Plugins {
 		p := &cfg.Plugins[i]
+		if p.Contract >= 2 {
+			p.Buttons = nil
+			if _, ok := p.Approved(); !ok {
+				logx.Warnf("config: the approval of plugin %q cannot be read: it waits for Enable again", p.Name)
+				p.Contract, p.Manifest = 0, ""
+			}
+			continue
+		}
 		p.Buttons = slices.DeleteFunc(p.Buttons, func(b PluginButton) bool {
 			if err := ValidatePluginButton(b); err != nil {
 				logx.Warnf("config: dropping a button on plugin %q: %v", p.Name, err)

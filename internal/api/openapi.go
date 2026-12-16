@@ -108,6 +108,14 @@ func buildSpec(baseURL string) map[string]any {
 					"category": map[string]any{"type": "string", "description": "A built-in category the label goes to; absent drops the label"},
 					"name":     map[string]any{"type": "string", "description": "The tag name it becomes; absent keeps the label"},
 				}),
+				"PluginHello": objectSchema([]string{"contract", "settings", "slots", "blocks", "events", "providers"}, map[string]any{
+					"contract":  map[string]any{"type": "integer", "description": "The plugin contract this monbooru speaks"},
+					"settings":  map[string]any{"type": "object", "additionalProperties": true, "description": "The plugin's settings, secrets included"},
+					"slots":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots a manifest can name here"},
+					"blocks":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The block types a panel can hold here"},
+					"events":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The event types a manifest can name here"},
+					"providers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots monbooru asks the plugin for something through"},
+				}),
 				"InstallState": objectSchema([]string{"allowed"}, map[string]any{
 					"allowed":        map[string]any{"type": "boolean", "description": "false while installs are off on monloader's row; nothing else is sent then"},
 					"version":        map[string]any{"type": "string"},
@@ -126,8 +134,8 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"InstallPlugin": objectSchema(nil, map[string]any{
 					"name":   map[string]any{"type": "string"},
-					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing}},
-					"reason": map[string]any{"type": "string", "description": "Why it is failing, or withdrawn by the registry for one turned off that the kept manifest withdraws"},
+					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallStarting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing, contract.InstallAsksMore}, "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved"},
+					"reason": map[string]any{"type": "string", "description": "Why it is failing, what it asks for more, or withdrawn by the registry for one turned off that the kept manifest withdraws"},
 				}),
 				"PluginAsset": objectSchema(nil, map[string]any{
 					"url":    map[string]any{"type": "string"},
@@ -1014,12 +1022,13 @@ func buildSpec(baseURL string) map[string]any {
 						"version":          map[string]any{"type": "string", "description": "The client's version, shown on its pairing card"},
 						"buttons":          map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "A plugin's buttons"},
 						"contract":         map[string]any{"type": "integer", "description": "The plugin contract the client speaks"},
+						"manifest":         map[string]any{"type": "object", "description": "What a contract 2 plugin that runs on its own asks for: the keys of plugin.toml without the launch line. Its grants are the token's scopes; requested_scopes and buttons are not read"},
 					})),
 					map[string]any{
 						"200": resp("Filed for the operator to approve in Settings", "#/components/schemas/PairAccepted"),
 						"400": resp("No JSON body or app, or an invalid offer (invalid_request)", "#/components/schemas/Error"),
 						"403": resp("CORS: origin not allowed (forbidden)", "#/components/schemas/Error"),
-						"409": resp("A plugin contract newer than this monbooru's (contract_unsupported)", "#/components/schemas/Error"),
+						"409": resp("A plugin contract newer than this monbooru's (contract_unsupported), or the name of a contract 2 plugin monbooru runs (managed_plugin)", "#/components/schemas/Error"),
 						"429": resp("Too many pending pairing requests (too_many_requests)", "#/components/schemas/Error"),
 					})),
 			},
@@ -1130,6 +1139,22 @@ func buildSpec(baseURL string) map[string]any {
 						})}}},
 					}),
 			},
+			"/plugin/hello": map[string]any{
+				"post": opBody("Say where a plugin monbooru runs answers", "pluginHello",
+					nil,
+					jsonBodySchema(true, objectSchema([]string{"base", "peer_token"}, map[string]any{
+						"base":       map[string]any{"type": "string", "description": "The address the plugin serves on, on this machine: http://127.0.0.1:PORT"},
+						"peer_token": map[string]any{"type": "string", "description": "The secret monbooru sends as bearer on every call to the plugin"},
+						"version":    map[string]any{"type": "string", "maxLength": 32},
+					})),
+					map[string]any{
+						"200": resp("monbooru calls the plugin from now on", "#/components/schemas/PluginHello"),
+						"400": resp("base is not an address of this machine, peer_token is missing, or version is too long", "#/components/schemas/Error"),
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token monbooru gave a plugin it runs, MONBOORU_TOKEN (no_plugin)", "#/components/schemas/Error"),
+						"409": resp("The address of an earlier hello still answers (already_running)", "#/components/schemas/Error"),
+					}),
+			},
 			"/install": map[string]any{
 				"get": op("Read what monloader may install here", "installState",
 					nil,
@@ -1175,7 +1200,7 @@ func buildSpec(baseURL string) map[string]any {
 				"post": op("Remove an installed plugin", "removePlugin",
 					[]map[string]any{pathParam("name", "The plugin's folder name")},
 					map[string]any{
-						"204": map[string]any{"description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go"},
+						"204": map[string]any{"description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go. The code folder alone goes: the tags, data and settings of a contract 2 plugin stay until Remove on its row in Settings -> Plugins"},
 						"404": resp("No such plugin folder", "#/components/schemas/Error"),
 						"409": resp("running: stop it first", "#/components/schemas/Error"),
 					}),

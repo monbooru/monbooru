@@ -1,0 +1,114 @@
+package web
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/shared/pairing"
+)
+
+const selfManifest = `{"contract":2,"version":"0.2.0","grants":["read","infer"],"models":["m"],"events":["image.added"],
+	"slot":[{"id":"page","slot":"nav","label":"Notes","path":"/"},{"id":"box","slot":"tag-panel","label":"Notes of a tag","path":"/t/{tag}"}],
+	"settings":{"word":{"type":"text","label":"Word"}}}`
+
+func offerAs(srv *Server, body string) *httptest.ResponseRecorder {
+	return send(srv, "POST", "/api/v1/pair/request", "", []byte(body))
+}
+
+func TestAnOfferUnderAManagedContract2NameIsRefused(t *testing.T) {
+	srv := newTestServer(t)
+	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	plugintest.Write(t, srv.pluginsDir(), "broken", "contract = 2\ngrants = [\"root\"]\n")
+	plugintest.Write(t, srv.pluginsDir(), "old", "contract = 1\n")
+	for body, want := range map[string]int{
+		`{"app":"quality","url":"http://p:1"}`:                                              http.StatusConflict,
+		`{"app":"Quality","url":"http://p:1","contract":1}`:                                 http.StatusConflict,
+		`{"app":"quality","url":"http://p:1","contract":2,"manifest":` + selfManifest + `}`: http.StatusConflict,
+		`{"app":"broken","url":"http://p:1"}`:                                               http.StatusConflict,
+		`{"app":"old","url":"http://p:1","contract":2,"manifest":` + selfManifest + `}`:     http.StatusConflict,
+		`{"app":"old","url":"http://p:1","contract":1}`:                                     http.StatusOK,
+	} {
+		w := offerAs(srv, body)
+		if want == http.StatusConflict {
+			refusedWith(t, w, want, "managed_plugin")
+			continue
+		}
+		mustCode(t, w, want)
+	}
+	if pending := srv.pairs.ListPending(); len(pending) != 1 || pending[0].App != "old" {
+		t.Errorf("pending = %+v, want no card for a plugin monbooru runs", pending)
+	}
+}
+
+func TestAContract2OfferIsRefusedForWhatItsManifestSays(t *testing.T) {
+	srv := newTestServer(t)
+	for name, body := range map[string]string{
+		"no manifest":      `{"app":"notes","url":"http://p:1","contract":2}`,
+		"an unknown grant": `{"app":"notes","url":"http://p:1","contract":2,"manifest":{"contract":2,"grants":["root"]}}`,
+		"contract 1 in it": `{"app":"notes","url":"http://p:1","contract":2,"manifest":{"contract":1}}`,
+		"no object":        `{"app":"notes","url":"http://p:1","contract":2,"manifest":"x"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			refusedWith(t, offerAs(srv, body), http.StatusBadRequest, pairing.CodeInvalidRequest)
+		})
+	}
+	refusedWith(t, offerAs(srv, `{"app":"notes","url":"http://p:1","contract":3,"manifest":{"contract":3}}`), http.StatusConflict, "contract_unsupported")
+}
+
+func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer up.Close()
+	srv := newTestServer(t)
+	body := `{"app":"notes","url":"` + up.URL + `","contract":2,"peer_token":"mine","requested_scopes":["delete"],
+		"buttons":[{"slot":"no such slot"}],"manifest":` + selfManifest + `}`
+	req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:1"
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, req)
+	mustCode(t, w, http.StatusOK)
+
+	card := do(srv, "GET", "/internal/plugins/pairing").Body.String()
+	for _, want := range []string{"read the library; run models on your workers", ">m<", "images added", "&#34;Notes&#34;, page in the top menu; &#34;Notes of a tag&#34;, box on the tag page",
+		"Its pages run inside monbooru with your session."} {
+		wantIn(t, card, want)
+	}
+	id := srv.pairs.ListPending()[0].ID
+	pairApprove(srv, id)
+	_, st := pairStatus(t, srv, id)
+	tok := ownToken(srv, "notes")
+	if tok == nil || tok.Class != apitoken.ClassPluginPaired || !slices.Equal(tok.Scopes, []string{"read"}) || tok.Name != "notes (paired)" {
+		t.Fatalf("token = %+v", tok)
+	}
+
+	again, err := config.LoadWithDefaults(srv.configPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.Close()
+	srv = newTestServerWith(t, false, func(c *config.Config) { c.Plugins, c.Auth.Tokens = again.Plugins, again.Auth.Tokens })
+	if p, _ := srv.plugin("notes"); srv.pluginBase(p) != up.URL {
+		t.Errorf("base = %q, want the offer's callback", srv.pluginBase(p))
+	}
+	if code := galleriesAs(srv, st["token"]); code != http.StatusOK {
+		t.Errorf("after a restart the token answers %d", code)
+	}
+	p, _ := srv.plugin("notes")
+	m, ok := p.Approved()
+	if !ok || len(m.Slots) != 2 || m.Slots[1].Slot != "tag-panel" || len(m.Settings) != 1 || p.PeerToken != "mine" || len(p.Buttons) != 0 {
+		t.Errorf("approved = %+v %v, block %+v", m, ok, p)
+	}
+
+	mustCode(t, offerAs(srv, `{"app":"notes","url":"`+up.URL+`","peer_token":"new"}`), http.StatusOK)
+	id = srv.pairs.ListPending()[0].ID
+	srv.pairs.SetState(id, pairing.Approved)
+	pairStatus(t, srv, id)
+	if p, _ := srv.plugin("notes"); p.Contract != 0 || p.Manifest != "" || ownToken(srv, "notes").Class != "" {
+		t.Errorf("block = %+v", p)
+	}
+}
