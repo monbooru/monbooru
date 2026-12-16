@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
@@ -25,15 +26,37 @@ const (
 // tokenRevokeNotes is what revoking a token of each class also does. The
 // shared token table reads it as RevokeNotes; an app without classed
 // tokens passes none.
-func tokenRevokeNotes() map[string]string { return map[string]string{api.BooruClass: booruRevokeNote} }
+func tokenRevokeNotes() map[string]string {
+	return map[string]string{
+		api.BooruClass:       booruRevokeNote,
+		apitoken.ClassPlugin: "This turns the plugin off. Enable gives it a new token.",
+	}
+}
+
+// shownTokens reads a plugin's own token as one of a feature, not as a
+// pairing: there is no other side to pair again.
+func shownTokens(list apitoken.List) apitoken.List {
+	out := slices.Clone(list)
+	for i := range out {
+		if out[i].Class == apitoken.ClassPlugin {
+			out[i].Paired = ""
+		}
+	}
+	return out
+}
 
 // The feature a token's class says manages it, or "" for one the
 // operator manages.
 func (s *Server) tokenManagedBy(id string) string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	if t := s.cfg.Auth.Tokens.ByID(id); t != nil && t.Class == api.BooruClass {
+	t := s.cfg.Auth.Tokens.ByID(id)
+	switch {
+	case t == nil:
+	case t.Class == api.BooruClass:
 		return booruManagedBy
+	case t.Class == apitoken.ClassPlugin:
+		return "the plugin " + t.Paired
 	}
 	return ""
 }
@@ -46,6 +69,7 @@ type booruAddress struct {
 
 type booruEndpointsView struct {
 	Exists    bool
+	TokenID   string
 	Addresses []booruAddress
 	// Why a phone could not reach the addresses, if it could not.
 	Unreachable string
@@ -60,7 +84,7 @@ func (s *Server) booruEndpoints(r *http.Request) booruEndpointsView {
 	if tok == nil {
 		return booruEndpointsView{}
 	}
-	v := booruEndpointsView{Exists: true}
+	v := booruEndpointsView{Exists: true, TokenID: tok.ID}
 	origin := s.browserOrigin(r)
 	for _, g := range c.Galleries {
 		v.Addresses = append(v.Addresses, booruAddress{Gallery: g.Name, URL: origin + api.BooruPath(g.Name, api.BooruKey(tok.TokenHash, g.Name)), On: g.Booru})
@@ -118,29 +142,6 @@ func (s *Server) settingsBooruEndpointCreate(w http.ResponseWriter, r *http.Requ
 	}
 	logx.Infof("settings: Danbooru compatible endpoint created from %s", session.ClientIP(r))
 	writeInlineFlash(w, "ok", "Danbooru compatible endpoint created. Turn on the galleries to share.")
-	s.renderAuthTokensOOB(w, r)
-}
-
-// Removing the endpoint is revoking its token.
-func (s *Server) settingsBooruEndpointRemove(w http.ResponseWriter, r *http.Request) {
-	var removed bool
-	err := s.withConfig(func(c *config.Config) error {
-		if tok := c.Auth.Tokens.ByClass(api.BooruClass); tok != nil {
-			removed = c.Auth.Tokens.Remove(tok.ID)
-		}
-		closeBooruEndpointIfGone(c)
-		return nil
-	})
-	if err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	if !removed {
-		writeInlineFlash(w, "err", "There is no Danbooru compatible endpoint.")
-		return
-	}
-	logx.Infof("settings: Danbooru compatible endpoint removed from %s", session.ClientIP(r))
-	writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed, its addresses are disabled.")
 	s.renderAuthTokensOOB(w, r)
 }
 

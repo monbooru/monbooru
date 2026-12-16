@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/pairing"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
@@ -147,6 +148,31 @@ func TestAddAWorkerByAddressOnceItAnswersWithItsToken(t *testing.T) {
 	}
 }
 
+func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
+	p := healthPeer(t)
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
+	addr := tagger.CurrentPool().Workers()[0].URL
+	pending := workerOffer(t, srv, p, "rented")
+	approved := workerOffer(t, srv, p, "rented-too")
+	srv.pairs.SetState(approved, pairing.Approved)
+	other := workerOffer(t, srv, p, "laptop")
+	for _, name := range []string{"rented", "rented-too"} {
+		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {addr}, "token": {"tok"}})
+		if w.Header().Get("HX-Refresh") != "true" {
+			t.Fatalf("add %s: %s", name, w.Body.String())
+		}
+	}
+	for _, id := range []string{pending, approved} {
+		if _, ok := srv.pairs.Get(id); ok {
+			t.Errorf("request %s is still there", id)
+		}
+	}
+	if _, ok := srv.pairs.Get(other); !ok {
+		t.Error("the offer under another name was dropped")
+	}
+}
+
 func TestAnOnDemandWorkerShowsAsleepAndIsOfferedUnticked(t *testing.T) {
 	srv := newTestServer(t)
 	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"}, tagger.WorkerDef{Name: "rented", OnDemand: true})
@@ -174,4 +200,44 @@ func TestAnOnDemandWorkerShowsAsleepAndIsOfferedUnticked(t *testing.T) {
 	if msg := srv.jobs.Get().Summary; !strings.Contains(msg, "(rented 1) in ") || !strings.HasSuffix(msg, " s") {
 		t.Errorf("the job on a started worker ended on %q, want its time", msg)
 	}
+}
+
+func TestAnOnDemandWorkerAddedByAddressCanBeNamedAtOnce(t *testing.T) {
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
+	addr := tagger.CurrentPool().Workers()[0].URL
+	srv.cfgMu.Lock()
+	srv.cfg.Workers = []config.WorkerConfig{{Name: "gpu-box", URL: addr, Token: "tok"}}
+	srv.cfgMu.Unlock()
+	srv.pool = tagger.CurrentPool()
+	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"tok"}, "on_demand": {"on"}})
+	mustCode(t, w, http.StatusOK)
+	if w.Header().Get("HX-Refresh") != "true" {
+		t.Fatalf("add: %s", w.Body.String())
+	}
+	_, body := getBody(t, srv, "/")
+	wantIn(t, workerBox(t, body, "rented"), `data-holds="wd14"`)
+}
+
+func TestAddNamesTheGatewayWhenATokenForItWasTyped(t *testing.T) {
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
+	addr := tagger.CurrentPool().Workers()[0].URL
+	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"wrong"}, "gateway_token": {"key"}})
+	wantIn(t, w.Body.String(), "The worker at "+addr+" or its gateway refused the token.")
+}
+
+func TestTheAutotagDialogSaysWhichTaggersShareACall(t *testing.T) {
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"}, tagger.WorkerDef{Name: "laptop"})
+	_, body := getBody(t, srv, "/")
+	_, radio, ok := strings.Cut(body, `name="tagger_name" value="wd14"`)
+	if !ok {
+		t.Fatal("no radio for wd14")
+	}
+	radio, _, _ = strings.Cut(radio, ">")
+	if key := tagger.CallKey("wd14"); key == "" || !strings.Contains(radio, `data-call="`+key+`"`) {
+		t.Errorf("radio carries %q, want the call key %q", radio, key)
+	}
+	wantIn(t, body, `id="batch-autotag-workers" onchange="if (event.target.hasAttribute('data-local')) hintAutotagWorkers(); else updateAutotagWorkers()"`)
 }

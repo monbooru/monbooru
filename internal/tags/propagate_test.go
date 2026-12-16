@@ -94,9 +94,9 @@ func TestPropagateImplication_StopsWhenCancelled(t *testing.T) {
 	parent := mkTagID(t, svc, "cancel_parent", general)
 	mustAddTag(t, svc, insertTestImage(t, database, "cancel_img"), parent, false, nil)
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	p, err := svc.PropagateImplication(ctx, parent, nil)
-	if err == nil && (!p.Cancelled || len(p.Walked) != 0) {
-		t.Errorf("walk %+v, want it stopped before the first chunk", p)
+	defer cancel()
+	p, err := svc.PropagateImplication(ctx, parent, func(int, int) { cancel() })
+	if err != nil || !p.Cancelled || len(p.Walked) != 0 {
+		t.Errorf("walk %+v, %v, want it stopped before the first chunk", p, err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 )
 
@@ -46,6 +47,26 @@ func TestBearerAuthEnforcesEachScopeArm(t *testing.T) {
 		wantCode(t, w, tc.want)
 		if tc.want == http.StatusForbidden && !strings.Contains(w.Body.String(), "insufficient_scope") {
 			t.Errorf("%s: body = %s, want insufficient_scope", tc.name, w.Body.String())
+		}
+	}
+}
+
+func TestAuthHandsTheHandlerItsToken(t *testing.T) {
+	h := newBareHandler(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+		cfg.Auth.Tokens = []apitoken.Token{
+			{ID: "own", Name: "own", TokenHash: apitoken.Hash("own-token"), Scopes: []string{config.ScopeRead}},
+			{ID: "peer", Name: "simple-edit (paired)", TokenHash: apitoken.Hash("peer-token"), Scopes: []string{config.ScopeRead}, Paired: "simple-edit"},
+		}
+	})
+	for secret, want := range map[string]string{"own-token": "own|", "peer-token": "peer|simple-edit"} {
+		req := httptest.NewRequest("GET", "/api/v1/tags", nil)
+		req.Header.Set("Authorization", "Bearer "+secret)
+		w := httptest.NewRecorder()
+		h.auth(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(plugins.TokenOf(r).ID + "|" + plugins.Of(r)))
+		})(w, req)
+		if got := w.Body.String(); got != want {
+			t.Errorf("%s: got %q, want %q", secret, got, want)
 		}
 	}
 }

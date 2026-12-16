@@ -56,7 +56,7 @@ func TestBootstrap(t *testing.T) {
 
 	tables := []string{
 		"tag_categories", "tags", "tag_notes",
-		"images", "image_paths", "image_tags",
+		"images", "image_paths", "image_tags", "collections",
 		"sd_metadata", "comfyui_metadata", "manga_metadata", "saved_searches",
 	}
 	for _, tbl := range tables {
@@ -64,6 +64,41 @@ func TestBootstrap(t *testing.T) {
 		if n == 0 {
 			t.Errorf("table %q not found after Bootstrap", tbl)
 		}
+	}
+}
+
+func TestBootstrap_AnalysesImagesInFullWhenAnIndexHasNoStats(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stats.db")
+	first, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustBootstrap(t, first)
+	for i := range 2000 {
+		mustExec(t, first.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size, is_inbox) VALUES (?, ?, 'png', 1, ?)`,
+			fmt.Sprint("sha", i), fmt.Sprint("/g/", i), i%2)
+	}
+	_ = first.Close()
+
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = again.Close() }()
+	mustBootstrap(t, again)
+
+	var stat string
+	if err := again.Read.QueryRow(`SELECT stat FROM sqlite_stat1 WHERE tbl = 'images' AND idx = 'idx_images_missing'`).Scan(&stat); err != nil {
+		t.Fatal(err)
+	}
+	if stat != "2000 2000" {
+		t.Errorf("idx_images_missing stat = %q, want the full-scan %q", stat, "2000 2000")
+	}
+	if n := countRows(t, again, "sqlite_stat4 WHERE tbl = 'images'"); n == 0 {
+		t.Error("no stat4 samples for images: the start-up analyse sampled")
+	}
+	if n := countRows(t, again, "pragma_index_list('images') il WHERE NOT EXISTS (SELECT 1 FROM sqlite_stat1 s WHERE s.tbl = 'images' AND s.idx = il.name)"); n != 0 {
+		t.Errorf("%d images indexes still have no stat1 row", n)
 	}
 }
 
@@ -1146,5 +1181,132 @@ func TestBootstrap_ReplacesTheGlobalTagTriggersOfAnEarlierBuild(t *testing.T) {
 		if _, err := db.Write.Exec(noteUpsert, body); err != nil {
 			t.Fatalf("note %q after a bootstrap: %v", body, err)
 		}
+	}
+}
+
+func TestBootstrap_ACategoryRenameRecordsTheGlobalTagOfAnAliasInIt(t *testing.T) {
+	db := openTestDB(t)
+	mustBootstrap(t, db)
+	mustExec(t, db.Write, `DROP TRIGGER trg_tag_categories_global_au;
+		CREATE TRIGGER trg_tag_categories_global_au AFTER UPDATE OF name ON tag_categories WHEN NEW.name != OLD.name
+		BEGIN
+			INSERT INTO global_tag_changes (tag_id, name, category)
+			SELECT t.id, t.name, OLD.name FROM tags t
+			 WHERE t.category_id = NEW.id AND t.is_global = 1 AND t.is_alias = 0 AND NOT EXISTS (SELECT 1 FROM global_tag_applying)
+			   AND NOT EXISTS (SELECT 1 FROM global_tag_changes WHERE tag_id = t.id);
+		END`)
+	mustExec(t, db.Write, `INSERT INTO tag_categories (id, name) VALUES (50, 'studio')`)
+	mustExec(t, db.Write, `INSERT INTO tags (id, name, category_id, is_global) VALUES (101, 'animation', (SELECT id FROM tag_categories WHERE name = 'general'), 1)`)
+	mustExec(t, db.Write, `INSERT INTO tags (id, name, category_id, is_alias, canonical_tag_id) VALUES (110, 'anim', 50, 1, 101), (111, 'animu', 50, 1, 101)`)
+	mustExec(t, db.Write, `DELETE FROM global_tag_changes`)
+
+	mustBootstrap(t, db)
+	mustExec(t, db.Write, `UPDATE tag_categories SET name = 'maker' WHERE id = 50`)
+	if got := globalChanges(t, db); !slices.Equal(got, []string{"101 general:animation"}) {
+		t.Errorf("recorded %v, want the global tag the aliases point at", got)
+	}
+	removals, err := QueryStrings(db.Read, `SELECT tag_id || ' ' || kind || ' ' || category || ':' || name FROM global_tag_removals ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"101 alias studio:anim", "101 alias studio:animu"}; !slices.Equal(removals, want) {
+		t.Errorf("removals = %v, want %v", removals, want)
+	}
+}
+
+func openRelease(t *testing.T, version string) *DB {
+	t.Helper()
+	dump, err := os.ReadFile(filepath.Join("testdata", version+"-schema.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := openTestDB(t)
+	mustExec(t, d.Write, string(dump))
+	return d
+}
+
+const seedImageRows = `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES
+	(1, 'a', '/g/a.png', 'png', 1), (2, 'b', '/g/b.png', 'png', 1), (3, 'c', '/g/c.png', 'png', 1)`
+
+func collectionRows(t *testing.T, d *DB) map[string]int64 {
+	t.Helper()
+	type row struct {
+		name string
+		id   int64
+	}
+	rows, err := QueryAll(d.Read, ScanRow(func(r *row) []any { return []any{&r.name, &r.id} }), `SELECT name, id FROM collections`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int64{}
+	for _, r := range rows {
+		out[r.name] = r.id
+	}
+	return out
+}
+
+func TestBootstrap_AnOlderLibrarysCollectionsGetIDs(t *testing.T) {
+	d := openRelease(t, "v1.25.1")
+	mustExec(t, d.Write, seedImageRows)
+	mustExec(t, d.Write, `INSERT INTO image_collections (image_id, name, position) VALUES (1, 'Beach', 1), (2, 'beach', 2), (3, 'Alps', NULL)`)
+	mustExec(t, d.Write, `UPDATE images SET is_missing = 1 WHERE id = 3`)
+	counts := func() []string {
+		t.Helper()
+		out, err := QueryStrings(d.Read, `SELECT name || ' ' || visible_count FROM collection_counts ORDER BY name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := counts()
+	mustBootstrap(t, d)
+	if got := counts(); !slices.Equal(got, before) {
+		t.Errorf("counts = %v, want %v", got, before)
+	}
+	ids := collectionRows(t, d)
+	if len(ids) != 2 || ids["Beach"] == 0 || ids["Alps"] == 0 {
+		t.Fatalf("collections = %v, want an id for Beach and Alps", ids)
+	}
+	mustBootstrap(t, d)
+	if again := collectionRows(t, d); again["Beach"] != ids["Beach"] || again["Alps"] != ids["Alps"] {
+		t.Errorf("a reboot changed the ids: %v, then %v", ids, again)
+	}
+}
+
+func TestCollectionRowsFollowTheirMembers(t *testing.T) {
+	d := openTestDB(t)
+	mustBootstrap(t, d)
+	mustExec(t, d.Write, seedImageRows)
+	mustExec(t, d.Write, `INSERT OR IGNORE INTO image_collections (image_id, name) VALUES (1, 'Old'), (2, 'Old')`)
+	old := collectionRows(t, d)["Old"]
+
+	mustExec(t, d.Write, `UPDATE image_collections SET name = 'New' WHERE image_id = 1`)
+	split := collectionRows(t, d)
+	if split["Old"] != old || split["New"] == 0 || split["New"] == old {
+		t.Fatalf("after a split: %v, want Old still %d and New apart", split, old)
+	}
+	mustExec(t, d.Write, `UPDATE image_collections SET name = 'new' WHERE name = 'New'`)
+	if got := collectionRows(t, d); got["new"] != split["New"] {
+		t.Errorf("after a recase: %v, want new under %d", got, split["New"])
+	}
+	mustExec(t, d.Write, `DELETE FROM images WHERE id = 2`)
+	if got := collectionRows(t, d); len(got) != 1 {
+		t.Errorf("deleting the last member's image left %v", got)
+	}
+	mustExec(t, d.Write, `INSERT INTO image_collections (image_id, name) VALUES (3, 'Old')`)
+	if got := collectionRows(t, d)["Old"]; got <= split["New"] {
+		t.Errorf("a name used again got id %d, want a new one", got)
+	}
+}
+
+func TestBootstrapSettlesARenameKilledHalfWay(t *testing.T) {
+	d := openTestDB(t)
+	mustBootstrap(t, d)
+	mustExec(t, d.Write, seedImageRows)
+	mustExec(t, d.Write, `INSERT INTO image_collections (image_id, name) VALUES (1, 'Old'), (2, 'Old')`)
+	mustExec(t, d.Write, `UPDATE collections SET name = 'New'; UPDATE image_collections SET name = 'New' WHERE image_id = 1`)
+	mustBootstrap(t, d)
+	if got := collectionRows(t, d); len(got) != 2 || got["Old"] == 0 || got["New"] == 0 {
+		t.Errorf("collections = %v, want Old and New", got)
 	}
 }

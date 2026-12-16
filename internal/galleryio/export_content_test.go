@@ -136,7 +136,7 @@ func TestLightManifest_AGeneralNameWithAColonComesBackGeneral(t *testing.T) {
 	if !strings.Contains(buf.String(), `"general:meta:highres"`) {
 		t.Fatalf("manifest = %s, want the general name qualified", buf.String())
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(cx), "json", &buf, testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(cx), "json", &buf); err != nil {
 		t.Fatal(err)
 	}
 	if countRows(t, cx.DB, "image_tags it JOIN tags t ON t.id = it.tag_id JOIN tag_categories c ON c.id = t.category_id WHERE it.image_id = ? AND c.name = 'meta' AND t.name = 'highres'", imgID) != 0 {
@@ -160,7 +160,7 @@ func TestMergeGalleryLightJSON_AppliesTagsBySha(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := MergeGallery(context.Background(), libGallery(cx), "json", bytes.NewReader(body), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(cx), "json", bytes.NewReader(body)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	got := imageTagNames(t, cx, imgID)
@@ -243,7 +243,7 @@ func TestApplyLightReplace_AFailureBeforeTheInstallKeepsTheLiveGallery(t *testin
 		t.Fatal(err)
 	}
 
-	plantWALDir := func() error { return os.MkdirAll(filepath.Join(cx.DBPath+"-wal", "x"), 0o755) }
+	plantWALDir := ReplaceRun{Quiesce: func() error { return os.MkdirAll(filepath.Join(cx.DBPath+"-wal", "x"), 0o755) }}
 
 	mf := LightManifest{Version: LightManifestVersion}
 	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, plantWALDir); err == nil {
@@ -314,6 +314,32 @@ func TestApplyLightReplace_SkipsAMissingEntryWhoseTypeCannotBeTold(t *testing.T)
 	}
 	if n := countRows(t, database, "images WHERE canonical_path LIKE '%gone.jfif'"); n != 0 {
 		t.Errorf("rows for gone.jfif = %d, want the entry skipped", n)
+	}
+}
+
+func TestApplyLightReplace_ASecondMissingPathOfOneShaIsACopy(t *testing.T) {
+	cx := newGallery(t, t.TempDir(), "stock")
+	if err := cx.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.Repeat("a", 64)
+	mf := LightManifest{Version: LightManifestVersion, Images: []LightManifestImage{
+		{SHA256: sha, Path: "a.png", Tags: []string{"x"}},
+		{SHA256: sha, Path: "b.png", Tags: []string{"y"}},
+	}}
+	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, noQuiesce); err != nil {
+		t.Fatalf("ApplyLightReplace: %v", err)
+	}
+	database, err := db.Open(cx.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	if n := countRows(t, database, "image_paths WHERE is_canonical = 1"); n != 1 {
+		t.Errorf("canonical paths = %d, want 1", n)
+	}
+	if n := countRows(t, database, "image_paths WHERE is_canonical = 0 AND path LIKE '%b.png'"); n != 1 {
+		t.Errorf("copy paths for b.png = %d, want 1", n)
 	}
 }
 

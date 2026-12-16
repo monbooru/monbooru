@@ -14,9 +14,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
@@ -49,19 +51,20 @@ type settingsData struct {
 	CPUCount           int
 	ScheduleModes      []scheduleModeRow
 	PluginPairing      map[string]any
-	PluginsPending     int
 	PluginRows         []pluginRowView
-	PluginsDir         string
-	Themes             themeCluster
-	ThemesDir          string
+	Themes             webui.ThemeCluster
 	DesktopProfile     bool
 	DesktopFolders     []string
 	Desktop            desktop.Integration
 	DesktopPower       webui.DesktopPower
-	PluginsRepoURL     string
-	BooruEndpoints     booruEndpointsView
-	TokenRevokeNotes   map[string]string
-	UploadFolder       webui.FolderPicker
+	// MLRegistry is monloader's Registry tab, when monloaderPages allows it.
+	MLRegistry       string
+	TaggerUnknown    string
+	BooruEndpoints   booruEndpointsView
+	Tokens           apitoken.List
+	TokenRevokeNotes map[string]string
+	UploadFolder     webui.FolderPicker
+	DataFree         int64
 }
 
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
@@ -78,7 +81,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	catalog := tagger.LoadCatalog()
 	s.reconcileTaggers()
 	cfg := s.cfgSnapshot()
-	taggers := tagger.AvailableTaggers(cfg)
+	taggers := tagger.DiscoverTaggers(cfg)
 	taggerByName := map[string]tagger.TaggerStatus{}
 	for _, t := range taggers {
 		taggerByName[t.Name] = t
@@ -95,6 +98,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		row.Name = e.Name
 		row.Supported = true
 		row.Description = e.Description
+		for _, f := range e.Files {
+			row.Size += f.Size
+		}
 		row.Gated = e.Gated
 		row.HostCommand = e.Command
 		if e.Command != "" {
@@ -109,6 +115,10 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		unsupportedRows = append(unsupportedRows, s.installedTaggerRow(t, totalGalleries, nil))
 	}
 	taggerRows := append(supportedRows, unsupportedRows...)
+	unknown := r.URL.Query().Get("tagger")
+	if slices.ContainsFunc(taggerRows, func(row taggerRow) bool { return row.Installed && row.Name == unknown }) {
+		unknown = ""
+	}
 	workers := s.workersView()
 	s.renderTemplate(w, "settings.html", settingsData{
 		baseData:           base,
@@ -120,6 +130,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		ScheduleScope:      scheduleScopeView(cfg, taggers, base.MonloaderPaired),
 		ScheduleAutotag:    scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
 		Stats:              s.gatherStats(),
+		DataFree:           dataFree(cfg.Paths.DataPath),
 		ExecutionProviders: config.ExecutionProviders,
 		Workers:            workers,
 		LocalRunning:       s.local.running(),
@@ -128,26 +139,19 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		CPUCount:           runtime.NumCPU(),
 		ScheduleModes:      scheduleModeRows(),
 		PluginPairing:      panel,
-		PluginsPending:     panel["PluginsPending"].(int),
 		PluginRows:         s.pluginRows(),
-		PluginsDir:         s.pluginsDir(),
-		Themes:             s.themeCluster(),
-		ThemesDir:          s.themesDir(),
+		Themes:             s.themes.Cluster(),
 		DesktopProfile:     s.desktopLocal(r),
 		DesktopFolders:     s.availableFolders(),
 		Desktop:            s.desktopIntegration(),
 		DesktopPower:       s.desktopPower(r),
-		PluginsRepoURL:     pluginsRepoURL(RepoURL),
+		MLRegistry:         s.monloaderRegistry(),
+		TaggerUnknown:      unknown,
 		BooruEndpoints:     s.booruEndpoints(r),
+		Tokens:             shownTokens(cfg.Auth.Tokens),
 		TokenRevokeNotes:   tokenRevokeNotes(),
 		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
 	})
-}
-
-// The registry sits beside this repository on whichever forge serves it.
-func pluginsRepoURL(repo string) string {
-	repo = strings.TrimRight(repo, "/")
-	return repo[:strings.LastIndex(repo, "/")+1] + "monbooru-plugins"
 }
 
 func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
@@ -629,23 +633,36 @@ func (s *Server) tokenPeer(id string) string {
 func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if app := s.tokenPeer(id); app != "" {
+		own := s.ownsToken(app)
 		saveErr, notifyErr := s.removePeerPairing(r, app)
 		if saveErr != nil {
 			writeInlineFlash(w, "err", "Could not save: "+saveErr.Error())
 			return
 		}
 		logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-		if notifyErr != nil {
-			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+app+" - remove the pairing there too.")
-		} else {
-			writeInlineFlash(w, "ok", "Token revoked, "+app+" pairing removed.")
+		name, worker := peer.WorkerLabel(app)
+		if !worker {
+			name = app
+		}
+		switch {
+		case own:
+			writeInlineFlash(w, "ok", "Token revoked, "+name+" is off.")
+		case notifyErr == nil:
+			writeInlineFlash(w, "ok", "Token revoked, "+name+" pairing removed.")
+		case worker:
+			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+": it offers itself again at its next start.")
+		default:
+			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+" - remove the pairing there too.")
 		}
 		s.renderAuthTokensOOB(w, r)
 		s.renderPluginRows(w, r, true)
 		return
 	}
-	var removed bool
+	var removed, booru bool
 	if err := s.withConfig(func(c *config.Config) error {
+		if t := c.Auth.Tokens.ByID(id); t != nil {
+			booru = t.Class == api.BooruClass
+		}
 		removed = c.Auth.Tokens.Remove(id)
 		closeBooruEndpointIfGone(c)
 		return nil
@@ -658,13 +675,17 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-	writeInlineFlash(w, "ok", "Token revoked.")
+	if booru {
+		writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed, its addresses are disabled.")
+	} else {
+		writeInlineFlash(w, "ok", "Token revoked.")
+	}
 	s.renderAuthTokensOOB(w, r)
 }
 
 func (s *Server) renderAuthTokensOOB(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.RLock()
-	tokens := slices.Clone(s.cfg.Auth.Tokens)
+	tokens := shownTokens(s.cfg.Auth.Tokens)
 	s.cfgMu.RUnlock()
 	s.renderTemplate(w, "webui/auth_tokens", map[string]any{
 		"Tokens":      tokens,
@@ -682,11 +703,11 @@ func (s *Server) settingsTokenPrivilegesGet(w http.ResponseWriter, r *http.Reque
 	i := slices.IndexFunc(s.cfg.Auth.Tokens, func(t apitoken.Token) bool { return t.ID == id })
 	if i >= 0 {
 		scopes = slices.Clone(s.cfg.Auth.Tokens[i].Scopes)
-		paired = s.cfg.Auth.Tokens[i].Paired != ""
+		paired = s.cfg.Auth.Tokens[i].Paired != "" && s.cfg.Auth.Tokens[i].Class != apitoken.ClassPlugin
 	}
 	s.cfgMu.RUnlock()
 	if i < 0 {
-		http.Error(w, "token not found", http.StatusNotFound)
+		http.Error(w, "Token not found.", http.StatusNotFound)
 		return
 	}
 	descs := map[string]string{
@@ -707,12 +728,12 @@ func (s *Server) settingsTokenPrivilegesPost(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	id := r.PathValue("id")
-	if s.tokenPeer(id) != "" {
-		writeInlineFlash(w, "err", "This token is managed by a pairing; its privileges can't be changed.")
-		return
-	}
 	if by := s.tokenManagedBy(id); by != "" {
 		writeInlineFlash(w, "err", "This token is managed by "+by+"; its privileges can't be changed.")
+		return
+	}
+	if s.tokenPeer(id) != "" {
+		writeInlineFlash(w, "err", "This token is managed by a pairing; its privileges can't be changed.")
 		return
 	}
 	scopes := apitoken.Filter(r.Form["scope"], config.AllScopes)
@@ -763,4 +784,47 @@ func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Reque
 	s.sessions.Clear()
 	writeInlineFlash(w, "ok", "Password removed. Authentication is now disabled.")
 	s.renderAuthPasswordOOB(w, r)
+}
+
+// monloaderHasRegistry is a paired monloader with its Registry and Share
+// pages: v1.16.0 or later, or one that serves its sets' tagger rules, as a
+// dev build reports the last release's version.
+func (s *Server) monloaderHasRegistry() bool {
+	if !s.pairedWith(monloader.App) {
+		return false
+	}
+	return versionAtLeast(s.ml.Status().Version, 1, 16) || s.taggerSetsAnswered()
+}
+
+// monloaderPages is monloader's web address while it has its Registry and
+// Share pages; without a web URL, the address it paired from.
+func (s *Server) monloaderPages() string {
+	web := s.monloaderWebBase()
+	if web == "" {
+		s.cfgMu.RLock()
+		if t := s.cfg.Auth.Tokens.Paired(monloader.App); t != nil {
+			web = strings.TrimRight(t.PeerURL, "/")
+		}
+		s.cfgMu.RUnlock()
+	}
+	if web == "" || !s.monloaderHasRegistry() {
+		return ""
+	}
+	return web
+}
+
+// monloaderShare is monloader's Share page, where your mappings go out as a
+// rule set.
+func (s *Server) monloaderShare() string {
+	if web := s.monloaderPages(); web != "" {
+		return web + "/rules/share?from=monbooru"
+	}
+	return ""
+}
+
+func (s *Server) monloaderRegistry() string {
+	if web := s.monloaderPages(); web != "" {
+		return web + "/registry"
+	}
+	return ""
 }

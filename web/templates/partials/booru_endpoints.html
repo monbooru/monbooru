@@ -31,7 +31,7 @@
   </div>
   {{end}}
   <button type="button" class="btn-sm btn-danger" style="margin-top:8px"
-          hx-delete="/settings/auth/booru-endpoint"
+          hx-delete="/settings/auth/tokens/{{.View.TokenID}}"
           hx-target="#flash-auth" hx-swap="innerHTML"
           hx-confirm="Remove the Danbooru compatible endpoint?"
           data-confirm-ok="Remove"

@@ -8,6 +8,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
@@ -24,10 +25,69 @@ type Peers struct {
 
 	mu     sync.Mutex
 	probes map[string]Probe
+	holds  map[string]*sync.Mutex
+	// hellos holds, by plugin, the run that last said hello.
+	hellos map[string]int
+	faults map[string]Fault
+	// sends are held, by plugin, while its settings go out.
+	sends map[string]*sync.Mutex
 }
 
 func NewPeers(callbackURL func() string, done <-chan struct{}) *Peers {
-	return &Peers{Supervisor: New(callbackURL, done), probes: map[string]Probe{}}
+	return &Peers{Supervisor: New(callbackURL, done), probes: map[string]Probe{},
+		holds: map[string]*sync.Mutex{}, hellos: map[string]int{}, faults: map[string]Fault{}, sends: map[string]*sync.Mutex{}}
+}
+
+// Hold makes one step of what starts, stops or replaces a plugin: its
+// token, its process and its block in the config move together.
+func (p *Peers) Hold(name string) (release func()) { return p.hold(p.holds, name) }
+
+// Sending keeps the sends of one plugin's settings in order: the last one
+// out is the last one saved.
+func (p *Peers) Sending(name string) (release func()) { return p.hold(p.sends, name) }
+
+func (p *Peers) hold(by map[string]*sync.Mutex, name string) (release func()) {
+	p.mu.Lock()
+	m, ok := by[name]
+	if !ok {
+		m = &sync.Mutex{}
+		by[name] = m
+	}
+	p.mu.Unlock()
+	m.Lock()
+	return m.Unlock
+}
+
+// SaidHello notes that the plugin's present run gave its address.
+func (p *Peers) SaidHello(name string) {
+	run := p.Runs(name)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.hellos[name] = run
+}
+
+func (p *Peers) ForgetHello(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.hellos, name)
+}
+
+// Hello reports whether the plugin's present run said hello: after a crash
+// the address of the last one is dead.
+func (p *Peers) Hello(name string) bool {
+	run, up := p.Runs(name), p.PID(name) != 0
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	said, ok := p.hellos[name]
+	return up && ok && said == run
+}
+
+// Base is where to call a plugin now, "" for one that did not say hello yet.
+func (p *Peers) Base(c *config.Config, pc config.PluginConfig) string {
+	if t := c.Auth.Tokens.Paired(pc.Name); t != nil && t.Class == apitoken.ClassPlugin && !p.Hello(pc.Name) {
+		return ""
+	}
+	return Base(c, pc)
 }
 
 func (p *Peers) ProbeSeed(name string) Probe {
@@ -97,7 +157,7 @@ func (p *Peers) Refresh(ctx context.Context, c *config.Config) {
 		if !p.Stale(pc.Name) {
 			continue
 		}
-		base := Base(c, pc)
+		base := p.Base(c, pc)
 		if base == "" {
 			p.MarkDown(pc.Name)
 			continue
@@ -116,9 +176,10 @@ func (p *Peers) Refresh(ctx context.Context, c *config.Config) {
 
 // Start and stop both drop the cached probe so the dot and buttons follow
 // the click, not the next probe.
-func (p *Peers) Run(e Effective) {
-	p.Start(e.Launch)
+func (p *Peers) Run(e Effective) bool {
+	ok := p.Start(e.Launch)
 	p.ClearProbe(e.Name)
+	return ok
 }
 
 func (p *Peers) Halt(name string) {

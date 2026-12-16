@@ -37,6 +37,9 @@ func TransferOneImage(srcCx, dstCx *library.Gallery, id int64, removeAfter bool)
 	if isMissing == 1 || statErr != nil || !gallery.NamedInside(srcCx.GalleryPath, canonPath) {
 		return 0, fmt.Errorf("file missing from disk")
 	}
+	if err := gallery.RootReadable(dstCx.Boundary().Root()); err != nil {
+		return 0, fmt.Errorf("target %w", err)
+	}
 
 	groups, err := transferTagGroups(srcCx.Handle, dstCx.Handle, id)
 	if err != nil {
@@ -47,14 +50,18 @@ func TransferOneImage(srcCx, dstCx *library.Gallery, id int64, removeAfter bool)
 	var dstID int64
 	var dstMissing int
 	var dstCanon string
-	var dstSize int64
-	lookupErr := dstCx.DB.Read.QueryRow(`SELECT id, is_missing, canonical_path, file_size FROM images WHERE sha256 = ?`, sha).Scan(&dstID, &dstMissing, &dstCanon, &dstSize)
+	dstIndexed := gallery.Indexed{SHA256: sha}
+	lookupErr := dstCx.DB.Read.QueryRow(
+		`SELECT i.id, i.is_missing, i.canonical_path, i.file_size, COALESCE(ip.mtime_unix, 0), COALESCE(ip.mtime_nsec, 0)
+		   FROM images i LEFT JOIN image_paths ip ON ip.image_id = i.id AND ip.is_canonical = 1
+		  WHERE i.sha256 = ?`, sha,
+	).Scan(&dstID, &dstMissing, &dstCanon, &dstIndexed.Size, &dstIndexed.Mtime, &dstIndexed.MtimeNano)
 	if lookupErr != nil && lookupErr != sql.ErrNoRows {
 		return 0, fmt.Errorf("target sha lookup: %w", lookupErr)
 	}
 	// file_size 0 marks a row whose bytes were never read: an import placeholder.
 	markPresent := func() error {
-		if dstSize == 0 {
+		if dstIndexed.Size == 0 {
 			return dstCx.ReadPlaceholder(dstID, dstCanon)
 		}
 		_, err := gallery.SetMissing(dstCx.DB, dstID, false)
@@ -70,7 +77,8 @@ func TransferOneImage(srcCx, dstCx *library.Gallery, id int64, removeAfter bool)
 			}
 			// The flag trails the disk until the next sync.
 			_, dstStatErr := os.Stat(dstCanon)
-			if dstMissing == 1 && !os.IsNotExist(dstStatErr) {
+			switch {
+			case dstStatErr == nil && (dstMissing == 1 || dstIndexed.Size == 0):
 				got, err := gallery.HashFile(dstCanon)
 				if err != nil {
 					return fmt.Errorf("read the target's file %q: %w", dstCanon, err)
@@ -81,9 +89,12 @@ func TransferOneImage(srcCx, dstCx *library.Gallery, id int64, removeAfter bool)
 				if err := markPresent(); err != nil {
 					return err
 				}
-			}
+			case dstStatErr == nil:
+				if err := gallery.ChangedSinceIndexed(dstCanon, dstIndexed); err != nil {
+					return fmt.Errorf("the target's file %q %w; sync the target first", dstCanon, err)
+				}
 			// Restore a missing file, or the merge passes on an unviewable row.
-			if os.IsNotExist(dstStatErr) {
+			case os.IsNotExist(dstStatErr):
 				if !gallery.NamedInside(dstCx.GalleryPath, dstCanon) {
 					return fmt.Errorf("refusing to restore %q outside gallery root %q", dstCanon, dstCx.GalleryPath)
 				}
@@ -102,6 +113,8 @@ func TransferOneImage(srcCx, dstCx *library.Gallery, id int64, removeAfter bool)
 				if err := markPresent(); err != nil {
 					return err
 				}
+			default:
+				return fmt.Errorf("read the target's file %q: %w", dstCanon, dstStatErr)
 			}
 		case sql.ErrNoRows:
 			rel := filepath.ToSlash(filepath.Join(folderPath, filepath.Base(canonPath)))

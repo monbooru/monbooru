@@ -586,7 +586,7 @@ func TestImplicationsDialogHandler_NonHTMXRedirects(t *testing.T) {
 
 	hxW := do(srv, "GET", path, [2]string{"HX-Request", "true"})
 	mustCode(t, hxW, http.StatusOK)
-	wantIn(t, hxW.Body.String(), "No implications declared.")
+	wantIn(t, hxW.Body.String(), "This tag implies nothing.")
 }
 
 func getOrCreateTagID(t *testing.T, srv *Server, name string, categoryID int64) int64 {

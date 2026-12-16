@@ -91,7 +91,7 @@ func TestWithNoWorkerOnlyTheWorkersBlockShows(t *testing.T) {
 	wantIn(t, body, `<p class="field-hint">No worker.</p>`)
 	wantIn(t, body, `<dialog id="worker-add-dialog">`)
 	wantIn(t, body, `title="No worker to tag with">no worker`)
-	wantNotIn(t, body, "<h4>Taggers list</h4>")
+	wantNotIn(t, body, "<h4>Taggers</h4>")
 	wantNotIn(t, body, "<h4>Local worker</h4>")
 }
 
@@ -130,7 +130,7 @@ func TestALocalWorkerOnWithNoMonworkerSaysSo(t *testing.T) {
 	}
 	_, page := getBody(t, srv, "/settings")
 	wantIn(t, page, `title="No worker to tag with">no worker`)
-	wantNotIn(t, page, "<h4>Taggers list</h4>")
+	wantNotIn(t, page, "<h4>Taggers</h4>")
 }
 
 func TestAWorkersRequestWaitsInTheWorkersBlock(t *testing.T) {

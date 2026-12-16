@@ -34,6 +34,7 @@ function checkMakeGlobal(merge) {
   document.body.addEventListener(name, function (e) {
     var slot = document.getElementById('make-global-check');
     if (e.detail.target !== slot) return;
+    e.preventDefault();
     slot.textContent = '';
     setFlashText(document.getElementById('make-global-flash'), 'err', 'The check failed.');
   });
@@ -66,7 +67,7 @@ function confirmMakeGlobal() {
 <p style="color:var(--fg-dim)">{{if eq (len .Report.ComesAlong) 1}}Comes{{else}}Come{{end}} along, being implied: {{range $i, $k := .ComesAlong}}{{if $i}}, {{end}}{{$k}}{{end}}{{if .MoreAlong}} and {{.MoreAlong}} more{{end}}.</p>
 {{end}}
 {{if .Local}}
-<p style="color:var(--error);margin-top:10px">{{.LocalTags}} tag{{if ne .LocalTags 1}}s{{end}} stay{{if eq .LocalTags 1}}s{{end}} local:</p>
+<p style="color:var(--error);margin-top:10px">{{.LocalTags}} {{plural .LocalTags "tag stays" "tags stay"}} local:</p>
 <ul class="make-global-local">
 {{range .Local}}<li>{{.Tag}}: {{.Reason}}</li>
 {{end}}{{if .MoreLocal}}<li>and {{.MoreLocal}} more</li>{{end}}

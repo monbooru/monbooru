@@ -319,6 +319,9 @@ func TestTaggerGalleriesNilVsEmptyRoundTrip(t *testing.T) {
 			if err := Save(cfg, path); err != nil {
 				t.Fatalf("Save: %v", err)
 			}
+			if raw, err := os.ReadFile(path); err != nil || strings.Contains(string(raw), "model_file") || strings.Contains(string(raw), "tags_file") {
+				t.Errorf("saved %s, %v: want no model_file or tags_file", raw, err)
+			}
 			loaded := mustLoad(t, path)
 			if len(loaded.Tagger.Taggers) != 1 {
 				t.Fatalf("len(Taggers) = %d", len(loaded.Tagger.Taggers))
@@ -1205,5 +1208,58 @@ workers = ["attic", "gpu-box"]
 	cfg.DropWorkerRefs("gpu-box")
 	if cfg.Schedule.Autotag != nil {
 		t.Errorf("the last worker left, yet the table stays: %+v", cfg.Schedule.Autotag)
+	}
+}
+
+func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monbooru.toml")
+	cfg := Default()
+	approved := `{"contract":2,"grants":["read"],"slot":[{"id":"box","slot":"tag-panel","label":"Box","path":"/t/{tag}"}]}`
+	cfg.Plugins = []PluginConfig{
+		{Name: "good", Enabled: true, Contract: 2, Manifest: approved, Settings: map[string]any{"size": int64(3), "tags": []string{"a", "b"}}},
+		{Name: "later", Enabled: true, Contract: 3, Manifest: `{"contract":3}`},
+		{Name: "user", Enabled: true},
+	}
+	if err := Save(cfg, path); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LoadWithDefaults(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	onDisk, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(onDisk), "contract = 0") {
+		t.Errorf("a contract 1 block says so in the file (%v)", err)
+	}
+	good, later := got.FindPlugin("good"), got.FindPlugin("later")
+	if m, ok := good.Approved(); !ok || len(m.Slots) != 1 || good.Manifest != approved || good.Settings["size"] != int64(3) {
+		t.Errorf("good = %+v", good)
+	}
+	if _, ok := later.Approved(); ok || later.Manifest != "" || !later.Enabled {
+		t.Errorf("later = %+v, want its approval gone and the rest kept", later)
+	}
+	if got.FindPlugin("user") == nil {
+		t.Error("a block under a name plugins can no longer take was dropped")
+	}
+}
+
+func TestAGalleryRenameFollowsIntoPluginSettings(t *testing.T) {
+	before := map[string]any{"where": "old", "word": "old"}
+	cfg := &Config{Plugins: []PluginConfig{{Name: "notes", Contract: 2, Settings: before,
+		Manifest: `{"contract":2,"settings":{"where":{"type":"gallery","label":"Where"},"word":{"type":"text","label":"Word"}}}`}}}
+	cfg.RenameGalleryRefs("old", "new")
+	if got := cfg.Plugins[0].Settings; got["where"] != "new" || got["word"] != "old" {
+		t.Errorf("settings = %v", got)
+	}
+	if before["where"] != "old" {
+		t.Error("a snapshot's settings were written into")
+	}
+}
+
+func TestANewGalleryCannotTakeThePluginsDataFolder(t *testing.T) {
+	for name, ok := range map[string]bool{"plugin-data": false, "Plugin-Data": false, "plugins": true, "a b": false} {
+		if err := ValidateNewGalleryName(name); (err == nil) != ok {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

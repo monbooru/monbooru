@@ -34,6 +34,7 @@ import (
 	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/contract"
@@ -84,6 +85,10 @@ func linkFirstSource(g *library.Gallery, source, derivative int64) {
 }
 
 func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
+	if plugins.Contract2(plugins.TokenOf(r)) {
+		contract.WriteError(w, http.StatusForbidden, "forbidden", "enrich writes under a site's source, and a plugin's tags go under its own: POST /images/{id}/tags")
+		return
+	}
 	g, id, ok := h.galleryAndID(w, r)
 	if !ok {
 		return
@@ -103,6 +108,9 @@ func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
 	}
 	prov, err := provenanceJSON{body.PostFields}.read()
 	if badRequest(w, err) {
+		return
+	}
+	if _, ok := tagVia(w, r, prov.source); !ok {
 		return
 	}
 	sourceMD5 := strings.TrimSpace(body.SourceMD5)
@@ -311,6 +319,10 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 	if badRequest(w, err) {
 		return
 	}
+	via, ok := tagVia(w, r, "api", prov.source)
+	if !ok {
+		return
+	}
 	claimedMD5 := strings.TrimSpace(r.FormValue(contract.FieldMD5))
 	if err := validateMaxLen("md5", claimedMD5, contract.MaxMD5); badRequest(w, err) {
 		return
@@ -346,7 +358,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 	upstreamMD5, rescued := newMD5, false
 
 	applyMeta := func() (gallery.MergeSummary, []string, bool) {
-		sum, tagWarnings, err := h.mergeSource(g, id, prov.source, prov.postID, prov.url, claimedMD5, prov.parentURL, prov.postFile, tags, prov.withheld, "api")
+		sum, tagWarnings, err := h.mergeSource(g, id, prov.source, prov.postID, prov.url, claimedMD5, prov.parentURL, prov.postFile, tags, prov.withheld, via)
 		if err != nil {
 			h.refuse(w, g, id, "replace failed while applying tags", http.StatusInternalServerError, "internal_error", err.Error())
 			return sum, nil, false
@@ -678,6 +690,9 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 		if body.Source != nil {
 			s := strings.TrimSpace(*body.Source)
 			if err := validateImageSource(s); badRequest(w, err) {
+				return
+			}
+			if _, ok := tagVia(w, r, "", s); !ok {
 				return
 			}
 			srcSite = s
@@ -1013,6 +1028,9 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 	if in.closeUpload != nil {
 		defer in.closeUpload()
 	}
+	if in.via, ok = tagVia(w, r, in.via, in.source); !ok {
+		return
+	}
 	origin := models.OriginIngest
 	if in.upload != nil {
 		origin = models.OriginUpload
@@ -1141,11 +1159,11 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Attributed to the source so each source owns a prunable slice of tags.
-	tagVia := in.via
-	if in.source != "" {
-		tagVia = in.source
+	owner := in.via
+	if in.source != "" && !plugins.OwnedSource(in.via) {
+		owner = in.source
 	}
-	_, tagWarnings, rejected, err := h.applyInitialTags(g, img.ID, in.initialTags, tagVia)
+	_, tagWarnings, rejected, err := h.applyInitialTags(g, img.ID, in.initialTags, owner)
 	if err != nil {
 		logx.Warnf("api createImage tags: %v", err)
 		contract.WriteError(w, http.StatusInternalServerError, "internal_error", "failed to apply tags")
@@ -1410,6 +1428,9 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 	if err := contract.ValidateVia(via); badRequest(w, err) {
 		return
 	}
+	if via, ok = tagVia(w, r, via); !ok {
+		return
+	}
 
 	_, tagWarnings, rejected, err := h.applyInitialTags(g, id, body.Tags, via)
 	if serverError(w, err) {
@@ -1470,16 +1491,21 @@ func (h *Handler) applyInitialTags(g *library.Gallery, imgID int64, rawTags []st
 	return added, warnings, rejected, nil
 }
 
-// A source owns the tags it pushes; tags pushed without one go on add-only.
+// A source owns the tags it pushes; tags pushed without one, and a plugin's,
+// go on add-only under via.
 func (h *Handler) mergeSource(g *library.Gallery, id int64, source, postID, url, md5, parentURL string, post gallery.PostFile, rawTags []string, withheld gallery.Withheld, via string) (gallery.MergeSummary, []string, error) {
 	var sum gallery.MergeSummary
 	var warnings []string
+	bySource := rawTags
+	if source == "" || plugins.OwnedSource(via) {
+		bySource = nil
+	}
 	err := g.Edit(func(d *db.DB) error {
 		var err error
-		sum, warnings, err = gallery.MergeSource(d, g.TagSvc, id, source, postID, url, md5, parentURL, post, rawTags, withheld)
+		sum, warnings, err = gallery.MergeSource(d, g.TagSvc, id, source, postID, url, md5, parentURL, post, bySource, withheld)
 		return err
 	})
-	if err != nil || source != "" || len(rawTags) == 0 {
+	if err != nil || bySource != nil || len(rawTags) == 0 {
 		return sum, warnings, err
 	}
 	added, warns, rejected, err := h.applyInitialTags(g, id, rawTags, via)

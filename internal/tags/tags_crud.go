@@ -468,8 +468,8 @@ func (s *Service) UnusedTags() (plain, kept []int64, err error) {
 }
 
 // TagResetScope is everything a tag reset deletes: the aliases pointing at
-// one of the four ratings, which no canonical delete sweeps, then every
-// plain tag but those four and the global ones. Deleting the canonicals
+// one of the four ratings not global, which no canonical delete sweeps, then
+// every plain tag but those four and the global ones. Deleting the canonicals
 // takes their aliases and every implication they are part of with them.
 // The global tags are taken off the images and kept with their rules.
 func (s *Service) TagResetScope() (ratingAliases, ids, global []int64, aliases, implications int, err error) {
@@ -479,7 +479,7 @@ func (s *Service) TagResetScope() (ratingAliases, ids, global []int64, aliases, 
 	}
 	if ratingAliases, err = db.QueryIDs(s.db.Read,
 		`SELECT a.id FROM tags a JOIN tags c ON c.id = a.canonical_tag_id
-		  WHERE a.is_alias = 1 AND c.category_id = ? AND c.name IN (?, ?, ?, ?) ORDER BY a.id`, canonical...); err != nil {
+		  WHERE a.is_alias = 1 AND c.is_global = 0 AND c.category_id = ? AND c.name IN (?, ?, ?, ?) ORDER BY a.id`, canonical...); err != nil {
 		return nil, nil, nil, 0, 0, err
 	}
 	if ids, err = db.QueryIDs(s.db.Read,
@@ -491,11 +491,13 @@ func (s *Service) TagResetScope() (ratingAliases, ids, global []int64, aliases, 
 		return nil, nil, nil, 0, 0, err
 	}
 	err = s.db.Read.QueryRow(
-		`SELECT (SELECT COUNT(*) FROM tags a WHERE a.is_alias = 1
-		          AND NOT EXISTS (SELECT 1 FROM tags c WHERE c.id = a.canonical_tag_id AND c.is_global = 1)),
-		        (SELECT COUNT(*) FROM tag_implications i
-		          WHERE NOT EXISTS (SELECT 1 FROM tags p WHERE p.id = i.parent_tag_id AND p.is_global = 1)
-		             OR NOT EXISTS (SELECT 1 FROM tags v WHERE v.id = i.implied_tag_id AND v.is_global = 1))`,
+		`SELECT (SELECT COUNT(*) FROM tags WHERE is_alias = 1)
+		      - (SELECT COUNT(*) FROM tags c JOIN tags a ON a.canonical_tag_id = c.id AND a.is_alias = 1
+		          WHERE c.is_global = 1),
+		        (SELECT COUNT(*) FROM tag_implications)
+		      - (SELECT COUNT(*) FROM tags p JOIN tag_implications i ON i.parent_tag_id = p.id
+		           JOIN tags v ON v.id = i.implied_tag_id
+		          WHERE p.is_global = 1 AND v.is_global = 1)`,
 	).Scan(&aliases, &implications)
 	return ratingAliases, ids, global, aliases, implications, err
 }
@@ -840,8 +842,21 @@ func deleteTagsTx(tx *sql.Tx, ids []int64) error {
 	return nil
 }
 
-// Only the images that carried a stripped tag can have lost a parent.
+// Past this many implied tags the sweep tests every implied row instead,
+// to keep its statement under SQLite's variable limit.
+const maxSweepScope = 2000
+
+// Only the images that carried a stripped tag can have lost a parent, and
+// only a tag the stripped ones imply can have lost its justification.
 func stripTagsTx(tx *sql.Tx, ids []int64) error {
+	var implied []int64
+	if err := db.Chunked(ids, 500, func(chunk []int64) error {
+		got, err := transitiveImpliedTx(tx, chunk)
+		implied = append(implied, got...)
+		return err
+	}); err != nil {
+		return fmt.Errorf("implied closure: %w", err)
+	}
 	var carriers []int64
 	for _, id := range ids {
 		got, err := db.QueryIDs(tx, `DELETE FROM image_tags WHERE tag_id = ? RETURNING image_id`, id)
@@ -850,10 +865,18 @@ func stripTagsTx(tx *sql.Tx, ids []int64) error {
 		}
 		carriers = append(carriers, got...)
 	}
+	if len(implied) == 0 {
+		return nil
+	}
+	slices.Sort(implied)
+	implied = slices.Compact(implied)
+	if len(implied) > maxSweepScope {
+		implied = nil
+	}
 	slices.Sort(carriers)
 	carriers = slices.Compact(carriers)
 	if err := db.Chunked(carriers, 500, func(chunk []int64) error {
-		_, err := pruneOrphanedImpliedTx(tx, chunk)
+		_, err := pruneOrphanedImpliedTx(tx, chunk, implied)
 		return err
 	}); err != nil {
 		return fmt.Errorf("sweep implied: %w", err)
@@ -940,6 +963,17 @@ func nameTaken(q db.RowQuerier, name string, catID, exceptID int64) (int64, erro
 		return 0, fmt.Errorf("check name %q in category %d: %w", name, catID, err)
 	}
 	return existing, nil
+}
+
+func (s *Service) NameHolder(name string, catID, exceptID int64) (holder, canonical int64, err error) {
+	err = s.db.Read.QueryRow(
+		`SELECT id, COALESCE(canonical_tag_id, id) FROM tags WHERE name = ? AND category_id = ? AND id != ?`,
+		name, catID, exceptID,
+	).Scan(&holder, &canonical)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, nil
+	}
+	return holder, canonical, err
 }
 
 // RenameTagKeepAlias leaves the old name behind as an alias of the renamed tag.

@@ -17,6 +17,7 @@ var galleryCallsOutsideADoor = []string{
 	"gallery.AnnotationsForImage",
 	"gallery.CanonicalGone",
 	"gallery.ChildIDsByParentURL",
+	"gallery.CollectionByID",
 	"gallery.CollectionCBZMembers",
 	"gallery.CollectionCeilingHidden",
 	"gallery.CollectionHiddenOrderedIDs",
@@ -76,6 +77,7 @@ var galleryCallsOutsideADoor = []string{
 	"gallery.ResolveTagRefs",
 	"gallery.RewrittenBy",
 	"gallery.RootReadable",
+	"gallery.SameFolder",
 	"gallery.SanitizeReceivedName",
 	"gallery.ScanEmptyDirs",
 	"gallery.SearchFolders",
@@ -95,6 +97,7 @@ var galleryCallsOutsideADoor = []string{
 	"lookup.DueCount",
 	"lookup.DueIDs",
 	"lookup.ForImage",
+	"lookup.SourcedIDs",
 	"lookup.StandingOf",
 	"lookup.Waiting",
 

@@ -800,13 +800,34 @@ func (s *Service) CopyTagsFromDuplicatesToOriginal(groupID int64) (int, error) {
 			return err
 		}
 		rc := s.tags.RatingCategoryID()
-		ids, err := db.QueryIDs(tx, `SELECT DISTINCT it.tag_id`+tagsToCopyFrom+` AND g.id = ?`, rc, rc, groupID)
-		if err != nil || len(ids) == 0 {
+		type row struct{ tagID, imageID int64 }
+		rows, err := db.QueryAll(tx, db.ScanRow(func(r *row) []any {
+			return []any{&r.tagID, &r.imageID}
+		}), `SELECT it.tag_id, it.image_id`+tagsToCopyFrom+` AND g.id = ?
+			 ORDER BY it.tag_id, it.tagger_name IS '`+models.TagSourceMonbooru+`', it.is_auto, it.confidence DESC, it.image_id`,
+			rc, rc, groupID)
+		if err != nil || len(rows) == 0 {
 			return err
 		}
-		// As the operator's own add: a user row and ledger claim, with the fan-out.
-		added, _, _, err = s.tags.BatchAddTagsTx(tx, []int64{original}, ids)
-		return err
+		members, err := db.QueryIDs(tx, `SELECT image_id FROM dup_group_members WHERE group_id = ? AND image_id != ?`, groupID, original)
+		if err != nil {
+			return err
+		}
+		var last int64
+		for _, r := range rows {
+			if r.tagID == last {
+				continue
+			}
+			last = r.tagID
+			ok, err := s.tags.CopyTagTx(tx, original, r.imageID, r.tagID, members)
+			if err != nil {
+				return err
+			}
+			if ok {
+				added++
+			}
+		}
+		return nil
 	})
 	return added, err
 }

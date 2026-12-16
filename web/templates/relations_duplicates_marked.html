@@ -67,15 +67,12 @@
   {{end}}
 </div>
 
-<dialog id="copy-tags-preview-dialog">
-  <h4 class="dlg-title">Copy tags to original{{template "webui/dialog_x"}}</h4>
-  <div id="copy-tags-preview-body" class="copy-tags-preview-body">Loading...</div>
+{{range list "tags" "sources"}}
+<dialog id="copy-{{.}}-preview-dialog">
+  <h4 class="dlg-title">Copy {{.}} to original{{template "webui/dialog_x"}}</h4>
+  <div id="copy-{{.}}-preview-body" class="copy-tags-preview-body">Loading...</div>
 </dialog>
-
-<dialog id="copy-sources-preview-dialog">
-  <h4 class="dlg-title">Copy sources to original{{template "webui/dialog_x"}}</h4>
-  <div id="copy-sources-preview-body" class="copy-tags-preview-body">Loading...</div>
-</dialog>
+{{end}}
 
 <script>
 // Runs before htmx's own click listener, so the reset precedes the swap.

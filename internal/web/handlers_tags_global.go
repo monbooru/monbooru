@@ -92,8 +92,18 @@ func (s *Server) applyGlobalChanges(afterJob bool) {
 	if (!s.hasGlobalPulls() || s.global.stalled.Load()) && !globaltags.Pending(sides) {
 		return
 	}
+	prev, lead := s.jobs.Get(), ""
+	if prev != nil && !prev.Running && prev.Keep {
+		if prev.Error != "" {
+			return
+		}
+		lead = prev.Summary + " "
+	}
 	if err := s.jobs.Start(models.JobTypeTag, sideNames(sides, "")...); err != nil {
 		return
+	}
+	if lead != "" {
+		s.jobs.KeepResult()
 	}
 	go func(ctx context.Context) {
 		s.jobs.Update(0, 0, "applying global tags…")
@@ -118,8 +128,8 @@ func (s *Server) applyGlobalChanges(afterJob bool) {
 			skipped = append(skipped, skips...)
 		}
 		s.global.stalled.Store(err != nil)
-		_ = s.jobs.Settle(ctx, err, "Global tags: stopped, the rest is applied at the next change.",
-			"Global tags applied to the other galleries."+skippedGlobal(skipped))
+		_ = s.jobs.Settle(ctx, err, lead+"Global tags: stopped, the rest is applied at the next change.",
+			lead+"Global tags applied to the other galleries."+skippedGlobal(skipped))
 	}(s.jobs.Context())
 }
 
@@ -173,7 +183,7 @@ func (s *Server) makeTagsGlobalPost(w http.ResponseWriter, r *http.Request) {
 				summary += fmt.Sprintf(", %d of them implied", n)
 			}
 			if n := localTags(rep.Local); n > 0 {
-				summary += fmt.Sprintf("; %d stay%s local", n, map[bool]string{true: "s"}[n == 1])
+				summary += fmt.Sprintf("; %d %s local", n, models.Plural(n, "stays", "stay"))
 			}
 			summary += "." + skippedGlobal(skipped)
 		}
@@ -189,7 +199,7 @@ type globalCheckData struct {
 	Changes    bool
 	ComesAlong []globaltags.Key
 	MoreAlong  int
-	Local      []globaltags.Conflict
+	Local      []globaltags.Skip
 	MoreLocal  int
 	LocalTags  int
 	Mergeable  bool
@@ -260,7 +270,7 @@ func globalCounts(c globaltags.Counts) string {
 	return out
 }
 
-func localTags(conflicts []globaltags.Conflict) int {
+func localTags(conflicts []globaltags.Skip) int {
 	seen := map[globaltags.Key]bool{}
 	for _, c := range conflicts {
 		seen[c.Tag] = true

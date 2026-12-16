@@ -62,7 +62,7 @@ func newWorker(t testing.TB, taggers map[string][]string) *Worker {
 			Name: name, Kind: worker.KindTagger, Digest: "d-" + name, ModelFile: "model.onnx", LabelFile: "tags.csv",
 			Input: worker.Input{Size: 8, Fill: [3]uint8{255, 255, 255}}, Labels: len(labels), LabelsETag: etag, Ready: true,
 		})
-		l := worker.Labels{Model: name, ETag: etag, CategoryScheme: "wd14_numeric"}
+		l := worker.Labels{Model: name, ETag: etag, CategoryScheme: worker.SchemeWD14Numeric}
 		for _, n := range labels {
 			l.Labels = append(l.Labels, worker.Label{Name: n})
 		}

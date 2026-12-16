@@ -640,6 +640,7 @@ func TestBooruEndpointInSettings(t *testing.T) {
 
 func TestCreatingTheBooruEndpoint(t *testing.T) {
 	srv := newTestServer(t)
+	shareBooruGalleries(srv)
 	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
 	wantIn(t, body, "endpoint created")
 	tok := srv.cfg.Auth.Tokens.ByClass(api.BooruClass)
@@ -661,51 +662,27 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	}
 }
 
-func TestANewBooruEndpointSharesNothingLeftOn(t *testing.T) {
+func TestRemovingTheBooruEndpointRevokesItsToken(t *testing.T) {
 	srv := newTestServer(t)
+	tok := newBooruEndpointToken()
+	reader, _ := apitoken.New("reader", []string{config.ScopeRead})
+	setTokens(srv, []apitoken.Token{reader, tok})
 	shareBooruGalleries(srv)
-	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
-	wantIn(t, body, "endpoint created")
+	block := httptest.NewRecorder()
+	srv.renderBooruEndpointsOOB(block, httptest.NewRequest("GET", "/settings", nil))
+	wantIn(t, block.Body.String(), `hx-delete="/settings/auth/tokens/`+tok.ID+`"`)
+
+	body := sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+tok.ID, url.Values{}, [2]string{"HX-Request", "true"}).Body.String()
+	wantIn(t, body, "Danbooru compatible endpoint removed, its addresses are disabled.")
+	wantIn(t, body, "[+ create danbooru compatible endpoint]")
+	if srv.cfg.Auth.Tokens.ByClass(api.BooruClass) != nil || srv.cfg.Auth.Tokens.ByID(reader.ID) == nil {
+		t.Errorf("tokens left: %+v, want only reader", srv.cfg.Auth.Tokens)
+	}
+
 	if srv.cfg.Galleries[0].Booru {
-		t.Error("a gallery left on by a token removed by hand is shared by the new endpoint")
+		t.Error("the gallery still answers")
 	}
-}
-
-func TestRemovingTheBooruEndpoint(t *testing.T) {
-	cases := []struct {
-		name, flash string
-		remove      func(*testing.T, *Server, apitoken.Token) string
-	}{
-		{"its button", "endpoint removed", func(t *testing.T, s *Server, _ apitoken.Token) string {
-			return removeBooruEndpoint(t, s)
-		}},
-		{"revoking its token", "Token revoked", func(_ *testing.T, s *Server, tok apitoken.Token) string { return revokeToken(s, tok.ID) }},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := newTestServer(t)
-			tok := newBooruEndpointToken()
-			reader, _ := apitoken.New("reader", []string{config.ScopeRead})
-			setTokens(srv, []apitoken.Token{reader, tok})
-			shareBooruGalleries(srv)
-			body := tc.remove(t, srv, tok)
-			wantIn(t, body, tc.flash)
-			wantIn(t, body, "[+ create danbooru compatible endpoint]")
-			if srv.cfg.Auth.Tokens.ByClass(api.BooruClass) != nil || srv.cfg.Auth.Tokens.ByID(reader.ID) == nil {
-				t.Errorf("tokens left: %+v, want only reader", srv.cfg.Auth.Tokens)
-			}
-
-			if srv.cfg.Galleries[0].Booru {
-				t.Error("the gallery still answers")
-			}
-		})
-	}
-
-	wantIn(t, removeBooruEndpoint(t, newTestServer(t)), "There is no Danbooru compatible endpoint")
-}
-
-func removeBooruEndpoint(t *testing.T, srv *Server) string {
-	return sendForm(t, srv, "DELETE", "/settings/auth/booru-endpoint", url.Values{}, [2]string{"HX-Request", "true"}).Body.String()
+	wantIn(t, revokeToken(srv, reader.ID), "Token revoked.")
 }
 
 func TestBooruEndpointTokenPrivilegesLocked(t *testing.T) {
@@ -769,11 +746,13 @@ func TestTurningABooruGalleryOn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
 			setTokens(srv, []apitoken.Token{tok})
+			srv.cfgMu.Lock()
 			srv.cfg.Galleries[0].Booru = tc.before
+			srv.cfgMu.Unlock()
 			form := url.Values{"gallery": {tc.gallery}, "on": {tc.on}}
 			body := postHTMXForm(t, srv, "/settings/auth/booru-gallery", form).Body.String()
 			wantIn(t, body, tc.flash)
-			if got := srv.cfg.Galleries[0].Booru; got != tc.want {
+			if got := srv.cfgSnapshot().Galleries[0].Booru; got != tc.want {
 				t.Errorf("default turned on = %v, want %v", got, tc.want)
 			}
 			if tc.flash == "Could not save" {

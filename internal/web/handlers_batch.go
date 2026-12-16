@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/search"
@@ -515,11 +516,11 @@ func (s *Server) batchCollection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.startScopedJob(w, r, "batch-collection", models.JobTypeTag, false, func(ids []int64) {
-		s.runBatchCollection(ids, collectionVal, mode, false)
+		s.runBatchCollection(ids, collectionVal, mode)
 	})
 }
 
-func (s *Server) runBatchCollection(ids []int64, label, mode string, dissolve bool) {
+func (s *Server) runBatchCollection(ids []int64, label, mode string) {
 	ctx := s.jobs.Context()
 	const chunkSize = 500
 	total := len(ids)
@@ -538,12 +539,6 @@ func (s *Server) runBatchCollection(ids []int64, label, mode string, dissolve bo
 			return gallery.AddCollectionToImages(d, chunk, label)
 		})
 	})
-	// So a later collection reusing the label starts opted out.
-	if dissolve && err == nil && !cancelled {
-		if e := cx.Edit(func(d *db.DB) error { return gallery.SetCollectionFindRelations(d, label, false) }); e != nil {
-			logx.Debugf("dissolve collection find-relations flag: %v", e)
-		}
-	}
 	done := fmt.Sprintf("Added %d image%s to collection.", processed, plural(processed))
 	if remove {
 		done = fmt.Sprintf("Removed %d image%s from collection.", processed, plural(processed))
@@ -651,8 +646,7 @@ func (s *Server) batchLookupCount(w http.ResponseWriter, r *http.Request) {
 	}
 	// One read of every sourced id, intersected in memory: a chunked EXISTS
 	// probe over a whole-library scope is thousands of round trips.
-	withURL, err := db.QueryIDs(s.db().Read,
-		`SELECT DISTINCT image_id FROM image_sources WHERE url <> ''`)
+	withURL, err := lookup.SourcedIDs(s.db().Read)
 	if err != nil {
 		flashStatus(w, http.StatusInternalServerError, "Count failed.")
 		return

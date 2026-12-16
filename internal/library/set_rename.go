@@ -21,7 +21,7 @@ func (s *Set) Rename(oldName, newName string) error {
 	if oldName == newName {
 		return nil
 	}
-	if err := config.ValidateGalleryName(newName); err != nil {
+	if err := config.ValidateNewGalleryName(newName); err != nil {
 		return err
 	}
 	r, err := s.jobs.Reserve()

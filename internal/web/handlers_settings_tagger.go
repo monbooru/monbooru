@@ -28,10 +28,12 @@ import (
 type taggerRow struct {
 	Name                string
 	Description         string
+	Size                int64
 	Available           bool
 	Reason              string
 	Malformed           bool
 	Enabled             bool
+	Withdrawn           bool
 	ConfidenceThreshold float64
 	ConfigSummary       string
 	Differs             bool
@@ -41,10 +43,18 @@ type taggerRow struct {
 	HostCommand         string
 	// The browser fetches these itself, which keeps the server's
 	// no-outbound-request promise.
-	Files     []worker.CatalogFile
-	TargetDir string
-	// LocalFolder is a folder of this name under model_path.
-	LocalFolder bool
+	Files       []worker.CatalogFile
+	TargetDir   string
+	DeleteLines []deleteLine
+}
+
+// deleteLine is a worker holding a tagger in its Delete dialog: Reason says
+// why it cannot delete there, empty when it can; Last is an enabled
+// tagger's last working copy, whose delete turns the tagger off; Sole is
+// the only copy, whose delete drops the tagger's entry.
+type deleteLine struct {
+	Worker, URL, Dot, Reason, Dir       string
+	Local, OnDemand, Asleep, Last, Sole bool
 }
 
 func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, entry *worker.CatalogEntry) taggerRow {
@@ -55,12 +65,84 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		Reason:              t.Reason,
 		Malformed:           t.Malformed,
 		Enabled:             t.Enabled,
+		Withdrawn:           s.signed.Withdraws("taggers", t.Name),
 		ConfidenceThreshold: t.ConfidenceThreshold,
 		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
 		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
 		Installed:           true,
-		LocalFolder:         isDir(filepath.Join(s.modelPath(), t.Name)),
+		DeleteLines:         s.deleteLines(t.Name, t.Enabled),
 	}
+}
+
+// deleteLines are the workers that hold name, with a line for this
+// machine's folder under model_path while no running local worker lists
+// it, as that folder is removed with the worker off.
+func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
+	pool := tagger.CurrentPool()
+	views := pool.Workers()
+	works := func(v tagger.WorkerView) bool {
+		return slices.ContainsFunc(v.Models, func(m worker.Model) bool { return m.Name == name && m.Ready }) && pool.Failing(v.Name, name) == ""
+	}
+	working := 0
+	for _, v := range views {
+		working += btoi(works(v))
+	}
+	dir := filepath.Join(s.modelPath(), name)
+	var out []deleteLine
+	local := false
+	for _, v := range views {
+		holds := slices.ContainsFunc(v.Models, func(m worker.Model) bool { return m.Name == name })
+		if v.Local && isDir(dir) {
+			holds, local = true, true
+		}
+		if !holds {
+			continue
+		}
+		dot, _ := workerState(v)
+		l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Dir: dir}
+		switch state := installWorkerState(v); {
+		case v.Local:
+		case state == "paused":
+			l.Reason = "paused"
+		case state == "offline":
+			l.Reason = "offline"
+		case s.oldWorker(v, pool.WorkerCatalog(v.Name)):
+			l.Reason = "needs monworker v1.1.0"
+		case !v.Info.ModelsWritable:
+			l.Reason = "read-only"
+		default:
+			l.Asleep = state == "asleep"
+		}
+		l.Last = l.Reason == "" && enabled && working-btoi(works(v)) == 0
+		out = append(out, l)
+	}
+	if !local && isDir(dir) {
+		l := deleteLine{Worker: tagger.LocalWorker, Dot: "paused", Local: true, Dir: dir, Last: enabled && working == 0}
+		out = append([]deleteLine{l}, out...)
+	}
+	if len(out) == 1 {
+		out[0].Sole = true
+	}
+	return out
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// oldWorker is a monworker without the delete route: one that answered a
+// delete with 404 or 405 at the version it runs now, or whose catalog, as
+// before v1.1.0, gives no file a sha256.
+func (s *Server) oldWorker(v tagger.WorkerView, catalog []worker.CatalogEntry) bool {
+	if at, ok := s.noDelete.Load(v.Name); ok && at == v.Info.Version {
+		return true
+	}
+	return len(catalog) > 0 && !slices.ContainsFunc(catalog, func(e worker.CatalogEntry) bool {
+		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
+	})
 }
 
 func taggerConfigSummary(inst config.TaggerInstance, totalGalleries, ruleCount int) string {
@@ -218,6 +300,10 @@ func (s *Server) applyTaggerEnabled(w http.ResponseWriter, name string, enabled 
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if enabled && s.signed.Withdraws("taggers", name) {
+		writeInlineFlash(w, "err", name+" is "+contract.ReasonWithdrawn+".")
+		return
+	}
 	if err := s.updateTagger(name, func(t *config.TaggerInstance) {
 		t.Enabled = enabled
 	}); err != nil {
@@ -253,6 +339,7 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 	}
 
 	export, overlayErr := taggerExport(s.dataPath(), name)
+	export["MLShare"] = s.monloaderShare()
 	data := map[string]any{
 		"Name":       name,
 		"Global":     global,
@@ -265,6 +352,36 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 	}
 	maps.Copy(data, export)
 	s.renderTemplate(w, "partials/tagger_config_dialog.html", data)
+}
+
+// taggerSetLines are your mappings as a rule set's tagger rules, one per
+// line as a set's file writes them.
+func taggerSetLines(name string, overlay []worker.Mapping) ([]exportLine, string) {
+	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
+	var lines []exportLine
+	var texts []string
+	for _, r := range tagger.ShareableRules(name, overlay) {
+		text := `{"tagger": ` + quote(name) + `, "label": ` + quote(r.Label)
+		switch {
+		case r.Category == "":
+			text += `, "drop": true}`
+		case r.Name != "":
+			text += `, "category": ` + quote(r.Category) + `, "rename": ` + quote(r.Name) + `}`
+		default:
+			text += `, "category": ` + quote(r.Category) + `}`
+		}
+		texts = append(texts, text)
+	}
+	for i, text := range texts {
+		if i < len(texts)-1 {
+			text += ","
+		}
+		lines = append(lines, exportLine{Text: text, Mark: "add"})
+	}
+	if len(texts) == 0 {
+		return nil, ""
+	}
+	return lines, strings.Join(texts, ",\n") + "\n"
 }
 
 func taggerExport(dataPath, name string) (map[string]any, error) {
@@ -288,8 +405,11 @@ func taggerExport(dataPath, name string) (map[string]any, error) {
 			profileLines = append(profileLines, exportLine{Text: line, Mark: mark})
 		}
 	}
+	setLines, setJSON := taggerSetLines(name, overlay)
 	return map[string]any{
 		"Name":         name,
+		"SetLines":     setLines,
+		"SetJSON":      setJSON,
 		"CustomRules":  len(overlay),
 		"ExportRules":  exportRuleLines(embedded, overlay),
 		"ExportJSON":   exportJSON,
@@ -305,12 +425,12 @@ type exportLine struct {
 	Mark string
 }
 
-func exportRuleLines(embedded, overlay []tagger.DispatchEntry) []exportLine {
-	embByte := map[string]tagger.DispatchEntry{}
+func exportRuleLines(embedded, overlay []worker.Mapping) []exportLine {
+	embByte := map[string]worker.Mapping{}
 	for _, e := range embedded {
 		embByte[e.Source] = e
 	}
-	ovr := map[string]tagger.DispatchEntry{}
+	ovr := map[string]worker.Mapping{}
 	for _, e := range overlay {
 		ovr[e.Source] = e
 	}
@@ -318,12 +438,12 @@ func exportRuleLines(embedded, overlay []tagger.DispatchEntry) []exportLine {
 	maps.Copy(union, ovr)
 	sources := slices.Sorted(maps.Keys(union))
 
-	ruleText := func(e tagger.DispatchEntry) string {
+	ruleText := func(e worker.Mapping) string {
 		b, _ := json.Marshal(e)
 		return "    " + string(b) + ","
 	}
 	lines := []exportLine{{Text: "{"}, {Text: `  "version": 1,`}, {Text: `  "rules": [`}}
-	var run []tagger.DispatchEntry
+	var run []worker.Mapping
 	flushRun := func() {
 		if len(run) <= 5 {
 			for _, e := range run {
@@ -360,6 +480,7 @@ type taggerLabelRow struct {
 	Muted       bool
 	CategoryOff bool
 	Rule        string
+	Set         string
 }
 
 // Growing stops at taggerLabelMaxRows: past it the table costs more to
@@ -379,6 +500,7 @@ func (s *Server) settingsTaggerLabelsGet(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "tagger not found", http.StatusNotFound)
 		return
 	}
+	s.taggerSets(true)
 	s.renderTaggerLabels(w, r, inst)
 }
 
@@ -435,6 +557,7 @@ func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst
 			Muted:       v.Muted,
 			CategoryOff: catOff,
 			Rule:        v.Rule,
+			Set:         v.Set,
 		})
 	}
 	s.renderTemplate(w, "partials/tagger_labels_rows.html", map[string]any{
@@ -535,7 +658,7 @@ func (s *Server) settingsTaggerMappingPost(w http.ResponseWriter, r *http.Reques
 	writeFlashOOB(w, "flash-tagger-config-"+name, "", "")
 	s.renderTaggerLabels(w, r, inst)
 	export, _ := taggerExport(s.dataPath(), name)
-	export["OOB"] = true
+	export["OOB"], export["MLShare"] = true, s.monloaderShare()
 	s.renderTemplate(w, "tagger_export_panel", export)
 	summary := taggerConfigSummary(inst, len(s.galleries()), len(tagger.OverlayDispatchRules(s.dataPath(), name)))
 	_, _ = fmt.Fprintf(w, `<span id="tagger-config-summary-%s" class="field-hint" hx-swap-oob="true">%s</span>`, name, html.EscapeString(summary))
@@ -550,7 +673,7 @@ func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) 
 	// Validated before the overlay lock, so the locked section is only
 	// read, swap, write.
 	reset := r.FormValue("rule_reset") != ""
-	entry := tagger.DispatchEntry{Source: source}
+	entry := worker.Mapping{Source: source}
 	if !reset && r.FormValue("rule_mute") == "" {
 		category := r.FormValue("rule_category")
 		catIDs, _ := s.categoryChoices()
@@ -569,9 +692,9 @@ func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) 
 			last := len(contract.RatingLevels) - 1
 			return "A rating label must become " + strings.Join(contract.RatingLevels[:last], ", ") + " or " + contract.RatingLevels[last] + ", not " + target + "."
 		}
-		entry = tagger.DispatchEntry{Source: source, Category: category, Name: rename}
+		entry = worker.Mapping{Source: source, Category: category, Name: rename}
 	}
-	if err := tagger.UpdateDispatchOverlay(s.dataPath(), name, func(overlay map[string]tagger.DispatchEntry) error {
+	if err := tagger.UpdateDispatchOverlay(s.dataPath(), name, func(overlay map[string]worker.Mapping) error {
 		if reset {
 			delete(overlay, source)
 		} else {
@@ -647,8 +770,8 @@ func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request)
 	w.Header().Set("HX-Refresh", "true")
 }
 
-// Through discovery: only it fills ModelFile and TagsFile from disk, and
-// a seeded entry assumes tags.csv, which some taggers do not ship.
+// Through discovery: a tagger a worker holds may have no entry yet, and
+// reads its catalog defaults.
 func (s *Server) resolveTaggerInstance(name string) (config.TaggerInstance, bool) {
 	for _, t := range tagger.DiscoverTaggers(s.cfgSnapshot()) {
 		if t.Name == name {
@@ -766,11 +889,12 @@ func catalogEntry(catalog []worker.CatalogEntry, name string) *worker.CatalogEnt
 }
 
 // Persisted, so a model added to a worker again has to be re-enabled
-// deliberately. Until a worker has described what it holds, nothing reads
-// as missing, so nothing is disabled.
+// deliberately. Until every worker has described what it holds, nothing
+// reads as missing, so nothing is disabled.
 func (s *Server) reconcileTaggers() {
 	cfg := s.cfgSnapshot()
-	if !tagger.WorkersDescribed() {
+	asked, all := tagger.WorkersDescribed()
+	if !asked {
 		return
 	}
 	catalog := tagger.LoadCatalog()
@@ -785,7 +909,7 @@ func (s *Server) reconcileTaggers() {
 			fresh = append(fresh, d)
 		}
 	}
-	gone := func(t config.TaggerInstance) bool { return t.Enabled && missing[t.Name] }
+	gone := func(t config.TaggerInstance) bool { return all && t.Enabled && missing[t.Name] }
 	if len(fresh) == 0 && !slices.ContainsFunc(cfg.Tagger.Taggers, gone) {
 		return
 	}
@@ -800,7 +924,7 @@ func (s *Server) reconcileTaggers() {
 			if known(c, d.Name) {
 				continue
 			}
-			c.Tagger.Taggers = append(c.Tagger.Taggers, tagger.SeedTaggerInstance(d.Name, true, catalogEntry(catalog, d.Name)))
+			c.Tagger.Taggers = append(c.Tagger.Taggers, tagger.SeedTaggerInstance(d.Name, !s.signed.Withdraws("taggers", d.Name), catalogEntry(catalog, d.Name)))
 			logx.Infof("settings: auto-enabled discovered tagger %q", d.Name)
 		}
 		return nil
@@ -809,47 +933,75 @@ func (s *Server) reconcileTaggers() {
 	}
 }
 
+// settingsTaggerDeletePost removes the tagger from one worker, on this
+// machine by removing its folder under model_path, so it works with the
+// local worker off.
 func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request) {
-	name, ok := pathTaggerName(w, r)
+	name, ok := taggerNameAndForm(w, r)
 	if !ok {
 		return
 	}
-	s.cfgMu.RLock()
-	for _, t := range s.cfg.Tagger.Taggers {
-		if t.Name == name && t.Enabled {
-			s.cfgMu.RUnlock()
-			writeInlineFlash(w, "err", "Disable tagger "+name+" before deleting it.")
+	on := cmp.Or(r.FormValue("worker"), tagger.LocalWorker)
+	pool := tagger.CurrentPool()
+	var remove func() error
+	if on == tagger.LocalWorker {
+		dir := filepath.Join(s.modelPath(), name)
+		remove = func() error { return os.RemoveAll(dir) }
+	} else {
+		p, wv, _, err := findTarget(on, name, false)
+		if err == nil {
+			err = readyTarget(r.Context(), p, wv)
+		}
+		if err != nil {
+			s.deleteRefused(w, name, on, wv.Info.Version, err)
 			return
 		}
+		client, _ := p.InstallClient(on)
+		remove = func() error { return client.DeleteModel(r.Context(), name) }
 	}
-	// Not through modelPath: a second RLock deadlocks behind a waiting
-	// writer.
-	dir := filepath.Join(s.cfg.Paths.ModelPath, name)
-	s.cfgMu.RUnlock()
-	// A running job may still be sending this tagger's frames.
-	res, err := s.jobs.Reserve()
+	off, err := s.removeModel(r.Context(), pool, on, name, remove)
 	if err != nil {
-		writeInlineFlash(w, "err", "A job is running; try again when it finishes.")
+		version := ""
+		if i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == on }); i >= 0 {
+			version = pool.Workers()[i].Info.Version
+		}
+		s.deleteRefused(w, name, on, version, err)
 		return
 	}
-	defer res.Release()
-	// The folder goes first: an entry dropped before a failed removal
-	// leaves memory and the TOML disagreeing.
-	if err := os.RemoveAll(dir); err != nil {
-		logx.Warnf("delete tagger %q: remove %q: %v", name, dir, err)
-		writeInlineFlash(w, "err", "Could not delete the tagger folder: "+err.Error())
-		return
+	msg := "Tagger " + name + " deleted from " + on + "."
+	if off {
+		logx.Infof("settings: turned off tagger %q, its last working copy deleted from %s", name, on)
+		msg = "Tagger " + name + " deleted from " + on + " and turned off."
+	} else {
+		logx.Infof("settings: tagger %q deleted from %s", name, on)
 	}
-	if err := s.withConfig(func(c *config.Config) error {
-		c.Tagger.Taggers = slices.DeleteFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == name })
-		return nil
-	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	logx.Infof("settings: tagger %q deleted (folder %s removed)", name, dir)
-	setFlashHeader(w, "Tagger "+name+" deleted.", "ok", nil)
+	setFlashHeader(w, msg, "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
+}
+
+func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, err error) {
+	var ir *installRefusal
+	var se *worker.StatusError
+	msg := "Could not delete " + name + " from " + on + ": " + err.Error()
+	switch {
+	case errors.As(err, &ir) && ir.code == "unknown_worker":
+		msg = "No worker " + on + "."
+	case errors.As(err, &ir) && ir.code == "unknown_model":
+		msg = on + " does not hold " + name + "."
+	case errors.As(err, &ir) && ir.code == "job_running":
+		msg = "A job is running; try again when it finishes."
+	case errors.As(err, &ir):
+		msg = "Could not delete " + name + ": " + ir.msg + "."
+	case errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == ""):
+		s.noDelete.Store(on, version)
+		msg = on + " needs monworker v1.1.0 to delete a model."
+	case errors.As(err, &se) && se.Msg != "":
+		msg = "Could not delete " + name + " from " + on + ": " + se.Msg + "."
+	}
+	if !errors.As(err, &ir) {
+		logx.Warnf("settings: delete tagger %q from %s: %v", name, on, err)
+	}
+	writeInlineFlash(w, "err", msg)
 }
 
 func isDir(path string) bool {

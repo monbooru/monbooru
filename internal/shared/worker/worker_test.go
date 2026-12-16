@@ -3,7 +3,9 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,7 +16,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -207,7 +211,7 @@ func TestReadTagRefusesAPNGThatIsNotTheFrameNamed(t *testing.T) {
 		{"not a png", framed(bytes.Repeat([]byte{9}, 40))},
 		{"another size", framed(encode(image.NewNRGBA(image.Rect(0, 0, 8, 8))))},
 		{"sixteen bits", framed(encode(image.NewNRGBA64(image.Rect(0, 0, 4, 4))))},
-		{"a length over the bound", append(binary.BigEndian.AppendUint32(nil, uint32(pngBound(4)+1)), good...)},
+		{"a length over the bound", append(binary.BigEndian.AppendUint32(nil, uint32(pngBound(16)+1)), good...)},
 		{"a second frame", append(framed(good), framed(good)...)},
 	} {
 		if _, _, err := ReadTag(rawTagBody(t, req, tc.payload)); err == nil {
@@ -239,5 +243,305 @@ func TestClientSendsTheWorkersTokenBesideAGatewaysKey(t *testing.T) {
 	}
 	if auth != "Bearer gateway-key" || own != "worker-token" {
 		t.Errorf("behind a gateway: Authorization %q, token read %q", auth, own)
+	}
+}
+
+func TestClientSendsAndRemovesAModelThroughTheFake(t *testing.T) {
+	f, c := fakeServer(t)
+	ctx := context.Background()
+	body := "weights"
+	sum := sha256.Sum256([]byte(body))
+	setFree := func(n int64) {
+		f.Mu.Lock()
+		f.Info.FreeBytes = &n
+		f.Mu.Unlock()
+	}
+	setFree(FreeMargin + 100)
+	f.Mu.Lock()
+	f.Info.ModelsWritable = true
+	f.Catalog = []CatalogEntry{{Name: "wd", Files: []CatalogFile{
+		{Filename: "model.onnx", Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])},
+		{Filename: "tags.csv"},
+	}}}
+	f.Mu.Unlock()
+	info, err := c.Info(ctx)
+	if err != nil || info.FreeBytes == nil || *info.FreeBytes != FreeMargin+100 || !info.ModelsWritable {
+		t.Fatalf("info = %+v, %v", info, err)
+	}
+	put := func(model, file string, size int64, data string) error {
+		return c.PutModelFile(ctx, model, file, size, strings.NewReader(data))
+	}
+	for _, tc := range []struct {
+		name        string
+		model, file string
+		size        int64
+		data        string
+		status      int
+		code        string
+	}{
+		{"a model out of the catalog", "nope", "model.onnx", 7, body, http.StatusNotFound, CodeUnknownModel},
+		{"a file out of the entry", "wd", "other.onnx", 7, body, http.StatusNotFound, CodeUnknownFile},
+		{"a file the catalog has no hash for", "wd", "tags.csv", 7, body, http.StatusNotFound, CodeUnknownFile},
+		{"a wrong length", "wd", "model.onnx", 6, body[:6], http.StatusBadRequest, CodeBadRequest},
+		{"a wrong hash", "wd", "model.onnx", 7, "WEIGHTS", http.StatusUnprocessableEntity, CodeBadHash},
+	} {
+		var se *StatusError
+		if err := put(tc.model, tc.file, tc.size, tc.data); !errors.As(err, &se) || se.Status != tc.status || se.Code != tc.code || IsTransport(err) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	f.Mu.Lock()
+	f.InUse = []string{"wd"}
+	f.Mu.Unlock()
+	var se *StatusError
+	if err := put("wd", "model.onnx", 7, body); !errors.As(err, &se) || se.Status != http.StatusConflict {
+		t.Errorf("a model in use: %v", err)
+	}
+	if err := c.DeleteModel(ctx, "wd"); !errors.As(err, &se) || se.Status != http.StatusConflict {
+		t.Errorf("removing a model in use: %v", err)
+	}
+	f.Mu.Lock()
+	f.InUse = nil
+	f.Mu.Unlock()
+	setFree(FreeMargin)
+	if err := put("wd", "model.onnx", 7, body); !errors.As(err, &se) || se.Status != http.StatusInsufficientStorage || se.Code != CodeNoSpace {
+		t.Errorf("too little space: %v", err)
+	}
+	setFree(FreeMargin + 100)
+	if err := put("wd", "model.onnx", 7, body); err != nil || !slices.Equal(f.Puts, []string{"wd/model.onnx"}) {
+		t.Fatalf("put: %v, kept %v", err, f.Puts)
+	}
+	if err := c.DeleteModel(ctx, "wd"); err != nil || !slices.Equal(f.Deletes, []string{"wd"}) || len(f.Models) != 0 {
+		t.Fatalf("delete: %v, removed %v, left %v", err, f.Deletes, f.Models)
+	}
+	if err := c.DeleteModel(ctx, "wd"); !errors.As(err, &se) || se.Status != http.StatusNotFound {
+		t.Errorf("removing a model twice: %v", err)
+	}
+}
+
+func TestAModelFileReadsAsItsCatalogEntry(t *testing.T) {
+	data := []byte(`{"version": 1, "description": "A tagger", "by": "someone", "files": [{"url": "https://x/m.onnx", "filename": "model.onnx", "size": 5, "sha256": "ab"}], "gated": true, "default_threshold": 0.35, "default_thresholds": {"character": 0.5}, "default_top_k": {"general": 40}}`)
+	var m ModelFile
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	got := m.Entry("wd")
+	want := CatalogEntry{Name: "wd", Description: "A tagger", Files: []CatalogFile{{URL: "https://x/m.onnx", Filename: "model.onnx", Size: 5, SHA256: "ab"}},
+		Gated: true, DefaultThreshold: 0.35, DefaultThresholds: map[string]float64{"character": 0.5}, DefaultTopK: map[string]int{"general": 40}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Entry = %+v, want %+v", got, want)
+	}
+}
+
+func TestACatalogEntryCarriesTheHashesOfItsRegistryFiles(t *testing.T) {
+	e := CatalogEntry{Name: "wd", Registry: map[string]string{"model.json": "ab", "dispatch_default.json": "cd"}}
+	data, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"registry":{"dispatch_default.json":"cd","model.json":"ab"}`) {
+		t.Errorf("entry = %s", data)
+	}
+	var back CatalogEntry
+	if err := json.Unmarshal(data, &back); err != nil || !reflect.DeepEqual(back.Registry, e.Registry) {
+		t.Errorf("read back = %+v, %v", back, err)
+	}
+	if data, _ := json.Marshal(CatalogEntry{Name: "folder"}); strings.Contains(string(data), "registry") {
+		t.Errorf("an entry without registry files = %s", data)
+	}
+}
+
+func TestClientSendsTheRegistryBundleThroughTheFake(t *testing.T) {
+	f, c := fakeServer(t)
+	ctx := context.Background()
+	var se *StatusError
+	if err := c.PutRegistry(ctx, []byte(`{}`)); !errors.As(err, &se) || se.Status != http.StatusNotFound {
+		t.Errorf("a worker without the route: %v", err)
+	}
+	var got []byte
+	f.Mu.Lock()
+	f.Registry = func(b []byte) error {
+		if string(b) == "bad" {
+			return errors.New("the registry's signature does not match")
+		}
+		got = b
+		f.Catalog = append(f.Catalog, CatalogEntry{Name: "new"})
+		return nil
+	}
+	f.Mu.Unlock()
+	if err := c.PutRegistry(ctx, []byte(`{"files":{}}`)); err != nil || string(got) != `{"files":{}}` {
+		t.Fatalf("put: %v, got %q", err, got)
+	}
+	if cat, err := c.Catalog(ctx); err != nil || len(cat) != 1 || cat[0].Name != "new" {
+		t.Errorf("catalog after the bundle = %+v, %v", cat, err)
+	}
+	if err := c.PutRegistry(ctx, []byte("bad")); !errors.As(err, &se) || se.Status != http.StatusUnprocessableEntity || se.Code != CodeBadManifest {
+		t.Errorf("a refused bundle: %v", err)
+	}
+}
+
+func TestAnUpscalersKindAndScaleAreLeftOutOfATaggers(t *testing.T) {
+	data, err := json.Marshal([]any{Model{Name: "wd", Kind: KindTagger}, CatalogEntry{Name: "wd"}, ModelFile{Version: 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"name":"wd","kind":"tagger","input":{"size":0,"fill":[0,0,0]},"labels":0,"ready":false},` +
+		`{"name":"wd","description":"","files":null},` +
+		`{"version":1,"description":"","by":"","files":null,"gated":false,"default_threshold":0}]`
+	if string(data) != want {
+		t.Errorf("a tagger's:\n got %s\nwant %s", data, want)
+	}
+	var m ModelFile
+	if err := json.Unmarshal([]byte(`{"version": 1, "kind": "upscaler", "scale": 4, "description": "x4"}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	if e := m.Entry("up"); e.Kind != KindUpscaler || e.Scale != 4 {
+		t.Errorf("entry = %+v", e)
+	}
+	if RegistryDir(KindTagger) != "taggers" || RegistryDir(KindUpscaler) != "upscalers" || RegistryDir("embedder") != "" {
+		t.Error("the registry's folders are taggers and upscalers")
+	}
+}
+
+func upscalerFake(t *testing.T) (*Fake, *Client) {
+	t.Helper()
+	f, c := fakeServer(t)
+	f.Mu.Lock()
+	defer f.Mu.Unlock()
+	f.Info.Tasks = append(f.Info.Tasks, TaskUpscale)
+	f.Info.Loaded = []string{"up", "wd"}
+	f.Models = append(f.Models, Model{Name: "up", Kind: KindUpscaler, Scale: 2, Ready: true})
+	f.Catalog = []CatalogEntry{{Name: "wd"}, {Name: "up", Kind: KindUpscaler, Scale: 2}}
+	return f, c
+}
+
+func TestOnlyACallThatAsksForKindsSeesAnUpscaler(t *testing.T) {
+	_, c := upscalerFake(t)
+	for path, want := range map[string]int{
+		PathInfo: 0, PathModels: 0, PathCatalog: 0, PathModels + "?kinds=": 0, PathModels + "?kinds=embedder": 0,
+		PathInfo + "?kinds=upscaler": 2, PathModels + "?kinds=embedder,upscaler": 1, PathCatalog + "?kinds=upscaler": 1,
+	} {
+		req, _ := http.NewRequest(http.MethodGet, c.BaseURL+path, nil)
+		req.Header.Set("Authorization", "Bearer tok")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body bytes.Buffer
+		_, _ = body.ReadFrom(resp.Body)
+		_ = resp.Body.Close()
+		if got := strings.Count(body.String(), `"up"`) + strings.Count(body.String(), `"`+TaskUpscale+`"`); got != want {
+			t.Errorf("%s names the upscaler %d times, want %d: %s", path, got, want, &body)
+		}
+	}
+	ms, err := c.Models(context.Background())
+	if err != nil || len(ms) != 2 || ms[1].Kind != KindUpscaler || ms[1].Scale != 2 {
+		t.Errorf("the client's models = %+v, %v", ms, err)
+	}
+}
+
+func pngOf(t *testing.T, img image.Image) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func opaque(w, h int) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i * 7)
+		if i%4 == 3 {
+			img.Pix[i] = 255
+		}
+	}
+	return img
+}
+
+func TestClientUpscalesThroughTheFake(t *testing.T) {
+	f, c := upscalerFake(t)
+	ctx := context.Background()
+	src := opaque(5, 3)
+	job, err := c.Upscale(ctx, UpscaleRequest{Model: "up", Priority: PriorityInteractive}, pngOf(t, src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, err := c.UpscaleProgress(ctx, job.ID); err != nil || p.Done != p.Total || p.Total == 0 {
+		t.Errorf("progress = %+v, %v", p, err)
+	}
+	body, size, err := c.UpscaleResult(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := png.Decode(body)
+	_ = body.Close()
+	if err != nil || out.Bounds().Dx() != 10 || out.Bounds().Dy() != 6 || out.At(9, 5) != src.At(4, 2) || size != int64(len(f.Upscales[0].PNG)) {
+		t.Errorf("result %v of %d bytes, %v", out.Bounds(), size, err)
+	}
+	if got := f.Upscales[0].Request; got != (UpscaleRequest{Model: "up", Priority: PriorityInteractive}) {
+		t.Errorf("the worker got %+v", got)
+	}
+
+	var se *StatusError
+	gone := func(what string, err error) {
+		t.Helper()
+		if !errors.As(err, &se) || se.Status != http.StatusNotFound || se.Code != CodeJobGone {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if err := c.DeleteUpscale(ctx, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.UpscaleProgress(ctx, job.ID)
+	gone("progress once deleted", err)
+	_, _, err = c.UpscaleResult(ctx, job.ID)
+	gone("result once deleted", err)
+	gone("deleting twice", c.DeleteUpscale(ctx, job.ID))
+
+	f.Mu.Lock()
+	f.HoldUpscales = true
+	f.Mu.Unlock()
+	if job, err = c.Upscale(ctx, UpscaleRequest{Model: "up"}, pngOf(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.UpscaleResult(ctx, job.ID); !errors.As(err, &se) || se.Status != http.StatusConflict || se.Code != CodeNotDone {
+		t.Errorf("result of one still running: %v", err)
+	}
+}
+
+func TestAnUpscaleCallIsRefusedBeforeItsFrameIsDecoded(t *testing.T) {
+	_, c := upscalerFake(t)
+	gray := image.NewGray(image.Rect(0, 0, 4, 4))
+	for _, tc := range []struct {
+		name   string
+		model  string
+		frame  []byte
+		status int
+		code   string
+	}{
+		{"a tagger", "wd", pngOf(t, opaque(4, 4)), http.StatusNotFound, CodeUnknownModel},
+		{"a model the worker lacks", "nope", pngOf(t, opaque(4, 4)), http.StatusNotFound, CodeUnknownModel},
+		{"no model", "", pngOf(t, opaque(4, 4)), http.StatusBadRequest, CodeBadRequest},
+		{"no PNG", "up", []byte("frame"), http.StatusBadRequest, CodeBadRequest},
+		{"no RGB", "up", pngOf(t, gray), http.StatusBadRequest, CodeBadRequest},
+		{"a side over the limit", "up", pngOf(t, opaque(MaxUpscaleSide/2+1, 1)), http.StatusRequestEntityTooLarge, CodeTooLarge},
+		{"too many bytes", "up", make([]byte, pngBound(maxUpscaleFrame)+1), http.StatusRequestEntityTooLarge, CodeTooLarge},
+	} {
+		var se *StatusError
+		if _, err := c.Upscale(context.Background(), UpscaleRequest{Model: tc.model}, tc.frame); !errors.As(err, &se) || se.Status != tc.status || se.Code != tc.code {
+			t.Errorf("%s: %v, want %d %s", tc.name, err, tc.status, tc.code)
+		}
+	}
+	for _, tc := range []struct {
+		w, h, scale int
+		fits        bool
+	}{
+		{2048, 2048, 4, true}, {2049, 1, 4, false}, {1, 2049, 4, false}, {4096, 4096, 2, true}, {1, 4097, 2, false}, {0, 5, 4, false}, {5, 5, 0, false},
+	} {
+		if got := UpscaleFits(tc.w, tc.h, tc.scale); got != tc.fits {
+			t.Errorf("UpscaleFits(%d, %d, %d) = %v", tc.w, tc.h, tc.scale, got)
+		}
 	}
 }

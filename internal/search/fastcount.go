@@ -468,13 +468,10 @@ func fastCountAI(src Source, e FilterExpr) (int, bool) {
 	)
 }
 
-// Visible minus the cached untagged count; the NOT EXISTS behind it is
-// too slow to run per search.
+// The cached untagged count, or visible minus it for true; the NOT EXISTS
+// behind it is too slow to run per search.
 func fastCountTagged(src Source, e FilterExpr) (int, bool) {
-	if val, ok := searchkw.ParseBool(e.Val); !ok || !val {
-		return 0, false
-	}
-	visible, ok := src.Tallies.VisibleCount()
+	val, ok := searchkw.ParseBool(e.Val)
 	if !ok {
 		return 0, false
 	}
@@ -489,6 +486,13 @@ func fastCountTagged(src Source, e FilterExpr) (int, bool) {
 	default:
 		untagged, ok = src.Tallies.UntaggedVisibleCount()
 	}
+	if !ok {
+		return 0, false
+	}
+	if !val {
+		return untagged, true
+	}
+	visible, ok := src.Tallies.VisibleCount()
 	if !ok {
 		return 0, false
 	}

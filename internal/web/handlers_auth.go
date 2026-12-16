@@ -38,14 +38,14 @@ func (s *Server) loginPageData(extra map[string]any) map[string]any {
 
 // Carries every field partials/head.html reads: these pages skip s.base().
 func (s *Server) standalonePageData(title string, extra map[string]any) map[string]any {
-	theme := s.activeTheme()
+	theme := s.themes.Active()
 	data := map[string]any{
 		"Title":        title,
 		"CSRFToken":    s.sessions.CSRFToken(session.Anon),
 		"BooruName":    s.booruName(),
-		"BooruFavicon": themeFaviconURL(theme),
+		"BooruFavicon": s.themes.FaviconURL(theme),
 		"Theme":        theme.Path != "",
-		"ColorScheme":  themeScheme(theme),
+		"ColorScheme":  s.themes.Scheme(theme),
 	}
 	for k, v := range extra {
 		data[k] = v

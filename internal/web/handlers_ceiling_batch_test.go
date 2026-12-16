@@ -366,3 +366,27 @@ func TestSearchIDs_PostAnswersUnderThePageGallery(t *testing.T) {
 	w = postForm(t, srv, "/internal/search/ids", form(), [2]string{"X-Monbooru-Gallery", "stock"}, [2]string{"HX-Request", "true"})
 	mustCode(t, w, http.StatusConflict)
 }
+
+func TestSearchIDs_PostOfAQueryAnswersUnderThePageGallery(t *testing.T) {
+	srv := newMultiGalleryServer(t)
+	a := seedImage(t, srv, "batch-a.png", 12, 12)
+	b := seedImage(t, srv, "batch-b.png", 13, 13)
+	form := url.Values{"q": {""}}
+
+	w := postForm(t, srv, "/internal/search/ids", form, [2]string{"X-Monbooru-Gallery", "default"})
+	mustCode(t, w, http.StatusOK)
+	var out struct {
+		IDs []int64 `json:"ids"`
+	}
+	mustUnmarshal(t, w.Body.Bytes(), &out)
+	slices.Sort(out.IDs)
+	if want := []int64{a, b}; !slices.Equal(out.IDs, want) {
+		t.Errorf("ids = %v, want %v", out.IDs, want)
+	}
+
+	w = postForm(t, srv, "/internal/search/ids", form, [2]string{"X-Monbooru-Gallery", "stock"})
+	mustCode(t, w, http.StatusConflict)
+	if got := w.Header().Get("X-Monbooru-Gallery"); got != "default" {
+		t.Errorf("X-Monbooru-Gallery = %q, want default", got)
+	}
+}

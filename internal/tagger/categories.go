@@ -3,6 +3,7 @@ package tagger
 import (
 	"cmp"
 
+	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
@@ -24,7 +25,7 @@ type categoryResolution struct {
 	override bool // true when a dispatch rule produced this result
 }
 
-func resolveCategory(profile Profile, label tagLabel, catIDs map[string]int64, dispatch *DispatchTable) categoryResolution {
+func resolveCategory(profile worker.Labels, label tagLabel, catIDs map[string]int64, dispatch *DispatchTable) categoryResolution {
 	if rule, ok := dispatch.Lookup(label.name); ok {
 		if rule.Drop {
 			return categoryResolution{skip: true, override: true}
@@ -43,10 +44,10 @@ func resolveCategory(profile Profile, label tagLabel, catIDs map[string]int64, d
 	}
 	name := "general"
 	switch {
-	case profile.CategoryScheme == "single_general":
+	case profile.CategoryScheme == worker.SchemeSingleGeneral:
 	case label.categoryName != "":
 		name = label.categoryName
-	case profile.CategoryScheme == "wd14_numeric":
+	case profile.CategoryScheme == worker.SchemeWD14Numeric:
 		name = cmp.Or(wd14Category[label.categoryID], "general")
 	}
 	name = cmp.Or(profile.CategoryMap[name], name)

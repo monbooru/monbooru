@@ -8,18 +8,13 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/shared/worker"
 	"golang.org/x/image/draw"
 )
 
-// inputKey is one model input; the models that share it share a frame.
-type inputKey struct {
-	size int
-	fill [3]uint8
-}
-
 // prepareFrame decodes a frame file once and returns it as RGB8, once per
 // input.
-func prepareFrame(path, fileType string, inputs []inputKey) ([][]byte, error) {
+func prepareFrame(path, fileType string, inputs []worker.Input) ([][]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -45,7 +40,7 @@ func prepareFrame(path, fileType string, inputs []inputKey) ([][]byte, error) {
 	// Turned after the padding: the square is centred, so it turns the
 	// same, and the full-size frame is never copied.
 	for i, in := range inputs {
-		out[i] = rgb8(gallery.Orient(padAndResize(img, in.size, in.fill), o).(*image.RGBA))
+		out[i] = rgb8(gallery.Orient(padAndResize(img, in.Size, in.Fill), o).(*image.RGBA))
 	}
 	return out, nil
 }

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -30,7 +31,7 @@ func (s *Server) plugin(name string) (config.PluginConfig, bool) {
 func (s *Server) pluginBase(p config.PluginConfig) string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	return plugins.Base(s.cfg, p)
+	return s.peers.Base(s.cfg, p)
 }
 
 func (s *Server) pluginCallbackURL() string {
@@ -45,10 +46,10 @@ func (s *Server) pluginAddress(p config.PluginConfig) string {
 	return plugins.Address(s.cfg, p)
 }
 
-func (s *Server) peerOverrideURL(app string) string {
+func (s *Server) pairTarget(req peer.Req) string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	return peer.OverrideURL(s.cfg, app)
+	return cmp.Or(peer.OverrideURL(s.cfg, req.App), req.Address())
 }
 
 func (s *Server) refreshPluginProbes(ctx context.Context) {

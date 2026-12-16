@@ -3,6 +3,7 @@ package gallery
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"database/sql"
 	"encoding/binary"
 	"fmt"
@@ -274,7 +275,7 @@ func TestEnsureViewRendition_FFmpegStills(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(dir, tc.name)
 			generateStill(t, src, 640, 360)
-			got, err := EnsureViewRendition(src, filepath.Join(dir, "thumbs"), 1, models.ExtFileType(tc.name), tc.maxDim)
+			got, err := EnsureViewRendition(context.Background(), src, filepath.Join(dir, "thumbs"), 1, models.ExtFileType(tc.name), tc.maxDim)
 			if err != nil {
 				t.Fatalf("EnsureViewRendition: %v", err)
 			}
@@ -632,7 +633,7 @@ func TestEnsureViewRendition_ConcurrentRequestsRenderOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() {
-			if _, err := EnsureViewRendition(src, filepath.Join(dir, "thumbs"), 1, "avif", 0); err != nil {
+			if _, err := EnsureViewRendition(context.Background(), src, filepath.Join(dir, "thumbs"), 1, "avif", 0); err != nil {
 				t.Errorf("EnsureViewRendition: %v", err)
 			}
 		})

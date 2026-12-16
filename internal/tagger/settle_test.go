@@ -21,7 +21,7 @@ func TestSettleMessages(t *testing.T) {
 		{"clean", false, 0, nil, true, false, "x: auto-tagged 3 page images", "auto-tagged image #7", ""},
 		{"skipped", false, 1, nil, true, true, "x: auto-tagged 2 of 3 page images, 1 skipped", "auto-tagger skipped image #7", ""},
 		{"error", false, 0, boom, false, false, "", "", "boom"},
-		{"cancel outranks the error", true, 1, boom, false, false, "x: auto-tagging cancelled (3 images queued)", "auto-tagging cancelled", ""},
+		{"cancel outranks the error", true, 1, boom, false, false, "x: auto-tagging cancelled after 1 of 3 images", "auto-tagging cancelled", ""},
 	}
 	for _, tc := range cases {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -33,7 +33,7 @@ func TestSettleMessages(t *testing.T) {
 			settle  func(*jobs.Manager) (bool, error)
 		}{
 			{tc.summary, func(m *jobs.Manager) (bool, error) {
-				return Settle(ctx, m, "x: ", "page ", 3, Result{Skipped: tc.skipped}, tc.err)
+				return Settle(ctx, m, "x: ", "page ", 3, Result{Skipped: tc.skipped, Tagged: map[string]int{"a": 1}}, tc.err)
 			}},
 			{tc.image, func(m *jobs.Manager) (bool, error) { return SettleImage(ctx, m, 7, tc.skipped, tc.err) }},
 		} {
@@ -70,5 +70,14 @@ func TestTheEndLineCountsEachWorkersImagesOnceThereAreTwo(t *testing.T) {
 		if got := m.Get().Summary; got != tc.want {
 			t.Errorf("%v: %q, want %q", tc.tagged, got, tc.want)
 		}
+	}
+}
+
+func TestASplitJobNamesBothWorkers(t *testing.T) {
+	if got := (Result{Tagged: map[string]int{"laptop+nas": 216}}).Shares(); got != " (laptop+nas 216)" {
+		t.Errorf("shares = %q", got)
+	}
+	if got := (Result{Tagged: map[string]int{"gpu": 216}}).Shares(); got != "" {
+		t.Errorf("one worker alone = %q, want no share", got)
 	}
 }

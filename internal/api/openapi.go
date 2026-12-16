@@ -15,6 +15,27 @@ import (
 )
 
 func buildSpec(baseURL string) map[string]any {
+	tagRowProps := map[string]any{
+		"id":           map[string]any{"type": "integer"},
+		"name":         map[string]any{"type": "string"},
+		"category":     map[string]any{"type": "string"},
+		"color":        map[string]any{"type": "string"},
+		"usage_count":  map[string]any{"type": "integer"},
+		"is_alias":     map[string]any{"type": "boolean"},
+		"rejected":     map[string]any{"type": "boolean", "description": "True when the name is rejected: every add path drops it until it is un-rejected."},
+		"global":       map[string]any{"type": "boolean", "description": "True when the tag is global, the same tag in every gallery; an alias carries its canonical's mark."},
+		"origin":       map[string]any{"type": "string", "description": "Creation provenance label: 'user', a booru site, 'ptr', an auto-tagger name, an import label. Empty on rows predating the column."},
+		"last_used_at": map[string]any{"type": "string", "description": "ISO 8601; most recent application to an image. Absent when never applied."},
+	}
+	tagDetailProps := maps.Clone(tagRowProps)
+	maps.Copy(tagDetailProps, map[string]any{
+		"note":  map[string]any{"type": "string", "description": "The operator's note on the tag, in annotation markup; empty when none. An alias has none."},
+		"links": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The tag's links as stored, one entry per line; a leading '-' marks a dead link."},
+		"distinct_from": map[string]any{"type": "array", "description": "The same-name tags in other categories the operator marked as different things; they stop counting as a category conflict. Empty when none.", "items": objectSchema(nil, map[string]any{
+			"id":       map[string]any{"type": "integer"},
+			"category": map[string]any{"type": "string"},
+		})},
+	})
 	spec := map[string]any{
 		"openapi": "3.0.3",
 		"info": map[string]any{
@@ -31,7 +52,7 @@ func buildSpec(baseURL string) map[string]any {
 					"type":         "http",
 					"scheme":       "bearer",
 					"bearerFormat": "token",
-					"description":  "Named, scoped token from Settings -> Authentication. Scopes: read (GET), write (POST/PATCH), delete (DELETE); a token missing the scope gets 403 insufficient_scope.",
+					"description":  "Named, scoped token from Settings -> Authentication. Scopes: read (GET), write (POST/PUT/PATCH), delete (DELETE); a token missing the scope gets 403 insufficient_scope.",
 				},
 			},
 			"schemas": map[string]any{
@@ -46,36 +67,8 @@ func buildSpec(baseURL string) map[string]any {
 					"confidence":  map[string]any{"type": "number", "nullable": true},
 					"tagger_name": map[string]any{"type": "string", "nullable": true, "description": "Provenance identifier: auto-tagger subfolder name when is_auto, caller-supplied 'via' (e.g. app name) when manual, null for UI-driven user adds"},
 				}),
-				"TagRow": objectSchema(nil, map[string]any{
-					"id":           map[string]any{"type": "integer"},
-					"name":         map[string]any{"type": "string"},
-					"category":     map[string]any{"type": "string"},
-					"color":        map[string]any{"type": "string"},
-					"usage_count":  map[string]any{"type": "integer"},
-					"is_alias":     map[string]any{"type": "boolean"},
-					"rejected":     map[string]any{"type": "boolean", "description": "True when the name is rejected: every add path drops it until it is un-rejected."},
-					"global":       map[string]any{"type": "boolean", "description": "True when the tag is global, the same tag in every gallery; an alias carries its canonical's mark."},
-					"origin":       map[string]any{"type": "string", "description": "Creation provenance label: 'user', a booru site, 'ptr', an auto-tagger name, an import label. Empty on rows predating the column."},
-					"last_used_at": map[string]any{"type": "string", "description": "ISO 8601; most recent application to an image. Absent when never applied."},
-				}),
-				"TagDetail": objectSchema(nil, map[string]any{
-					"id":           map[string]any{"type": "integer"},
-					"name":         map[string]any{"type": "string"},
-					"category":     map[string]any{"type": "string"},
-					"color":        map[string]any{"type": "string"},
-					"usage_count":  map[string]any{"type": "integer"},
-					"is_alias":     map[string]any{"type": "boolean"},
-					"rejected":     map[string]any{"type": "boolean", "description": "As on TagRow."},
-					"global":       map[string]any{"type": "boolean", "description": "As on TagRow."},
-					"origin":       map[string]any{"type": "string", "description": "Creation provenance label, as on TagRow."},
-					"last_used_at": map[string]any{"type": "string", "description": "ISO 8601; absent when never applied."},
-					"note":         map[string]any{"type": "string", "description": "The operator's note on the tag, in annotation markup; empty when none. An alias has none."},
-					"links":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The tag's links as stored, one entry per line; a leading '-' marks a dead link."},
-					"distinct_from": map[string]any{"type": "array", "description": "The same-name tags in other categories the operator marked as different things; they stop counting as a category conflict. Empty when none.", "items": objectSchema(nil, map[string]any{
-						"id":       map[string]any{"type": "integer"},
-						"category": map[string]any{"type": "string"},
-					})},
-				}),
+				"TagRow":    objectSchema(nil, tagRowProps),
+				"TagDetail": objectSchema(nil, tagDetailProps),
 				"Implication": objectSchema(nil, map[string]any{
 					"parent_id":        map[string]any{"type": "integer"},
 					"implied_id":       map[string]any{"type": "integer"},
@@ -108,6 +101,67 @@ func buildSpec(baseURL string) map[string]any {
 					"applies":   map[string]any{"type": "boolean", "description": "An auto-tag in the selected gallery runs it: enabled, available and in scope for the gallery"},
 					"reason":    map[string]any{"type": "string", "description": "Why it is unavailable; absent when it is"},
 				}),
+				"TaggerRule": objectSchema(nil, map[string]any{
+					"set":      map[string]any{"type": "string", "description": "Always empty: the rule is this install's, not a set's"},
+					"tagger":   map[string]any{"type": "string", "description": "The tagger the rule is for"},
+					"label":    map[string]any{"type": "string", "description": "The model's label it routes"},
+					"category": map[string]any{"type": "string", "description": "A built-in category the label goes to; absent drops the label"},
+					"name":     map[string]any{"type": "string", "description": "The tag name it becomes; absent keeps the label"},
+				}),
+				"PluginHello": objectSchema([]string{"contract", "settings", "slots", "blocks", "events", "providers"}, map[string]any{
+					"contract":  map[string]any{"type": "integer", "description": "The plugin contract this monbooru speaks"},
+					"settings":  map[string]any{"type": "object", "additionalProperties": true, "description": "The plugin's settings, secrets included"},
+					"slots":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots a manifest can name here"},
+					"blocks":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The block types a panel can hold here"},
+					"events":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The event types a manifest can name here"},
+					"providers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots monbooru asks the plugin for something through"},
+				}),
+				"InstallState": objectSchema([]string{"allowed"}, map[string]any{
+					"allowed":        map[string]any{"type": "boolean", "description": "false while installs are off on monloader's row; nothing else is sent then"},
+					"version":        map[string]any{"type": "string"},
+					"platform":       map[string]any{"type": "string", "description": "GOOS_GOARCH, the key of a plugin's assets"},
+					"themes":         map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallTheme"}},
+					"plugins":        map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallPlugin"}},
+					"listed_plugins": map[string]any{"type": "object", "description": "The plugins this release lists for this platform, by name", "additionalProperties": map[string]any{"$ref": "#/components/schemas/PluginAsset"}},
+					"signed":         map[string]any{"type": "boolean", "description": "true: an install may also rest on the registry's signed manifest passed with PUT /install/manifest"},
+					"workers":        map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallWorker"}},
+				}),
+				"InstallTheme": objectSchema(nil, map[string]any{
+					"name":    map[string]any{"type": "string"},
+					"builtin": map[string]any{"type": "boolean"},
+					"active":  map[string]any{"type": "boolean"},
+					"sha256":  map[string]any{"type": "string", "description": "Of an installed theme's theme.css"},
+				}),
+				"InstallPlugin": objectSchema(nil, map[string]any{
+					"name":   map[string]any{"type": "string"},
+					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallStarting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing, contract.InstallAsksMore}, "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved"},
+					"reason": map[string]any{"type": "string", "description": "Why it is failing, what it asks for more, or withdrawn by the registry for one turned off that the kept manifest withdraws"},
+				}),
+				"PluginAsset": objectSchema(nil, map[string]any{
+					"url":    map[string]any{"type": "string"},
+					"size":   map[string]any{"type": "integer"},
+					"sha256": map[string]any{"type": "string"},
+				}),
+				"InstallWorker": objectSchema(nil, map[string]any{
+					"name":       map[string]any{"type": "string"},
+					"state":      map[string]any{"type": "string", "enum": []string{contract.WorkerOnline, contract.WorkerOffline, contract.WorkerPaused, contract.WorkerAsleep}},
+					"version":    map[string]any{"type": "string"},
+					"free_bytes": map[string]any{"type": "integer", "description": "When the worker says"},
+					"writable":   map[string]any{"type": "boolean"},
+					"catalog":    map[string]any{"type": "array", "description": "The worker's own /v1/catalog; an entry's registry is the sha256 of each registry file the worker runs the tagger with, by file name", "items": map[string]any{"type": "object"}},
+					"models":     map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallModel"}},
+				}),
+				"InstallModel": objectSchema(nil, map[string]any{
+					"name":    map[string]any{"type": "string"},
+					"kind":    map[string]any{"type": "string", "description": "What the model does when it is no tagger; absent for a tagger"},
+					"state":   map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallPartial, contract.InstallFailing}},
+					"reason":  map[string]any{"type": "string", "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a tagger turned off that the kept manifest withdraws"},
+					"enabled": map[string]any{"type": "boolean"},
+				}),
+				"InstallCheck": objectSchema([]string{"ok"}, map[string]any{
+					"ok":     map[string]any{"type": "boolean"},
+					"reason": map[string]any{"type": "string", "description": "Why the check failed"},
+				}),
 				"CurrentJob": objectSchema(nil, map[string]any{
 					"running":  map[string]any{"type": "boolean", "description": "The job slot is held: a job runs, or a scheduled run sits between its phases. A job started now would wait or be refused"},
 					"finished": map[string]any{"type": "integer", "description": "Jobs finished since the server started. It only grows, so a poller that saw it below this value knows a job ended even after the status bar dropped it"},
@@ -126,8 +180,12 @@ func buildSpec(baseURL string) map[string]any {
 					}),
 				}),
 				"Collection": objectSchema(nil, map[string]any{
+					"id":    map[string]any{"type": "integer", "description": "Stable across a rename, and gone with the last member. Absent in a list while a rename is moving the members left under this name"},
 					"name":  map[string]any{"type": "string", "description": "The label; images/search?q=collection:\"<name>\"&sort=order pages its members in reading order"},
 					"count": map[string]any{"type": "integer", "description": "Members whose file is present"},
+				}),
+				"JobStarted": objectSchema([]string{"job"}, map[string]any{
+					"job": map[string]any{"type": "string", "description": "GET /jobs/current follows the run"},
 				}),
 				"PaginatedCollections": paginatedSchema("#/components/schemas/Collection"),
 				"PaginatedFolders":     paginatedSchema("#/components/schemas/Folder"),
@@ -149,6 +207,13 @@ func buildSpec(baseURL string) map[string]any {
 					"version":      map[string]any{"type": "string", "description": "monbooru version"},
 					"api":          map[string]any{"type": "integer", "description": "The API version this monbooru speaks"},
 					"min_peer_api": map[string]any{"type": "integer", "description": "The oldest monloader API version it works with"},
+					"plugins": objectSchema([]string{"contract", "slots", "blocks", "events", "providers"}, map[string]any{
+						"contract":  map[string]any{"type": "integer", "description": "The plugin contract this monbooru speaks"},
+						"slots":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The places a plugin can add to"},
+						"blocks":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The block types a panel can hold"},
+						"events":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The event types a plugin can read"},
+						"providers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots monbooru asks the plugin for something through"},
+					}),
 				}),
 				"PairAccepted": objectSchema(nil, map[string]any{
 					"request_id": map[string]any{"type": "string", "description": "The id to poll GET /pair/status with"},
@@ -348,7 +413,7 @@ func buildSpec(baseURL string) map[string]any {
 									"folder":                      map[string]any{"type": "string", "description": "Destination subfolder under the gallery root; missing directories are created. Blank uses gallery.default_upload_folder (the gallery root when that is unset)."},
 									"autotag":                     map[string]any{"type": "string", "description": "Set to \"true\" to auto-tag the new image, queued while another job runs"},
 									"tagger_name":                 map[string]any{"type": "string", "description": "Optional auto-tagger name; when set with autotag, restricts the job to that tagger"},
-									"via":                         map[string]any{"type": "string", "description": "Optional caller-supplied identifier (app name, URL...). Stored as images.origin and attached to each initial tag via image_tags.tagger_name, unless a non-empty source is sent, which takes the attribution instead so each source owns a prunable slice. Blank defaults images.origin to 'upload' for multipart mode."},
+									"via":                         map[string]any{"type": "string", "description": "Optional caller-supplied identifier (app name, URL...). Stored as images.origin and attached to each initial tag via image_tags.tagger_name, unless a non-empty source is sent, which takes the attribution instead so each source owns a prunable slice. A contract 2 plugin's is plugin:NAME, whatever it sends as via or source. Blank defaults images.origin to 'upload' for multipart mode."},
 									"source":                      map[string]any{"type": "string", "description": "Optional site label for the image's origin (site name, scraper...). Recorded as a source; on a duplicate-SHA push its tags and provenance merge into the existing image instead of being discarded."},
 									"url":                         map[string]any{"type": "string", "description": "Optional canonical web URL the image came from. Must start with http:// or https://. Recorded on the same origin as 'source'."},
 									"md5":                         map[string]any{"type": "string", "description": "Optional md5 the source claims for the file (<=64 chars). Recorded on the origin row as an audit trail; never a dedup key."},
@@ -408,6 +473,7 @@ func buildSpec(baseURL string) map[string]any {
 						"400": resp("Invalid request or unsupported file type", "#/components/schemas/Error"),
 						"413": resp("File exceeds max size", "#/components/schemas/Error"),
 						"415": resp("The file does not decode as an image", "#/components/schemas/Error"),
+						"422": resp("via or source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
 						"500": resp("Ingest failure", "#/components/schemas/Error"),
 						"503": resp("No active gallery; gallery_unavailable when the gallery folder cannot be read", "#/components/schemas/Error"),
 					}),
@@ -458,6 +524,7 @@ func buildSpec(baseURL string) map[string]any {
 						"404": resp("Not found", "#/components/schemas/Error"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 						"409": resp("Relabel collides with another origin the image already carries", "#/components/schemas/Error"),
+						"422": resp("source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
 					}),
 				"delete": op("Delete image from library", "deleteImage",
 					[]map[string]any{
@@ -505,6 +572,8 @@ func buildSpec(baseURL string) map[string]any {
 						"200": resp("Metadata applied", "#/components/schemas/EnrichResponse"),
 						"404": resp("Not found", "#/components/schemas/Error"),
 						"409": resp("Hash mismatch: the source returned a different file; nothing was changed. Not raised for a similarity-matched origin", "#/components/schemas/Error"),
+						"403": resp("The token of a contract 2 plugin, whose tags go under its own source (forbidden)", "#/components/schemas/Error"),
+						"422": resp("source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
 						"500": resp("A merge write failed (recorded as an error fetch status)", "#/components/schemas/Error"),
 					},
 				},
@@ -562,12 +631,13 @@ func buildSpec(baseURL string) map[string]any {
 						},
 						"via": map[string]any{
 							"type":        "string",
-							"description": "Optional caller-supplied identifier attached to each added tag (app name, URL...); stored in image_tags.tagger_name so the detail page can surface which third party contributed them",
+							"description": "Optional caller-supplied identifier attached to each added tag (app name, URL...); stored in image_tags.tagger_name so the detail page can surface which third party contributed them. A contract 2 plugin's tags go under plugin:NAME whatever it sends",
 						},
 					})),
 					map[string]any{
 						"400": resp("Invalid request (invalid JSON, no tags, or a malformed via)", "#/components/schemas/Error"),
 						"404": resp("Image not found", "#/components/schemas/Error"),
+						"422": resp("via starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 						"200": map[string]any{
 							"description": "Bare TagArray on success; wrapped in {tags, tag_warnings?, rejected_tags?} when any tag failed validation or a name is rejected in the gallery.",
@@ -651,6 +721,7 @@ func buildSpec(baseURL string) map[string]any {
 						"404": resp("Not found", "#/components/schemas/Error"),
 						"413": resp("File exceeds max size", "#/components/schemas/Error"),
 						"415": resp("The file does not decode as an image", "#/components/schemas/Error"),
+						"422": resp("source starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
 						"500": resp("The replacement failed server-side", "#/components/schemas/Error"),
 						"503": resp("No active gallery; gallery_unavailable when the gallery folder cannot be read", "#/components/schemas/Error"),
 						"409": resp("wrong_type for an archive/video row or a non-image upload; already_exists when the uploaded bytes are another image (the pair is recorded as potential duplicates); conflict when the image's file is not this gallery's to rewrite (outside its root, or in a folder it leaves out)", "#/components/schemas/Error"),
@@ -968,12 +1039,13 @@ func buildSpec(baseURL string) map[string]any {
 						"version":          map[string]any{"type": "string", "description": "The client's version, shown on its pairing card"},
 						"buttons":          map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "A plugin's buttons"},
 						"contract":         map[string]any{"type": "integer", "description": "The plugin contract the client speaks"},
+						"manifest":         map[string]any{"type": "object", "description": "What a contract 2 plugin that runs on its own asks for: the keys of plugin.toml without the launch line. Its grants are the token's scopes; requested_scopes and buttons are not read"},
 					})),
 					map[string]any{
 						"200": resp("Filed for the operator to approve in Settings", "#/components/schemas/PairAccepted"),
 						"400": resp("No JSON body or app, or an invalid offer (invalid_request)", "#/components/schemas/Error"),
 						"403": resp("CORS: origin not allowed (forbidden)", "#/components/schemas/Error"),
-						"409": resp("A plugin contract newer than this monbooru's (contract_unsupported)", "#/components/schemas/Error"),
+						"409": resp("A plugin contract newer than this monbooru's (contract_unsupported), or the name of a contract 2 plugin monbooru runs (managed_plugin)", "#/components/schemas/Error"),
 						"429": resp("Too many pending pairing requests (too_many_requests)", "#/components/schemas/Error"),
 					})),
 			},
@@ -1022,6 +1094,68 @@ func buildSpec(baseURL string) map[string]any {
 					map[string]any{
 						"200": resp("Paginated collection list; a label whose every member is missing is left out", "#/components/schemas/PaginatedCollections"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
+					}),
+			},
+			"/collections/{id}": map[string]any{
+				"get": op("Get a collection", "getCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					map[string]any{
+						"200": resp("The collection", "#/components/schemas/Collection"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+				"patch": opBody("Rename a collection", "patchCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"name"}, map[string]any{
+						"name": map[string]any{"type": "string", "maxLength": contract.MaxCollection, "description": "The new label, which keeps the id. One another collection holds merges into it, under that one's id"},
+					})),
+					map[string]any{
+						"200": resp("The name is already that one", "#/components/schemas/Collection"),
+						"202": resp("The rename runs as a job", "#/components/schemas/JobStarted"),
+						"400": resp("Empty or too long name", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+						"409": resp("Another background job is running", "#/components/schemas/Error"),
+					}),
+				"delete": op("Dissolve a collection", "deleteCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					map[string]any{
+						"202": resp("Its members leave it as a job; the images stay", "#/components/schemas/JobStarted"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+						"409": resp("Another background job is running", "#/components/schemas/Error"),
+					}),
+			},
+			"/collections/{id}/images": map[string]any{
+				"post": opBody("Add images to a collection", "addCollectionImages",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
+						"ids":      idListSchema("Image ids; an unknown one is skipped"),
+						"position": map[string]any{"type": "integer", "description": "Where the first id goes, the others after it in the order given; a member already there moves. Omitted, a new member has no position and a present one keeps its own"},
+					})),
+					map[string]any{
+						"200": resp("The collection, with its new count", "#/components/schemas/Collection"),
+						"400": resp("No ids, or over 1000", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+				"delete": opBody("Take images out of a collection", "removeCollectionImages",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
+						"ids": idListSchema("Image ids; one that is no member is skipped"),
+					})),
+					map[string]any{
+						"200": resp("The collection, with its new count; at 0 with no missing member left, its id is gone", "#/components/schemas/Collection"),
+						"400": resp("No ids, or over 1000", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+			},
+			"/collections/{id}/order": map[string]any{
+				"put": opBody("Order a collection", "orderCollection",
+					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
+						"ids": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Members in reading order, positions 1 and up; a member left out loses its position"},
+					})),
+					map[string]any{
+						"200": resp("The collection", "#/components/schemas/Collection"),
+						"400": resp("No ids", "#/components/schemas/Error"),
+						"404": resp("Unknown collection", "#/components/schemas/Error"),
 					}),
 			},
 			"/galleries": map[string]any{
@@ -1073,6 +1207,143 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{galleryParam()},
 					map[string]any{
 						"200": map[string]any{"description": "Every tagger found under paths.model_path or configured, in the Settings order", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Tagger"}}}}},
+					}),
+			},
+			"/tagger/rules": map[string]any{
+				"get": op("List your mappings as rule set rules", "listTaggerRules",
+					nil,
+					map[string]any{
+						"200": map[string]any{"description": "Every tagger's mappings (Settings -> Auto-Tagger -> Configure -> mappings) in the taggers' order, each tagger's by label, leaving out what a rule set may not hold: a rule on a rating label, into rating, or into a category that is not built in", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema(nil, map[string]any{
+							"rules": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/TaggerRule"}},
+						})}}},
+					}),
+			},
+			"/plugin/hello": map[string]any{
+				"post": opBody("Say where a plugin monbooru runs answers", "pluginHello",
+					nil,
+					jsonBodySchema(true, objectSchema([]string{"base", "peer_token"}, map[string]any{
+						"base":       map[string]any{"type": "string", "description": "The address the plugin serves on, on this machine: http://127.0.0.1:PORT"},
+						"peer_token": map[string]any{"type": "string", "description": "The secret monbooru sends as bearer on every call to the plugin"},
+						"version":    map[string]any{"type": "string", "maxLength": 32},
+					})),
+					map[string]any{
+						"200": resp("monbooru calls the plugin from now on", "#/components/schemas/PluginHello"),
+						"400": resp("base is not an address of this machine, peer_token is missing, or version is too long", "#/components/schemas/Error"),
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token monbooru gave a plugin it runs, MONBOORU_TOKEN (no_plugin)", "#/components/schemas/Error"),
+						"409": resp("The address of an earlier hello still answers (already_running)", "#/components/schemas/Error"),
+					}),
+			},
+			"/plugin/settings": map[string]any{
+				"get": op("Read the plugin's settings", "pluginSettings",
+					nil,
+					map[string]any{
+						"200": map[string]any{"description": "What the plugin gets after its hello and after each save, as POST /settings on its own address", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"values"}, map[string]any{
+							"values": map[string]any{"type": "object", "additionalProperties": true, "description": "By key: what the operator saved, else the manifest's default, else the type's empty value, null for an int; secrets included"},
+						})}}},
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token of a contract 2 plugin (no_plugin)", "#/components/schemas/Error"),
+					}),
+			},
+			"/install": map[string]any{
+				"get": op("Read what monloader may install here", "installState",
+					nil,
+					map[string]any{
+						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, listed_plugins and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
+						"403": resp("Any token but monloader's paired one: install_not_allowed", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/manifest": map[string]any{
+				"put": op("Pass the registry's signed manifest and an entry's registry files", "installManifest",
+					nil,
+					map[string]any{
+						"204": map[string]any{"description": "Body: {\"manifest\", \"signature\", \"files\"}, the manifest's bytes, their ed25519 signature and each registry file by its path, base64. Checked with the registry's key built into this release and kept, in memory and on disk, for the installs that follow: a plugin whose plugins/<name>.json lists the archive, a tagger whose files go to the worker first. An installed plugin and a tagger the manifest withdraws are turned off, and a manifest newer than the one kept goes on, without files, to every worker online"},
+						"400": resp("invalid_request: not a bundle", "#/components/schemas/Error"),
+						"403": resp("Installs are off, or not monloader's paired token", "#/components/schemas/Error"),
+						"409": resp("older_manifest: older than the newest manifest taken; stale_manifest: more than 7 days old", "#/components/schemas/Error"),
+						"413": resp("The bundle is over 4 MiB", "#/components/schemas/Error"),
+						"422": resp("bad_manifest: the signature, the format or a file's sha256 does not check", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/themes/{name}": map[string]any{
+				"put": op("Install a theme sent by monloader", "installTheme",
+					[]map[string]any{pathParam("name", "The theme's folder name, as the registry names it; light and dark are refused")},
+					map[string]any{
+						"204": map[string]any{"description": "Written through a temporary folder; it is in the theme picker at once"},
+						"403": resp("Installs are off, or not monloader's paired token", "#/components/schemas/Error"),
+						"409": resp("read_only: the themes folder cannot be written; name_taken: a CSS-only theme holds the name", "#/components/schemas/Error"),
+						"413": resp("too_large: the tar is over 1 MiB", "#/components/schemas/Error"),
+						"422": resp("A link, a file a theme does not hold, a name twice, a theme.css the check refuses, an image that is not a PNG, or a built-in's name", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/plugins/{name}": map[string]any{
+				"put": op("Install a plugin this release or the signed manifest lists", "installPlugin",
+					[]map[string]any{pathParam("name", "The plugin's name, as the registry names it")},
+					map[string]any{
+						"204": map[string]any{"description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled. What the folder held beyond the files of its last archive is kept. One whose plugin.toml is refused reads failing in GET /install, with the reason, and can be removed"},
+						"409": resp("running: the plugin runs; read_only: the plugins folder cannot be written", "#/components/schemas/Error"),
+						"413": resp("The archive is over 64 MiB", "#/components/schemas/Error"),
+						"422": resp("not_listed: no asset of this release or of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: only the kept manifest lists it and it is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/plugins/{name}/remove": map[string]any{
+				"post": op("Remove an installed plugin", "removePlugin",
+					[]map[string]any{pathParam("name", "The plugin's folder name")},
+					map[string]any{
+						"204": map[string]any{"description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go. The code folder alone goes: the tags, data and settings of a contract 2 plugin stay until Remove on its row in Settings -> Plugins"},
+						"404": resp("No such plugin folder", "#/components/schemas/Error"),
+						"409": resp("running: stop it first", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/workers/{worker}/models/{model}/files/{file}": map[string]any{
+				"put": op("Send a model file to a worker", "installModelFile",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model of that worker's catalog"), pathParam("file", "One of that model's files in the catalog")},
+					map[string]any{
+						"204": map[string]any{"description": "The worker kept the file: its size and sha256 match its catalog's. Passed on as it arrives, never stored here; an asleep on-demand worker is woken first. A model the worker's catalog lacks whose registry files the kept signed manifest holds has them sent to the worker first"},
+						"404": resp("unknown_worker, unknown_model or unknown_file, before the worker is called; or the worker's own 404", "#/components/schemas/Error"),
+						"408": resp("idle: no byte moved for 60 seconds", "#/components/schemas/Error"),
+						"409": resp("worker_offline, worker_paused, worker_too_old (a model out of the worker's catalog, whose registry files the kept manifest holds, and a worker older than monworker v1.1.0), or the worker's in_use, older_manifest or stale_manifest", "#/components/schemas/Error"),
+						"411": resp("length_required", "#/components/schemas/Error"),
+						"422": resp("stale_manifest: the kept manifest that holds the model's registry files is more than 7 days old; or the worker's bad_hash, bad_manifest or withdrawn", "#/components/schemas/Error"),
+						"502": resp("worker_refused: any other answer of the worker, or a worker that stopped answering", "#/components/schemas/Error"),
+						"504": resp("worker_asleep: the on-demand worker did not come up", "#/components/schemas/Error"),
+						"507": resp("The worker's no_space", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/workers/{worker}/models/{model}/registry": map[string]any{
+				"post": op("Send a tagger's registry files to a worker", "updateModelRegistry",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A tagger whose registry files the kept signed manifest holds")},
+					map[string]any{
+						"204": map[string]any{"description": "The kept signed manifest with the files under taggers/<model>/ went to the worker, which runs the tagger with them from then on, one its catalog already lists or its release ships included; the worker's catalog is read again, its registry hashes the new files'. Files the new model.json lists that the folder lacks are then sent with the file route"},
+						"404": resp("unknown_worker; or the worker's own 404", "#/components/schemas/Error"),
+						"409": resp("not_kept: no kept bundle holds taggers/<model>/model.json; worker_offline, worker_paused, worker_too_old (a worker older than monworker v1.1.0), or the worker's older_manifest or stale_manifest", "#/components/schemas/Error"),
+						"422": resp("stale_manifest: the kept manifest is more than 7 days old; or the worker's bad_manifest or withdrawn", "#/components/schemas/Error"),
+						"502": resp("worker_refused: any other answer of the worker, or a worker that stopped answering", "#/components/schemas/Error"),
+						"504": resp("worker_asleep: the on-demand worker did not come up", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/workers/{worker}/models/{model}/check": map[string]any{
+				"post": op("Check a model on a worker", "checkModel",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model that worker lists")},
+					map[string]any{
+						"200": map[string]any{"description": "{\"ok\": true}, or {\"ok\": false, \"reason\"}: the worker's models are read again, then a built-in picture is tagged with the model on it alone. A failure marks that copy failing until a check or an install passes; a failing copy takes no tag job", "content": jsonContent("#/components/schemas/InstallCheck")},
+					}),
+			},
+			"/install/workers/{worker}/models/{model}/remove": map[string]any{
+				"post": op("Remove a model from a worker", "removeModel",
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model that worker lists")},
+					map[string]any{
+						"204": map[string]any{"description": "The worker removed the folder; removing the last working copy drops the tagger's entry"},
+						"409": resp("enabled: the model is enabled and this worker holds its last working copy; job_running", "#/components/schemas/Error"),
+					}),
+			},
+			"/install/themes/{name}/remove": map[string]any{
+				"post": op("Remove a theme monloader installed", "removeTheme",
+					[]map[string]any{pathParam("name", "The theme's folder name")},
+					map[string]any{
+						"204": map[string]any{"description": "The folder is gone"},
+						"404": resp("No such theme, or a built-in", "#/components/schemas/Error"),
+						"409": resp("in_use: the theme is the one in use", "#/components/schemas/Error"),
 					}),
 			},
 		},
@@ -1150,6 +1421,10 @@ func op(summary, id string, params []map[string]any, responses map[string]any) m
 		m["parameters"] = params
 	}
 	return m
+}
+
+func idListSchema(desc string) map[string]any {
+	return map[string]any{"type": "array", "minItems": 1, "maxItems": maxBatchIDs, "items": map[string]any{"type": "integer"}, "description": desc}
 }
 
 func propagateParam() map[string]any {

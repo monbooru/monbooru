@@ -779,7 +779,7 @@ func TestListTags_WithWildcard(t *testing.T) {
 	_, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
 
-	for _, n := range []string{"black_kimono", "white_kimono", "kimono", "kimono_dress", "50%_off", "under_score"} {
+	for _, n := range []string{"black_kimono", "white_kimono", "kimono", "kimono_dress", "50%_off", "500_off", "under_score", "underscore"} {
 		mustTag(t, svc, n, catID)
 	}
 
@@ -1810,21 +1810,6 @@ func TestListCategories(t *testing.T) {
 	}
 }
 
-func TestListTags_DefaultLimit(t *testing.T) {
-	_, svc := setupTestDB(t)
-	catID := generalCategoryID(t, svc)
-	mustTag(t, svc, "default_lim_test", catID)
-
-	tags, total, err := svc.ListTags(TagFilter{Limit: 0, ShowZero: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if total == 0 {
-		t.Error("expected at least 1 tag")
-	}
-	_ = tags
-}
-
 func TestListTags_WithPage(t *testing.T) {
 	_, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
@@ -2516,21 +2501,6 @@ func TestMergeTags_RepointsImplicationsAndKeepsImpliedRowsCleanable(t *testing.T
 	}
 }
 
-func TestListTags_PrefixEscapesLikeWildcards(t *testing.T) {
-	_, svc := setupTestDB(t)
-	catID := generalCategoryID(t, svc)
-	mustTag(t, svc, "a_b", catID)
-	mustTag(t, svc, "axb", catID)
-	tags, _ := mustListTags(t, svc, TagFilter{Prefix: "a_b", Limit: 50, ShowZero: true})
-	if len(tags) != 1 || tags[0].Name != "a_b" {
-		names := make([]string, len(tags))
-		for i, tg := range tags {
-			names[i] = tg.Name
-		}
-		t.Errorf("prefix a_b matched %v, want only [a_b]", names)
-	}
-}
-
 func TestDeleteCategoryDeleteAll_SweepsImpliedClosure(t *testing.T) {
 	database, svc := setupTestDB(t)
 	genID := generalCategoryID(t, svc)
@@ -2860,6 +2830,63 @@ func TestDeleteTag_SweepsOnlyTheDeletedTagsImages(t *testing.T) {
 	}
 }
 
+func TestDeleteTag_LeavesImpliedRowsItDoesNotImply(t *testing.T) {
+	database, svc := setupTestDB(t)
+	catID := generalCategoryID(t, svc)
+	imgID := insertTestImage(t, database, "delete_scope_unrelated")
+	deleted := mustTag(t, svc, "delete_scope_plain", catID)
+	other := mustTag(t, svc, "delete_scope_other_parent", catID)
+	child := mustTag(t, svc, "delete_scope_other_child", catID)
+	mustAddImply(t, svc, other.ID, child.ID)
+	mustAddTag(t, svc, imgID, deleted.ID, false, nil)
+	mustAddTag(t, svc, imgID, other.ID, false, nil)
+	if _, err := database.Write.Exec(`DELETE FROM image_tags WHERE image_id = ? AND tag_id = ?`, imgID, other.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.DeleteTag(deleted.ID); err != nil {
+		t.Fatalf("DeleteTag: %v", err)
+	}
+	if n := countRows(t, database, "image_tags WHERE image_id = ? AND tag_id = ?", imgID, child.ID); n != 1 {
+		t.Errorf("implied row of an unrelated parent = %d, want 1", n)
+	}
+}
+
+func TestDeleteTag_SweepsEveryImpliedRowPastTheScopeLimit(t *testing.T) {
+	database, svc := setupTestDB(t)
+	catID := generalCategoryID(t, svc)
+	imgID := insertTestImage(t, database, "delete_scope_wide")
+	parent := mustTag(t, svc, "delete_scope_wide_parent", catID)
+	tx, err := database.Write.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range maxSweepScope + 1 {
+		var id int64
+		if err := tx.QueryRow(`INSERT INTO tags (name, category_id) VALUES (?, ?) RETURNING id`,
+			fmt.Sprintf("delete_scope_wide_%d", i), catID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(`INSERT INTO tag_implications (parent_tag_id, implied_tag_id) VALUES (?, ?)`, parent.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	mustAddTag(t, svc, imgID, parent.ID, false, nil)
+	if n := countRows(t, database, "image_tags WHERE image_id = ? AND is_implied = 1", imgID); n != maxSweepScope+1 {
+		t.Fatalf("setup: implied rows = %d, want %d", n, maxSweepScope+1)
+	}
+
+	if err := svc.DeleteTag(parent.ID); err != nil {
+		t.Fatalf("DeleteTag: %v", err)
+	}
+	if n := countRows(t, database, "image_tags WHERE image_id = ?", imgID); n != 0 {
+		t.Errorf("rows left on the image = %d, want 0", n)
+	}
+}
+
 func TestDeleteTag_SweepsAChildWhoseLastParentIsSweptAfterIt(t *testing.T) {
 	database, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
@@ -3116,24 +3143,20 @@ func TestAddImplication_RejectsSelf(t *testing.T) {
 	}
 }
 
-func TestAddImplication_HonoursDepthBound(t *testing.T) {
-	_, svc := setupTestDB(t)
+func TestAddTagToImage_ImpliesNoDeeperThanTheBound(t *testing.T) {
+	database, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
-
-	const chainLen = 6
-	tags := make([]int64, chainLen)
-	for i := 0; i < chainLen; i++ {
-		tag, err := svc.GetOrCreateTag(fmt.Sprintf("depth_%d", i), catID)
-		if err != nil {
-			t.Fatalf("create tag %d: %v", i, err)
-		}
-		tags[i] = tag.ID
+	imgID := insertTestImage(t, database, "depth_bound")
+	chain := make([]int64, MaxImplicationDepth+2)
+	for i := range chain {
+		chain[i] = mustTag(t, svc, fmt.Sprintf("depth_%d", i), catID).ID
 	}
-	for i := 0; i < chainLen-1; i++ {
-		mustAddImply(t, svc, tags[i], tags[i+1])
+	for i := 0; i < len(chain)-1; i++ {
+		mustAddImply(t, svc, chain[i], chain[i+1])
 	}
-	if _, err := svc.AddImplication(tags[chainLen-1], tags[0]); err != ErrImplicationCycle {
-		t.Errorf("close chain expected ErrImplicationCycle, got %v", err)
+	mustAddTag(t, svc, imgID, chain[0], false, nil)
+	if n := countRows(t, database, "image_tags WHERE image_id = ? AND is_implied = 1", imgID); n != MaxImplicationDepth {
+		t.Errorf("implied rows = %d, want %d", n, MaxImplicationDepth)
 	}
 }
 
@@ -4066,5 +4089,32 @@ func TestSuggestTagsKeepsRoomForEachTagAnAliasNames(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Name != "crowded" || got[0].ViaAlias != "zz_00" || got[1].Name != "other" || got[1].ViaAlias != "zz_second" {
 		t.Errorf("SuggestTags(zz) = %+v, want crowded through zz_00, then other through zz_second", got)
+	}
+}
+
+func TestNameHolder(t *testing.T) {
+	_, svc := setupTestDB(t)
+	catID := generalCategoryID(t, svc)
+	mover, _ := svc.GetOrCreateTag("mover", catID)
+	held, _ := svc.GetOrCreateTag("held", catID)
+	alias, err := svc.CreateAlias("spelling", catID, held.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name            string
+		except          int64
+		holder, canonID int64
+	}{
+		{"free", mover.ID, 0, 0},
+		{"held", mover.ID, held.ID, held.ID},
+		{"spelling", mover.ID, alias.ID, held.ID},
+		{"spelling", held.ID, alias.ID, held.ID},
+		{"mover", mover.ID, 0, 0},
+	} {
+		holder, canonID, err := svc.NameHolder(c.name, catID, c.except)
+		if err != nil || holder != c.holder || canonID != c.canonID {
+			t.Errorf("NameHolder(%q, except %d) = %d, %d, %v; want %d, %d", c.name, c.except, holder, canonID, err, c.holder, c.canonID)
+		}
 	}
 }

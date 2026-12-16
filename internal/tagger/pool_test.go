@@ -2,11 +2,15 @@ package tagger
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -17,6 +21,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tags"
 )
@@ -129,6 +134,63 @@ func TestAWorkerThatKeepsResettingIsDownAfterItsRetries(t *testing.T) {
 	}
 }
 
+type infoDropping struct {
+	h     http.Handler
+	drops atomic.Int32
+}
+
+func (d *infoDropping) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == worker.PathInfo && d.drops.Add(-1) >= 0 {
+		conn, _, _ := w.(http.Hijacker).Hijack()
+		_ = conn.(*net.TCPConn).SetLinger(0)
+		_ = conn.Close()
+		return
+	}
+	d.h.ServeHTTP(w, r)
+}
+
+func TestARefreshThatLosesItsConnectionOnceLeavesTheWorkerUp(t *testing.T) {
+	d := &infoDropping{h: newFake(t, wd())}
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, d), Token: "tok"})
+	p.retryWait = time.Millisecond
+	d.drops.Store(sameWorkerRetries)
+	p.Refresh(context.Background())
+	if !p.Workers()[0].Up {
+		t.Fatal("a is down after a refresh it answered on the last retry")
+	}
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil {
+		t.Errorf("tag: %v", err)
+	}
+}
+
+func TestARefreshThatFindsTheOnlyWorkerDownEndsTheCallWaitingForIt(t *testing.T) {
+	c := &counting{f: newFake(t, wd()), gate: make(chan struct{})}
+	c.f.Info.Slots = 1
+	d := &infoDropping{h: c}
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, d), Token: "tok"})
+	p.retryWait = time.Millisecond
+	first := make(chan error, 1)
+	go func() { _, err := tagOne(t, p, worker.PriorityBatch); first <- err }()
+	waitFor(t, func() bool { return c.n() == 1 })
+	second := make(chan error, 1)
+	go func() { _, err := tagOne(t, p, worker.PriorityBatch); second <- err }()
+	waitFor(t, func() bool { return p.Load().Waiting == 1 })
+	d.drops.Store(1 << 30)
+	p.Refresh(context.Background())
+	select {
+	case err := <-second:
+		if err == nil || err.Error() != "worker a stopped answering" {
+			t.Errorf("the waiting call: %v, want worker a stopped answering", err)
+		}
+	case <-time.After(time.Second):
+		t.Error("the waiting call still waits for the slot of a worker that is down")
+	}
+	close(c.gate)
+	if err := <-first; err != nil {
+		t.Errorf("the call in flight: %v", err)
+	}
+}
+
 func TestAWorkerThatStopsAnsweringIsDownAndItsCallGoesToAnother(t *testing.T) {
 	silent := newFake(t, wd())
 	good := &counting{f: newFake(t, wd())}
@@ -152,6 +214,87 @@ func TestAWorkerThatStopsAnsweringIsDownAndItsCallGoesToAnother(t *testing.T) {
 	}
 	if w := p.Workers()[0]; w.Up {
 		t.Error("a is still up after its call timed out")
+	}
+}
+
+func TestTheLocalWorkerTakesItsCallsWhileThePairedOneHoldsNoModel(t *testing.T) {
+	local := &counting{f: newFake(t, wd())}
+	remote := &counting{f: newFake(t)}
+	p := usePool(t, "",
+		WorkerDef{Name: "gpu-box", URL: serve(t, remote), Token: "tok"},
+		WorkerDef{Name: LocalWorker, Local: true, URL: serve(t, local), Token: "tok"})
+	if v := p.Workers()[0]; v.Name != LocalWorker || v.Standby {
+		t.Errorf("local = %+v, want it not standing by", v)
+	}
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil || local.n() != 1 || remote.n() != 0 {
+		t.Errorf("tag err=%v, local %d, remote %d, want the call on the local worker", err, local.n(), remote.n())
+	}
+}
+
+func TestACallLostInTransportIsTriedAgainOnItsWorkerThoughAnotherHasMoreSlotsFree(t *testing.T) {
+	var pool atomic.Pointer[Pool]
+	a := &resetting{f: newFake(t, wd()), fail: 1}
+	good := &counting{f: newFake(t, wd())}
+	p := usePool(t, "",
+		WorkerDef{Name: "a", URL: serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if p := pool.Load(); r.URL.Path == worker.PathTag && p != nil {
+				p.mu.Lock()
+				p.workers[1].cache.Info.Slots = 8
+				p.mu.Unlock()
+			}
+			a.ServeHTTP(w, r)
+		})), Token: "tok"},
+		WorkerDef{Name: "b", URL: serve(t, good), Token: "tok"})
+	p.retryWait = time.Millisecond
+	pool.Store(p)
+	if _, name, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, nil); err != nil || name != "a" {
+		t.Errorf("the retry went to %q, %v, want a", name, err)
+	}
+	if a.calls.Load() != 2 || good.n() != 0 {
+		t.Errorf("a served %d calls, b %d, want a 2", a.calls.Load(), good.n())
+	}
+}
+
+type lockedLog struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *lockedLog) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(b)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.String()
+}
+
+func TestACallOfAJobThatStopsIsNotTriedAgain(t *testing.T) {
+	out := &lockedLog{}
+	log.SetOutput(out)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	prev := logx.Get()
+	logx.Set("info")
+	t.Cleanup(func() { logx.Set(prev) })
+	c := &counting{f: newFake(t, wd()), gate: make(chan struct{})}
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, c), Token: "tok"})
+	t.Cleanup(func() { close(c.gate) })
+	ctx, stop := context.WithCancelCause(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := p.Tag(ctx, worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, nil)
+		done <- err
+	}()
+	waitFor(t, func() bool { return c.n() == 1 })
+	stop(errors.New("image 7: no worker holds wd"))
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Errorf("tag = %v, want the job's end", err)
+	}
+	if strings.Contains(out.String(), "trying it again") || !p.Workers()[0].Up {
+		t.Errorf("a call of a stopped job was taken for the worker's fault: up %v, log %q", p.Workers()[0].Up, out.String())
 	}
 }
 
@@ -204,13 +347,34 @@ func TestOneNameWithTwoDigestsRunsOnTheFirst(t *testing.T) {
 	if first.n() != 3 || second.n() != 0 {
 		t.Errorf("calls a %d, b %d, want every call on a", first.n(), second.n())
 	}
-	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "wd" && !s.Differs {
-			t.Errorf("wd = %+v, want it flagged as differing", s)
+	if ws := p.Workers(); ws[0].Differs != nil || ws[1].Differs["wd"] != "a" {
+		t.Errorf("differs a %v, b %v, want b's wd against a", ws[0].Differs, ws[1].Differs)
+	}
+	if n, _ := p.JobSlots([][]string{{"wd"}}, nil); n != 2 {
+		t.Errorf("slots = %d, want only a's 2", n)
+	}
+}
+
+func TestACopyStillReadingItsWeightsLeavesAReadyOneInUse(t *testing.T) {
+	reading := newFake(t, wd())
+	reading.Models[0].Digest, reading.Models[0].Ready, reading.Models[0].Reason = "", false, reasonReading
+	ready := &counting{f: newFake(t, wd())}
+	p := usePool(t, "",
+		WorkerDef{Name: LocalWorker, Local: true, URL: serve(t, reading), Token: "tok"},
+		WorkerDef{Name: "gpu-box", URL: serve(t, ready), Token: "tok"})
+	if s := statusOf(t, "wd"); !s.Available {
+		t.Errorf("wd = %+v, want it available on gpu-box", s)
+	}
+	if jw := p.JobWorkers(); !slices.ContainsFunc(jw, func(w JobWorker) bool { return w.Name == "gpu-box" && slices.Contains(w.Holds, "wd") }) {
+		t.Errorf("job workers = %+v, want gpu-box holding wd", jw)
+	}
+	for _, v := range p.Workers() {
+		if v.Differs != nil {
+			t.Errorf("%s differs %v, want no copy flagged", v.Name, v.Differs)
 		}
 	}
-	if p.Slots([][]string{{"wd"}}, nil) != 2 {
-		t.Errorf("slots = %d, want only a's 2", p.Slots([][]string{{"wd"}}, nil))
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil || ready.n() != 1 {
+		t.Errorf("tag err=%v, gpu-box calls %d, want one call on gpu-box", err, ready.n())
 	}
 }
 
@@ -218,24 +382,107 @@ func TestWhatAWorkerSaidSurvivesARestartWithItOff(t *testing.T) {
 	dir := t.TempDir()
 	f := newFake(t, fakeModel{name: "wd", labels: labelsOf("1girl", "solo"), mappings: []worker.Mapping{{Source: "solo", Category: ""}}})
 	url := serve(t, f)
-	usePool(t, dir, WorkerDef{Name: "a", URL: url, Token: "tok"})
+	first := usePool(t, dir, WorkerDef{Name: "a", URL: url, Token: "tok"})
 	f.Mu.Lock()
 	f.Token = "changed"
 	f.Mu.Unlock()
-	time.Sleep(50 * time.Millisecond)
+	waitFor(t, func() bool { _, err := os.Stat(first.cachePath("a")); return err == nil })
 
 	usePool(t, dir, WorkerDef{Name: "a", URL: url, Token: "tok"})
-	if !WorkersDescribed() {
+	if _, all := WorkersDescribed(); !all {
 		t.Error("the restarted pool does not know what a holds")
 	}
 	views, err := BrowseLabels(t.TempDir(), "wd", canonicalCatIDs)
 	if err != nil || len(views) != 2 {
 		t.Fatalf("labels with the worker off: %+v, %v", views, err)
 	}
-	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "wd" && (s.Available || s.Missing) {
-			t.Errorf("wd = %+v, want held but unavailable", s)
+	if s := statusOf(t, "wd"); s.Available || s.Missing {
+		t.Errorf("wd = %+v, want held but unavailable", s)
+	}
+}
+
+func TestTheCacheFileIsWrittenWhenTheAnswerChanged(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake(t, wd())
+	p := usePool(t, dir, WorkerDef{Name: "a", URL: serve(t, f), Token: "tok"})
+	path := p.cachePath("a")
+	saved := func() time.Time {
+		t.Helper()
+		var c workerCache
+		data, err := os.ReadFile(path)
+		if err == nil {
+			err = json.Unmarshal(data, &c)
 		}
+		if err != nil {
+			return time.Time{}
+		}
+		return c.Seen
+	}
+	waitFor(t, func() bool { return !saved().IsZero() })
+	first := saved()
+
+	p.Refresh(context.Background())
+	p.mu.Lock()
+	scheduled := p.workers[0].seenSaved
+	p.mu.Unlock()
+	if !scheduled.Equal(first) || !saved().Equal(first) {
+		t.Fatalf("the same answer was saved again: file seen %v, scheduled %v, first %v", saved(), scheduled, first)
+	}
+
+	f.Mu.Lock()
+	f.Info.Slots = 5
+	f.Mu.Unlock()
+	p.Refresh(context.Background())
+	waitFor(t, func() bool { return saved().After(first) })
+	second := saved()
+
+	old := seenSaveEvery
+	seenSaveEvery = 0
+	t.Cleanup(func() { seenSaveEvery = old })
+	p.Refresh(context.Background())
+	waitFor(t, func() bool { return saved().After(second) })
+}
+
+func TestARefreshUnderWayWhenTheWorkerIsRemovedLeavesNoCacheFile(t *testing.T) {
+	dir := t.TempDir()
+	f := newFake(t, wd())
+	reached, slow := make(chan struct{}), make(chan struct{})
+	url := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == worker.PathCatalog {
+			close(reached)
+			<-slow
+		}
+		f.ServeHTTP(w, r)
+	}))
+	p := NewPool(dir)
+	p.Set([]WorkerDef{{Name: "gpu", URL: url, Token: "tok"}})
+	done := make(chan struct{})
+	go func() { p.Refresh(context.Background()); close(done) }()
+	<-reached
+	p.Set(nil)
+	p.Forget("gpu")
+	close(slow)
+	<-done
+	time.Sleep(50 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(dir, "gpu.json")); err == nil {
+		t.Error("the removed worker's cache file is back")
+	}
+}
+
+func TestOnlyTheWorkersTheRefreshAsksHoldBackWhatTheTaggersReadAs(t *testing.T) {
+	url := serve(t, newFake(t, wd()))
+	for _, extra := range []WorkerDef{
+		{Name: "rented", URL: "http://127.0.0.1:1", Token: "x", OnDemand: true},
+		{Name: "laptop", URL: "http://127.0.0.1:1", Token: "x", Paused: true},
+	} {
+		usePool(t, "", WorkerDef{Name: "a", URL: url, Token: "tok"}, extra)
+		if asked, all := WorkersDescribed(); !asked || all {
+			t.Errorf("a described, %s never asked: asked %v, all %v", extra.Name, asked, all)
+		}
+	}
+	usePool(t, "", WorkerDef{Name: "a", URL: url, Token: "tok"}, WorkerDef{Name: "gone", URL: "http://127.0.0.1:1", Token: "x"})
+	if asked, _ := WorkersDescribed(); asked {
+		t.Error("a worker the refresh asks and that never answered holds nothing back")
 	}
 }
 
@@ -257,9 +504,9 @@ func TestAnInteractiveCallPassesTheBatchOnes(t *testing.T) {
 	call("first", worker.PriorityBatch)
 	waitFor(t, func() bool { return c.n() == 1 })
 	call("batch", worker.PriorityBatch)
-	time.Sleep(20 * time.Millisecond)
+	waitFor(t, func() bool { return p.Load().Waiting == 1 })
 	call("interactive", worker.PriorityInteractive)
-	time.Sleep(20 * time.Millisecond)
+	waitFor(t, func() bool { return p.Load().Waiting == 2 })
 	close(c.gate)
 	wg.Wait()
 	close(order)
@@ -330,9 +577,7 @@ func TestAGlanceLeavesAWorkerThatIsTaggingAlone(t *testing.T) {
 		_, err := tagOne(t, p, worker.PriorityBatch)
 		done <- err
 	}()
-	for c.n() == 0 {
-		time.Sleep(time.Millisecond)
-	}
+	waitFor(t, func() bool { return c.n() > 0 })
 	c.f.Mu.Lock()
 	c.f.Models = append(c.f.Models, worker.Model{Name: "joytag", Kind: worker.KindTagger, Digest: "d-joytag", Ready: true})
 	c.f.Mu.Unlock()
@@ -389,10 +634,10 @@ func TestAJobNamingItsWorkersSharesThemTheLocalOneIncluded(t *testing.T) {
 	open := sync.OnceFunc(func() { close(local.gate); close(named.gate) })
 	t.Cleanup(open)
 	only := []string{LocalWorker, "gpu-box"}
-	if n := p.Slots([][]string{{"wd"}}, only); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, only); n != 4 {
 		t.Errorf("slots of the named workers = %d, want 2 + 2", n)
 	}
-	if n := p.Slots([][]string{{"wd"}}, nil); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, nil); n != 4 {
 		t.Errorf("slots with no name = %d, want the two remote workers' only", n)
 	}
 	var wg sync.WaitGroup
@@ -484,7 +729,7 @@ func TestAJobsSlotsCountEveryWorkerThatTakesOneOfItsCalls(t *testing.T) {
 	p := usePool(t, "",
 		WorkerDef{Name: "all", URL: serve(t, newFake(t, wd(), joytag, pixai)), Token: "tok"},
 		WorkerDef{Name: "two", URL: serve(t, newFake(t, wd(), joytag)), Token: "tok"})
-	if n := p.Slots([][]string{{"wd", "joytag"}, {"pixai"}}, nil); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd", "joytag"}, {"pixai"}}, nil); n != 4 {
 		t.Errorf("slots = %d, want both workers' 2 + 2", n)
 	}
 }
@@ -496,15 +741,15 @@ func TestACallNoWorkerHoldsWholeIsSplitOverTheWorkersThatHoldItsParts(t *testing
 	p := usePool(t, "",
 		WorkerDef{Name: "a", URL: serve(t, a), Token: "tok"},
 		WorkerDef{Name: "b", URL: serve(t, b), Token: "tok"})
-	if n := p.Slots([][]string{{"wd", "joytag"}}, nil); n != 4 {
+	if n, _ := p.JobSlots([][]string{{"wd", "joytag"}}, nil); n != 4 {
 		t.Errorf("slots = %d, want a's 2 + b's 2", n)
 	}
 	resp, by, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"joytag", "wd"}, Priority: worker.PriorityBatch, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 8*8*3)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.n() != 1 || b.n() != 1 || by == "" {
-		t.Errorf("calls a %d, b %d, by %q, want one each", a.n(), b.n(), by)
+	if a.n() != 1 || b.n() != 1 || by != "a+b" {
+		t.Errorf("calls a %d, b %d, by %q, want one each and both named", a.n(), b.n(), by)
 	}
 	var got []string
 	for _, r := range resp.Results {
@@ -518,6 +763,7 @@ func TestACallNoWorkerHoldsWholeIsSplitOverTheWorkersThatHoldItsParts(t *testing
 func TestLoadCountsTheCallsWaitingAndTheSlotsFree(t *testing.T) {
 	held := &counting{f: newFake(t, wd()), gate: make(chan struct{})}
 	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, held), Token: "tok"})
+	defer p.Running([][]string{{"wd"}}, nil)()
 	if l := p.Load(); l.Busy || l.Waiting != 0 || l.Free != 2 {
 		t.Fatalf("idle load = %+v, want two free slots and nothing waiting", l)
 	}
@@ -563,9 +809,6 @@ func TestLoadCountsTheFreeSlotsOfTheRunningJobsWorkersOnly(t *testing.T) {
 	close(local.gate)
 	wg.Wait()
 	done()
-	if l := p.Load(); l.Free != 5 {
-		t.Errorf("load with no job = %+v, want gpu-box's five free slots", l)
-	}
 }
 
 func TestAFarWorkerThatListsPNGGetsItsFramesCompressed(t *testing.T) {
@@ -718,7 +961,7 @@ func TestAnOnDemandWorkerIsLeftAloneUntilAJobNamesIt(t *testing.T) {
 	}
 
 	only := []string{"rented"}
-	if n := p.Slots([][]string{{"wd"}}, only); n != 0 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, only); n != 0 {
 		t.Errorf("slots before it was ever read = %d: nothing says it holds wd yet", n)
 	}
 	var ticks int
@@ -728,7 +971,7 @@ func TestAnOnDemandWorkerIsLeftAloneUntilAJobNamesIt(t *testing.T) {
 	if rented.seen() < 3 {
 		t.Errorf("the worker was asked %d times; it answers at the third", rented.seen())
 	}
-	if n := p.Slots([][]string{{"wd"}}, only); n != 2 {
+	if n, _ := p.JobSlots([][]string{{"wd"}}, only); n != 2 {
 		t.Errorf("slots once it is up = %d, want its 2", n)
 	}
 	if _, name, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, only); err != nil || name != "rented" {
@@ -802,6 +1045,65 @@ func TestWakeGivesUpOnAWorkerThatRefusesTheToken(t *testing.T) {
 	}
 }
 
+func TestAnOnDemandWorkerThatStopsAnsweringTakesNoMoreOfTheJobsCalls(t *testing.T) {
+	od := newFake(t, wd())
+	od.Info.Slots = 4
+	var dead atomic.Bool
+	var tries atomic.Int32
+	rented := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == worker.PathTag && dead.Load() {
+			tries.Add(1)
+			_, _ = io.Copy(io.Discard, r.Body)
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			_ = conn.(*net.TCPConn).SetLinger(0)
+			_ = conn.Close()
+			return
+		}
+		od.ServeHTTP(w, r)
+	}))
+	good := &counting{f: newFake(t, wd())}
+	defs := []WorkerDef{{Name: "rented", URL: rented, Token: "tok", OnDemand: true}, {Name: "b", URL: serve(t, good), Token: "tok"}}
+	for _, only := range [][]string{{"rented", "b"}, {"rented"}} {
+		p := usePool(t, "", defs...)
+		p.retryWait = time.Millisecond
+		call := func() (string, error) {
+			_, name, err := p.Tag(context.Background(), worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 192)}, only)
+			return name, err
+		}
+		dead.Store(false)
+		if err := p.Wake(context.Background(), only, nil); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := call(); err != nil || name != "rented" {
+			t.Fatalf("%v: the first call went to %q, %v", only, name, err)
+		}
+		dead.Store(true)
+		tries.Store(0)
+		for range 3 {
+			name, err := call()
+			if len(only) == 1 && (err == nil || err.Error() != "worker rented stopped answering") {
+				t.Errorf("rented alone: %q, %v, want worker rented stopped answering", name, err)
+			}
+			if len(only) == 2 && (err != nil || name != "b") {
+				t.Errorf("with b: %q, %v, want b", name, err)
+			}
+		}
+		if n := tries.Load(); n != 1+sameWorkerRetries {
+			t.Errorf("%v: rented was tried %d times, want only the first call's %d", only, n, 1+sameWorkerRetries)
+		}
+		if !slices.ContainsFunc(p.JobWorkers(), func(w JobWorker) bool { return w.Name == "rented" }) {
+			t.Errorf("%v: rented is no longer offered to a job", only)
+		}
+		dead.Store(false)
+		if err := p.Wake(context.Background(), only, nil); err != nil {
+			t.Fatal(err)
+		}
+		if name, err := call(); err != nil || name != "rented" {
+			t.Errorf("%v: once woken again the call went to %q, %v", only, name, err)
+		}
+	}
+}
+
 func TestTheWorkersAreSavedWhileTheyAreCalled(t *testing.T) {
 	defs := []WorkerDef{
 		{Name: "a", URL: serve(t, newFake(t, wd())), Token: "tok"},
@@ -834,5 +1136,106 @@ func TestSpell(t *testing.T) {
 		if got := Spell(d); got != want {
 			t.Errorf("Spell(%v) = %q, want %q", d, got, want)
 		}
+	}
+}
+
+type faulty struct {
+	h    http.Handler
+	left atomic.Int32
+	n    atomic.Int32
+}
+
+func (f *faulty) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == worker.PathTag {
+		f.n.Add(1)
+		if f.left.Add(-1) >= 0 {
+			http.Error(w, `{"error":"ipc read: EOF","code":"internal"}`, http.StatusInternalServerError)
+			return
+		}
+	}
+	f.h.ServeHTTP(w, r)
+}
+
+func TestAWorkersFaultIsTriedAgain(t *testing.T) {
+	alone := &faulty{h: newFake(t, wd())}
+	alone.left.Store(1)
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, alone), Token: "tok"})
+	p.retryWait = time.Millisecond
+	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil || alone.n.Load() != 2 {
+		t.Fatalf("one fault on a lone worker: %v after %d calls, want the second to pass", err, alone.n.Load())
+	}
+	if !p.Workers()[0].Up {
+		t.Error("a worker that answered 500 was marked down")
+	}
+	alone.left.Store(1 << 20)
+	alone.n.Store(0)
+	var se *worker.StatusError
+	if _, err := tagOne(t, p, worker.PriorityBatch); !errors.As(err, &se) || se.Status != http.StatusInternalServerError || alone.n.Load() != 1+sameWorkerRetries {
+		t.Errorf("a worker that keeps failing: %v after %d calls, want its 500 after %d", err, alone.n.Load(), 1+sameWorkerRetries)
+	}
+	if !p.Workers()[0].Up {
+		t.Error("a worker that keeps answering 500 was marked down")
+	}
+
+	bad := &faulty{h: newFake(t, wd())}
+	bad.left.Store(1 << 20)
+	good := &counting{f: newFake(t, wd())}
+	p = usePool(t, "", WorkerDef{Name: "a", URL: serve(t, bad), Token: "tok"}, WorkerDef{Name: "b", URL: serve(t, good), Token: "tok"})
+	p.retryWait = time.Millisecond
+	for range 4 {
+		if _, err := tagOne(t, p, worker.PriorityBatch); err != nil {
+			t.Fatalf("with another worker up: %v", err)
+		}
+	}
+	if good.n() != 4 || bad.n.Load() > 4 {
+		t.Errorf("b served %d of 4 calls, a was called %d times", good.n(), bad.n.Load())
+	}
+}
+
+func TestAWorkerGivenANewAddressIsNoLongerLost(t *testing.T) {
+	f := newFake(t, wd())
+	def := WorkerDef{Name: "a", URL: serve(t, f), Token: "tok"}
+	p := usePool(t, "", def)
+	p.markDown(p.workers[0], errors.New("connection refused"))
+	def.URL = serve(t, f)
+	p.Set([]WorkerDef{def})
+	p.mu.Lock()
+	n := len(p.eligible([]string{"wd"}, nil, nil))
+	p.mu.Unlock()
+	if n != 1 {
+		t.Error("a worker given a new address still takes no call")
+	}
+}
+
+func TestAFirstRefusalOfAWorkerNeverSeenIsLookedAtAgain(t *testing.T) {
+	f := newFake(t, wd())
+	f.Token = "not yet"
+	prev := CurrentPool()
+	t.Cleanup(func() { SetPool(prev) })
+	p := NewPool("")
+	SetPool(p)
+	p.Set([]WorkerDef{{Name: "a", URL: serve(t, f), Token: "tok"}})
+	p.Refresh(context.Background())
+	if w := p.Workers()[0]; w.Checked || !w.DownSince.IsZero() {
+		t.Fatalf("after one 401: %+v, want it still to be looked at", w)
+	}
+	if !p.justRefused() {
+		t.Error("the loop would wait its full interval")
+	}
+	f.Mu.Lock()
+	f.Token = "tok"
+	f.Mu.Unlock()
+	p.Refresh(context.Background())
+	if w := p.Workers()[0]; !w.Up {
+		t.Errorf("once it knows its pairing: %+v", w)
+	}
+
+	g := newFake(t, wd())
+	g.Token = "other"
+	p.Set([]WorkerDef{{Name: "b", URL: serve(t, g), Token: "tok"}})
+	p.Refresh(context.Background())
+	p.Refresh(context.Background())
+	if w := p.Workers()[0]; w.Up || w.DownSince.IsZero() {
+		t.Errorf("after two 401s: %+v, want it down", w)
 	}
 }

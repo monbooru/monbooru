@@ -101,7 +101,7 @@
         {{$playable := and (not .IsManga) (not .Image.IsMissing)}}
         {{if or .PrevID .NextID $playable}}
         <button type="button" id="viewer-btn" class="btn-sm btn-view" onclick="viewer.start(this)"
-                data-start="{{.Image.ID}}"{{if $playable}} data-playable="1"{{end}}{{if or (eq .Image.FileType "mp4") (eq .Image.FileType "webm")}} data-video="1"{{end}}{{if .Silent}} data-silent="1"{{end}}{{if or .PrevID .NextID}} data-walk="1"{{end}} data-q="{{.BackQuery}}" data-sort="{{.BackSort}}" data-order="{{.BackOrder}}" data-seed="{{if .BackSeed}}{{.BackSeed}}{{end}}" data-next="{{if .NextID}}{{deref64 .NextID}}{{end}}" data-back="{{.BackQS}}"
+                data-start="{{.Image.ID}}"{{if $playable}} data-playable="1"{{end}}{{if isVideo .Image.FileType}} data-video="1"{{end}}{{if .Silent}} data-silent="1"{{end}}{{if or .PrevID .NextID}} data-walk="1"{{end}} data-q="{{.BackQuery}}" data-sort="{{.BackSort}}" data-order="{{.BackOrder}}" data-seed="{{if .BackSeed}}{{.BackSeed}}{{end}}" data-next="{{if .NextID}}{{deref64 .NextID}}{{end}}" data-back="{{.BackQS}}"
                 title="View, and play the search from this image (v)">▶&#xFE0E;</button>
         {{end}}
         {{if $playable}}<a href="/images/{{.Image.ID}}/file" id="detail-open" target="_blank" rel="noopener" class="btn-sm" title="Open in a new tab (o)">↗</a>{{end}}
@@ -115,26 +115,26 @@
       <input type="hidden" id="source-prev-site" name="prev_site" value="">
       <input type="hidden" id="source-prev-post" name="prev_post" value="">
       <input type="hidden" id="source-post" name="post_id" value="">
-      <p class="dlg-title">Source: <strong id="source-dialog-title">add</strong>{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title"><span id="source-dialog-title">Add a source</span>{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Source label (max 200 chars)</label>
+        <label for="source-site-input">Source label</label>
         {{template "suggest_input" dict "Name" "site" "InputID" "source-site-input" "Endpoint" "/internal/source/suggest" "SuggestID" "source-suggest"}}
       </div>
       <div class="field">
-        <label>URL (must start with http:// or https://; max 2048 chars)</label>
+        <label for="source-url-input">URL</label>
         <input id="source-url-input" type="url" name="url" maxlength="2048" placeholder="https://...">
       </div>
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "source"}}
 
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "collection" "Action" "collections/set" "ImageID" .Image.ID}}
       <input type="hidden" id="collection-prev" name="prev" value="">
-      <p class="dlg-title">Collection: <strong id="collection-dialog-title">add</strong>{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title"><span id="collection-dialog-title">Add to a collection</span>{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Collection label (max 200 chars)</label>
+        <label for="collection-name-input">Collection name</label>
         {{template "suggest_input" dict "Name" "collection" "InputID" "collection-name-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "collection-suggest"}}
       </div>
       <div class="field">
-        <label>Order within collection (optional, 1 or higher)</label>
+        <label for="collection-order-input">Order in the collection (optional)</label>
         <input id="collection-order-input" type="number" name="collection_order" min="1">
       </div>
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "collection"}}
@@ -149,7 +149,7 @@
         {{template "suggest_input" dict "Name" "collection" "InputID" "generate-collection-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "generate-collection-suggest"}}
       </div>
       <div id="generate-collection-error"></div>
-      {{template "dialog_actions" dict "ID" "generate-collection-dialog" "Submit" "Generate"}}
+      {{template "webui/dialog_actions" dict "ID" "generate-collection-dialog" "Submit" "Generate"}}
     </form>
     <script>
     function openGenerateCollectionDialog(btn) {
@@ -206,14 +206,14 @@
       <input type="hidden" id="original-site" name="site" value="">
       <p class="dlg-title">Original source: <strong id="original-dialog-site"></strong>{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Where the artist first posted it (one per line; max 2048 chars)</label>
-        <textarea id="original-body" name="original" rows="2" maxlength="2048"></textarea>
+        <label for="original-body">Where the artist first posted it, one URL per line</label>
+        <textarea id="original-body" name="original" rows="3" maxlength="2048"></textarea>
       </div>
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "original"}}
 
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "annotation" "Action" "annotations/set" "ImageID" .Image.ID}}
       <input type="hidden" id="annotation-id" name="id" value="">
-      <p><span id="annotation-dialog-title">Add</span> annotation</p>
+      <p class="dlg-title"><span id="annotation-dialog-title">Add an annotation</span>{{template "webui/dialog_x"}}</p>
       <p class="field-hint">Position and size in original-image pixels{{if .Image.Width}} (image is {{deref .Image.Width}} × {{deref .Image.Height}}){{end}}.</p>
       <div class="field">
         <label>x, y, width, height</label>
@@ -232,9 +232,9 @@
   {{template "partials/external_edit_dialog_tail.html" dict "Stem" "annotation"}}
 
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "note" "Action" "note" "ImageID" .Image.ID}}
-      <p>Note</p>
+      <p class="dlg-title">Personal note{{template "webui/dialog_x"}}</p>
       <div class="field">
-        <label>Your note (max 10000 chars)</label>
+        <label for="note-body">Note</label>
         <textarea id="note-body" name="note" rows="6" maxlength="10000"></textarea>
         {{template "partials/markup_bar.html" (dict "Target" "note-body" "PreviewURL" (printf "/images/%d/markup/preview" .Image.ID))}}
       </div>
@@ -279,13 +279,13 @@
     <form hx-post="/images/{{.Image.ID}}/autotag"
           hx-target="#autotag-error"
           hx-on::after-request="if(event.detail.xhr.status === 202)document.getElementById('autotag-dialog').close()">
-      <p class="dlg-title">Auto-tag this image. Pick which tagger to run.{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title">Auto-tag this image{{template "webui/dialog_x"}}</p>
       <div class="field">
         <label><input type="radio" name="tagger_name" value="" checked> All enabled taggers</label>
         {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}"> {{.Name}}</label>{{end}}
       </div>
       <div id="autotag-error"></div>
-      {{template "dialog_actions" dict "ID" "autotag-dialog" "Submit" "Auto-tag"}}
+      {{template "webui/dialog_actions" dict "ID" "autotag-dialog" "Submit" "Auto-tag"}}
     </form>
   </dialog>
   {{end}}
@@ -295,7 +295,7 @@
           hx-target="#relation-edit-error"
           hx-on::after-request="onRelationEditResponse(event)">
       <input type="hidden" name="direction" id="relation-edit-direction" value="ab">
-      <p class="dlg-title">Declare a <strong>relation</strong> between this image and another.{{template "webui/dialog_x"}}</p>
+      <p class="dlg-title">Add a relation{{template "webui/dialog_x"}}</p>
       <div class="relation-edit-grid" id="relation-edit-grid">
         <div class="relation-edit-side" data-side="self">
           <h4>This image</h4>
@@ -497,6 +497,7 @@
         overwrite.hidden = true;
         overwrite.textContent = 'Overwrite existing relation';
         dlg.showModal();
+        otherInput.focus();
       });
     })();
     </script>
@@ -505,7 +506,7 @@
   <div class="detail-body">
     <div class="detail-main">
       <div class="detail-media">
-        {{if or (eq .Image.FileType "mp4") (eq .Image.FileType "webm")}}
+        {{if isVideo .Image.FileType}}
         <div class="detail-media-frame detail-media-video{{if .BoxW}} detail-media-sized{{end}}"{{if .BoxW}} style="--w:{{.BoxW}};--h:{{.BoxH}}"{{end}}>
         <video src="/images/{{.Image.ID}}/file" controls loop autoplay muted playsinline preload="auto" class="detail-video"{{if .Placeholder}} poster="/thumbnails/{{.ActiveGallery}}/{{.Image.ID}}.jpg"{{end}}
                onloadedmetadata="this.parentNode.style.setProperty('--w',this.videoWidth);this.parentNode.style.setProperty('--h',this.videoHeight);this.play().catch(function(){})">
@@ -605,7 +606,7 @@
                   {{else}}disabled title="{{monloaderOffReason .MonloaderConn}}"
                   {{end}}hx-post="/images/{{.Image.ID}}/lookup" hx-vals='{"backend":"booru"}'
                   hx-target="#fetch-pending" hx-swap="innerHTML"
-                  hx-confirm="Find tags for this file on online boorus?"
+                  hx-confirm="Find tags for this file on online boorus?" data-confirm-note=""
                   data-confirm-ok="Lookup online boorus">Lookup online boorus</button>
           {{end}}
         </form>
@@ -631,7 +632,7 @@
       {{template "partials/detail_danger_zone.html" (dict "ImageID" .Image.ID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "ImageTaggers" .ImageTaggers "ImageSources" .ImageSources "CanTransfer" (gt (len .Galleries) 1) "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .Image.FolderPath "PlaceFolder" .PlaceFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy)}}
       {{if gt (len .Galleries) 1}}
       <dialog id="transfer-image-dialog">
-        <p class="dlg-title">Transfer this image to another gallery:{{template "webui/dialog_x"}}</p>
+        <p class="dlg-title">Transfer this image to another gallery{{template "webui/dialog_x"}}</p>
         <p class="field-hint">The image and its tags, sources and notes are copied into the target gallery.</p>
         <p class="field-hint" style="color:var(--error)">Relations and collections are not carried over.</p>
         <form id="transfer-image-form"
@@ -647,7 +648,7 @@
             <label><input type="checkbox" name="remove_after" id="transfer-image-remove" value="1"> Remove from this gallery after transfer</label>
           </div>
           <div id="transfer-image-error"></div>
-          {{template "dialog_actions" dict "ID" "transfer-image-dialog" "Submit" "Transfer"}}
+          {{template "webui/dialog_actions" dict "ID" "transfer-image-dialog" "Submit" "Transfer"}}
         </form>
       </dialog>
       {{end}}
@@ -706,7 +707,7 @@
         document.getElementById('source-post').value = post || '';
         document.getElementById('source-site-input').value = site || '';
         document.getElementById('source-url-input').value = url || '';
-        document.getElementById('source-dialog-title').textContent = (site || url) ? 'edit' : 'add';
+        document.getElementById('source-dialog-title').textContent = (site || url) ? 'Edit source' : 'Add a source';
         clearSlots('source-suggest', 'source-error');
         dlg.showModal();
         var input = document.getElementById('source-site-input');
@@ -718,7 +719,7 @@
         document.getElementById('collection-prev').value = name || '';
         document.getElementById('collection-name-input').value = name || '';
         document.getElementById('collection-order-input').value = order || '';
-        document.getElementById('collection-dialog-title').textContent = name ? 'edit ' + name : 'add';
+        document.getElementById('collection-dialog-title').textContent = name ? 'Edit collection ' + name : 'Add to a collection';
         clearSlots('collection-suggest', 'collection-error');
         dlg.showModal();
         var input = document.getElementById('collection-name-input');
@@ -733,7 +734,7 @@
         document.getElementById('annotation-w').value = w || '';
         document.getElementById('annotation-h').value = h || '';
         document.getElementById('annotation-body').value = body || '';
-        document.getElementById('annotation-dialog-title').textContent = id ? 'Edit' : 'Add';
+        document.getElementById('annotation-dialog-title').textContent = id ? 'Edit annotation' : 'Add an annotation';
         clearSlots('annotation-error');
         dlg.showModal();
         document.getElementById('annotation-x').focus();

@@ -89,9 +89,6 @@ func ApplyReplacedFile(h Handle, imageID int64, stagedPath, newSHA, newMD5, newT
 		); err != nil {
 			return fmt.Errorf("update images row: %w", err)
 		}
-		if _, err := tx.Exec(`DELETE FROM image_tagger_runs WHERE image_id = ?`, imageID); err != nil {
-			return fmt.Errorf("forget tagger runs: %w", err)
-		}
 		if err := rewroteBytesTx(tx, imageID, true, sdMeta, comfyMeta); err != nil {
 			return err
 		}
@@ -211,13 +208,16 @@ func CopyFileContents(src, dst string) error {
 	return out.Close()
 }
 
-func rewroteBytesTx(tx *sql.Tx, imageID int64, dropCopies bool, sd *models.SDMetadata, comfy *models.ComfyUIMetadata) error {
+func rewroteBytesTx(tx *sql.Tx, imageID int64, newBytes bool, sd *models.SDMetadata, comfy *models.ComfyUIMetadata) error {
 	if _, err := setMissingTx(tx, []int64{imageID}, false); err != nil {
 		return fmt.Errorf("mark row present: %w", err)
 	}
-	if dropCopies {
+	if newBytes {
 		if _, err := tx.Exec(`DELETE FROM image_paths WHERE image_id = ? AND is_canonical = 0`, imageID); err != nil {
 			return fmt.Errorf("drop stale aliases: %w", err)
+		}
+		if _, err := tx.Exec(`DELETE FROM image_tagger_runs WHERE image_id = ?`, imageID); err != nil {
+			return fmt.Errorf("forget tagger runs: %w", err)
 		}
 	}
 	if err := lookup.DeleteForImage(tx, imageID); err != nil {

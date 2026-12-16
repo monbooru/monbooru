@@ -1,0 +1,18 @@
+{{define "partials/plugin_enable_dialog.html"}}
+<form id="plugin-enable" hx-post="/settings/plugins/{{.Name}}/start" hx-target="#plugin-rows" hx-swap="outerHTML"
+      hx-on::after-request="this.closest('dialog').close()">
+  <p class="dlg-title">{{if .More}}{{.Name}} asks for more{{else}}Enable {{.Name}}{{end}}{{template "webui/dialog_x"}}</p>
+  {{with .About}}<p class="field-hint">{{.}}</p>{{end}}
+  {{with .More}}<div id="plugin-more">{{template "partials/plugin_asks.html" .}}</div>
+  <p class="field-hint">In all, with what you approved before:</p>{{end}}
+  <div id="plugin-asks">{{template "partials/plugin_asks.html" .All}}</div>
+  <div class="peer-line plugin-ask"><span class="peer-label">command</span><code>{{.Command}}</code></div>
+  {{range .Warnings}}<div class="peer-line plugin-ask"><span class="peer-label">ignored</span><span>{{.}}</span></div>
+  {{end}}
+  <input type="hidden" name="seen" value="{{.Seen}}">
+  <div class="dialog-actions">
+    <button type="submit">Enable</button>
+    <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+  </div>
+</form>
+{{end}}

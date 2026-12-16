@@ -1,0 +1,55 @@
+package plugins
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"time"
+
+	"github.com/monbooru/monbooru/internal/peer"
+)
+
+// A Fault is the last call to a plugin that went wrong.
+type Fault struct {
+	At         time.Time
+	Call, Text string
+}
+
+// Note keeps why a call failed for the plugin's row. A nil err clears what
+// the same call left there.
+func (p *Peers) Note(name, call string, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case err != nil:
+		p.faults[name] = Fault{At: time.Now(), Call: call, Text: faultText(err)}
+	case p.faults[name].Call == call:
+		delete(p.faults, name)
+	}
+}
+
+func (p *Peers) Fault(name string) (Fault, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	f, ok := p.faults[name]
+	return f, ok
+}
+
+func (p *Peers) ForgetFault(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.faults, name)
+}
+
+func faultText(err error) string {
+	var ue *url.Error
+	switch {
+	case peer.IsStatusError(err):
+		return err.Error()
+	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ue) && ue.Timeout():
+		return "no answer in time"
+	case errors.As(err, &ue):
+		return "no answer: " + ue.Err.Error()
+	}
+	return err.Error()
+}

@@ -36,7 +36,7 @@ func wdModel() fakeModel {
 func TestSaveDispatchOverlay_WritesSortedRules(t *testing.T) {
 	useFakeWorker(t, wdModel())
 	dataPath := t.TempDir()
-	err := SaveDispatchOverlay(dataPath, "wd-swinv2", []DispatchEntry{
+	err := SaveDispatchOverlay(dataPath, "wd-swinv2", []worker.Mapping{
 		{Source: "zzz", Category: "meta"},
 		{Source: "aaa", Category: ""},
 	})
@@ -60,7 +60,7 @@ func TestSaveDispatchOverlay_DropsRulesIdenticalToStock(t *testing.T) {
 		t.Fatalf("stock = %+v, want the worker's one mapping", stock)
 	}
 
-	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []DispatchEntry{stock[0], {Source: "engrish", Category: ""}}); err != nil {
+	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []worker.Mapping{stock[0], {Source: "engrish", Category: ""}}); err != nil {
 		t.Fatalf("SaveDispatchOverlay: %v", err)
 	}
 	doc := readOverlayDoc(t, dataPath, "wd-swinv2")
@@ -68,7 +68,7 @@ func TestSaveDispatchOverlay_DropsRulesIdenticalToStock(t *testing.T) {
 		t.Errorf("rules = %+v, want the engrish delta only", doc.Rules)
 	}
 
-	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []DispatchEntry{stock[0]}); err != nil {
+	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", []worker.Mapping{stock[0]}); err != nil {
 		t.Fatalf("SaveDispatchOverlay: %v", err)
 	}
 	if _, err := os.Stat(OverlayPath(dataPath, "wd-swinv2")); !os.IsNotExist(err) {
@@ -76,6 +76,29 @@ func TestSaveDispatchOverlay_DropsRulesIdenticalToStock(t *testing.T) {
 	}
 	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", nil); err != nil {
 		t.Fatalf("SaveDispatchOverlay on empty: %v", err)
+	}
+}
+
+func TestSaveDispatchOverlay_KeepsStockOverASetsRule(t *testing.T) {
+	useFakeWorker(t, wdModel())
+	SetRuleSource(func(string) []SetMapping {
+		return []SetMapping{{Set: "mine", Mapping: worker.Mapping{Source: "monochrome", Category: "meta"}}}
+	})
+	t.Cleanup(func() { SetRuleSource(func(string) []SetMapping { return nil }) })
+	dataPath := t.TempDir()
+	if err := UpdateDispatchOverlay(dataPath, "wd-swinv2", func(o map[string]worker.Mapping) error {
+		o["monochrome"] = worker.Mapping{Source: "monochrome", Category: "medium"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	views, err := BrowseLabels(dataPath, "wd-swinv2", canonicalCatIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(views, func(v LabelView) bool { return v.Source == "monochrome" })
+	if i < 0 || views[i].Rule != "custom" || views[i].CatName != "medium" {
+		t.Errorf("monochrome = %+v, want your medium over the set's meta", views)
 	}
 }
 
@@ -87,8 +110,8 @@ func TestUpdateDispatchOverlay_RefusesAnUnreadableFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dataPath := t.TempDir()
 			writeOverlay(t, dataPath, "wd-swinv2", tc.body)
-			err := UpdateDispatchOverlay(dataPath, "wd-swinv2", func(overlay map[string]DispatchEntry) error {
-				overlay["monochrome"] = DispatchEntry{Source: "monochrome", Category: "meta"}
+			err := UpdateDispatchOverlay(dataPath, "wd-swinv2", func(overlay map[string]worker.Mapping) error {
+				overlay["monochrome"] = worker.Mapping{Source: "monochrome", Category: "meta"}
 				return nil
 			})
 			if err == nil {
@@ -151,6 +174,30 @@ func TestBrowseLabels_FollowsAnOverlayEdit(t *testing.T) {
 	writeOverlay(t, dataPath, "wd-swinv2", `{"version":1,"rules":[{"source":"solo","category":""}]}`)
 	if got := names(); !slices.Equal(got, []string{"1girl=general", "solo="}) {
 		t.Errorf("after an overlay edit = %v, want solo muted", got)
+	}
+}
+
+func TestLabelsNamed_IsBrowseLabelsCutToTheNames(t *testing.T) {
+	useFakeWorker(t, fakeModel{name: "wd-swinv2", labels: labelsOf("1girl", "solo", "alone", "engrish"),
+		mappings: []worker.Mapping{{Source: "alone", Category: "general", Name: "solo"}, {Source: "engrish", Category: ""}}})
+	dataPath := t.TempDir()
+	all, err := BrowseLabels(dataPath, "wd-swinv2", canonicalCatIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{"solo": true, "engrish": true}
+	var want []LabelView
+	for _, v := range all {
+		if names[v.TagName] {
+			want = append(want, v)
+		}
+	}
+	got, err := LabelsNamed(dataPath, "wd-swinv2", canonicalCatIDs, names)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 3 || !slices.Equal(got, want) {
+		t.Errorf("LabelsNamed = %+v, want the renamed, the plain and the muted label in source order: %+v", got, want)
 	}
 }
 

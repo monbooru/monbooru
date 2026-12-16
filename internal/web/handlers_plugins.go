@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 )
@@ -42,9 +43,13 @@ type pluginRowView struct {
 	Refused      string
 	// Installed is a plugin found in the plugins folder: its Enable
 	// button is the operator's consent to a launch line they never typed.
-	Installed   bool
-	Enabled     bool
-	SelfManaged bool
+	Installed      bool
+	Enabled        bool
+	Withdrawn      bool
+	SelfManaged    bool
+	AllowInstall   bool
+	InstallOffered bool
+	V2             *contract2Row
 }
 
 func (s *Server) pluginRows() []pluginRowView {
@@ -52,7 +57,7 @@ func (s *Server) pluginRows() []pluginRowView {
 	for _, p := range s.effectivePlugins() {
 		// Residue, typically of a folder removed after being enabled: the
 		// block stays but earns no row.
-		if p.PeerToken == "" && !p.Installed && p.APIURL == "" && p.Refused == "" {
+		if p.PeerToken == "" && !p.Installed && p.APIURL == "" && p.Refused == "" && p.Contract < 2 {
 			continue
 		}
 		row := pluginRowView{
@@ -64,6 +69,18 @@ func (s *Server) pluginRows() []pluginRowView {
 			Installed: p.Installed,
 			Enabled:   p.Enabled,
 			Refused:   p.Refused,
+			Withdrawn: p.Installed && s.signed.Withdraws("plugins", p.Name),
+			V2:        s.contract2Row(p),
+		}
+		if row.V2 != nil && (p.Dir != "" || row.V2.Live) {
+			row.Address = s.pluginBase(p.PluginConfig)
+			row.TokenName, row.Scopes = s.pairedTokenInfo(p.Name)
+			if row.Address != "" {
+				row.Conn = peerConn(false, s.peers.ProbeSeed(p.Name).Conn)
+			}
+			row.Version = cmp.Or(row.Version, p.Launch.Manifest.Version)
+			managed = append(managed, row)
+			continue
 		}
 		if p.PeerToken != "" {
 			row.Conn = peerConn(p.Paused, s.peers.ProbeSeed(p.Name).Conn)
@@ -80,7 +97,7 @@ func (s *Server) pluginRows() []pluginRowView {
 			managed = append(managed, row)
 			continue
 		}
-		row.SelfManaged = true
+		row.SelfManaged = row.V2 == nil || !row.V2.Gone
 		paired = append(paired, row)
 	}
 	byName := func(a, b pluginRowView) int { return strings.Compare(a.Name, b.Name) }
@@ -108,25 +125,46 @@ func (s *Server) monloaderRow() pluginRowView {
 	s.cfgMu.RLock()
 	apiURL, webURL := s.cfg.Monloader.APIURL, s.cfg.Server.MonloaderURL
 	apiPinned, webPinned := s.cfg.EnvPinned("monloader.api_url"), s.cfg.EnvPinned("server.monloader_url")
-	paused := s.cfg.Monloader.Paused
+	paused, allow := s.cfg.Monloader.Paused, s.cfg.Monloader.AllowInstall
 	s.cfgMu.RUnlock()
 	name, scopes := s.pairedTokenInfo(monloader.App)
 	return pluginRowView{
-		Name:         monloader.App,
-		Version:      ml.Version,
-		Address:      s.ml.Base(),
-		Conn:         peerConn(paused, ml.Conn),
-		TokenName:    name,
-		Scopes:       scopes,
-		Paused:       paused,
-		Paired:       s.pairedWith(monloader.App),
-		Companion:    true,
-		APIURL:       apiURL,
-		WebURL:       webURL,
-		WebURLHint:   "http://localhost:" + contract.PortMonloader,
-		APIURLPinned: apiPinned,
-		WebURLPinned: webPinned,
+		Name:           monloader.App,
+		Version:        ml.Version,
+		Address:        s.ml.Base(),
+		Conn:           peerConn(paused, ml.Conn),
+		TokenName:      name,
+		Scopes:         scopes,
+		Paused:         paused,
+		Paired:         s.pairedWith(monloader.App),
+		Companion:      true,
+		APIURL:         apiURL,
+		WebURL:         webURL,
+		WebURLHint:     "http://localhost:" + contract.PortMonloader,
+		APIURLPinned:   apiPinned,
+		WebURLPinned:   webPinned,
+		AllowInstall:   allow,
+		InstallOffered: allow || s.monloaderHasRegistry(),
 	}
+}
+
+func (s *Server) monloaderInstallPost(w http.ResponseWriter, r *http.Request) {
+	if !parseFormOK(w, r) {
+		return
+	}
+	allow := r.FormValue("allow_install") == "1"
+	if allow && !s.pairedWith(monloader.App) {
+		http.Error(w, "monloader is not paired", http.StatusConflict)
+		return
+	}
+	if err := s.withConfig(func(c *config.Config) error {
+		c.Monloader.AllowInstall = allow
+		return nil
+	}); err != nil {
+		logx.Errorf("plugins: monloader installs: %v", err)
+	}
+	logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
+	s.renderPluginRows(w, r, false)
 }
 
 func peerConn(paused bool, probe string) string {
@@ -159,28 +197,27 @@ func (s *Server) pairedKey() string {
 	return strings.Join(ids, ".")
 }
 
-func (s *Server) pairedPeerCount() int {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	n := 0
-	for _, t := range s.cfg.Auth.Tokens {
-		if t.Paired != "" {
-			n++
+// rowsKey changes with what the plugin rows show of a pairing or of a plugin
+// coming up, so the panel's poll knows to draw them again.
+func (s *Server) rowsKey() string {
+	key := s.pairedKey()
+	for _, p := range s.plugins() {
+		if p.Contract < 2 {
+			continue
 		}
-	}
-	return n
-}
-
-// pendingCounts counts the requests waiting under Plugins: a worker's
-// waits under Auto-Tagger.
-func (s *Server) pendingCounts() int {
-	n := 0
-	for _, req := range s.pairs.ListPending() {
-		if req.App != contract.AppMonworker {
-			n++
+		state := "failing"
+		if run := s.peers.State(p.Name); run == "stopped" || run == "running" {
+			state = run
+			if s.peers.Hello(p.Name) {
+				state = "up"
+			}
 		}
+		if _, ok := s.peers.Fault(p.Name); ok {
+			state += "!"
+		}
+		key += "." + p.Name + "-" + state
 	}
-	return n
+	return key
 }
 
 // The answers carry the nav notice and the settings count too, so a
@@ -188,14 +225,12 @@ func (s *Server) pendingCounts() int {
 func (s *Server) pairViewData() map[string]any {
 	n := s.pairNotice()
 	n.OOB = true
-	plugins := s.pendingCounts()
 	data := map[string]any{
-		"Pending":        s.pendingOffers(),
-		"Paired":         s.pairedKey(),
-		"Notice":         n,
-		"PluginsPending": plugins,
-		"PairKey":        n.Key(),
-		"AutoPaired":     s.win.list(),
+		"Requests":   s.pendingOffers(),
+		"Paired":     s.rowsKey(),
+		"Notice":     n,
+		"PairKey":    n.Key(),
+		"AutoPaired": s.win.list(),
 	}
 	if closes := s.win.closesAt(); !closes.IsZero() {
 		data["WindowSecs"] = int(time.Until(closes).Round(time.Second).Seconds())
@@ -226,28 +261,39 @@ func (s *Server) pairNotice() webui.PairNotice {
 type pendingOffer struct {
 	peer.Req
 	SessionNote bool
+	// Asks is what the manifest of a contract 2 offer asks for.
+	Asks *plugins.Consent
 }
 
 // A managed plugin is a process on this box, which outranks a session
 // already. The offer's name is unauthenticated, so it counts as one only
 // from loopback.
-func (s *Server) pendingOffers() []pendingOffer {
+func (s *Server) pendingOffers() webui.PairRequests {
+	out := webui.PairRequests{Route: "/settings/plugins/pair", Target: "plugin-pairing", Extra: "Buttons"}
 	pending := s.pairs.ListPending()
 	if len(pending) == 0 {
-		return nil
+		return out
 	}
 	managed := map[string]bool{}
 	for _, p := range s.effectivePlugins() {
 		managed[p.Name] = p.Installed
 	}
-	out := make([]pendingOffer, 0, len(pending))
 	for _, req := range pending {
 		if req.App == contract.AppMonworker {
 			continue
 		}
 		ip := net.ParseIP(req.Source)
 		local := managed[req.App] && ip != nil && ip.IsLoopback()
-		out = append(out, pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local})
+		offer := pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local}
+		if m, r := plugin.ParseJSON([]byte(req.Manifest)); req.Manifest != "" && r.Err() == nil {
+			asks := plugins.ConsentFor(m)
+			offer.Asks, out.Extra = &asks, "Asks for"
+		}
+		out.Rows = append(out.Rows, webui.PairRow{
+			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,
+			Repair: req.Repair, ExpiresAt: req.ExpiresAt(),
+			Cell: s.renderHTML("pair_buttons_cell", offer),
+		})
 	}
 	return out
 }
@@ -303,6 +349,13 @@ func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notif
 	if name == monloader.App {
 		return s.teardownMonloaderPairing(r)
 	}
+	if worker, ok := peer.WorkerLabel(name); ok {
+		return s.teardownWorkerPairing(r, worker)
+	}
+	if s.ownsToken(name) {
+		logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
+		return s.disablePlugin(name), nil
+	}
 	saveErr, notifyErr = s.teardownPluginPairing(name)
 	if saveErr != nil {
 		return saveErr, nil
@@ -331,6 +384,9 @@ func (s *Server) pluginPause(w http.ResponseWriter, r *http.Request) {
 		logx.Errorf("plugins: pause %s: %v", name, err)
 	}
 	logx.Infof("plugins: %s %s from %s", name, map[bool]string{true: "paused", false: "resumed"}[paused], session.ClientIP(r))
+	if !paused {
+		go s.sendSettings(name)
+	}
 	s.renderPluginRows(w, r, false)
 }
 
@@ -338,7 +394,18 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
 	}
-	if p, ok := s.effective(r.PathValue("name")); ok && p.Installed {
+	p, ok := s.effective(r.PathValue("name"))
+	if ok && p.Installed && s.signed.Withdraws("plugins", p.Name) {
+		s.renderPluginRows(w, r, false)
+		writeFlashOOB(w, "flash-plugins", "err", p.Name+" is "+contract.ReasonWithdrawn+".")
+		return
+	}
+	if ok && p.Contract2() {
+		s.pluginEnable(w, r, p.Name)
+		return
+	}
+	if ok && p.Installed {
+		s.dropApproval(p)
 		s.setPluginEnabled(p.Name, true)
 		s.peers.Run(p)
 		logx.Infof("plugins: started %s from %s", p.Name, session.ClientIP(r))
@@ -351,7 +418,14 @@ func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	if p, ok := s.effective(name); ok && p.Installed {
+	p, ok := s.effective(name)
+	if ok && p.Contract2() || s.ownsToken(name) {
+		err := s.disablePlugin(name)
+		logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
+		s.pluginSettled(w, r, name, "is stopped, but that could not be saved", err)
+		return
+	}
+	if ok && p.Installed {
 		s.setPluginEnabled(name, false)
 	}
 	s.peers.Halt(name)
@@ -367,6 +441,7 @@ func (s *Server) setPluginEnabled(name string, enabled bool) {
 	if err != nil {
 		logx.Errorf("plugins: persist enabled=%v for %s: %v", enabled, name, err)
 	}
+	s.pluginsChanged()
 }
 
 func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bool) {
@@ -377,6 +452,7 @@ func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bo
 }
 
 func (s *Server) setPluginPaused(name string, paused bool) error {
+	defer s.pluginsChanged()
 	return s.withConfig(func(c *config.Config) error {
 		peer.SetPaused(c, name, paused)
 		return nil

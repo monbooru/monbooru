@@ -1214,6 +1214,21 @@ func TestDeleteImage_RedirectsToNextInSearch(t *testing.T) {
 	}
 }
 
+func TestDeleteImage_WithARefGoesBackToItAndNotToTheNext(t *testing.T) {
+	srv := newTestServer(t)
+	older, newer := insertTwoDistinctImages(t, srv.db())
+	third := insertTestImage(t, srv)
+
+	w := deleteWithCSRF(t, srv, fmt.Sprintf("/images/%d?back_q=&back_sort=newest&back_order=desc&ref=%d", newer, third))
+
+	mustCode(t, w, http.StatusOK)
+	if got := w.Header().Get("HX-Redirect"); got != "" {
+		t.Errorf("HX-Redirect = %q, want none: the client goes back to the ref", got)
+	}
+	wantIn(t, fmt.Sprint(w.Header()), fmt.Sprintf("/images/%d?", third))
+	wantNotIn(t, fmt.Sprint(w.Header()), fmt.Sprintf("/images/%d?", older))
+}
+
 func TestDeleteImage_FallsBackToGalleryOnLastImage(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
@@ -1684,9 +1699,25 @@ func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path
 
 func mustImport(t *testing.T, srv *Server, name, format string, upload io.Reader) {
 	t.Helper()
-	if _, err := srv.importGallery(name, format, upload); err != nil {
-		t.Fatalf("importGallery(%q, %q): %v", name, format, err)
+	if err := importNow(srv, name, format, upload); err != nil {
+		t.Fatalf("import %q as %q: %v", name, format, err)
 	}
+}
+
+func importNow(srv *Server, name, format string, upload io.Reader) error {
+	return runImport(srv, importRequest{name: name, format: format, upload: upload})
+}
+
+func mergeNow(srv *Server, name, format string, upload io.Reader) error {
+	return runImport(srv, importRequest{name: name, format: format, merge: true, upload: upload})
+}
+
+func runImport(srv *Server, req importRequest) error {
+	done, err := srv.startImport(req)
+	if err != nil {
+		return err
+	}
+	return (<-done).err
 }
 
 func mustAddTag(t *testing.T, svc *tags.Service, imageID, tagID int64, isAuto bool, confidence *float64) {

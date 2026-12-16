@@ -1881,6 +1881,29 @@ func TestBatchTagImply_DeclaresAndRemovesSeveralTargets(t *testing.T) {
 	}
 }
 
+func TestBatchTagImply_CountsThePartialRefusalsPastTheCap(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.active()
+	open := mustTag(t, cx.TagSvc, "cap_open", cx.GeneralCategoryID)
+	shut := mustTag(t, cx.TagSvc, "cap_shut", cx.GeneralCategoryID)
+	var parents []string
+	for i := range 5 {
+		parents = append(parents, strconv.FormatInt(mustTag(t, cx.TagSvc, fmt.Sprintf("cap_parent_%d", i), cx.GeneralCategoryID).ID, 10))
+	}
+	if _, err := srv.db().Write.Exec(fmt.Sprintf(`CREATE TRIGGER cap_refuse BEFORE INSERT ON tag_implications
+		WHEN NEW.implied_tag_id = %d BEGIN SELECT RAISE(ABORT, 'refused for ' || NEW.parent_tag_id); END`, shut.ID)); err != nil {
+		t.Fatal(err)
+	}
+
+	w := postForm(t, srv, "/tags/batch-imply", url.Values{"ids": {strings.Join(parents, ",")}, "mode": {"add"}, "target": {"cap_open cap_shut"}})
+	mustCode(t, w, http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+	if n := countRows(t, srv.db(), "tag_implications WHERE implied_tag_id = ?", open.ID); n != 5 {
+		t.Fatalf("edges onto cap_open = %d, want 5", n)
+	}
+	wantIn(t, srv.jobs.Get().Summary, "; and 2 more")
+}
+
 func TestRenameTag_ACollisionOffersTheMergeOrTheAliasDrop(t *testing.T) {
 	srv := newTestServer(t)
 	cx := srv.active()

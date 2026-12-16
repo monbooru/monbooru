@@ -1381,6 +1381,85 @@ func TestCopyTagsFromDuplicatesToOriginal_RecordsTheOperatorsClaimAndFansOut(t *
 	}
 }
 
+func TestCopyTagsFromDuplicatesToOriginal_KeepsEachTagsSourceAndConfidence(t *testing.T) {
+	database, svc := setupTestDB(t)
+	tagSvc := tags.New(database, nil)
+	original := insertImage(t, database, "orig", 10000)
+	first := insertImage(t, database, "first", 200)
+	second := insertImage(t, database, "second", 100)
+	if err := svc.AddDuplicateOf(original, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.AddDuplicateOf(original, second); err != nil {
+		t.Fatal(err)
+	}
+	gid, _ := dupGroupOf(t, database, original)
+
+	add := func(imageID int64, name string, isAuto bool, confidence float64, source string) int64 {
+		t.Helper()
+		id := insertTagRow(t, database, name)
+		var conf *float64
+		if isAuto {
+			conf = &confidence
+		}
+		if _, err := tagSvc.AddTagToImageReportingDup(imageID, id, isAuto, conf, source); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	tagger := add(first, "from_tagger", true, 0.83, "wd-eva02")
+	site := add(first, "from_site", false, 0, "danbooru")
+	mustExec(t, database.Write, `UPDATE image_tags SET stale = 1 WHERE image_id = ? AND tag_id = ?`, first, site)
+	typed := add(first, "typed", false, 0, "")
+	both := add(first, "tagger_and_typed", true, 0.6, "wd-eva02")
+	if _, err := tagSvc.AddTagToImageReportingDup(second, both, false, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	twice := add(first, "two_taggers", true, 0.4, "camie-v2")
+	conf := 0.9
+	if _, err := tagSvc.AddTagToImageReportingDup(second, twice, true, &conf, "wd-eva02"); err != nil {
+		t.Fatal(err)
+	}
+	confirmed := add(second, "typed_then_confirmed", false, 0, "")
+	mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source) VALUES (?, ?, 'wd-eva02')`, second, confirmed)
+
+	added, err := svc.CopyTagsFromDuplicatesToOriginal(gid.Int64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added != 6 {
+		t.Errorf("added = %d, want 6", added)
+	}
+	for _, want := range []struct {
+		tagID                int64
+		row, sources, reason string
+	}{
+		{tagger, "auto wd-eva02 0.83 fresh", "wd-eva02", "a tagger's row keeps its tagger and confidence"},
+		{site, "manual danbooru - stale", "danbooru", "a site's row keeps its site and its stale mark"},
+		{typed, "manual - - fresh", "user", "a typed row stays the operator's"},
+		{both, "manual - - fresh", "user,wd-eva02", "a typed row wins over a tagger's, both claims kept"},
+		{twice, "auto wd-eva02 0.9 fresh", "camie-v2,wd-eva02", "the surer tagger's row wins, both claims kept"},
+		{confirmed, "manual - - fresh", "user,wd-eva02", "a claim on a typed row comes along"},
+	} {
+		var row, sources string
+		if err := database.Read.QueryRow(
+			`SELECT CASE WHEN it.is_auto = 1 THEN 'auto' ELSE 'manual' END || ' ' || COALESCE(it.tagger_name, '-') || ' '
+			        || COALESCE(it.confidence, '-') || ' ' || CASE WHEN it.stale = 1 THEN 'stale' ELSE 'fresh' END,
+			        (SELECT group_concat(source) FROM (SELECT source FROM image_tag_sources s
+			                                          WHERE s.image_id = it.image_id AND s.tag_id = it.tag_id ORDER BY source))
+			 FROM image_tags it WHERE it.image_id = ? AND it.tag_id = ?`, original, want.tagID,
+		).Scan(&row, &sources); err != nil {
+			t.Fatalf("%s: %v", want.reason, err)
+		}
+		if row != want.row || sources != want.sources {
+			t.Errorf("%s: row %q sources %q, want %q and %q", want.reason, row, sources, want.row, want.sources)
+		}
+	}
+	if n := countRows(t, database, "image_tagger_runs WHERE image_id = ?", original); n != 0 {
+		t.Errorf("the original holds %d tagger runs, want none: no tagger read its file", n)
+	}
+}
+
 func TestAddDuplicateSweepsCoGroupedQueueRows(t *testing.T) {
 	database, svc := setupTestDB(t)
 	a := insertImage(t, database, "a", 100)

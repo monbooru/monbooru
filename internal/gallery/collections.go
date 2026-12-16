@@ -194,6 +194,8 @@ func rebindHomeTx(tx *sql.Tx, imageID int64, changedName string) error {
 }
 
 type CollectionSummary struct {
+	// 0 while a rename is moving the members left under this name.
+	ID            int64
 	Name          string
 	Count         int
 	FindRelations bool
@@ -224,9 +226,10 @@ func ListCollections(database *db.DB, nameFilter, sort string, limit, offset int
 		if sort == "name" {
 			orderBy = "c.name ASC"
 		}
-		query = `SELECT c.name, c.visible_count,
+		// collection_counts keeps the case a label was first written in.
+		query = `SELECT COALESCE(n.id, 0), COALESCE(n.name, c.name), c.visible_count,
 		        EXISTS (SELECT 1 FROM collection_find_relations f WHERE f.name = c.name)
-		 FROM collection_counts c
+		 FROM collection_counts c LEFT JOIN collections n ON n.name = c.name
 		 WHERE c.visible_count > 0` + where + `
 		 ORDER BY ` + orderBy + ` LIMIT ? OFFSET ?`
 		args = append(filterArgs, limit, offset)
@@ -239,7 +242,7 @@ func ListCollections(database *db.DB, nameFilter, sort string, limit, offset int
 		if sort == "name" {
 			orderBy = "c.name ASC"
 		}
-		query = `SELECT c.name, COUNT(*) cnt,
+		query = `SELECT COALESCE((SELECT n.id FROM collections n WHERE n.name = c.name), 0), c.name, COUNT(*) cnt,
 		        EXISTS (SELECT 1 FROM collection_find_relations f WHERE f.name = c.name)
 		 FROM image_collections c
 		 WHERE EXISTS (SELECT 1 FROM images i WHERE i.id = c.image_id AND i.is_missing = 0` + under + `)` + where + `
@@ -247,8 +250,21 @@ func ListCollections(database *db.DB, nameFilter, sort string, limit, offset int
 		args = append(append(underArgs, filterArgs...), limit, offset)
 	}
 	return db.QueryAll(database.Read, db.ScanRow(func(c *CollectionSummary) []any {
-		return []any{&c.Name, &c.Count, &c.FindRelations}
+		return []any{&c.ID, &c.Name, &c.Count, &c.FindRelations}
 	}), query, args...)
+}
+
+var ErrNoCollection = errors.New("collection not found")
+
+// CollectionByID answers ErrNoCollection for an id whose last member left.
+func CollectionByID(database *db.DB, id int64) (CollectionSummary, error) {
+	c := CollectionSummary{ID: id}
+	err := database.Read.QueryRow(`SELECT n.name, COALESCE(k.visible_count, 0)
+		 FROM collections n LEFT JOIN collection_counts k ON k.name = n.name WHERE n.id = ?`, id).Scan(&c.Name, &c.Count)
+	if errors.Is(err, sql.ErrNoRows) {
+		return c, ErrNoCollection
+	}
+	return c, err
 }
 
 func SetCollectionFindRelations(database *db.DB, name string, enabled bool) error {
@@ -571,6 +587,27 @@ func AddCollectionToImages(database *db.DB, ids []int64, name string) error {
 	})
 }
 
+// PlaceInCollection puts ids in name in the order given, the first at
+// position; one that is a member already moves.
+func PlaceInCollection(database *db.DB, ids []int64, name string, position int) error {
+	return db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+		for i, id := range ids {
+			var known bool
+			if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM images WHERE id = ?)`, id).Scan(&known); err != nil {
+				return err
+			}
+			if !known {
+				continue
+			}
+			at := position + i
+			if _, err := addMembershipTx(tx, id, name, &at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func RemoveCollectionFromImages(database *db.DB, ids []int64, name string) error {
 	placeholders, args := db.InPlaceholders(ids)
 	labelArgs := append([]any{name}, args...)
@@ -590,6 +627,36 @@ func RemoveCollectionFromImages(database *db.DB, ids []int64, name string) error
 			 WHERE series = ? COLLATE NOCASE AND id IN (`+placeholders+`)`,
 			labelArgs...,
 		)
+		return err
+	})
+}
+
+// RenameCollectionRow moves the row, and so the id, to newName ahead of the
+// members. A name already in use keeps its own row: that is a merge.
+func RenameCollectionRow(x db.Execer, oldName, newName string) error {
+	_, err := x.Exec(`UPDATE collections SET name = ?1 WHERE name = ?2
+		AND NOT EXISTS (SELECT 1 FROM collections o WHERE o.name = ?1 AND o.id != collections.id)`, newName, oldName)
+	return err
+}
+
+// SettleCollectionRow follows a rename that stopped short: before its first
+// member moved the row goes back, and later the members left behind are a
+// collection of their own.
+func SettleCollectionRow(database *db.DB, oldName, newName string) error {
+	return db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+		var left, moved, named bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM image_collections WHERE name = ?1),
+			EXISTS (SELECT 1 FROM image_collections WHERE name = ?2),
+			EXISTS (SELECT 1 FROM collections WHERE name = ?1)`, oldName, newName).Scan(&left, &moved, &named); err != nil {
+			return err
+		}
+		if !left || named {
+			return nil
+		}
+		if !moved {
+			return RenameCollectionRow(tx, newName, oldName)
+		}
+		_, err := tx.Exec(`INSERT INTO collections (name) VALUES (?)`, oldName)
 		return err
 	})
 }

@@ -59,6 +59,7 @@ type galleryData struct {
 	InboxClusterAtIdx []*inboxCluster
 	InboxUploadActive bool
 	AcceptFileTypes   string
+	UploadMaxBytes    int64
 	UploadFolder      webui.FolderPicker
 	PlaceFolder       webui.FolderPicker
 	SimilarityPercent map[int64]int
@@ -328,6 +329,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 	if inboxFilterActive(expr) {
 		data.InboxUploadActive = true
 		data.AcceptFileTypes = gallery.SupportedMIMETypes
+		data.UploadMaxBytes = uploadMaxBytes(s.maxFileSizeMB())
 		data.UploadFolder = s.folderPicker("upload")
 	}
 	data.PlaceFolder = s.folderPicker("batch-place")
@@ -748,7 +750,7 @@ func computeActiveTagTerms(query string) map[string]bool {
 				set[v.Tag] = true
 			}
 		case search.FilterExpr:
-			set[v.Key+":"+strings.ToLower(v.Val)] = true
+			set[v.Key+":"+tags.NormalizeTagName(v.Val)] = true
 		}
 	})
 	return set

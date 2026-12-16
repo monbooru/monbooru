@@ -2,6 +2,7 @@ package tagger
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
@@ -22,7 +23,7 @@ func TestDiscoverTaggers_OneListOfWhatWorkersHoldAndTheConfigNames(t *testing.T)
 	if len(order) != 3 || order[0] != "wd" || order[2] != "gone" {
 		t.Fatalf("order = %v", order)
 	}
-	if wd := got["wd"]; !wd.Available || wd.Enabled || wd.ConfidenceThreshold != 0.5 || wd.ModelFile != "model.onnx" {
+	if wd := got["wd"]; !wd.Available || wd.Enabled || wd.ConfidenceThreshold != 0.5 {
 		t.Errorf("wd = %+v, want held, the config's settings", wd)
 	}
 	if jt := got["joytag"]; !jt.Available || !jt.Enabled {
@@ -42,21 +43,66 @@ func TestDiscoverTaggers_AModelItsWorkerCannotRun(t *testing.T) {
 	f.Models[1].Ready, f.Models[1].Reason = false, "no inference profile: bad layout; add a tagger.json"
 	f.Mu.Unlock()
 	CurrentPool().Refresh(context.Background())
-	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "broken" && (s.Available || !s.Malformed) {
-			t.Errorf("broken = %+v, want malformed", s)
-		}
+	if s := statusOf(t, "broken"); s.Available || !s.Malformed {
+		t.Errorf("broken = %+v, want malformed", s)
 	}
 
 	f.Mu.Lock()
 	f.Token = "changed"
 	f.Mu.Unlock()
 	CurrentPool().Refresh(context.Background())
+	if s := statusOf(t, "wd"); s.Available || s.Missing || s.Reason != "the workers that hold it are off" {
+		t.Errorf("wd with its worker down = %+v", s)
+	}
+}
+
+func TestDiscoverTaggers_ACopyThatFailedItsCheckIsNotUsable(t *testing.T) {
+	useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("a")})
+	CurrentPool().SetFailing("fake", "wd", "the model does not load")
+	if s := statusOf(t, "wd"); s.Available || s.Reason != "its check failed: the model does not load" {
+		t.Errorf("wd with a failing copy = %+v", s)
+	}
+	cfg := &config.Config{Tagger: config.TaggerConfig{Taggers: []config.TaggerInstance{{Name: "wd", Enabled: true}}}}
+	if IsAvailable(cfg) {
+		t.Error("available with its only copy failing")
+	}
+	CurrentPool().SetFailing("fake", "wd", "")
+	if s := statusOf(t, "wd"); !s.Available {
+		t.Errorf("wd once its check passed = %+v", s)
+	}
+}
+
+func TestDiscoverTaggers_OnlyATaggersModelIsOne(t *testing.T) {
+	f := useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("a")}, fakeModel{name: "old", labels: labelsOf("a")}, fakeModel{name: "realesrgan-x4"})
+	f.Mu.Lock()
+	f.Models[1].Kind, f.Models[2].Kind = "", "upscaler"
+	f.Mu.Unlock()
+	CurrentPool().Refresh(context.Background())
+	var names []string
 	for _, s := range DiscoverTaggers(&config.Config{}) {
-		if s.Name == "wd" && (s.Available || s.Missing || s.Reason != "the workers that hold it are off") {
-			t.Errorf("wd with its worker down = %+v", s)
+		names = append(names, s.Name)
+		if !s.Enabled {
+			t.Errorf("%s is not seeded enabled", s.Name)
 		}
 	}
+	if !slices.Equal(names, []string{"wd", "old"}) {
+		t.Errorf("taggers = %v, want wd and the model without a kind", names)
+	}
+	w := CurrentPool().Workers()[0]
+	if len(w.Others) != 1 || w.Others[0].Name != "realesrgan-x4" {
+		t.Errorf("others = %+v, want the upscaler", w.Others)
+	}
+}
+
+func statusOf(t *testing.T, name string) TaggerStatus {
+	t.Helper()
+	for _, s := range DiscoverTaggers(&config.Config{}) {
+		if s.Name == name {
+			return s
+		}
+	}
+	t.Fatalf("%s is not listed", name)
+	return TaggerStatus{}
 }
 
 func TestTheReasonWithNoWorkerIsNoWorker(t *testing.T) {
@@ -139,8 +185,8 @@ func TestGalleryTaggersPresentSeparatesAbsentFromDisabled(t *testing.T) {
 	if _, got, _ := GalleryTaggers(cfg, "default"); !got {
 		t.Error("present = false with a tagger held but disabled")
 	}
-	if len(EnabledTaggers(cfg)) != 0 {
-		t.Errorf("EnabledTaggers = %+v, want none while the tagger is disabled", EnabledTaggers(cfg))
+	if IsAvailable(cfg) {
+		t.Error("available while the tagger is disabled")
 	}
 }
 

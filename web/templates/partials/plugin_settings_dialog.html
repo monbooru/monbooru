@@ -1,0 +1,39 @@
+{{define "partials/plugin_settings_dialog.html"}}
+<form id="plugin-settings" hx-post="/settings/plugins/{{.Name}}/settings" hx-target="#flash-plugin-settings" hx-swap="innerHTML" autocomplete="off">
+  <p class="dlg-title">{{.Name}} - settings{{template "webui/dialog_x"}}</p>
+  <div class="plugin-settings-fields">
+    {{range .Fields}}
+    <div class="field" data-setting="{{.Key}}">
+      {{if eq .Type "bool"}}
+      <label class="checkbox-inline"><input type="checkbox" name="set_{{.Key}}" id="{{.ID}}" value="1"{{if .On}} checked{{end}}> {{.Label}}</label>
+      {{else}}
+      <label for="{{.ID}}">{{.Label}}{{if .Required}} *{{end}}</label>
+      {{if or (eq .Type "choice") (eq .Type "gallery")}}{{$value := .Value}}
+      <select name="set_{{.Key}}" id="{{.ID}}">
+        {{if .Blank}}<option value="">-</option>{{end}}
+        {{range .Options}}<option value="{{.}}"{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{else if eq .Type "int"}}
+      <input type="number" name="set_{{.Key}}" id="{{.ID}}" value="{{.Value}}"{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}}>
+      {{else if eq .Type "secret"}}
+      {{if .Set}}<span class="plugin-secret"><span class="status-badge status-ok">set</span>
+        <button type="button" class="btn-sm" onclick="replaceSecret(this)">Replace</button></span>{{end}}
+      <input type="hidden" name="replace_{{.Key}}" value="{{if .Set}}0{{else}}1{{end}}">
+      <input type="password" name="set_{{.Key}}" id="{{.ID}}" autocomplete="new-password"{{if .Set}} hidden{{end}}>
+      {{else if eq .Type "tags"}}
+      {{template "webui/tags_input" tagsInput "Name" (printf "set_%s" .Key) "InputID" .ID "SuggestID" (printf "%s-suggest" .ID) "Value" .Value "ValsKey" "q"}}
+      {{else}}
+      <input type="text" name="set_{{.Key}}" id="{{.ID}}" value="{{.Value}}">
+      {{end}}
+      {{end}}
+      {{with .Hint}}<span class="field-hint">{{.}}</span>{{end}}
+    </div>
+    {{end}}
+  </div>
+  <div id="flash-plugin-settings"></div>
+  <div class="dialog-actions">
+    <button type="submit">Save</button>
+    <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+  </div>
+</form>
+{{end}}

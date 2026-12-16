@@ -37,6 +37,8 @@ const (
 	// TagSourceMonbooru attributes the meta tags monbooru derives from a
 	// file's own properties.
 	TagSourceMonbooru = "monbooru"
+	// MaxDerivedMetaTags bounds the tags an image nobody tagged can carry.
+	MaxDerivedMetaTags = 14
 )
 
 // MediaKinds lists every bucket MediaKind returns.
@@ -66,7 +68,8 @@ var FileTypes = []FileType{
 	{Name: FileTypeAVIF, Exts: []string{".avif"}, MIME: "image/avif", Kind: "image", FFmpegStill: true, PageImage: true, Accept: []string{".avif"}},
 	{Name: FileTypeJXL, Exts: []string{".jxl"}, MIME: "image/jxl", Kind: "image", FFmpegStill: true, PageImage: true, Accept: []string{".jxl"}},
 	{Name: FileTypeGIF, Exts: []string{".gif"}, MIME: "image/gif", Kind: "animated", PageImage: true},
-	{Name: FileTypeMP4, Exts: []string{".mp4"}, MIME: "video/mp4", Kind: "animated", Video: true},
+	// Some OSes file .m4v under video/x-m4v, which a video/mp4 picker hides.
+	{Name: FileTypeMP4, Exts: []string{".mp4", ".m4v"}, MIME: "video/mp4", Kind: "animated", Video: true, Accept: []string{".m4v"}},
 	{Name: FileTypeWEBM, Exts: []string{".webm"}, MIME: "video/webm", Kind: "animated", Video: true},
 	// Served as what the stdlib sniffer already answers for a PK archive.
 	{Name: FileTypeCBZ, Exts: []string{".cbz", ".zip"}, MIME: "application/zip", Kind: "archive", Accept: []string{"application/vnd.comicbook+zip", "application/x-cbz"}},
@@ -364,6 +367,7 @@ const (
 	JobTypeLookup        = "lookup"
 	JobTypeCheck         = "check"
 	JobTypeMerge         = "merge"
+	JobTypeImport        = "import"
 )
 
 type JobState struct {
@@ -377,6 +381,8 @@ type JobState struct {
 	Summary    string
 	Partial    bool
 	Error      string
+	Committed  bool
+	Keep       bool
 	// Changes counts the gallery changes a sync or the watcher made while a
 	// job runs; the client refreshes on it without touching the progress line.
 	Changes int

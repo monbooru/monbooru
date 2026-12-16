@@ -2,7 +2,6 @@ package tags
 
 import (
 	"database/sql"
-	"fmt"
 	"slices"
 
 	"github.com/monbooru/monbooru/internal/db"
@@ -109,66 +108,62 @@ const AliasMatchFrom = `tags a INDEXED BY idx_tags_alias_canonical
 	CROSS JOIN tags c ON c.id = a.canonical_tag_id`
 
 func SuggestUsageRanked(database *db.DB, prefix, categoryName string, requireUsage bool, limit int) ([]models.Tag, error) {
-	prefix = db.EscapeLike(NormalizeTagName(prefix))
-	// Ranked on tags alone so idx_tags_active_usage can stop at the
-	// limit; with the category join the planner drives from
-	// tag_categories and temp-sorts every tag.
-	baseSQL := `SELECT t.id, t.name, tc.name, tc.color, t.usage_count, t.via_alias
-	            FROM (SELECT id, name, category_id, usage_count,
-	                         CASE WHEN MAX(own) = 1 THEN '' ELSE MIN(via_alias) END AS via_alias
-	                  FROM (SELECT * FROM (
-	                            SELECT id, name, category_id, usage_count, 1 AS own, '' AS via_alias
-	                            FROM tags
-	                            WHERE is_alias = 0 AND rejected = 0
-	                              %[1]s
-	                              AND name LIKE ? ESCAPE '\'
-	                              %[2]s
-	                            ORDER BY usage_count DESC, name ASC
-	                            LIMIT ?)
-	                        UNION ALL
-	                        SELECT * FROM (
-	                            SELECT c.id, c.name, c.category_id, c.usage_count, 0 AS own, MIN(a.name) AS via_alias
-	                            FROM ` + AliasMatchFrom + `
-	                            WHERE a.is_alias = 1 AND c.is_alias = 0 AND c.rejected = 0
-	                              %[3]s
-	                              AND a.name LIKE ? ESCAPE '\'
-	                              %[4]s
-	                            GROUP BY c.id
-	                            ORDER BY c.usage_count DESC, c.name ASC
-	                            LIMIT ?))
-	                  GROUP BY id
-	                  ORDER BY usage_count DESC, name ASC
-	                  LIMIT ?) t
-	            JOIN tag_categories tc ON tc.id = t.category_id
-	            ORDER BY t.usage_count DESC, t.name ASC`
-	usageClause, aliasUsageClause := "", ""
+	candidates := Candidates(categoryName, requireUsage)
+	return SuggestTwoPass(db.EscapeLike(NormalizeTagName(prefix)), limit, func(pat, notLike string, n int) ([]models.Tag, error) {
+		cand, args := candidates(pat, notLike, n)
+		// Ranked on tags alone so idx_tags_active_usage can stop at the
+		// limit; with the category join the planner drives from
+		// tag_categories and temp-sorts every tag.
+		return db.QueryAll(database.Read, ScanSuggestion, `SELECT t.id, t.name, tc.name, tc.color, t.usage_count, t.via_alias
+			FROM (`+cand+`) t
+			JOIN tag_categories tc ON tc.id = t.category_id
+			ORDER BY t.usage_count DESC, t.name ASC`, args...)
+	})
+}
+
+func Candidates(categoryName string, requireUsage bool) func(pat, notLike string, n int) (string, []any) {
+	usage, aliasUsage := "", ""
 	if requireUsage {
-		usageClause = "AND usage_count > 0"
-		aliasUsageClause = "AND c.usage_count > 0"
+		usage, aliasUsage = " AND usage_count > 0", " AND c.usage_count > 0"
 	}
-	catClause, aliasCatClause := "", ""
+	cat, aliasCat := "", ""
 	var catArgs []any
 	if categoryName != "" {
-		catClause = "AND category_id = (SELECT id FROM tag_categories WHERE name = ?)"
-		aliasCatClause = "AND a.category_id = (SELECT id FROM tag_categories WHERE name = ?)"
+		cat = " AND category_id = (SELECT id FROM tag_categories WHERE name = ?)"
+		aliasCat = " AND a.category_id = (SELECT id FROM tag_categories WHERE name = ?)"
 		catArgs = []any{categoryName}
 	}
-
-	return SuggestTwoPass(prefix, limit, func(pat, notLike string, n int) ([]models.Tag, error) {
-		extra, aliasExtra := catClause, aliasCatClause
-		leg := make([]any, 0, 3+len(catArgs))
-		leg = append(leg, pat)
-		leg = append(leg, catArgs...)
+	return func(pat, notLike string, n int) (string, []any) {
+		own, alias := cat, aliasCat
+		leg := slices.Concat([]any{pat}, catArgs)
 		if notLike != "" {
-			extra += ` AND name NOT LIKE ? ESCAPE '\'`
-			aliasExtra += ` AND a.name NOT LIKE ? ESCAPE '\'`
+			own += ` AND name NOT LIKE ? ESCAPE '\'`
+			alias += ` AND a.name NOT LIKE ? ESCAPE '\'`
 			leg = append(leg, notLike)
 		}
 		leg = append(leg, n)
-		qargs := slices.Concat(leg, leg, []any{n})
-		return db.QueryAll(database.Read, ScanSuggestion,
-			fmt.Sprintf(baseSQL, usageClause, extra, aliasUsageClause, aliasExtra), qargs...)
-	})
+		return `SELECT id, name, category_id, usage_count,
+			       CASE WHEN MAX(own) = 1 THEN '' ELSE MIN(via_alias) END AS via_alias
+			FROM (SELECT * FROM (
+			          SELECT id, name, category_id, usage_count, 1 AS own, '' AS via_alias
+			          FROM tags
+			          WHERE is_alias = 0 AND rejected = 0` + usage + `
+			            AND name LIKE ? ESCAPE '\'` + own + `
+			          ORDER BY usage_count DESC, name ASC
+			          LIMIT ?)
+			      UNION ALL
+			      SELECT * FROM (
+			          SELECT c.id, c.name, c.category_id, c.usage_count, 0 AS own, MIN(a.name) AS via_alias
+			          FROM ` + AliasMatchFrom + `
+			          WHERE a.is_alias = 1 AND c.is_alias = 0 AND c.rejected = 0` + aliasUsage + `
+			            AND a.name LIKE ? ESCAPE '\'` + alias + `
+			          GROUP BY c.id
+			          ORDER BY c.usage_count DESC, c.name ASC
+			          LIMIT ?))
+			GROUP BY id
+			ORDER BY usage_count DESC, name ASC
+			LIMIT ?`, slices.Concat(leg, leg, []any{n})
+	}
 }
 
 // SuggestTwoPass fills limit with names starting with the LIKE-escaped

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,6 +83,11 @@ func TestParse(t *testing.T) {
 		{"Recovery/OR at group edges", "( OR a OR ) b", AndExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/doubled OR", "a OR OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
 		{"Recovery/AND without a right side", "a AND OR b", OrExpr{Left: tag("a"), Right: tag("b")}},
+		{"Recovery/OR without a right side", "a OR AND b", AndExpr{Left: tag("a"), Right: tag("b")}},
+		{"Recovery/OR without a right side before a negation", "a OR AND -b", AndExpr{Left: tag("a"), Right: not(tag("b"))}},
+		{"Recovery/OR without a right side in a chain", "a OR b OR AND c", OrExpr{Left: tag("a"), Right: AndExpr{Left: tag("b"), Right: tag("c")}}},
+		{"Recovery/OR without either side", "OR AND -a", not(tag("a"))},
+		{"Recovery/OR without a right side in a group", "( a OR AND b ) -c", AndExpr{Left: AndExpr{Left: tag("a"), Right: tag("b")}, Right: not(tag("c"))}},
 		{"Recovery/unmatched after NOT", "NOT ) a", not(tag("a"))},
 		{"NegatedOperandBeforeOR/NOT OR b", "NOT OR b", tag("b")},
 		{"NegatedOperandBeforeOR/-a OR", "-a OR", not(tag("a"))},
@@ -131,17 +137,6 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestIsFilterKey(t *testing.T) {
-	for key, want := range map[string]bool{
-		"width": true, "rating": true, "id": true, "mime": true, "sourceurl": true,
-		"artist": false, "score": false, "re": false, "": false,
-	} {
-		if got := IsFilterKey(key); got != want {
-			t.Errorf("IsFilterKey(%q) = %v, want %v", key, got, want)
-		}
-	}
-}
-
 func TestUnreadable_Grouping(t *testing.T) {
 	for _, tc := range []struct {
 		in   string
@@ -160,6 +155,8 @@ func TestUnreadable_Grouping(t *testing.T) {
 		{"OR a", []string{"nothing before OR"}},
 		{"a OR", []string{"nothing after OR"}},
 		{"a OR OR b", []string{"nothing after OR"}},
+		{"a OR AND b", []string{"nothing after OR"}},
+		{"OR AND a", []string{"nothing before OR", "nothing after OR", "nothing before AND"}},
 		{"( a OR ) b", []string{"nothing after OR"}},
 		{"AND a", []string{"nothing before AND"}},
 		{"a AND", []string{"nothing after AND"}},
@@ -172,6 +169,28 @@ func TestUnreadable_Grouping(t *testing.T) {
 			t.Errorf("Unreadable(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
+}
+
+func TestParse_ConsumesEveryToken(t *testing.T) {
+	atoms := []string{"a", "c:d", "-a", "(", ")", "-(", "OR", "AND", "NOT"}
+	var walk func(terms []string)
+	walk = func(terms []string) {
+		if len(terms) > 0 {
+			q := strings.Join(terms, " ")
+			p := newParser(tokenize(q))
+			p.parseOr()
+			if p.pos != len(p.tokens) {
+				t.Errorf("%q: parser stopped at token %d of %d", q, p.pos, len(p.tokens))
+			}
+		}
+		if len(terms) == 4 {
+			return
+		}
+		for _, a := range atoms {
+			walk(append(terms, a))
+		}
+	}
+	walk(nil)
 }
 
 func TestParse_AQueryOfTooManyTermsMatchesNothing(t *testing.T) {
@@ -193,6 +212,22 @@ func TestParse_AQueryOfTooManyTermsMatchesNothing(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		} else if len(res.Results) != 0 || res.Total != 0 {
 			t.Errorf("%s: %d rows of %d, want none", name, len(res.Results), res.Total)
+		}
+	}
+}
+
+func TestParse_AHugeQueryStopsAtTheTokenCap(t *testing.T) {
+	for _, unit := range []string{"-", "a ", "( "} {
+		q := strings.Repeat(unit, 10<<20/len(unit))
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, problems := parse(q)
+		runtime.ReadMemStats(&after)
+		if !slices.Equal(problems, []string{"query too long"}) {
+			t.Errorf("10 MiB of %q: problems %q, want query too long", unit, problems)
+		}
+		if grew := after.TotalAlloc - before.TotalAlloc; grew > 1<<20 {
+			t.Errorf("10 MiB of %q: allocated %d KiB", unit, grew>>10)
 		}
 	}
 }
@@ -267,7 +302,7 @@ func TestBuildWhere(t *testing.T) {
 			args: []any{"2024/jan", "2024/jan/%"}, in: []string{"folder_path", "LIKE"}},
 
 		{name: "FolderFilterEmpty", expr: FilterExpr{Key: "folder", Val: ""},
-			out: []string{"folder_path"}},
+			in: []string{"1=1"}, out: []string{"folder_path"}},
 		{name: "FolderOnlyFilter", expr: FilterExpr{Key: "folderonly", Val: "2024/jan"},
 			args: []any{"2024/jan"}, in: []string{"folder_path = ?"}},
 		{name: "FolderOnlyFilterEmpty", expr: FilterExpr{Key: "folderonly", Val: ""},
@@ -330,7 +365,7 @@ func TestBuildWhere(t *testing.T) {
 		{name: "TaggedFalse", expr: FilterExpr{Key: "tagged", Val: "false"},
 			in: []string{"NOT EXISTS (SELECT 1 FROM image_tags"}},
 		{name: "AutotaggedFalse", expr: FilterExpr{Key: "autotagged", Val: "false"},
-			in: []string{"NOT EXISTS (SELECT 1 FROM image_tags", "it.is_auto = 1"}},
+			in: []string{"NOT (EXISTS (SELECT 1 FROM image_tags", "it.is_auto = 1", "image_tagger_runs"}},
 		{name: "NegatedMissingFalse", expr: NotExpr{Expr: FilterExpr{Key: "missing", Val: "false"}},
 			in: []string{"NOT"}, out: []string{"AND i.is_missing = 0"}},
 		{name: "NameShortFallback", expr: FilterExpr{Key: "name", Val: "im"},
@@ -536,11 +571,14 @@ func TestExecute_FolderFilter(t *testing.T) {
 	ingestTestImage(t, database, env, "root.png")
 	ingestTestImage(t, database, env, "2024/sub.png")
 
-	mustExecute(t, database, Query{
+	res := mustExecute(t, database, Query{
 		Expr:  FilterExpr{Key: "folder", Val: ""},
 		Page:  1,
 		Limit: 40,
 	})
+	if res.Total != 2 {
+		t.Errorf("Total = %d, want 2", res.Total)
+	}
 }
 
 func ingestTestManga(t *testing.T, database *db.DB, env *searchEnv, name string, series string) int64 {
@@ -1654,9 +1692,10 @@ func TestFastCountTagged_PartitionsVisible(t *testing.T) {
 	}{
 		{"tagged", "true", 2, true},
 		{"autotagged", "true", 1, true},
-
-		{"tagged", "false", 0, false},
-		{"autotagged", "false", 0, false},
+		{"tagged", "false", 1, true},
+		{"autotagged", "false", 2, true},
+		{"tagged", "no", 1, true},
+		{"tagged", "user", 0, false},
 	}
 	for _, tc := range cases {
 		name := tc.key + ":" + tc.val
@@ -1982,15 +2021,15 @@ func TestFastTagTotal_Wildcards(t *testing.T) {
 		{"prefix", "blue", "prefix", [3]struct {
 			name  string
 			usage int
-		}{{"blue_eyes", 40000}, {"blue_hair", 20000}, {"green_eyes", 30}}},
+		}{{"blue_eyes", 40000}, {"blue_hair", 15000}, {"green_eyes", 30}}},
 		{"substring", "blue", "substring", [3]struct {
 			name  string
 			usage int
-		}{{"blue_eyes", 40000}, {"light_blue", 20000}, {"green_eyes", 30}}},
+		}{{"blue_eyes", 40000}, {"light_blue", 15000}, {"green_eyes", 30}}},
 		{"suffix", "_eyes", "suffix", [3]struct {
 			name  string
 			usage int
-		}{{"blue_eyes", 40000}, {"green_eyes", 20000}, {"blue_hair", 30}}},
+		}{{"blue_eyes", 40000}, {"green_eyes", 15000}, {"blue_hair", 30}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2005,8 +2044,8 @@ func TestFastTagTotal_Wildcards(t *testing.T) {
 			if !ok {
 				t.Fatalf("wildcard %s should hit fast path", tc.wildcard)
 			}
-			if n != 60000 {
-				t.Errorf("count = %d, want 60000", n)
+			if n != 55000 {
+				t.Errorf("count = %d, want 55000", n)
 			}
 		})
 	}
@@ -2950,6 +2989,75 @@ func TestColumnFilterIndexHint_NegativeMembership(t *testing.T) {
 	}
 }
 
+func TestSortIndexHint_ReadsAFewTagCountCandidatesOffTheirIndex(t *testing.T) {
+	database, env := setupSearchDB(t)
+	img := ingestTestImageWithID(t, database, env, "one.png")
+	attachTag(t, database, img, insertTag(t, database, "solo", categoryID(t, database, "general"), 0))
+	ingestTestImage(t, database, env, "bare.png")
+	var n int
+	if err := database.Read.QueryRow(`SELECT tag_count FROM images WHERE id = ?`, img).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	exact := fmt.Sprintf("tagcount:%d", n)
+
+	small, walk := " INDEXED BY idx_images_tag_count_visible", " INDEXED BY idx_images_ingested_visible"
+	hint := func(q, sort string, missing bool) string {
+		return sortIndexHint(database, Parse(q), sort, missing, false)
+	}
+	for _, tc := range []struct {
+		q, sort string
+		missing bool
+		want    string
+	}{
+		{"tagcount:<10", "newest", false, small},
+		{exact, "filesize", false, small},
+		{exact + " solo", "newest", false, small},
+		{"tagcount:general>0", "newest", false, walk},
+		{"-" + exact, "newest", false, walk},
+		{exact + " OR solo", "newest", false, walk},
+		{exact, "newest", true, ""},
+	} {
+		if got := hint(tc.q, tc.sort, tc.missing); got != tc.want {
+			t.Errorf("%q under %s: hint = %q, want %q", tc.q, tc.sort, got, tc.want)
+		}
+	}
+	checkSearchSet(t, database, exact, img)
+
+	seedVisibleRows(t, database, smallSetMaxRows)
+	if got := hint("tagcount:<10", "newest", false); got != walk {
+		t.Errorf("tagcount:<10 past the cap: hint = %q, want %q", got, walk)
+	}
+	if got := hint(exact, "newest", false); got != small {
+		t.Errorf("%s past the cap: hint = %q, want %q", exact, got, small)
+	}
+	checkSearchSet(t, database, exact, img)
+}
+
+func TestSortIndexHint_ReadsAFewCollectionMembersOffTheSeriesIndex(t *testing.T) {
+	database, env := setupSearchDB(t)
+	member := ingestTestImageWithID(t, database, env, "member.png")
+	ingestTestImage(t, database, env, "loose.png")
+	mustExec(t, database.Write, `UPDATE images SET series = 'saga' WHERE id = ?`, member)
+
+	series := " INDEXED BY idx_images_series"
+	hint := func(q string) string { return sortIndexHint(database, Parse(q), "newest", false, false) }
+	if got := hint("collection:any"); got != series {
+		t.Errorf("collection:any hint = %q, want %q", got, series)
+	}
+	if got := hint("collection:ANY"); got != series {
+		t.Errorf("collection:ANY hint = %q, want %q", got, series)
+	}
+	if got := hint("collection:saga"); got == series {
+		t.Errorf("collection:saga hint = %q: a named collection seeks its own membership", got)
+	}
+	checkSearchSet(t, database, "collection:any", member)
+
+	mustExec(t, database.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size, series) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?) SELECT 'saga' || n, '/saga/' || n || '.png', 'png', 1, 'saga' FROM seq`, smallSetMaxRows)
+	if got := hint("collection:any"); got == series {
+		t.Errorf("collection:any past the cap: hint = %q", got)
+	}
+}
+
 func TestColumnFilterIndexHint_NegatedWorkflowTerm(t *testing.T) {
 	for _, tc := range []struct {
 		expr Expr
@@ -3097,6 +3205,100 @@ func TestExecute_TaggedSource(t *testing.T) {
 	match("autotagged:user")
 	match("tagged:", implied, anon, shared, auto)
 	match("autotagged:", auto)
+}
+
+func TestExecute_AutotaggedCountsATaggerThatOnlyConfirmedTags(t *testing.T) {
+	database, env := setupSearchDB(t)
+	for _, name := range []string{"a1.png", "a2.png", "a3.png", "a4.png", "a5.png"} {
+		ingestTestImage(t, database, env, name)
+	}
+	ids, err := db.QueryIDs(database.Read, `SELECT id FROM images ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed, confirmed, added, nothing, copied := ids[0], ids[1], ids[2], ids[3], ids[4]
+
+	svc := tags.New(database, nil)
+	var general int64
+	if err := database.Read.QueryRow(`SELECT id FROM tag_categories WHERE name = 'general'`).Scan(&general); err != nil {
+		t.Fatal(err)
+	}
+	sky := getOrCreateTagID(t, database, "sky")
+	for _, id := range []int64{typed, confirmed, copied} {
+		if _, err := svc.AddTagToImageReportingDup(id, sky, false, nil, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hit := tags.TaggerHit{Name: "sky", CategoryID: general, Score: 0.9, Tagger: "wd14"}
+	for id, hits := range map[int64][]tags.TaggerHit{confirmed: {hit}, added: {hit}, nothing: nil} {
+		if err := svc.ApplyTaggerResults(context.Background(), id, hits, []string{"wd14"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source) VALUES (?, ?, 'wd14')`, copied, sky)
+
+	check := func(wantTrue, wantFalse []int64) {
+		t.Helper()
+		testSource(database).Tallies.Invalidate()
+		checkSearchSet(t, database, "autotagged:true", wantTrue...)
+		checkSearchSet(t, database, "autotagged:", wantTrue...)
+		checkSearchSet(t, database, "autotagged:false", wantFalse...)
+		for val, want := range map[string]int{"true": len(wantTrue), "false": len(wantFalse)} {
+			if got, ok := fastCountTagged(testSource(database), FilterExpr{Key: "autotagged", Val: val}); !ok || got != want {
+				t.Errorf("fast count of autotagged:%s = (%d, %v), want %d", val, got, ok, want)
+			}
+		}
+	}
+	check([]int64{confirmed, added}, []int64{typed, nothing, copied})
+
+	if _, err := svc.RemoveTagFromImage(confirmed, sky); err != nil {
+		t.Fatal(err)
+	}
+	check([]int64{added}, []int64{typed, confirmed, nothing, copied})
+}
+
+func TestBuildWhere_TaggedSourceResolvesTheStoredNames(t *testing.T) {
+	database, env := setupSearchDB(t)
+	ingestTestImage(t, database, env, "ts1.png")
+	ingestTestImage(t, database, env, "ts2.png")
+	ids, err := db.QueryIDs(database.Read, `SELECT id FROM images ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := getOrCreateTagID(t, database, "blue")
+	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?), (?, ?)`, ids[0], tag, ids[1], tag)
+	mustExec(t, database.Write, `UPDATE tags SET usage_count = 2 WHERE id = ?`, tag)
+	mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source) VALUES (?, ?, 'Danbooru'), (?, ?, 'danbooru')`, ids[0], tag, ids[1], tag)
+	src := testSource(database)
+
+	where, args, _ := buildWhereDB(FilterExpr{Key: "tagged", Val: "DANBOORU"}, src)
+	wantIn(t, where, "i.id IN (SELECT s.image_id FROM image_tag_sources s WHERE s.source IN (?,?))")
+	if !slices.Equal(args, []any{"Danbooru", "danbooru"}) {
+		t.Errorf("args = %v, want the two stored spellings", args)
+	}
+	if where, args, _ := buildWhereDB(FilterExpr{Key: "tagged", Val: "nobody"}, src); where != "1=0" || len(args) != 0 {
+		t.Errorf("an unknown source built %q %v, want 1=0", where, args)
+	}
+	where, _ = buildWherePerRow(FilterExpr{Key: "tagged", Val: "danbooru"}, src)
+	wantIn(t, where, "EXISTS (SELECT 1 FROM image_tag_sources s WHERE s.image_id = i.id AND s.source IN (?,?))")
+	checkSearchSet(t, database, "tagged:danbooru", ids...)
+	checkSearchSet(t, database, "blue tagged:DanBooru", ids...)
+	checkSearchSet(t, database, "-tagged:danbooru")
+}
+
+func TestBuildWhere_TaggedSourceWalksTheImagesPastTheRowLimit(t *testing.T) {
+	database, env := setupSearchDB(t)
+	img := ingestTestImageWithID(t, database, env, "bulk.png")
+	ingestTestImage(t, database, env, "other.png")
+	mustExec(t, database.Write, `INSERT INTO tags (name, category_id)
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i <= ?)
+		SELECT 'bulk_' || i, (SELECT id FROM tag_categories WHERE name = 'general') FROM n`, ledgerDriverMaxRows)
+	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) SELECT ?, id FROM tags WHERE name LIKE 'bulk\_%' ESCAPE '\'`, img)
+	mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source) SELECT image_id, tag_id, 'bulk' FROM image_tags WHERE image_id = ?`, img)
+
+	where, _, _ := buildWhereDB(FilterExpr{Key: "tagged", Val: "Bulk"}, testSource(database))
+	wantIn(t, where, "EXISTS (SELECT 1 FROM image_tag_sources s WHERE s.image_id = i.id AND s.source IN (?))")
+	checkSearchSet(t, database, "tagged:bulk", img)
 }
 
 func TestBuildWhere_ComparisonTolerable(t *testing.T) {
@@ -3502,13 +3704,11 @@ func TestExecute_SortOrder_GroupsBySeriesThenOrder(t *testing.T) {
 
 func TestExecute_FavFilter(t *testing.T) {
 	database, cfg := setupSearchDB(t)
-	ingestTestImage(t, database, cfg, "fav1.png")
+	ingestTestImage(t, database, cfg, "fav0.png")
+	fav := ingestTestImageWithID(t, database, cfg, "fav1.png")
+	mustExec(t, database.Write, `UPDATE images SET is_favorited = 1 WHERE id = ?`, fav)
 
-	expr := FilterExpr{Key: "fav", Val: "true"}
-	result := mustExecute(t, database, Query{Expr: expr, Page: 1, Limit: 40})
-	if result.Total != 0 {
-		t.Errorf("expected 0 favorited images, got %d", result.Total)
-	}
+	checkSearchIDs(t, database, "fav:true", []int64{fav})
 }
 
 func TestExecute_InboxFilter(t *testing.T) {
@@ -3783,6 +3983,34 @@ func TestExecute_AListThatLandedMeanwhileIsNotFannedAgain(t *testing.T) {
 	waitForFan(t, src.Cache, q.listKey(Source{}))
 	if ids, _ := src.Cache.get(q.listKey(Source{})); !slices.Equal(ids, landed) {
 		t.Errorf("cached ids = %v, want the list that had landed %v: a second fan ran", ids, landed)
+	}
+}
+
+func TestExecute_APresetRandomPageReadsTheCachedList(t *testing.T) {
+	database, env := setupSearchDB(t)
+	for i := range 5 {
+		ingestTestImage(t, database, env, "presetrand"+strconv.Itoa(i)+".png")
+	}
+	src := testSource(database)
+	total := 6
+	q := Query{Sort: "random", RandomSeed: 7, Page: 2, Limit: 2, Cached: true, PresetTotal: &total}
+	list := pageIDs(mustExecute(t, database, Query{Sort: "newest", Order: "desc", Page: 1, Limit: 5}))
+	slices.Reverse(list)
+	src.Cache.Seed(q, list)
+
+	res := mustExecute(t, database, q)
+	if got := pageIDs(res); !slices.Equal(got, list[2:4]) {
+		t.Errorf("page 2 = %v, want %v off the cached list", got, list[2:4])
+	}
+	if res.Total != total {
+		t.Errorf("total = %d, want the preset %d", res.Total, total)
+	}
+
+	q.Sort = "newest"
+	src.Cache.Seed(q, list)
+	want := pageIDs(mustExecute(t, database, Query{Sort: "newest", Page: 2, Limit: 2}))
+	if got := pageIDs(mustExecute(t, database, q)); !slices.Equal(got, want) {
+		t.Errorf("a preset newest page = %v, want %v from the database, not the list", got, want)
 	}
 }
 
@@ -4564,6 +4792,30 @@ func TestSuggestTagsWithFilter_KeepsRoomForEachTagAnAliasNames(t *testing.T) {
 	}
 }
 
+func TestSuggestTagsWithFilter_TiesPastTheCandidateCapGoByName(t *testing.T) {
+	database, cfg := setupSearchDB(t)
+	img := ingestTestImageWithID(t, database, cfg, "ties.png")
+	general := categoryID(t, database, "general")
+	ctx := insertTag(t, database, "context", general, 1)
+	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, img, ctx)
+	for i := suggestCandidateCap + 5; i > 0; i-- {
+		id := insertTag(t, database, fmt.Sprintf("tie_%02d", i), general, 1)
+		mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, img, id)
+	}
+
+	got, err := SuggestTagsWithFilter(testSource(database), Parse("context"), "tie", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tg := range got {
+		names = append(names, tg.Name)
+	}
+	if want := "tie_01,tie_02,tie_03,tie_04,tie_05,tie_06,tie_07,tie_08,tie_09,tie_10"; strings.Join(names, ",") != want {
+		t.Errorf("got %v, want %s", names, want)
+	}
+}
+
 func TestSuggestTagsWithFilter_ARareTagPastTheContextCapCountsExactly(t *testing.T) {
 	database, _ := setupSearchDB(t)
 	seedVisibleRows(t, database, suggestContextCap+200)
@@ -4736,14 +4988,8 @@ func TestExecute_CachesFullMatchListOnMultiPage(t *testing.T) {
 	if res.Total != 5 || len(res.Results) != 2 {
 		t.Fatalf("page 1 result: total=%d len=%d, want 5/2", res.Total, len(res.Results))
 	}
-	var cached []int64
-	var ok bool
-	for i := 0; i < 100; i++ {
-		if cached, ok = testSource(database).Cache.get(q.listKey(Source{})); ok {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitForFan(t, testSource(database).Cache, q.listKey(Source{}))
+	cached, ok := testSource(database).Cache.get(q.listKey(Source{}))
 	if !ok {
 		t.Fatal("multi-page render did not populate the cache")
 	}
@@ -6162,6 +6408,41 @@ func TestExecute_TaggedSkipsTheDerivedTags(t *testing.T) {
 	check("tagged:true", manual)
 	check("tagged:false", derived)
 	check("tagged:monbooru", derived, manual)
+	for q, want := range map[string]int{"tagged:true": 1, "tagged:false": 1} {
+		if res := mustExecute(t, database, Query{Expr: Parse(q), Page: 1, Limit: 40}); res.Total != want {
+			t.Errorf("%s total = %d, want %d", q, res.Total, want)
+		}
+	}
+
+	small := " INDEXED BY idx_images_tag_count_visible"
+	if got := sortIndexHint(database, Parse("tagged:false"), "newest", false, false); got != small {
+		t.Errorf("tagged:false hint = %q, want %q", got, small)
+	}
+	if got := sortIndexHint(database, Parse("autotagged:false"), "newest", false, false); got == small {
+		t.Errorf("autotagged:false hint = %q: an image with no auto tag can carry any number of tags", got)
+	}
+	bounded := func() bool {
+		where, _, _ := buildWhereDB(Parse("tagged:false"), testSource(database))
+		return strings.Contains(where, counts.UntaggedBound)
+	}
+	if !bounded() {
+		t.Error("tagged:false over few candidates carries no tag_count bound")
+	}
+	seedVisibleRows(t, database, smallSetMaxRows)
+	if bounded() {
+		t.Error("tagged:false past the cap carries the tag_count bound into the covering walk")
+	}
+	if got := sortIndexHint(database, Parse("tagged:false"), "newest", false, false); got != " INDEXED BY idx_images_ingested_visible" {
+		t.Errorf("tagged:false past the cap: hint = %q", got)
+	}
+	var unbounded int
+	if err := database.Read.QueryRow(`SELECT COUNT(*) FROM images i WHERE is_missing = 0
+		AND NOT EXISTS (SELECT 1 FROM image_tags it WHERE it.image_id = i.id AND ` + notDerivedMeta + `)`).Scan(&unbounded); err != nil {
+		t.Fatal(err)
+	}
+	if res := mustExecute(t, database, Query{Expr: Parse("tagged:false"), Page: 1, Limit: 40}); res.Total != unbounded || unbounded != smallSetMaxRows+1 {
+		t.Errorf("tagged:false total = %d, unbounded count %d, want %d", res.Total, unbounded, smallSetMaxRows+1)
+	}
 }
 
 func testHandle(database *db.DB, galleryPath, thumbnailsPath string) gallery.Handle {

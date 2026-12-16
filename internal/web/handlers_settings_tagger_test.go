@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -55,7 +56,7 @@ func TestSettingsTaggerPost_SavesTheAcceptedFormAndRefusesABadProvider(t *testin
 
 func TestSettingsTaggerDeletePost_RemovesTheFolderAndTheEntry(t *testing.T) {
 	srv, modelPath := newModelServer(t,
-		config.TaggerInstance{Name: "wd-swinv2", Enabled: false, ModelFile: "model.onnx", TagsFile: "tags.csv"},
+		config.TaggerInstance{Name: "wd-swinv2", Enabled: false},
 		config.TaggerInstance{Name: "joytag", Enabled: false},
 	)
 	dir := filepath.Join(modelPath, "wd-swinv2")
@@ -67,7 +68,7 @@ func TestSettingsTaggerDeletePost_RemovesTheFolderAndTheEntry(t *testing.T) {
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted.")
+	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from local.")
 	if w.Header().Get("HX-Refresh") != "true" {
 		t.Error("the delete no longer refreshes the page")
 	}
@@ -153,7 +154,7 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 	})
 	body := w.Body.String()
 	export := oob(body, "tc-export-wd-swinv2")
-	wantIn(t, export, "1 changes vs stock")
+	wantIn(t, export, "1 rule - 1 change vs stock")
 	wantIn(t, export[strings.Index(export, `id="tc-export-json-wd-swinv2"`):], "monochrome")
 	wantIn(t, oob(body, "tagger-config-summary-wd-swinv2"), ", 1 rule<")
 	wantIn(t, oob(body, "tagger-reset-wd-swinv2"), ">Reset</button>")
@@ -162,9 +163,18 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 		"rule_source": {"monochrome"}, "rule_reset": {"1"},
 	})
 	body = w.Body.String()
-	wantIn(t, oob(body, "tc-export-wd-swinv2"), "0 changes vs stock")
+	wantIn(t, oob(body, "tc-export-wd-swinv2"), "0 rules - 0 changes vs stock")
 	wantNotIn(t, oob(body, "tagger-config-summary-wd-swinv2"), "rule")
 	wantNotIn(t, oob(body, "tagger-reset-wd-swinv2"), "Reset")
+}
+
+func TestTheConfigDialogCountsOneInTheSingular(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"monochrome"}, "rule_category": {"meta"}})
+	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/config")
+	wantIn(t, body, "1 label - ")
+	wantIn(t, body, "1 rule - 1 change vs stock")
 }
 
 func TestSettingsShowsAMalformedTaggerFolderWithoutActions(t *testing.T) {
@@ -202,11 +212,40 @@ func TestSettingsDisablesATaggerNoWorkerHolds(t *testing.T) {
 	}
 }
 
+func TestSettingsListsAModelOfAnotherKindUnderItsWorkerAlone(t *testing.T) {
+	srv, _ := newModelServer(t)
+	w := taggertest.Use(t, map[string][]string{"joytag": {"solo"}})
+	w.Fake().Mu.Lock()
+	w.Fake().Models = append(w.Fake().Models,
+		worker.Model{Name: "kindless", Digest: "d", Ready: true},
+		worker.Model{Name: "realesrgan-x4", Kind: "upscaler", Digest: "d", Ready: true})
+	w.Fake().Mu.Unlock()
+	w.Refresh()
+	_, body := getBody(t, srv, "/settings")
+	if !taggerEnabled(srv, "joytag") || !taggerEnabled(srv, "kindless") {
+		t.Errorf("taggers = %+v, want joytag and kindless enabled", srv.cfgSnapshot().Tagger.Taggers)
+	}
+	if slices.ContainsFunc(srv.cfgSnapshot().Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == "realesrgan-x4" }) {
+		t.Error("the upscaler became a tagger")
+	}
+	wantIn(t, workerRowHTML(t, body, "fake"), "other models: realesrgan-x4 (upscaler)")
+	wantNotIn(t, body, "/settings/tagger/realesrgan-x4/")
+}
+
 func TestSettingsDisablesNothingBeforeAWorkerHasAnswered(t *testing.T) {
 	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	getBody(t, srv, "/settings")
 	if !taggerEnabled(srv, "wd-swinv2") {
 		t.Error("with no worker described yet the tagger was disabled")
+	}
+}
+
+func TestSettingsEnablesWhatTheAskedWorkersHoldBeforeAPausedOneHasAnswered(t *testing.T) {
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
+	taggertest.UsePool(t, map[string][]string{"fresh": {"red"}}, tagger.WorkerDef{Name: "nas"}, tagger.WorkerDef{Name: "laptop", Paused: true})
+	getBody(t, srv, "/settings")
+	if !taggerEnabled(srv, "fresh") || !taggerEnabled(srv, "wd-swinv2") {
+		t.Errorf("taggers = %+v, want fresh enabled and wd-swinv2, which laptop may hold, kept", srv.cfgSnapshot().Tagger.Taggers)
 	}
 }
 
@@ -232,25 +271,27 @@ func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 	}
 }
 
-func TestSettingsTaggerDeletePost_RefusesAnEnabledTagger(t *testing.T) {
+func TestSettingsTaggerDeletePost_DeletesAnEnabledTaggersLastCopy(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
-	dir := installTagger(t, modelPath, "wd-swinv2", "")
+	dir := installTagger(t, modelPath, "wd-swinv2")
+	if l := deleteLineOf(t, srv, "wd-swinv2", tagger.LocalWorker); l.Reason != "" || !l.Last {
+		t.Fatalf("this machine's line reads %+v, want the last copy offered", l)
+	}
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), "Disable tagger wd-swinv2 before deleting it.")
-
-	if _, err := os.Stat(filepath.Join(dir, "model.onnx")); err != nil {
-		t.Errorf("the refused delete wiped the folder anyway: %v", err)
+	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from local and turned off.")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the folder survived: %v", err)
 	}
-	if names := taggerNames(srv); len(names) != 1 {
-		t.Errorf("configured taggers = %v, want the entry kept", names)
+	if names := taggerNames(srv); len(names) != 0 {
+		t.Errorf("configured taggers = %v, want the entry gone with the last copy", names)
 	}
 }
 
 func TestSettingsTaggerDeletePost_WaitsForARunningJob(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2"})
-	dir := installTagger(t, modelPath, "wd-swinv2", "")
+	dir := installTagger(t, modelPath, "wd-swinv2")
 	held, err := srv.jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
@@ -340,6 +381,20 @@ func TestSettingsOffersWhatAWorkersCatalogLacks(t *testing.T) {
 	wantNotIn(t, body, `data-tagger-name="camie-v2"`)
 }
 
+func TestATaggerRowSaysWhatItsFilesWeigh(t *testing.T) {
+	srv, _ := newModelServer(t)
+	w := taggertest.Use(t, nil)
+	w.Fake().Mu.Lock()
+	w.Fake().Catalog = []worker.CatalogEntry{{
+		Name: "wd", Description: "Anime tagger",
+		Files: []worker.CatalogFile{{URL: "https://example.invalid/m.onnx", Filename: "model.onnx", Size: 3 << 20}, {URL: "https://example.invalid/t.csv", Filename: "tags.csv", Size: 1 << 20}},
+	}}
+	w.Fake().Mu.Unlock()
+	w.Refresh()
+	_, body := getBody(t, srv, "/settings")
+	wantIn(t, body, `Anime tagger · <span class="tagger-row-size">4.0 MiB</span>`)
+}
+
 func newModelServer(t *testing.T, taggers ...config.TaggerInstance) (*Server, string) {
 	t.Helper()
 	var modelPath string
@@ -353,14 +408,11 @@ func newModelServer(t *testing.T, taggers ...config.TaggerInstance) (*Server, st
 	return srv, modelPath
 }
 
-func installTagger(t *testing.T, modelPath, name, csv string) string {
+func installTagger(t *testing.T, modelPath, name string) string {
 	t.Helper()
 	dir := filepath.Join(modelPath, name)
 	mustMkdirAll(t, dir, 0o755)
 	mustWriteFile(t, filepath.Join(dir, "model.onnx"), []byte("weights"), 0o644)
-	if csv != "" {
-		mustWriteFile(t, filepath.Join(dir, "tags.csv"), []byte(csv), 0o644)
-	}
 	return dir
 }
 
@@ -377,4 +429,66 @@ func TestSettingsTaggerJobsSavesThePreparationCount(t *testing.T) {
 	if !strings.Contains(w.Body.String(), "must be 0 or more") || srv.cfg.Tagger.PrepareParallel != 12 {
 		t.Errorf("a negative count was taken: %s, now %d", w.Body.String(), srv.cfg.Tagger.PrepareParallel)
 	}
+}
+
+func TestTheMappingsPanelNamesTheSetARuleComesFrom(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"engrish", "monochrome"}})
+	tagger.SetRuleSource(func(name string) []tagger.SetMapping {
+		return []tagger.SetMapping{{Set: "names", Mapping: worker.Mapping{Source: "monochrome", Category: "meta"}}}
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/labels?q=monochrome")
+	wantIn(t, body, ">set names</span>")
+	wantIn(t, body, "meta:monochrome")
+	_, custom := getBody(t, srv, "/settings/tagger/wd-swinv2/labels?filter=customized")
+	wantNotIn(t, custom, "monochrome")
+	postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"monochrome"}, "rule_category": {"medium"}})
+	_, body = getBody(t, srv, "/settings/tagger/wd-swinv2/labels?q=monochrome")
+	wantIn(t, body, "status-custom")
+	wantIn(t, body, "medium:monochrome")
+}
+
+func TestTheExportWritesYourMappingsAsARuleSetsLines(t *testing.T) {
+	lines, text := taggerSetLines("wd-swinv2", []worker.Mapping{
+		{Source: "monochrome", Category: "medium"},
+		{Source: "safe", Category: "rating", Name: "general"},
+		{Source: "sketch", Category: "meta", Name: "sketch_medium"},
+		{Source: "watermark"},
+	})
+	want := `{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"},` + "\n" +
+		`{"tagger": "wd-swinv2", "label": "sketch", "category": "meta", "rename": "sketch_medium"},` + "\n" +
+		`{"tagger": "wd-swinv2", "label": "watermark", "drop": true}` + "\n"
+	if text != want || len(lines) != 3 {
+		t.Errorf("got %d lines:\n%s\nwant\n%s", len(lines), text, want)
+	}
+	if lines, text := taggerSetLines("wd-swinv2", nil); lines != nil || text != "" {
+		t.Error("no mapping still writes lines")
+	}
+}
+
+func TestTheExportLeavesOutWhatASetMayNotHold(t *testing.T) {
+	_, text := taggerSetLines("wd-swinv2", []worker.Mapping{
+		{Source: "explicit"},
+		{Source: "sketch", Category: "my_own_category"},
+		{Source: "monochrome", Category: "medium"},
+	})
+	if text != `{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"}`+"\n" {
+		t.Errorf("got\n%s", text)
+	}
+}
+
+func TestTheMappingsPanelNamesTheSetWhoseRuleApplies(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	tagger.SetRuleSource(func(string) []tagger.SetMapping {
+		return []tagger.SetMapping{
+			{Set: "first", Mapping: worker.Mapping{Source: "monochrome", Category: "not_in_this_gallery"}},
+			{Set: "second", Mapping: worker.Mapping{Source: "monochrome", Category: "meta"}},
+		}
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/labels?q=monochrome")
+	wantIn(t, body, ">set second</span>")
+	wantIn(t, body, "meta:monochrome")
 }

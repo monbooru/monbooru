@@ -133,7 +133,7 @@ func (s *Server) newInstall() bool {
 			return false
 		}
 	}
-	return s.pairedPeerCount() == 0 && strings.TrimSpace(s.passwordHash()) == ""
+	return s.pairedKey() == "" && strings.TrimSpace(s.passwordHash()) == ""
 }
 
 func forwardedHop(r *http.Request) bool {
@@ -167,10 +167,10 @@ func (s *Server) windowApproves(req peer.Req) bool {
 
 // The peer must answer at the address monbooru will call.
 func (s *Server) reaches(ctx context.Context, req peer.Req) bool {
-	base := cmp.Or(s.peerOverrideURL(req.App), peer.CallbackURL(req.URL, req.Source))
+	base := s.pairTarget(req)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if base == "" || !peer.Reachable(ctx, base) {
+	if !peer.Reachable(ctx, base) {
 		logx.Infof("pairing: %s is unreachable at %q; its request waits for a click", req.Paired(), base)
 		return false
 	}

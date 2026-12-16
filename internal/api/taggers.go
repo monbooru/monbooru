@@ -20,7 +20,7 @@ func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list := tagger.AvailableTaggers(h.cfg())
+	list := tagger.DiscoverTaggers(h.cfg())
 	out := make([]taggerResponse, 0, len(list))
 	for _, t := range list {
 		out = append(out, taggerResponse{
@@ -30,6 +30,17 @@ func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
 			Applies:   t.Enabled && t.Available && t.AppliesToGallery(g.Name),
 			Reason:    t.Reason,
 		})
+	}
+	contract.WriteJSON(w, http.StatusOK, out)
+}
+
+// listTaggerRules serves every tagger's mappings as a rule set's tagger
+// rules, in the taggers' order.
+func (h *Handler) listTaggerRules(w http.ResponseWriter, r *http.Request) {
+	cfg := h.cfg()
+	out := contract.TaggerRules{Rules: []contract.TaggerRule{}}
+	for _, t := range tagger.DiscoverTaggers(cfg) {
+		out.Rules = append(out.Rules, tagger.ShareableRules(t.Name, tagger.OverlayDispatchRules(cfg.Paths.DataPath, t.Name))...)
 	}
 	contract.WriteJSON(w, http.StatusOK, out)
 }

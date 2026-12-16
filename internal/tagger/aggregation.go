@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"math"
 	"slices"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 // Tuned for the WD14, JoyTag and Camie distributions: attribution
@@ -84,19 +86,8 @@ type AggregateOpts struct {
 	DisabledCategories []string
 }
 
-// A score under scoreFloor counts as no hit, so a frame travels as the
-// labels at or above it.
-const scoreFloor = 0.001
-
-// SparseScores is one frame's scores at or above scoreFloor: I holds the
-// label indexes in ascending order, S their scores.
-type SparseScores struct {
-	I []int32
-	S []float32
-}
-
 // AggregateInferenceScores returns the survivors in no particular order.
-func AggregateInferenceScores(perFrame []SparseScores, labels []CandidateLabel, opts AggregateOpts) []AggregatedCandidate {
+func AggregateInferenceScores(perFrame []worker.FrameScores, labels []CandidateLabel, opts AggregateOpts) []AggregatedCandidate {
 	type accum struct {
 		sum  float32
 		hits int
@@ -108,7 +99,7 @@ func AggregateInferenceScores(perFrame []SparseScores, labels []CandidateLabel, 
 				break
 			}
 			// Written so a NaN fails it: NaN compares false both ways.
-			if s := frame.S[j]; s >= scoreFloor {
+			if s := frame.S[j]; s >= worker.ScoreFloor {
 				e := agg[int(idx)]
 				e.sum += s
 				e.hits++

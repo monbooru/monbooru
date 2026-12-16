@@ -22,6 +22,7 @@ var sharedWordAliases = []string{
 	"peer.ConnOK",
 	"peer.ConnPaused",
 	"peer.ConnRejected",
+	"plugins.Contract",
 }
 
 func TestSharedWordsHaveOneSpelling(t *testing.T) {

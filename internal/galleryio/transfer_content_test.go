@@ -344,6 +344,81 @@ func TestTransferOneImage_MoveRestoresATargetFileThatVanished(t *testing.T) {
 	}
 }
 
+func TestTransferOneImage_MoveIntoAnUnreadableTargetIsRefused(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		src, dst := newGalleryPair(t)
+		if held {
+			writeImage(t, dst, "art/dup.png", makePNGBytes(t, 8, 8, 5, 6, 7))
+		}
+		img := seedRichImage(t, src)
+		if err := os.Rename(dst.GalleryPath, dst.GalleryPath+".unmounted"); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
+
+		if !errors.Is(err, gallery.ErrRootUnreadable) {
+			t.Errorf("held=%v: transfer = %v, want ErrRootUnreadable", held, err)
+		}
+		if _, err := os.Stat(dst.GalleryPath); !os.IsNotExist(err) {
+			t.Errorf("held=%v: the target root was created again (%v)", held, err)
+		}
+		if _, err := os.Stat(img.CanonicalPath); err != nil {
+			t.Errorf("held=%v: the source file went with a refused move: %v", held, err)
+		}
+		if countRows(t, src.DB, "images WHERE id = ?", img.ID) != 1 {
+			t.Errorf("held=%v: the source row went with a refused move", held)
+		}
+	}
+}
+
+func TestTransferOneImage_MoveRefusesATargetFileChangedSinceIndexing(t *testing.T) {
+	src, dst := newGalleryPair(t)
+	dupPath := filepath.Join(dst.GalleryPath, "dup.png")
+	writeImage(t, dst, "dup.png", makePNGBytes(t, 8, 8, 5, 6, 7))
+	foreign := makePNGBytes(t, 8, 8, 200, 1, 2)
+	mustWriteFile(t, dupPath, foreign, 0o644)
+
+	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := os.Chtimes(dupPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+	img := seedRichImage(t, src)
+
+	_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
+
+	if !errors.Is(err, gallery.ErrChangedSinceIndexed) {
+		t.Errorf("transfer = %v, want it refused as changed since indexing", err)
+	}
+	if got := mustReadFile(t, dupPath); !bytes.Equal(got, foreign) {
+		t.Error("the target's file was overwritten")
+	}
+	if _, err := os.Stat(img.CanonicalPath); err != nil {
+		t.Errorf("the source file went with a refused move: %v", err)
+	}
+}
+
+func TestTransferOneImage_MoveRefusesATargetFileItCannotStat(t *testing.T) {
+	src, dst := newGalleryPair(t)
+	writeImage(t, dst, "art/dup.png", makePNGBytes(t, 8, 8, 5, 6, 7))
+	img := seedRichImage(t, src)
+	art := filepath.Join(dst.GalleryPath, "art")
+	if err := os.Chmod(art, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(art, 0o755) })
+	if _, err := os.Stat(filepath.Join(art, "dup.png")); err == nil || os.IsNotExist(err) {
+		t.Skipf("stat through a 0000 folder = %v; needs a non-root user", err)
+	}
+
+	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err == nil {
+		t.Error("a move went ahead past a target file it could not stat")
+	}
+	if _, err := os.Stat(img.CanonicalPath); err != nil {
+		t.Errorf("the source file went with a refused move: %v", err)
+	}
+}
+
 func flaggedTarget(t *testing.T, dst gallery.Handle) (int64, string) {
 	t.Helper()
 	dupPath := filepath.Join(dst.GalleryPath, "dup.png")

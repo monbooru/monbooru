@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 )
 
@@ -47,4 +49,25 @@ func (h *Handler) currentJob(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	contract.WriteJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) startJob(w http.ResponseWriter, g *library.Gallery, jobType string) bool {
+	if err := h.jobs.Start(jobType, g.Name); err != nil {
+		contract.WriteError(w, http.StatusConflict, "conflict", "a job is already running")
+		return false
+	}
+	return true
+}
+
+// goJob runs a started job's work once a watcher ingest already running has
+// ended.
+func (h *Handler) goJob(g *library.Gallery, work func(ctx context.Context)) {
+	go func(ctx context.Context) {
+		g.WaitIngests(ctx)
+		work(ctx)
+	}(h.jobs.Context())
+}
+
+func writeJob(w http.ResponseWriter, text string) {
+	contract.WriteJSON(w, http.StatusAccepted, map[string]any{"job": text})
 }

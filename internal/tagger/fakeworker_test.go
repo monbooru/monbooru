@@ -71,8 +71,8 @@ func labelsOf(names ...string) []worker.Label {
 }
 
 var (
-	wd14Profile   = Profile{CategoryScheme: "wd14_numeric"}
-	joytagProfile = Profile{CategoryScheme: "single_general"}
+	wd14Profile   = worker.Labels{CategoryScheme: "wd14_numeric"}
+	joytagProfile = worker.Labels{CategoryScheme: "single_general"}
 )
 
 func mustWriteFile(t *testing.T, path string, data []byte, perm os.FileMode) {

@@ -27,8 +27,8 @@ import (
 )
 
 // IsAvailable is whether a worker that holds an enabled tagger can take a
-// job now.
-func IsAvailable(cfg *config.Config) bool { return len(EnabledTaggers(cfg)) > 0 }
+// job now, in any gallery.
+func IsAvailable(cfg *config.Config) bool { return len(enabledIn(DiscoverTaggers(cfg), nil)) > 0 }
 
 func UnavailableReason(cfg *config.Config) string { return reasonFrom(DiscoverTaggers(cfg)) }
 
@@ -50,17 +50,10 @@ func reasonFrom(taggers []TaggerStatus) string {
 	return "no enabled tagger"
 }
 
-func AvailableTaggers(cfg *config.Config) []TaggerStatus { return DiscoverTaggers(cfg) }
-
-// RunWithTaggers takes only enabled, available taggers; a handle with no
-// thumbnails path extracts pages under the system temp directory.
-func RunWithTaggers(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, mgr *jobs.Manager) (Result, error) {
-	return RunOn(ctx, h, cfg, ids, taggers, nil, mgr)
-}
-
 // Result is what a run left: the ids skipped, each worker's images (an image
-// counts for the worker that answered its first call), and, when a worker
-// started for the job took part, the time the operator pays.
+// counts for the worker that answered its first call, or for "a+b" when that
+// call was split between two), and, when a worker started for the job took
+// part, the time the operator pays.
 type Result struct {
 	Skipped int
 	Tagged  map[string]int
@@ -70,7 +63,7 @@ type Result struct {
 // Shares names each worker's images, most first, once more than one
 // worker tagged: " (gpu-box 171, laptop 69)".
 func (r Result) Shares() string {
-	if len(r.Tagged) < 2 {
+	if len(r.Tagged) < 2 && !slices.ContainsFunc(slices.Collect(maps.Keys(r.Tagged)), func(n string) bool { return strings.Contains(n, "+") }) {
 		return ""
 	}
 	return r.shares()
@@ -104,8 +97,10 @@ func (r Result) Workers() string {
 	return r.shares()
 }
 
-// RunOn is RunWithTaggers on the workers named in only, all of them
-// sharing the images; nil leaves the choice to the pool.
+// RunOn takes only enabled, available taggers, on the workers named in
+// only, all of them sharing the images; nil leaves the choice to the pool. A
+// handle with no thumbnails path extracts pages under the system temp
+// directory.
 func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, only []string, mgr *jobs.Manager) (Result, error) {
 	if len(taggers) == 0 {
 		return Result{}, fmt.Errorf("no tagger is enabled or available")
@@ -146,7 +141,7 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 	inferredCats := map[string]int64{}
 	hasSingleGeneral := slices.ContainsFunc(taggers, func(t TaggerStatus) bool {
 		h, ok := CurrentPool().heldModel(t.Name)
-		return ok && h.labels.CategoryScheme == "single_general"
+		return ok && h.labels.CategoryScheme == worker.SchemeSingleGeneral
 	})
 	if hasSingleGeneral && generalCatID != 0 {
 		// A name the user has tagged as general by hand stays general.
@@ -349,7 +344,7 @@ feed:
 
 // callGroup is the taggers that take the same input, and so share each call.
 type callGroup struct {
-	input   inputKey
+	input   worker.Input
 	models  []string
 	taggers []int
 }
@@ -410,12 +405,12 @@ type preparedFrame struct {
 // inferFrames reports whether any frame was inferred and which worker
 // answered the first call; a frame that fails to read or that a model
 // refuses is logged and left out.
-func inferFrames(ctx context.Context, pool *Pool, only []string, priority string, groups []callGroup, nTaggers int, imageID int64, framePaths []string, fileType string, onPage func(int), prep semaphore) (_ [][]SparseScores, _ bool, by string, _ error) {
-	inputs := make([]inputKey, len(groups))
+func inferFrames(ctx context.Context, pool *Pool, only []string, priority string, groups []callGroup, nTaggers int, imageID int64, framePaths []string, fileType string, onPage func(int), prep semaphore) (_ [][]worker.FrameScores, _ bool, by string, _ error) {
+	inputs := make([]worker.Input, len(groups))
 	largest := 1
 	for i, g := range groups {
 		inputs[i] = g.input
-		largest = max(largest, 3*g.input.size*g.input.size)
+		largest = max(largest, 3*g.input.Size*g.input.Size)
 	}
 	batch := min(max(1, maxCallBytes/largest), maxCallFrames)
 
@@ -456,7 +451,7 @@ func inferFrames(ctx context.Context, pool *Pool, only []string, priority string
 		}
 	}
 
-	scores := make([][]SparseScores, nTaggers)
+	scores := make([][]worker.FrameScores, nTaggers)
 	inferred := false
 	var held chan preparedFrame
 	for {
@@ -513,7 +508,7 @@ func inferFrames(ctx context.Context, pool *Pool, only []string, priority string
 			for k, f := range ready {
 				frames[k] = f.inputs[g]
 			}
-			resp, name, err := pool.Tag(ctx, worker.TagRequest{Models: grp.models, Priority: priority, Frames: worker.FrameSpec{Size: grp.input.size}}, frames, only)
+			resp, name, err := pool.Tag(ctx, worker.TagRequest{Models: grp.models, Priority: priority, Frames: worker.FrameSpec{Size: grp.input.Size}}, frames, only)
 			if err != nil {
 				return nil, false, "", err
 			}
@@ -527,7 +522,7 @@ func inferFrames(ctx context.Context, pool *Pool, only []string, priority string
 						continue
 					}
 					inferred = true
-					scores[tIdx] = append(scores[tIdx], SparseScores{I: fr.I, S: fr.S})
+					scores[tIdx] = append(scores[tIdx], fr)
 				}
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -342,6 +343,26 @@ func (b *Boundary) skips(name, real string) bool {
 func (b *Boundary) leadsOut(target string) bool {
 	holds := func(f fence) bool { return PathInside(f.real, target) }
 	return slices.ContainsFunc(b.fences, holds) || slices.ContainsFunc(b.others, holds)
+}
+
+func OwnedBytes(b *Boundary) uint64 {
+	var total uint64
+	_ = filepath.WalkDir(b.root, func(p string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil
+		case p != b.root && b.skips(p, p):
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+		case d.Type().IsRegular():
+			if info, err := d.Info(); err == nil {
+				total += uint64(info.Size())
+			}
+		}
+		return nil
+	})
+	return total
 }
 
 // RemoveOwned keeps what b skips and every folder on the way to it. Links

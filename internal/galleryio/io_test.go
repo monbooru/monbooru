@@ -2,6 +2,7 @@ package galleryio
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"database/sql"
 	"encoding/json"
@@ -10,13 +11,18 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
 
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
 func openIOTestDB(t *testing.T) *db.DB {
@@ -385,6 +391,9 @@ func TestImportGalleryJSON_ReadsSectionsInAnyOrder(t *testing.T) {
 	if err := loadExportStream(inOrder, bytes.NewReader(body)); err != nil {
 		t.Fatal(err)
 	}
+	if names := tableRows(t, inOrder, "collections"); len(names) != 1 || !strings.Contains(names[0], "set") {
+		t.Errorf("collections = %v, want set", names)
+	}
 	var tagCount, rank int
 	if err := inOrder.Read.QueryRow(`SELECT tag_count, rating_rank FROM images WHERE id = ?`, img.ID).Scan(&tagCount, &rank); err != nil {
 		t.Fatal(err)
@@ -401,7 +410,7 @@ func TestImportGalleryJSON_ReadsSectionsInAnyOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, table := range []string{"images", "image_tags", "image_tag_sources", "image_collections", "collection_counts",
+	for _, table := range []string{"images", "image_tags", "image_tag_sources", "image_collections", "collection_counts", "collections",
 		"image_paths", "image_sources", "tags", "tag_categories"} {
 		if got, want := tableRows(t, shuffled, table), tableRows(t, inOrder, table); !slices.Equal(got, want) {
 			t.Errorf("%s:\n got %v\nwant %v", table, got, want)
@@ -541,6 +550,101 @@ func TestApplyImport_AReplaceLeavesANestedGallerysFilesAlone(t *testing.T) {
 	database := reopen(t, cx.DBPath)
 	if n := countRows(t, database, "images WHERE is_missing = 1 AND canonical_path = ?", nested); n != 1 {
 		t.Errorf("the nested gallery's row is still visible here")
+	}
+}
+
+func TestApplyImport_ALightReplaceFlagsAFileBehindALinkIntoAFence(t *testing.T) {
+	dir := t.TempDir()
+	cx := newGallery(t, dir, "stock")
+	other := t.TempDir()
+	if err := os.Symlink(other, filepath.Join(cx.GalleryPath, "lnk")); err != nil {
+		t.Fatal(err)
+	}
+	pic := makeUniquePNG(t, 77)
+	mustWriteFile(t, filepath.Join(other, "x.png"), pic, 0o644)
+	manifestJSON, err := json.Marshal(LightManifest{
+		Version: LightManifestVersion,
+		Images:  []LightManifestImage{{SHA256: sha256OfBytes(t, pic), Path: "lnk/x.png"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest := filepath.Join(dir, "tags.json")
+	mustWriteFile(t, manifest, manifestJSON, 0o644)
+	closeDB(t, cx.DB)
+
+	b := gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: other, Owner: "other", Kind: gallery.FenceGallery}}, nil)
+	if _, err := ApplyImport("json", manifest, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err != nil {
+		t.Fatalf("ApplyImport: %v", err)
+	}
+	database := reopen(t, cx.DBPath)
+	if n := countRows(t, database, "images WHERE is_missing = 1"); n != 1 {
+		t.Errorf("the other gallery's file reads present here")
+	}
+}
+
+func TestApplyImport_ALightJSONReplaceHoldsOneRowAtATime(t *testing.T) {
+	prev := logx.Get()
+	logx.Set("error")
+	t.Cleanup(func() { logx.Set(prev) })
+	dir := t.TempDir()
+	cx := newGallery(t, dir, "stock")
+	closeDB(t, cx.DB)
+	manifest := filepath.Join(dir, "tags.json")
+	f, err := os.Create(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := bufio.NewWriter(f)
+	fmt.Fprintf(w, `{"version":%d,"images":[`, LightManifestVersion)
+	tagList := `"` + strings.Repeat("a_rather_long_tag_name_for_the_heap_", 40) + `"`
+	const rows = 12000
+	for i := range rows {
+		if i > 0 {
+			_, _ = w.WriteString(",")
+		}
+		fmt.Fprintf(w, `{"sha256":"%064x","path":"f/%d.unknown","tags":[%s,%s]}`, i, i, tagList, tagList)
+	}
+	_, _ = w.WriteString("]}")
+	if err := w.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := info.Size()
+
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	base := m.HeapInuse
+	var peak atomic.Uint64
+	done := make(chan struct{})
+	go func() {
+		var m runtime.MemStats
+		for {
+			runtime.ReadMemStats(&m)
+			if m.HeapInuse > peak.Load() {
+				peak.Store(m.HeapInuse)
+			}
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	_, err = ApplyImport("json", manifest, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), 0, noQuiesce)
+	close(done)
+	if err != nil {
+		t.Fatalf("ApplyImport: %v", err)
+	}
+	if grew := int64(peak.Load()) - int64(base); grew > size/2 {
+		t.Errorf("the heap grew %d MiB over a %d MiB manifest, want well under half of it", grew>>20, size>>20)
 	}
 }
 
@@ -756,7 +860,7 @@ func TestPlanExtraction_KeepsEntriesDifferingInCaseWhereTheFilesystemTellsThemAp
 		t.Fatal(err)
 	}
 	files := []translatedFile{{rel: "X.png", file: zr.File[0]}, {rel: "x.png", file: zr.File[1]}}
-	if _, err := planExtraction(gallery.NewBoundary(root, nil, nil), files, 0); err != nil {
+	if _, err := planExtraction(gallery.NewBoundary(root, nil, nil), files, 0, noQuiesce); err != nil {
 		t.Fatalf("refused two names a case-sensitive folder holds apart: %v", err)
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
@@ -847,7 +951,7 @@ func TestLoadThenInstall_AFailedRenameKeepsTheLiveDatabase(t *testing.T) {
 
 	newPath := filepath.Join(dir, "import-1.db")
 
-	err = loadThenInstall(newPath, dbPath, filepath.Join(dir, "thumbnails"), "", noQuiesce, func(*db.DB) error {
+	err = loadThenInstall(newPath, dbPath, filepath.Join(dir, "thumbnails"), "", noQuiesce.quiesce, func(*db.DB) error {
 		return os.Remove(newPath)
 	})
 	if err == nil {
@@ -1122,5 +1226,81 @@ func TestLoadExportRoundTripsEveryTableByteForByte(t *testing.T) {
 	}
 	if sections != len(exportTables) {
 		t.Errorf("document holds %d table sections, want %d", sections, len(exportTables))
+	}
+}
+
+func TestFileMissingFlag_ALinkIntoAFencedFolderReadsMissing(t *testing.T) {
+	base := t.TempDir()
+	root, other := filepath.Join(base, "a"), filepath.Join(base, "b")
+	mustMkdirAll(t, root, 0o755)
+	mustMkdirAll(t, filepath.Join(other, "sub"), 0o755)
+	mustWriteFile(t, filepath.Join(other, "sub", "x.png"), []byte("x"), 0o644)
+	if err := os.Symlink(filepath.Join(other, "sub"), filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	b := gallery.NewBoundary(root, []gallery.Fence{{Path: other, Owner: "b", Kind: gallery.FenceGallery}}, nil)
+
+	if got := fileMissingFlag(b, "link", filepath.Join(root, "link", "x.png")); got != 1 {
+		t.Errorf("fileMissingFlag = %d, want 1 for a file reached through a link into another gallery's folder", got)
+	}
+}
+
+func TestReplace_AnArchiveTheDiskHasNoRoomForLeavesTheGallery(t *testing.T) {
+	cx := newGallery(t, t.TempDir(), "stock")
+	kept := writeImage(t, cx, "kept.png", makePNGBytes(t, 8, 8, 1, 2, 3))
+	old := diskUsage
+	diskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
+	t.Cleanup(func() { diskUsage = old })
+	archive := filepath.Join(t.TempDir(), "in.zip")
+	body := zipOf(t, [][2]string{{"tags.json", `{"version":1,"images":[]}`}, {"gallery/new.png", strings.Repeat("x", 1<<20)}})
+	if err := os.WriteFile(archive, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, cx.Boundary(), 0, ReplaceRun{Quiesce: func() error {
+		t.Error("the gallery was closed for a replace that cannot fit")
+		return nil
+	}})
+
+	if err == nil || !strings.Contains(err.Error(), "has room for") {
+		t.Errorf("err = %v, want the missing room named", err)
+	}
+	if _, err := os.Stat(kept.CanonicalPath); err != nil {
+		t.Errorf("the gallery's file is gone: %v", err)
+	}
+}
+
+func TestReplace_WhatTheWipeFreesCountsAsRoom(t *testing.T) {
+	cx := newGallery(t, t.TempDir(), "stock")
+	mustWriteFile(t, filepath.Join(cx.GalleryPath, "old.bin"), make([]byte, 2<<20), 0o644)
+	old := diskUsage
+	diskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
+	t.Cleanup(func() { diskUsage = old })
+
+	if err := checkRoom(cx.Boundary(), 1<<20); err != nil {
+		t.Errorf("1 MiB over a 2 MiB gallery: %v", err)
+	}
+	if err := checkRoom(cx.Boundary(), 3<<20); err == nil {
+		t.Error("3 MiB over a 2 MiB gallery on a full disk passed")
+	}
+}
+
+type codedError int
+
+func (e codedError) Error() string { return "coded" }
+func (e codedError) Code() int     { return int(e) }
+
+func TestIsDiskFull(t *testing.T) {
+	if !isDiskFull(fmt.Errorf("insert: %w", codedError(sqliteFull))) {
+		t.Error("a full database file is not read as a full disk")
+	}
+	if isDiskFull(codedError(5)) {
+		t.Error("a busy database is read as a full disk")
+	}
+	if !isDiskFull(fmt.Errorf("write: %w", &os.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC})) {
+		t.Error("a wrapped ENOSPC is not read as a full disk")
+	}
+	if isDiskFull(os.ErrPermission) {
+		t.Error("a refused write is read as a full disk")
 	}
 }

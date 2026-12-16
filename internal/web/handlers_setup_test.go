@@ -270,10 +270,11 @@ func TestSetupPageShowsTheThemesHelloDrawingOrNone(t *testing.T) {
 		wantIn(t, body, `src="`+want+`"`)
 		wantIn(t, body, `<h1>Mon<span class="wordmark-accent">booru</span></h1>`)
 	}
-	srv.cfg.Server.Theme = "legacy-dark"
+	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
+	srv.cfg.Server.Theme = "plain"
 	body := do(srv, "GET", "/setup").Body.String()
 	if strings.Contains(body, `class="mascot"`) {
-		t.Error("legacy-dark's setup page shows a drawing")
+		t.Error("a setup page under a theme without drawings shows one")
 	}
 	wantIn(t, body, `<div id="setup-page">`)
 }

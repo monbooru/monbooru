@@ -1,16 +1,20 @@
 package tagger
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
+)
 
 func TestResolveCategory(t *testing.T) {
 	overrides := map[string]DispatchRule{
 		"monochrome": {CatID: canonicalCatIDs["medium"]},
 		"annoying":   {Drop: true},
 	}
-	nameString := Profile{CategoryScheme: "name_string"}
+	nameString := worker.Labels{CategoryScheme: "name_string"}
 	for _, tc := range []struct {
 		name     string
-		prof     Profile
+		prof     worker.Labels
 		rules    map[string]DispatchRule
 		label    tagLabel
 		cat      string
@@ -30,7 +34,7 @@ func TestResolveCategory(t *testing.T) {
 		{name: "NameStringScheme/unknown name falls to general", prof: nameString, label: tagLabel{name: "x", categoryName: "totally-not-a-cat"}, cat: "general"},
 		{name: "NameStringRatingShortCircuit", prof: nameString, label: tagLabel{name: "explicit", categoryName: "rating"}, cat: "rating", catName: "rating"},
 		{name: "SingleGeneral", prof: joytagProfile, label: tagLabel{name: "1girl", categoryID: 4}, cat: "general"},
-		{name: "CategoryMapAndNamedCSVRows/mapped", prof: Profile{CategoryScheme: "name_string", CategoryMap: map[string]string{"style": "artist"}}, label: tagLabel{name: "bkub", categoryName: "style"}, catName: "artist"},
+		{name: "CategoryMapAndNamedCSVRows/mapped", prof: worker.Labels{CategoryScheme: "name_string", CategoryMap: map[string]string{"style": "artist"}}, label: tagLabel{name: "bkub", categoryName: "style"}, catName: "artist"},
 		{name: "CategoryMapAndNamedCSVRows/csv row naming its category", prof: wd14Profile, label: tagLabel{name: "x", categoryName: "character"}, catName: "character"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

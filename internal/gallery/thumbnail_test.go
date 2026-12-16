@@ -2,9 +2,11 @@ package gallery
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/base64"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -18,6 +20,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/models"
@@ -556,7 +559,7 @@ func TestEnsureViewRendition_TurnsByEXIFOrientation(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "turned.jpg")
 	mustWriteFile(t, src, orientedJPEG(t, 6), 0o644)
-	dst, err := EnsureViewRendition(src, dir, 1, "jpeg", 30)
+	dst, err := EnsureViewRendition(context.Background(), src, dir, 1, "jpeg", 30)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -565,11 +568,49 @@ func TestEnsureViewRendition_TurnsByEXIFOrientation(t *testing.T) {
 	}
 }
 
+type goneWhileWaiting struct {
+	context.Context
+	looks atomic.Int32
+}
+
+func (c *goneWhileWaiting) Err() error {
+	if c.looks.Add(1) > 1 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestEnsureMidRendition_BuildsNothingForARequestGoneWhileItWaited(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "wide.png")
+	mustWriteFile(t, src, solidPNG(t, 1440, 900, [3]uint8{200, 30, 30}), 0o644)
+	ctx := &goneWhileWaiting{Context: context.Background()}
+	if _, err := EnsureMidRendition(ctx, src, dir, 1, "png"); !errors.Is(err, context.Canceled) {
+		t.Errorf("EnsureMidRendition = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(midRenditionPath(dir, 1)); err == nil {
+		t.Error("a rendition was built for a request that was gone")
+	}
+}
+
+func TestEnsureMidRendition_DoesNotBringBackAGoneDataFolder(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "wide.png")
+	mustWriteFile(t, src, solidPNG(t, 1440, 900, [3]uint8{200, 30, 30}), 0o644)
+	gone := filepath.Join(dir, "removed", "thumbnails")
+	if _, err := EnsureMidRendition(context.Background(), src, gone, 1, "png"); err == nil {
+		t.Error("a build into a removed gallery's folder succeeded")
+	}
+	if _, err := os.Stat(filepath.Dir(gone)); err == nil {
+		t.Error("the removed gallery's data folder came back")
+	}
+}
+
 func TestEnsureMidRendition_FitsWithinItsSizeAndGoesWithTheImage(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "wide.png")
 	mustWriteFile(t, src, solidPNG(t, 1440, 900, [3]uint8{200, 30, 30}), 0o644)
-	dst, err := EnsureMidRendition(src, dir, 1, "png")
+	dst, err := EnsureMidRendition(context.Background(), src, dir, 1, "png")
 	if err != nil {
 		t.Fatal(err)
 	}

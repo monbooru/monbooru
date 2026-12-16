@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 type Req struct {
@@ -23,7 +24,10 @@ type Req struct {
 	PeerToken string
 	Version   string
 	Buttons   []config.PluginButton
-	Repair    bool
+	// Manifest is what a contract 2 plugin that runs on its own asks for, as
+	// its JSON; its scopes are the manifest's.
+	Manifest string
+	Repair   bool
 	// Auto is an offer approved on arrival, with no click.
 	Auto          bool
 	PrivateSource bool
@@ -114,6 +118,10 @@ func Grant(c *config.Config, req Req, tok apitoken.Token) {
 		p = &c.Plugins[len(c.Plugins)-1]
 	}
 	p.Version, p.PeerToken, p.Buttons, p.Paused = req.Version, req.PeerToken, req.Buttons, false
+	p.Contract, p.Manifest = 0, req.Manifest
+	if req.Manifest != "" {
+		p.Contract = plugin.Contract
+	}
 }
 
 func SetPaused(c *config.Config, app string, paused bool) {
@@ -139,6 +147,7 @@ func Revoke(c *config.Config, app string) {
 		if c.EnvPinned("monloader.api_token") == "" {
 			c.Monloader.APIToken = ""
 		}
+		c.Monloader.AllowInstall = false
 		return
 	}
 	if p := c.FindPlugin(app); p != nil {
@@ -146,9 +155,10 @@ func Revoke(c *config.Config, app string) {
 	}
 	// A block with the operator's own lines stays, since config.Save
 	// re-encodes the whole file from the struct. Enabled counts: dropping
-	// it would leave a running plugin whose row offers to enable it.
+	// it would leave a running plugin whose row offers to enable it. So does
+	// contract 2: its tags, data and settings go from its row alone.
 	c.Plugins = slices.DeleteFunc(c.Plugins, func(p config.PluginConfig) bool {
-		return p.Name == app && p.APIURL == "" && !p.Enabled
+		return p.Name == app && p.APIURL == "" && !p.Enabled && p.Contract < 2
 	})
 }
 

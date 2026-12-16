@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
@@ -206,11 +207,18 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/categories/{id}", h.auth(h.deleteCategory))
 
 	mux.HandleFunc("GET /api/v1/collections", h.auth(h.listCollections))
+	mux.HandleFunc("GET /api/v1/collections/{id}", h.auth(h.getCollection))
+	mux.HandleFunc("PATCH /api/v1/collections/{id}", h.auth(h.patchCollection))
+	mux.HandleFunc("DELETE /api/v1/collections/{id}", h.auth(h.deleteCollection))
+	mux.HandleFunc("POST /api/v1/collections/{id}/images", h.auth(h.addCollectionImages))
+	mux.HandleFunc("DELETE /api/v1/collections/{id}/images", h.auth(h.removeCollectionImages))
+	mux.HandleFunc("PUT /api/v1/collections/{id}/order", h.auth(h.orderCollection))
 
 	mux.HandleFunc("GET /api/v1/galleries", h.auth(h.listGalleries))
 	mux.HandleFunc("GET /api/v1/folders", h.auth(h.listFolders))
 	mux.HandleFunc("GET /api/v1/folders/search", h.auth(h.searchFolders))
 	mux.HandleFunc("GET /api/v1/taggers", h.auth(h.listTaggers))
+	mux.HandleFunc("GET /api/v1/tagger/rules", h.auth(h.listTaggerRules))
 	mux.HandleFunc("GET /api/v1/jobs/current", h.auth(h.currentJob))
 
 	mux.HandleFunc("GET /api/v1/images/{id}/relations", h.auth(h.relationsForImage))
@@ -321,7 +329,7 @@ func (h *Handler) preflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Origin") != "" {
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Monbooru-Gallery")
 		w.Header().Set("Access-Control-Max-Age", "600")
 	}
@@ -335,12 +343,13 @@ func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if _, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), scopeForMethod(r.Method)); status != 0 {
+		tok, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), scopeForMethod(r.Method))
+		if status != 0 {
 			contract.WriteError(w, status, code, msg)
 			return
 		}
 
-		next(w, r)
+		next(w, plugins.WithToken(r, tok))
 	}
 }
 

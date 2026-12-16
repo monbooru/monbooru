@@ -1,5 +1,30 @@
 # Changelog
 
+## [v1.25.1] - 2026-12-08
+### Added
+- The Import and Add gallery dialogs can use a file from the import folder (`import` in the data folder), with no upload.
+
+### Changed
+- The default mappings of pixai-v1 and joytag drop the labels that describe the file rather than the picture, such as `lowres`, `absurdres`, `tall_image` or `animated`. A tag already applied goes when the tagger runs on the image again. ([#265](https://github.com/monbooru/monbooru/issues/265), thanks @Mar2ck for the report)
+- `tagged:false`, `autotagged:false`, `tagged:<source>`, random order, deleting a tag and tagging an image are faster on a large library. ([#272](https://github.com/monbooru/monbooru/issues/272))
+- An import now runs as one job in the status bar, and the dialog shows how much of the file is sent.
+- A folder field opens its tree when you click or tab into it, in place of the `[browse]` button.
+- Every dialog opens on a title bar and puts Cancel last. Some layout and wording changes in Settings.
+
+### Fixed
+- In the Relations review session, Same image says which image stays the original when one of the pair is already in a duplicate group. ([#216](https://github.com/monbooru/monbooru/issues/216), thanks @IkariDevGIT for the report)
+- ffmpeg no longer stops with an illegal instruction on CPUs without AVX2, which broke thumbnails, previews and playback since v1.24.1. ([#243](https://github.com/monbooru/monbooru/issues/243), thanks @NanZan07 and @jamesmoore for the report)
+- The tag note, commentary, translation and original source dialogs grow with their text box when it is dragged wider. ([#261](https://github.com/monbooru/monbooru/issues/261), thanks @classymonkey for the report)
+- In the Relations review session, the image on the left stays the original; after Swap sides, Firefox could keep the right one and offer the original for deletion. ([#270](https://github.com/monbooru/monbooru/issues/270), thanks @Mar2ck for the report)
+- Copying tags from a duplicate keeps each tag's source and confidence, instead of making them all user tags. ([#271](https://github.com/monbooru/monbooru/issues/271), thanks @Mar2ck for the report)
+- `autotagged:false` no longer lists an image whose tagger found only tags it already had. ([#276](https://github.com/monbooru/monbooru/issues/276), thanks @elmogard for the report)
+- An import over 16 GiB no longer fails, and one the disk cannot hold is refused before it is sent or before the gallery is wiped.
+- A worker is asked again before it is marked down, and an image it fails with a server error goes to another worker or is tried again.
+- A job that ends no longer closes the viewer: the page reloads once you close it.
+
+### Removed
+- The legacy-dark and legacy-light themes are no longer bundled. Both are in the [monbooru-plugins](https://github.com/monbooru/monbooru-plugins/tree/main/themes) registry, to copy into the themes folder.
+
 ## [v1.25.0] - 2026-11-28
 ### Added
 - A tag can be made global: it keeps the same name, category, aliases, implications and note in every gallery, and an edit in one gallery reaches the others. ([#108](https://github.com/monbooru/monbooru/issues/108), thanks @CeareDelafont and @spry-key for the suggestion)

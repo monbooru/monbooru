@@ -1,12 +1,9 @@
-.PHONY: build build-tray lint test test-race coverage
+.PHONY: build lint test test-race coverage plugins-check
 
 LDFLAGS := -ldflags="$(shell . ./packaging/release-env.sh && printf '%s' "$$LDFLAGS")"
 
 build:
 	CGO_ENABLED=0 go build $(LDFLAGS) ./cmd/monbooru
-
-build-tray:
-	go build -tags tray $(LDFLAGS) ./cmd/monbooru
 
 lint:
 	golangci-lint run
@@ -20,3 +17,11 @@ test-race:
 coverage:
 	go test -timeout 30m -coverpkg=./... -coverprofile=coverage.out $(shell go list ./... | grep -v '/cmd/')
 	go tool cover -html=coverage.out -o coverage.html
+
+REGISTRY_REPO ?= ../registry
+REGISTRY_REF ?= refs/heads/main
+REGISTRY := internal/registry/plugins
+REGISTRY_PATHS := plugins themes/light ':(exclude)themes/light/LICENSE' ':(exclude)themes/light/theme.json'
+
+plugins-check:
+	@tmp=$$(mktemp -d); git -C $(REGISTRY_REPO) archive -o $$tmp/r.tar $(REGISTRY_REF) $(REGISTRY_PATHS) && mkdir $$tmp/r && tar -x -C $$tmp/r -f $$tmp/r.tar && diff -r $$tmp/r $(REGISTRY); s=$$?; rm -rf $$tmp; exit $$s

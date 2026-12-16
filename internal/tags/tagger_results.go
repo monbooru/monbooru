@@ -194,7 +194,7 @@ func (s *Service) ApplyTaggerResults(ctx context.Context, imageID int64, hits []
 
 	// Before the rating prune: a demoted rating would outrank the run's new one.
 	if len(toRemove) > 0 {
-		if _, err := pruneOrphanedImpliedTx(tx, []int64{imageID}); err != nil {
+		if _, err := pruneOrphanedImpliedTx(tx, []int64{imageID}, nil); err != nil {
 			return fmt.Errorf("prune orphaned implied tags: %w", err)
 		}
 	}

@@ -1,11 +1,14 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
+	"strconv"
 
+	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/session"
 )
 
@@ -53,6 +56,20 @@ func setPrefCookie(w http.ResponseWriter, r *http.Request, name, value string) {
 		age = -1
 	}
 	session.SetCookie(w, r, name, value, age)
+}
+
+// With a ref, back_* describes the source's search, not this image's.
+func (b backContext) walk(r *http.Request, id int64) (ref *int64, sort, order string, ok bool) {
+	if s := r.URL.Query().Get("ref"); s != "" {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil && n != id {
+			return &n, b.Sort, b.Order, false
+		}
+	}
+	if b.Sort == "" && b.Q == "" {
+		return nil, b.Sort, b.Order, false
+	}
+	sort = cmp.Or(b.Sort, "newest")
+	return nil, sort, cmp.Or(b.Order, search.DefaultOrder(sort)), true
 }
 
 func (b backContext) URLValues() url.Values { return b.values("back_") }

@@ -18,7 +18,7 @@ func Settle(ctx context.Context, mgr *jobs.Manager, prefix, itemNoun string, tot
 		done = fmt.Sprintf("%sauto-tagged %d of %d %s%s, %d skipped", prefix, total-skipped, total, itemNoun, models.Plural(total, "image", "images"), skipped)
 	}
 	finished = ctx.Err() == nil && err == nil
-	return finished, settler(mgr, skipped)(ctx, err, fmt.Sprintf("%sauto-tagging cancelled (%d %s queued)", prefix, total, models.Plural(total, "image", "images")), done+res.shareLine()+res.took())
+	return finished, settler(mgr, skipped)(ctx, err, fmt.Sprintf("%sauto-tagging cancelled after %d of %d %s", prefix, res.Total(), total, models.Plural(total, "image", "images")), done+res.shareLine()+res.took())
 }
 
 func SettleImage(ctx context.Context, mgr *jobs.Manager, id int64, skipped int, err error) (finished bool, _ error) {

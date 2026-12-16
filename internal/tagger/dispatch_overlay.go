@@ -11,10 +11,11 @@ import (
 
 	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
-func MergedDispatchRules(dataPath, taggerName string) []DispatchEntry {
-	merged := map[string]DispatchEntry{}
+func MergedDispatchRules(dataPath, taggerName string) []worker.Mapping {
+	merged := map[string]worker.Mapping{}
 	for _, e := range allDispatchRules(dataPath, taggerName) {
 		merged[e.Source] = e
 	}
@@ -23,7 +24,7 @@ func MergedDispatchRules(dataPath, taggerName string) []DispatchEntry {
 	return out
 }
 
-func MarshalDispatchDoc(rules []DispatchEntry) ([]byte, error) {
+func MarshalDispatchDoc(rules []worker.Mapping) ([]byte, error) {
 	return json.MarshalIndent(dispatchDoc{Version: dispatchSchemaVersion, Rules: rules}, "", "  ")
 }
 
@@ -31,14 +32,14 @@ func MarshalDispatchDoc(rules []DispatchEntry) ([]byte, error) {
 // same snapshot.
 var overlayMu sync.Mutex
 
-func UpdateDispatchOverlay(dataPath, taggerName string, mutate func(map[string]DispatchEntry) error) error {
+func UpdateDispatchOverlay(dataPath, taggerName string, mutate func(map[string]worker.Mapping) error) error {
 	overlayMu.Lock()
 	defer overlayMu.Unlock()
 	current, err := ReadDispatchOverlay(dataPath, taggerName)
 	if err != nil {
 		return err
 	}
-	overlay := map[string]DispatchEntry{}
+	overlay := map[string]worker.Mapping{}
 	for _, e := range current {
 		overlay[e.Source] = e
 	}
@@ -48,14 +49,19 @@ func UpdateDispatchOverlay(dataPath, taggerName string, mutate func(map[string]D
 	return SaveDispatchOverlay(dataPath, taggerName, slices.Collect(maps.Values(overlay)))
 }
 
-// The overlay stays a pure delta against stock, and an empty one is
-// deleted: the file existing is what "differs from stock" means.
-func SaveDispatchOverlay(dataPath, taggerName string, rules []DispatchEntry) error {
-	embedded := map[string]DispatchEntry{}
+// The overlay stays a pure delta against what would apply without it, and
+// an empty one is deleted: the file existing is what "differs from stock"
+// means. A rule equal to stock stays while a set's rule for its label would
+// replace stock.
+func SaveDispatchOverlay(dataPath, taggerName string, rules []worker.Mapping) error {
+	embedded := map[string]worker.Mapping{}
 	for _, e := range DefaultDispatchRules(taggerName) {
 		embedded[e.Source] = e
 	}
-	kept := make([]DispatchEntry, 0, len(rules))
+	for _, m := range setLayer(setMappings(taggerName)) {
+		delete(embedded, m.Source)
+	}
+	kept := make([]worker.Mapping, 0, len(rules))
 	for _, r := range rules {
 		if def, ok := embedded[r.Source]; ok && def == r {
 			continue

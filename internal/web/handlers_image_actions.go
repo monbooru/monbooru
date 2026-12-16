@@ -19,7 +19,6 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/upgrade"
@@ -116,19 +115,10 @@ func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) {
 
 	back := parseBackContext(r)
 
-	// With a ref, back_* describes the source's search, not this image's.
-	var refID *int64
-	if refStr := r.URL.Query().Get("ref"); refStr != "" {
-		if parsed, err := strconv.ParseInt(refStr, 10, 64); err == nil && parsed != id {
-			refID = &parsed
-		}
-	}
-
 	// Before the delete: the neighbours can't be found once this row is gone.
 	var prevID, nextID *int64
-	if refID == nil && (back.Sort != "" || back.Q != "") {
-		sortStr := cmp.Or(back.Sort, "newest")
-		orderStr := cmp.Or(back.Order, search.DefaultOrder(sortStr))
+	refID, sortStr, orderStr, walk := back.walk(r, id)
+	if walk {
 		prevID, nextID = s.findAdjacentImages(r.Context(), id, back.Q, sortStr, orderStr, back.Seed, resolveCeiling(r, s.active()))
 	}
 

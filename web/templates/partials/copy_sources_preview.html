@@ -18,12 +18,7 @@
 {{end}}
 <div class="dialog-actions">
   {{if .Sources}}
-  <form hx-post="/relations/dup-group/{{.GroupID}}/copy-sources"
-        hx-target="#flash-walker-marked" hx-swap="innerHTML"
-        hx-on::after-request="if(event.detail.successful){document.getElementById('copy-sources-preview-dialog').close();if(event.detail.xhr.responseText.indexOf('flash-err') === -1)setTimeout(function(){window.location.reload()},1500)}"
-        style="display:inline">
-    <button type="submit">Copy {{$n}} {{plural $n "source" "sources"}}</button>
-  </form>
+  {{template "copy_preview_submit" dict "GroupID" .GroupID "Kind" "copy-sources" "N" $n "Noun" (plural $n "source" "sources")}}
   {{end}}
   <button type="button" onclick="document.getElementById('copy-sources-preview-dialog').close()">Cancel</button>
 </div>

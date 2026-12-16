@@ -8,7 +8,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/db"
@@ -274,11 +273,11 @@ func idBoundStart(expr Expr, up bool, from int64) int64 {
 		if !ok || f.Key != "id" {
 			return
 		}
-		op, val := parseCompOp(f.Val)
-		n, err := strconv.ParseInt(val, 10, 64)
-		if err != nil {
+		op, v, ok := compOf(f.Val, parseIntValue)
+		if !ok {
 			return
 		}
+		n := v.(int64)
 		start := from
 		switch {
 		case up && op == ">":

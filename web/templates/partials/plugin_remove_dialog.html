@@ -1,0 +1,19 @@
+{{define "partials/plugin_remove_dialog.html"}}
+<form id="plugin-remove" hx-post="/settings/plugins/{{.Name}}/uninstall" hx-target="#plugin-rows" hx-swap="outerHTML"
+      hx-on::after-request="this.closest('dialog').close(); refreshJobStatus()">
+  <p class="dlg-title">Remove {{.Name}}{{template "webui/dialog_x"}}</p>
+  <ul class="check-list">
+    <li><label><input type="checkbox" name="tags" value="1" checked> the tags it added, in every gallery</label></li>
+    <li><label><input type="checkbox" name="data" value="1" checked> the data it keeps on images</label></li>
+    {{with .DataDir}}<li><label><input type="checkbox" name="folder" value="1" checked> its data folder <code>{{.}}</code></label></li>{{end}}
+    <li><label><input type="checkbox" name="settings" value="1" checked> its settings and your approval</label></li>
+  </ul>
+  {{if .FromRegistry}}<p class="field-hint">Its code folder goes too: it came from the Registry.</p>
+  {{else if .Folder}}<p class="field-hint">Its code folder stays, as you put it there: <code>{{.Folder}}</code></p>
+  {{else if .Paired}}<p class="field-hint">Its pairing ends.</p>{{end}}
+  <div class="dialog-actions">
+    <button type="submit" class="btn-danger">Remove</button>
+    <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+  </div>
+</form>
+{{end}}

@@ -12,10 +12,12 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
 )
@@ -51,12 +53,34 @@ func templateFuncs() template.FuncMap {
 			return m
 		},
 		"catDefault": tags.DefaultCategoryColor,
+		"isVideo":    gallery.IsVideoType,
 		// template.URL, or html/template would re-escape each % and
 		// double-encode the link.
 		"urlQ": func(s string) template.URL {
 			return template.URL(url.QueryEscape(s))
 		},
 		"qval": search.QuoteValue,
+		"tagsHref": func(filter []queryParam, kv ...any) template.URL {
+			over := map[string]string{}
+			for i := 0; i+1 < len(kv); i += 2 {
+				over[fmt.Sprint(kv[i])] = fmt.Sprint(kv[i+1])
+			}
+			parts := make([]string, len(filter))
+			for i, p := range filter {
+				v, ok := over[p.Key]
+				if !ok {
+					v = p.Value
+				}
+				parts[i] = p.Key + "=" + url.QueryEscape(v)
+			}
+			return template.URL("/tags?" + strings.Join(parts, "&"))
+		},
+		"toggle": func(cur, v string) string {
+			if cur == v {
+				return ""
+			}
+			return v
+		},
 		"pct":  func(f float64) int { return int(math.Round(f * 100)) },
 		"list": func(vs ...any) []any { return vs },
 		"groupByCategory": func(tagList []models.Tag) []tagGroup {
@@ -162,6 +186,7 @@ func templateFuncs() template.FuncMap {
 		},
 		"hasPrefix":     strings.HasPrefix,
 		"providerLabel": config.ExecutionProviderLabel,
+		"taggerCall":    tagger.CallKey,
 		"urlDomain": func(s string) string {
 			u, err := url.Parse(s)
 			if err != nil || u.Host == "" {
@@ -202,6 +227,7 @@ var cancelTitles = map[string]string{
 	"tag":             "Stop tagging",
 	"transfer":        "Stop the transfer",
 	"merge":           "Stop the merge",
+	"import":          "Stop the import",
 	"check":           "Stop the check",
 }
 
@@ -224,6 +250,7 @@ var runningJobNames = map[string]string{
 	"tag":             "A tagging job",
 	"transfer":        "A transfer",
 	"merge":           "A merge",
+	"import":          "An import",
 	"vacuum":          "A vacuum",
 	"free-memory":     "A memory reclaim",
 	"fold":            "A fold",

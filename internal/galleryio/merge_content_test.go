@@ -91,7 +91,7 @@ func TestMergeGallery_JSON_ApplyTagsOnExistingImage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "json", bytes.NewReader(body), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "json", bytes.NewReader(body)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 
@@ -132,7 +132,7 @@ func TestMergeGallery_JSON_CarriesNoTagNotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "json", bytes.NewReader(body), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "json", bytes.NewReader(body)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	if n := countRows(t, stock.DB, "tags WHERE name = 'noted_elsewhere'"); n != 1 {
@@ -158,7 +158,7 @@ func TestMergeGallery_DB_ApplyTagsOnExistingImage(t *testing.T) {
 	if err := ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "db", &snap, testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "db", &snap); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 
@@ -203,7 +203,7 @@ func TestMergeGallery_DB_CreatesTheUploadsMissingCategory(t *testing.T) {
 	if err := ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "db", &snap, testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "db", &snap); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	assertMergedIntoPose(t, stock)
@@ -228,7 +228,7 @@ func TestMergeGallery_JSON_CreatesTheUploadsMissingCategory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "json", bytes.NewReader(body), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "json", bytes.NewReader(body)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	assertMergedIntoPose(t, stock)
@@ -255,7 +255,7 @@ func TestMergeGallery_Zip_IngestsNewImage(t *testing.T) {
 
 	zipBytes := zipOf(t, [][2]string{{"tags.json", string(manifestJSON)}, {"gallery/merged_subdir/new.png", string(imgBytes)}})
 
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipBytes), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipBytes)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 
@@ -288,7 +288,7 @@ func TestMergeGallery_Zip_LeavesNoPartialFileForAnOversizeEntry(t *testing.T) {
 	}
 	upload := zipOf(t, [][2]string{{"tags.json", string(manifestJSON)}, {"gallery/big.png", string(big)}})
 
-	res, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload), 1, nil)
+	res, err := mergeUploadCapped(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload), 1)
 
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
@@ -307,7 +307,7 @@ func TestMergeGallery_Zip_ADatabaseOverTheMediaCapMerges(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			stock := newGallery(t, dir, "stock-"+name)
 
-			res, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(archive), 1, nil)
+			res, err := mergeUploadCapped(context.Background(), libGallery(stock), "zip", bytes.NewReader(archive), 1)
 
 			if err != nil {
 				t.Fatalf("MergeGallery: %v", err)
@@ -325,7 +325,7 @@ func TestMergeGallery_StopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	res, err := MergeGallery(ctx, libGallery(stock), "zip", bytes.NewReader(upload), testMaxFileSizeMB, nil)
+	res, err := mergeUpload(ctx, libGallery(stock), "zip", bytes.NewReader(upload))
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
@@ -344,7 +344,7 @@ func TestMergeGallery_Zip_ACompatArchiveMergedTwiceLeavesOneCopy(t *testing.T) {
 
 	var results []MergeResult
 	for range 3 {
-		res, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload), testMaxFileSizeMB, nil)
+		res, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload))
 		if err != nil {
 			t.Fatalf("MergeGallery: %v", err)
 		}
@@ -376,7 +376,7 @@ func TestMergeGallery_Zip_ACompatArchiveMergedTwiceLeavesOneCopy(t *testing.T) {
 func TestMergeGallery_LogsTheSummaryTheFlashShows(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	upload := zipOf(t, [][2]string{{"pic.png", string(makeUniquePNG(t, 94))}, {"pic.png.txt", "blue_sky\n"}})
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 
@@ -386,7 +386,7 @@ func TestMergeGallery_LogsTheSummaryTheFlashShows(t *testing.T) {
 	prev := logx.Get()
 	logx.Set("info")
 	t.Cleanup(func() { logx.Set(prev) })
-	res, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload), testMaxFileSizeMB, nil)
+	res, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload))
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestMergeGallery_LogsTheSummaryTheFlashShows(t *testing.T) {
 func mergeHydrusSidecar(t *testing.T, h gallery.Handle, seed uint8, sidecar string) map[string]string {
 	t.Helper()
 	zipBytes := zipOf(t, [][2]string{{"img.png", string(makeUniquePNG(t, seed))}, {"img.png.txt", sidecar}})
-	if _, err := MergeGallery(context.Background(), libGallery(h), "zip", bytes.NewReader(zipBytes), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(h), "zip", bytes.NewReader(zipBytes)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	return tagCategories(t, h.DB)
@@ -478,7 +478,7 @@ func TestMergeGallery_Zip_BlombooruKeepsAColonInATagName(t *testing.T) {
 		{"media/pic.png", string(makeUniquePNG(t, 94))},
 	})
 
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 
@@ -504,7 +504,7 @@ func TestMergeGallery_Zip_RejectsTraversalEntry(t *testing.T) {
 
 	zipBytes := zipOf(t, [][2]string{{"tags.json", string(manifestJSON)}})
 
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipBytes), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipBytes)); err != nil {
 		t.Fatalf("MergeGallery should skip traversal entries silently, got: %v", err)
 	}
 	cx := stock
@@ -536,7 +536,7 @@ func TestMergeGallery_JSON_ReportsWhatItLanded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := MergeGallery(context.Background(), libGallery(stock), "json", bytes.NewReader(body), testMaxFileSizeMB, nil)
+	res, err := mergeUpload(context.Background(), libGallery(stock), "json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
@@ -547,7 +547,7 @@ func TestMergeGallery_JSON_ReportsWhatItLanded(t *testing.T) {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
 
-	res, err = MergeGallery(context.Background(), libGallery(stock), "json", bytes.NewReader(body), testMaxFileSizeMB, nil)
+	res, err = mergeUpload(context.Background(), libGallery(stock), "json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("MergeGallery again: %v", err)
 	}
@@ -565,7 +565,7 @@ func TestMergeGallery_Zip_LeavesAFileForAFencedFolderUnextracted(t *testing.T) {
 	dst.Bounds = new(atomic.Pointer[gallery.Boundary])
 	dst.Bounds.Store(gallery.NewBoundary(dst.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
 
-	res, err := MergeGallery(context.Background(), libGallery(dst), "zip", buf, testMaxFileSizeMB, nil)
+	res, err := mergeUpload(context.Background(), libGallery(dst), "zip", buf)
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
@@ -598,7 +598,7 @@ func TestMergeGallery_Zip_LeavesAnEntryBehindALinkOutUnextracted(t *testing.T) {
 	}
 	upload := zipOf(t, [][2]string{{"tags.json", string(manifestJSON)}, {"gallery/lnk/x.png", string(pic)}})
 
-	res, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload), testMaxFileSizeMB, nil)
+	res, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload))
 
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
@@ -628,7 +628,7 @@ func TestMergeGallery_DB_CarriesTheTagsOfMissingRows(t *testing.T) {
 	if err := ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
-	res, err := MergeGallery(context.Background(), libGallery(dst), "db", &snap, testMaxFileSizeMB, nil)
+	res, err := mergeUpload(context.Background(), libGallery(dst), "db", &snap)
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
@@ -659,7 +659,7 @@ func TestMergeGallery_JSON_CarriesTheTagsOfMissingRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := MergeGallery(context.Background(), libGallery(stock), "json", bytes.NewReader(body), testMaxFileSizeMB, nil)
+	res, err := mergeUpload(context.Background(), libGallery(stock), "json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
@@ -691,7 +691,7 @@ func TestMergeGallery_Zip_AMissingRowTakesNoFileAtItsPath(t *testing.T) {
 	}
 	zipBytes := zipOf(t, [][2]string{{"monbooru.json", string(body)}, {"gallery/x.png", string(makeUniquePNG(t, 71))}})
 
-	res, err := MergeGallery(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipBytes), testMaxFileSizeMB, nil)
+	res, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipBytes))
 	if err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
@@ -717,7 +717,7 @@ func TestMergeGallery_ZipFeedsTheLandedPhash(t *testing.T) {
 
 	g := libGallery(stock)
 	tree := builtTree(t, g)
-	if _, err := MergeGallery(context.Background(), g, "zip", bytes.NewReader(zipBytes), testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), g, "zip", bytes.NewReader(zipBytes)); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	var id int64
@@ -766,7 +766,7 @@ func TestMergeGallery_DB_LeavesImpliedTagsImplied(t *testing.T) {
 	if err := ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "db", &snap, testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "db", &snap); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	if impliedFlag(t, stock, tgtID, "a") != 0 || impliedFlag(t, stock, tgtID, "b") != 1 {
@@ -781,7 +781,7 @@ func TestMergeGallery_JSON_LeavesImpliedTagsImplied(t *testing.T) {
 	if err := ExportGalleryJSON(src, &doc, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "json", &doc, testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "json", &doc); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	if impliedFlag(t, stock, tgtID, "a") != 0 || impliedFlag(t, stock, tgtID, "b") != 1 {
@@ -823,7 +823,7 @@ func TestMergeGallery_DB_ReadsAFileWithoutTheImpliedColumn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := MergeGallery(context.Background(), libGallery(stock), "db", f, testMaxFileSizeMB, nil); err != nil {
+	if _, err := mergeUpload(context.Background(), libGallery(stock), "db", f); err != nil {
 		t.Fatalf("MergeGallery: %v", err)
 	}
 	if got := imageTagNames(t, stock, tgtID); !slices.Contains(got, "a") || !slices.Contains(got, "b") {
@@ -854,7 +854,7 @@ func TestMergeGallery_DB_KeepsAnAutoTagsConfidence(t *testing.T) {
 		{"into a gallery without the tag", stock, stockImg.ID},
 		{"back into its own gallery", src, srcImg.ID},
 	} {
-		if _, err := MergeGallery(context.Background(), libGallery(tc.target), "db", bytes.NewReader(upload), testMaxFileSizeMB, nil); err != nil {
+		if _, err := mergeUpload(context.Background(), libGallery(tc.target), "db", bytes.NewReader(upload)); err != nil {
 			t.Fatalf("%s: MergeGallery: %v", tc.name, err)
 		}
 		var isAuto int

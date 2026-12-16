@@ -1,7 +1,6 @@
 package web
 
 import (
-	"database/sql"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -10,10 +9,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
 const collectionsPerPage = 60
@@ -237,42 +234,15 @@ func (s *Server) dissolveCollectionPost(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	s.startCollectionJob(w, name, func(ids []int64) { s.runBatchCollection(ids, name, "remove", true) })
+	s.startCollectionJob(w, name, func(ids []int64) { s.runDissolveCollection(ids, name) })
 }
 
 func (s *Server) runRenameCollection(ids []int64, oldName, newName string) {
-	ctx := s.jobs.Context()
-	const chunkSize = 500
-	total := len(ids)
-	// A case-only rename hits the same NOCASE label: merging would delete
-	// the very rows it is meant to recase.
-	merging := !strings.EqualFold(oldName, newName)
+	processed, cancelled, err := s.active().RenameCollection(s.jobs.Context(), s.jobs, ids, oldName, newName)
+	s.jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Renamed collection across %d image%s.", processed, plural(processed)))
+}
 
-	// Read once before any chunk: the target's own members are never
-	// renumbered, so the offset holds for the whole job.
-	var posOffset int
-	if merging {
-		var spelled sql.NullString
-		if err := s.db().Read.QueryRow(
-			`SELECT COALESCE(MAX(position), 0), MIN(name) FROM image_collections WHERE name = ?`, newName,
-		).Scan(&posOffset, &spelled); err != nil {
-			logx.Debugf("rename collection position offset: %v", err)
-		}
-		if spelled.Valid {
-			newName = spelled.String
-		}
-	}
-
-	cx := s.active()
-	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, chunkSize, "renaming collection", func(chunk []int64) error {
-		return cx.Edit(func(d *db.DB) error {
-			return gallery.RenameCollectionForImages(d, chunk, oldName, newName, posOffset, merging)
-		})
-	})
-	if err == nil && !cancelled {
-		if e := cx.Edit(func(d *db.DB) error { return gallery.RenameCollectionFindRelations(d, oldName, newName, merging) }); e != nil {
-			logx.Debugf("rename collection find-relations flag: %v", e)
-		}
-	}
-	s.jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", processed, total), fmt.Sprintf("Renamed collection across %d image%s.", processed, plural(processed)))
+func (s *Server) runDissolveCollection(ids []int64, name string) {
+	processed, cancelled, err := s.active().DissolveCollection(s.jobs.Context(), s.jobs, ids, name)
+	s.jobs.Finish(err, cancelled, fmt.Sprintf("collection cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Removed %d image%s from collection.", processed, plural(processed)))
 }

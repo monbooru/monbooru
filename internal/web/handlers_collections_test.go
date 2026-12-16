@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -174,11 +175,19 @@ func TestRenameCollection_PlainAndCase(t *testing.T) {
 	b := seedImage(t, srv, "b.png", 11, 11)
 	ord := 3
 	mustSetHome(t, srv.db(), a, "Old", &ord)
-	mustAddCollection(t, srv.db(), b, "Old", nil)
+	mustCode(t, postForm(t, srv, "/internal/batch-collection", url.Values{
+		"scope": {"selection"}, "ids": {strconv.FormatInt(b, 10)}, "collection": {"Old"}}), http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+	if countRows(t, srv.db(), "collections WHERE id = 1 AND name = 'Old'") != 1 {
+		t.Fatal("Old has no row of its own")
+	}
 
 	w := postForm(t, srv, "/collections/rename", url.Values{"prev": {"Old"}, "name": {"New"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
+	if countRows(t, srv.db(), "collections WHERE id = 1 AND name = 'New'") != 1 {
+		t.Error("the rename did not keep the id")
+	}
 
 	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Old"); len(ids) != 0 {
 		t.Errorf("Old should have no members after rename, got %v", ids)
@@ -326,7 +335,7 @@ func TestDissolveCollection_ACancelledDissolveKeepsTheFindRelationsFlag(t *testi
 
 	mustStartJob(t, srv.jobs, models.JobTypeTag)
 	srv.jobs.Cancel()
-	srv.runBatchCollection([]int64{a}, "Gone", "remove", true)
+	srv.runDissolveCollection([]int64{a}, "Gone")
 	if !flagged() {
 		t.Error("a cancelled dissolve cleared the find-relations flag")
 	}
@@ -459,6 +468,6 @@ func TestCollectionOrderDialogCapsTheLimit(t *testing.T) {
 	}
 	wantIn(t, body, "Showing the first 5000 images.")
 	if strings.Contains(body, "collection-order-more") {
-		t.Error("[Show more] offered at the cap")
+		t.Error("Show more offered at the cap")
 	}
 }

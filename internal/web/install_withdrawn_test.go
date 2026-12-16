@@ -1,0 +1,201 @@
+package web
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/shared/manifest"
+	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+)
+
+func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
+	srv, tok := installServer(t, true)
+	_, priv := useTestKey(t, srv)
+	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
+	srv.cfgMu.Lock()
+	srv.cfg.Plugins = []config.PluginConfig{{Name: "simple-edit", Enabled: true}}
+	srv.cfgMu.Unlock()
+	srv.peers.StartManaged(srv.effectivePlugins())
+	defer srv.peers.Stop("simple-edit")
+	waitForManaged(t, srv, "simple-edit", "running")
+
+	withdrawn := manifest.Withdrawn{Kind: "plugins", Name: "simple-edit"}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, withdrawn)), http.StatusNoContent)
+	waitForManaged(t, srv, "simple-edit", "stopped")
+	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
+		t.Errorf("block = %+v, want enabled false", p)
+	}
+	page := do(srv, "GET", "/settings").Body.String()
+	wantIn(t, page, "withdrawn by the registry")
+	if strings.Contains(page, "/settings/plugins/simple-edit/start") {
+		t.Error("a withdrawn plugin's row offers Enable")
+	}
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `{"name":"simple-edit","state":"installed","reason":"withdrawn by the registry"}`)
+
+	w := postForm(t, srv, "/settings/plugins/simple-edit/start", url.Values{})
+	wantIn(t, w.Body.String(), "simple-edit is withdrawn by the registry")
+	time.Sleep(50 * time.Millisecond)
+	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled || srv.peers.State("simple-edit") != "stopped" {
+		t.Errorf("Enable on a withdrawn plugin: block %+v, state %s", p, srv.peers.State("simple-edit"))
+	}
+
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt.Add(time.Minute), nil)), http.StatusNoContent)
+	if strings.Contains(do(srv, "GET", "/settings").Body.String(), "withdrawn by the registry") {
+		t.Error("the note stays once the registry no longer withdraws it")
+	}
+	postForm(t, srv, "/settings/plugins/simple-edit/start", url.Values{})
+	waitForManaged(t, srv, "simple-edit", "running")
+}
+
+func TestAWithdrawnTaggerIsTurnedOff(t *testing.T) {
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "fresh", Enabled: true})
+	taggertest.Use(t, map[string][]string{"fresh": {"red"}, "other": {"blue"}})
+	ml, secret := apitoken.New("monloader (paired)", config.AllScopes)
+	ml.Paired = "monloader"
+	setTokens(srv, []apitoken.Token{ml})
+	srv.cfgMu.Lock()
+	srv.cfg.Monloader.AllowInstall = true
+	srv.cfgMu.Unlock()
+	_, priv := useTestKey(t, srv)
+
+	bundle := signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "taggers", Name: "fresh"}, manifest.Withdrawn{Kind: "taggers", Name: "other"})
+	mustCode(t, send(srv, "PUT", manifestPath, "Bearer "+secret, bundle), http.StatusNoContent)
+	if taggerEnabled(srv, "fresh") {
+		t.Error("a withdrawn tagger stays enabled")
+	}
+	_, page := getBody(t, srv, "/settings")
+	wantIn(t, page, "withdrawn by the registry")
+	if strings.Contains(page, "/settings/tagger/fresh/enable") || strings.Contains(page, "/settings/tagger/other/enable") {
+		t.Error("a withdrawn tagger's row offers Enable")
+	}
+	if taggerEnabled(srv, "other") {
+		t.Error("a withdrawn tagger a worker holds was turned on as a new one")
+	}
+	wantIn(t, send(srv, "GET", "/api/v1/install", "Bearer "+secret, nil).Body.String(), `{"name":"fresh","state":"installed","reason":"withdrawn by the registry","enabled":false}`)
+
+	w := postForm(t, srv, "/settings/tagger/fresh/enable", url.Values{})
+	wantIn(t, w.Body.String(), "fresh is withdrawn by the registry")
+	if taggerEnabled(srv, "fresh") {
+		t.Error("Enable turned a withdrawn tagger on")
+	}
+}
+
+func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
+	srv, tok := installServer(t, true)
+	workers := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"}, tagger.WorkerDef{Name: "old"}, tagger.WorkerDef{Name: "away"})
+	away := workers[2].Fake()
+	away.Mu.Lock()
+	away.Token = "another"
+	away.Mu.Unlock()
+	tagger.CurrentPool().Refresh(context.Background())
+	if states := installWorkers(srv); states != "NAS online, old online, away offline" {
+		t.Fatalf("workers: %s", states)
+	}
+	pub, priv := useTestKey(t, srv)
+	var got []manifest.Bundle
+	f := workers[0].Fake()
+	f.Mu.Lock()
+	f.Registry = func(body []byte) error {
+		var b manifest.Bundle
+		if err := json.Unmarshal(body, &b); err != nil {
+			return err
+		}
+		got = append(got, b)
+		return nil
+	}
+	f.Mu.Unlock()
+	taken := func() []manifest.Bundle {
+		f.Mu.Lock()
+		defer f.Mu.Unlock()
+		return slices.Clone(got)
+	}
+
+	withdrawn := manifest.Withdrawn{Kind: "taggers", Name: "new-tagger"}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024), withdrawn)), http.StatusNoContent)
+	b := taken()
+	if len(b) != 1 || len(b[0].Files) != 0 {
+		t.Fatalf("the worker got %+v, want the manifest once without files", b)
+	}
+	m, err := manifest.Verify(pub, b[0].Signed)
+	if err != nil || !m.IsWithdrawn("taggers", "new-tagger") {
+		t.Errorf("the manifest passed on: %+v, %v", m, err)
+	}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024), withdrawn)), http.StatusNoContent)
+	if n := len(taken()); n != 1 {
+		t.Errorf("the same manifest went on again: %d", n)
+	}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt.Add(time.Minute), nil)), http.StatusNoContent)
+	if n := len(taken()); n != 2 {
+		t.Errorf("a newer manifest did not go on: %d", n)
+	}
+}
+
+func installWorkers(srv *Server) string {
+	var out []string
+	for _, w := range srv.installWorkers() {
+		out = append(out, w.Name+" "+w.State)
+	}
+	return strings.Join(out, ", ")
+}
+
+func TestAWithdrawnTaggerReadsWithdrawnWhenItCannotRun(t *testing.T) {
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "fresh"})
+	w := taggertest.Use(t, map[string][]string{"fresh": {"red"}})
+	f := w.Fake()
+	f.Mu.Lock()
+	f.Models[0].Ready, f.Models[0].Reason = false, "no labels"
+	f.Mu.Unlock()
+	w.Refresh()
+	_, priv := useTestKey(t, srv)
+	var b manifest.Bundle
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "taggers", Name: "fresh"}), &b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.signed.Accept(b); err != nil {
+		t.Fatal(err)
+	}
+	_, page := getBody(t, srv, "/settings")
+	wantIn(t, page, "withdrawn by the registry")
+}
+
+func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	was := registryKey
+	registryKey = func() ed25519.PublicKey { return pub }
+	t.Cleanup(func() { registryKey = was })
+	srv := newTestServerAt(t, false, func(c *config.Config) {
+		c.Plugins = []config.PluginConfig{{Name: "simple-edit", Enabled: true}}
+		c.Tagger.Taggers = []config.TaggerInstance{{Name: "fresh", Enabled: true}}
+	}, func(dir string) string {
+		plugin := filepath.Join(dir, "plugins", "simple-edit")
+		mustMkdirAll(t, plugin, 0o755)
+		mustWriteFile(t, filepath.Join(plugin, "plugin.toml"), []byte("command = \"./run.sh\"\n"), 0o644)
+		mustWriteFile(t, filepath.Join(plugin, "run.sh"), []byte("#!/bin/sh\ncat > /dev/null\n"), 0o755)
+		kept := signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "simple-edit"}, manifest.Withdrawn{Kind: "taggers", Name: "fresh"})
+		mustWriteFile(t, filepath.Join(dir, "registry.json"), kept, 0o644)
+		return filepath.Join(dir, "monbooru.toml")
+	})
+	defer srv.peers.Stop("simple-edit")
+	time.Sleep(100 * time.Millisecond)
+	if state := srv.peers.State("simple-edit"); state == "running" || state == "starting" {
+		t.Errorf("a withdrawn plugin enabled by hand started: %s", state)
+	}
+	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
+		t.Errorf("block = %+v, want enabled false", p)
+	}
+	if taggerEnabled(srv, "fresh") {
+		t.Error("a withdrawn tagger enabled by hand stays enabled")
+	}
+}

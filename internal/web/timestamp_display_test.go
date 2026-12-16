@@ -5,14 +5,18 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monbooru/internal/plugins/plugintest"
 )
 
 const tzProbeEnv = "MONBOORU_TZ_PROBE"
 
 func TestMain(m *testing.M) {
+	plugintest.Main()
 	if os.Getenv(tzProbeEnv) == "1" {
 		time.Local = time.FixedZone("TEST-3", -3*60*60)
 	}
+	importAnswerWait = time.Minute
 	os.Exit(m.Run())
 }
 

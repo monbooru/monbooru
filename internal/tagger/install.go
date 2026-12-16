@@ -1,0 +1,104 @@
+package tagger
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/monbooru/monbooru/internal/shared/worker"
+)
+
+// InstallClient calls the named worker with no overall time limit: a model
+// file is sent for as long as it moves.
+func (p *Pool) InstallClient(name string) (worker.Client, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	w := p.find(name)
+	if w == nil {
+		return worker.Client{}, false
+	}
+	c := w.client
+	c.HTTP = &http.Client{Transport: p.httpClient.Transport}
+	return c, true
+}
+
+func (p *Pool) Reread(ctx context.Context, name string) {
+	p.mu.Lock()
+	w := p.find(name)
+	p.mu.Unlock()
+	if w != nil {
+		_ = p.refreshOne(ctx, w, true, 2*time.Second)
+	}
+}
+
+func ReadingWeights(m worker.Model) bool { return !m.Ready && m.Reason == reasonReading }
+
+func (p *Pool) find(name string) *poolWorker {
+	i := slices.IndexFunc(p.workers, func(w *poolWorker) bool { return w.def.Name == name })
+	if i < 0 {
+		return nil
+	}
+	return p.workers[i]
+}
+
+// SetFailing marks the worker's copy of model as failing a check, with why;
+// an empty why clears it. A failing copy takes no tag call.
+func (p *Pool) SetFailing(name, model, why string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	w := p.find(name)
+	if w == nil {
+		return
+	}
+	if why == "" {
+		delete(w.failing, model)
+		return
+	}
+	if w.failing == nil {
+		w.failing = map[string]string{}
+	}
+	w.failing[model] = why
+}
+
+// Failing is why the worker's copy of model last failed a check.
+func (p *Pool) Failing(name, model string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if w := p.find(name); w != nil {
+		return w.failing[model]
+	}
+	return ""
+}
+
+// CheckModel tags picture with model on the named worker alone.
+func (p *Pool) CheckModel(ctx context.Context, name, model string, picture image.Image) error {
+	p.mu.Lock()
+	w := p.find(name)
+	if w == nil {
+		p.mu.Unlock()
+		return fmt.Errorf("no worker %s", name)
+	}
+	i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == model })
+	if i < 0 {
+		p.mu.Unlock()
+		return fmt.Errorf("%s does not hold %s", name, model)
+	}
+	m, client := w.cache.Models[i], w.client
+	p.mu.Unlock()
+	if !m.Ready {
+		return errors.New(m.Reason)
+	}
+	frame := rgb8(padAndResize(picture, m.Input.Size, m.Input.Fill))
+	resp, err := client.Tag(ctx, worker.TagRequest{Models: []string{model}, Priority: worker.PriorityInteractive, Frames: worker.FrameSpec{Size: m.Input.Size}}, [][]byte{frame})
+	if err != nil {
+		return err
+	}
+	if len(resp.Results) == 0 {
+		return errors.New("the worker answered no scores")
+	}
+	return nil
+}

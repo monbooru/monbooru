@@ -4,9 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
 )
 
 func TestListTaggers_AConfiguredTaggerWithNoModelDoesNotApply(t *testing.T) {
@@ -68,4 +72,59 @@ func TestAutotagImages_RefusesBadIDsBeforeQueueing(t *testing.T) {
 	}
 	wantCode(t, doJSON(env.mux, "POST", "/api/v1/images/999999/autotag", nil), http.StatusNotFound)
 	wantCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/autotag", id), []byte(`{"tagger_name":`)), http.StatusBadRequest)
+}
+
+func TestTaggerRulesServeTheMappingsASetMayHold(t *testing.T) {
+	env := newTestEnv(t)
+	env.cfg.Paths.ModelPath = t.TempDir()
+	env.cfg.Paths.DataPath = t.TempDir()
+	env.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2"}, {Name: "camie"}}
+	if err := tagger.SaveDispatchOverlay(env.cfg.Paths.DataPath, "wd-swinv2", []worker.Mapping{
+		{Source: "monochrome", Category: "meta"},
+		{Source: "simple_background"},
+		{Source: "jacket", Category: "general", Name: "jacket_set"},
+		{Source: "explicit", Category: "general"},
+		{Source: "nsfw", Category: "rating", Name: "explicit"},
+		{Source: "cat_ears", Category: "kemono"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tagger.SaveDispatchOverlay(env.cfg.Paths.DataPath, "camie", []worker.Mapping{{Source: "miku", Category: "character", Name: "hatsune_miku"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := env.do("GET", "/api/v1/tagger/rules")
+	mustCode(t, w, http.StatusOK)
+	var got contract.TaggerRules
+	mustDecode(t, w, &got)
+	want := []contract.TaggerRule{
+		{Tagger: "wd-swinv2", Label: "jacket", Category: "general", Name: "jacket_set"},
+		{Tagger: "wd-swinv2", Label: "monochrome", Category: "meta"},
+		{Tagger: "wd-swinv2", Label: "simple_background"},
+		{Tagger: "camie", Label: "miku", Category: "character", Name: "hatsune_miku"},
+	}
+	if !slices.Equal(got.Rules, want) {
+		t.Errorf("rules = %+v\nwant %+v", got.Rules, want)
+	}
+}
+
+func TestTaggerRulesAreAnEmptyListWithoutMappings(t *testing.T) {
+	env := newTestEnv(t)
+	env.cfg.Paths.ModelPath = t.TempDir()
+	env.cfg.Paths.DataPath = t.TempDir()
+	w := env.do("GET", "/api/v1/tagger/rules")
+	mustCode(t, w, http.StatusOK)
+	wantIn(t, w.Body.String(), `"rules":[]`)
+}
+
+func TestTaggerRulesTakeAReadToken(t *testing.T) {
+	wantCode(t, scopedRequest(t, []string{config.ScopeRead}, "GET", "/api/v1/tagger/rules", ""), http.StatusOK)
+	w := scopedRequest(t, []string{config.ScopeWrite}, "GET", "/api/v1/tagger/rules", "")
+	wantCode(t, w, http.StatusForbidden)
+	wantIn(t, w.Body.String(), "insufficient_scope")
+	req := httptest.NewRequest("GET", "/api/v1/tagger/rules", nil)
+	req.Header.Set("Authorization", "Bearer wrong")
+	rec := httptest.NewRecorder()
+	newTestEnv(t).mux.ServeHTTP(rec, req)
+	wantCode(t, rec, http.StatusUnauthorized)
 }

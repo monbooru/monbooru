@@ -106,11 +106,11 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, d setupData
 	d.BooruName = s.booruName()
 	d.Title = d.BooruName + " setup"
 	d.CSRFToken = s.sessions.CSRFToken(session.FromContext(r.Context()))
-	theme := s.activeTheme()
-	d.BooruFavicon = themeFaviconURL(theme)
+	theme := s.themes.Active()
+	d.BooruFavicon = s.themes.FaviconURL(theme)
 	d.Theme = theme.Path != ""
-	d.ColorScheme = themeScheme(theme)
-	d.Mascot = themeMascots(theme)["hello"]
+	d.ColorScheme = s.themes.Scheme(theme)
+	d.Mascot = s.themes.Mascots(theme)["hello"]
 	d.Port = port
 	d.BindPinned = s.envPinned("server.bind_address")
 	d.Integration = s.desktopIntegration()

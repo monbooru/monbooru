@@ -193,7 +193,7 @@ func (h *Handler) runAutotagBatch(b queuedBatch) (cancelled bool) {
 		peak = h.memoryMark()
 	}
 	ctx := h.jobs.Context()
-	res, err := tagger.RunWithTaggers(ctx, g.Handle, cfg, b.ids, selected, h.jobs)
+	res, err := tagger.RunOn(ctx, g.Handle, cfg, b.ids, selected, nil, h.jobs)
 	if len(b.ids) == 1 {
 		if finished, _ := tagger.SettleImage(ctx, h.jobs, b.ids[0], res.Skipped, err); finished {
 			peak(fmt.Sprintf("image #%d", b.ids[0]))

@@ -206,8 +206,7 @@ type PostFields struct {
 	Original                  string    `json:"original,omitempty"`
 	ParentURL                 string    `json:"parent_url,omitempty"`
 	Notes                     []NoteBox `json:"notes,omitempty"`
-	// What the post says about the file it serves, which monbooru checks
-	// against the local file.
+	// What the post says about the file it serves.
 	PostWidth  int    `json:"post_width,omitempty"`
 	PostHeight int    `json:"post_height,omitempty"`
 	PostSize   int64  `json:"post_size,omitempty"`
@@ -228,15 +227,16 @@ type TagRulesRequest struct {
 	Names []TagName `json:"names"`
 }
 
-// TagRule is what one site does to a tag of that name when it arrives from
-// there.
 type TagRule struct {
-	Site   string `json:"site"`
-	Rule   string `json:"rule"`
-	Target string `json:"target,omitempty"`
-	// The rule that does it, as written, and its list.
-	RuleKey       string `json:"rule_key,omitempty"`
-	RuleList      string `json:"rule_list,omitempty"`
+	Site     string `json:"site"`
+	Rule     string `json:"rule"`
+	Target   string `json:"target,omitempty"`
+	RuleKey  string `json:"rule_key,omitempty"`
+	RuleList string `json:"rule_list,omitempty"`
+	// The set whose rule, skip or category drop it is, when a set's.
+	RuleSet       string `json:"rule_set,omitempty"`
+	BlacklistSet  string `json:"blacklist_set,omitempty"`
+	CategorySet   string `json:"category_set,omitempty"`
 	Blacklist     string `json:"blacklist,omitempty"`
 	BlacklistLine string `json:"blacklist_line,omitempty"`
 	// The line's other tokens: empty when the line names the tag alone,
@@ -261,6 +261,21 @@ type TagRules struct {
 
 type TagRulesBatch struct {
 	Results []TagRules `json:"results"`
+}
+
+// TaggerRule is a rule set's rule for an auto-tagger's label, as
+// monbooru's label rules spell it: Category empty is a drop.
+type TaggerRule struct {
+	Set      string `json:"set"`
+	Tagger   string `json:"tagger"`
+	Label    string `json:"label"`
+	Category string `json:"category,omitempty"`
+	Name     string `json:"name,omitempty"`
+}
+
+// TaggerRules come in the sets' order: the first rule for a label applies.
+type TaggerRules struct {
+	Rules []TaggerRule `json:"rules"`
 }
 
 type EnrichRequest struct {

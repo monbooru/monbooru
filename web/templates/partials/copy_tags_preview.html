@@ -1,3 +1,12 @@
+{{define "copy_preview_submit"}}
+<form hx-post="/relations/dup-group/{{.GroupID}}/{{.Kind}}"
+      hx-target="#flash-walker-marked" hx-swap="innerHTML"
+      hx-on::after-request="if(event.detail.successful){document.getElementById('{{.Kind}}-preview-dialog').close();if(event.detail.xhr.responseText.indexOf('flash-err') === -1)setTimeout(function(){window.location.reload()},1500)}"
+      style="display:inline">
+  <button type="submit">Copy {{.N}} {{.Noun}}</button>
+</form>
+{{end}}
+
 {{define "partials/copy_tags_preview.html"}}
 <p>
   {{if .Groups}}
@@ -21,12 +30,7 @@
 {{end}}
 <div class="dialog-actions">
   {{if .Groups}}
-  <form hx-post="/relations/dup-group/{{.GroupID}}/copy-tags"
-        hx-target="#flash-walker-marked" hx-swap="innerHTML"
-        hx-on::after-request="if(event.detail.successful){document.getElementById('copy-tags-preview-dialog').close();if(event.detail.xhr.responseText.indexOf('flash-err') === -1)setTimeout(function(){window.location.reload()},1500)}"
-        style="display:inline">
-    <button type="submit">Copy {{.Total}} {{plural .Total "tag" "tags"}}</button>
-  </form>
+  {{template "copy_preview_submit" dict "GroupID" .GroupID "Kind" "copy-tags" "N" .Total "Noun" (plural .Total "tag" "tags")}}
   {{end}}
   <button type="button" onclick="document.getElementById('copy-tags-preview-dialog').close()">Cancel</button>
 </div>

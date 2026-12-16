@@ -1,0 +1,63 @@
+package library
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"strings"
+
+	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/jobs"
+)
+
+const collectionChunk = 500
+
+// RenameCollection renames the collection whose members are ids, merging it
+// into newName's when that one exists. A cancel leaves the members not
+// reached under oldName.
+func (cx *Gallery) RenameCollection(ctx context.Context, mgr *jobs.Manager, ids []int64, oldName, newName string) (processed int, cancelled bool, err error) {
+	// A case-only rename hits the same NOCASE label: merging would delete
+	// the very rows it is meant to recase.
+	merging := !strings.EqualFold(oldName, newName)
+	// Read once before any chunk: the target's own members are never
+	// renumbered, so the offset holds for the whole job.
+	var posOffset int
+	if merging {
+		var spelled sql.NullString
+		if err := cx.DB.Read.QueryRow(
+			`SELECT COALESCE(MAX(position), 0), MIN(name) FROM image_collections WHERE name = ?`, newName,
+		).Scan(&posOffset, &spelled); err != nil {
+			return 0, false, err
+		}
+		if spelled.Valid {
+			newName = spelled.String
+		}
+	}
+	if err := gallery.RenameCollectionRow(cx.DB.Write, oldName, newName); err != nil {
+		return 0, false, err
+	}
+	processed, cancelled, err = jobs.Chunked(ctx, mgr, ids, collectionChunk, "renaming collection", func(chunk []int64) error {
+		return cx.Edit(func(d *db.DB) error {
+			return gallery.RenameCollectionForImages(d, chunk, oldName, newName, posOffset, merging)
+		})
+	})
+	return processed, cancelled, cmp.Or(err, cx.Edit(func(d *db.DB) error {
+		if cancelled || err != nil {
+			return gallery.SettleCollectionRow(d, oldName, newName)
+		}
+		return gallery.RenameCollectionFindRelations(d, oldName, newName, merging)
+	}))
+}
+
+// DissolveCollection takes name off ids, its members, and drops its opt-in,
+// so a later collection reusing the name starts opted out.
+func (cx *Gallery) DissolveCollection(ctx context.Context, mgr *jobs.Manager, ids []int64, name string) (processed int, cancelled bool, err error) {
+	processed, cancelled, err = jobs.Chunked(ctx, mgr, ids, collectionChunk, "removing from collection", func(chunk []int64) error {
+		return cx.Edit(func(d *db.DB) error { return gallery.RemoveCollectionFromImages(d, chunk, name) })
+	})
+	if cancelled || err != nil {
+		return processed, cancelled, err
+	}
+	return processed, false, cx.Edit(func(d *db.DB) error { return gallery.SetCollectionFindRelations(d, name, false) })
+}

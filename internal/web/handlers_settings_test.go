@@ -147,17 +147,6 @@ func TestLocalWorkerToggleKeepsAnEnvPinnedKey(t *testing.T) {
 	}
 }
 
-func TestPluginsRepoURL_SitsBesideTheRepository(t *testing.T) {
-	for repo, want := range map[string]string{
-		"https://github.com/monbooru/monbooru":  "https://github.com/monbooru/monbooru-plugins",
-		"https://github.com/monbooru/monbooru/": "https://github.com/monbooru/monbooru-plugins",
-	} {
-		if got := pluginsRepoURL(repo); got != want {
-			t.Errorf("pluginsRepoURL(%q) = %q, want %q", repo, got, want)
-		}
-	}
-}
-
 func newEnvPinnedServer(t *testing.T, env, value string, edit func(*config.Config)) (*Server, string) {
 	t.Helper()
 	dir := t.TempDir()

@@ -382,7 +382,7 @@ func TestEmptyFolders_OutcomeGoesToTheSectionFlash(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(srv.active().GalleryPath, "listed"), 0o755)
 
 	listed := postForm(t, srv, "/settings/maintenance/empty-folders", url.Values{}).Body.String()
-	wantIn(t, listed, `<div id="flash-empty-folders" hx-swap-oob="true">`)
+	wantIn(t, listed, `<div id="flash-empty-folders" hx-swap-oob="true" hx-on:htmx:load=`)
 	wantIn(t, listed, `value="listed"`)
 	wantNotIn(t, listed, `class="flash`)
 
@@ -548,6 +548,32 @@ func TestResetTags_KeepsAGlobalTagOffEveryImage(t *testing.T) {
 	}
 	if !isGlobal(t, second, "animation") || !isGlobal(t, second, "video") {
 		t.Error("the other gallery lost a global tag")
+	}
+}
+
+func TestResetTags_KeepsTheAliasesOfAGlobalRating(t *testing.T) {
+	srv, first, second := twoGalleries(t)
+	svc := first.TagSvc
+	nude := mustTag(t, svc, "nude", first.GeneralCategoryID)
+	explicit, err := svc.FindTag("explicit", categoryIDByName(t, srv, "rating"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustAddImply(t, svc, nude.ID, explicit.ID)
+	mustCreateAlias(t, svc, "nsfw", first.GeneralCategoryID, explicit.ID)
+	postForm(t, srv, "/tags/global", url.Values{"ids": {fmt.Sprint(nude.ID)}})
+	settleJobs(t, srv)
+
+	w := do(srv, "GET", "/settings/maintenance/reset-tags", [2]string{"HX-Request", "true"})
+	wantIn(t, w.Body.String(), "0 aliases and 0 implications")
+	postForm(t, srv, "/settings/maintenance/reset-tags", url.Values{"confirm_name": {first.Name}})
+	settleJobs(t, srv)
+	const nsfw = "tags a JOIN tags c ON c.id = a.canonical_tag_id WHERE a.name = 'nsfw' AND c.name = 'explicit' AND c.is_global = 1"
+	if n := countRows(t, first.DB, nsfw); n != 1 {
+		t.Errorf("aliases nsfw of the global rating = %d, want 1", n)
+	}
+	if n := countRows(t, second.DB, nsfw); n != 1 {
+		t.Errorf("aliases nsfw of the global rating in the other gallery = %d, want 1", n)
 	}
 }
 

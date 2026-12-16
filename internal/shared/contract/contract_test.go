@@ -49,3 +49,19 @@ func TestHealthLeavesOutWhatASideDoesNotHave(t *testing.T) {
 		t.Errorf("health = %s", got)
 	}
 }
+
+func TestAPluginNameIsShortAndPlain(t *testing.T) {
+	for name, want := range map[string]bool{"simple-edit": true, "a_b2": true, "x.y": false, "Upper": false, "-x": false, strings.Repeat("a", 33): false} {
+		if got := ValidPluginName(name); got != want {
+			t.Errorf("ValidPluginName(%q) = %v", name, got)
+		}
+	}
+	for _, name := range []string{"user", "ptr", AppMonworker, "automation"} {
+		if !ReservedPluginName(name) {
+			t.Errorf("%s is a tag source monbooru holds, and a plugin can take it", name)
+		}
+	}
+	if !ReservedPluginName(AppMonloader) || ReservedPluginName("simple-edit") {
+		t.Error("the reserved names are not the apps' and the routes'")
+	}
+}

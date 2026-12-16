@@ -41,6 +41,7 @@ import (
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -110,9 +111,18 @@ type Server struct {
 
 	sched *schedule.Scheduler
 
-	ml *monloader.Link
+	ml    *monloader.Link
+	tsets taggerSets
 
-	themeWarn *themeWarnings
+	// noDelete holds, by worker name, the version that answered a model's
+	// delete with 404 or 405: a monworker older than v1.1.0.
+	noDelete sync.Map
+
+	themes *webui.Themes
+
+	// signed is the registry's manifest monloader passed last, and the
+	// registry files with it.
+	signed *registry.Signed
 
 	peers *plugins.Peers
 
@@ -169,9 +179,9 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		desktopApp:   "monbooru",
 		logDir:       dk.LogDir,
 		quit:         make(chan struct{}),
-		themeWarn:    &themeWarnings{},
 	}
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
+	s.peers.Secrets = s.pluginSecrets
 	s.ml = monloader.NewLink(s.monloaderLink, jobManager)
 	jobManager.OnEnd(func() { s.applyGlobalChanges(true) })
 
@@ -212,15 +222,20 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	s.local = newLocalWorker()
 	s.syncWorkers()
 	tagger.SetPool(s.pool)
+	tagger.SetRuleSource(s.taggerSetRules)
 	poolCtx, stopPool := context.WithCancel(context.Background())
 	go func() {
 		<-s.done
 		stopPool()
 	}()
 	go s.pool.Run(poolCtx, workerRefresh)
+	s.themes = s.newThemes()
+	s.signed = registry.OpenSigned(s.configSubdir("registry.json"), registryKey())
 	s.seedThemesDir()
 	plugins.EnsureDir(s.pluginsDir())
-	s.peers.StartManaged(s.effectivePlugins())
+	s.ensureImportDir()
+	s.turnOffWithdrawn()
+	s.startPlugins()
 	s.openWindowOnNewInstall()
 
 	return s, nil
@@ -378,15 +393,15 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /static/", http.StripPrefix("/static/", webui.StaticHandler(s.staticFS, assetVersion)).ServeHTTP)
 	rt.free("GET /static/shared/", http.StripPrefix("/static/shared/", webui.StaticHandler(webui.Static, assetVersion)).ServeHTTP)
 	rt.free("GET /static/light/", http.StripPrefix("/static/light/", webui.StaticHandler(s.lightFS, assetVersion)).ServeHTTP)
-	rt.free("GET /theme.css", s.serveThemeCSS)
-	rt.free("GET /theme.logo", s.serveThemeLogo)
-	rt.free("GET /theme.favicon", s.serveThemeFavicon)
-	rt.free("GET /theme.mascot/{face}", s.serveThemeMascot)
+	rt.free("GET /theme.css", s.themes.ServeCSS)
+	rt.free("GET /theme.logo", s.themes.ServeLogo)
+	rt.free("GET /theme.favicon", s.themes.ServeFavicon)
+	rt.free("GET /theme.mascot/{face}", s.themes.ServeMascot)
 	rt.free("GET /manifest.json", s.manifestHandler)
 	rt.free("GET /thumbnails/{gallery}/{file}", s.serveThumbnail)
 	// Found, not permanent: the target follows the active theme.
 	rt.free("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, themeFaviconURL(s.activeTheme()), http.StatusFound)
+		http.Redirect(w, r, s.themes.FaviconURL(s.themes.Active()), http.StatusFound)
 	})
 
 	rt.free("GET /health", func(w http.ResponseWriter, r *http.Request) {
@@ -395,8 +410,9 @@ func (s *Server) registerRoutes(rt *routes) {
 		api.SetCORS(w, r, s.cfgSnapshot())
 		// A second launch reads "app" to tell this instance from another
 		// program on the port.
+		offer := plugins.Offer()
 		contract.WriteJSON(w, http.StatusOK, contract.Health{App: contract.AppMonbooru, Status: "ok", Version: Version,
-			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI})
+			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI, Plugins: &offer})
 	})
 
 	rt.free("GET /login", s.loginPage)
@@ -526,7 +542,6 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /settings/auth/tokens/{id}/privileges", s.settingsTokenPrivilegesGet)
 	rt.free("POST /settings/auth/tokens/{id}/privileges", s.settingsTokenPrivilegesPost)
 	rt.free("POST /settings/auth/booru-endpoint", s.settingsBooruEndpointCreate)
-	rt.free("DELETE /settings/auth/booru-endpoint", s.settingsBooruEndpointRemove)
 	rt.free("POST /settings/auth/booru-gallery", s.settingsBooruGalleryPost)
 	rt.read("PATCH /settings/categories/{id}", s.updateCategoryPatch)
 	rt.free("POST /settings/schedule", s.settingsSchedulePost)
@@ -534,6 +549,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("GET /setup", s.setupPage)
 	// The wizard's submit repoints the default gallery.
 	rt.write("POST /setup", s.localOnly(s.setupPost))
+	rt.free("GET /internal/import-files", s.importFilesGet)
 	rt.free("GET /internal/browse", s.localOnly(s.browseDirs))
 	rt.free("POST /internal/open-folder", s.localOnly(s.openFolder))
 	rt.free("POST /settings/desktop", s.localOnly(s.settingsDesktopPost))
@@ -671,20 +687,41 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /api/v1/pair/status", s.pairStatus)
 	rt.free("POST /api/v1/pair/remove", s.pairTeardown)
 	rt.free("POST /api/v1/pair/check", s.pairCheck)
+	rt.free("POST /api/v1/plugin/hello", s.pluginAuth(s.pluginHello, apitoken.ClassPlugin))
+	rt.free("GET /api/v1/plugin/settings", s.pluginAuth(s.pluginSettings, contract2Classes...))
 	rt.free("GET /internal/plugins/pairing", s.pluginPairingFragment)
 	rt.free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
 	rt.free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
 	rt.free("POST /settings/plugins/pair/window", s.pairWindowPost)
+	rt.free("POST /settings/plugins/monloader/install", s.monloaderInstallPost)
 	rt.free("POST /settings/plugins/{name}/remove", s.pluginPairRemove)
 	rt.free("POST /settings/plugins/{name}/pause", s.pluginPause)
 	rt.free("POST /settings/plugins/{name}/start", s.pluginStart)
 	rt.free("POST /settings/plugins/{name}/stop", s.pluginStop)
+	rt.free("POST /settings/plugins/{name}/restart", s.pluginRestart)
+	rt.free("GET /settings/plugins/{name}/enable", s.pluginEnableDialog)
+	rt.read("GET /settings/plugins/{name}/settings", s.pluginSettingsDialog)
+	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
+	rt.free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
+	rt.free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
 	rt.free("POST /settings/plugins/theme", s.settingsThemePost)
+	rt.free("POST /settings/plugins/theme/remove", s.settingsThemeRemovePost)
 	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
 	rt.free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
 	rt.free("POST /internal/plugin/relay", s.pluginRelay)
 	rt.free("GET "+pluginMountPrefix+"{name}/", s.pluginMount)
 	rt.free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
+
+	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, true)))
+	rt.free("PUT /api/v1/install/manifest", s.notePeerAddress(s.installAuth(s.installManifestPut, false)))
+	rt.free("PUT /api/v1/install/themes/{name}", s.notePeerAddress(s.installAuth(s.installThemePut, false)))
+	rt.free("POST /api/v1/install/themes/{name}/remove", s.notePeerAddress(s.installAuth(s.installThemeRemove, false)))
+	rt.free("PUT /api/v1/install/plugins/{name}", s.notePeerAddress(s.installAuth(s.installPluginPut, false)))
+	rt.free("POST /api/v1/install/plugins/{name}/remove", s.notePeerAddress(s.installAuth(s.installPluginRemove, false)))
+	rt.free("PUT /api/v1/install/workers/{worker}/models/{model}/files/{file}", s.notePeerAddress(s.installAuth(s.installModelFile, false)))
+	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/registry", s.notePeerAddress(s.installAuth(s.installModelRegistry, false)))
+	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/check", s.notePeerAddress(s.installAuth(s.installModelCheck, false)))
+	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.notePeerAddress(s.installAuth(s.installModelRemove, false)))
 
 	// A mux of its own so the API subtree takes the read mode. The
 	// methods are spelled out: a bare "/api/v1/" conflicts with "GET /".
@@ -693,7 +730,7 @@ func (s *Server) registerRoutes(rt *routes) {
 		s.set.RLock()
 		return s.set.RUnlock
 	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithFavicon(func() string {
-		return themeFaviconURL(s.activeTheme())
+		return s.themes.FaviconURL(s.themes.Active())
 	}).Mount(apiMux)
 	// The exact pairing routes above answer ahead of this subtree, so
 	// they skip notePeerAddress: none of them may move a peer.
@@ -894,7 +931,7 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 	}
 	paired := s.pairedWith(monloader.App)
 	monloaderUsable := s.ml.Usable()
-	theme := s.activeTheme()
+	theme := s.themes.Active()
 	return baseData{
 		Title:               title,
 		ActiveNav:           nav,
@@ -906,12 +943,12 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 		DocURL:              DocURL,
 		Build:               BuildLabel(),
 		Theme:               theme.Path != "",
-		ColorScheme:         themeScheme(theme),
+		ColorScheme:         s.themes.Scheme(theme),
 		SidebarCollapsed:    sidebarCollapsed(r),
 		BooruName:           s.booruName(),
-		BooruLogo:           themeLogoURL(theme),
-		BooruFavicon:        themeFaviconURL(theme),
-		Mascot:              themeMascots(theme),
+		BooruLogo:           s.themes.LogoURL(theme),
+		BooruFavicon:        s.themes.FaviconURL(theme),
+		Mascot:              s.themes.Mascots(theme),
 		MonloaderPaired:     paired,
 		MonloaderUsable:     monloaderUsable,
 		MonloaderConn:       ml.Conn,
@@ -932,6 +969,15 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 		PairNotice:          s.pairNotice(),
 		AutoPairNotice:      s.autoPairNotice(),
 	}
+}
+
+func (s *Server) renderHTML(name string, data any) template.HTML {
+	var buf bytes.Buffer
+	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
+		logx.Errorf("template %q: %v", name, err)
+		return ""
+	}
+	return template.HTML(buf.String())
 }
 
 func (s *Server) renderTemplate(w http.ResponseWriter, name string, data any) {
@@ -1119,33 +1165,6 @@ func (s *Server) galleries() []config.Gallery {
 
 var assetVersion = webui.AssetVersion(webFS.FS, webui.Static, registry.FS)
 
-func themeLogoURL(e webui.Theme) string {
-	if e.Logo != "" {
-		return "/theme.logo"
-	}
-	return cmp.Or(builtinArt[e.Name], "/static/") + "logo.png?v=" + assetVersion
-}
-
-// Versioned: browsers keep favicons outside the page cache and Firefox
-// does not revalidate them, so a fixed URL keeps the first icon seen.
-func themeFaviconURL(e webui.Theme) string {
-	if e.Favicon == "" {
-		return cmp.Or(builtinArt[e.Name], "/static/") + "favicon.png?v=" + assetVersion
-	}
-	return "/theme.favicon?v=" + themeFaviconVersion(e)
-}
-
-func themeFaviconVersion(e webui.Theme) string {
-	if e.Builtin {
-		return cmp.Or(Version, "builtin")
-	}
-	info, err := os.Stat(e.Favicon)
-	if err != nil {
-		return e.Name
-	}
-	return url.QueryEscape(e.Name) + "-" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
-}
-
 func (s *Server) monloaderLink() monloader.LinkConfig {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
@@ -1293,10 +1312,13 @@ func (s *Server) planImageBytes(w http.ResponseWriter, r *http.Request, scaled b
 			w.Header().Add("Vary", "Accept")
 		}
 		if past || (negotiated && !acceptsMediaType(r.Header.Get("Accept"), gallery.MIMEForFileType(fileType))) {
-			rendition, err := gallery.ViewRenditionFor(canonPath, cx.ThumbnailsPath, id, fileType, int(width.Int64), int(height.Int64))
-			if err != nil {
+			rendition, err := gallery.ViewRenditionFor(r.Context(), canonPath, cx.ThumbnailsPath, id, fileType, int(width.Int64), int(height.Int64))
+			switch {
+			case r.Context().Err() != nil:
+				return "", false
+			case err != nil:
 				logx.Warnf("view rendition for image %s: %v", idStr, err)
-			} else {
+			default:
 				api.SetGalleryScopedCache(w, s.activeGallery(), idStr+"-view", rendition)
 				w.Header().Set("Content-Type", "image/jpeg")
 				return rendition, true
@@ -1343,10 +1365,15 @@ func (s *Server) Close() {
 		logx.Warnf("shutdown: a job was still running %s after its cancel", jobWait)
 	}
 	s.peers.StopAll()
+	s.revokePlugins(func(string) bool { return true })
 	s.set.Close()
 }
 
-func (s *Server) withConfig(fn func(*config.Config) error) error {
+func (s *Server) withConfig(fn func(*config.Config) error) error { return s.writeConfig(fn, false) }
+
+// writeConfig with keep leaves the edit live when the file cannot take it:
+// for a credential that has to stop working now.
+func (s *Server) writeConfig(fn func(*config.Config) error, keep bool) error {
 	s.cfgMu.Lock()
 	before := cloneConfig(s.cfg)
 	if err := fn(s.cfg); err != nil {
@@ -1355,7 +1382,9 @@ func (s *Server) withConfig(fn func(*config.Config) error) error {
 		return err
 	}
 	if err := config.Save(s.cfg, s.configPath); err != nil {
-		*s.cfg = *before
+		if !keep {
+			*s.cfg = *before
+		}
 		s.cfgMu.Unlock()
 		logx.Errorf("config save: %v", err)
 		return err

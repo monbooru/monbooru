@@ -80,7 +80,7 @@
       <span class="alias-badge" title="Marked distinct: same name, different things">distinct</span>
       <button type="button" class="btn-link-accent"
               hx-delete="/tags/{{$.Tag.ID}}/distinct/{{.ID}}"
-              hx-confirm="Count {{$.Tag.CategoryName}}:{{$.Tag.Name}} and {{.CategoryName}}:{{.Name}} as a conflict again?"
+              hx-confirm="Count {{$.Tag.CategoryName}}:{{$.Tag.Name}} and {{.CategoryName}}:{{.Name}} as a conflict again?" data-confirm-note=""
               data-confirm-ok="Unmark"
               title="Count this pair as a conflict again">[×]</button>
       {{else}}
@@ -269,7 +269,7 @@
   <form hx-patch="/tags/{{.Tag.ID}}/category"
         hx-target="#tag-flash"
         hx-on::after-request="onDetailCategoryChanged(event)">
-    <p class="dlg-title">Move <strong>{{.Tag.Name}}</strong> to:{{template "webui/dialog_x"}}</p>
+    <p class="dlg-title">Change category of <strong>{{.Tag.Name}}</strong>{{template "webui/dialog_x"}}</p>
     <div class="field">
       <label>Target category</label>
       <select name="category_id" id="detail-category-select">
@@ -284,14 +284,14 @@
       Keep <span id="detail-keep-alias-name">{{.Tag.CategoryName}}:{{.Tag.Name}}</span> as an alias
     </label>
     {{end}}
-    {{template "dialog_actions" dict "ID" "detail-category-dialog" "Submit" "Move"}}
+    {{template "webui/dialog_actions" dict "ID" "detail-category-dialog" "Submit" "Move"}}
   </form>
 </dialog>
 {{end}}
 
 <dialog id="detail-alias-dialog">
   <form onsubmit="event.preventDefault(); confirmDetailAlias()">
-    <p class="dlg-title">{{if .Tag.IsAlias}}Repoint{{else}}Alias{{end}} <strong>{{.Tag.Name}}</strong> to:{{template "webui/dialog_x"}}</p>
+    <p class="dlg-title">{{if .Tag.IsAlias}}Repoint{{else}}Alias{{end}} <strong>{{.Tag.Name}}</strong>{{template "webui/dialog_x"}}</p>
     <div class="field">
       <label>Target tag</label>
       {{template "tag_suggest_input" dict "Name" "canonical_id" "InputID" "detail-alias-canon" "SuggestID" "detail-alias-suggest" "Required" true}}
@@ -301,7 +301,7 @@
     {{end}}
     <p style="color:var(--fg-dim);font-size:12px">The target is created if it does not exist.</p>
     <div id="detail-alias-flash"></div>
-    {{template "dialog_actions" dict "ID" "detail-alias-dialog" "Submit" (or (and .Tag.IsAlias "Repoint") "Alias") "Class" "btn-danger"}}
+    {{template "webui/dialog_actions" dict "ID" "detail-alias-dialog" "Submit" (or (and .Tag.IsAlias "Repoint") "Alias") "Class" "btn-danger"}}
   </form>
 </dialog>
 
@@ -312,7 +312,7 @@
         hx-on::after-request="onExternalEditResponse(event, 'tag-note-dialog')">
     <p class="dlg-title">Note on <strong style="color:{{catColor .Tag.CategoryColor}}">{{.Tag.Name}}</strong>{{template "webui/dialog_x"}}</p>
     <div class="field">
-      <label for="tag-note-body">Note (max 10000 chars)</label>
+      <label for="tag-note-body">Note</label>
       <textarea id="tag-note-body" name="note" rows="6" maxlength="10000"></textarea>
       {{template "partials/markup_bar.html" (dict "Target" "tag-note-body" "PreviewURL" (printf "/tags/%d/markup/preview" .Tag.ID))}}
     </div>
@@ -322,7 +322,7 @@
       <p class="field-hint">One per line. Start a line with - for a dead link.</p>
     </div>
     <div id="tag-note-error"></div>
-    {{template "dialog_actions" dict "ID" "tag-note-dialog" "Submit" "Save"}}
+    {{template "webui/dialog_actions" dict "ID" "tag-note-dialog" "Submit" "Save"}}
   </form>
 </dialog>
 {{end}}
@@ -399,7 +399,7 @@ function postTagPTRPull(params) {
 }
 
 function pullTagPTR(okLabel, question) {
-  showConfirm(question, function() { postTagPTRPull(null); }, null, okLabel);
+  showConfirm(question, function() { postTagPTRPull(null); }, null, okLabel, null, false, '');
 }
 
 function pullTagPTRAs(spelling) {

@@ -108,7 +108,8 @@ func (h *Handler) listTags(w http.ResponseWriter, r *http.Request) {
 		Scope:     q.Get("scope"),
 	}
 
-	if filter.Type != "" && filter.Type != "tag" && filter.Type != "alias" && filter.Type != "rejected" {
+	if (filter.Type != "" && filter.Type != "tag" && filter.Type != "alias" && filter.Type != "rejected") ||
+		(filter.Scope != "" && filter.Scope != "global" && filter.Scope != "local") {
 		writePage(w, offset/limit+1, limit, 0, []tagResponse{})
 		return
 	}

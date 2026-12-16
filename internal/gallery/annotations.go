@@ -64,6 +64,13 @@ func deletePulledAnnotationsTx(tx *sql.Tx, imageID int64, site, postID string) e
 	return err
 }
 
+func rekeyPulledAnnotationsTx(tx *sql.Tx, imageID int64, site, postID, toSite, toPost string) error {
+	_, err := tx.Exec(
+		`UPDATE image_annotations SET site = ?, post_id = ? WHERE image_id = ? AND site = ? AND post_id = ? AND manual = 0`,
+		toSite, toPost, imageID, site, postID)
+	return err
+}
+
 var ErrAnnotationNotFound = errors.New("annotation not found")
 
 func requireAffected(res sql.Result, err, notFound error) error {

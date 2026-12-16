@@ -31,6 +31,7 @@ var monloaderRoutes = []struct{ Method, Path string }{
 	{http.MethodPost, "/api/v1/ptr/tags"},
 	{http.MethodGet, "/api/v1/ptr/tags/search"},
 	{http.MethodGet, "/api/v1/rules"},
+	{http.MethodGet, "/api/v1/rules/taggers"},
 	{http.MethodPost, "/api/v1/rules"},
 	{http.MethodPost, "/api/v1/ptr/contrib"},
 	{http.MethodPost, "/api/v1/ptr/contrib/preview"},

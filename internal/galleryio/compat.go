@@ -11,7 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 )
 
-func replaceFromCompatArchive(files []*zip.File, format, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, quiesce func() error) (int, error) {
+func replaceFromCompatArchive(files []*zip.File, format, dbPath, thumbsPath string, b *gallery.Boundary, maxFileSizeMB int, run ReplaceRun) (int, error) {
 	result, err := compatibility.Translate(files, format)
 	if err != nil {
 		return 0, err
@@ -19,7 +19,7 @@ func replaceFromCompatArchive(files []*zip.File, format, dbPath, thumbsPath stri
 	return ApplyLightReplace(
 		toLightManifest(result.Manifest),
 		translatedFilesFromCompat(result.Files),
-		dbPath, thumbsPath, b, format, maxFileSizeMB, quiesce,
+		dbPath, thumbsPath, b, format, maxFileSizeMB, run,
 	)
 }
 
