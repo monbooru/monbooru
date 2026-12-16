@@ -410,8 +410,9 @@ func (s *Server) registerRoutes(rt *routes) {
 		api.SetCORS(w, r, s.cfgSnapshot())
 		// A second launch reads "app" to tell this instance from another
 		// program on the port.
+		offer := plugins.Offer()
 		contract.WriteJSON(w, http.StatusOK, contract.Health{App: contract.AppMonbooru, Status: "ok", Version: Version,
-			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI})
+			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI, Plugins: &offer})
 	})
 
 	rt.free("GET /login", s.loginPage)

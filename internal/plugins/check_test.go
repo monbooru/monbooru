@@ -80,24 +80,4 @@ func TestEachSlotGrantAndEventHasItsWords(t *testing.T) {
 			t.Errorf("slot %s has no words", s)
 		}
 	}
-	for _, g := range plugin.Grants {
-		if grantWords[g] == "" {
-			t.Errorf("grant %s has no words", g)
-		}
-	}
-	for _, e := range plugin.Events {
-		if eventWords[e] == "" {
-			t.Errorf("event %s has no words", e)
-		}
-	}
-}
-
-func TestAContract1ManifestKeepsKeysOfItsOwn(t *testing.T) {
-	m, r := readManifest([]byte("command = \"./x\"\nversion = 3\nsettings = \"mine\"\n"))
-	if r.Err() != nil || m.Command != "./x" || m.Contract != 1 {
-		t.Errorf("manifest = %+v, report = %+v", m, r)
-	}
-	if _, r := readManifest([]byte("contract = 2\ncommand = \"./x\"\nversion = 3\n")); r.Err() == nil {
-		t.Error("a contract 2 version that is a number passes")
-	}
 }

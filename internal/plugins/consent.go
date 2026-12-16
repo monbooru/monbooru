@@ -20,34 +20,6 @@ type Consent struct {
 
 func (Consent) SessionNote() string { return "Its pages run inside monbooru with your session." }
 
-var grantWords = map[string]string{
-	plugin.GrantRead:   "read the library",
-	plugin.GrantWrite:  "edit tags and fields, move and rename files",
-	plugin.GrantDelete: "delete images, tags and collections",
-	plugin.GrantInfer:  "run models on your workers",
-}
-
-var eventWords = map[string]string{
-	plugin.EventImageAdded:          "images added",
-	plugin.EventImageTags:           "tags changed on an image",
-	plugin.EventImageChanged:        "an image's fields changed",
-	plugin.EventImageMoved:          "files moved",
-	plugin.EventImageReplaced:       "files replaced",
-	plugin.EventImageMissing:        "files gone missing",
-	plugin.EventImageFound:          "missing files found",
-	plugin.EventImageDeleted:        "images deleted",
-	plugin.EventCollectionCreated:   "collections created",
-	plugin.EventCollectionRenamed:   "collections renamed",
-	plugin.EventCollectionMembers:   "collections filled or emptied",
-	plugin.EventCollectionDissolved: "collections dissolved",
-	plugin.EventTagRenamed:          "tags renamed",
-	plugin.EventTagMerged:           "tags merged",
-	plugin.EventTagDeleted:          "tags deleted",
-	plugin.EventTagAliased:          "aliases changed",
-	plugin.EventTagImplied:          "implications changed",
-	plugin.EventRelationChanged:     "relations changed",
-}
-
 var slotWords = map[string]string{
 	plugin.SlotDetailActions:     "button on the image page",
 	plugin.SlotDetailPanel:       "box on the image page",
@@ -89,13 +61,13 @@ func Asked(a plugin.Asks) Consent {
 	var c Consent
 	for _, g := range plugin.Grants {
 		if slices.Contains(a.Grants, g) {
-			c.May = append(c.May, grantWords[g])
+			c.May = append(c.May, plugin.GrantWords[g])
 		}
 	}
 	c.Runs = a.Models
 	for _, e := range plugin.Events {
 		if slices.Contains(a.Events, e) {
-			c.Hears = append(c.Hears, eventWords[e])
+			c.Hears = append(c.Hears, plugin.EventWords[e])
 		}
 	}
 	return c

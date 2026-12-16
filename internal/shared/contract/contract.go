@@ -221,6 +221,17 @@ type Health struct {
 	GalleryDLVersion string `json:"gallerydl_version,omitempty"`
 	API              int    `json:"api,omitempty"`
 	MinPeerAPI       int    `json:"min_peer_api,omitempty"`
+	// Plugins is what this monbooru offers a plugin, so that one written
+	// for a later monbooru can tell.
+	Plugins *PluginOffer `json:"plugins,omitempty"`
+}
+
+type PluginOffer struct {
+	Contract  int      `json:"contract"`
+	Slots     []string `json:"slots"`
+	Blocks    []string `json:"blocks"`
+	Events    []string `json:"events"`
+	Providers []string `json:"providers"`
 }
 
 // APIMismatch is empty when self and the peer can work together, or when

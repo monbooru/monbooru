@@ -7,8 +7,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/BurntSushi/toml"
-
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
@@ -83,7 +81,7 @@ func inspect(folder, name string, skip func(name string) (string, bool)) (Launch
 	if err != nil {
 		return Launch{}, err.Error(), !os.IsNotExist(err)
 	}
-	m, report := readManifest(data)
+	m, report := plugin.Parse(data)
 	launch := Launch{Name: name, Dir: folder, Base: pluginEnv(os.Environ()), Manifest: m, Warnings: report.Warnings}
 	if err := report.Err(); err != nil {
 		return launch, err.Error(), true
@@ -99,27 +97,6 @@ func inspect(folder, name string, skip func(name string) (string, bool)) (Launch
 	}
 	launch.Command, launch.Args = resolveCommand(folder, command), args
 	return launch, "", true
-}
-
-// A contract 1 file was read for its launch keys alone, so a key of its own
-// that contract 2 gives a type must not refuse it.
-func readManifest(data []byte) (plugin.Manifest, plugin.Report) {
-	m, report := plugin.Parse(data)
-	if report.Err() == nil {
-		return m, report
-	}
-	var old struct {
-		Command        string   `toml:"command"`
-		Args           []string `toml:"args"`
-		CommandWindows string   `toml:"command_windows"`
-		ArgsWindows    []string `toml:"args_windows"`
-		Contract       int      `toml:"contract"`
-	}
-	if _, err := toml.Decode(string(data), &old); err != nil || old.Contract != 0 && old.Contract != 1 {
-		m.Contract = max(m.Contract, old.Contract)
-		return m, report
-	}
-	return plugin.Manifest{Command: old.Command, Args: old.Args, CommandWindows: old.CommandWindows, ArgsWindows: old.ArgsWindows, Contract: 1}, plugin.Report{}
 }
 
 func isDir(path string) bool {

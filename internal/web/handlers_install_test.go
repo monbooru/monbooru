@@ -222,7 +222,10 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 		"PluginHello":   reflect.TypeFor[helloAnswer](),
 	} {
 		var names []string
-		for f := range typ.Fields() {
+		for _, f := range reflect.VisibleFields(typ) {
+			if f.Anonymous {
+				continue
+			}
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			names = append(names, name)
 		}

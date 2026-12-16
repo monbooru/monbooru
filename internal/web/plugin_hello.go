@@ -46,12 +46,8 @@ func (s *Server) pluginAuth(next http.HandlerFunc, classes ...string) http.Handl
 }
 
 type helloAnswer struct {
-	Contract  int            `json:"contract"`
-	Settings  map[string]any `json:"settings"`
-	Slots     []string       `json:"slots"`
-	Blocks    []string       `json:"blocks"`
-	Events    []string       `json:"events"`
-	Providers []string       `json:"providers"`
+	contract.PluginOffer
+	Settings map[string]any `json:"settings"`
 }
 
 var errHelloTaken = errors.New("another hello came first")
@@ -126,8 +122,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("plugin %s: hello from %s", name, base)
 	go s.sendSettings(name)
 	w.Header().Set("Cache-Control", "no-store")
-	contract.WriteJSON(w, http.StatusOK, helloAnswer{Contract: plugins.Contract, Settings: settings,
-		Slots: plugin.Slots(), Blocks: plugins.Blocks, Events: plugin.Events, Providers: plugins.Providers})
+	contract.WriteJSON(w, http.StatusOK, helloAnswer{PluginOffer: plugins.Offer(), Settings: settings})
 }
 
 var errNoPluginToken = errors.New("the token was revoked")

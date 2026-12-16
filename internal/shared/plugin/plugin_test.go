@@ -96,6 +96,26 @@ func TestAContract1ManifestIsReadAsBefore(t *testing.T) {
 	}
 }
 
+func TestAContract1KeyOfAnotherTypeIsNotRefused(t *testing.T) {
+	m, r := Parse([]byte("command = \"./x\"\nargs = [\"-v\"]\nversion = 3\n"))
+	if r.Err() != nil || m.Contract != 1 || m.Command != "./x" || len(m.Args) != 1 || m.Version != "" {
+		t.Errorf("manifest = %+v, report = %+v", m, r)
+	}
+}
+
+func TestEveryGrantAndEventHasItsWords(t *testing.T) {
+	for _, g := range Grants {
+		if GrantWords[g] == "" {
+			t.Errorf("no words for %s", g)
+		}
+	}
+	for _, e := range Events {
+		if EventWords[e] == "" {
+			t.Errorf("no words for %s", e)
+		}
+	}
+}
+
 func TestANewerContractIsTheReasonWhateverItsKeys(t *testing.T) {
 	_, r := Parse([]byte("contract = 3\ngrants = \"all\"\n"))
 	if len(r.Refused) != 1 || r.Refused[0] != "it needs plugin contract 3, this monbooru speaks 2" {

@@ -280,16 +280,20 @@ func Parse(data []byte) (Manifest, Report) {
 	var r Report
 	md, err := toml.NewDecoder(bytes.NewReader(data)).Decode(&file)
 	if err != nil {
-		// A newer contract may change a key's type: its number is the
-		// reason then, not the type.
+		// A contract 1 file was read for its launch keys alone, and a newer
+		// contract may give a key another type: neither is refused for it.
 		var v struct {
-			Contract int `toml:"contract"`
+			Command        string   `toml:"command"`
+			Args           []string `toml:"args"`
+			CommandWindows string   `toml:"command_windows"`
+			ArgsWindows    []string `toml:"args_windows"`
+			Contract       int      `toml:"contract"`
 		}
-		if _, e := toml.Decode(string(data), &v); e != nil || v.Contract <= Contract {
+		if _, e := toml.Decode(string(data), &v); e != nil || v.Contract == Contract {
 			r.refuse("plugin.toml: %v", err)
 			return Manifest{}, r
 		}
-		file.Contract = v.Contract
+		file.Manifest = Manifest{Command: v.Command, Args: v.Args, CommandWindows: v.CommandWindows, ArgsWindows: v.ArgsWindows, Contract: v.Contract}
 	}
 	m := file.Manifest
 	if !m.contract(&r) || m.Contract < 2 {

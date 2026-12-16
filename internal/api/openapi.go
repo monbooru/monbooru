@@ -203,6 +203,13 @@ func buildSpec(baseURL string) map[string]any {
 					"version":      map[string]any{"type": "string", "description": "monbooru version"},
 					"api":          map[string]any{"type": "integer", "description": "The API version this monbooru speaks"},
 					"min_peer_api": map[string]any{"type": "integer", "description": "The oldest monloader API version it works with"},
+					"plugins": objectSchema([]string{"contract", "slots", "blocks", "events", "providers"}, map[string]any{
+						"contract":  map[string]any{"type": "integer", "description": "The plugin contract this monbooru speaks"},
+						"slots":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The places a plugin can add to"},
+						"blocks":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The block types a panel can hold"},
+						"events":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The event types a plugin can read"},
+						"providers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots monbooru asks the plugin for something through"},
+					}),
 				}),
 				"PairAccepted": objectSchema(nil, map[string]any{
 					"request_id": map[string]any{"type": "string", "description": "The id to poll GET /pair/status with"},
