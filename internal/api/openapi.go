@@ -145,6 +145,7 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"InstallModel": objectSchema(nil, map[string]any{
 					"name":    map[string]any{"type": "string"},
+					"kind":    map[string]any{"type": "string", "description": "What the model does when it is no tagger; absent for a tagger"},
 					"state":   map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallPartial, contract.InstallFailing}},
 					"reason":  map[string]any{"type": "string", "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a tagger turned off that the kept manifest withdraws"},
 					"enabled": map[string]any{"type": "boolean"},

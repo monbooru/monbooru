@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
@@ -322,7 +323,7 @@ func (h *Handler) preflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Origin") != "" {
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Monbooru-Gallery")
 		w.Header().Set("Access-Control-Max-Age", "600")
 	}
@@ -336,12 +337,13 @@ func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		if _, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), scopeForMethod(r.Method)); status != 0 {
+		tok, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), scopeForMethod(r.Method))
+		if status != 0 {
 			contract.WriteError(w, status, code, msg)
 			return
 		}
 
-		next(w, r)
+		next(w, plugins.WithToken(r, tok))
 	}
 }
 

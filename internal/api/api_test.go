@@ -2378,7 +2378,7 @@ func TestCORSPreflightAnswersAllowedOrigin(t *testing.T) {
 
 	wantCode(t, w, http.StatusNoContent)
 	wantHeader(t, w, "Access-Control-Allow-Origin", "https://myapp.example.com")
-	wantHeader(t, w, "Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+	wantHeader(t, w, "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 	wantHeader(t, w, "Access-Control-Allow-Headers", "Authorization, Content-Type, X-Monbooru-Gallery")
 	wantHeader(t, w, "Access-Control-Max-Age", "600")
 	wantHeader(t, w, "Vary", "Origin")
