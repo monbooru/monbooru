@@ -381,11 +381,29 @@ func TestBatchLookup_RefreshQueuesEachSourceOnce(t *testing.T) {
 	}
 }
 
+func seedDistinctImage(t *testing.T, srv *Server, name string, r, g, b uint8) int64 {
+	t.Helper()
+	cx := srv.active()
+	if cx == nil {
+		t.Fatal("no active gallery")
+	}
+	path := filepath.Join(cx.GalleryPath, name)
+	mustWriteFile(t, path, makePNGBytes(t, 10, 10, r, g, b), 0o644)
+	rec, dup := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, path, "")
+	if dup {
+		t.Fatalf("%s unexpectedly ingested as duplicate", name)
+	}
+	return rec.ID
+}
+
 func TestBatchSource_SelectionAppliesToAll(t *testing.T) {
 	srv := newTestServer(t)
-	id1 := seedImage(t, srv, "a.png", 10, 10)
-	id2 := seedImage(t, srv, "b.png", 10, 10)
-	unselected := seedImage(t, srv, "c.png", 10, 10)
+	id1 := seedDistinctImage(t, srv, "a.png", 10, 20, 30)
+	id2 := seedDistinctImage(t, srv, "b.png", 40, 50, 60)
+	unselected := seedDistinctImage(t, srv, "c.png", 70, 80, 90)
+	if id1 == id2 || id1 == unselected || id2 == unselected {
+		t.Fatalf("expected distinct image ids, got %d, %d, %d", id1, id2, unselected)
+	}
 
 	form := url.Values{
 		"scope": {"selection"},
@@ -425,18 +443,20 @@ func TestBatchSource_SelectionAppliesToAll(t *testing.T) {
 
 func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	srv := newTestServer(t)
-	id1 := seedImage(t, srv, "dup.png", 10, 10)
-	id2 := seedImage(t, srv, "fresh.png", 10, 10)
+	id1 := seedDistinctImage(t, srv, "dup.png", 11, 22, 33)
+	id2 := seedDistinctImage(t, srv, "fresh.png", 44, 55, 66)
+	if id1 == id2 {
+		t.Fatalf("expected distinct image ids, got %d", id1)
+	}
 
 	mustExec(t, srv.db().Write,
-		`INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, 'danbooru', '555', 'https://danbooru/555', 'keep me')`, id1)
+		`INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, 'danbooru', '', 'https://danbooru/old', 'keep me')`, id1)
 
 	form := url.Values{
-		"scope":   {"selection"},
-		"ids":     {fmt.Sprintf("%d,%d", id1, id2)},
-		"site":    {"danbooru"},
-		"post_id": {"555"},
-		"url":     {"https://danbooru/555"},
+		"scope": {"selection"},
+		"ids":   {fmt.Sprintf("%d,%d", id1, id2)},
+		"site":  {"danbooru"},
+		"url":   {"https://danbooru/new"},
 	}
 	w := postForm(t, srv, "/internal/batch-source", form)
 	mustCode(t, w, http.StatusAccepted)
@@ -446,7 +466,7 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(srcs1) != 1 || srcs1[0].Commentary != "keep me" {
+	if len(srcs1) != 1 || srcs1[0].URL != "https://danbooru/old" || srcs1[0].Commentary != "keep me" {
 		t.Errorf("image %d was mutated: %+v", id1, srcs1)
 	}
 
@@ -454,8 +474,58 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(srcs2) != 1 || srcs2[0].Site != "danbooru" || srcs2[0].PostID != "555" {
+	if len(srcs2) != 1 || srcs2[0].Site != "danbooru" || srcs2[0].PostID != "" || srcs2[0].URL != "https://danbooru/new" {
 		t.Errorf("image %d did not receive source: %+v", id2, srcs2)
+	}
+}
+
+func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
+	srv := newTestServer(t)
+	id1 := seedDistinctImage(t, srv, "url_existing.png", 15, 25, 35)
+	id2 := seedDistinctImage(t, srv, "url_fresh.png", 45, 55, 65)
+
+	mustExec(t, srv.db().Write,
+		`INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, '', '', 'https://first.example/1', 'keep me')`, id1)
+	mustExec(t, srv.db().Write, `UPDATE images SET source = '', url = 'https://first.example/1' WHERE id = ?`, id1)
+
+	form := url.Values{
+		"scope": {"selection"},
+		"ids":   {fmt.Sprintf("%d,%d", id1, id2)},
+		"url":   {"https://second.example/2"},
+	}
+	w := postForm(t, srv, "/internal/batch-source", form)
+	mustCode(t, w, http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+
+	st := srv.jobs.Get()
+	if st.Error != "" {
+		t.Fatalf("batch source job failed: %s", st.Error)
+	}
+	if want := "Set source on 1 of 2 images (1 already had source)."; st.Summary != want {
+		t.Errorf("summary = %q, want %q", st.Summary, want)
+	}
+
+	srcs1, err := gallery.SourcesForImage(srv.db(), id1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs1) != 1 || srcs1[0].Site != "" || srcs1[0].PostID != "" || srcs1[0].URL != "https://first.example/1" || srcs1[0].Commentary != "keep me" {
+		t.Errorf("image %d url-only row was modified: %+v", id1, srcs1)
+	}
+
+	srcs2, err := gallery.SourcesForImage(srv.db(), id2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs2) != 1 || srcs2[0].Site != "" || srcs2[0].PostID != "" || srcs2[0].URL != "https://second.example/2" {
+		t.Errorf("image %d did not receive url-only source: %+v", id2, srcs2)
+	}
+	var s, u string
+	if err := srv.db().Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id2).Scan(&s, &u); err != nil {
+		t.Fatal(err)
+	}
+	if s != "" || u != "https://second.example/2" {
+		t.Errorf("image %d mirror = (%q, %q), want second url", id2, s, u)
 	}
 }
 
@@ -503,4 +573,37 @@ func TestBatchSource_EmptySelection(t *testing.T) {
 	})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
+}
+
+func TestBatchSource_SearchScope(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.active()
+	match := seedDistinctImage(t, srv, "match.png", 21, 31, 41)
+	other := seedDistinctImage(t, srv, "other.png", 51, 61, 71)
+	tg := mustTag(t, cx.TagSvc, "source_target", cx.GeneralCategoryID)
+	mustAddTag(t, cx.TagSvc, match, tg.ID, false, nil)
+	cx.InvalidateCaches()
+
+	w := postForm(t, srv, "/internal/batch-source", url.Values{
+		"scope": {"search"},
+		"q":     {"source_target"},
+		"site":  {"gelbooru"},
+	})
+	mustCode(t, w, http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+
+	srcsMatch, err := gallery.SourcesForImage(srv.db(), match)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcsMatch) != 1 || srcsMatch[0].Site != "gelbooru" {
+		t.Errorf("matching image sources = %+v, want gelbooru", srcsMatch)
+	}
+	srcsOther, err := gallery.SourcesForImage(srv.db(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcsOther) != 0 {
+		t.Errorf("non-matching image has sources: %+v", srcsOther)
+	}
 }

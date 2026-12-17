@@ -513,7 +513,7 @@ func TestAddSourceToImages_AppliesToAllImages(t *testing.T) {
 	id1 := insertImage(t, database, false)
 	id2 := insertImage(t, database, false)
 
-	added, skipped, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "123", "https://danbooru/123")
+	added, skipped, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "https://danbooru/123")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,8 +525,8 @@ func TestAddSourceToImages_AppliesToAllImages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(srcs) != 1 || srcs[0].Site != "danbooru" || srcs[0].PostID != "123" || srcs[0].URL != "https://danbooru/123" {
-			t.Errorf("image %d sources = %+v, want danbooru 123", id, srcs)
+		if len(srcs) != 1 || srcs[0].Site != "danbooru" || srcs[0].PostID != "" || srcs[0].URL != "https://danbooru/123" {
+			t.Errorf("image %d sources = %+v, want danbooru", id, srcs)
 		}
 		if s, u := scalarSource(t, database, id); s != "danbooru" || u != "https://danbooru/123" {
 			t.Errorf("image %d mirror = (%q, %q), want danbooru", id, s, u)
@@ -539,12 +539,12 @@ func TestAddSourceToImages_SkipsExistingWithoutChangingRow(t *testing.T) {
 	id1 := insertImage(t, database, false)
 	id2 := insertImage(t, database, false)
 
-	mustAddSource(t, database, id1, "danbooru", "111", "https://d/old")
-	if err := setSourceFieldIfSet(database, id1, "danbooru", "111", "commentary", "custom note"); err != nil {
+	mustAddSource(t, database, id1, "danbooru", "", "https://d/old")
+	if err := setSourceFieldIfSet(database, id1, "danbooru", "", "commentary", "custom note"); err != nil {
 		t.Fatal(err)
 	}
 
-	added, skipped, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "111", "https://d/new")
+	added, skipped, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "https://d/new")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -574,7 +574,7 @@ func TestAddSourceToImages_SkipsExistingByURL(t *testing.T) {
 	id := insertImage(t, database, false)
 	mustAddSource(t, database, id, "pixiv", "1", "https://example.com/art/1")
 
-	added, skipped, err := AddSourceToImages(database, []int64{id}, "twitter", "99", "https://example.com/art/1")
+	added, skipped, err := AddSourceToImages(database, []int64{id}, "twitter", "https://example.com/art/1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -591,14 +591,63 @@ func TestAddSourceToImages_SkipsExistingByURL(t *testing.T) {
 	}
 }
 
+func TestAddSourceToImages_SkipsExistingURLOnlySource(t *testing.T) {
+	database := newCollectionsTestDB(t)
+	id1 := insertImage(t, database, false)
+	id2 := insertImage(t, database, false)
+
+	mustAddSource(t, database, id1, "", "", "https://first.example/1")
+	if err := setSourceFieldIfSet(database, id1, "", "", "commentary", "keep me"); err != nil {
+		t.Fatal(err)
+	}
+
+	added, skipped, err := AddSourceToImages(database, []int64{id1, id2}, "", "https://second.example/2")
+	if err != nil {
+		t.Fatalf("AddSourceToImages returned error on url-only conflict: %v", err)
+	}
+	if added != 1 || skipped != 1 {
+		t.Fatalf("added = %d, skipped = %d; want 1 added, 1 skipped", added, skipped)
+	}
+
+	srcs1, err := SourcesForImage(database, id1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs1) != 1 || srcs1[0].Site != "" || srcs1[0].PostID != "" || srcs1[0].URL != "https://first.example/1" || srcs1[0].Commentary != "keep me" {
+		t.Errorf("image %d url-only row was modified: %+v", id1, srcs1)
+	}
+	if s, u := scalarSource(t, database, id1); s != "" || u != "https://first.example/1" {
+		t.Errorf("image %d mirror = (%q, %q), want kept url", id1, s, u)
+	}
+
+	srcs2, err := SourcesForImage(database, id2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs2) != 1 || srcs2[0].Site != "" || srcs2[0].PostID != "" || srcs2[0].URL != "https://second.example/2" {
+		t.Errorf("image %d did not receive url-only source: %+v", id2, srcs2)
+	}
+	if s, u := scalarSource(t, database, id2); s != "" || u != "https://second.example/2" {
+		t.Errorf("image %d mirror = (%q, %q), want second url", id2, s, u)
+	}
+
+	addedOnly, skippedOnly, err := AddSourceToImages(database, []int64{id1}, "", "https://third.example/3")
+	if err != nil {
+		t.Fatalf("single conflicting url-only AddSourceToImages error: %v", err)
+	}
+	if addedOnly != 0 || skippedOnly != 1 {
+		t.Fatalf("single conflict: added = %d, skipped = %d; want 0 added, 1 skipped", addedOnly, skippedOnly)
+	}
+}
+
 func TestAddSourceToImages_InvalidInput(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
 
-	if _, _, err := AddSourceToImages(database, []int64{id}, "", "", ""); err == nil {
+	if _, _, err := AddSourceToImages(database, []int64{id}, "", ""); err == nil {
 		t.Error("AddSourceToImages with empty site and url should fail")
 	}
-	if _, _, err := AddSourceToImages(database, []int64{id}, "site", "", "ftp://invalid"); err == nil {
+	if _, _, err := AddSourceToImages(database, []int64{id}, "site", "ftp://invalid"); err == nil {
 		t.Error("AddSourceToImages with non-http(s) url should fail")
 	}
 }
@@ -608,7 +657,7 @@ func TestAddSourceToImages_UnselectedUntouched(t *testing.T) {
 	id1 := insertImage(t, database, false)
 	id2 := insertImage(t, database, false)
 
-	added, skipped, err := AddSourceToImages(database, []int64{id1}, "artstation", "1", "https://artstation/1")
+	added, skipped, err := AddSourceToImages(database, []int64{id1}, "artstation", "https://artstation/1")
 	if err != nil {
 		t.Fatal(err)
 	}

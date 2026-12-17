@@ -264,20 +264,19 @@
 </dialog>
 
 <dialog id="batch-source-dialog">
-  <p class="dlg-title">Set source for {{template "batch_count" "batch-source"}}:{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Set source for {{template "batch_count" "batch-source"}}{{template "webui/dialog_x"}}</p>
   <form id="batch-source-form" onsubmit="event.preventDefault(); confirmBatchSource();">
     <input type="hidden" id="batch-source-scope">
-    <input type="hidden" id="batch-source-post" name="post_id">
     <div class="field">
-      <label>Source label (max 200 chars)</label>
+      <label for="batch-source-site">Source label</label>
 {{template "suggest_input" dict "Name" "site" "InputID" "batch-source-site" "Endpoint" "/internal/source/suggest" "SuggestID" "batch-source-suggest"}}
     </div>
     <div class="field">
-      <label>URL (must start with http:// or https://; max 2048 chars)</label>
+      <label for="batch-source-url">URL</label>
       <input id="batch-source-url" type="url" name="url" maxlength="2048" placeholder="https://...">
     </div>
     <div id="batch-source-flash"></div>
-    {{template "dialog_actions" dict "ID" "batch-source-dialog" "Submit" "Apply"}}
+    {{template "webui/dialog_actions" dict "ID" "batch-source-dialog" "Submit" "Apply"}}
   </form>
 </dialog>
 
@@ -793,7 +792,7 @@ function confirmBatchCollection() {
 
 function openBatchSourceDialog(scope) {
   openBatchDialog('batch-source', scope, {
-    clearIds: ['batch-source-site', 'batch-source-url', 'batch-source-post', 'batch-source-suggest'],
+    clearIds: ['batch-source-site', 'batch-source-url', 'batch-source-suggest'],
     focusId: 'batch-source-site'
   });
 }
@@ -801,11 +800,9 @@ function openBatchSourceDialog(scope) {
 function confirmBatchSource() {
   var siteEl = document.getElementById('batch-source-site');
   var urlEl = document.getElementById('batch-source-url');
-  var postEl = document.getElementById('batch-source-post');
   confirmBatchSimple('batch-source', '/internal/batch-source',
     ['site=' + encodeURIComponent(siteEl ? siteEl.value : ''),
-     'url=' + encodeURIComponent(urlEl ? urlEl.value : ''),
-     'post_id=' + encodeURIComponent(postEl ? postEl.value : '')],
+     'url=' + encodeURIComponent(urlEl ? urlEl.value : '')],
     'Apply failed.');
 }
 

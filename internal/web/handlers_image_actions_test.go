@@ -183,9 +183,6 @@ func TestLabelLimitsCountCharactersNotBytes(t *testing.T) {
 		{"batch source url", contract.MaxURL, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/internal/batch-source", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "url": {prefix + kanji(n-len(prefix))}})
 		}},
-		{"batch source post id", contract.MaxPostID, func(n int) *httptest.ResponseRecorder {
-			return postForm(t, srv, "/internal/batch-source", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "site": {"danbooru"}, "post_id": {kanji(n)}})
-		}},
 		{"collection rename", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/collections/rename", url.Values{"prev": {"Old"}, "name": {kanji(n)}})
 		}},

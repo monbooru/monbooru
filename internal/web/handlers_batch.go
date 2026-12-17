@@ -552,7 +552,6 @@ func (s *Server) batchSource(w http.ResponseWriter, r *http.Request) {
 	}
 	site := strings.TrimSpace(r.FormValue("site"))
 	url := strings.TrimSpace(r.FormValue("url"))
-	postID := strings.TrimSpace(r.FormValue("post_id"))
 	if site == "" && url == "" {
 		flashStatus(w, http.StatusBadRequest, "source label or url required")
 		return
@@ -571,17 +570,13 @@ func (s *Server) batchSource(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if utf8.RuneCountInString(postID) > contract.MaxPostID {
-		flashStatus(w, http.StatusBadRequest, fmt.Sprintf("post id too long (max %d chars)", contract.MaxPostID))
-		return
-	}
 
 	s.startScopedJob(w, r, "batch-source", models.JobTypeTag, false, func(ids []int64) {
-		s.runBatchSource(ids, site, postID, url)
+		s.runBatchSource(ids, site, url)
 	})
 }
 
-func (s *Server) runBatchSource(ids []int64, site, postID, url string) {
+func (s *Server) runBatchSource(ids []int64, site, url string) {
 	ctx := s.jobs.Context()
 	const chunkSize = 500
 	total := len(ids)
@@ -590,7 +585,7 @@ func (s *Server) runBatchSource(ids []int64, site, postID, url string) {
 	var totalAdded, totalSkipped int
 	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, chunkSize, "setting source", func(chunk []int64) error {
 		return cx.Edit(func(d *db.DB) error {
-			added, skipped, err := gallery.AddSourceToImages(d, chunk, site, postID, url)
+			added, skipped, err := gallery.AddSourceToImages(d, chunk, site, url)
 			if err != nil {
 				return err
 			}
