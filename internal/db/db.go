@@ -92,7 +92,7 @@ var ErrLibraryTooOld = errors.New("library too old to upgrade directly")
 // WAL serialises writers, so Write holds one connection and Read a pool.
 type DB struct {
 	Read  *sql.DB
-	Write *sql.DB
+	Write *Writer
 	// UnturnedThumbs is set by Bootstrap on a library last opened before
 	// thumbnails were turned by their EXIF orientation.
 	UnturnedThumbs bool
@@ -136,7 +136,7 @@ func Open(path string) (*DB, error) {
 	wr.SetMaxIdleConns(1)
 	wr.SetConnMaxIdleTime(5 * time.Minute)
 
-	db := &DB{Read: rd, Write: wr}
+	db := &DB{Read: rd, Write: &Writer{DB: wr}}
 
 	if err := rd.Ping(); err != nil {
 		_ = db.Close()
@@ -156,7 +156,7 @@ func (db *DB) ShrinkMemory(ctx context.Context) error {
 	if err := db.execEachConn(ctx, db.Read, `PRAGMA shrink_memory`); err != nil {
 		return err
 	}
-	return db.execEachConn(ctx, db.Write, `PRAGMA shrink_memory`)
+	return db.execEachConn(ctx, db.Write.DB, `PRAGMA shrink_memory`)
 }
 
 // Optimize refreshes the planner statistics a library outgrows. A

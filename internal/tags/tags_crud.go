@@ -893,8 +893,11 @@ func (s *Service) DeleteTag(id int64) error {
 	if locked {
 		return s.StripTagFromAllImages(id)
 	}
-	return s.inWriteTx(func(tx *sql.Tx) error {
+	return s.quiet().inWriteTx(func(tx *sql.Tx) error {
 		if err := refuseGlobalTx(tx, id); err != nil {
+			return err
+		}
+		if err := logDeletes(tx, []int64{id}); err != nil {
 			return err
 		}
 		if err := deleteTagsTx(tx, []int64{id}); err != nil {
@@ -986,7 +989,9 @@ func (s *Service) renameTag(id int64, newName string, keepAlias bool) error {
 	if err != nil {
 		return err
 	}
-	return s.inWriteTx(func(tx *sql.Tx) error { return s.renameTagTx(tx, id, normalized, keepAlias) })
+	return s.inWriteTx(func(tx *sql.Tx) error {
+		return renamesTx(tx, []int64{id}, func() error { return s.renameTagTx(tx, id, normalized, keepAlias) })
+	})
 }
 
 // RenameAndMoveTag stores both or neither, so a refused move leaves the
@@ -1005,33 +1010,35 @@ func (s *Service) renameAndMoveTag(id int64, newName string, newCategoryID int64
 		return err
 	}
 	return s.inWriteTx(func(tx *sql.Tx) error {
-		var oldName string
-		var oldCatID int64
-		var isAlias int
-		if err := tx.QueryRow(`SELECT name, category_id, is_alias FROM tags WHERE id = ?`, id).Scan(&oldName, &oldCatID, &isAlias); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrTagNotFound
+		return renamesTx(tx, []int64{id}, func() error {
+			var oldName string
+			var oldCatID int64
+			var isAlias int
+			if err := tx.QueryRow(`SELECT name, category_id, is_alias FROM tags WHERE id = ?`, id).Scan(&oldName, &oldCatID, &isAlias); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return ErrTagNotFound
+				}
+				return fmt.Errorf("look up tag %d: %w", id, err)
 			}
-			return fmt.Errorf("look up tag %d: %w", id, err)
-		}
-		if keepAlias && isAlias == 1 {
-			return errKeepAliasOfAlias
-		}
-		if oldCatID == newCategoryID {
-			return s.renameTagTx(tx, id, normalized, keepAlias)
-		}
-		if err := s.changeTagCategoryTx(tx, id, newCategoryID, normalized); err != nil {
-			return err
-		}
-		if oldName != normalized {
-			if err := dropRenamedTagPairsTx(tx, id); err != nil {
+			if keepAlias && isAlias == 1 {
+				return errKeepAliasOfAlias
+			}
+			if oldCatID == newCategoryID {
+				return s.renameTagTx(tx, id, normalized, keepAlias)
+			}
+			if err := s.changeTagCategoryTx(tx, id, newCategoryID, normalized); err != nil {
 				return err
 			}
-		}
-		if !keepAlias {
-			return nil
-		}
-		return insertOldNameAliasTx(tx, oldName, oldCatID, id)
+			if oldName != normalized {
+				if err := dropRenamedTagPairsTx(tx, id); err != nil {
+					return err
+				}
+			}
+			if !keepAlias {
+				return nil
+			}
+			return insertOldNameAliasTx(tx, oldName, oldCatID, id)
+		})
 	})
 }
 
@@ -1131,7 +1138,9 @@ func (s *Service) ChangeTagCategoryKeepAlias(tagID, newCategoryID int64) error {
 }
 
 func (s *Service) ChangeTagCategory(tagID, newCategoryID int64) error {
-	return s.inWriteTx(func(tx *sql.Tx) error { return s.changeTagCategoryTx(tx, tagID, newCategoryID, "") })
+	return s.inWriteTx(func(tx *sql.Tx) error {
+		return renamesTx(tx, []int64{tagID}, func() error { return s.changeTagCategoryTx(tx, tagID, newCategoryID, "") })
+	})
 }
 
 func (s *Service) changeTagCategoryTx(tx *sql.Tx, tagID, newCategoryID int64, newName string) error {

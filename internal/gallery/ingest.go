@@ -230,79 +230,74 @@ func ingestWithHash(h Handle, path, hash, sum, origin string) (*models.Image, in
 		prefilledSeries = facts.manga.Series
 	}
 
-	// ON CONFLICT DO NOTHING: a concurrent ingest may have written this
-	// SHA since the read-pool check.
-	tx, err := database.Write.Begin()
-	if err != nil {
-		return nil, ingestCreated, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	if prefilledSeries != "" {
-		if prefilledSeries, err = ExistingLabelTx(tx, prefilledSeries); err != nil {
-			return nil, ingestCreated, err
+	var imgID, racedID int64
+	if err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+		if prefilledSeries != "" {
+			var err error
+			if prefilledSeries, err = ExistingLabelTx(tx, prefilledSeries); err != nil {
+				return err
+			}
 		}
-	}
-	var imgID int64
-	insertErr := tx.QueryRow(
-		`INSERT INTO images (sha256, md5, canonical_path, folder_path, file_type, width, height, file_size, source_type, origin, page_count, series, duration_seconds)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(sha256) DO NOTHING
-		 RETURNING id`,
-		hash, sum, path, folderPath, fileType, facts.width, facts.height, fi.Size(), facts.sourceType, origin, facts.pageCount, prefilledSeries, facts.durationSec,
-	).Scan(&imgID)
-
-	if insertErr == sql.ErrNoRows {
-		existingID, err := ImageIDBySHA(tx, hash)
+		// ON CONFLICT DO NOTHING: a concurrent ingest may have written this
+		// SHA since the read-pool check.
+		err := tx.QueryRow(
+			`INSERT INTO images (sha256, md5, canonical_path, folder_path, file_type, width, height, file_size, source_type, origin, page_count, series, duration_seconds)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(sha256) DO NOTHING
+			 RETURNING id`,
+			hash, sum, path, folderPath, fileType, facts.width, facts.height, fi.Size(), facts.sourceType, origin, facts.pageCount, prefilledSeries, facts.durationSec,
+		).Scan(&imgID)
+		if err == sql.ErrNoRows {
+			if racedID, err = ImageIDBySHA(tx, hash); err != nil {
+				return fmt.Errorf("race: fetch existing sha: %w", err)
+			}
+			if _, err := tx.Exec(
+				`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 0, ?, ?)`,
+				racedID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(),
+			); err != nil {
+				return fmt.Errorf("race: insert alias path: %w", err)
+			}
+			return nil
+		}
 		if err != nil {
-			return nil, ingestCreated, fmt.Errorf("race: fetch existing sha: %w", err)
+			return fmt.Errorf("inserting image: %w", err)
 		}
+
 		if _, err := tx.Exec(
-			`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 0, ?, ?)`,
-			existingID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(),
+			`INSERT INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 1, ?, ?)`,
+			imgID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(),
 		); err != nil {
-			return nil, ingestCreated, fmt.Errorf("race: insert alias path: %w", err)
+			return fmt.Errorf("inserting image_path: %w", err)
 		}
-		if err := tx.Commit(); err != nil {
-			return nil, ingestCreated, fmt.Errorf("race: commit alias: %w", err)
-		}
-		img, err := loadDuplicateRow(database.Read, existingID)
-		if err != nil {
-			return nil, ingestDuplicate, fmt.Errorf("race: reload existing image %d: %w", existingID, err)
-		}
-		return img, ingestDuplicate, nil
-	}
-	if insertErr != nil {
-		return nil, ingestCreated, fmt.Errorf("inserting image: %w", insertErr)
-	}
 
-	if _, err := tx.Exec(
-		`INSERT INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 1, ?, ?)`,
-		imgID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(),
-	); err != nil {
-		return nil, ingestCreated, fmt.Errorf("inserting image_path: %w", err)
-	}
-
-	if err := insertGenerationMetadata(context.Background(), tx, imgID, facts.sd, facts.comfy); err != nil {
-		return nil, ingestCreated, err
-	}
-	if facts.manga != nil {
-		facts.manga.ImageID = imgID
-		if err := insertMangaMeta(tx, facts.manga); err != nil {
-			return nil, ingestCreated, fmt.Errorf("inserting manga_metadata: %w", err)
+		if err := insertGenerationMetadata(context.Background(), tx, imgID, facts.sd, facts.comfy); err != nil {
+			return err
 		}
-	}
-	if prefilledSeries != "" {
+		if facts.manga != nil {
+			facts.manga.ImageID = imgID
+			if err := insertMangaMeta(tx, facts.manga); err != nil {
+				return fmt.Errorf("inserting manga_metadata: %w", err)
+			}
+		}
+		if prefilledSeries == "" {
+			return nil
+		}
 		if _, err := tx.Exec(
 			`INSERT OR IGNORE INTO image_collections (image_id, name, position) VALUES (?, ?, NULL)`,
 			imgID, prefilledSeries,
 		); err != nil {
-			return nil, ingestCreated, fmt.Errorf("inserting image_collection: %w", err)
+			return fmt.Errorf("inserting image_collection: %w", err)
 		}
+		return nil
+	}); err != nil {
+		return nil, ingestCreated, fmt.Errorf("recording the image: %w", err)
 	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, ingestCreated, fmt.Errorf("committing ingest: %w", err)
+	if racedID != 0 {
+		img, err := loadDuplicateRow(database.Read, racedID)
+		if err != nil {
+			return nil, ingestDuplicate, fmt.Errorf("race: reload existing image %d: %w", racedID, err)
+		}
+		return img, ingestDuplicate, nil
 	}
 
 	phash := regenerateDerived(database, thumbnailsPath, path, imgID, fileType, "ingest")

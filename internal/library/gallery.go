@@ -37,6 +37,11 @@ type Gallery struct {
 	// Resolved once at open: the built-in row never changes.
 	GeneralCategoryID int64
 
+	*state
+}
+
+// state is what every view of one open gallery shares.
+type state struct {
 	// A lazy read stamps what it stores with the generation it read before
 	// its query, so a value taken before an invalidation cannot outlive it.
 	cacheGen          atomic.Uint64
@@ -66,6 +71,30 @@ type Gallery struct {
 
 	exports atomic.Int32
 	closed  atomic.Bool
+}
+
+// withEvents is the same gallery with its writes marked by c.
+func (cx *Gallery) withEvents(c db.EventContext) *Gallery {
+	if cx.DB.Events() == c {
+		return cx
+	}
+	v := *cx
+	v.DB = cx.DB.WithEvents(c)
+	v.TagSvc = cx.TagSvc.On(v.DB)
+	v.RelationsSvc = relations.New(v.DB, v.TagSvc, cx.InvalidateCaches)
+	return &v
+}
+
+// As is the same gallery with its writes recorded as source's; "" is the
+// operator's and monbooru's own.
+func (cx *Gallery) As(source string) *Gallery { return cx.withEvents(db.EventContext{Source: source}) }
+
+// InTransfer is the same gallery while it sends an image to other, or
+// takes one from it.
+func (cx *Gallery) InTransfer(other string) *Gallery {
+	c := cx.DB.Events()
+	c.Transfer = other
+	return cx.withEvents(c)
 }
 
 // Sync drops the caches itself, so no caller has to remember InvalidateCaches.
@@ -294,9 +323,11 @@ func New(h gallery.Handle) (*Gallery, error) {
 	cx := &Gallery{
 		Handle:            h,
 		GeneralCategoryID: generalID,
-		bkTree:            relations.NewBKTree(),
-		tallies:           counts.New(h.DB),
-		cache:             search.NewAdjacencyCache(),
+		state: &state{
+			bkTree:  relations.NewBKTree(),
+			tallies: counts.New(h.DB),
+			cache:   search.NewAdjacencyCache(),
+		},
 	}
 	cx.TagSvc = tags.New(h.DB, cx.InvalidateCaches)
 	cx.RelationsSvc = relations.New(h.DB, cx.TagSvc, cx.InvalidateCaches)

@@ -251,7 +251,7 @@ func Bootstrap(db *DB) error {
 		)`,
 		`INSERT INTO collections (name) SELECT MIN(name) FROM image_collections GROUP BY name ORDER BY name`,
 		"backfill collections")
-	b.triggers(false, collectionTriggers)
+	b.triggers(false, collectionTriggers())
 	// A rename names its collection first and its members after: one killed
 	// half-way leaves members under a name with no row, or a row with none.
 	b.exec("settle collections", settleCollections)
@@ -444,6 +444,7 @@ func Bootstrap(db *DB) error {
 			tagged_at   TEXT    NOT NULL,
 			PRIMARY KEY (image_id, tagger_name)
 		) WITHOUT ROWID`, backfillTaggerRunsSQL, "create image_tagger_runs")
+	b.triggers(false, eventTriggers())
 	// ANALYZE runs once per marker bump: over image_tags it can blow the
 	// start-up budget on a cold cache, and PRAGMA optimize covers the
 	// drift in between. 400 is SQLite's recommended analysis_limit; images
@@ -604,15 +605,25 @@ func (b *bootstrapper) execTx(label, stmts string) {
 	}
 }
 
-var collectionTriggers = []trigger{
-	{"trg_collections_ai", "AFTER INSERT ON image_collections WHEN NOT EXISTS (SELECT 1 FROM collections WHERE name = NEW.name)",
-		`INSERT INTO collections (name) VALUES (NEW.name)`},
-	{"trg_collections_ad", "AFTER DELETE ON image_collections WHEN NOT EXISTS (SELECT 1 FROM image_collections WHERE name = OLD.name)",
-		`DELETE FROM collections WHERE name = OLD.name`},
-	{"trg_collections_au", "AFTER UPDATE OF name ON image_collections",
-		`INSERT INTO collections (name) SELECT NEW.name WHERE NOT EXISTS (SELECT 1 FROM collections WHERE name = NEW.name);
+// The member events sit between the rows they name: a trigger of their own
+// would run before or after in no set order.
+func collectionTriggers() []trigger {
+	const named = `INSERT INTO collections (name) SELECT NEW.name WHERE NOT EXISTS (SELECT 1 FROM collections WHERE name = NEW.name)`
+	const emptied = `DELETE FROM collections WHERE name = OLD.name AND NOT EXISTS (SELECT 1 FROM image_collections WHERE name = OLD.name)`
+	// Under a rename the row went ahead of its members, so the old name has
+	// none; a merge or a split leaves both.
+	const apart = ` AND NEW.name != OLD.name AND EXISTS (SELECT 1 FROM collections WHERE name = OLD.name)`
+	return []trigger{
+		{"trg_collections_ai", "AFTER INSERT ON image_collections", named + `;
+			` + memberEvent("NEW", "")},
+		{"trg_collections_ad", "AFTER DELETE ON image_collections", memberEvent("OLD", eventRemoved) + ` AND ` + imageThere + `;
+			` + emptied},
+		{"trg_collections_au", "AFTER UPDATE OF name ON image_collections", named + `;
+			` + memberEvent("OLD", eventRemoved) + apart + `;
+			` + memberEvent("NEW", "") + apart + `;
 			UPDATE collections SET name = NEW.name WHERE name = NEW.name AND name != NEW.name COLLATE BINARY;
-			DELETE FROM collections WHERE name = OLD.name AND NOT EXISTS (SELECT 1 FROM image_collections WHERE name = OLD.name)`},
+			` + emptied},
+	}
 }
 
 const settleCollections = `DELETE FROM collections WHERE NOT EXISTS (SELECT 1 FROM image_collections c WHERE c.name = collections.name);

@@ -21,7 +21,6 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
-	"github.com/monbooru/monbooru/internal/tags"
 )
 
 type fakeHost struct {
@@ -481,7 +480,10 @@ func TestACappedAutotagTakesTheBacklogFromWhereTheLastRunStopped(t *testing.T) {
 	s, host := newTestScheduler(t, config.ScheduleConfig{Autotag: &config.ScheduleAutotag{MaxImages: 3}})
 	s.jobs = mgr
 	host.tagger.Taggers = []config.TaggerInstance{{Name: "stub", Enabled: true, ConfidenceThreshold: 0.35}}
-	cx := &library.Gallery{Handle: gallery.Handle{Name: "default", DB: d, TagSvc: tags.New(d, nil)}}
+	cx, err := library.New(gallery.Handle{Name: "default", DB: d})
+	if err != nil {
+		t.Fatal(err)
+	}
 	at := time.Date(2026, 8, 23, 1, 0, 0, 0, time.UTC)
 	s.saveRun(at)
 
@@ -566,7 +568,10 @@ func TestAScheduleNamingNoWorkerLeavesOutATaggerOnlyAnOnDemandWorkerHolds(t *tes
 	s, host := newTestScheduler(t, config.ScheduleConfig{})
 	s.jobs = mgr
 	host.tagger.Taggers = []config.TaggerInstance{{Name: "wd", Enabled: true, ConfidenceThreshold: 0.35}, {Name: "px", Enabled: true, ConfidenceThreshold: 0.35}}
-	cx := &library.Gallery{Handle: gallery.Handle{Name: "default", DB: d, TagSvc: tags.New(d, nil)}}
+	cx, err := library.New(gallery.Handle{Name: "default", DB: d})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, step := range []struct {
 		workers []string
 		want    string
@@ -628,7 +633,10 @@ func TestAScheduleNamingWorkersLeavesOutATaggerNoneOfThemHolds(t *testing.T) {
 	s, host := newTestScheduler(t, config.ScheduleConfig{Autotag: &config.ScheduleAutotag{Workers: []string{"gamma"}}})
 	s.jobs = mgr
 	host.tagger.Taggers = []config.TaggerInstance{{Name: "wd", Enabled: true, ConfidenceThreshold: 0.35}, {Name: "px", Enabled: true, ConfidenceThreshold: 0.35}}
-	cx := &library.Gallery{Handle: gallery.Handle{Name: "default", DB: d, TagSvc: tags.New(d, nil)}}
+	cx, err := library.New(gallery.Handle{Name: "default", DB: d})
+	if err != nil {
+		t.Fatal(err)
+	}
 	r, err := mgr.Reserve()
 	if err != nil {
 		t.Fatal(err)

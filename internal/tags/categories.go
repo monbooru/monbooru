@@ -241,7 +241,7 @@ func (s *Service) CategoryDeleteCounts(id int64) (CategoryCounts, error) {
 // DeleteCategoryMoveOrDelete deletes the tags on "delete_all" and
 // otherwise moves them to targetID, general when 0.
 func (s *Service) DeleteCategoryMoveOrDelete(id int64, action string, targetID int64) error {
-	return s.inWriteTx(func(tx *sql.Tx) error {
+	return s.quiet().inWriteTx(func(tx *sql.Tx) error {
 		var isBuiltin int
 		if err := tx.QueryRow(
 			`SELECT is_builtin FROM tag_categories WHERE id = ?`, id,
@@ -266,6 +266,13 @@ func (s *Service) DeleteCategoryMoveOrDelete(id int64, action string, targetID i
 			}
 			if global {
 				return ErrTagGlobal
+			}
+			own, err := db.QueryIDs(tx, `SELECT id FROM tags WHERE category_id = ? AND is_alias = 0`, id)
+			if err != nil {
+				return err
+			}
+			if err := logDeletes(tx, own); err != nil {
+				return err
 			}
 			if err := deleteTagsTx(tx, tagIDs); err != nil {
 				return err
@@ -305,9 +312,14 @@ func (s *Service) DeleteCategoryMoveOrDelete(id int64, action string, targetID i
 				more := max(len(clash)-collideNamesShown, 0)
 				return &ErrCategoryMoveCollision{Names: clash[:min(len(clash), collideNamesShown)], More: more}
 			}
-			if _, err := tx.Exec(
-				`UPDATE tags SET category_id = ? WHERE category_id = ?`, targetID, id,
-			); err != nil {
+			own, err := db.QueryIDs(tx, `SELECT id FROM tags WHERE category_id = ? AND is_alias = 0`, id)
+			if err != nil {
+				return err
+			}
+			if err := renamesTx(tx, own, func() error {
+				_, err := tx.Exec(`UPDATE tags SET category_id = ? WHERE category_id = ?`, targetID, id)
+				return err
+			}); err != nil {
 				return err
 			}
 		}

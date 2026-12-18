@@ -193,26 +193,29 @@ func (s *Service) AddImplicationFrom(parentID, impliedID int64, origin string) (
 		if err != nil {
 			return false, err
 		}
-		n, _ := res.RowsAffected()
-		return n > 0, nil
+		if n, _ := res.RowsAffected(); n == 0 {
+			return false, nil
+		}
+		return true, logImplication(tx, parentID, impliedID, false)
 	})
 }
 
 // RemoveImplication leaves the rows the edge implied in place; sweeping
 // them is the caller's job, kept off this path so the click stays fast.
 func (s *Service) RemoveImplication(parentID, impliedID int64) error {
-	res, err := s.db.Write.Exec(
-		`DELETE FROM tag_implications WHERE parent_tag_id = ? AND implied_tag_id = ?`,
-		parentID, impliedID,
-	)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrImplicationNotFound
-	}
-	s.changed()
-	return nil
+	return s.inWriteTx(func(tx *sql.Tx) error {
+		res, err := tx.Exec(
+			`DELETE FROM tag_implications WHERE parent_tag_id = ? AND implied_tag_id = ?`,
+			parentID, impliedID,
+		)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrImplicationNotFound
+		}
+		return logImplication(tx, parentID, impliedID, true)
+	})
 }
 
 // Start ids are never visited, even when a cycle leads back to them.

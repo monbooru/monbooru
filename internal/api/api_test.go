@@ -4151,7 +4151,7 @@ func countRows(t *testing.T, database *db.DB, from string, args ...any) int {
 	return n
 }
 
-func mustExec(t *testing.T, ex *sql.DB, query string, args ...any) sql.Result {
+func mustExec(t *testing.T, ex db.Execer, query string, args ...any) sql.Result {
 	t.Helper()
 	res, err := ex.Exec(query, args...)
 	if err != nil {

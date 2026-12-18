@@ -1745,7 +1745,7 @@ func mustCreateAlias(t *testing.T, svc *tags.Service, name string, categoryID, c
 	return tag
 }
 
-func mustExec(t *testing.T, ex *sql.DB, query string, args ...any) sql.Result {
+func mustExec(t *testing.T, ex db.Execer, query string, args ...any) sql.Result {
 	t.Helper()
 	res, err := ex.Exec(query, args...)
 	if err != nil {

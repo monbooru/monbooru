@@ -377,6 +377,37 @@ CREATE TABLE IF NOT EXISTS image_lookups (
     PRIMARY KEY (image_id, backend)
 );
 
+-- What happened to the gallery, read by plugins and API clients with a
+-- cursor on seq. Bootstrap's triggers write a type while event_types_on
+-- lists it, with event_context's row when the writing transaction set one.
+CREATE TABLE IF NOT EXISTS events (
+    seq      INTEGER PRIMARY KEY AUTOINCREMENT,
+    at       INTEGER NOT NULL, -- unix seconds
+    type     TEXT    NOT NULL,
+    image_id INTEGER,
+    source   TEXT,
+    data     TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS event_types_on (
+    type TEXT PRIMARY KEY
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS event_context (
+    id       INTEGER PRIMARY KEY CHECK (id = 1),
+    source   TEXT,
+    transfer TEXT,
+    quiet    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- Another log answers another id, so a kept cursor is not read against it.
+INSERT OR IGNORE INTO meta (key, value) VALUES ('event_log_id', lower(hex(randomblob(16))));
+
 -- A value is a number or a text, never both.
 CREATE TABLE IF NOT EXISTS image_plugin_data (
     image_id INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,

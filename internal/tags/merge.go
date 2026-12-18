@@ -64,7 +64,7 @@ func (s *Service) createAlias(name string, categoryID int64, origin string, cano
 
 	var resultID, canonicalID int64
 	var gained bool
-	err = s.inWriteTx(func(tx *sql.Tx) error {
+	err = s.quiet().inWriteTx(func(tx *sql.Tx) error {
 		id, err := canonical(tx)
 		if err != nil {
 			return err
@@ -104,7 +104,7 @@ func (s *Service) createAlias(name string, categoryID int64, origin string, cano
 				return fmt.Errorf("inserting alias: %w", err)
 			}
 			resultID = id
-			return nil
+			return logAlias(tx, canonicalID, resultID)
 		case err != nil:
 			return err
 		}
@@ -135,7 +135,7 @@ func (s *Service) createAlias(name string, categoryID int64, origin string, cano
 			return err
 		}
 		resultID = existingID
-		return nil
+		return logAlias(tx, canonicalID, resultID)
 	})
 	if err != nil {
 		return nil, err
@@ -164,7 +164,7 @@ func (s *Service) MergeTags(aliasID, canonicalID int64) error {
 	}
 
 	var gained bool
-	err = s.inWriteTx(func(tx *sql.Tx) error {
+	err = s.quiet().inWriteTx(func(tx *sql.Tx) error {
 		var aliasExists bool
 		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM tags WHERE id = ?)`, aliasID).Scan(&aliasExists); err != nil {
 			return err
@@ -187,6 +187,10 @@ func (s *Service) MergeTags(aliasID, canonicalID int64) error {
 			return err
 		} else if rejected {
 			return ErrTagRejected
+		}
+
+		if err := logMerge(tx, canonicalID, aliasID); err != nil {
+			return err
 		}
 
 		// Images that gain the canonical here need its implications

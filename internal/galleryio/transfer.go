@@ -20,6 +20,7 @@ import (
 // copies and ingests the file; removeAfter then deletes the source, whose
 // files changed since indexing it keeps and counts.
 func TransferOneImage(srcCx, dstCx *library.Gallery, id int64, removeAfter bool) (kept int, err error) {
+	srcCx, dstCx = srcCx.InTransfer(dstCx.Name), dstCx.InTransfer(srcCx.Name)
 	var canonPath, folderPath, origin, note, originalSource string
 	var isFav, isMissing int
 	var indexed gallery.Indexed

@@ -134,7 +134,7 @@ func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*libra
 		}
 		return nil, false
 	}
-	return g, true
+	return g.As(plugins.EventSource(plugins.TokenOf(r))), true
 }
 
 func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*library.Gallery, int64, bool) {

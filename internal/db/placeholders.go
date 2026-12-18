@@ -67,13 +67,19 @@ func QueryStrings(q Querier, query string, args ...any) ([]string, error) {
 	return QueryAll(q, scanOne[string], query, args...)
 }
 
-func InWriteTx(w *sql.DB, work func(*sql.Tx) error) error {
+func InWriteTx(w *Writer, work func(*sql.Tx) error) error {
 	tx, err := w.Begin()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := w.enter(tx); err != nil {
+		return err
+	}
 	if err := work(tx); err != nil {
+		return err
+	}
+	if err := w.leave(tx); err != nil {
 		return err
 	}
 	return tx.Commit()

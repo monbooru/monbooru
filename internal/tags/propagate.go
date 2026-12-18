@@ -83,7 +83,7 @@ func (s *Service) walkParent(ctx context.Context, parentID int64, progress func(
 	if progress != nil {
 		progress(0, len(ids))
 	}
-	res, err := s.batchChunks(ctx, ids, 500, progress, func(tx *sql.Tx, chunk []int64) (BatchResult, error) {
+	res, err := s.quiet().batchChunks(ctx, ids, 500, progress, func(tx *sql.Tx, chunk []int64) (BatchResult, error) {
 		for _, imageID := range chunk {
 			if err := perImage(tx, imageID); err != nil {
 				return BatchResult{}, err

@@ -136,6 +136,13 @@ func New(database *db.DB, onChange func()) *Service {
 	return s
 }
 
+// On is the service over another view of the same library.
+func (s *Service) On(database *db.DB) *Service {
+	v := *s
+	v.db = database
+	return &v
+}
+
 func (s *Service) RatingCategoryID() int64 { return s.ratingCatID }
 
 func (s *Service) inWriteTx(work func(*sql.Tx) error) error {

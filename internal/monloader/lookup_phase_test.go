@@ -2,7 +2,6 @@ package monloader
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -33,7 +32,7 @@ func testGallery(t *testing.T) *library.Gallery {
 	return cx
 }
 
-func mustExec(t *testing.T, ex *sql.DB, query string, args ...any) {
+func mustExec(t *testing.T, ex db.Execer, query string, args ...any) {
 	t.Helper()
 	if _, err := ex.Exec(query, args...); err != nil {
 		t.Fatalf("exec %s: %v", query, err)
