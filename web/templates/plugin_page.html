@@ -1,0 +1,13 @@
+{{define "plugin_page.html"}}
+{{template "layout_head_bare" .}}
+<div id="plugin-page">
+  <div class="plugin-page-strip">
+    <span class="plugin-card-title">{{.Plugin}}</span>
+    <a href="{{.Src}}" target="_blank" rel="noopener">open in a tab ↗</a>
+  </div>
+  {{if .Why}}<p class="field-hint">{{.Plugin}} is {{.Why}}.</p>
+  {{if .Starting}}<script>setTimeout(function () { location.reload(); }, 2000);</script>{{end}}
+  {{else}}<iframe src="{{.Src}}" title="{{.Label}}"></iframe>{{end}}
+</div>
+{{template "layout_end" .}}
+{{end}}

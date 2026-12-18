@@ -94,6 +94,29 @@ func (p *SlotPeer) declared(m plugin.Manifest, at Place, mount string, slots []s
 	}
 }
 
+// Declared is one slot of a contract 2 plugin, Why saying why it cannot be
+// used now.
+type Declared struct {
+	Plugin config.PluginConfig
+	Slot   plugin.Slot
+	Why    string
+}
+
+// Declared are the slots of that name the plugins on a page have, in the
+// order of Slots.
+func (p *Peers) Declared(c *config.Config, slot string) []Declared {
+	var out []Declared
+	for _, pc := range inRowOrder(c.Plugins) {
+		m, _ := pc.Approved()
+		for _, s := range m.In(slot) {
+			if why, shown := p.Standing(c, pc); shown {
+				out = append(out, Declared{Plugin: pc, Slot: s, Why: why})
+			}
+		}
+	}
+	return out
+}
+
 func IsPanel(slot string) bool {
 	return slot == plugin.SlotDetailPanel || slot == plugin.SlotTagPanel || slot == plugin.SlotRelationsPanel
 }

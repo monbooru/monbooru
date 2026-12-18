@@ -15,6 +15,7 @@
           <option value="newest"   {{if eq .BackSort "newest"}}selected{{end}}>Date added</option>
           <option value="filesize" {{if eq .BackSort "filesize"}}selected{{end}}>File size</option>
           <option value="order"    {{if eq .BackSort "order"}}selected{{end}}>Collection order</option>
+          {{template "plugin_sorts" dict "Sorts" .PluginSorts "Sort" .BackSort}}
         </select>
         <select name="order" aria-label="Sort direction">
           <option value="desc" {{if ne .BackOrder "asc"}}selected{{end}}>↓</option>

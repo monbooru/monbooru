@@ -5,5 +5,7 @@
   <option value="order"    {{if eq .Sort "order"}}selected{{end}}>Collection order</option>
   {{if eq .Sort "random"}}<option value="random" selected>Random</option>{{end}}
   {{if eq .Sort "similarity"}}<option value="similarity" selected>Similarity</option>{{end}}
+  {{template "plugin_sorts" dict "Sorts" .PluginSorts "Sort" .Sort}}
 </select>
 {{end}}
+{{define "plugin_sorts"}}{{with .Sorts}}<optgroup label="plugin data">{{range .}}<option value="{{.Value}}"{{if eq $.Sort .Value}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}{{end}}

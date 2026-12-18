@@ -21,7 +21,8 @@
       <a href="/tags" class="nav-tags{{if eq .ActiveNav "tags"}} active{{end}}">Tags</a>
       <a href="/collections" class="nav-collections{{if eq .ActiveNav "collections"}} active{{end}}">Collections</a>
       <a href="/relations" class="nav-relations{{if eq .ActiveNav "relations"}} active{{end}}">Relations</a>
-      <a href="/settings" class="nav-settings{{if eq .ActiveNav "settings"}} active{{end}}">Settings</a>
+      {{range .PluginNav}}<a href="{{.Href}}" class="nav-plugin{{if .Why}} plugin-off{{end}}{{if eq $.ActiveNav .Href}} active{{end}}" title="{{or .Why (printf "from %s" .Plugin)}}">{{.Label}}</a>
+      {{end}}<a href="/settings" class="nav-settings{{if eq .ActiveNav "settings"}} active{{end}}">Settings</a>
       {{template "webui/pair_notice" .PairNotice}}
       {{template "partials/auto_pair_notice.html" .AutoPairNotice}}
     </nav>

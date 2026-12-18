@@ -66,6 +66,7 @@ type galleryData struct {
 	SimilarityPercent map[int64]int
 	SortSelectOOB     bool
 	PluginSlot        pluginSlotView
+	PluginSorts       []pluginSort
 	ViewerPlugins     pluginSlotView
 	CountURL          string
 	// What the searches behind this listing took on the server; the
@@ -316,6 +317,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		TaggersPresent:    taggersPresent,
 		TaggerReason:      taggerReason,
 		AutotagWorkers:    autotagWorkers(),
+		PluginSorts:       s.pluginSorts(sortStr),
 		PluginSlot:        s.pluginSlots(r, plugins.Place{}, plugin.SlotBatchBar),
 		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
 		ActiveTagTerms:    computeActiveTagTerms(queryStr),

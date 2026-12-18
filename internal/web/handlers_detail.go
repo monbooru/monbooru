@@ -156,6 +156,7 @@ type detailData struct {
 	PreviewScaled  bool
 	PreviewMaxDim  int
 	PluginSlot     pluginSlotView
+	PluginSorts    []pluginSort
 	ViewerPlugins  pluginSlotView
 	RewrittenBy    int64
 	// Set for a row marked missing whose file is still there: LeftOut says
@@ -508,6 +509,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		RewrittenBy:       gallery.RewrittenBy(s.db().Read, img.ID),
 		OnDisk:            onDisk,
 		LeftOut:           leftOut,
+		PluginSorts:       s.pluginSorts(backSort),
 		PluginSlot:        s.pluginSlots(r, imagePlace(id, img.SHA256, img.FileType), plugin.SlotDetailActions, plugin.SlotDetailPanel),
 		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
 	}

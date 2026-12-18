@@ -534,6 +534,8 @@ func (s *Server) registerRoutes(rt *routes) {
 
 	rt.read("GET /categories", s.categoriesHandler)
 
+	rt.read("GET /p/{name}/{slot}/{$}", s.pluginPage)
+
 	rt.read("GET /settings", s.settingsHandler)
 	rt.read("POST /settings/general", s.settingsGeneralPost)
 	rt.read("POST /settings/general/ignore", s.settingsIgnorePost)
@@ -884,6 +886,7 @@ type baseData struct {
 	MonloaderPTRPresent bool
 	PairNotice          webui.PairNotice
 	AutoPairNotice      autoPairNotice
+	PluginNav           []pluginNavEntry
 }
 
 // main.js writes it; the name and the "collapsed" value must match.
@@ -979,6 +982,7 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 		RequestStart:        requestStartFromContext(r.Context()),
 		PairNotice:          s.pairNotice(),
 		AutoPairNotice:      s.autoPairNotice(),
+		PluginNav:           s.pluginNav(),
 	}
 }
 
