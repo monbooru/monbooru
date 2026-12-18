@@ -8,6 +8,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 )
@@ -178,5 +179,22 @@ func TestBackfillPhashes_DropsTheMissingCountAndTheBuiltTree(t *testing.T) {
 	}
 	if cx.bkTree.Built() {
 		t.Error("the tree built before the backfill was kept")
+	}
+}
+
+func TestSetPluginData_DropsTheCachesOncePerCall(t *testing.T) {
+	cx := openTestGallery(t)
+	values := map[int64]models.DataValue{}
+	for i := range 1000 {
+		score := float64(i)
+		mustExec(t, cx.DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, ?, 'png', 1)`, i+1, i, i)
+		values[int64(i+1)] = models.DataValue{Num: &score}
+	}
+	before := cx.cacheGen.Load()
+	if n, err := cx.SetPluginData("quality", "score", values); n != 1000 || err != nil {
+		t.Fatalf("SetPluginData = %d, %v", n, err)
+	}
+	if got := cx.cacheGen.Load() - before; got != 1 {
+		t.Errorf("1000 values dropped the caches %d times, want once", got)
 	}
 }

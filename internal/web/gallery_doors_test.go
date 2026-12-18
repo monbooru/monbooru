@@ -63,6 +63,7 @@ var galleryCallsOutsideADoor = []string{
 	"gallery.ParseBatchRenameTemplate",
 	"gallery.ParseNameTemplate",
 	"gallery.PlannedPath",
+	"gallery.PluginDataForImages",
 	"gallery.PresentFileTypes",
 	"gallery.PreviewRefusal",
 	"gallery.ProbeDurationSeconds",

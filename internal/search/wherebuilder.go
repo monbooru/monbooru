@@ -193,6 +193,9 @@ func columnFilterIndexHint(expr Expr, sort string) string {
 			// The rowid is the id order already.
 			return ""
 		default:
+			if sortsByData(sort) {
+				return ""
+			}
 			return " INDEXED BY idx_images_ingested_visible"
 		}
 	}
@@ -895,6 +898,7 @@ var filterBuilders = map[string]func(*whereBuilder, FilterExpr) string{
 	"generated":  (*whereBuilder).buildGeneratedFilter,
 	"rating":     (*whereBuilder).buildRatingFilter,
 	"lookup":     (*whereBuilder).buildLookupFilter,
+	"data":       (*whereBuilder).buildDataFilter,
 	"upgrade":    (*whereBuilder).buildUpgradeFilter,
 }
 

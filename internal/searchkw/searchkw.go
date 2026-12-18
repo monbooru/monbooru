@@ -50,6 +50,7 @@ var keywordTable = []struct{ key, desc string }{
 	{"batch", "upload batch id"},
 	{"lookup", "scheduled lookup state"},
 	{"upgrade", "source serves a different file"},
+	{"data", "plugin data: a plugin's key, or its value"},
 }
 
 var Keywords = func() []string {

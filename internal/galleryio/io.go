@@ -48,7 +48,7 @@ func SafeArchiveDest(root, rel string) (string, error) {
 
 // Bump ExportVersion when the document gains a field; loadExportStream
 // must still read every version down to ExportMinSupported.
-const ExportVersion = 15
+const ExportVersion = 16
 
 const ExportMinSupported = 1
 
@@ -163,6 +163,8 @@ type Export struct {
 	NotRelatedPairs  []notRelatedPairRow  `json:"not_related_pairs,omitempty"`
 	SavedSearches    []savedSearchRow     `json:"saved_searches"`
 	ImageLookups     []imageLookupRow     `json:"image_lookups,omitempty"`
+
+	ImagePluginData []imagePluginDataRow `json:"image_plugin_data,omitempty"`
 }
 
 type tagCategoryRow struct {
@@ -235,6 +237,14 @@ type imageLookupRow struct {
 	LastResult string         `json:"last_result"`
 	NextDueAt  sql.NullString `json:"next_due_at"`
 	PTRCursor  sql.NullInt64  `json:"ptr_cursor"`
+}
+
+type imagePluginDataRow struct {
+	ImageID int64           `json:"image_id"`
+	Plugin  string          `json:"plugin"`
+	Key     string          `json:"key"`
+	Num     sql.NullFloat64 `json:"num"`
+	Text    sql.NullString  `json:"text"`
 }
 
 type imageCollectionRow struct {
@@ -657,6 +667,10 @@ var exportTables = []tableIO{
 	table[imageLookupRow]{name: "image_lookups", label: "image_lookup", cols: `image_id, backend, attempts, queued_at, job_id, last_at, last_result, next_due_at, ptr_cursor`, scope: "image_id", order: `image_id, backend`,
 		fields: func(r *imageLookupRow) []any {
 			return []any{&r.ImageID, &r.Backend, &r.Attempts, &r.QueuedAt, &r.JobID, &r.LastAt, &r.LastResult, &r.NextDueAt, &r.PTRCursor}
+		}},
+	table[imagePluginDataRow]{name: "image_plugin_data", label: "image_plugin_data", cols: `image_id, plugin, key, num, text`, scope: "image_id", order: `image_id, plugin, key`, orIgnore: true,
+		fields: func(r *imagePluginDataRow) []any {
+			return []any{&r.ImageID, &r.Plugin, &r.Key, &r.Num, &r.Text}
 		}},
 }
 

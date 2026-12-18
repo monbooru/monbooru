@@ -377,6 +377,16 @@ CREATE TABLE IF NOT EXISTS image_lookups (
     PRIMARY KEY (image_id, backend)
 );
 
+-- A value is a number or a text, never both.
+CREATE TABLE IF NOT EXISTS image_plugin_data (
+    image_id INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+    plugin   TEXT    NOT NULL COLLATE NOCASE,
+    key      TEXT    NOT NULL,
+    num      REAL,
+    text     TEXT    COLLATE NOCASE,
+    PRIMARY KEY (image_id, plugin, key)
+) WITHOUT ROWID;
+
 CREATE INDEX IF NOT EXISTS idx_tags_name         ON tags(name);
 CREATE INDEX IF NOT EXISTS idx_tags_category     ON tags(category_id);
 CREATE INDEX IF NOT EXISTS idx_tags_usage        ON tags(usage_count DESC);
@@ -424,6 +434,7 @@ CREATE INDEX IF NOT EXISTS idx_tag_distinct_pairs_b    ON tag_distinct_pairs(b_t
 CREATE INDEX IF NOT EXISTS idx_potential_pairs_distance ON potential_relation_pairs(skipped_at, distance, a_image_id);
 -- b-side seek for the resweep triggers; the a side rides the primary key.
 CREATE INDEX IF NOT EXISTS idx_potential_pairs_b        ON potential_relation_pairs(b_image_id);
+CREATE INDEX IF NOT EXISTS idx_image_plugin_data_key    ON image_plugin_data(plugin, key, num, text);
 CREATE INDEX IF NOT EXISTS idx_image_lookups_due        ON image_lookups(backend, next_due_at);
 -- Keeps the reconcile sweep proportional to in-flight rows, not the table.
 CREATE INDEX IF NOT EXISTS idx_image_lookups_inflight   ON image_lookups(queued_at) WHERE queued_at IS NOT NULL;

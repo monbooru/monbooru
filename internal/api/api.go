@@ -183,6 +183,10 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/images/autotag", h.auth(h.autotagImages))
 	mux.HandleFunc("POST /api/v1/images/{id}/autotag", h.auth(h.autotagImage))
 
+	mux.HandleFunc("PUT /api/v1/images/data/{key}", h.auth(h.putPluginData))
+	mux.HandleFunc("PUT /api/v1/images/{id}/data/{key}", h.auth(h.putImageData))
+	mux.HandleFunc("DELETE /api/v1/images/{id}/data/{key}", h.auth(h.deleteImageData))
+
 	mux.HandleFunc("GET /api/v1/images/{id}/file", h.auth(h.serveImageFile))
 	mux.HandleFunc("POST /api/v1/images/{id}/file", h.auth(h.bodyThenLock(h.replaceImageFile)))
 	mux.HandleFunc("GET /api/v1/images/{id}/still", h.auth(h.serveImageStill))

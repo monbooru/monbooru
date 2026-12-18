@@ -42,6 +42,7 @@ var exportedTables = []struct {
 	{"not_related_pairs", notRelatedPairRow{}, nil},
 	{"saved_searches", savedSearchRow{}, nil},
 	{"image_lookups", imageLookupRow{}, nil},
+	{"image_plugin_data", imagePluginDataRow{}, nil},
 }
 
 func TestExportCarriesEverySchemaColumn(t *testing.T) {

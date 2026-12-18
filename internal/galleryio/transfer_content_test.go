@@ -710,3 +710,18 @@ func TestTransferOneImage_TheTargetReDerivesImpliedTags(t *testing.T) {
 		t.Error("the transfer did not land a direct and leave b to the target's implication")
 	}
 }
+
+func TestTransferOneImage_CarriesPluginData(t *testing.T) {
+	src, dst := newGalleryPair(t)
+	img := seedRichImage(t, src)
+	if _, err := src.DB.Write.Exec(`INSERT INTO image_plugin_data (image_id, plugin, key, num, text)
+		VALUES (?1, 'quality', 'score', 0.5, NULL), (?1, 'quality', 'verdict', NULL, 'sharp')`, img.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, dst.DB, "image_plugin_data WHERE (key = 'score' AND num = 0.5) OR (key = 'verdict' AND text = 'sharp')"); n != 2 {
+		t.Errorf("the copy holds %d of the two values", n)
+	}
+}

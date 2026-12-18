@@ -178,7 +178,7 @@ type ScoredTag struct {
 // yields to one a person gave, and kept then holds its tag; a tag via gave
 // before takes its new confidence. An automatic one counts as a run of via.
 func (s *Service) AddScoredTags(imageID int64, list []ScoredTag, via string) (kept []int64, err error) {
-	return kept, s.inWriteTx(func(tx *sql.Tx) error {
+	err = s.inWriteTx(func(tx *sql.Tx) error {
 		ran := false
 		for _, t := range list {
 			if t.IsAuto {
@@ -209,6 +209,7 @@ func (s *Service) AddScoredTags(imageID int64, list []ScoredTag, via string) (ke
 		}
 		return stampAutoTaggedTx(tx, imageID, []string{via})
 	})
+	return kept, err
 }
 
 // manuallyRatedTx reports whether tagID is a rating and the image carries

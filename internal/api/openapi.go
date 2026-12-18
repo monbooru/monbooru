@@ -292,6 +292,7 @@ func buildSpec(baseURL string) map[string]any {
 					"is_inbox":             map[string]any{"type": "boolean", "description": "true = needs triage (sits in the inbox); false = curated. New ingests default to true."},
 					"is_missing":           map[string]any{"type": "boolean"},
 					"scheduled_lookup":     map[string]any{"type": "boolean", "description": "Whether the nightly online-booru lookup considers this image. Single-image GET only. Settable via PATCH /images/{id}; setting it true also resets an exhausted retry ladder."},
+					"data":                 map[string]any{"type": "object", "additionalProperties": dataValueSchema(), "description": "What plugins keep on the image, by PLUGIN.KEY; absent without any. q takes it as data:PLUGIN.KEY, data:PLUGIN.KEY:>0.4 or data:PLUGIN.KEY:text"},
 					"scheduled_lookup_ptr": map[string]any{"type": "boolean", "description": "The same opt-in for the nightly PTR lookup, which is free per image and has its own ladder. Single-image GET only, settable the same way."},
 					"lookup": map[string]any{
 						"type":        "object",
@@ -483,7 +484,7 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{
 						galleryParam(),
 						queryParam("q", "Search query (tag list, filters, wildcards)"),
-						queryParam("sort", "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id"),
+						queryParam("sort", "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id, data:PLUGIN.KEY (a plugin's data; an image without it goes last, and pages go by offset)"),
 						queryParam("order", "Sort order: asc, desc"),
 						queryParam("seed", "Random-sort seed for stable pagination when sort=random"),
 						queryParam("page", "Page number (1-based)"),
@@ -612,6 +613,40 @@ func buildSpec(baseURL string) map[string]any {
 						"tagger_name": map[string]any{"type": "string", "description": "Run only this tagger. Empty runs every tagger that applies."},
 					})),
 					autotagResponses("An id names no image")),
+			},
+			"/images/data/{key}": map[string]any{
+				"put": opBody("Write plugin data on images", "putPluginData",
+					[]map[string]any{pathParam("key", dataKeyDescription), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"values"}, map[string]any{
+						"values": map[string]any{"type": "object", "maxProperties": maxDataValues, "additionalProperties": dataValueSchema(), "description": "Image id to value. An unknown image is skipped"},
+					})),
+					map[string]any{
+						"200": map[string]any{"description": "Written", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"written"}, map[string]any{
+							"written": map[string]any{"type": "integer", "description": "Images that hold the value now"},
+						})}}},
+						"400": resp("No values", "#/components/schemas/Error"),
+						"403": resp("The token is no plugin's (no_plugin)", "#/components/schemas/Error"),
+						"422": resp("A bad key, id or value, over 10000 values (too_many_values), or a 33rd key for the plugin in the gallery (too_many_keys)", "#/components/schemas/Error"),
+					}),
+			},
+			"/images/{id}/data/{key}": map[string]any{
+				"put": opBody("Write plugin data on an image", "putImageData",
+					[]map[string]any{pathParam("id", "Image ID"), pathParam("key", dataKeyDescription), galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"value"}, map[string]any{"value": dataValueSchema()})),
+					map[string]any{
+						"204": map[string]any{"description": "Written"},
+						"403": resp("The token is no plugin's (no_plugin)", "#/components/schemas/Error"),
+						"404": resp("Image not found", "#/components/schemas/Error"),
+						"422": resp("A bad key or value, or a 33rd key for the plugin in the gallery (too_many_keys)", "#/components/schemas/Error"),
+					}),
+				"delete": op("Drop plugin data from an image", "deleteImageData",
+					[]map[string]any{pathParam("id", "Image ID"), pathParam("key", dataKeyDescription), galleryParam()},
+					map[string]any{
+						"204": map[string]any{"description": "The image holds no such value now"},
+						"403": resp("The token is no plugin's (no_plugin)", "#/components/schemas/Error"),
+						"404": resp("Image not found", "#/components/schemas/Error"),
+						"422": resp("A bad key", "#/components/schemas/Error"),
+					}),
 			},
 			"/images/{id}/move": map[string]any{
 				"post": opBody("Move or rename an image", "moveImage",
@@ -1412,7 +1447,7 @@ func declareRequestErrors(paths map[string]any) {
 				case p["name"] == "gallery":
 					scoped = true
 					reasons = append(reasons, "an unknown gallery (invalid_gallery)")
-				case p["in"] == "path":
+				case p["in"] == "path" && slices.Contains([]string{"id", "impliedID", "n"}, p["name"].(string)):
 					reasons = append(reasons, "a non-numeric "+p["name"].(string))
 				}
 			}
@@ -1462,6 +1497,12 @@ func op(summary, id string, params []map[string]any, responses map[string]any) m
 		m["parameters"] = params
 	}
 	return m
+}
+
+const dataKeyDescription = "A key of the calling plugin's own: a lower-case letter, then up to 31 of a-z, 0-9 and _"
+
+func dataValueSchema() map[string]any {
+	return map[string]any{"oneOf": []map[string]any{{"type": "number"}, {"type": "string", "maxLength": models.MaxDataText}}}
 }
 
 func idListSchema(desc string) map[string]any {

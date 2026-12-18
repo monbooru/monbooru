@@ -610,6 +610,11 @@ func (h *Handler) buildImageResponse(g *library.Gallery, imageID int64) (*imageR
 			resp.Annotations = append(resp.Annotations, aj)
 		}
 	}
+	if data, err := gallery.PluginDataForImages(g.DB, []int64{imageID}); err != nil {
+		logx.Warnf("buildImageResponse plugin data: %v", err)
+	} else {
+		resp.Data = data[imageID]
+	}
 	addLookupState(g, h.cfg().LookupBackends(g.Name), imageID, &resp)
 	return &resp, nil
 }
@@ -1313,10 +1318,16 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 		logx.Warnf("api searchImages alias load: %v", aliasErr)
 		aliasesByID = nil
 	}
+	dataByID, dataErr := gallery.PluginDataForImages(g.DB, ids)
+	if dataErr != nil {
+		logx.Warnf("api searchImages plugin data load: %v", dataErr)
+	}
 
 	images := make([]imageResponse, 0, len(result.Results))
 	for _, img := range result.Results {
-		images = append(images, makeImageResponse(g, img, tagsByID[img.ID], aliasesByID[img.ID]))
+		resp := makeImageResponse(g, img, tagsByID[img.ID], aliasesByID[img.ID])
+		resp.Data = dataByID[img.ID]
+		images = append(images, resp)
 	}
 
 	writePage(w, result.Page, result.Limit, result.Total, images)

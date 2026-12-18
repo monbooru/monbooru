@@ -384,7 +384,7 @@ func QuoteTag(name string) string {
 func Unreadable(query string) []string {
 	expr, out := parse(query)
 	WalkLeaves(expr, func(e Expr) bool {
-		if f, ok := e.(FilterExpr); ok && searchkw.IsOrdinal(f.Key) && filterBuilders[f.Key](&whereBuilder{}, f) == "1=0" {
+		if f, ok := e.(FilterExpr); ok && (searchkw.IsOrdinal(f.Key) || f.Key == dataFilterKey) && filterBuilders[f.Key](&whereBuilder{}, f) == "1=0" {
 			out = append(out, f.Key+":"+f.Val)
 		}
 		return true

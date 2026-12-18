@@ -19,7 +19,7 @@ import (
 
 type Query struct {
 	Expr        Expr
-	Sort        string // "newest" | "filesize" | "random" | "order" | "similarity" | "id"
+	Sort        string // "newest" | "filesize" | "random" | "order" | "similarity" | "id" | "data:PLUGIN.KEY"
 	Order       string // "asc" | "desc"
 	RandomSeed  int64
 	Page        int // 1-based
@@ -94,7 +94,7 @@ func Execute(ctx context.Context, src Source, q Query) (*models.SearchResult, er
 		walkLegs, walking = tagWalkLegs(src, q)
 	}
 
-	driverLegs, _ := pickAndDriverTag(database, q.Expr, q.Sort == "random")
+	driverLegs, _ := pickAndDriverTag(database, q.Expr, q.Sort == "random" || sortsByData(q.Sort))
 
 	// ids mostly rise with ingested_at, so a dense intersection's first pages
 	// sit in the newest page*limit*driverIDBoundMargin visible ids. asc wants
@@ -733,8 +733,8 @@ func ExecuteAdjacent(ctx context.Context, src Source, q Query, currentID int64) 
 	}
 
 	// No key column to seek on, so the neighbours come from the ranked list.
-	if q.Sort == "similarity" {
-		ids := similarityMatchIDs(ctx, src, q)
+	if q.Sort == "similarity" || sortsByData(q.Sort) {
+		ids := rankedMatchIDs(ctx, src, q)
 		if len(ids) == 0 {
 			return nil, nil, nil
 		}
@@ -883,8 +883,8 @@ func fanAdjacencyIDs(src Source, q Query) []int64 {
 func RankInQuery(ctx context.Context, src Source, q Query, currentID int64) (int, error) {
 	database := src.DB
 	// The cursor COUNT has no score column to compare against.
-	if q.Sort == "similarity" {
-		return slices.Index(similarityMatchIDs(ctx, src, q), currentID), nil
+	if q.Sort == "similarity" || sortsByData(q.Sort) {
+		return slices.Index(rankedMatchIDs(ctx, src, q), currentID), nil
 	}
 
 	// A lone leaf is materialised only while that is cheaper than the
@@ -939,6 +939,13 @@ func RankInQuery(ctx context.Context, src Source, q Query, currentID int64) (int
 	return rank, nil
 }
 
+func rankedMatchIDs(ctx context.Context, src Source, q Query) []int64 {
+	if q.Sort == "similarity" {
+		return similarityMatchIDs(ctx, src, q)
+	}
+	return dataMatchIDs(ctx, src, q)
+}
+
 func viewOrder(src Source, expr Expr, sort, order string, seed int64, collection string) (string, []any, tags.OverlapSeed, bool) {
 	switch {
 	case sort == "order" && collection != "":
@@ -949,6 +956,10 @@ func viewOrder(src Source, expr Expr, sort, order string, seed int64, collection
 			clause, args := similarityOrderClause(rankSeed, order)
 			return clause, args, rankSeed, true
 		}
+	}
+	if plugin, key, ok := DataSort(sort); ok {
+		clause, args := dataOrderClause(plugin, key, order)
+		return clause, args, tags.OverlapSeed{}, false
 	}
 	return buildOrder(sort, order, seed), nil, tags.OverlapSeed{}, false
 }

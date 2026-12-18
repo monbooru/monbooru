@@ -196,6 +196,8 @@ type imageResponse struct {
 	ScheduledLookup    *bool                 `json:"scheduled_lookup,omitempty"`
 	ScheduledLookupPTR *bool                 `json:"scheduled_lookup_ptr,omitempty"`
 	Lookup             map[string]lookupJSON `json:"lookup,omitempty"`
+
+	Data map[string]models.DataValue `json:"data,omitempty"`
 }
 
 type lookupJSON struct {

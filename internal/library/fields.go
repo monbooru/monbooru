@@ -5,6 +5,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
 )
 
@@ -32,6 +33,12 @@ func (cx *Gallery) SetFlag(ids []int64, flag gallery.ImageFlag, on bool) error {
 func (cx *Gallery) SetScheduledLookup(ids []int64, backends []string, on bool) error {
 	defer cx.InvalidateCaches()
 	return gallery.SetScheduledLookup(cx.DB, ids, backends, on)
+}
+
+// SetPluginData drops the caches once, however many images it writes.
+func (cx *Gallery) SetPluginData(plugin, key string, values map[int64]models.DataValue) (written int, err error) {
+	defer cx.InvalidateCaches()
+	return gallery.SetPluginData(cx.DB, plugin, key, values)
 }
 
 func (cx *Gallery) SetDimensions(ctx context.Context, id int64, width, height int) error {

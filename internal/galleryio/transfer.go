@@ -287,5 +287,5 @@ func transferProvenance(srcCx, dstCx gallery.Handle, srcID, dstID int64, note, o
 		                   is_favorited = MAX(is_favorited, ?) WHERE id = ?`, note, originalSource, isFav, dstID); err != nil {
 		return err
 	}
-	return nil
+	return gallery.CopyPluginData(srcCx.DB, dstCx.DB, srcID, dstID)
 }

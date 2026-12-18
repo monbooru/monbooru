@@ -1183,6 +1183,10 @@ func TestLoadExportRoundTripsEveryTableByteForByte(t *testing.T) {
 			{ImageID: 1, Backend: "saucenao", Attempts: 2, QueuedAt: str(at), JobID: i64(4), LastAt: str(at), LastResult: "hit", NextDueAt: str(at), PTRCursor: i64(8)},
 			{ImageID: 2, Backend: "ptr"},
 		},
+		ImagePluginData: []imagePluginDataRow{
+			{ImageID: 1, Plugin: "quality", Key: "score", Num: sql.NullFloat64{Float64: 0.25, Valid: true}},
+			{ImageID: 1, Plugin: "quality", Key: "verdict", Text: str("blurry")},
+		},
 	}
 	first := openIOTestDB(t)
 	if err := loadExport(t, first, doc); err != nil {
