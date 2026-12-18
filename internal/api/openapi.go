@@ -613,6 +613,38 @@ func buildSpec(baseURL string) map[string]any {
 					})),
 					autotagResponses("An id names no image")),
 			},
+			"/images/{id}/move": map[string]any{
+				"post": opBody("Move or rename an image", "moveImage",
+					[]map[string]any{pathParam("id", "Image ID"), galleryParam()},
+					jsonBodySchema(true, objectSchema(nil, map[string]any{
+						"folder": map[string]any{"type": "string", "description": "Destination folder relative to the gallery, or a template; empty is the gallery root, absent keeps the folder. Created when it does not exist"},
+						"name":   map[string]any{"type": "string", "description": "New file name, or a template; absent or empty keeps the name. The extension stays"},
+					})),
+					map[string]any{
+						"200": map[string]any{"description": "The file is there", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"path"}, map[string]any{
+							"path": map[string]any{"type": "string", "description": "The image's new canonical_path; a name already taken there is numbered"},
+						})}}},
+						"400": resp("Neither folder nor name", "#/components/schemas/Error"),
+						"404": resp("Image not found", "#/components/schemas/Error"),
+						"409": resp("Another background job is running", "#/components/schemas/Error"),
+						"422": resp("A folder outside the gallery, a name or a template monbooru refuses, or a missing file", "#/components/schemas/Error"),
+					}),
+			},
+			"/images/move": map[string]any{
+				"post": opBody("Move or rename several images", "moveImages",
+					[]map[string]any{galleryParam()},
+					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
+						"ids":      idListSchema("Image ids, in the order {n} counts; one that cannot be moved is counted as failed"),
+						"folder":   map[string]any{"type": "string", "description": "As on /images/{id}/move"},
+						"template": map[string]any{"type": "string", "description": "File name template; one without a token is numbered. One of folder and template is required"},
+					})),
+					map[string]any{
+						"202": resp("The move runs as one job", "#/components/schemas/JobStarted"),
+						"400": resp("No ids or over 1000, or neither folder nor template", "#/components/schemas/Error"),
+						"409": resp("Another background job is running", "#/components/schemas/Error"),
+						"422": resp("A folder outside the gallery, or a template monbooru refuses", "#/components/schemas/Error"),
+					}),
+			},
 			"/images/{id}/tags": map[string]any{
 				"get": op("List image tags", "listImageTags",
 					[]map[string]any{pathParam("id", "Image ID"), galleryParam()},

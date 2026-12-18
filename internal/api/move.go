@@ -1,0 +1,115 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/logx"
+)
+
+// refusedPlacement writes the refusal of a folder or a name monbooru
+// cannot use, or of a call that names neither.
+func refusedPlacement(w http.ResponseWriter, g *library.Gallery, p library.Placement, err error) bool {
+	if err == nil {
+		err = p.CheckFolder(g.Boundary())
+	}
+	if err == nil && p.Folder == nil && !p.Renames() {
+		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "a folder or a name is required")
+		return true
+	}
+	if err != nil {
+		contract.WriteError(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
+		return true
+	}
+	return false
+}
+
+func (h *Handler) moveImage(w http.ResponseWriter, r *http.Request) {
+	g, id, ok := h.galleryAndExistingID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Folder *string `json:"folder"`
+		Name   string  `json:"name"`
+	}
+	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+		return
+	}
+	p, err := library.ParsePlacement(body.Folder, body.Name, false)
+	if refusedPlacement(w, g, p, err) || !h.startJob(w, g, models.JobTypeMove) {
+		return
+	}
+	ctx := h.jobs.Context()
+	g.WaitIngests(ctx)
+	path, err := h.placeOne(ctx, g, p, 0, 1, id)
+	if err != nil {
+		h.jobs.Fail(err.Error())
+		contract.WriteError(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
+		return
+	}
+	h.jobs.Complete("Moved 1 image.")
+	contract.WriteJSON(w, http.StatusOK, map[string]any{"path": path})
+}
+
+func (h *Handler) placeOne(ctx context.Context, g *library.Gallery, p library.Placement, i, total int, id int64) (string, error) {
+	folder, name, err := g.Destination(ctx, p, i, total, id)
+	if err != nil {
+		return "", err
+	}
+	res, err := g.PlaceImage(id, folder, name)
+	if err != nil {
+		return "", err
+	}
+	return res.NewCanonicalPath, nil
+}
+
+func (h *Handler) moveImages(w http.ResponseWriter, r *http.Request) {
+	g, ok := h.resolveGallery(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		IDs      []int64 `json:"ids"`
+		Folder   *string `json:"folder"`
+		Template string  `json:"template"`
+	}
+	if !contract.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
+		return
+	}
+	p, err := library.ParsePlacement(body.Folder, body.Template, true)
+	if refusedPlacement(w, g, p, err) || !h.startJob(w, g, models.JobTypeMove) {
+		return
+	}
+	h.goJob(g, func(ctx context.Context) { h.runMove(ctx, g, p, body.IDs) })
+	writeJob(w, "move started")
+}
+
+func (h *Handler) runMove(ctx context.Context, g *library.Gallery, p library.Placement, ids []int64) {
+	total := len(ids)
+	h.jobs.Update(0, total, "moving…")
+	done, failed := 0, 0
+	for i, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		if _, err := h.placeOne(ctx, g, p, i, total, id); err != nil {
+			logx.Warnf("api: move %d: %v", id, err)
+			failed++
+			continue
+		}
+		done++
+		if (i+1)%25 == 0 {
+			h.jobs.Update(i+1, total, "moving…")
+		}
+	}
+	summary := fmt.Sprintf("Moved %d %s.", done, models.Plural(done, "image", "images"))
+	if failed > 0 {
+		summary = fmt.Sprintf("Moved %d %s, %d failed.", done, models.Plural(done, "image", "images"), failed)
+	}
+	h.jobs.Finish(nil, ctx.Err() != nil, fmt.Sprintf("move cancelled (%d/%d moved)", done, total), summary)
+}

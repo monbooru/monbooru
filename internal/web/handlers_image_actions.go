@@ -731,33 +731,21 @@ func (s *Server) placeImage(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
 	}
-	rawFolder, wantFolder := strings.TrimSpace(r.FormValue("folder")), r.Form.Has("folder")
-	rawName := strings.TrimSpace(r.FormValue("name"))
+	var rawFolder *string
+	if r.Form.Has("folder") {
+		v := r.FormValue("folder")
+		rawFolder = &v
+	}
 	inline := r.FormValue("inline") == "1"
-	folderTmpl, folderErr := gallery.ParseNameTemplate(rawFolder, gallery.ScopeMove)
-	nameTmpl, nameErr := gallery.ParseNameTemplate(rawName, gallery.ScopeRename)
+	p, parseErr := library.ParsePlacement(rawFolder, r.FormValue("name"), false)
 
 	s.singleImageMoveJob(w, r, func(id int64) (string, bool, error) {
-		if folderErr != nil {
-			return "", false, folderErr
+		if parseErr != nil {
+			return "", false, parseErr
 		}
-		if nameErr != nil {
-			return "", false, nameErr
-		}
-		var folder, name *string
-		if wantFolder {
-			rendered, err := s.renderName(r.Context(), folderTmpl, rawFolder, 0, 1, id)
-			if err != nil {
-				return "", false, err
-			}
-			folder = &rendered
-		}
-		if nameTmpl != nil {
-			rendered, err := s.renderName(r.Context(), nameTmpl, rawName, 0, 1, id)
-			if err != nil {
-				return "", false, err
-			}
-			name = &rendered
+		folder, name, err := s.active().Destination(r.Context(), p, 0, 1, id)
+		if err != nil {
+			return "", false, err
 		}
 		res, err := s.active().PlaceImage(id, folder, name)
 		if err != nil {

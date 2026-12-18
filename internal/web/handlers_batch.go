@@ -107,45 +107,35 @@ func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
 	}
-	targetFolder := strings.TrimSpace(r.FormValue("folder"))
-	wantFolder := r.Form.Has("folder")
-
-	folderTmpl, err := gallery.ParseNameTemplate(targetFolder, gallery.ScopeMoveBatch)
+	var folder *string
+	if r.Form.Has("folder") {
+		raw := r.FormValue("folder")
+		folder = &raw
+	}
+	p, err := library.ParsePlacement(folder, r.FormValue("name"), true)
+	if err == nil {
+		err = p.CheckFolder(s.boundary())
+	}
 	if err != nil {
 		flashStatus(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if wantFolder && !folderTmpl.HasTokens() {
-		if _, err := s.boundary().ResolveSubdir(targetFolder); err != nil {
-			flashStatus(w, http.StatusBadRequest, err.Error())
-			return
-		}
-	}
-	nameTmpl, err := gallery.ParseBatchRenameTemplate(strings.TrimSpace(r.FormValue("name")))
-	if err != nil {
-		flashStatus(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if !wantFolder && nameTmpl == nil {
+	if p.Folder == nil && !p.Renames() {
 		flashStatus(w, http.StatusBadRequest, "Name or folder required.")
 		return
 	}
 
-	folder := &targetFolder
-	if !wantFolder {
-		folder = nil
-	}
 	// The check takes its own job type so its end does not refresh the
 	// grid and drop the selection behind the open dialog. It walks the
 	// run's display order, so {n} matches.
 	if r.FormValue("check") == "1" {
 		s.startScopedJob(w, r, "batch-place-check", models.JobTypeCheck, true, func(ids []int64) {
-			s.runBatchPlaceCheck(ids, folder, folderTmpl, nameTmpl)
+			s.runBatchPlaceCheck(ids, p)
 		})
 		return
 	}
 	s.startScopedJob(w, r, "batch-place", models.JobTypeMove, true, func(ids []int64) {
-		s.runBatchPlace(ids, folder, folderTmpl, nameTmpl)
+		s.runBatchPlace(ids, p)
 	})
 }
 
@@ -170,13 +160,13 @@ func (s *Server) perImageLoop(ids []int64, verb, gerund string, op func(i int, i
 	return done, failed, false
 }
 
-func (s *Server) runBatchPlace(ids []int64, targetFolder *string, folderTmpl, nameTmpl *gallery.NameTemplate) {
+func (s *Server) runBatchPlace(ids []int64, p library.Placement) {
 	total := len(ids)
-	verb, gerund, _ := placeVerbs(targetFolder != nil, nameTmpl != nil)
+	verb, gerund, _ := placeVerbs(p.Folder != nil, p.Renames())
 	cx := s.active()
 	tally := newPlaceTally()
 	done, failed, cancelled := s.perImageLoop(ids, verb, gerund, func(i int, id int64) error {
-		folder, name, err := s.batchDestination(targetFolder, folderTmpl, nameTmpl, i, total, id)
+		folder, name, err := s.active().Destination(s.jobs.Context(), p, i, total, id)
 		if err != nil {
 			return err
 		}
@@ -247,12 +237,12 @@ func countEmptiedDirs(dirs map[string]struct{}) int {
 	return n
 }
 
-func (s *Server) runBatchPlaceCheck(ids []int64, targetFolder *string, folderTmpl, nameTmpl *gallery.NameTemplate) {
+func (s *Server) runBatchPlaceCheck(ids []int64, p library.Placement) {
 	total := len(ids)
 	planned := make(map[string]bool, total)
 	collisions := 0
 	done, failed, cancelled := s.perImageLoop(ids, "check", "checking", func(i int, id int64) error {
-		folder, name, err := s.batchDestination(targetFolder, folderTmpl, nameTmpl, i, total, id)
+		folder, name, err := s.active().Destination(s.jobs.Context(), p, i, total, id)
 		if err != nil {
 			return err
 		}
@@ -274,36 +264,6 @@ func (s *Server) runBatchPlaceCheck(ids []int64, targetFolder *string, folderTmp
 		summary += fmt.Sprintf(" %d could not be checked.", failed)
 	}
 	s.jobs.Finish(nil, cancelled, fmt.Sprintf("check cancelled (%d/%d checked)", done, total), summary)
-}
-
-func (s *Server) batchDestination(targetFolder *string, folderTmpl, nameTmpl *gallery.NameTemplate, i, total int, id int64) (folder, name *string, err error) {
-	if targetFolder != nil {
-		rendered, renderErr := s.renderName(s.jobs.Context(), folderTmpl, *targetFolder, i, total, id)
-		if renderErr != nil {
-			return nil, nil, renderErr
-		}
-		folder = &rendered
-	}
-	if nameTmpl != nil {
-		rendered, renderErr := s.renderName(s.jobs.Context(), nameTmpl, "", i, total, id)
-		if renderErr != nil {
-			return nil, nil, renderErr
-		}
-		name = &rendered
-	}
-	return folder, name, nil
-}
-
-func (s *Server) renderName(ctx context.Context, tmpl *gallery.NameTemplate, literal string, i, total int, id int64) (string, error) {
-	if !tmpl.HasTokens() {
-		return literal, nil
-	}
-	facts, err := s.active().NameFacts(ctx, id, 0, tmpl)
-	if err != nil {
-		return "", err
-	}
-	facts.N, facts.NWidth = i+1, max(len(strconv.Itoa(total)), 2)
-	return tmpl.Render(facts)
 }
 
 func (s *Server) batchTag(w http.ResponseWriter, r *http.Request) {

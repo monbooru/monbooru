@@ -178,6 +178,8 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/images/{id}/tags", h.auth(h.removeImageTags))
 	mux.HandleFunc("POST /api/v1/images/{id}/enrich", h.auth(h.enrichImage))
 	mux.HandleFunc("POST /api/v1/images/{id}/fetch-status", h.auth(h.fetchStatusReport))
+	mux.HandleFunc("POST /api/v1/images/move", h.auth(h.moveImages))
+	mux.HandleFunc("POST /api/v1/images/{id}/move", h.auth(h.moveImage))
 	mux.HandleFunc("POST /api/v1/images/autotag", h.auth(h.autotagImages))
 	mux.HandleFunc("POST /api/v1/images/{id}/autotag", h.auth(h.autotagImage))
 
