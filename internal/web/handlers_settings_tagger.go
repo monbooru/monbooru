@@ -980,7 +980,7 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, err error) {
-	var ir *installRefusal
+	var ir *refusal
 	var se *worker.StatusError
 	msg := "Could not delete " + name + " from " + on + ": " + err.Error()
 	switch {

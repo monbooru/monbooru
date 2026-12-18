@@ -229,9 +229,9 @@ func (s *Server) installWorkers() []installWorker {
 		if iw.Catalog == nil {
 			iw.Catalog = []worker.CatalogEntry{}
 		}
-		iw.Models = modelStates(v.Models, iw.Catalog, enabled, func(m string) string { return s.failing(v.Name, m) })
+		iw.Models = modelStates(slices.Concat(v.Models, v.Others), iw.Catalog, enabled, func(m string) string { return s.failing(v.Name, m) })
 		for i, m := range iw.Models {
-			if m.Reason == "" && !m.Enabled && s.signed.Withdraws("taggers", m.Name) {
+			if m.Reason == "" && !m.Enabled && s.signed.Withdraws(worker.RegistryDir(m.Kind), m.Name) {
 				iw.Models[i].Reason = contract.ReasonWithdrawn
 			}
 		}
@@ -247,7 +247,12 @@ func (s *Server) installWorkers() []installWorker {
 func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled map[string]bool, failed func(string) string) []contract.InstallModel {
 	out := []contract.InstallModel{}
 	for _, m := range models {
-		im := contract.InstallModel{Name: m.Name, State: contract.InstallInstalled, Enabled: enabled[m.Name]}
+		im := contract.InstallModel{Name: m.Name, State: contract.InstallInstalled}
+		if m.Kind == "" || m.Kind == worker.KindTagger {
+			im.Enabled = enabled[m.Name]
+		} else {
+			im.Kind = m.Kind
+		}
 		if why := failed(m.Name); why != "" {
 			im.State, im.Reason = contract.InstallFailing, why
 		}
@@ -408,18 +413,19 @@ var installIdle = 60 * time.Second
 // installWake bounds the wait for an on-demand worker to come up.
 var installWake = 9 * time.Minute
 
-type installRefusal struct {
+// refusal is an answer a step of a handler decides and its caller writes.
+type refusal struct {
 	status int
 	code   string
 	msg    string
 }
 
-func (e *installRefusal) Error() string { return e.msg }
+func (e *refusal) Error() string { return e.msg }
 
 // writeInstallError writes a refusal as it is and a worker's answer through
 // workerAnswer.
 func writeInstallError(w http.ResponseWriter, name string, err error) {
-	var ir *installRefusal
+	var ir *refusal
 	if errors.As(err, &ir) {
 		contract.WriteError(w, ir.status, ir.code, ir.msg)
 		return
@@ -431,20 +437,20 @@ func writeInstallError(w http.ResponseWriter, name string, err error) {
 // and M's files, and gets W up, before anything reaches the worker.
 func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool) (pool *tagger.Pool, wv tagger.WorkerView, ok bool) {
 	pool, wv, entry, err := findTarget(r.PathValue("worker"), r.PathValue("model"), file)
-	var ir *installRefusal
+	var ir *refusal
 	if file && errors.As(err, &ir) && ir.code == "unknown_model" {
-		switch b, kerr := s.signed.Tagger(r.PathValue("model")); {
+		switch b, kerr := s.signed.Model(r.PathValue("model")); {
 		case kerr == nil:
-			pool, wv, entry, err = passTagger(r.Context(), wv, r.PathValue("model"), b, "to take a tagger its release does not list")
+			pool, wv, entry, err = passModel(r.Context(), wv, r.PathValue("model"), b, "to take a model its release does not list")
 		case errors.Is(kerr, manifest.ErrStale):
-			err = &installRefusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
+			err = &refusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
 		}
 	}
 	if err == nil && file && !slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.Filename == r.PathValue("file") }) {
-		err = &installRefusal{http.StatusNotFound, "unknown_file", fmt.Sprintf("%s/%s has no file %q", wv.Name, entry.Name, r.PathValue("file"))}
+		err = &refusal{http.StatusNotFound, "unknown_file", fmt.Sprintf("%s/%s has no file %q", wv.Name, entry.Name, r.PathValue("file"))}
 	}
 	if err == nil && file && r.ContentLength < 0 {
-		err = &installRefusal{http.StatusLengthRequired, "length_required", "send the file's length"}
+		err = &refusal{http.StatusLengthRequired, "length_required", "send the file's length"}
 	}
 	if err == nil {
 		err = readyTarget(r.Context(), pool, wv)
@@ -462,14 +468,14 @@ func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView,
 	pool := tagger.CurrentPool()
 	i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == name })
 	if i < 0 {
-		return nil, tagger.WorkerView{}, worker.CatalogEntry{}, &installRefusal{http.StatusNotFound, "unknown_worker", fmt.Sprintf("no worker %q", name)}
+		return nil, tagger.WorkerView{}, worker.CatalogEntry{}, &refusal{http.StatusNotFound, "unknown_worker", fmt.Sprintf("no worker %q", name)}
 	}
 	wv := pool.Workers()[i]
 	catalog := pool.WorkerCatalog(name)
 	j := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == model })
-	inModels := slices.ContainsFunc(wv.Models, func(m worker.Model) bool { return m.Name == model })
+	inModels := slices.ContainsFunc(slices.Concat(wv.Models, wv.Others), func(m worker.Model) bool { return m.Name == model })
 	if j < 0 && (file || !inModels) {
-		return nil, wv, worker.CatalogEntry{}, &installRefusal{http.StatusNotFound, "unknown_model", fmt.Sprintf("%s lists no model %q", name, model)}
+		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusNotFound, "unknown_model", fmt.Sprintf("%s lists no model %q", name, model)}
 	}
 	var entry worker.CatalogEntry
 	if j >= 0 {
@@ -478,10 +484,10 @@ func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView,
 	return pool, wv, entry, nil
 }
 
-// passTagger sends a tagger's registry files, with the signed manifest, to
+// passModel sends a model's registry files, with the signed manifest, to
 // a worker, then reads the worker's catalog again; tooOld ends the refusal
 // of a worker without the route.
-func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manifest.Bundle, tooOld string) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
+func passModel(ctx context.Context, wv tagger.WorkerView, model string, b manifest.Bundle, tooOld string) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
 	pool := tagger.CurrentPool()
 	if err := readyTarget(ctx, pool, wv); err != nil {
 		return nil, wv, worker.CatalogEntry{}, err
@@ -493,7 +499,7 @@ func passTagger(ctx context.Context, wv tagger.WorkerView, model string, b manif
 	client, _ := pool.InstallClient(wv.Name)
 	switch err := client.PutRegistry(ctx, data); {
 	case lacksRegistry(err):
-		return nil, wv, worker.CatalogEntry{}, &installRefusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 " + tooOld}
+		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 " + tooOld}
 	case err != nil:
 		return nil, wv, worker.CatalogEntry{}, err
 	}
@@ -514,14 +520,14 @@ func lacksRegistry(err error) bool {
 func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) error {
 	switch installWorkerState(wv) {
 	case contract.WorkerPaused:
-		return &installRefusal{http.StatusConflict, "worker_paused", wv.Name + " is paused"}
+		return &refusal{http.StatusConflict, "worker_paused", wv.Name + " is paused"}
 	case contract.WorkerOffline:
-		return &installRefusal{http.StatusConflict, "worker_offline", wv.Name + " does not answer"}
+		return &refusal{http.StatusConflict, "worker_offline", wv.Name + " does not answer"}
 	case contract.WorkerAsleep:
 		ctx, cancel := context.WithTimeout(ctx, installWake)
 		defer cancel()
 		if err := pool.Wake(ctx, []string{wv.Name}, nil); err != nil {
-			return &installRefusal{http.StatusGatewayTimeout, "worker_asleep", wv.Name + " did not come up: " + err.Error()}
+			return &refusal{http.StatusGatewayTimeout, "worker_asleep", wv.Name + " did not come up: " + err.Error()}
 		}
 	}
 	return nil
@@ -614,19 +620,19 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) installModelRegistry(w http.ResponseWriter, r *http.Request) {
 	model := r.PathValue("model")
 	_, wv, _, err := findTarget(r.PathValue("worker"), model, false)
-	var ir *installRefusal
+	var ir *refusal
 	if errors.As(err, &ir) && ir.code == "unknown_worker" {
 		writeInstallError(w, wv.Name, err)
 		return
 	}
-	b, err := s.signed.Tagger(model)
+	b, err := s.signed.Model(model)
 	switch {
 	case errors.Is(err, manifest.ErrStale):
-		err = &installRefusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
+		err = &refusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
 	case err != nil:
-		err = &installRefusal{http.StatusConflict, "not_kept", "no registry files of " + model + " are kept here: monloader sends them with the manifest first"}
+		err = &refusal{http.StatusConflict, "not_kept", "no registry files of " + model + " are kept here: monloader sends them with the manifest first"}
 	default:
-		_, _, _, err = passTagger(r.Context(), wv, model, b, "to update a tagger's registry files")
+		_, _, _, err = passModel(r.Context(), wv, model, b, "to update a model's registry files")
 	}
 	if err != nil {
 		writeInstallError(w, wv.Name, err)
@@ -654,7 +660,7 @@ func (s *Server) installModelCheck(w http.ResponseWriter, r *http.Request) {
 	contract.WriteJSON(w, http.StatusOK, contract.InstallCheck{OK: true})
 }
 
-// checkPicture is the built-in picture a check tags.
+// checkPicture is the built-in picture a check runs the model on.
 var checkPicture = sync.OnceValue(func() image.Image {
 	data, _ := fs.ReadFile(webFS.FS, "static/mascot-hello.png")
 	img, err := png.Decode(bytes.NewReader(data))
@@ -686,8 +692,22 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 // removeModel removes model from the worker name through remove, holding
 // the job runner's reservation so no job sends it frames meanwhile. An
 // enabled tagger whose last working copy goes is turned off, and off says
-// so; its entry goes once no other worker holds it.
+// so; its entry goes once no other worker holds it. A model of another kind
+// takes part in no job, but may run for a plugin.
 func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model string, remove func() error) (off bool, err error) {
+	if pool.Upscales(name, model) {
+		return false, &refusal{http.StatusConflict, worker.CodeInUse, name + " runs " + model + " for a plugin now"}
+	}
+	if slices.ContainsFunc(pool.Workers(), func(v tagger.WorkerView) bool {
+		return v.Name == name && slices.ContainsFunc(v.Others, func(m worker.Model) bool { return m.Name == model })
+	}) {
+		if err := remove(); err != nil {
+			return false, err
+		}
+		pool.SetFailing(name, model, "")
+		pool.Refresh(ctx)
+		return false, nil
+	}
 	others, holders := 0, 0
 	for _, v := range pool.Workers() {
 		i := slices.IndexFunc(v.Models, func(m worker.Model) bool { return m.Name == model })
@@ -702,7 +722,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 	last := s.taggerEnabled()[model] && others == 0
 	res, err := s.jobs.Reserve()
 	if err != nil {
-		return false, &installRefusal{http.StatusConflict, "job_running", "a job is running; try again when it finishes"}
+		return false, &refusal{http.StatusConflict, "job_running", "a job is running; try again when it finishes"}
 	}
 	defer res.Release()
 	if err := remove(); err != nil {
@@ -721,7 +741,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 		}
 		return nil
 	}); err != nil {
-		return false, &installRefusal{http.StatusInternalServerError, "internal_error", err.Error()}
+		return false, &refusal{http.StatusInternalServerError, "internal_error", err.Error()}
 	}
 	return last, nil
 }

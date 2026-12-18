@@ -74,7 +74,7 @@ func (p *Pool) Failing(name, model string) string {
 	return ""
 }
 
-// CheckModel tags picture with model on the named worker alone.
+// CheckModel runs picture through model on the named worker alone.
 func (p *Pool) CheckModel(ctx context.Context, name, model string, picture image.Image) error {
 	p.mu.Lock()
 	w := p.find(name)
@@ -82,15 +82,19 @@ func (p *Pool) CheckModel(ctx context.Context, name, model string, picture image
 		p.mu.Unlock()
 		return fmt.Errorf("no worker %s", name)
 	}
-	i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == model })
+	all := slices.Concat(w.cache.Models, w.cache.Others)
+	i := slices.IndexFunc(all, func(m worker.Model) bool { return m.Name == model })
 	if i < 0 {
 		p.mu.Unlock()
 		return fmt.Errorf("%s does not hold %s", name, model)
 	}
-	m, client := w.cache.Models[i], w.client
+	m, client := all[i], w.client
 	p.mu.Unlock()
 	if !m.Ready {
 		return errors.New(m.Reason)
+	}
+	if m.Kind == worker.KindUpscaler {
+		return p.checkUpscaler(ctx, w, m, picture)
 	}
 	frame := rgb8(padAndResize(picture, m.Input.Size, m.Input.Fill))
 	resp, err := client.Tag(ctx, worker.TagRequest{Models: []string{model}, Priority: worker.PriorityInteractive, Frames: worker.FrameSpec{Size: m.Input.Size}}, [][]byte{frame})

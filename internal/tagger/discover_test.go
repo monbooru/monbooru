@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 func TestDiscoverTaggers_OneListOfWhatWorkersHoldAndTheConfigNames(t *testing.T) {
@@ -76,6 +77,7 @@ func TestDiscoverTaggers_OnlyATaggersModelIsOne(t *testing.T) {
 	f := useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("a")}, fakeModel{name: "old", labels: labelsOf("a")}, fakeModel{name: "realesrgan-x4"})
 	f.Mu.Lock()
 	f.Models[1].Kind, f.Models[2].Kind = "", "upscaler"
+	f.Catalog = []worker.CatalogEntry{{Name: "wd"}, {Name: "realesrgan-x4", Kind: "upscaler", Scale: 4}, {Name: "joytag", Kind: "tagger"}}
 	f.Mu.Unlock()
 	CurrentPool().Refresh(context.Background())
 	var names []string
@@ -91,6 +93,16 @@ func TestDiscoverTaggers_OnlyATaggersModelIsOne(t *testing.T) {
 	w := CurrentPool().Workers()[0]
 	if len(w.Others) != 1 || w.Others[0].Name != "realesrgan-x4" {
 		t.Errorf("others = %+v, want the upscaler", w.Others)
+	}
+	names = nil
+	for _, e := range LoadCatalog() {
+		names = append(names, e.Name)
+	}
+	if !slices.Equal(names, []string{"wd", "joytag"}) {
+		t.Errorf("taggers offered = %v, want no upscaler", names)
+	}
+	if all := CurrentPool().WorkerCatalog("fake"); len(all) != 3 {
+		t.Errorf("the worker's own catalog = %+v, want all three", all)
 	}
 }
 

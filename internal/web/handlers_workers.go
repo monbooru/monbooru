@@ -122,6 +122,8 @@ func workerState(v tagger.WorkerView) (dot, state string) {
 			return "down", "offline"
 		}
 		return "down", "offline since " + v.DownSince.Local().Format("15:04")
+	case v.Upscaling:
+		return "ok", "upscaling"
 	case v.InUse || v.Info.Busy:
 		return "ok", "tagging"
 	case v.Standby:
@@ -136,6 +138,8 @@ func onDemandState(v tagger.WorkerView) (dot, state string) {
 	switch {
 	case v.Waking:
 		return "paused", "starting"
+	case v.Upscaling:
+		return "ok", "upscaling"
 	case v.InUse:
 		return "ok", "tagging"
 	case v.Checked && !v.Up:

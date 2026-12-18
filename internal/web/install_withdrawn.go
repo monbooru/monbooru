@@ -52,7 +52,7 @@ func (s *Server) turnOffWithdrawn() {
 const passTimeout = 10 * time.Second
 
 // passManifest sends a newer manifest, without files, to each worker
-// online, which drops a received tagger it withdraws from its catalog. A
+// online, which drops a received model it withdraws from its catalog. A
 // worker without the route, or one that does not answer, is left out.
 func (s *Server) passManifest(ctx context.Context, signed manifest.Signed) {
 	data, err := json.Marshal(manifest.Bundle{Signed: signed, Files: map[string][]byte{}})

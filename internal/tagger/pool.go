@@ -59,6 +59,12 @@ type poolWorker struct {
 	checked   bool
 	downSince time.Time
 	inUse     int
+	// upscaling counts the upscales monbooru has on the worker, by model;
+	// they take none of the slots the tag calls are counted on.
+	upscaling map[string]int
+	// letIn is when an upscale last went ahead of the tag calls for having
+	// waited too long.
+	letIn     time.Time
 	format    string
 	seenSaved time.Time
 	// waking is a job starting an on-demand worker.
@@ -479,9 +485,11 @@ func describe(ctx context.Context, c worker.Client, prev workerCache) (workerCac
 }
 
 // A worker that names no kind holds taggers alone.
+func isTagger(kind string) bool { return kind == "" || kind == worker.KindTagger }
+
 func splitKinds(models []worker.Model) (taggers, others []worker.Model) {
 	for _, m := range models {
-		if m.Kind == "" || m.Kind == worker.KindTagger {
+		if isTagger(m.Kind) {
 			taggers = append(taggers, m)
 		} else {
 			others = append(others, m)
@@ -491,16 +499,19 @@ func splitKinds(models []worker.Model) (taggers, others []worker.Model) {
 }
 
 type WorkerView struct {
-	Name      string
-	URL       string
-	Local     bool
-	Paused    bool
-	OnDemand  bool
-	Waking    bool
-	Up        bool
-	Checked   bool
-	Standby   bool
+	Name     string
+	URL      string
+	Local    bool
+	Paused   bool
+	OnDemand bool
+	Waking   bool
+	Up       bool
+	Checked  bool
+	Standby  bool
+	// InUse is a tag call or an upscale on the worker, Upscaling no tag call
+	// among them.
 	InUse     bool
+	Upscaling bool
 	DownSince time.Time
 	Info      worker.Info
 	Models    []worker.Model
@@ -518,7 +529,8 @@ func (p *Pool) Workers() []WorkerView {
 	for _, w := range p.workers {
 		v := WorkerView{
 			Name: w.def.Name, URL: w.def.URL, Local: w.def.Local, Paused: w.def.Paused, OnDemand: w.def.OnDemand, Waking: w.waking,
-			Up: w.up, Checked: w.checked, Standby: p.standsBy(w), InUse: w.inUse > 0,
+			Up: w.up, Checked: w.checked, Standby: p.standsBy(w), InUse: w.inUse > 0 || len(w.upscaling) > 0,
+			Upscaling: w.inUse == 0 && len(w.upscaling) > 0,
 			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Others: slices.Clone(w.cache.Others), Seen: w.cache.Seen,
 		}
 		for _, m := range w.cache.Models {
@@ -579,7 +591,7 @@ func (p *Pool) held() ([]string, map[string]*heldModel) {
 	}
 	for _, w := range p.workers {
 		for i, e := range w.cache.Catalog {
-			if h, ok := out[e.Name]; ok && h.catalog == nil {
+			if h, ok := out[e.Name]; ok && h.catalog == nil && isTagger(e.Kind) {
 				h.catalog = &w.cache.Catalog[i]
 			}
 		}
@@ -615,15 +627,15 @@ func CallKey(name string) string {
 	return fmt.Sprintf("%d-%d-%d-%d", h.model.Input.Size, h.model.Input.Fill[0], h.model.Input.Fill[1], h.model.Input.Fill[2])
 }
 
-// Catalog is every worker's catalog, by name, the first worker's entry
-// for a name the others repeat.
+// Catalog is the taggers of every worker's catalog, by name, the first
+// worker's entry for a name the others repeat.
 func (p *Pool) Catalog() []worker.CatalogEntry {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []worker.CatalogEntry
 	for _, w := range p.workers {
 		for _, e := range w.cache.Catalog {
-			if !slices.ContainsFunc(out, func(o worker.CatalogEntry) bool { return o.Name == e.Name }) {
+			if isTagger(e.Kind) && !slices.ContainsFunc(out, func(o worker.CatalogEntry) bool { return o.Name == e.Name }) {
 				out = append(out, e)
 			}
 		}
@@ -631,8 +643,8 @@ func (p *Pool) Catalog() []worker.CatalogEntry {
 	return out
 }
 
-// WorkerCatalog is one worker's catalog as it last answered, nil when it
-// never did.
+// WorkerCatalog is one worker's catalog as it last answered, models of every
+// kind, nil when it never did.
 func (p *Pool) WorkerCatalog(name string) []worker.CatalogEntry {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1076,7 +1088,7 @@ func (p *Pool) reading() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, w := range p.workers {
-		if w.up && slices.ContainsFunc(w.cache.Models, func(m worker.Model) bool { return m.Reason == reasonReading }) {
+		if w.up && slices.ContainsFunc(slices.Concat(w.cache.Models, w.cache.Others), func(m worker.Model) bool { return m.Reason == reasonReading }) {
 			return true
 		}
 	}

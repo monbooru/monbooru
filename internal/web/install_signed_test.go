@@ -219,7 +219,7 @@ func TestAnOlderWorkerIsToldItNeedsANewerMonworker(t *testing.T) {
 	_, priv := useTestKey(t, srv)
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024))), http.StatusNoContent)
 	w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "NAS needs monworker v1.1.0 to take a tagger its release does not list") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "NAS needs monworker v1.1.0 to take a model its release does not list") {
 		t.Errorf("an older worker: %d %s", w.Code, w.Body.String())
 	}
 	f.Mu.Lock()
@@ -367,4 +367,62 @@ func TestAnUpdateCarriesTheWorkersRefusals(t *testing.T) {
 	if w := send(srv, "POST", updatePath, tok.monloader, nil); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"stale_manifest"`) {
 		t.Errorf("a stale kept manifest: %d %s", w.Code, w.Body.String())
 	}
+}
+
+func upscalerBundle(size int64) map[string]string {
+	return map[string]string{
+		"upscalers/new-x4/model.json": fmt.Sprintf(`{"version":1,"kind":"upscaler","scale":4,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":%d,"sha256":%q}]}`, size, sumOf(zeros{}, size)),
+		"plugins/simple-edit.json":    pluginJSON([]byte("x")),
+	}
+}
+
+func TestAnUpscalerInstallsAndIsRemovedAsATagger(t *testing.T) {
+	const path = "/api/v1/install/workers/NAS/models/new-x4"
+	srv, tok, f := installPool(t, 1024)
+	_, priv := useTestKey(t, srv)
+	var got manifest.Bundle
+	f.Mu.Lock()
+	f.Registry = func(body []byte) error {
+		if err := json.Unmarshal(body, &got); err != nil {
+			return err
+		}
+		var doc worker.ModelFile
+		if err := json.Unmarshal(got.Files["upscalers/new-x4/model.json"], &doc); err != nil {
+			return err
+		}
+		f.Catalog = append(f.Catalog, doc.Entry("new-x4"))
+		return nil
+	}
+	f.Mu.Unlock()
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, upscalerBundle(1024))), http.StatusNoContent)
+	mustCode(t, put(srv, path+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024), http.StatusNoContent)
+	if len(got.Files) != 1 {
+		t.Errorf("the worker got %d files, want the upscaler's alone", len(got.Files))
+	}
+	mustCode(t, send(srv, "POST", path+"/registry", tok.monloader, nil), http.StatusNoContent)
+	f.Mu.Lock()
+	f.Models = append(f.Models, worker.Model{Name: "new-x4", Kind: worker.KindUpscaler, Scale: 4, Digest: "d", Ready: true})
+	f.Mu.Unlock()
+	check := send(srv, "POST", path+"/check", tok.monloader, nil)
+	mustCode(t, check, http.StatusOK)
+	if strings.TrimSpace(check.Body.String()) != `{"ok":true}` || len(f.Calls) != 0 {
+		t.Errorf("check = %s, %d tag calls", check.Body.String(), len(f.Calls))
+	}
+	state := send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String()
+	wantIn(t, state, `{"name":"new-x4","kind":"upscaler","state":"installed","enabled":false}`)
+	wantIn(t, state, `{"name":"wd-swinv2","state":"installed","enabled":true}`)
+	for _, tg := range srv.cfgSnapshot().Tagger.Taggers {
+		if tg.Name == "new-x4" {
+			t.Error("the upscaler was enabled as a tagger")
+		}
+	}
+
+	up, err := tagger.CurrentPool().TakeUpscaler("new-x4", tagger.UpscaleAsk{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	refusedWith(t, send(srv, "POST", path+"/remove", tok.monloader, nil), http.StatusConflict, "in_use")
+	up.Release()
+	mustCode(t, send(srv, "POST", path+"/remove", tok.monloader, nil), http.StatusNoContent)
+	wantNotIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"kind":"upscaler","state"`)
 }

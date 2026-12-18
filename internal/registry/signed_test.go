@@ -93,10 +93,10 @@ func TestAKeptManifestThatWentStaleNoLongerVouches(t *testing.T) {
 	if _, err := s.Plugin("b", "linux_amd64"); !errors.Is(err, manifest.ErrNotListed) {
 		t.Errorf("a plugin it does not list: %v", err)
 	}
-	if _, err := s.Tagger("t"); !errors.Is(err, manifest.ErrStale) {
+	if _, err := s.Model("t"); !errors.Is(err, manifest.ErrStale) {
 		t.Errorf("a stale manifest's tagger: %v", err)
 	}
-	if _, err := s.Tagger("u"); !errors.Is(err, manifest.ErrNotListed) {
+	if _, err := s.Model("u"); !errors.Is(err, manifest.ErrNotListed) {
 		t.Errorf("a tagger it does not hold: %v", err)
 	}
 }

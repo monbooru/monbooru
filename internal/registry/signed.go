@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/manifest"
+	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
 // Signed keeps the newest manifest monloader passed and the registry files
@@ -125,14 +126,23 @@ func (s *Signed) Plugin(name, platform string) (contract.PluginAsset, error) {
 	return a, nil
 }
 
-// Tagger is the kept manifest with tagger name's registry files, for a
-// worker, while the kept manifest is fresh.
-func (s *Signed) Tagger(name string) (manifest.Bundle, error) {
+var modelKinds = []string{worker.KindTagger, worker.KindUpscaler}
+
+// Model is the kept manifest with the registry files of the model name, a
+// tagger or an upscaler, for a worker, while the kept manifest is fresh.
+func (s *Signed) Model(name string) (manifest.Bundle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prefix := "taggers/" + name + "/"
-	if _, ok := s.kept.Files[prefix+"model.json"]; !ok {
-		return manifest.Bundle{}, fmt.Errorf("%smodel.json: %w", prefix, manifest.ErrNotListed)
+	prefix := ""
+	for _, kind := range modelKinds {
+		dir := worker.RegistryDir(kind) + "/" + name + "/"
+		if _, ok := s.kept.Files[dir+"model.json"]; ok {
+			prefix = dir
+			break
+		}
+	}
+	if prefix == "" {
+		return manifest.Bundle{}, fmt.Errorf("the model.json of %s: %w", name, manifest.ErrNotListed)
 	}
 	if err := s.m.Fresh(time.Now()); err != nil {
 		return manifest.Bundle{}, err
