@@ -166,6 +166,64 @@ func (s *Service) AddTagsToOneImage(imageID int64, tagIDs []int64, via string) (
 	})
 }
 
+// ScoredTag is a tag a caller gives with its confidence, as an auto-tagger
+// does when IsAuto.
+type ScoredTag struct {
+	TagID      int64
+	Confidence *float64
+	IsAuto     bool
+}
+
+// AddScoredTags adds list to one image under via. An automatic rating
+// yields to one a person gave, and kept then holds its tag; a tag via gave
+// before takes its new confidence. An automatic one counts as a run of via.
+func (s *Service) AddScoredTags(imageID int64, list []ScoredTag, via string) (kept []int64, err error) {
+	return kept, s.inWriteTx(func(tx *sql.Tx) error {
+		ran := false
+		for _, t := range list {
+			if t.IsAuto {
+				ran = true
+				rated, err := manuallyRatedTx(tx, imageID, t.TagID, s.ratingCatID)
+				if err != nil {
+					return err
+				}
+				if rated {
+					kept = append(kept, t.TagID)
+					continue
+				}
+			}
+			if _, _, _, err := addOneTagTx(tx, imageID, t.TagID, t.IsAuto, t.Confidence, via, s.ratingCatID); err != nil {
+				return err
+			}
+			if t.Confidence == nil {
+				continue
+			}
+			if _, err := tx.Exec(`UPDATE image_tags SET confidence = ?
+				 WHERE image_id = ? AND tag_id = ? AND is_implied = 0 AND is_auto = ? AND tagger_name = ?`,
+				*t.Confidence, imageID, t.TagID, t.IsAuto, via); err != nil {
+				return err
+			}
+		}
+		if !ran {
+			return nil
+		}
+		return stampAutoTaggedTx(tx, imageID, []string{via})
+	})
+}
+
+// manuallyRatedTx reports whether tagID is a rating and the image carries
+// one that no tagger gave.
+func manuallyRatedTx(tx *sql.Tx, imageID, tagID, ratingCatID int64) (bool, error) {
+	if ratingCatID == 0 {
+		return false, nil
+	}
+	var rated bool
+	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM tags WHERE id = ?1 AND category_id = ?3)
+		AND EXISTS (SELECT 1 FROM image_tags it JOIN tags t ON t.id = it.tag_id
+		 WHERE it.image_id = ?2 AND t.category_id = ?3 AND it.is_auto = 0)`, tagID, imageID, ratingCatID).Scan(&rated)
+	return rated, err
+}
+
 type SyncResult struct {
 	Added        int
 	Retired      int

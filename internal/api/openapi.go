@@ -623,11 +623,20 @@ func buildSpec(baseURL string) map[string]any {
 					}),
 				"post": opBody("Add tags to image", "addImageTags",
 					[]map[string]any{pathParam("id", "Image ID"), galleryParam()},
-					jsonBodySchema(true, objectSchema([]string{"tags"}, map[string]any{
+					jsonBodySchema(true, objectSchema(nil, map[string]any{
 						"tags": map[string]any{
 							"type":        "array",
 							"items":       map[string]any{"type": "string"},
-							"description": "Tag names to add",
+							"description": "Tag names to add; one of tags and items is required",
+						},
+						"items": map[string]any{
+							"type":        "array",
+							"description": "Tags to add with what the caller knows of them; a tag the same via gave before takes its new confidence",
+							"items": objectSchema([]string{"name"}, map[string]any{
+								"name":       map[string]any{"type": "string"},
+								"confidence": map[string]any{"type": "number", "minimum": 0, "maximum": 1},
+								"is_auto":    map[string]any{"type": "boolean", "description": "Adds it as an auto-tagger's: needs confidence, counts the image as auto-tagged, goes with Remove auto tags, and as a rating yields to one no tagger gave"},
+							}),
 						},
 						"via": map[string]any{
 							"type":        "string",
@@ -637,7 +646,7 @@ func buildSpec(baseURL string) map[string]any {
 					map[string]any{
 						"400": resp("Invalid request (invalid JSON, no tags, or a malformed via)", "#/components/schemas/Error"),
 						"404": resp("Image not found", "#/components/schemas/Error"),
-						"422": resp("via starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
+						"422": resp("An item without a name, with is_auto and no confidence, or with one outside 0 to 1; or a via that starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 						"200": map[string]any{
 							"description": "Bare TagArray on success; wrapped in {tags, tag_warnings?, rejected_tags?} when any tag failed validation or a name is rejected in the gallery.",

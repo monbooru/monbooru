@@ -4375,3 +4375,88 @@ func TestListImages_CarriesAliasesAndTaggerName(t *testing.T) {
 		t.Errorf("tag_sources[red_hair] = %v, want wd and user", got)
 	}
 }
+
+func TestAddImageTags_ItemsCarryAConfidence(t *testing.T) {
+	env := newTestEnv(t)
+	id := env.createTestImage(t, "scored.png", 12, 12)
+	path := fmt.Sprintf("/api/v1/images/%d/tags", id)
+	post := func(body string, want int) []imageTagJSON {
+		t.Helper()
+		w := doJSON(env.mux, "POST", path, []byte(body))
+		mustCode(t, w, want)
+		if want != http.StatusOK {
+			return nil
+		}
+		return loadImageTagsJSON(env.gallery, id)
+	}
+	find := func(list []imageTagJSON, name string) imageTagJSON {
+		t.Helper()
+		for _, tag := range list {
+			if tag.Name == name {
+				return tag
+			}
+		}
+		t.Fatalf("no %s in %+v", name, list)
+		return imageTagJSON{}
+	}
+
+	got := post(`{"tags":["plain"],"items":[{"name":"low_quality","confidence":0.75,"is_auto":true},{"name":"seen","confidence":0.5}],"via":"quality"}`, http.StatusOK)
+	if tag := find(got, "plain"); tag.IsAuto || tag.Confidence != nil {
+		t.Errorf("plain = %+v", tag)
+	}
+	if tag := find(got, "low_quality"); !tag.IsAuto || tag.Confidence == nil || *tag.Confidence != 0.75 || tag.TaggerName == nil || *tag.TaggerName != "quality" {
+		t.Errorf("low_quality = %+v, want automatic at 0.75 from quality", tag)
+	}
+	if tag := find(got, "seen"); tag.IsAuto || tag.Confidence == nil || *tag.Confidence != 0.5 {
+		t.Errorf("seen = %+v, want manual at 0.5", tag)
+	}
+	if got := post(`{"items":[{"name":"low_quality","confidence":0.25,"is_auto":true}],"via":"quality"}`, http.StatusOK); *find(got, "low_quality").Confidence != 0.25 {
+		t.Errorf("a new score from the same source left %+v", find(got, "low_quality"))
+	}
+
+	if w := env.do("GET", "/api/v1/images/search?q=autotagged:true"); !strings.Contains(w.Body.String(), `"total":1`) {
+		t.Errorf("autotagged:true = %s, want the image", w.Body.String())
+	}
+	if n := countRows(t, env.database, "images WHERE auto_tagged_at IS NOT NULL"); n != 1 {
+		t.Error("the image carries no auto-tag stamp")
+	}
+
+	if _, err := env.gallery.TagSvc.RemoveAutoTagsFromImage(id, nil); err != nil {
+		t.Fatal(err)
+	}
+	left := loadImageTagsJSON(env.gallery, id)
+	find(left, "plain")
+	find(left, "seen")
+	if slices.ContainsFunc(left, func(tag imageTagJSON) bool { return tag.Name == "low_quality" }) {
+		t.Errorf("after removing auto tags = %+v, want low_quality gone", left)
+	}
+
+	for _, body := range []string{
+		`{"items":[{"name":"x","is_auto":true}]}`, `{"items":[{"name":"x","confidence":1.5}]}`,
+		`{"items":[{"name":"x","confidence":-0.1}]}`, `{"items":[{"name":" ","confidence":0.5}]}`,
+	} {
+		post(body, http.StatusUnprocessableEntity)
+	}
+	post(`{"tags":[],"items":[]}`, http.StatusBadRequest)
+}
+
+func TestAddImageTags_AnAutomaticRatingYieldsToAPersons(t *testing.T) {
+	env := newTestEnv(t)
+	id := env.createTestImage(t, "rated.png", 13, 12)
+	path := fmt.Sprintf("/api/v1/images/%d/tags", id)
+	mustCode(t, doJSON(env.mux, "POST", path, []byte(`{"tags":["rating:general"]}`)), http.StatusOK)
+	w := doJSON(env.mux, "POST", path, []byte(`{"items":[{"name":"rating:explicit","confidence":0.9,"is_auto":true}]}`))
+	mustCode(t, w, http.StatusOK)
+	if !strings.Contains(w.Body.String(), "already has a rating") {
+		t.Errorf("body = %s, want a warning", w.Body.String())
+	}
+	var ratings []string
+	for _, tag := range loadImageTagsJSON(env.gallery, id) {
+		if tag.Category == "rating" {
+			ratings = append(ratings, tag.Name)
+		}
+	}
+	if !slices.Equal(ratings, []string{"general"}) {
+		t.Errorf("ratings = %v, want general alone", ratings)
+	}
+}

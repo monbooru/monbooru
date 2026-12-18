@@ -1413,16 +1413,23 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Tags []string `json:"tags"`
-		Via  string   `json:"via"`
+		Tags  []string  `json:"tags"`
+		Items []tagItem `json:"items"`
+		Via   string    `json:"via"`
 	}
 	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
-	if len(body.Tags) == 0 {
+	if len(body.Tags)+len(body.Items) == 0 {
 		contract.WriteError(w, http.StatusBadRequest, "invalid_request",
-			"`tags` is required and must contain at least one name")
+			"`tags` or `items` is required and must contain at least one name")
 		return
+	}
+	for _, it := range body.Items {
+		if err := it.check(); err != nil {
+			contract.WriteError(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
+			return
+		}
 	}
 	via := strings.TrimSpace(body.Via)
 	if err := contract.ValidateVia(via); badRequest(w, err) {
@@ -1436,8 +1443,58 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 	if serverError(w, err) {
 		return
 	}
+	if len(body.Items) > 0 {
+		warnings, dropped, err := h.applyTagItems(g, id, body.Items, via)
+		if serverError(w, err) {
+			return
+		}
+		tagWarnings, rejected = append(tagWarnings, warnings...), append(rejected, dropped...)
+	}
 
 	h.writeImageTagsResponse(w, g, id, tagWarnings, rejected)
+}
+
+type tagItem struct {
+	Name       string   `json:"name"`
+	Confidence *float64 `json:"confidence"`
+	IsAuto     bool     `json:"is_auto"`
+}
+
+func (it tagItem) check() error {
+	switch {
+	case strings.TrimSpace(it.Name) == "":
+		return errors.New("items: name is required")
+	case it.Confidence == nil && it.IsAuto:
+		return fmt.Errorf("items: %s: is_auto needs a confidence", it.Name)
+	case it.Confidence != nil && (*it.Confidence < 0 || *it.Confidence > 1):
+		return fmt.Errorf("items: %s: confidence must be between 0 and 1", it.Name)
+	}
+	return nil
+}
+
+func (h *Handler) applyTagItems(g *library.Gallery, imgID int64, items []tagItem, via string) (warnings, rejected []string, err error) {
+	via = cmp.Or(via, "api")
+	list := make([]tags.ScoredTag, 0, len(items))
+	names := map[int64]string{}
+	for _, it := range items {
+		ids, warns, dropped, err := gallery.ResolveTagNames(g.DB, g.TagSvc, []string{it.Name}, via)
+		if err != nil {
+			return nil, nil, err
+		}
+		warnings, rejected = append(warnings, warns...), append(rejected, dropped...)
+		for _, id := range ids {
+			list = append(list, tags.ScoredTag{TagID: id, Confidence: it.Confidence, IsAuto: it.IsAuto})
+			names[id] = it.Name
+		}
+	}
+	kept, err := g.TagSvc.AddScoredTags(imgID, list, via)
+	if err != nil {
+		return nil, nil, fmt.Errorf("apply tags: %w", err)
+	}
+	for _, id := range kept {
+		warnings = append(warnings, "tag "+names[id]+": the image already has a rating that no tagger gave")
+	}
+	return warnings, rejected, nil
 }
 
 func (h *Handler) writeImageTagsResponse(w http.ResponseWriter, g *library.Gallery, id int64, tagWarnings, rejected []string) {
