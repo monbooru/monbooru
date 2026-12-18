@@ -4,7 +4,7 @@
      hx-get="/internal/job/status"
      hx-trigger="every 2s"
      hx-swap="outerHTML"
-     hx-vals='{"pair":"{{.PairKey}}"}'
+     hx-vals='{"pair":"{{.PairKey}}","states":"{{.Footer.Key}}"}'
      {{if and $job $job.Running}}class="job-running st-running"{{end}}
      {{if $job}}data-job-type="{{$job.JobType}}" data-processed="{{$job.Processed}}" data-changes="{{$job.Changes}}"{{if $job.Keep}} data-keep{{end}}{{end}}
      {{if and $job $job.FinishedAt}}data-finished-at="{{$job.FinishedAt.UnixNano}}"{{end}}>
@@ -37,5 +37,15 @@
       {{end}}
     </span>
   {{end}}
+  {{range .Tasks}}
+    <span class="job-download plugin-task st-running" title="{{.Plugin}}: {{.Label}}{{with .Message}} - {{.}}{{end}}">
+      <span class="job-type">{{.Plugin}}</span>
+      {{if .Total}}<span class="job-progress">{{.Done}}/{{.Total}}</span>{{else if .Done}}<span class="job-progress">{{.Done}}</span>{{end}}
+      <span class="job-msg">{{.Label}}{{with .Message}} - {{.}}{{end}}</span>
+      {{if .Cancel}}<span class="field-hint">cancelling</span>{{else}}<button type="button" class="job-dismiss" onclick="cancelPluginTask({{.ID}})" title="Cancel" aria-label="Cancel {{.Label}}">×</button>{{end}}
+    </span>
+  {{end}}
 </div>
 {{end}}
+{{define "plugin_notices"}}<div hx-swap-oob="beforeend:#plugin-notices">{{range .}}<div class="flash flash-{{if .Warn}}warn{{else}}ok{{end}} plugin-notice"><span><strong>{{.Plugin}}</strong> {{.Text}}</span><button type="button" class="job-dismiss" onclick="this.parentElement.remove()" title="Dismiss" aria-label="Dismiss">×</button></div>{{end}}</div>{{end}}
+{{define "footer_plugins"}}<span id="footer-plugins"{{if .OOB}} hx-swap-oob="true"{{end}}>{{range .List}}<span class="footer-conn plugin-state" title="{{.Plugin}}: {{.Text}}"><span class="footer-dot footer-dot-{{if eq .Level "ok"}}ok{{else if eq .Level "warn"}}rejected{{else}}paused{{end}}"></span><span class="footer-wide">{{.Plugin}}{{with .Text}}: {{.}}{{end}}</span></span><span class="footer-peer-sep"> · </span>{{end}}</span>{{end}}

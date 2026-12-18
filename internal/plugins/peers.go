@@ -38,13 +38,18 @@ type Peers struct {
 	// secret signs the buttons drawn from panels, for as long as the process
 	// lives.
 	secret []byte
+
+	statuses map[statusKey]Status
+	tasks    taskList
+	notices  noticeList
 }
 
 func NewPeers(callbackURL func() string, done <-chan struct{}) *Peers {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret)
 	return &Peers{Supervisor: New(callbackURL, done), probes: map[string]Probe{},
-		holds: map[string]*sync.Mutex{}, hellos: map[string]int{}, faults: map[string]Fault{}, sends: map[string]*sync.Mutex{}, secret: secret}
+		holds: map[string]*sync.Mutex{}, hellos: map[string]int{}, faults: map[string]Fault{}, sends: map[string]*sync.Mutex{},
+		secret: secret, statuses: map[statusKey]Status{}}
 }
 
 // Hold makes one step of what starts, stops or replaces a plugin: its
@@ -204,6 +209,7 @@ func (p *Peers) Retire(pairs *peer.Store, name string) {
 }
 
 func (p *Peers) Teardown(name, base, token string) error {
+	p.endTasks(func(t *Task) bool { return t.Plugin == name })
 	p.ClearProbe(name)
 	notifyErr := peer.NotifyTeardown(name, base, token)
 	if notifyErr != nil {

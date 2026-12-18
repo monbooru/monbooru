@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/plugins"
 )
 
 func (s *Server) jobDismissPost(w http.ResponseWriter, r *http.Request) {
@@ -21,6 +22,8 @@ type jobStatusView struct {
 	Downloads []*activeDownload
 	Mascot    string
 	PairKey   string
+	Tasks     []plugins.Task
+	Footer    footerStates
 }
 
 func (s *Server) footerCountsHandler(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +42,16 @@ func (s *Server) jobStatusHandler(w http.ResponseWriter, r *http.Request) {
 	s.jobs.MarkViewed()
 	n, auto := s.pairNotice(), s.autoPairNotice()
 	key := n.Key() + auto.Key()
-	s.renderTemplate(w, "partials/job_status.html", jobStatusView{Job: s.jobs.Get(), Downloads: s.downloads.snapshot(), Mascot: s.themes.Mascots(s.themes.Active())["sparkle-head"], PairKey: key})
+	footer, notices := s.footerStates(), s.newNotices(w, r)
+	s.renderTemplate(w, "partials/job_status.html", jobStatusView{Job: s.jobs.Get(), Downloads: s.downloads.snapshot(), Mascot: s.themes.Mascots(s.themes.Active())["sparkle-head"], PairKey: key,
+		Tasks: s.peers.Tasks(), Footer: footer})
+	if len(notices) > 0 {
+		s.renderTemplate(w, "plugin_notices", notices)
+	}
+	if r.FormValue("states") != footer.Key() {
+		footer.OOB = true
+		s.renderTemplate(w, "footer_plugins", footer)
+	}
 	// The poll sends the key it last rendered, so an unchanged notice is
 	// not swapped under a pointer reading its title.
 	if r.FormValue("pair") != key {

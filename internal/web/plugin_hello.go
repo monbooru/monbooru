@@ -121,6 +121,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	s.peers.SetProbe(name, plugins.Probe{Conn: peer.ConnOK, Version: body.Version, CheckedAt: time.Now()})
 	logx.Infof("plugin %s: hello from %s", name, base)
 	go s.sendSettings(name)
+	go s.askStatuses(name)
 	w.Header().Set("Cache-Control", "no-store")
 	contract.WriteJSON(w, http.StatusOK, helloAnswer{Offer: plugins.Offered(), Settings: settings})
 }

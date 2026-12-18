@@ -3483,6 +3483,9 @@ function dismissJobStatus() {
 function cancelJobStatus() {
   postForm('/internal/job/cancel');
 }
+function cancelPluginTask(id) {
+  postForm('/internal/plugin/task/' + id + '/cancel', {}, {okStatus: 204, onOK: refreshJobStatus});
+}
 
 // Label inputs list on an empty prefix on purpose, so they are not clearOnEmpty.
 Object.assign(suggestPairs, {

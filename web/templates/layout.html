@@ -31,7 +31,7 @@
            hx-get="/internal/job/status"
            hx-trigger="load, every 2s"
            hx-swap="outerHTML"
-           hx-vals='{"pair":"{{.PairNotice.Key}}{{.AutoPairNotice.Key}}"}'></div>
+           hx-vals='{"pair":"{{.PairNotice.Key}}{{.AutoPairNotice.Key}}","states":"{{.FooterStates.Key}}"}'></div>
       {{if not .Degraded}}
       <span id="sync-flash"></span>
       <form id="sync-form" hx-post="/internal/sync" hx-swap="none"
@@ -53,6 +53,7 @@
   </div>
   {{end}}
   {{template "webui/page_notice"}}
+  <div id="plugin-notices" role="status"></div>
   <div id="main-layout"{{if .SidebarCollapsed}} class="sidebar-collapsed"{{end}}>
     <aside id="sidebar">
 {{end}}
@@ -103,7 +104,7 @@
       {{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" false}}
     </div>
     <div id="footer-right">
-      {{template "webui/peer_light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{template "webui/footer_links" .DocURL}}
+      {{template "footer_plugins" .FooterStates}}{{template "webui/peer_light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{template "webui/footer_links" .DocURL}}
     </div>
   </footer>
   {{template "webui/confirm_dialog"}}

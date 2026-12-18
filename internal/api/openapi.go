@@ -1374,6 +1374,64 @@ func buildSpec(baseURL string) map[string]any {
 						"403": resp("Not the token of a contract 2 plugin (no_plugin)", "#/components/schemas/Error"),
 					}),
 			},
+			"/tasks": map[string]any{
+				"post": opBody("Show a plugin's long work", "addPluginTask",
+					nil,
+					jsonBodySchema(true, objectSchema([]string{"label"}, map[string]any{
+						"label": map[string]any{"type": "string", "maxLength": 40},
+						"total": map[string]any{"type": "integer", "minimum": 0, "description": "How much there is to do, 0 when it is not known"},
+					})),
+					map[string]any{
+						"201": map[string]any{"description": "The task, shown beside the job until it is ended or the plugin stops. It does not take the job's place", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"id"}, map[string]any{
+							"id": map[string]any{"type": "integer"},
+						})}}},
+						"400": resp("No label, one over 40 characters, or a total below 0", "#/components/schemas/Error"),
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token of a contract 2 plugin (no_plugin)", "#/components/schemas/Error"),
+						"409": resp("The plugin has 4 tasks already (too_many_tasks)", "#/components/schemas/Error"),
+					}),
+			},
+			"/tasks/{id}": map[string]any{
+				"patch": opBody("Say how far a task is", "editPluginTask",
+					[]map[string]any{pathParam("id", "The task's id, as its POST answered it")},
+					jsonBodySchema(true, objectSchema(nil, map[string]any{
+						"done":    map[string]any{"type": "integer", "minimum": 0},
+						"message": map[string]any{"type": "string", "maxLength": 120},
+					})),
+					map[string]any{
+						"200": map[string]any{"description": "Whether the operator cancelled it: the plugin stops and ends the task", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"cancel"}, map[string]any{
+							"cancel": map[string]any{"type": "boolean"},
+						})}}},
+						"400": resp("done below 0, or a message over 120 characters", "#/components/schemas/Error"),
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token of a contract 2 plugin (no_plugin)", "#/components/schemas/Error"),
+						"404": resp("Not a task of this plugin", "#/components/schemas/Error"),
+					}),
+				"delete": op("End a task", "endPluginTask",
+					[]map[string]any{pathParam("id", "The task's id, as its POST answered it")},
+					map[string]any{
+						"204": map[string]any{"description": "Ended"},
+						"400": resp("The id is not a number", "#/components/schemas/Error"),
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token of a contract 2 plugin (no_plugin)", "#/components/schemas/Error"),
+						"404": resp("Not a task of this plugin", "#/components/schemas/Error"),
+					}),
+			},
+			"/notices": map[string]any{
+				"post": opBody("Say something to whoever has monbooru open", "addPluginNotice",
+					nil,
+					jsonBodySchema(true, objectSchema([]string{"text"}, map[string]any{
+						"text":  map[string]any{"type": "string", "maxLength": 200},
+						"level": map[string]any{"type": "string", "enum": []string{"info", "warn"}, "default": "info"},
+					})),
+					map[string]any{
+						"204": map[string]any{"description": "Each browser shows it once, under the plugin's name, on its open page or the next one within a day"},
+						"400": resp("No text, one over 200 characters, or another level", "#/components/schemas/Error"),
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("Not the token of a contract 2 plugin (no_plugin)", "#/components/schemas/Error"),
+						"429": resp("Over five in a minute (too_many_notices)", "#/components/schemas/Error"),
+					}),
+			},
 			"/install": map[string]any{
 				"get": op("Read what monloader may install here", "installState",
 					nil,

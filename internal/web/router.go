@@ -220,6 +220,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	go s.sched.Run()
 
 	go s.runPluginProbes()
+	go s.runPluginStatuses()
 	tagger.MoveDispatchOverlays(cfg.Paths.ModelPath, cfg.Paths.DataPath)
 	s.pool = tagger.NewPool(filepath.Join(cfg.Paths.DataPath, "workers"))
 	s.local = newLocalWorker()
@@ -695,6 +696,11 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /api/v1/pair/check", s.pairCheck)
 	rt.free("POST /api/v1/plugin/hello", s.pluginAuth(s.pluginHello, apitoken.ClassPlugin))
 	rt.free("GET /api/v1/plugin/settings", s.pluginAuth(s.pluginSettings, contract2Classes...))
+	rt.free("POST /api/v1/tasks", s.pluginAuth(s.pluginTaskAdd, contract2Classes...))
+	rt.free("PATCH /api/v1/tasks/{id}", s.pluginAuth(s.pluginTaskEdit, contract2Classes...))
+	rt.free("DELETE /api/v1/tasks/{id}", s.pluginAuth(s.pluginTaskEnd, contract2Classes...))
+	rt.free("POST /api/v1/notices", s.pluginAuth(s.pluginNoticeAdd, contract2Classes...))
+	rt.free("POST /internal/plugin/task/{id}/cancel", s.pluginTaskCancel)
 	rt.free("GET /internal/plugins/pairing", s.pluginPairingFragment)
 	rt.free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
 	rt.free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
@@ -887,6 +893,7 @@ type baseData struct {
 	PairNotice          webui.PairNotice
 	AutoPairNotice      autoPairNotice
 	PluginNav           []pluginNavEntry
+	FooterStates        footerStates
 }
 
 // main.js writes it; the name and the "collapsed" value must match.
@@ -983,6 +990,7 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 		PairNotice:          s.pairNotice(),
 		AutoPairNotice:      s.autoPairNotice(),
 		PluginNav:           s.pluginNav(),
+		FooterStates:        s.footerStates(),
 	}
 }
 
