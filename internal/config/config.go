@@ -43,6 +43,7 @@ type Config struct {
 	Schedule  ScheduleConfig  `toml:"schedule"`
 	Relations RelationsConfig `toml:"relations"`
 	Desktop   DesktopConfig   `toml:"desktop"`
+	API       APIConfig       `toml:"api"`
 	// Omitted when empty: TOML refuses a hand-added [[plugin]] block once
 	// `plugin = []` is written.
 	Plugins []PluginConfig `toml:"plugin,omitempty"`
@@ -394,6 +395,11 @@ type UIConfig struct {
 // entry live where the platform reads them.
 type DesktopConfig struct {
 	Tray bool `toml:"tray"`
+}
+
+type APIConfig struct {
+	// KeepEvents logs every event type, for a client that is no plugin.
+	KeepEvents bool `toml:"keep_events"`
 }
 
 type LogConfig struct {

@@ -619,6 +619,10 @@
       <dialog id="plugin-dialog" class="plugin-dialog"><div id="plugin-dialog-body"></div></dialog>
     </div>
 
+    <div class="settings-sub">
+      {{template "partials/keep_events.html" $cfg.API.KeepEvents}}
+    </div>
+
     {{$themes := .Themes}}
     <div class="settings-sub" id="themes">
       <h4>Themes</h4>

@@ -457,6 +457,9 @@ func ExportGalleryDB(cx gallery.Handle, w io.Writer) error {
 	if _, err := cx.DB.Read.Exec("VACUUM INTO ?", tmpPath); err != nil {
 		return fmt.Errorf("vacuum into: %w", err)
 	}
+	if err := db.DropEventLog(tmpPath); err != nil {
+		return fmt.Errorf("drop the event log: %w", err)
+	}
 	f, err := os.Open(tmpPath)
 	if err != nil {
 		return fmt.Errorf("open snapshot: %w", err)
@@ -846,6 +849,9 @@ func replaceDBFromFile(srcPath, dbPath, thumbsPath string, b *gallery.Boundary, 
 		// Bootstrap first: a sanitiser may read a column an older snapshot lacks.
 		if err := db.Bootstrap(database); err != nil {
 			return fmt.Errorf("bootstrap imported db: %w", err)
+		}
+		if err := database.ResetEventLog(); err != nil {
+			return fmt.Errorf("reset the event log: %w", err)
 		}
 		if err := sanitizeImportedCategoryColors(database); err != nil {
 			return fmt.Errorf("sanitize colors: %w", err)

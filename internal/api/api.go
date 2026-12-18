@@ -38,6 +38,9 @@ type Handler struct {
 	autotagMu       sync.Mutex
 	autotagQueue    []queuedAutotag
 	autotagDraining bool
+
+	eventWaitsMu sync.Mutex
+	eventWaits   map[string]int
 }
 
 func New(cfg func() *config.Config, jobManager *jobs.Manager, resolver ResolverFunc, version string) *Handler {
@@ -220,6 +223,7 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/collections/{id}/images", h.auth(h.removeCollectionImages))
 	mux.HandleFunc("PUT /api/v1/collections/{id}/order", h.auth(h.orderCollection))
 
+	mux.HandleFunc("GET /api/v1/events", h.auth(h.listEvents))
 	mux.HandleFunc("GET /api/v1/galleries", h.auth(h.listGalleries))
 	mux.HandleFunc("GET /api/v1/folders", h.auth(h.listFolders))
 	mux.HandleFunc("GET /api/v1/folders/search", h.auth(h.searchFolders))

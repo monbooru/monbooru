@@ -191,6 +191,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	if s.set, err = library.OpenSet(setHost{s}, jobManager, cfg.Galleries, cfg.DefaultGallery); err != nil {
 		return nil, err
 	}
+	s.syncEventTypes()
 	s.sched = schedule.New(s.set, jobManager, schedHost{s}, s.ml, filepath.Join(filepath.Dir(configPath), "state.toml"), s.done)
 
 	if cfg.Server.ThemeColor != "" && !tags.IsValidCategoryColor(cfg.Server.ThemeColor) {
@@ -213,6 +214,8 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	}()
 
 	go s.runMemoryReclaim()
+
+	go s.runEventTrim()
 
 	go s.sched.Run()
 
@@ -703,6 +706,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
 	rt.free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
 	rt.free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
+	rt.free("POST /settings/plugins/events", s.keepEventsPost)
 	rt.free("POST /settings/plugins/theme", s.settingsThemePost)
 	rt.free("POST /settings/plugins/theme/remove", s.settingsThemeRemovePost)
 	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
@@ -737,6 +741,9 @@ func (s *Server) registerRoutes(rt *routes) {
 	// The uploads take the gallery lock themselves, once their body is in.
 	rt.free("POST /api/v1/images", apiHandler)
 	rt.free("POST /api/v1/images/{id}/file", apiHandler)
+	// It waits for an event up to half a minute, and takes the lock at each
+	// look.
+	rt.free("GET /api/v1/events", apiHandler)
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 		rt.read(method+" /api/v1/", apiHandler)
 	}

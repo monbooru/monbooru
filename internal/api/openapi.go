@@ -12,6 +12,7 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 func buildSpec(baseURL string) map[string]any {
@@ -186,6 +187,29 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"JobStarted": objectSchema([]string{"job"}, map[string]any{
 					"job": map[string]any{"type": "string", "description": "GET /jobs/current follows the run"},
+				}),
+				"Events": objectSchema([]string{"log_id", "events", "next"}, map[string]any{
+					"log_id": map[string]any{"type": "string", "description": "Changes when an import replaces the library"},
+					"next":   map[string]any{"type": "integer", "description": "The after of the next call"},
+					"events": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Event"}},
+				}),
+				"Event": objectSchema([]string{"seq", "at", "type", "data"}, map[string]any{
+					"seq":      map[string]any{"type": "integer"},
+					"at":       map[string]any{"type": "string", "format": "date-time"},
+					"type":     map[string]any{"type": "string", "enum": plugin.Events},
+					"image_id": map[string]any{"type": "integer", "description": "Of an image.* event. An id comes back once its image is deleted; sha256 does not"},
+					"source":   map[string]any{"type": "string", "description": "Whose call caused it: plugin:NAME, a paired app's name or token:NAME. Absent for the web UI and monbooru's own work"},
+					"data": map[string]any{"type": "object", "description": "image.added {path, origin, sha256, type, transfer?}; image.tags {added, removed}, each a list of {tag, category}, a run of one image and source folded into one; " +
+						"image.changed {fields}; image.moved {from, to}; image.replaced {old, new}, sha256s; image.missing and image.found {path}; image.deleted {path, sha256, transfer?}; " +
+						"collection.created and collection.dissolved {id, name}; collection.renamed {id, name, from}; collection.members {id, name, ids, removed?}; " +
+						"tag.renamed {id, name, category, from}; tag.merged {id, name, category, merged, count}; tag.deleted {id, name, category, count}; tag.aliased {id, name, category, alias}; tag.implied {id, name, category, implied, removed?}; " +
+						"relation.changed {kind, ids, removed?}. transfer names the gallery at the other end"},
+				}),
+				"EventsGone": objectSchema([]string{"error", "code", "oldest", "log_id"}, map[string]any{
+					"error":  map[string]any{"type": "string"},
+					"code":   map[string]any{"type": "string", "enum": []string{"gone"}},
+					"oldest": map[string]any{"type": "integer", "description": "The cursor that reads all the log keeps"},
+					"log_id": map[string]any{"type": "string"},
 				}),
 				"PaginatedCollections": paginatedSchema("#/components/schemas/Collection"),
 				"PaginatedFolders":     paginatedSchema("#/components/schemas/Folder"),
@@ -1234,6 +1258,24 @@ func buildSpec(baseURL string) map[string]any {
 						"404": resp("Unknown collection", "#/components/schemas/Error"),
 					}),
 			},
+			"/events": map[string]any{
+				"get": op("Read what happened in a gallery", "listEvents",
+					[]map[string]any{
+						requiredParam("gallery", "Gallery name"),
+						queryParam("after", "Cursor: the next of the last answer, or 0 (default) for the oldest event kept"),
+						queryParam("types", "Comma-separated event types; every type when empty: "+strings.Join(plugin.Events, ", ")),
+						queryParam("self", "1 includes the events this token caused, left out by default"),
+						queryParam("log_id", "The log_id of the answer after comes from; another log now answers 410"),
+						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; 4 calls of a token may wait at once"),
+						queryParam("limit", "Events read per call (default 500, max 1000)"),
+					},
+					map[string]any{
+						"200": resp("The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin reads it or Settings -> Plugins keeps events for API clients, and kept 7 days", "#/components/schemas/Events"),
+						"400": resp("No gallery, an unknown one (invalid_gallery), an unknown type or a bad number", "#/components/schemas/Error"),
+						"410": resp("Events past the cursor are gone, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest", "#/components/schemas/EventsGone"),
+						"429": resp("4 calls of this token wait already (too_many_waits)", "#/components/schemas/Error"),
+					}),
+			},
 			"/galleries": map[string]any{
 				"get": op("List configured galleries", "listGalleries",
 					nil,
@@ -1578,6 +1620,12 @@ func queryParam(name, desc string) map[string]any {
 		"description": desc,
 		"schema":      map[string]any{"type": "string"},
 	}
+}
+
+func requiredParam(name, desc string) map[string]any {
+	p := queryParam(name, desc)
+	p["required"] = true
+	return p
 }
 
 func galleryParam() map[string]any {

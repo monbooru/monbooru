@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -209,5 +210,246 @@ func TestEvents_OfATransferNameTheOtherGallery(t *testing.T) {
 		wantLog(t, "the source", got, fmt.Sprintf(`image.deleted %d - {"path":"a.png","sha256":"%s","transfer":"second"}`, id, sha))
 	} else {
 		t.Errorf("the transfer kept the source; it wrote %q", got)
+	}
+}
+
+type eventPage struct {
+	LogID  string `json:"log_id"`
+	Oldest int64  `json:"oldest"`
+	Next   int64  `json:"next"`
+	Events []struct {
+		Seq     int64           `json:"seq"`
+		At      string          `json:"at"`
+		Type    string          `json:"type"`
+		ImageID int64           `json:"image_id"`
+		Source  string          `json:"source"`
+		Data    json.RawMessage `json:"data"`
+	} `json:"events"`
+}
+
+func readEvents(t *testing.T, srv *Server, bearer, query string, want int) eventPage {
+	t.Helper()
+	w := send(srv, "GET", "/api/v1/events?"+query, bearer, nil)
+	if w.Code != want {
+		t.Fatalf("GET /events?%s = %d %s, want %d", query, w.Code, w.Body.String(), want)
+	}
+	var p eventPage
+	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func keepEvents(t *testing.T, srv *Server) (one, two string) {
+	t.Helper()
+	a, aSecret := apitoken.New("one", config.AllScopes)
+	b, bSecret := apitoken.New("two", config.AllScopes)
+	setTokens(srv, []apitoken.Token{a, b})
+	w := postForm(t, srv, "/settings/plugins/events", url.Values{"keep_events": {"1"}})
+	wantIn(t, w.Body.String(), `id="keep-events-box" checked`)
+	return "Bearer " + aSecret, "Bearer " + bSecret
+}
+
+func TestEventsRoute_ReadsPastACursor(t *testing.T) {
+	srv := newTestServer(t)
+	one, two := keepEvents(t, srv)
+	seedImage(t, srv, "a.png", 12, 10)
+	mustExec(t, srv.db().Write, `DELETE FROM events`)
+	start := readEvents(t, srv, one, "gallery=default", http.StatusOK)
+	if start.LogID == "" || len(start.Events) != 0 {
+		t.Fatalf("an empty log = %+v", start)
+	}
+
+	for _, body := range []string{`{"tags":["a","b"]}`, `{"tags":["c"]}`} {
+		mustCode(t, send(srv, "POST", "/api/v1/images/1/tags", one, []byte(body)), http.StatusOK)
+	}
+	mustCode(t, send(srv, "DELETE", "/api/v1/images/1/tags", one, []byte(`{"tags":["b"]}`)), http.StatusOK)
+	mustCode(t, send(srv, "POST", "/api/v1/images/1/tags", two, []byte(`{"tags":["d"]}`)), http.StatusOK)
+	mustCode(t, send(srv, "POST", "/api/v1/images/1/move", two, []byte(`{"folder":"x"}`)), http.StatusOK)
+
+	after := fmt.Sprintf("gallery=default&log_id=%s&after=%d", start.LogID, start.Next)
+	got := readEvents(t, srv, two, after+"&self=1", http.StatusOK)
+	if len(got.Events) != 3 || got.Events[0].Source != "token:one" || got.Events[1].Source != "token:two" || got.Events[2].Type != "image.moved" {
+		t.Fatalf("events = %+v, want one's tags, two's tag and the move", got)
+	}
+	if want := `{"added":[{"tag":"a","category":"general"},{"tag":"c","category":"general"}]}`; string(got.Events[0].Data) != want {
+		t.Errorf("merged tags = %s, want %s", got.Events[0].Data, want)
+	}
+	if _, err := time.Parse(time.RFC3339, got.Events[0].At); err != nil || got.Events[2].ImageID != 1 || got.Next != got.Events[2].Seq {
+		t.Errorf("events = %+v", got)
+	}
+	if own := readEvents(t, srv, two, after, http.StatusOK); len(own.Events) != 1 || own.Events[0].Source != "token:one" || own.Next != got.Next {
+		t.Errorf("without self = %+v, want what two did left out", own)
+	}
+	if typed := readEvents(t, srv, two, after+"&self=1&types=image.moved,image.added", http.StatusOK); len(typed.Events) != 1 || typed.Next != got.Next {
+		t.Errorf("one type = %+v, want the move", typed)
+	}
+	first := readEvents(t, srv, two, after+"&self=1&limit=1", http.StatusOK)
+	if len(first.Events) != 1 || string(first.Events[0].Data) != `{"added":[{"tag":"a","category":"general"}]}` || first.Next != first.Events[0].Seq {
+		t.Errorf("limit 1 = %+v", first)
+	}
+
+	readEvents(t, srv, one, "", http.StatusBadRequest)
+	readEvents(t, srv, one, "gallery=nope", http.StatusBadRequest)
+	readEvents(t, srv, one, "gallery=default&types=image.nope", http.StatusBadRequest)
+	readEvents(t, srv, one, "gallery=default&after=x", http.StatusBadRequest)
+	if gone := readEvents(t, srv, one, "gallery=default&log_id=other", http.StatusGone); gone.LogID != start.LogID {
+		t.Errorf("another log = %+v", gone)
+	}
+	readEvents(t, srv, one, fmt.Sprintf("gallery=default&after=%d", got.Next+50), http.StatusGone)
+}
+
+func TestEventsRoute_AWaitHoldsNoLock(t *testing.T) {
+	srv := newTestServer(t)
+	one, two := keepEvents(t, srv)
+	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
+	answered := make(chan int, 1)
+	go func() { answered <- send(srv, "GET", "/api/v1/events?gallery=default&wait=30", one, nil).Code }()
+	waits := make(chan int, 5)
+
+	handler := srv.Handler()
+	wait := func(seconds int) int {
+		req := httptest.NewRequest("GET", fmt.Sprintf("/api/v1/events?gallery=second&wait=%d", seconds), nil)
+		req.Header.Set("Authorization", two)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		return w.Code
+	}
+	for range 5 {
+		go func() { waits <- wait(3) }()
+	}
+	if code := <-waits; code != http.StatusTooManyRequests {
+		t.Errorf("the first answer to five waits of one token = %d, want 429", code)
+	}
+	readEvents(t, srv, two, "gallery=second", http.StatusOK)
+
+	started := time.Now()
+	postForm(t, srv, "/internal/gallery/switch", url.Values{"name": {"second"}})
+	if took := time.Since(started); took > time.Second {
+		t.Errorf("a switch took %s under a wait", took)
+	}
+	if srv.activeGallery() != "second" {
+		t.Fatal("the switch did not take")
+	}
+	for range 4 {
+		if code := <-waits; code != http.StatusOK {
+			t.Errorf("a wait without an event = %d", code)
+		}
+	}
+	if code := wait(1); code != http.StatusOK {
+		t.Errorf("a wait after the others ended = %d", code)
+	}
+
+	mustExec(t, srv.get("default").DB.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('x', '/x.png', 'png', 1)`)
+	select {
+	case code := <-answered:
+		if code != http.StatusOK {
+			t.Errorf("the wait = %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the wait never saw the event")
+	}
+}
+
+func TestEventsRoute_AGapIsGone(t *testing.T) {
+	srv := newTestServer(t)
+	one, _ := keepEvents(t, srv)
+	seedImage(t, srv, "a.png", 12, 10)
+	seedImage(t, srv, "b.png", 13, 10)
+	cx := srv.active()
+	mustExec(t, cx.DB.Write, `UPDATE events SET at = unixepoch() - 8 * 86400 WHERE seq <= 3`)
+	srv.trimEvents(t.Context())
+	gone := readEvents(t, srv, one, "gallery=default&after=1", http.StatusGone)
+	if gone.Oldest != 3 {
+		t.Errorf("oldest = %d, want 3", gone.Oldest)
+	}
+	page := readEvents(t, srv, one, "gallery=default&after=3", http.StatusOK)
+	if len(page.Events) == 0 || page.Events[0].Seq < 4 {
+		t.Errorf("from oldest = %+v", page)
+	}
+	if from0 := readEvents(t, srv, one, "gallery=default", http.StatusOK); len(from0.Events) != len(page.Events) {
+		t.Errorf("after 0 = %+v, want the oldest kept", from0)
+	}
+
+	exported := mustExport(t, srv, "default", "db")
+	file := filepath.Join(t.TempDir(), "export.db")
+	mustWriteFile(t, file, exported.Bytes(), 0o644)
+	if bytes.Contains(exported.Bytes(), []byte(`"origin":"`)) {
+		t.Error("the export still holds what was logged")
+	}
+	d, err := db.Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, d, "sqlite_master WHERE name IN ('events', 'event_types_on', 'event_context') OR sql LIKE '%event%'"); n != 0 {
+		t.Errorf("the export holds %d objects of the log", n)
+	}
+
+	mustExec(t, d.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('y', '/y.png', 'png', 1)`)
+	mustExec(t, d.Write, `INSERT INTO image_collections (image_id, name) SELECT id, 'Set' FROM images WHERE sha256 = 'y'`)
+	_ = d.Close()
+
+	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
+	if err := srv.switchGallery("second"); err != nil {
+		t.Fatal(err)
+	}
+	postForm(t, srv, "/settings/galleries/second/default", url.Values{})
+	if err := importNow(srv, "default", "db", exported); err != nil {
+		t.Fatal(err)
+	}
+	after := readEvents(t, srv, one, fmt.Sprintf("gallery=default&log_id=%s&after=%d", page.LogID, page.Next), http.StatusGone)
+	if after.LogID == page.LogID || after.LogID == "" {
+		t.Errorf("log_id after an import = %q, was %q", after.LogID, page.LogID)
+	}
+	fresh := srv.get("default")
+	if n := countRows(t, fresh.DB, "event_types_on"); n != len(plugin.Events) {
+		t.Errorf("%d types on after the import, want all", n)
+	}
+	if n := countRows(t, fresh.DB, "events"); n != 0 {
+		t.Errorf("%d events came with the import", n)
+	}
+}
+
+func TestEventsRoute_AGalleryClosedDuringTheWaitIsGone(t *testing.T) {
+	srv := newTestServer(t)
+	one, _ := keepEvents(t, srv)
+	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
+	answered := make(chan int, 1)
+	go func() { answered <- send(srv, "GET", "/api/v1/events?gallery=second&wait=30", one, nil).Code }()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := srv.removeGallery("second", false); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-answered:
+		if code != http.StatusGone {
+			t.Errorf("the wait = %d, want 410", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the wait outlived its gallery")
+	}
+}
+
+func TestKeepEvents_ReachesEveryGalleryOpenedAfter(t *testing.T) {
+	srv := newTestServer(t)
+	on := func(name string) int { return countRows(t, srv.get(name).DB, "event_types_on") }
+	if n := on("default"); n != 0 {
+		t.Errorf("%d types on by default", n)
+	}
+	keepEvents(t, srv)
+	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
+	if err := srv.renameGallery("second", "third"); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := on("default"), on("third"); a != len(plugin.Events) || b != a {
+		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugin.Events))
+	}
+	if !srv.cfgSnapshot().API.KeepEvents {
+		t.Error("the switch was not saved")
+	}
+	w := postForm(t, srv, "/settings/plugins/events", url.Values{"keep_events": {"0"}})
+	wantNotIn(t, w.Body.String(), "checked")
+	if a, b := on("default"), on("third"); a != 0 || b != 0 {
+		t.Errorf("types on = %d and %d once off", a, b)
 	}
 }

@@ -27,6 +27,9 @@ type Set struct {
 	jobs  *jobs.Manager
 	// Serialises Redraw so an older drawing cannot be stored last.
 	boundsMu sync.Mutex
+	// eventTypes are the ones every member logs, a later one included.
+	eventsMu   sync.Mutex
+	eventTypes []string
 }
 
 type setState struct {
@@ -107,7 +110,36 @@ func (s *Set) publish(change func(members map[string]*Gallery, active *string)) 
 	cur := s.state.Load()
 	next := &setState{members: maps.Clone(cur.members), active: cur.active}
 	change(next.members, &next.active)
+	for name, cx := range next.members {
+		if cx != cur.members[name] {
+			s.applyEventTypes(cx)
+		}
+	}
 	s.state.Store(next)
+}
+
+// SetEventTypes makes types the events every gallery logs, the ones opened
+// after too. The caller holds none of the set's locks.
+func (s *Set) SetEventTypes(types []string) {
+	s.RLock()
+	defer s.RUnlock()
+	s.eventsMu.Lock()
+	s.eventTypes = types
+	s.eventsMu.Unlock()
+	for _, cx := range s.All() {
+		s.applyEventTypes(cx)
+	}
+}
+
+func (s *Set) applyEventTypes(cx *Gallery) {
+	if cx.Closed() {
+		return
+	}
+	s.eventsMu.Lock()
+	defer s.eventsMu.Unlock()
+	if err := cx.DB.SetEventTypes(s.eventTypes); err != nil {
+		logx.Warnf("gallery %q: which events to log: %v", cx.Name, err)
+	}
 }
 
 // start walks the whole tree: a change runs it after the lock, holding only

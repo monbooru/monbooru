@@ -1,0 +1,7 @@
+{{define "partials/keep_events.html"}}
+<form id="keep-events" hx-post="/settings/plugins/events" hx-swap="outerHTML" hx-trigger="change">
+  <input type="hidden" name="keep_events" value="{{if .}}0{{else}}1{{end}}">
+  <label class="checkbox-inline"><input type="checkbox" id="keep-events-box"{{if .}} checked{{end}}> keep events for API clients</label>
+  <p class="field-hint">Logs what happens to images, tags and collections for a week, for scripts that read it with a token. What an enabled plugin reads is logged without it.</p>
+</form>
+{{end}}

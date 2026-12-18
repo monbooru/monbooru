@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
@@ -244,4 +246,128 @@ func LogEvent(tx *sql.Tx, eventType string, data any) error {
 	}
 	_, err = tx.Exec(eventRow(eventType, "NULL", "?")+` WHERE `+eventWanted(eventType), string(b))
 	return err
+}
+
+type Event struct {
+	Seq     int64
+	At      int64
+	Type    string
+	ImageID *int64
+	Source  string
+	Data    string
+}
+
+// EventQuery reads the log past the cursor After. NotFrom leaves a source's
+// events out, and no Types is every type.
+type EventQuery struct {
+	After   int64
+	Types   []string
+	NotFrom string
+	Limit   int
+}
+
+// EventPage is one read of the log. Oldest is the cursor that reads all it
+// keeps, Next the one to read on from. Gap says that events past the
+// query's After are gone, and then holds none.
+type EventPage struct {
+	LogID        string
+	Oldest, Next int64
+	Events       []Event
+	Gap          bool
+}
+
+func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
+	var p EventPage
+	// One snapshot: an event written between two statements would fall
+	// behind the cursor.
+	tx, err := db.Read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return p, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var last int64
+	if err := tx.QueryRow(`SELECT (SELECT value FROM meta WHERE key = 'event_log_id'), last, COALESCE((SELECT MIN(seq) - 1 FROM events), last)
+		FROM (SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0) AS last)`).Scan(&p.LogID, &last, &p.Oldest); err != nil {
+		return p, err
+	}
+	if q.After != 0 && (q.After < p.Oldest || q.After > last) {
+		p.Gap = true
+		return p, nil
+	}
+	where, args := "seq > ?", []any{q.After}
+	if len(q.Types) > 0 {
+		in, typeArgs := InPlaceholders(q.Types)
+		where, args = where+" AND type IN ("+in+")", append(args, typeArgs...)
+	}
+	if q.NotFrom != "" {
+		where, args = where+" AND source IS NOT ?", append(args, q.NotFrom)
+	}
+	p.Events, err = QueryAll(tx, ScanRow(func(e *Event) []any {
+		return []any{&e.Seq, &e.At, &e.Type, &e.ImageID, &e.Source, &e.Data}
+	}), `SELECT seq, at, type, image_id, COALESCE(source, ''), data FROM events WHERE `+where+` ORDER BY seq LIMIT ?`, append(args, q.Limit)...)
+	p.Next = last
+	if len(p.Events) == q.Limit {
+		p.Next = p.Events[q.Limit-1].Seq
+	}
+	return p, err
+}
+
+const eventTrimChunk = 10000
+
+// TrimEvents drops what was logged before cutoff.
+func (db *DB) TrimEvents(ctx context.Context, cutoff time.Time) (dropped int64, err error) {
+	var first sql.NullInt64
+	if err := db.Read.QueryRowContext(ctx, `SELECT seq FROM events WHERE at >= ? ORDER BY seq LIMIT 1`, cutoff.Unix()).Scan(&first); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	for {
+		res, err := db.Write.DB.ExecContext(ctx, `DELETE FROM events WHERE seq IN
+			(SELECT seq FROM events WHERE at < ?1 AND (?2 IS NULL OR seq < ?2) ORDER BY seq LIMIT ?3)`, cutoff.Unix(), first, eventTrimChunk)
+		if err != nil {
+			return dropped, err
+		}
+		n, _ := res.RowsAffected()
+		if dropped += n; n < eventTrimChunk {
+			return dropped, nil
+		}
+	}
+}
+
+// ResetEventLog empties the log of a library whose database just came from
+// elsewhere, and renames it so that no cursor kept on it reads on.
+func (db *DB) ResetEventLog() error {
+	return InWriteTx(db.Write, func(tx *sql.Tx) error {
+		for _, stmt := range []string{
+			`DELETE FROM event_types_on`, `DELETE FROM events`, `DELETE FROM event_context`,
+			`UPDATE meta SET value = lower(hex(randomblob(16))) WHERE key = 'event_log_id'`,
+		} {
+			if _, err := tx.Exec(stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// DropEventLog takes the log out of the library file at path, with every
+// trigger that writes it; Bootstrap makes them again. The freed pages are
+// zeroed: the log names files that are gone.
+func DropEventLog(path string) error {
+	f, err := sql.Open("sqlite", "file:"+uriPathEscaper.Replace(path)+"?_pragma=journal_mode(delete)&_pragma=secure_delete(on)")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	f.SetMaxOpenConns(1)
+	for _, t := range append(eventTriggers(), collectionTriggers()...) {
+		if _, err := f.Exec(`DROP TRIGGER IF EXISTS ` + t.name); err != nil {
+			return err
+		}
+	}
+	for _, table := range []string{"events", "event_types_on", "event_context"} {
+		if _, err := f.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
+			return err
+		}
+	}
+	return f.Close()
 }

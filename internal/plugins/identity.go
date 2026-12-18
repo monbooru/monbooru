@@ -48,12 +48,9 @@ func EventSource(t *apitoken.Token) string {
 	case t == nil:
 		return ""
 	case Contract2(t):
-		return TagSource(t.Paired)
+		return Source(t.Paired)
 	case t.Paired != "":
 		return t.Paired
 	}
 	return "token:" + t.Name
 }
-
-// TagSource is the source a contract-2 plugin's tags go under.
-func TagSource(name string) string { return "plugin:" + name }
