@@ -622,13 +622,13 @@
       {{template "ptr_contrib_loading"}}
       {{end}}
 
-      {{range .PluginSlot}}
+      {{range .PluginSlot}}{{if .Buttons}}
       <div class="plugin-card" data-scope="ids={{$.Image.ID}}">
         <div class="plugin-card-title">{{.Name}}</div>
-        <div class="plugin-row">{{template "partials/plugin_buttons.html" .}}</div>
+        <div class="plugin-row">{{template "partials/plugin_buttons.html" dict "Peer" .}}</div>
       </div>
-      {{end}}
-      {{if .PluginSlot.AnyOpen}}{{template "plugin_page_dialog"}}{{end}}
+      {{end}}{{end}}
+      {{if .PluginSlot.OpensPages}}{{template "plugin_page_dialog"}}{{end}}
 
       {{template "partials/detail_danger_zone.html" (dict "ImageID" .Image.ID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "ImageTaggers" .ImageTaggers "ImageSources" .ImageSources "CanTransfer" (gt (len .Galleries) 1) "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .Image.FolderPath "PlaceFolder" .PlaceFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy)}}
       {{if gt (len .Galleries) 1}}
@@ -1118,6 +1118,8 @@
       </div>
     </details>
     {{end}}
+    {{template "plugin_panels" dict "Plugins" .PluginSlot "Slot" "detail-panel" "Scope" (printf "ids=%d" .Image.ID)}}
+
     <div id="related-entries-panel"
          hx-get="/internal/images/{{.Image.ID}}/related-entries{{.BackQS}}"
          hx-trigger="load, relations-changed"></div>
@@ -1144,7 +1146,7 @@
   </div>
 </div>
 
-{{template "partials/viewer.html"}}
+{{template "partials/viewer.html" .}}
 
 {{template "layout_end" .}}
 {{end}}

@@ -1,0 +1,58 @@
+{{define "plugin_panels"}}{{range $p := .Plugins}}{{range .Panels}}
+<div class="plugin-panel-host" data-plugin="{{$p.Name}}" data-scope="{{$.Scope}}" hx-get="/internal/plugins/{{$p.Name}}/panel?slot={{.ID}}"
+     hx-trigger="{{if or (not $p.Off) (eq $p.OffState "starting")}}load, {{end}}redraw" hx-swap="innerHTML">
+  {{- template "partials/plugin_panel.html" dict "Plugin" $p.Name "Slot" $.Slot "ID" .ID "Label" .Label "Off" $p.Off "Said" (or $p.OffState "Loading...") -}}
+</div>
+{{end}}{{end}}{{end}}
+{{define "partials/plugin_panel.html"}}
+{{- if eq .Slot "detail-panel" -}}
+<details class="detail-meta-panel plugin-panel{{if .Off}} plugin-off{{end}}" data-panel="{{.Plugin}}/{{.ID}}" data-refresh="{{.Refresh}}" open>
+  <summary>{{.Label}}<span class="plugin-by">{{.Plugin}}</span></summary>
+  <div class="detail-meta-content">{{template "plugin_blocks" .}}</div>
+</details>
+{{- else if eq .Slot "tag-panel" -}}
+<section class="tag-detail-section plugin-panel{{if .Off}} plugin-off{{end}}" data-refresh="{{.Refresh}}">
+  <h3>{{.Label}}<span class="plugin-by">{{.Plugin}}</span></h3>
+  {{template "plugin_blocks" .}}
+</section>
+{{- else -}}
+<div class="plugin-panel-body{{if .Off}} plugin-off{{end}}" data-refresh="{{.Refresh}}">{{template "plugin_blocks" .}}</div>
+{{- end -}}
+{{end}}
+{{define "plugin_blocks"}}{{$v := .}}<div class="plugin-blocks">
+{{if .Said}}<p class="field-hint">{{.Said}}{{with .Why}} ({{.}}){{end}}</p>{{end}}
+{{range .Groups}}
+{{if .Rows}}
+<table class="meta-table"><tbody>
+  {{range .Rows}}<tr><th>{{.Label}}</th><td class="meta-prose">{{with .Percent}}{{template "plugin_meter" .}} {{end}}{{.Text}}{{template "plugin_tags" .TagLinks}}</td></tr>
+  {{end}}
+</tbody></table>
+{{else if .Buttons}}
+<div class="plugin-row">
+  {{range .Buttons}}<button type="button" class="btn-sm plugin-btn" data-plugin="{{$v.Plugin}}" data-slot="{{$v.ID}}"{{with .Confirm}} data-confirm="{{.}}"{{end}}
+          {{if .Href}}data-href="{{.Href}}" onclick="openPluginPage(this)"{{else}}data-handle="{{.Handle}}" onclick="relayPlugin(this)"{{end}}>{{.Label}}</button>
+  {{end}}
+</div>
+{{else if eq .Kind "text"}}<p class="plugin-text">{{.Text}}</p>
+{{else if eq .Kind "notice"}}<p class="plugin-text{{if eq .Level "warn"}} text-warning{{else}} field-hint{{end}}">{{.Text}}</p>
+{{else if eq .Kind "meter"}}<p class="plugin-text">{{template "plugin_meter" .Percent}} {{printf "%.2f" .Meter}}</p>
+{{else if eq .Kind "tags"}}<p class="plugin-text">{{template "plugin_tags" .TagLinks}}</p>
+{{else if eq .Kind "images"}}
+<div class="plugin-images">
+  {{range .Images}}<a href="/images/{{.}}" class="related-mini-card" title="Image {{.}}"><img src="/thumbnails/{{$v.Gallery}}/{{.}}.jpg" alt="image {{.}}" loading="lazy"></a>
+  {{end}}
+</div>
+{{else if eq .Kind "table"}}
+<div class="table-scroll"><table class="grid-table plugin-table">
+  {{with .Head}}<thead><tr>{{range .}}<th>{{.}}</th>{{end}}</tr></thead>{{end}}
+  <tbody>{{range .Block.Rows}}<tr>{{range .}}<td>{{.}}</td>{{end}}</tr>{{end}}</tbody>
+</table></div>
+{{else if eq .Kind "form"}}
+<form class="plugin-form" data-plugin="{{$v.Plugin}}" data-slot="{{$v.ID}}" data-handle="{{.Handle}}" onsubmit="event.preventDefault(); relayPlugin(this)">
+  {{template "plugin_fields" .Inputs}}
+  <button type="submit" class="btn-sm plugin-btn">{{.Text}}</button>
+</form>
+{{end}}
+{{end}}</div>{{end}}
+{{define "plugin_meter"}}<span class="plugin-meter"><span style="width:{{.}}%"></span></span>{{end}}
+{{define "plugin_tags"}}{{range .}}{{if .Known}}<a class="plugin-tag" href="{{.Href}}" style="color:{{.Color}}">{{.Name}}</a>{{else}}<span class="plugin-tag">{{.Name}}</span>{{end}} {{end}}{{end}}

@@ -41,6 +41,8 @@ var chordMap = {
 
 function chordDigitTargets(node) {
   if (node === chordMap.e) return document.querySelectorAll('.btn-edit-collection');
+  var viewing = document.querySelector('#viewer-dialog[open]');
+  if (viewing && node === chordMap.x) return document.querySelectorAll('#viewer-dialog .plugin-btn');
   if (node === chordMap.x) return document.querySelectorAll('.plugin-btn:not(dialog *, details:not([open]) *, #plugin-batch-bar:not(.visible) *)');
   return null;
 }
@@ -644,6 +646,12 @@ var viewer = (function () {
     return { id: id, video: video, silent: silent.has(id), src: '/images/' + id + (video ? '/file' : '/view') };
   }
   function setMessage(text) { message.textContent = text; }
+  // Over whatever message the item has, which comes back.
+  function say(text) {
+    var was = message.textContent;
+    setMessage(text);
+    setTimeout(function () { if (message.textContent === text) setMessage(was === text ? '' : was); }, 3000);
+  }
   function button(action) { return dlg.querySelector('[data-viewer="' + action + '"]'); }
   function currentVideo() { return current && current.video ? slots[visibleSlot].querySelector('video') : null; }
 
@@ -732,6 +740,7 @@ var viewer = (function () {
     // After the controls: the bar's height sets the stage's, which the readout is measured on.
     zoom.attach(slide.media);
     openLink.href = '/images/' + current.id + '/file';
+    dlg.querySelectorAll('.plugin-inline').forEach(function (g) { g.dataset.scope = 'ids=' + current.id; });
     if (afterShow) {
       var merge = afterShow;
       afterShow = null;
@@ -1057,9 +1066,20 @@ var viewer = (function () {
     documentBound = true;
     document.body.addEventListener('htmx:beforeHistorySave', drop);
     window.addEventListener('pagehide', drop);
+    document.body.addEventListener('action-flash', function (e) {
+      var text = new DOMParser().parseFromString(e.detail.text, 'text/html').body.textContent;
+      if (dlg && dlg.open && text) say(text);
+    });
     // On the document: a button disabled under focus drops it out of the dialog.
     document.addEventListener('keydown', function (e) {
-      if (!dlg || !dlg.open || chorded(e)) return;
+      if (!dlg || !dlg.open || chorded(e) || e.defaultPrevented) return;
+      if (e.key === 'x' && chordDigitTargets(chordMap.x).length) {
+        e.preventDefault();
+        enterChord(chordMap.x, 'x');
+        // The page under the dialog cannot show it.
+        dlg.appendChild(document.querySelector('.chord-leader-hint'));
+        return;
+      }
       if (e.key === 'Escape') {
         e.preventDefault();
         if (menu.hidden) leave(); else closeMenu();
@@ -3170,10 +3190,75 @@ function relayPlugin(btn) {
   var host = btn.closest('[data-scope]');
   if (!window.htmx || (!host && !pickedIDs.length)) return;
   var values = host ? Object.fromEntries(new URLSearchParams(host.dataset.scope)) : {ids: pickedIDs.join(',')};
-  values.plugin = btn.dataset.plugin;
-  values.button = btn.dataset.button;
-  window.htmx.ajax('POST', '/internal/plugin/relay', {swap: 'none', values: values});
+  ['plugin', 'button', 'slot', 'handle'].forEach(function(key) {
+    if (btn.dataset[key]) values[key] = btn.dataset[key];
+  });
+  if (btn.tagName === 'FORM') new FormData(btn).forEach(function(v, key) { values[key] = v; });
+  function send() {
+    window.htmx.ajax('POST', '/internal/plugin/relay', {swap: 'none', values: values})
+      .then(function() { redrawPluginPanels(values.plugin); });
+  }
+  if (btn.dataset.confirm) showConfirm(btn.dataset.confirm, send, '', btn.textContent.trim());
+  else send();
 }
+
+// Every box of the plugin's on the page, or of all of them without a name.
+function redrawPluginPanels(name) {
+  document.querySelectorAll('.plugin-panel-host').forEach(function(host) {
+    if (name && host.dataset.plugin !== name) return;
+    host.drawnSince = 0;
+    window.htmx.trigger(host, 'redraw');
+  });
+}
+
+var panelRefreshMs = 10 * 60 * 1000;
+
+function armPluginPanel(host) {
+  clearTimeout(host.refreshTimer);
+  host.drawnSince = host.drawnSince || Date.now();
+  var box = host.querySelector('[data-refresh]');
+  var every = box ? Number(box.dataset.refresh) * 1000 : 0;
+  if (!every) return;
+  host.refreshTimer = setTimeout(function() {
+    if (!host.isConnected || Date.now() - host.drawnSince >= panelRefreshMs) return;
+    var r = host.getBoundingClientRect();
+    var seen = !document.hidden && r.bottom > 0 && r.top < window.innerHeight && box.open !== false;
+    // Not under the hand of who fills its form.
+    if (seen && !host.querySelector('.plugin-form.typed')) window.htmx.trigger(host, 'redraw');
+    else armPluginPanel(host);
+  }, every);
+}
+
+function closedPluginPanels() {
+  try { return JSON.parse(localStorage.getItem('monbooru_plugin_panels_closed')) || []; } catch (e) { return []; }
+}
+function foldPluginPanels(root) {
+  var closed = closedPluginPanels();
+  root.querySelectorAll('details[data-panel]').forEach(function(box) { box.open = closed.indexOf(box.dataset.panel) === -1; });
+}
+foldPluginPanels(document);
+// The click, not toggle: a box drawn open fires that one too.
+document.addEventListener('click', function(e) {
+  var summary = e.target.closest('details[data-panel] > summary');
+  if (!summary) return;
+  var key = summary.parentNode.dataset.panel;
+  var closed = closedPluginPanels().filter(function(k) { return k !== key; });
+  if (summary.parentNode.open) closed.push(key);
+  try { localStorage.setItem('monbooru_plugin_panels_closed', JSON.stringify(closed)); } catch (err) {}
+});
+document.addEventListener('input', function(e) {
+  var form = e.target.closest('.plugin-form');
+  if (form) form.classList.add('typed');
+});
+document.body.addEventListener('htmx:configRequest', function(e) {
+  if (!e.target.matches('.plugin-panel-host')) return;
+  new URLSearchParams(e.target.dataset.scope).forEach(function(v, key) { e.detail.parameters[key] = v; });
+});
+document.body.addEventListener('htmx:afterSwap', function(e) {
+  if (!e.detail.target || !e.detail.target.matches('.plugin-panel-host')) return;
+  foldPluginPanels(e.detail.target);
+  armPluginPanel(e.detail.target);
+});
 
 // A plugin signals it is done by sending the frame to its {back_url}, off
 // /plugins/.

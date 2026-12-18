@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"time"
@@ -30,11 +31,33 @@ type RelayRequest struct {
 	ImageIDs []int64 `json:"image_ids"`
 	// Scope goes to a contract 2 plugin alone.
 	Scope *RelayScope `json:"scope,omitempty"`
+	// Form are the values of a panel's form, each of its field's type.
+	Form map[string]any `json:"form,omitempty"`
 }
 
 // RelayScope is what a click was about. The slot says which one it holds.
 type RelayScope struct {
-	ImageIDs []int64 `json:"image_ids,omitempty"`
+	ImageIDs   []int64          `json:"image_ids,omitempty"`
+	Tag        *TagScope        `json:"tag,omitempty"`
+	Collection *CollectionScope `json:"collection,omitempty"`
+	Pair       *PairScope       `json:"pair,omitempty"`
+}
+
+type TagScope struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+}
+
+type CollectionScope struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// PairScope is the left image and the right one.
+type PairScope struct {
+	A int64 `json:"a"`
+	B int64 `json:"b"`
 }
 
 // Fitting are the rows of ids whose file applies takes; fileTypes reads them.
@@ -73,19 +96,25 @@ func CallRelay(ctx context.Context, name, target, token string, payload RelayReq
 	return answer, nil
 }
 
-// call sends body as JSON with the secret the plugin gave monbooru. An answer
-// outside 2xx is a peer.StatusError.
+// call sends body, when there is one, as JSON, with the secret the plugin gave
+// monbooru. An answer outside 2xx is a peer.StatusError.
 func call(ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
-	data, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
+	var sent io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		sent = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, target, sent)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := peer.Client.Do(req)
 	if err != nil {
 		return nil, err

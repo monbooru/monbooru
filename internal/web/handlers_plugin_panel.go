@@ -1,0 +1,226 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+
+	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/markup"
+	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
+)
+
+// panelView is a plugin's box: what it holds, or Said in place of it.
+type panelView struct {
+	Plugin, Slot, ID, Label string
+	Said, Why               string
+	Off                     bool
+	Groups                  []panelGroup
+	Refresh                 int
+	Gallery                 string
+}
+
+// panelGroup is a run of blocks drawn together: a table's rows, a row of
+// buttons, or one block of any other kind.
+type panelGroup struct {
+	Rows    []panelRow
+	Buttons []panelButton
+	plugins.Block
+	TagLinks []panelTag
+	Percent  string
+	Handle   string
+	Inputs   []settingField
+}
+
+type panelRow struct {
+	Label, Text, Percent string
+	TagLinks             []panelTag
+}
+
+type panelButton struct {
+	Label, Href, Handle, Confirm string
+}
+
+type panelTag struct {
+	Name, Href string
+	Color      template.CSS
+	Known      bool
+}
+
+type panelPlan struct {
+	view          panelView
+	target, token string
+}
+
+// pluginPanel asks a plugin for one of its boxes, outside the gallery lock.
+// Whatever the plugin does, the answer is a box or nothing.
+func (s *Server) pluginPanel(w http.ResponseWriter, r *http.Request) {
+	if !ownPage(r) {
+		http.Error(w, "cross-origin request refused", http.StatusForbidden)
+		return
+	}
+	plan, ok := s.planPanel(w, r)
+	if !ok {
+		return
+	}
+	v := &plan.view
+	if plan.target != "" {
+		panel, err := plugins.CallPanel(r.Context(), v.Plugin, plan.target, plan.token)
+		if errors.Is(r.Context().Err(), context.Canceled) {
+			return
+		}
+		s.peers.Note(v.Plugin, "box "+v.ID, err)
+		if err != nil {
+			logx.Warnf("plugin %s: box %s: %v", v.Plugin, v.ID, err)
+		}
+		switch {
+		case panel != nil:
+			s.drawPanel(r, v, panel)
+		case err != nil:
+			v.Said = v.Plugin + " did not answer"
+			if f, ok := s.peers.Fault(v.Plugin); ok {
+				v.Why = f.Text
+			}
+		default:
+			return
+		}
+	}
+	s.renderTemplate(w, "partials/plugin_panel.html", v)
+}
+
+// ownPage keeps another site's page from making a plugin work.
+func ownPage(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site == "" || site == "same-origin" || site == "none"
+}
+
+func (s *Server) planPanel(w http.ResponseWriter, r *http.Request) (panelPlan, bool) {
+	s.set.RLock()
+	defer s.set.RUnlock()
+	active := s.activeGallery()
+	if !parseFormOK(w, r) || pageGalleryStale(w, r, active) {
+		return panelPlan{}, false
+	}
+	p, _ := s.plugin(r.PathValue("name"))
+	m, _ := p.Approved()
+	slot, ok := m.Slot(r.FormValue("slot"))
+	why, shown := s.peers.Standing(s.cfgSnapshot(), p)
+	// An empty answer takes the box off the page.
+	if !ok || !shown || !plugins.IsPanel(slot.Slot) {
+		return panelPlan{}, false
+	}
+	plan := panelPlan{token: p.PeerToken, view: panelView{Plugin: p.Name, Slot: slot.Slot, ID: slot.ID, Label: slot.Label, Gallery: active}}
+	if why != "" {
+		plan.view.Off, plan.view.Said = true, why
+		if why == plugins.Starting {
+			plan.view.Refresh = 2
+		}
+		return plan, true
+	}
+	at, scope, err := s.pluginSubject(r, slot.Slot)
+	base := s.pluginBase(p)
+	gone := len(scope.ImageIDs) > 0 && at.Values[plugin.VarSHA256] == ""
+	if err != nil || gone || base == "" {
+		return panelPlan{}, false
+	}
+	plan.target = base + plugin.Substitute(slot.Path, at.Values)
+	return plan, true
+}
+
+func (s *Server) drawPanel(r *http.Request, v *panelView, p *plugins.Panel) {
+	s.set.RLock()
+	defer s.set.RUnlock()
+	v.Refresh = p.Refresh
+	var tags []string
+	var images []int64
+	for _, b := range p.Blocks {
+		tags, images = append(tags, b.Tags...), append(images, b.Images...)
+	}
+	var links map[string]markup.TagRef
+	held := map[int64]bool{}
+	// The gallery was switched while the plugin answered: its names and ids
+	// are another one's.
+	if cx := s.active(); cx != nil && cx.Name == v.Gallery {
+		refs := markup.NewRefs()
+		for _, t := range tags {
+			refs.Tags[t] = true
+		}
+		links = s.resolveMarkup(refs).Tags
+		held = s.visibleImages(r, images)
+	}
+	for i, b := range p.Blocks {
+		var last *panelGroup
+		if n := len(v.Groups); n > 0 {
+			last = &v.Groups[n-1]
+		}
+		g := panelGroup{Block: b, Percent: fmt.Sprintf("%.0f", b.Meter*100)}
+		for _, t := range b.Tags {
+			ref := links[t]
+			g.TagLinks = append(g.TagLinks, panelTag{Name: t, Href: ref.Href, Color: template.CSS(ref.Color), Known: ref.Known})
+		}
+		switch b.Kind {
+		case "images":
+			g.Images = nil
+			for _, id := range b.Images {
+				if held[id] {
+					g.Images = append(g.Images, id)
+				}
+			}
+		case "button":
+			btn := panelButton{Label: b.Text, Confirm: b.Confirm}
+			if b.Mode == plugin.ModeOpen {
+				btn.Href = pluginMountBase(v.Plugin) + b.Path
+			} else {
+				btn.Handle = s.peers.Seal(v.Plugin, v.ID, plugins.Action{Path: b.Path, Label: b.Text})
+			}
+			if last != nil && last.Buttons != nil {
+				last.Buttons = append(last.Buttons, btn)
+				continue
+			}
+			g.Buttons = []panelButton{btn}
+		case "form":
+			fields, _ := json.Marshal(b.Fields)
+			g.Handle = s.peers.Seal(v.Plugin, v.ID, plugins.Action{Path: b.Path, Label: b.Text, Fields: fields})
+			g.Inputs = s.settingFields(fmt.Sprintf("plugin-%s-%s-%d-", v.Plugin, v.ID, i), plugin.Manifest{Settings: b.Fields}, nil)
+		}
+		if b.Label != "" && (b.Kind == "pair" || b.Kind == "meter" || b.Kind == "tags") {
+			row := panelRow{Label: b.Label, Text: b.Text, TagLinks: g.TagLinks}
+			if b.Kind == "meter" {
+				row.Text, row.Percent = fmt.Sprintf("%.2f", b.Meter), g.Percent
+			}
+			if last != nil && last.Rows != nil {
+				last.Rows = append(last.Rows, row)
+				continue
+			}
+			g = panelGroup{Rows: []panelRow{row}}
+		}
+		v.Groups = append(v.Groups, g)
+	}
+}
+
+// visibleImages are those of ids the gallery holds under the viewer's ceiling.
+func (s *Server) visibleImages(r *http.Request, ids []int64) map[int64]bool {
+	out := map[int64]bool{}
+	in, args := db.InPlaceholders(ids)
+	if in == "" {
+		return out
+	}
+	query := `SELECT i.id FROM images i WHERE i.id IN (` + in + `)`
+	if where, wargs := resolveCeiling(r, s.active()).WhereOne("i.id"); where != "" {
+		query += ` AND ` + where
+		args = append(args, wargs...)
+	}
+	found, err := db.QueryIDs(s.db().Read, query, args...)
+	if err != nil {
+		logx.Warnf("plugin box: %v", err)
+	}
+	for _, id := range found {
+		out[id] = true
+	}
+	return out
+}

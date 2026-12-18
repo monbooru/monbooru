@@ -21,6 +21,7 @@ import (
 	"github.com/monbooru/monbooru/internal/markup"
 	meta "github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
@@ -155,6 +156,7 @@ type detailData struct {
 	PreviewScaled  bool
 	PreviewMaxDim  int
 	PluginSlot     pluginSlotView
+	ViewerPlugins  pluginSlotView
 	RewrittenBy    int64
 	// Set for a row marked missing whose file is still there: LeftOut says
 	// why the gallery leaves it out, empty when the next sync restores it.
@@ -506,7 +508,8 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		RewrittenBy:       gallery.RewrittenBy(s.db().Read, img.ID),
 		OnDisk:            onDisk,
 		LeftOut:           leftOut,
-		PluginSlot:        s.pluginSlots(r, imagePlace(id, img.SHA256, img.FileType), plugin.SlotDetailActions),
+		PluginSlot:        s.pluginSlots(r, imagePlace(id, img.SHA256, img.FileType), plugin.SlotDetailActions, plugin.SlotDetailPanel),
+		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
 	}
 	s.renderTemplate(w, "detail.html", data)
 }

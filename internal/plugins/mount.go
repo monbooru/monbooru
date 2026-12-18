@@ -27,6 +27,10 @@ func (p *Peers) MountProxy(r *http.Request, name string, target *url.URL, base, 
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			relocateToMount(resp, base, mount)
+			// Its pages share monbooru's origin: no cookie of it, and no
+			// worker on paths beyond the mount.
+			resp.Header.Del("Set-Cookie")
+			resp.Header.Del("Service-Worker-Allowed")
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {

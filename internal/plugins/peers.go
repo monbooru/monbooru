@@ -3,6 +3,7 @@ package plugins
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"maps"
 	"sync"
 	"time"
@@ -34,11 +35,16 @@ type Peers struct {
 	faults map[string]Fault
 	// sends are held, by plugin, while its settings go out.
 	sends map[string]*sync.Mutex
+	// secret signs the buttons drawn from panels, for as long as the process
+	// lives.
+	secret []byte
 }
 
 func NewPeers(callbackURL func() string, done <-chan struct{}) *Peers {
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret)
 	return &Peers{Supervisor: New(callbackURL, done), probes: map[string]Probe{},
-		holds: map[string]*sync.Mutex{}, hellos: map[string]int{}, faults: map[string]Fault{}, sends: map[string]*sync.Mutex{}}
+		holds: map[string]*sync.Mutex{}, hellos: map[string]int{}, faults: map[string]Fault{}, sends: map[string]*sync.Mutex{}, secret: secret}
 }
 
 // Hold makes one step of what starts, stops or replaces a plugin: its

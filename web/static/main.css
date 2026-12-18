@@ -2543,7 +2543,7 @@ body.reader-body {
   .viewer-menu { left: 8px; min-width: 0; }
   .viewer-menu-row { grid-template-columns: 1fr; gap: 6px; }
 }
-.viewer-bar { display: grid; grid-template-columns: auto 1fr auto auto; column-gap: 0; }
+.viewer-bar { display: grid; grid-template-columns: auto 1fr; grid-auto-flow: column; grid-auto-columns: auto; column-gap: 0; }
 .viewer-bar-group { display: flex; align-items: center; gap: 10px; padding: 0 14px; white-space: nowrap; }
 .viewer-bar-group:first-child { padding-left: 0; }
 .viewer-bar-group:last-child { padding-right: 0; }
@@ -2585,6 +2585,8 @@ body.reader-body {
   .viewer-media { order: 3; flex: 1 1 calc(100% - 76px); min-width: 0; }
   .viewer-view { order: 4; margin-left: auto; padding-left: 10px; border-left: 1px dashed var(--border); }
   .viewer-view .viewer-icon { padding: 0; }
+  /* The plugins take a row of their own there: a still needs no third one. */
+  .viewer-bar:has(.plugin-inline) .viewer-media.still { display: none; }
   .viewer-bar [data-viewer="fullscreen"] { display: none; }
   .viewer-menu-fullscreen { display: grid; }
 }
@@ -2700,8 +2702,34 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-card { border-left: 3px solid var(--plugin); }
 .plugin-card-title { color: var(--plugin); font-weight: bold; }
 .plugin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.plugin-inline { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; border-left: 3px solid var(--plugin); padding-left: 8px; margin-left: 6px; }
+.plugin-inline .plugin-card-title { font-size: 13px; }
+@media (max-width: 600px) { .plugin-inline { margin-left: 0; } }
 .plugin-btn { color: var(--plugin); background: color-mix(in srgb, var(--plugin) 16%, transparent); }
 .plugin-btn:hover { color: var(--bg); background: var(--plugin); }
+.plugin-link, .plugin-link:hover { color: var(--plugin); background: none; }
+/* As wide as the buttons above it, which it must not push apart. */
+.session-bridge .plugin-card { margin-top: 20px; width: 0; min-width: 100%; box-sizing: border-box; }
+@media (max-width: 720px) { .session-bridge .plugin-card { align-self: center; width: 244px; min-width: 0; max-width: 100%; } }
+.session-bridge .plugin-card:not(:has(.plugin-btn, .plugin-panel-body)) { display: none; }
+.plugin-panel-host:empty { display: none; }
+.plugin-panel { border-left: 3px solid var(--plugin); }
+.plugin-by { margin-left: 8px; color: var(--plugin); font-size: .8em; font-weight: normal; }
+.plugin-off { opacity: 0.45; }
+section.plugin-panel { padding-left: 12px; }
+.plugin-blocks > * { margin: 0; }
+.plugin-blocks > * + * { margin-top: 10px; }
+.plugin-panel-host:not(:empty) + .plugin-row { margin-top: 10px; }
+.plugin-card-title + .plugin-panel-host { margin-top: 6px; }
+.plugin-text { overflow-wrap: anywhere; white-space: pre-line; }
+.plugin-tag { margin-right: 6px; }
+.plugin-meter { display: inline-block; width: 120px; max-width: 100%; height: 8px; background: var(--border); vertical-align: middle; }
+.plugin-meter > span { display: block; height: 100%; background: var(--plugin); }
+.session-bridge .plugin-meter { width: 70px; }
+.plugin-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; }
+.viewer-bar .plugin-inline { margin: 0 8px 0 0; }
+.viewer-bar .plugin-btn { height: 24px; padding: 0 8px; font-size: 13px; color: var(--plugin); background: color-mix(in srgb, var(--plugin) 16%, transparent); }
+.viewer-bar .plugin-btn:hover { color: var(--bg); background: var(--plugin); }
 
 #plugin-open-dialog { width: 90vw; max-width: 1100px; padding: 10px 12px 12px; }
 .plugin-open-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }

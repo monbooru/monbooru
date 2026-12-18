@@ -109,6 +109,14 @@
           <a href="/images/{{.Pair.SharedAncestor}}" target="_blank" class="mono-small">#{{.Pair.SharedAncestor}}</a>
         </div>
         {{end}}
+        {{$scope := printf "a=%d&b=%d" $first.ID $second.ID}}
+        {{range $i, $p := .Plugins}}
+        <div class="plugin-card" data-scope="{{$scope}}">
+          <div class="plugin-card-title">{{.Name}}</div>
+          {{template "plugin_panels" dict "Plugins" (slice $.Plugins $i (add $i 1)) "Slot" "relations-panel" "Scope" $scope}}
+          {{with .Buttons}}<div class="plugin-row">{{template "partials/plugin_buttons.html" dict "Peer" $p}}</div>{{end}}
+        </div>
+        {{end}}
       </div>
       <div class="session-cell" data-side="{{$secondSide}}">
         <h4 class="session-role" data-role="right">Right</h4>
@@ -163,6 +171,8 @@
     </form>
 
     {{template "partials/relations_comparison.html" (dict "Left" .Left "Right" .Right "SharedTags" .SharedTags "SharedTagsTotal" .SharedTagsTotal)}}
+
+    {{if .Plugins.OpensPages}}{{template "plugin_page_dialog"}}{{end}}
 
     <dialog id="session-compare-dialog" class="compare-dialog">
       <div class="compare-captions" aria-hidden="true">
@@ -246,6 +256,10 @@
     var newLeftSide = newLeftCell.dataset.side;
     var aID = pair.dataset.a, bID = pair.dataset.b;
     leftInput.value = (newLeftSide === 'A') ? aID : bID;
+    bridge.querySelectorAll('[data-scope]').forEach(function(el) {
+      el.dataset.scope = 'a=' + leftInput.value + '&b=' + (leftInput.value === aID ? bID : aID);
+    });
+    redrawPluginPanels('');
     var table = pair.querySelector('.relations-compare-table');
     if (table) {
       var ids = table.querySelectorAll('thead .cmp-col-id');

@@ -714,8 +714,10 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
 	rt.free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
 	rt.free("POST /internal/plugin/relay", s.pluginRelay)
+	rt.free("GET /internal/plugins/{name}/panel", s.pluginPanel)
 	rt.free("GET "+pluginMountPrefix+"{name}/", s.pluginMount)
 	rt.free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
+	rt.free("DELETE "+pluginMountPrefix+"{name}/", s.pluginMount)
 
 	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, true)))
 	rt.free("PUT /api/v1/install/manifest", s.notePeerAddress(s.installAuth(s.installManifestPut, false)))
@@ -771,10 +773,10 @@ func (s *Server) apiResolver(name string) (*library.Gallery, bool) {
 func isNoisyPath(path string) bool {
 	switch path {
 	case "/internal/job/status", "/internal/monloader-status", "/health",
-		"/internal/workers", "/internal/tagger-stats", "/internal/plugins/pairing", "/api/v1/pair/status":
+		"/internal/workers", "/internal/tagger-stats", "/api/v1/pair/status":
 		return true
 	}
-	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/thumbnails/") || api.IsBooruFile(path)
+	return strings.HasPrefix(path, "/internal/plugins/") || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/thumbnails/") || api.IsBooruFile(path)
 }
 
 // Stamped by the outermost middleware so the footer's load time covers

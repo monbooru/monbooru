@@ -1,7 +1,10 @@
-{{define "partials/plugin_buttons.html"}}{{$p := .}}{{range .Buttons}}
-<button type="button" class="btn-sm plugin-btn"{{if $p.Off}} disabled title="{{$p.Why}}"{{end}} data-plugin="{{$p.Name}}"
-        {{if .Href}}data-href="{{.Href}}" onclick="openPluginPage(this)"{{else}}data-button="{{.Key}}" onclick="relayPlugin(this)"{{end}}>{{.Label}}</button>
+{{define "partials/plugin_buttons.html"}}{{$p := .Peer}}{{$link := .Link}}{{range $p.Buttons}}
+<button type="button" class="{{if $link}}btn-link-accent plugin-link{{else}}btn-sm{{end}} plugin-btn"{{if $p.Off}} disabled title="{{$p.Why}}"{{end}} data-plugin="{{$p.Name}}"
+        {{if .Href}}data-href="{{.Href}}" onclick="openPluginPage(this)"{{else}}data-button="{{.Key}}" onclick="relayPlugin(this)"{{end}}>{{if $link}}[{{.Label}}]{{else}}{{.Label}}{{end}}</button>
 {{end}}{{end}}
+{{define "plugin_inline"}}{{range .Plugins}}{{if .Buttons}}
+<span class="plugin-inline" data-scope="{{$.Scope}}"><span class="plugin-card-title">{{.Name}}</span>{{template "partials/plugin_buttons.html" dict "Peer" . "Link" $.Link}}</span>
+{{end}}{{end}}{{end}}
 {{define "plugin_page_dialog"}}
 <dialog id="plugin-open-dialog">
   <div class="plugin-open-head">

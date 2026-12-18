@@ -47,6 +47,7 @@
         <button type="button" class="btn-link-accent btn-reorder-collection" data-name="{{.Name}}">[reorder]</button>
         <button type="button" class="btn-link-accent btn-dissolve-collection" data-name="{{.Name}}">[dissolve]</button>
         <button type="button" class="btn-link-accent btn-generate-cbz" data-name="{{.Name}}" title="Pack this collection's images into a new .cbz item in the gallery">[generate cbz]</button>
+        {{if .ID}}{{template "plugin_inline" dict "Plugins" $.Plugins "Scope" (printf "collection=%d" .ID) "Link" true}}{{end}}
         {{template "partials/collection_find_relations.html" (dict "Name" .Name "FindRelations" .FindRelations)}}
       </div>
       <div class="collection-preview">

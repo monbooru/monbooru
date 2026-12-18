@@ -101,9 +101,9 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	src := scripts.String()
 
 	chords := parseChordMap(t, string(mainJS))
-	digitTargets := map[string]string{}
+	digitTargets := map[string][]string{}
 	for _, m := range regexp.MustCompile(`node === chordMap\.(\w+)\) return document\.querySelectorAll\('([^']+)'\)`).FindAllStringSubmatch(string(mainJS), -1) {
-		digitTargets[m[1]] = m[2]
+		digitTargets[m[1]] = append(digitTargets[m[1]], m[2])
 	}
 	stepKeys := map[string]bool{}
 	for _, m := range regexp.MustCompile(`\{([^{}]*)\}\[\w+\.key\]`).FindAllStringSubmatch(src, -1) {
@@ -170,8 +170,8 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 				t.Errorf("overlay row %q: data-when %q is not one of the chord's selectors %q", label, when, node.selectors)
 			}
 			continue
-		case len(path) > 0 && len(path) == len(keys)-1 && keys[len(keys)-1] == "1-9" && digitTargets[strings.Join(path, ".")] != "":
-			if want := digitTargets[strings.Join(path, ".")]; when != want {
+		case len(path) > 0 && len(path) == len(keys)-1 && keys[len(keys)-1] == "1-9" && digitTargets[strings.Join(path, ".")] != nil:
+			if want := digitTargets[strings.Join(path, ".")]; !slices.Contains(want, when) {
 				t.Errorf("overlay row %q: data-when %q, want the chord's digit targets %q", label, when, want)
 			}
 			continue

@@ -13,9 +13,11 @@ import (
 
 type pluginSlotView []plugins.SlotPeer
 
-func (v pluginSlotView) AnyOpen() bool {
+// OpensPages is a view with a button that opens a page, or a box that may
+// hold one.
+func (v pluginSlotView) OpensPages() bool {
 	return slices.ContainsFunc(v, func(p plugins.SlotPeer) bool {
-		return slices.ContainsFunc(p.Buttons, func(b plugins.SlotButton) bool { return b.Mode == config.ModeOpen })
+		return len(p.Panels) > 0 || slices.ContainsFunc(p.Buttons, func(b plugins.SlotButton) bool { return b.Mode == config.ModeOpen })
 	})
 }
 

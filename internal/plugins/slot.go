@@ -26,10 +26,14 @@ type SlotButton struct {
 	Key, Label, Mode, Href string
 }
 
+// SlotPanel is a box the page asks the plugin for once it is drawn.
+type SlotPanel struct{ ID, Label string }
+
 // Off peers still render their buttons, disabled, with Why saying why.
 type SlotPeer struct {
 	Name, OffState string
 	Buttons        []SlotButton
+	Panels         []SlotPanel
 }
 
 func (p SlotPeer) Off() bool { return p.OffState != "" }
@@ -51,7 +55,7 @@ func (p *Peers) Slots(c *config.Config, at Place, mount func(name string) string
 		} else {
 			sp.offered(pc.Buttons, at, mount(pc.Name), slots)
 		}
-		if len(sp.Buttons) > 0 {
+		if len(sp.Buttons)+len(sp.Panels) > 0 {
 			out = append(out, sp)
 		}
 	}
@@ -78,6 +82,10 @@ func (p *SlotPeer) declared(m plugin.Manifest, at Place, mount string, slots []s
 		if !slices.Contains(slots, s.Slot) || at.FileType != "" && !s.AppliesTo(models.MediaKind(at.FileType)) {
 			continue
 		}
+		if IsPanel(s.Slot) {
+			p.Panels = append(p.Panels, SlotPanel{ID: s.ID, Label: s.Label})
+			continue
+		}
 		v := SlotButton{Key: s.ID, Label: s.Label, Mode: s.Mode}
 		if s.Mode == plugin.ModeOpen {
 			v.Href = mount + plugin.Substitute(s.Path, at.Values)
@@ -85,6 +93,13 @@ func (p *SlotPeer) declared(m plugin.Manifest, at Place, mount string, slots []s
 		p.Buttons = append(p.Buttons, v)
 	}
 }
+
+func IsPanel(slot string) bool {
+	return slot == plugin.SlotDetailPanel || slot == plugin.SlotTagPanel || slot == plugin.SlotRelationsPanel
+}
+
+// Starting is the standing of a plugin monbooru waits a hello from.
+const Starting = "starting"
 
 // Standing says whether a plugin shows on a page, and why what it shows
 // there cannot be used now, "" when it can.
@@ -95,7 +110,7 @@ func (p *Peers) Standing(c *config.Config, pc config.PluginConfig) (why string, 
 			return "", false
 		}
 		if t.Class == apitoken.ClassPlugin && !p.Hello(pc.Name) {
-			return "starting", true
+			return Starting, true
 		}
 	} else if Address(c, pc) == "" {
 		// The address, not the base: a paused peer renders inert rather

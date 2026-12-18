@@ -66,7 +66,7 @@
 {{with .PluginSlot}}
 <div id="plugin-batch-bar" hidden>
   {{range .}}
-  <div class="plugin-row"><span class="plugin-card-title">{{.Name}}</span>{{template "partials/plugin_buttons.html" .}}</div>
+  <div class="plugin-row"><span class="plugin-card-title">{{.Name}}</span>{{template "partials/plugin_buttons.html" dict "Peer" .}}</div>
   {{end}}
 </div>
 {{end}}
@@ -296,7 +296,7 @@
   </div>
 </dialog>
 
-{{template "partials/viewer.html"}}
+{{template "partials/viewer.html" .}}
 
 
 <script>

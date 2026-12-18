@@ -234,7 +234,7 @@ func TestPluginSlotSubstitutesOpenTargets(t *testing.T) {
 	if got := view[0].Buttons[0]; got.Href != want {
 		t.Errorf("button = %+v, want href %q", got, want)
 	}
-	if !view.AnyOpen() {
+	if !view.OpensPages() {
 		t.Error("an open button must bring the pop-in with it")
 	}
 }
@@ -1027,20 +1027,5 @@ func TestPluginRowsShowARefusedFolder(t *testing.T) {
 	}
 	if strings.Contains(body, "/settings/plugins/futureplug/start") {
 		t.Error("a refused folder offers Enable")
-	}
-}
-
-func TestPluginScopeKeepsTheMediaItsButtonNames(t *testing.T) {
-	srv := newTestServer(t)
-	still := seedImage(t, srv, "still.png", 8, 8)
-	archive := seedImage(t, srv, "archive.png", 9, 9)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_type = 'cbz' WHERE id = ?`, archive)
-	ids := []int64{still, archive, 404}
-
-	if got := srv.scopeForButton(config.PluginButton{Media: "archive"}, slices.Clone(ids)); !slices.Equal(got, []int64{archive}) {
-		t.Errorf("archive scope = %v, want [%d]", got, archive)
-	}
-	if got := srv.scopeForButton(config.PluginButton{}, slices.Clone(ids)); !slices.Equal(got, ids) {
-		t.Errorf("unscoped = %v, want every id", got)
 	}
 }

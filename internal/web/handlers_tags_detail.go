@@ -13,7 +13,9 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
@@ -38,6 +40,7 @@ type tagDetailData struct {
 	BackURL        string
 	PrevURL        string
 	NextURL        string
+	Plugins        pluginSlotView
 }
 
 func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +66,7 @@ func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
 		Categories:     cats,
 		IsRating:       tag.CategoryName == "rating",
 		OtherGalleries: sideNames(s.globalSides(), s.activeGallery()),
+		Plugins:        s.pluginSlots(r, plugins.Place{}, plugin.SlotTagActions, plugin.SlotTagPanel),
 	}
 	if backRaw := r.URL.Query().Get("back"); backRaw != "" {
 		if bq, err := url.ParseQuery(backRaw); err == nil {

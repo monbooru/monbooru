@@ -78,11 +78,11 @@ type settingField struct {
 // browser would show the first option in its place.
 func (f settingField) Blank() bool { return !f.Required || !slices.Contains(f.Options, f.Value) }
 
-func (s *Server) settingFields(p config.PluginConfig, m plugin.Manifest) []settingField {
-	values := plugins.Values(m, p.Settings)
+func (s *Server) settingFields(idPrefix string, m plugin.Manifest, saved map[string]any) []settingField {
+	values := plugins.Values(m, saved)
 	out := make([]settingField, 0, len(m.Settings))
 	for _, set := range m.Settings {
-		f := settingField{Setting: set, ID: "plugin-setting-" + set.Key, Options: set.Choices}
+		f := settingField{Setting: set, ID: idPrefix + set.Key, Options: set.Choices}
 		switch v := values[set.Key].(type) {
 		case bool:
 			f.On = v
@@ -114,7 +114,7 @@ func (s *Server) pluginSettingsDialog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No settings.", http.StatusNotFound)
 		return
 	}
-	s.renderTemplate(w, "partials/plugin_settings_dialog.html", map[string]any{"Name": p.Name, "Fields": s.settingFields(p, m)})
+	s.renderTemplate(w, "partials/plugin_settings_dialog.html", map[string]any{"Name": p.Name, "Fields": s.settingFields("plugin-setting-", m, p.Settings)})
 }
 
 func (s *Server) pluginSettingsPost(w http.ResponseWriter, r *http.Request) {

@@ -10,7 +10,9 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 const collectionsPerPage = 60
@@ -30,6 +32,7 @@ type collectionsPageData struct {
 	TotalPages  int
 	Prefix      string
 	Sort        string
+	Plugins     pluginSlotView
 }
 
 func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +86,7 @@ func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 		TotalPages:  totalPages,
 		Prefix:      prefix,
 		Sort:        sortStr,
+		Plugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotCollectionActions),
 	})
 }
 

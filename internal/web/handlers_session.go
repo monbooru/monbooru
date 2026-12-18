@@ -14,8 +14,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
@@ -164,6 +166,7 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		Right:           rightFacts,
 		SharedTags:      sharedTags,
 		SharedTagsTotal: sharedTotal,
+		Plugins:         s.pluginSlots(r, plugins.Place{}, plugin.SlotRelationsActions, plugin.SlotRelationsPanel),
 	})
 }
 
@@ -196,6 +199,7 @@ type sessionPageData struct {
 	Right           relationCompareFacts
 	SharedTags      []tags.SharedTag
 	SharedTagsTotal int
+	Plugins         pluginSlotView
 }
 
 func loadNextPair(cx *library.Gallery, order, detector string, ceiling *Ceiling, pinA, pinB int64) (*sessionPairView, relations.QueueCounts, error) {

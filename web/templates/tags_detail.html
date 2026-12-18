@@ -47,6 +47,7 @@
               onclick="openMakeGlobal(new URLSearchParams({ids: '{{.Tag.ID}}'}), 'this tag', armGalleryReload)">Make global…</button>
       {{end}}{{end}}
       {{end}}
+      {{template "plugin_inline" dict "Plugins" .Plugins "Scope" (printf "tag=%d" .Tag.ID)}}
       <button type="button" id="btn-detail-delete" class="btn-sm btn-danger" onclick="deleteThisTag(this)"
               data-name="{{.Tag.Name}}" data-category="{{.Tag.CategoryName}}" data-rejected="{{if .Tag.Rejected}}1{{end}}" data-alias="{{if .Tag.IsAlias}}1{{end}}"
               title="{{if .IsRating}}Remove this rating from every image. The rating itself stays.{{else if .Tag.Rejected}}Forget the name: it is no longer dropped on arrival{{else}}Delete this tag from every image{{end}}">{{if .IsRating}}Clear{{else}}Delete{{end}}</button>
@@ -253,6 +254,10 @@
 
   <section class="tag-detail-section"
            hx-get="/tags/{{.Tag.ID}}/usage" hx-trigger="load" hx-swap="innerHTML">Loading…</section>
+  {{if .Plugins.OpensPages}}
+  <div class="tag-usage-cols">{{template "plugin_panels" dict "Plugins" .Plugins "Slot" "tag-panel" "Scope" (printf "tag=%d" .Tag.ID)}}</div>
+  {{template "plugin_page_dialog"}}
+  {{end}}
   {{if and .MonloaderUsable (not .IsRating)}}
   <div id="ptr-contrib-panel" hx-get="/tags/{{.Tag.ID}}/ptr-contrib-panel" hx-trigger="load, implication-added from:body, tag-relations-changed from:body, ptr-contrib-closed from:body, monloader-status-changed from:body" hx-swap="innerHTML"></div>
   <div id="ptr-contrib-dialog-host"></div>

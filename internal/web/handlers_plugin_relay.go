@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
@@ -80,25 +79,45 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 		return nil, false
 	}
 	button, ok := pluginButton(p, r.FormValue("button"))
+	var form map[string]any
+	if handle := r.FormValue("handle"); handle != "" {
+		var fields plugin.Settings
+		if button, fields, ok = s.panelButton(p, r.FormValue("slot"), handle); !ok {
+			http.Error(w, "This box is out of date. Reload the page.", http.StatusBadRequest)
+			return nil, false
+		}
+		if len(fields) > 0 {
+			values, err := s.readSettings(r, plugin.Manifest{Settings: fields}, nil)
+			if err != nil {
+				relayRefused(w, err.Error())
+				return nil, false
+			}
+			form = values
+		}
+	}
 	if !ok {
 		relayRefused(w, "unknown plugin button")
 		return nil, false
 	}
-	ids := parseIDList(r.Form["ids"])
-	if len(ids) == 0 {
-		relayRefused(w, "no images selected")
-		return nil, false
-	}
-	scoped := s.scopeForButton(button, ids)
-	if len(scoped) == 0 {
-		relayRefused(w, "nothing selected that "+name+" handles")
+	at, scope, err := s.pluginSubject(r, button.Slot)
+	if err != nil {
+		relayRefused(w, err.Error())
 		return nil, false
 	}
 	// The peer never hears of the rows its media excluded, so its message
 	// cannot account for them.
 	var narrowed string
-	if n := len(ids) - len(scoped); n > 0 {
-		narrowed = fmt.Sprintf(" (%d of %d sent; %d not handled by %s)", len(scoped), len(ids), n, name)
+	if ids := scope.ImageIDs; button.Media != "" && len(ids) > 0 {
+		all := len(ids)
+		ids = plugins.Fitting(ids, button.AppliesTo, func(ids []int64) (map[int64]string, error) { return gallery.FileTypes(s.db(), ids) })
+		if len(ids) == 0 {
+			relayRefused(w, "nothing selected that "+name+" handles")
+			return nil, false
+		}
+		if n := all - len(ids); n > 0 {
+			narrowed = fmt.Sprintf(" (%d of %d sent; %d not handled by %s)", len(ids), all, n, name)
+		}
+		scope.ImageIDs = ids
 	}
 	base := s.pluginBase(p)
 	if base == "" || p.PeerToken == "" {
@@ -111,13 +130,32 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 		Gallery:  galleryName,
 		Slot:     button.Slot,
 		Button:   button.Label,
-		ImageIDs: scoped,
+		ImageIDs: append([]int64{}, scope.ImageIDs...),
 	}}
 	if p.Contract >= 2 {
-		plan.request.Scope = &plugins.RelayScope{ImageIDs: scoped}
-		plan.target = base + plugin.Substitute(button.Path, s.relayValues(r, galleryName, button.Path, scoped))
+		plan.request.Scope, plan.request.Form = &scope, form
+		plan.target = base + plugin.Substitute(button.Path, at.Values)
 	}
 	return plan, true
+}
+
+// panelButton is the button, or the form with its fields, that a handle in one
+// of the plugin's boxes stands for.
+func (s *Server) panelButton(p config.PluginConfig, slotID, handle string) (config.PluginButton, plugin.Settings, bool) {
+	m, _ := p.Approved()
+	slot, ok := m.Slot(slotID)
+	a, sealed := s.peers.Unseal(p.Name, slotID, handle)
+	if !ok || !sealed {
+		return config.PluginButton{}, nil, false
+	}
+	var fields plugin.Settings
+	if len(a.Fields) > 0 {
+		var err error
+		if fields, err = plugins.ParseFields(a.Fields); err != nil {
+			return config.PluginButton{}, nil, false
+		}
+	}
+	return config.PluginButton{Slot: slot.Slot, Label: a.Label, Path: a.Path}, fields, true
 }
 
 // pluginButton is the relay button key names: an index in what a contract 1
@@ -132,25 +170,6 @@ func pluginButton(p config.PluginConfig, key string) (config.PluginButton, bool)
 		return config.PluginButton{}, false
 	}
 	return p.Buttons[idx], p.Buttons[idx].Mode == config.ModeRelay
-}
-
-func (s *Server) relayValues(r *http.Request, galleryName, path string, ids []int64) map[string]string {
-	values := map[string]string{plugin.VarGallery: galleryName, plugin.VarBackURL: r.Header.Get("HX-Current-URL")}
-	if d := s.db(); d != nil && len(ids) == 1 {
-		values[plugin.VarImageID] = strconv.FormatInt(ids[0], 10)
-		if strings.Contains(path, plugin.VarSHA256) {
-			values[plugin.VarSHA256], _, _ = gallery.ImageSHAAndType(d.Read, ids[0])
-		}
-	}
-	return values
-}
-
-func (s *Server) scopeForButton(b config.PluginButton, ids []int64) []int64 {
-	d := s.db()
-	if d == nil || b.Media == "" {
-		return ids
-	}
-	return plugins.Fitting(ids, b.AppliesTo, func(ids []int64) (map[int64]string, error) { return gallery.FileTypes(d, ids) })
 }
 
 // Byte length bounds rune count, so a short string skips the conversion.

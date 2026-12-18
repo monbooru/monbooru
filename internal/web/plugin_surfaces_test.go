@@ -1,0 +1,192 @@
+package web
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monbooru/internal/tags"
+)
+
+type pluginCall struct {
+	Method, Path, Auth string
+	Body               map[string]any
+}
+
+type fakePlugin struct {
+	*httptest.Server
+	mu    sync.Mutex
+	calls []pluginCall
+
+	answer func(w http.ResponseWriter, r *http.Request) bool
+}
+
+func (f *fakePlugin) seen() []pluginCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]pluginCall{}, f.calls...)
+}
+
+func (f *fakePlugin) last(t *testing.T) pluginCall {
+	t.Helper()
+	calls := f.seen()
+	if len(calls) == 0 {
+		t.Fatal("the plugin was not called")
+	}
+	return calls[len(calls)-1]
+}
+
+func addFakePlugin(t *testing.T, srv *Server, name, slots string) *fakePlugin {
+	t.Helper()
+	f := &fakePlugin{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := pluginCall{Method: r.Method, Path: r.URL.RequestURI(), Auth: r.Header.Get("Authorization")}
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &call.Body)
+		f.mu.Lock()
+		f.calls = append(f.calls, call)
+		answer := f.answer
+		f.mu.Unlock()
+		if answer == nil || !answer(w, r) {
+			_, _ = io.WriteString(w, `{"ok":true,"message":"done"}`)
+		}
+	}))
+	t.Cleanup(f.Close)
+	manifest := `{"contract":2,"slot":[` + slots + `]}`
+	if _, r := plugin.ParseJSON([]byte(manifest)); r.Err() != nil {
+		t.Fatal(r.Err())
+	}
+	srv.cfgMu.Lock()
+	defer srv.cfgMu.Unlock()
+	srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
+	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, apitoken.Token{ID: "id-" + name, Name: name, Paired: name,
+		Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name)})
+	return f
+}
+
+func relayButton(id, slot, path string) string {
+	return fmt.Sprintf(`{"id":%q,"slot":%q,"label":%q,"mode":"relay","path":%q}`, id, slot, "Do "+id, path)
+}
+
+func TestARelayCarriesTheScopeOfItsSlot(t *testing.T) {
+	srv := newTestServer(t)
+	a, b := seedImage(t, srv, "a.png", 8, 8), seedImage(t, srv, "b.png", 9, 9)
+	cat, _, _ := tags.CategoryIDByName(srv.db(), "character")
+	made, err := srv.tagSvc().GetOrCreateTag("hakurei_reimu", cat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := made.ID
+	if err := gallery.AddCollectionMembership(srv.db(), a, "my set", nil); err != nil {
+		t.Fatal(err)
+	}
+	list, err := gallery.ListCollections(srv.db(), "", "", 1, 0, gallery.RankCeiling{})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("collections = %+v, %v", list, err)
+	}
+	f := addFakePlugin(t, srv, "quality", strings.Join([]string{
+		relayButton("img", plugin.SlotViewerActions, "/i/{gallery}/{image_id}"),
+		relayButton("tag", plugin.SlotTagActions, "/t/{tag}"),
+		relayButton("coll", plugin.SlotCollectionActions, "/c/{collection}"),
+		relayButton("pair", plugin.SlotRelationsActions, "/p/{a}/{b}"),
+	}, ","))
+	for _, tc := range []struct{ name, form, path, scope string }{
+		{"an image", fmt.Sprintf("button=img&ids=%d", a), fmt.Sprintf("/i/default/%d", a), fmt.Sprintf(`{"image_ids":[%d]}`, a)},
+		{"a tag", fmt.Sprintf("button=tag&tag=%d", tag), "/t/character:hakurei_reimu", fmt.Sprintf(`{"tag":{"category":"character","id":%d,"name":"hakurei_reimu"}}`, tag)},
+		{"a collection", fmt.Sprintf("button=coll&collection=%d", list[0].ID), "/c/my%20set", fmt.Sprintf(`{"collection":{"id":%d,"name":"my set"}}`, list[0].ID)},
+		{"a pair", fmt.Sprintf("button=pair&a=%d&b=%d", b, a), fmt.Sprintf("/p/%d/%d", b, a), fmt.Sprintf(`{"pair":{"a":%d,"b":%d}}`, b, a)},
+	} {
+		w := relay(srv, "plugin=quality&"+tc.form)
+		wantIn(t, w.Header().Get("HX-Trigger"), `"text":"done"`)
+		call := f.last(t)
+		scope, _ := json.Marshal(call.Body["scope"])
+		if call.Path != tc.path || string(scope) != tc.scope || call.Auth != "Bearer peer-quality" {
+			t.Errorf("%s: %s %s, want %s %s", tc.name, call.Path, scope, tc.path, tc.scope)
+		}
+		if _, ok := call.Body["image_ids"].([]any); !ok {
+			t.Errorf("%s: image_ids = %v, want a list", tc.name, call.Body["image_ids"])
+		}
+	}
+
+	n := len(f.seen())
+	for form, want := range map[string]string{
+		"button=tag&tag=9999":                   "no such tag",
+		"button=coll&collection=9999":           "no such collection",
+		fmt.Sprintf("button=pair&a=%d&b=99", a): "no such pair",
+		"button=img":                            "no images selected",
+		"button=nope&ids=1":                     "unknown plugin button",
+	} {
+		wantIn(t, relay(srv, "plugin=quality&"+form).Header().Get("HX-Trigger"), want)
+	}
+	if len(f.seen()) != n {
+		t.Error("a refused click reached the plugin")
+	}
+}
+
+func TestAHandleOpensForItsOwnPluginAndSlotAlone(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
+	panel := `{"id":%q,"slot":"detail-panel","label":"Box","path":"/panel"}`
+	f := addFakePlugin(t, srv, "quality", fmt.Sprintf(panel, "box")+","+fmt.Sprintf(panel, "other"))
+	addFakePlugin(t, srv, "upscale", fmt.Sprintf(panel, "box"))
+
+	handle := srv.peers.Seal("quality", "box", plugins.Action{Path: "/drop/7", Label: "drop"})
+	form := func(name, slot, handle string) string {
+		return fmt.Sprintf("plugin=%s&slot=%s&handle=%s&ids=%d", name, slot, handle, id)
+	}
+	wantCode(t, relay(srv, form("quality", "box", handle)), http.StatusNoContent)
+	if call := f.last(t); call.Path != "/drop/7" || call.Body["button"] != "drop" || call.Body["slot"] != "detail-panel" {
+		t.Errorf("relayed %+v", call)
+	}
+	n := len(f.seen())
+	flipped := strings.Replace(handle, handle[:1], map[bool]string{true: "B", false: "A"}[handle[0] == 'A'], 1)
+	for name, body := range map[string]string{
+		"another slot":       form("quality", "other", handle),
+		"another plugin":     form("upscale", "box", handle),
+		"one letter changed": form("quality", "box", flipped),
+		"made up":            form("quality", "box", "L2Ryb3AvNw"),
+		"no base64":          form("quality", "box", "~~"),
+		"a slot it lacks":    form("quality", "gone", handle),
+	} {
+		if w := relay(srv, body); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", name, w.Code)
+		}
+	}
+	if len(f.seen()) != n {
+		t.Error("a forged handle reached the plugin")
+	}
+}
+
+func TestTheMountKeepsItsPagesToThemselves(t *testing.T) {
+	srv := newTestServer(t)
+	f := addFakePlugin(t, srv, "quality", `{"id":"page","slot":"nav","label":"Quality","path":"/"}`)
+	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("Set-Cookie", "monbooru_session=mine")
+		w.Header().Set("Service-Worker-Allowed", "/")
+		w.Header().Set("X-Own", "kept")
+		return false
+	}
+	w := do(srv, "GET", "/plugins/quality/")
+	if h := w.Header(); w.Code != http.StatusOK || h.Get("X-Own") != "kept" || h.Get("Set-Cookie")+h.Get("Service-Worker-Allowed") != "" {
+		t.Errorf("mount answered %d %v", w.Code, h)
+	}
+	wantCode(t, do(srv, "DELETE", "/plugins/quality/copies/7"), http.StatusOK)
+	if call := f.last(t); call.Method != "DELETE" || call.Path != "/copies/7" {
+		t.Errorf("the plugin saw %+v", call)
+	}
+	n := len(f.seen())
+	wantCode(t, do(srv, "GET", "/plugins/quality/sw.js", [2]string{"Service-Worker", "script"}), http.StatusForbidden)
+	if len(f.seen()) != n {
+		t.Error("a worker script was fetched from the plugin")
+	}
+}

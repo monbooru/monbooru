@@ -86,6 +86,7 @@ var wantFreeRoutes = []string{
 	"GET /api/v1/pair/status",
 	"GET /booru/",
 	"GET /internal/plugins/pairing",
+	"GET /internal/plugins/{name}/panel",
 	"POST /api/v1/pair/check",
 	"POST /api/v1/pair/remove",
 	"GET /api/v1/install",
@@ -108,6 +109,7 @@ var wantFreeRoutes = []string{
 
 	"GET " + pluginMountPrefix + "{name}/",
 	"POST " + pluginMountPrefix + "{name}/",
+	"DELETE " + pluginMountPrefix + "{name}/",
 	"GET /images/{id}/ptr-contrib-dialog",
 	"GET /images/{id}/ptr-contrib-panel",
 	"GET /internal/monloader-status",

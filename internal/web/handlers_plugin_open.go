@@ -12,6 +12,10 @@ func pluginMountBase(name string) string { return pluginMountPrefix + name }
 // Pages sit one prefix deep: X-Monbooru-Plugin-Base lets them build their
 // own links, since a root-relative one would land on monbooru's routes.
 func (s *Server) pluginMount(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Service-Worker") != "" {
+		http.Error(w, "a plugin's page cannot register a service worker", http.StatusForbidden)
+		return
+	}
 	name := r.PathValue("name")
 	p, ok := s.plugin(name)
 	base := s.pluginBase(p)
