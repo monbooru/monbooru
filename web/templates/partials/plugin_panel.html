@@ -24,7 +24,7 @@
 {{range .Groups}}
 {{if .Rows}}
 <table class="meta-table"><tbody>
-  {{range .Rows}}<tr><th>{{.Label}}</th><td class="meta-prose">{{with .Percent}}{{template "plugin_meter" .}} {{end}}{{.Text}}{{template "plugin_tags" .TagLinks}}</td></tr>
+  {{range .Rows}}<tr><th>{{.Label}}</th><td class="meta-prose">{{with .Percent}}{{template "plugin_meter" .}} {{end}}{{.Text}}{{template "plugin_tags" .TagLinks}}{{if .Link}}{{if .Text}} · {{end}}<a href="/?q={{urlQ .Search}}">{{.Link}}</a>{{end}}</td></tr>
   {{end}}
 </tbody></table>
 {{else if .Buttons}}
@@ -34,6 +34,7 @@
   {{end}}
 </div>
 {{else if eq .Kind "text"}}<p class="plugin-text">{{.Text}}</p>
+{{else if eq .Kind "link"}}<p class="plugin-text"><a href="/?q={{urlQ .Search}}">{{.Text}}</a></p>
 {{else if eq .Kind "notice"}}<p class="plugin-text{{if eq .Level "warn"}} text-warning{{else}} field-hint{{end}}">{{.Text}}</p>
 {{else if eq .Kind "meter"}}<p class="plugin-text">{{template "plugin_meter" .Percent}} {{printf "%.2f" .Meter}}</p>
 {{else if eq .Kind "tags"}}<p class="plugin-text">{{template "plugin_tags" .TagLinks}}</p>

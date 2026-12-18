@@ -82,7 +82,7 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.peers.Want(plan.name, plan.gallery, plan.image)()
-	v, err := plugins.CallVariant(r.Context(), plan.name, plan.target, plan.token)
+	v, err := plugins.CallVariant(forViewer(r).Context(), plan.name, plan.target, plan.token)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -116,7 +116,7 @@ func (s *Server) pluginVariantLeave(w http.ResponseWriter, r *http.Request) {
 	}
 	s.peers.Unwant(plan.name, plan.gallery, plan.image)
 	// The page that left may be gone before the plugin has heard.
-	err := plugins.LeaveVariant(context.WithoutCancel(r.Context()), plan.name, plan.target, plan.token)
+	err := plugins.LeaveVariant(context.WithoutCancel(forViewer(r).Context()), plan.name, plan.target, plan.token)
 	if err != nil {
 		logx.Debugf("plugin %s: leaving image %d: %v", plan.name, plan.image, err)
 	}

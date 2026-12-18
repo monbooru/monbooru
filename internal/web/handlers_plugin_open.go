@@ -28,5 +28,5 @@ func (s *Server) pluginMount(w http.ResponseWriter, r *http.Request) {
 		s.renderNotFound(w, r)
 		return
 	}
-	s.peers.MountProxy(r, name, target, base, p.PeerToken, pluginMountBase(name)).ServeHTTP(w, r)
+	s.peers.MountProxy(r, name, target, base, p.PeerToken, pluginMountBase(name)).ServeHTTP(w, forViewer(r))
 }

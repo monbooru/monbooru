@@ -96,6 +96,17 @@ func CallRelay(ctx context.Context, name, target, token string, payload RelayReq
 	return answer, nil
 }
 
+// CeilingHeader tells a plugin the highest rating shown to whoever the call is
+// for, so that its answer leaves out what monbooru hides.
+const CeilingHeader = "X-Monbooru-Ceiling"
+
+type ceilingKey struct{}
+
+// WithCeiling has the calls made for a viewer's page carry its ceiling.
+func WithCeiling(ctx context.Context, level string) context.Context {
+	return context.WithValue(ctx, ceilingKey{}, level)
+}
+
 // call sends body, when there is one, as JSON, with the secret the plugin gave
 // monbooru. An answer outside 2xx is a peer.StatusError.
 func call(ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
@@ -120,6 +131,9 @@ func callWith(client *http.Client, ctx context.Context, name, method, target, to
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	if level, ok := ctx.Value(ceilingKey{}).(string); ok {
+		req.Header.Set(CeilingHeader, level)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

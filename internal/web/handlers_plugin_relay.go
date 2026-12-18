@@ -33,7 +33,7 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := plan.name
-	answer, err := plugins.CallRelay(r.Context(), name, plan.target, plan.token, plan.request)
+	answer, err := plugins.CallRelay(forViewer(r).Context(), name, plan.target, plan.token, plan.request)
 	if r.Context().Err() == nil {
 		s.peers.Note(name, "relay "+plan.request.Button, err)
 	}

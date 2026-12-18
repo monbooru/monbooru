@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/markup"
@@ -39,7 +40,9 @@ type panelGroup struct {
 
 type panelRow struct {
 	Label, Text, Percent string
-	TagLinks             []panelTag
+	// Link closes the row, after its text.
+	Link, Search string
+	TagLinks     []panelTag
 }
 
 type panelButton struct {
@@ -70,7 +73,7 @@ func (s *Server) pluginPanel(w http.ResponseWriter, r *http.Request) {
 	}
 	v := &plan.view
 	if plan.target != "" {
-		panel, err := plugins.CallPanel(r.Context(), v.Plugin, plan.target, plan.token)
+		panel, err := plugins.CallPanel(forViewer(r).Context(), v.Plugin, plan.target, plan.token)
 		if errors.Is(r.Context().Err(), context.Canceled) {
 			return
 		}
@@ -171,6 +174,13 @@ func (s *Server) drawPanel(r *http.Request, v *panelView, p *plugins.Panel) {
 					g.Images = append(g.Images, id)
 				}
 			}
+		case "link":
+			// Said right after a row, it belongs to it.
+			if last != nil && last.Rows != nil && b.Label == "" && last.Rows[len(last.Rows)-1].Link == "" {
+				row := &last.Rows[len(last.Rows)-1]
+				row.Link, row.Search = b.Text, b.Search
+				continue
+			}
 		case "button":
 			btn := panelButton{Label: b.Text, Confirm: b.Confirm}
 			if b.Mode == plugin.ModeOpen {
@@ -188,10 +198,13 @@ func (s *Server) drawPanel(r *http.Request, v *panelView, p *plugins.Panel) {
 			g.Handle = s.peers.Seal(v.Plugin, v.ID, plugins.Action{Path: b.Path, Label: b.Text, Fields: fields})
 			g.Inputs = s.settingFields(fmt.Sprintf("plugin-%s-%s-%d-", v.Plugin, v.ID, i), plugin.Manifest{Settings: b.Fields}, nil)
 		}
-		if b.Label != "" && (b.Kind == "pair" || b.Kind == "meter" || b.Kind == "tags") {
+		if b.Label != "" && slices.Contains([]string{"pair", "meter", "tags", "link"}, b.Kind) {
 			row := panelRow{Label: b.Label, Text: b.Text, TagLinks: g.TagLinks}
-			if b.Kind == "meter" {
+			switch b.Kind {
+			case "meter":
 				row.Text, row.Percent = fmt.Sprintf("%.2f", b.Meter), g.Percent
+			case "link":
+				row.Text, row.Link, row.Search = "", b.Text, b.Search
 			}
 			if last != nil && last.Rows != nil {
 				last.Rows = append(last.Rows, row)

@@ -38,9 +38,11 @@ type Panel struct {
 // type holds.
 type Block struct {
 	Kind string
-	// Text is a text, a notice, a pair's value or a button's label.
+	// Text is a text, a notice, a pair's value, a link's words or a button's
+	// label.
 	Text, Label         string
 	Level               string
+	Search              string
 	Mode, Path, Confirm string
 	Tags                []string
 	Images              []int64
@@ -169,6 +171,8 @@ func readBlock(data []byte) (Block, error) {
 		Form    []map[string]json.RawMessage
 		Submit  words
 		Notice  words
+		Link    words
+		Search  string
 		Level   string
 	}
 	if b.Kind == "" {
@@ -184,6 +188,11 @@ func readBlock(data []byte) (Block, error) {
 		b.Text = raw.Text.cut(maxText)
 	case "notice":
 		b.Text, b.Level = raw.Notice.cut(maxText), raw.Level
+	case "link":
+		b.Text, b.Search = raw.Link.cut(maxCell), strings.TrimSpace(raw.Search)
+		if b.Text == "" || b.Search == "" || len(b.Search) > maxText {
+			err = errors.New("a text, and the search it opens")
+		}
 	case "pair":
 		if len(raw.Pair) != 2 {
 			return b, errors.New("pair: a label and a value")

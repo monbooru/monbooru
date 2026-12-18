@@ -42,6 +42,7 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 	f := addFakePlugin(t, srv, "quality", boxSlot)
 	answerWith(f, http.StatusOK, fmt.Sprintf(`{"refresh":5,"blocks":[
 		{"pair":["4x copy","<script>alert(1)</script>"]},{"meter":0.82,"label":"Score"},
+		{"link":"show them","search":"data:quality.score:<20 \"a b\""},{"link":"all of them","search":"x"},
 		{"tags":["known_tag","nobody_knows"],"label":"Would add"},
 		{"images":[%d,9999]},
 		{"button":"view","mode":"open","path":"/view/12"},{"button":"drop","mode":"relay","path":"/drop","confirm":"Drop the copy?"},
@@ -56,6 +57,7 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 	for _, want := range []string{
 		`Upscaled copy<span class="plugin-by">quality</span>`, `data-refresh="5"`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`, `&lt;img src=x onerror=alert(1)&gt;`,
+		`0.82 · <a href="/?q=data%3Aquality.score%3A%3C20&#43;%22a&#43;b%22">show them</a></td>`, `<p class="plugin-text"><a href="/?q=x">all of them</a></p>`,
 		`width:82%`, `0.82`, `>known_tag</a>`, `<span class="plugin-tag">nobody_knows</span>`,
 		fmt.Sprintf(`href="/images/%d"`, id), `data-href="/plugins/quality/view/12"`, `data-confirm="Drop the copy?"`, `value="1600"`,
 	} {

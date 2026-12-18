@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 
 type pluginCall struct {
 	Method, Path, Auth string
+	Ceiling            []string
 	Body               map[string]any
 }
 
@@ -50,7 +53,7 @@ func addFakePlugin(t *testing.T, srv *Server, name, slots string) *fakePlugin {
 	t.Helper()
 	f := &fakePlugin{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		call := pluginCall{Method: r.Method, Path: r.URL.RequestURI(), Auth: r.Header.Get("Authorization")}
+		call := pluginCall{Method: r.Method, Path: r.URL.RequestURI(), Auth: r.Header.Get("Authorization"), Ceiling: r.Header.Values(plugins.CeilingHeader)}
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &call.Body)
 		f.mu.Lock()
@@ -188,5 +191,39 @@ func TestTheMountKeepsItsPagesToThemselves(t *testing.T) {
 	wantCode(t, do(srv, "GET", "/plugins/quality/sw.js", [2]string{"Service-Worker", "script"}), http.StatusForbidden)
 	if len(f.seen()) != n {
 		t.Error("a worker script was fetched from the plugin")
+	}
+}
+
+func TestACallForAPageCarriesItsCeiling(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
+	f := addFakePlugin(t, srv, "quality", strings.Join([]string{
+		relayButton("now", plugin.SlotDetailActions, "/now"),
+		`{"id":"box","slot":"detail-panel","label":"Box","path":"/box"}`,
+		`{"id":"copy","slot":"viewer-variant","label":"4x","path":"/copy"}`,
+		`{"id":"page","slot":"nav","label":"Quality","path":"/"}`,
+	}, ","))
+	forms := fmt.Sprintf("ids=%d", id)
+	for name, ask := range map[string]func(extra ...[2]string){
+		"page":  func(extra ...[2]string) { do(srv, "GET", "/plugins/quality/", extra...) },
+		"panel": func(extra ...[2]string) { do(srv, "GET", "/internal/plugins/quality/panel?slot=box&"+forms, extra...) },
+		"copy": func(extra ...[2]string) {
+			do(srv, "GET", "/internal/plugins/quality/variant?slot=copy&"+forms, extra...)
+		},
+		"leave": func(extra ...[2]string) {
+			sendForm(t, srv, "DELETE", "/internal/plugins/quality/variant?slot=copy&"+forms, url.Values{}, extra...)
+		},
+		"relay": func(extra ...[2]string) {
+			postForm(t, srv, "/internal/plugin/relay", url.Values{"plugin": {"quality"}, "button": {"now"}, "ids": {fmt.Sprint(id)}}, extra...)
+		},
+	} {
+		n := len(f.seen())
+
+		ask([2]string{"Cookie", "monbooru_rating_ceiling=sensitive"}, [2]string{plugins.CeilingHeader, "explicit"})
+		ask([2]string{plugins.CeilingHeader, "general"})
+		calls := f.seen()[n:]
+		if len(calls) != 2 || !slices.Equal(calls[0].Ceiling, []string{"sensitive"}) || !slices.Equal(calls[1].Ceiling, []string{"explicit"}) {
+			t.Errorf("%s: %+v, want sensitive, then explicit", name, calls)
+		}
 	}
 }

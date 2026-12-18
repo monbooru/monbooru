@@ -22,6 +22,11 @@ func (p *Peers) MountProxy(r *http.Request, name string, target *url.URL, base, 
 			// call is ours.
 			pr.Out.Header.Set("Authorization", "Bearer "+token)
 			pr.Out.Header.Set("X-Monbooru-Plugin-Base", mount)
+			// The browser's own word on it counts for nothing.
+			pr.Out.Header.Del(CeilingHeader)
+			if level, ok := pr.In.Context().Value(ceilingKey{}).(string); ok {
+				pr.Out.Header.Set(CeilingHeader, level)
+			}
 			// Its rights are its token's, not the operator's session.
 			pr.Out.Header.Del("Cookie")
 		},
