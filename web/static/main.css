@@ -649,16 +649,16 @@ body.marquee-active { user-select: none; }
 #batch-exit:hover { color: var(--on-accent); background: var(--accent); }
 #plugin-batch-bar {
   display: flex;
-  gap: 8px;
+  gap: 6px 14px;
   align-items: center;
   flex-wrap: wrap;
-  padding: 6px 0 6px 10px;
+  padding: 6px 0;
   margin-bottom: 12px;
   background: var(--bg-surface);
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
-  border-left: 3px solid var(--plugin);
 }
+#plugin-batch-bar .plugin-row { margin: 0; padding-left: 8px; border-left: 3px solid var(--plugin); }
 #plugin-batch-bar[hidden] { display: none; }
 #batch-bar:not(.visible) #batch-cancel,
 #batch-bar:not(.visible) .batch-actions button,
@@ -948,6 +948,8 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 
 .schedule-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px 24px; margin: 12px 0; }
 @media (max-width: 600px) { .schedule-grid { grid-template-columns: 1fr; } }
+.schedule-redrawn { display: contents; }
+.settings-cols > .schedule-redrawn > .field { flex: 1 1 220px; min-width: 0; }
 .schedule-time-input { width: 6ch; text-align: center; }
 .schedule-runs { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 4px 0 16px; }
 .schedule-runs > div { flex: 1 1 320px; min-width: 0; }

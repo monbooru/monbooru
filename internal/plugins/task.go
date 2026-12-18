@@ -26,6 +26,8 @@ type Task struct {
 	Total   int
 	// Cancel was asked for: the plugin reads it on its next update.
 	Cancel bool
+	// Phase is the work of a step of the schedule, which the job shows.
+	Phase bool
 	// run is the process that started it, 0 for one monbooru does not run.
 	run int
 }

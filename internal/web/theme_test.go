@@ -246,8 +246,8 @@ func TestThemeRoutesFollowTheActiveTheme(t *testing.T) {
 		return rr.Code, rr.Body.String()
 	}
 
-	if code, _ := get("/theme.css"); code != http.StatusNotFound {
-		t.Errorf("/theme.css with no theme = %d", code)
+	if rr := do(srv, "GET", "/theme.css"); rr.Code != http.StatusOK || rr.Body.Len() != 0 || !strings.HasPrefix(rr.Header().Get("Content-Type"), "text/css") {
+		t.Errorf("/theme.css with no theme = %d %q %v", rr.Code, rr.Body.String(), rr.Header())
 	}
 	rr := do(srv, "GET", "/settings")
 	wantNotIn(t, rr.Body.String(), `href="/theme.css"`)

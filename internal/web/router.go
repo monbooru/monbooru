@@ -397,7 +397,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /static/", http.StripPrefix("/static/", webui.StaticHandler(s.staticFS, assetVersion)).ServeHTTP)
 	rt.free("GET /static/shared/", http.StripPrefix("/static/shared/", webui.StaticHandler(webui.Static, assetVersion)).ServeHTTP)
 	rt.free("GET /static/light/", http.StripPrefix("/static/light/", webui.StaticHandler(s.lightFS, assetVersion)).ServeHTTP)
-	rt.free("GET /theme.css", s.themes.ServeCSS)
+	rt.free("GET /theme.css", s.themeCSS)
 	rt.free("GET /theme.logo", s.themes.ServeLogo)
 	rt.free("GET /theme.favicon", s.themes.ServeFavicon)
 	rt.free("GET /theme.mascot/{face}", s.themes.ServeMascot)

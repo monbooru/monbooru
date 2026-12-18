@@ -449,6 +449,7 @@ func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bo
 		"Rows": s.pluginRows(),
 		"OOB":  oob,
 	})
+	s.renderScheduleOOB(w)
 }
 
 func (s *Server) setPluginPaused(name string, paused bool) error {

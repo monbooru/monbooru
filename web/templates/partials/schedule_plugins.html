@@ -1,0 +1,32 @@
+{{define "schedule_steps"}}<div id="schedule-steps" class="schedule-redrawn" data-steps="{{.StepsKey}}"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{range .Steps}}
+<div class="field">
+  <label class="plugin-accent{{if .Why}} label-off{{end}}"{{if .Why}} title="{{.Plugin.Name}} is {{.Why}}"{{end}}><input type="checkbox" name="{{.Action}}"{{if .On}} checked{{end}}> {{.Slot.Label}}<span class="plugin-by">{{.Plugin.Name}}</span></label>
+  <input type="hidden" name="plugin_step" value="{{.Action}}">
+</div>
+{{end}}
+</div>{{end}}
+{{define "schedule_scope"}}<div id="schedule-scope" class="schedule-redrawn" data-steps="{{.StepsKey}}"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{if .Show}}
+<div class="field">
+  <label>Galleries</label>
+  <div class="table-scroll">
+    <table class="schedule-scope-table">
+      <thead><tr><th></th>
+        {{range $.Columns}}<th scope="col" class="{{.Accent}}{{if not .On}} scope-off{{end}}" data-scope-col="{{.Action}}" title="{{.Title}}">{{.Label}}<input type="hidden" name="scope_action" value="{{.Action}}"></th>{{end}}
+      </tr></thead>
+      <tbody>
+        <tr class="schedule-scope-every"><th scope="row">All galleries</th>
+          {{range $.Columns}}<td data-scope-col="{{.Action}}"{{if not .On}} class="scope-off"{{end}}><input type="checkbox" name="every_{{.Action}}" value="on" data-scope-every="{{.Action}}" aria-label="{{.Title}}: all galleries"{{if .Every}} checked{{end}}></td>{{end}}
+        </tr>
+        {{range $g := $.Galleries}}
+        <tr><th scope="row">{{$g}}</th>
+          {{range $.Columns}}{{$idle := index .Idle $g}}<td data-scope-col="{{.Action}}" class="{{if not .On}}scope-off{{end}}{{if $idle}} scope-idle{{end}}"{{if $idle}} title="no enabled auto-tagger runs on this gallery"{{end}}><input type="checkbox" name="on_{{.Action}}" value="{{$g}}" aria-label="{{.Title}}: {{$g}}"{{if .Every}} checked disabled{{else if index .Picked $g}} checked{{end}}></td>{{end}}
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+</div>{{end}}

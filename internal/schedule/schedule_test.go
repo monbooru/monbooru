@@ -36,7 +36,7 @@ func (h *fakeHost) Config() *config.Config {
 func (h *fakeHost) Naming(string) gallery.Naming    { return gallery.Naming{} }
 func (h *fakeHost) MemoryMark() func(string)        { return func(string) {} }
 func (h *fakeHost) PhaseLabel(action string) string { return action }
-func (h *fakeHost) RunPhase(context.Context, string, string, string) error {
+func (h *fakeHost) RunPhase(context.Context, string, string, string, func(int, int, string)) error {
 	return nil
 }
 

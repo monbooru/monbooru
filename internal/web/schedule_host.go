@@ -22,10 +22,12 @@ func (h schedHost) View() (config.ScheduleConfig, []string) {
 	if !h.s.cfg.MonloaderPaired() {
 		sched.LookupPTR, sched.LookupBooru = false, false
 	}
-	on := h.s.peers.Declared(h.s.cfg, plugin.SlotSchedule)
-	sched.Plugins = slices.DeleteFunc(slices.Sorted(slices.Values(sched.Plugins)), func(action string) bool {
-		return !slices.ContainsFunc(on, func(d plugins.Declared) bool { return d.Action() == action })
-	})
+	if len(sched.Plugins) > 0 {
+		on := h.s.peers.Declared(h.s.cfg, plugin.SlotSchedule)
+		sched.Plugins = slices.DeleteFunc(slices.Sorted(slices.Values(sched.Plugins)), func(action string) bool {
+			return !slices.ContainsFunc(on, func(d plugins.Declared) bool { return d.Action() == action })
+		})
+	}
 	return sched, galleryNames(h.s.cfg.Galleries)
 }
 
@@ -38,8 +40,8 @@ func (h schedHost) PhaseLabel(action string) string {
 	return action
 }
 
-func (h schedHost) RunPhase(ctx context.Context, action, gallery, run string) error {
-	return h.s.peers.RunPhase(ctx, h.s.cfgSnapshot(), action, gallery, run)
+func (h schedHost) RunPhase(ctx context.Context, action, gallery, run string, progress func(done, total int, message string)) error {
+	return h.s.peers.RunPhase(ctx, h.s.cfgSnapshot(), action, gallery, run, func(t plugins.Task) { progress(t.Done, t.Total, t.Message) })
 }
 
 func (h schedHost) Config() *config.Config { return h.s.cfgSnapshot() }

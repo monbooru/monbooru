@@ -48,8 +48,8 @@ type Host interface {
 	// peak over it for scope.
 	MemoryMark() func(scope string)
 	// RunPhase has a plugin do its step on one gallery and waits for it; run
-	// names the pass.
-	RunPhase(ctx context.Context, action, gallery, run string) error
+	// names the pass, progress hears how far it is.
+	RunPhase(ctx context.Context, action, gallery, run string, progress func(done, total int, message string)) error
 	PhaseLabel(action string) string
 }
 
@@ -469,9 +469,15 @@ func (s *Scheduler) plugin(r *jobs.Reservation, cx *library.Gallery, action stri
 		return err
 	}
 	label := s.host.PhaseLabel(action)
-	s.jobs.Update(0, 0, fmt.Sprintf("[%s] %s", cx.Name, label))
+	progress := func(done, total int, message string) {
+		if message != "" {
+			message = " - " + message
+		}
+		s.jobs.Update(done, total, fmt.Sprintf("[%s] %s%s", cx.Name, label, message))
+	}
+	progress(0, 0, "")
 	started := time.Now()
-	err = s.host.RunPhase(ctx, action, cx.Name, pass.UTC().Format(time.RFC3339))
+	err = s.host.RunPhase(ctx, action, cx.Name, pass.UTC().Format(time.RFC3339), progress)
 	if err != nil && ctx.Err() == nil {
 		logx.Warnf("scheduler %s %q: %v", action, cx.Name, err)
 	}

@@ -30,7 +30,8 @@ type phaseRequest struct {
 // RunPhase has a plugin do its step of the schedule on one gallery, and
 // returns when the task it answered with is over, at the slot's max, when the
 // plugin stops, or when ctx ends. The last three ask the plugin to stop.
-func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery, run string) error {
+// progress is told how far the task is.
+func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery, run string, progress func(Task)) error {
 	var d Declared
 	for _, each := range p.Declared(c, plugin.SlotSchedule) {
 		if each.Action() == action {
@@ -71,6 +72,7 @@ func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery,
 		}
 		id = a.task
 	}
+	_, _ = p.EditTask(name, id, func(t *Task) { t.Phase = true })
 	ticker := time.NewTicker(phasePoll)
 	defer ticker.Stop()
 	for {
@@ -90,6 +92,8 @@ func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery,
 		case time.Now().After(deadline):
 			p.CancelTask(id)
 			return fmt.Errorf("timed out after %s", d.Slot.Phase())
+		default:
+			progress(t)
 		}
 	}
 }

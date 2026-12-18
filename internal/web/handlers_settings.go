@@ -43,7 +43,6 @@ type settingsData struct {
 	TaggerRows         []taggerRow
 	ScheduleStatus     schedule.Status
 	ScheduleScope      scheduleScope
-	ScheduleSteps      []scheduleStep
 	ScheduleAutotag    scheduleAutotag
 	Stats              statsData
 	ExecutionProviders []struct{ Name, Label string }
@@ -132,7 +131,6 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		TaggerRows:         taggerRows,
 		ScheduleStatus:     s.sched.Status(),
 		ScheduleScope:      scheduleScopeView(cfg, taggers, base.MonloaderPaired, steps),
-		ScheduleSteps:      steps,
 		ScheduleAutotag:    scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
 		Stats:              s.gatherStats(),
 		DataFree:           dataFree(cfg.Paths.DataPath),
@@ -372,6 +370,28 @@ type scheduleScope struct {
 	Show      bool
 	Galleries []string
 	Columns   []scheduleColumn
+	// Steps are the plugins', which come and go with them while the page is
+	// open; StepsKey tells one set from another.
+	Steps []scheduleStep
+	OOB   bool
+}
+
+func (v scheduleScope) StepsKey() string {
+	var key strings.Builder
+	for _, d := range v.Steps {
+		key.WriteString(d.Action() + " " + d.Slot.Label + " " + d.Why + ";")
+	}
+	return key.String()
+}
+
+// renderScheduleOOB redraws what the Schedule section has of the plugins.
+func (s *Server) renderScheduleOOB(w http.ResponseWriter) {
+	cfg := s.cfgSnapshot()
+	v := scheduleScopeView(cfg, tagger.DiscoverTaggers(cfg), cfg.MonloaderPaired(), scheduleSteps(cfg.Schedule, s.peers.Declared(cfg, plugin.SlotSchedule)))
+	v.OOB = true
+	s.renderTemplate(w, "schedule_steps", v)
+	s.renderTemplate(w, "schedule_scope", v)
+	s.renderTemplate(w, "partials/schedule_status.html", map[string]any{"Status": s.sched.Status(), "OOB": true})
 }
 
 type scheduleColumn struct {
@@ -399,7 +419,7 @@ var scheduleColumns = []scheduleColumn{
 func scheduleScopeView(cfg *config.Config, taggers []tagger.TaggerStatus, monloaderPaired bool, steps []scheduleStep) scheduleScope {
 	sched := cfg.Schedule
 	names := galleryNames(cfg.Galleries)
-	v := scheduleScope{Show: len(names) > 1 || len(sched.Galleries) > 0, Galleries: names}
+	v := scheduleScope{Show: len(names) > 1 || len(sched.Galleries) > 0, Galleries: names, Steps: steps}
 	if !v.Show {
 		return v
 	}

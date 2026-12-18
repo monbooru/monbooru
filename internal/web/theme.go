@@ -80,6 +80,17 @@ func (s *Server) themeName() string {
 	return strings.TrimSpace(s.cfg.Server.Theme)
 }
 
+// themeCSS is empty under the built-in look, whose rules are in the app's own
+// sheets: a plugin's page links it whichever theme is on.
+func (s *Server) themeCSS(w http.ResponseWriter, r *http.Request) {
+	if s.themes.Active().Path == "" {
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		return
+	}
+	s.themes.ServeCSS(w, r)
+}
+
 func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
