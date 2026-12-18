@@ -1535,6 +1535,7 @@ func buildSpec(baseURL string) map[string]any {
 			},
 		},
 	}
+	spec["x-plugin-calls"] = pluginCalls()
 	declareRequestErrors(spec["paths"].(map[string]any))
 	return spec
 }

@@ -18,7 +18,7 @@ import (
 
 const (
 	StatusInterval = 30 * time.Second
-	statusTimeout  = 2 * time.Second
+	StatusTimeout  = 2 * time.Second
 	maxStatus      = 40
 )
 
@@ -78,7 +78,7 @@ func (p *Peers) AskStatuses(ctx context.Context, c *config.Config, name string) 
 }
 
 func callStatus(ctx context.Context, name, target, token string) (Status, error) {
-	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	ctx, cancel := context.WithTimeout(ctx, StatusTimeout)
 	defer cancel()
 	resp, err := call(ctx, name, http.MethodGet, target, token, nil)
 	if err != nil {

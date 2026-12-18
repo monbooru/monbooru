@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	variantTimeout = 5 * time.Second
+	VariantTimeout = 5 * time.Second
 	maxVariant     = 256 << 20
 	// A viewer asks again a second after each answer, so a want outlives the
 	// request it came with.
@@ -37,7 +37,7 @@ type Variant struct {
 // browser takes to read the copy.
 func CallVariant(ctx context.Context, name, target, token string) (Variant, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	timer := time.AfterFunc(variantTimeout, func() { cancel(context.DeadlineExceeded) })
+	timer := time.AfterFunc(VariantTimeout, func() { cancel(context.DeadlineExceeded) })
 	resp, err := callWith(streamClient, ctx, name, http.MethodGet, target, token, nil)
 	if !timer.Stop() && err == nil {
 		_ = resp.Body.Close()
@@ -105,7 +105,7 @@ var variantTypes = func() []string {
 
 // LeaveVariant tells the plugin that the copy is no longer waited for.
 func LeaveVariant(ctx context.Context, name, target, token string) error {
-	ctx, cancel := context.WithTimeout(ctx, variantTimeout)
+	ctx, cancel := context.WithTimeout(ctx, VariantTimeout)
 	defer cancel()
 	resp, err := call(ctx, name, http.MethodDelete, target, token, nil)
 	if err != nil {

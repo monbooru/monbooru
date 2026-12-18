@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	phaseStart = 10 * time.Second
+	PhaseStart = 10 * time.Second
 	phasePoll  = 250 * time.Millisecond
 )
 
@@ -97,7 +97,7 @@ func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery,
 // startPhase gives the task that is the phase's work, 0 when there is none to
 // do.
 func startPhase(name, target, token string, body phaseRequest) (int64, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), phaseStart)
+	ctx, cancel := context.WithTimeout(context.Background(), PhaseStart)
 	defer cancel()
 	resp, err := call(ctx, name, http.MethodPost, target, token, body)
 	if err != nil {
