@@ -1,0 +1,39 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+
+	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/shared/contract"
+)
+
+func (h *Handler) deleteSource(w http.ResponseWriter, r *http.Request) {
+	source := r.PathValue("source")
+	if tok := plugins.TokenOf(r); !plugins.Contract2(tok) || source != plugins.Source(tok.Paired) {
+		contract.WriteError(w, http.StatusForbidden, "not_yours", "a plugin takes off its own source's tags alone")
+		return
+	}
+	if h.lock != nil {
+		defer h.lock()()
+	}
+	g, ok := h.resolveGallery(w, r)
+	if !ok || !h.startJob(w, g, models.JobTypeTag) {
+		return
+	}
+	h.goJob(g, func(ctx context.Context) {
+		removed := 0
+		err := g.Edit(func(*db.DB) error {
+			var err error
+			removed, err = gallery.DropSource(ctx, g.Handle, source, func(n, total int, _ string) { h.jobs.Update(n, total, "removing "+source+"…") })
+			return err
+		})
+		_ = h.jobs.Settle(ctx, err, "removal of "+source+" cancelled",
+			fmt.Sprintf("Removed %d %s of %s.", removed, models.Plural(removed, "tag", "tags"), source))
+	})
+	writeJob(w, "source removal started")
+}

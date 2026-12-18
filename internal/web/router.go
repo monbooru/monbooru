@@ -744,6 +744,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	// It waits for an event up to half a minute, and takes the lock at each
 	// look.
 	rt.free("GET /api/v1/events", apiHandler)
+	rt.free("DELETE /api/v1/sources/{source}", apiHandler)
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 		rt.read(method+" /api/v1/", apiHandler)
 	}

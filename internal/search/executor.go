@@ -272,8 +272,8 @@ func Execute(ctx context.Context, src Source, q Query) (*models.SearchResult, er
 		}
 	}
 	// A short first page holds every match, so it is the exact total. A
-	// page read back from a cursor ends at the cursor, not at the last row.
-	if counted && totalIsBound && offset == 0 && len(images) < limit && !reverse {
+	// page read from a cursor starts or ends at it, whatever its label says.
+	if counted && totalIsBound && offset == 0 && cursor == nil && len(images) < limit {
 		total = len(images)
 	}
 	unknown := false

@@ -1295,6 +1295,9 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 	if sortStr == "order" {
 		sq.OrderCollection = search.PinnedCollectionName(expr)
 	}
+	if after := q.Get("after"); after != "" && !searchAfter(w, g, &sq, after) {
+		return
+	}
 
 	result, err := search.Execute(r.Context(), h.searchSource(g), sq)
 	if err != nil && r.Context().Err() != nil {
@@ -1331,6 +1334,27 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writePage(w, result.Page, result.Limit, result.Total, images)
+}
+
+// searchAfter makes sq read the page past the image named after. An image
+// gone since would otherwise fall back to the first page, and a walk start
+// over.
+func searchAfter(w http.ResponseWriter, g *library.Gallery, sq *search.Query, after string) bool {
+	id, err := strconv.ParseInt(after, 10, 64)
+	if err != nil || id <= 0 || !search.CursorPaging(*sq) {
+		contract.WriteError(w, http.StatusBadRequest, "bad_cursor", "after takes an image id, under the sorts newest, filesize and, outside a collection, order")
+		return false
+	}
+	known, err := imageExists(g, id)
+	if serverError(w, err) {
+		return false
+	}
+	if !known {
+		contract.WriteError(w, http.StatusBadRequest, "bad_cursor", "the image named by after is gone")
+		return false
+	}
+	sq.After = id
+	return true
 }
 
 func loadAliasesForImages(g *library.Gallery, ids []int64) (map[int64][]string, error) {

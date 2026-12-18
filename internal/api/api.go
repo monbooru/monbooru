@@ -223,6 +223,7 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/v1/collections/{id}/images", h.auth(h.removeCollectionImages))
 	mux.HandleFunc("PUT /api/v1/collections/{id}/order", h.auth(h.orderCollection))
 
+	mux.HandleFunc("DELETE /api/v1/sources/{source}", h.auth(h.deleteSource))
 	mux.HandleFunc("GET /api/v1/events", h.auth(h.listEvents))
 	mux.HandleFunc("GET /api/v1/galleries", h.auth(h.listGalleries))
 	mux.HandleFunc("GET /api/v1/folders", h.auth(h.listFolders))

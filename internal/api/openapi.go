@@ -512,11 +512,13 @@ func buildSpec(baseURL string) map[string]any {
 						queryParam("order", "Sort order: asc, desc"),
 						queryParam("seed", "Random-sort seed for stable pagination when sort=random"),
 						queryParam("page", "Page number (1-based)"),
+						queryParam("after", "Image id: reads the results past that image and ignores page, so a walk misses none when one is added or gone meanwhile. For the sorts newest, filesize and, outside a collection, order"),
 						queryParam("limit", "Results per page (max 200)"),
 						queryParam("page_size", "Synonym for limit"),
 					},
 					map[string]any{
 						"200": resp("Paginated image list", "#/components/schemas/PaginatedImages"),
+						"400": resp("after under another sort, or naming an image that is gone (bad_cursor)", "#/components/schemas/Error"),
 					}),
 			},
 			"/images/{id}": map[string]any{
@@ -1256,6 +1258,15 @@ func buildSpec(baseURL string) map[string]any {
 						"200": resp("The collection", "#/components/schemas/Collection"),
 						"400": resp("No ids", "#/components/schemas/Error"),
 						"404": resp("Unknown collection", "#/components/schemas/Error"),
+					}),
+			},
+			"/sources/{source}": map[string]any{
+				"delete": op("Take a plugin's tags off a gallery", "deleteSource",
+					[]map[string]any{pathParam("source", "plugin: and the calling plugin's name"), galleryParam()},
+					map[string]any{
+						"202": resp("Every tag that source alone gives comes off, as a job; one another source gives too stays, and a rating the source's displaced does not come back", "#/components/schemas/JobStarted"),
+						"403": resp("The source is not the calling plugin's own (not_yours)", "#/components/schemas/Error"),
+						"409": resp("Another background job is running", "#/components/schemas/Error"),
 					}),
 			},
 			"/events": map[string]any{
