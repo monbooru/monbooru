@@ -1263,3 +1263,22 @@ func TestANewGalleryCannotTakeThePluginsDataFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestScheduleKeepsWhatNamesAPluginsStep(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monbooru.toml")
+	if err := os.WriteFile(path, []byte("[[galleries]]\nname = \"default\"\ngallery_path = \"/g\"\n[schedule]\nplugins = [\"quality/night\", \"night\", \"../x\"]\n[schedule.galleries]\n\"quality/night\" = [\"default\"]\n\"quality/week\" = []\nnight = []\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sc := mustLoad(t, path).Schedule
+	if !slices.Equal(sc.Plugins, []string{"quality/night"}) || len(sc.Galleries) != 2 {
+		t.Errorf("schedule = %+v", sc)
+	}
+	before := sc
+	sc.KeepPluginActions("quality", func(id string) bool { return id == "week" })
+	if len(sc.Plugins) != 0 || len(sc.Galleries) != 1 || sc.Galleries["quality/week"] == nil {
+		t.Errorf("without its night step = %+v", sc)
+	}
+	if len(before.Plugins) != 1 || len(before.Galleries) != 2 {
+		t.Error("a copy of the schedule was written through")
+	}
+}

@@ -367,6 +367,7 @@ const (
 	JobTypeLookup        = "lookup"
 	JobTypeCheck         = "check"
 	JobTypeMerge         = "merge"
+	JobTypePlugin        = "plugin"
 	JobTypeImport        = "import"
 )
 

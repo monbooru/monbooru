@@ -39,13 +39,18 @@ const catchUpRetry = time.Minute
 
 type Host interface {
 	// View is the schedule a pass reads, with the lookup phases off while
-	// monloader is unpaired, and the configured gallery names.
+	// monloader is unpaired and the steps of plugins that are off left out,
+	// and the configured gallery names.
 	View() (config.ScheduleConfig, []string)
 	Config() *config.Config
 	Naming(name string) gallery.Naming
 	// MemoryMark notes the memory in use; the func it returns logs the
 	// peak over it for scope.
 	MemoryMark() func(scope string)
+	// RunPhase has a plugin do its step on one gallery and waits for it; run
+	// names the pass.
+	RunPhase(ctx context.Context, action, gallery, run string) error
+	PhaseLabel(action string) string
 }
 
 // Lookups runs the two lookup phases, which speak monloader's protocol,
@@ -316,7 +321,7 @@ func parseTime(v string) (clockTime, error) {
 }
 
 func hasWork(sc config.ScheduleConfig, galleries []string) bool {
-	for _, action := range config.ScheduleActions {
+	for _, action := range sc.Actions() {
 		for _, g := range galleries {
 			if sc.RunsOn(action, g) {
 				return true
@@ -385,7 +390,7 @@ func (s *Scheduler) RunNow() bool {
 		}
 		cx := s.set.Get(name)
 		runs := func(action string) bool { return sched.RunsOn(action, name) }
-		if cx == nil || cx.Closed() || !slices.ContainsFunc(config.ScheduleActions, runs) {
+		if cx == nil || cx.Closed() || !slices.ContainsFunc(sched.Actions(), runs) {
 			continue
 		}
 		logx.Infof("scheduler: running actions on gallery %q", name)
@@ -424,6 +429,11 @@ func (s *Scheduler) RunNow() bool {
 		}) {
 			return true
 		}
+		for _, action := range sched.Plugins {
+			if phase(runs(action), action+" "+name, func() error { return s.plugin(r, cx, action, started) }) {
+				return true
+			}
+		}
 	}
 	return true
 }
@@ -451,6 +461,23 @@ func (s *Scheduler) lookup(r *jobs.Reservation, cx *library.Gallery, phase strin
 	lines, err := run(ctx, cx)
 	s.recordLookup(lines...)
 	return err
+}
+
+func (s *Scheduler) plugin(r *jobs.Reservation, cx *library.Gallery, action string, pass time.Time) error {
+	ctx, err := s.startPhase(r, models.JobTypePlugin, action, cx.Name)
+	if err != nil {
+		return err
+	}
+	label := s.host.PhaseLabel(action)
+	s.jobs.Update(0, 0, fmt.Sprintf("[%s] %s", cx.Name, label))
+	started := time.Now()
+	err = s.host.RunPhase(ctx, action, cx.Name, pass.UTC().Format(time.RFC3339))
+	if err != nil && ctx.Err() == nil {
+		logx.Warnf("scheduler %s %q: %v", action, cx.Name, err)
+	}
+	return s.jobs.Settle(ctx, err,
+		fmt.Sprintf("[%s] %s cancelled", cx.Name, label),
+		fmt.Sprintf("[%s] %s done, %s.", cx.Name, label, time.Since(started).Round(time.Second)))
 }
 
 func (s *Scheduler) findRelationPairs(r *jobs.Reservation, cx *library.Gallery) error {
@@ -739,7 +766,7 @@ func (s *Scheduler) Status() Status {
 		st.NextRunNote = "No next run scheduled (set to never)."
 	case mode == config.ScheduleOnStart:
 		st.NextRunNote = "No next run scheduled (it runs at startup only)."
-	case !slices.ContainsFunc(config.ScheduleActions, sched.Enabled):
+	case !slices.ContainsFunc(sched.Actions(), sched.Enabled):
 		st.NextRunNote = "No next run scheduled (every action is off)."
 	case !hasWork(sched, galleries):
 		st.NextRunNote = "No next run scheduled (no gallery is ticked for the actions that are on)."

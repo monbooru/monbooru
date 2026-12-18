@@ -70,7 +70,7 @@ func addFakePlugin(t *testing.T, srv *Server, name, slots string) *fakePlugin {
 	defer srv.cfgMu.Unlock()
 	srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
 	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, apitoken.Token{ID: "id-" + name, Name: name, Paired: name,
-		Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name)})
+		Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name), Scopes: config.AllScopes})
 	return f
 }
 

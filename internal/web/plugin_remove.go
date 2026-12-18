@@ -102,6 +102,7 @@ func (s *Server) removePlugin(e plugins.Effective, dataFolder, settings bool) er
 	if err := s.withConfig(func(c *config.Config) error {
 		if settings {
 			c.Plugins = slices.DeleteFunc(c.Plugins, func(p config.PluginConfig) bool { return p.Name == name })
+			c.Schedule.KeepPluginActions(name, func(string) bool { return false })
 			return nil
 		}
 		plugins.SetEnabled(c, name, false)

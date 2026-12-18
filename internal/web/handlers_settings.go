@@ -20,10 +20,12 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -41,6 +43,7 @@ type settingsData struct {
 	TaggerRows         []taggerRow
 	ScheduleStatus     schedule.Status
 	ScheduleScope      scheduleScope
+	ScheduleSteps      []scheduleStep
 	ScheduleAutotag    scheduleAutotag
 	Stats              statsData
 	ExecutionProviders []struct{ Name, Label string }
@@ -120,6 +123,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		unknown = ""
 	}
 	workers := s.workersView()
+	steps := scheduleSteps(cfg.Schedule, s.peers.Declared(cfg, plugin.SlotSchedule))
 	s.renderTemplate(w, "settings.html", settingsData{
 		baseData:           base,
 		Galleries:          s.galleryRowsWithSnapshot(s.activeGallery(), base.VisibleCount, base.TagCount),
@@ -127,7 +131,8 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Taggers:            taggers,
 		TaggerRows:         taggerRows,
 		ScheduleStatus:     s.sched.Status(),
-		ScheduleScope:      scheduleScopeView(cfg, taggers, base.MonloaderPaired),
+		ScheduleScope:      scheduleScopeView(cfg, taggers, base.MonloaderPaired, steps),
+		ScheduleSteps:      steps,
 		ScheduleAutotag:    scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
 		Stats:              s.gatherStats(),
 		DataFree:           dataFree(cfg.Paths.DataPath),
@@ -185,7 +190,8 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 			c.Schedule.LookupPTR = r.FormValue("lookup_ptr") == "on"
 			c.Schedule.LookupBooru = r.FormValue("lookup_booru") == "on"
 		}
-		c.Schedule.Galleries = scheduleGalleriesForm(r, c.Schedule.Galleries, c.Galleries)
+		c.Schedule.Plugins = schedulePluginsForm(r, c.Schedule.Plugins, s.peers.Declared(c, plugin.SlotSchedule))
+		c.Schedule.Galleries = scheduleGalleriesForm(r, c.Schedule.Galleries, c.Galleries, s.peers.Declared(c, plugin.SlotSchedule))
 		autotag(c)
 		return nil
 	}); err != nil {
@@ -203,11 +209,12 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 
 // Only the columns the table drew are read: a box never on the page was
 // not unticked.
-func scheduleGalleriesForm(r *http.Request, lists map[string][]string, galleries []config.Gallery) map[string][]string {
+func scheduleGalleriesForm(r *http.Request, lists map[string][]string, galleries []config.Gallery, steps []plugins.Declared) map[string][]string {
 	out := maps.Clone(lists)
 	names := galleryNames(galleries)
 	for _, action := range r.Form["scope_action"] {
-		if !slices.Contains(config.ScheduleActions, action) {
+		step := slices.ContainsFunc(steps, func(d plugins.Declared) bool { return d.Action() == action })
+		if !step && !slices.Contains(config.ScheduleActions, action) {
 			continue
 		}
 		if out == nil {
@@ -228,6 +235,37 @@ func scheduleGalleriesForm(r *http.Request, lists map[string][]string, galleries
 	if len(out) == 0 {
 		return nil
 	}
+	return out
+}
+
+// schedulePluginsForm keeps the ticks of the steps the page did not draw.
+func schedulePluginsForm(r *http.Request, ticked []string, steps []plugins.Declared) []string {
+	out := slices.Clone(ticked)
+	for _, d := range steps {
+		action := d.Action()
+		if !slices.Contains(r.Form["plugin_step"], action) {
+			continue
+		}
+		out = slices.DeleteFunc(out, func(a string) bool { return a == action })
+		if r.FormValue(action) == "on" {
+			out = append(out, action)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+type scheduleStep struct {
+	plugins.Declared
+	On bool
+}
+
+func scheduleSteps(sched config.ScheduleConfig, steps []plugins.Declared) []scheduleStep {
+	out := make([]scheduleStep, len(steps))
+	for i, d := range steps {
+		out[i] = scheduleStep{Declared: d, On: sched.Enabled(d.Action())}
+	}
+	slices.SortFunc(out, func(a, b scheduleStep) int { return strings.Compare(a.Action(), b.Action()) })
 	return out
 }
 
@@ -358,14 +396,18 @@ var scheduleColumns = []scheduleColumn{
 
 // Shown with one gallery too while a list is set, or that list would
 // restrict it unseen.
-func scheduleScopeView(cfg *config.Config, taggers []tagger.TaggerStatus, monloaderPaired bool) scheduleScope {
+func scheduleScopeView(cfg *config.Config, taggers []tagger.TaggerStatus, monloaderPaired bool, steps []scheduleStep) scheduleScope {
 	sched := cfg.Schedule
 	names := galleryNames(cfg.Galleries)
 	v := scheduleScope{Show: len(names) > 1 || len(sched.Galleries) > 0, Galleries: names}
 	if !v.Show {
 		return v
 	}
-	for _, c := range scheduleColumns {
+	columns := slices.Clone(scheduleColumns)
+	for _, d := range steps {
+		columns = append(columns, scheduleColumn{Action: d.Action(), Label: d.Slot.Label, Title: d.Slot.Label + " (" + d.Plugin.Name + ")", Accent: "plugin-accent"})
+	}
+	for _, c := range columns {
 		if !monloaderPaired && (c.Action == config.ActionLookupPTR || c.Action == config.ActionLookupBooru) {
 			continue
 		}

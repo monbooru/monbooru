@@ -162,7 +162,7 @@ func (e Effective) Seen() string {
 }
 
 // Approve keeps the folder's manifest as what the operator approved, and of
-// the plugin's settings those the manifest still takes.
+// the plugin's settings and schedule ticks those the manifest still has.
 func Approve(c *config.Config, e Effective) error {
 	data, err := json.Marshal(e.Launch.Manifest)
 	if err != nil {
@@ -171,6 +171,10 @@ func Approve(c *config.Config, e Effective) error {
 	if p := c.FindPlugin(e.Name); p != nil {
 		p.Contract, p.Manifest = e.Folder, string(data)
 		p.Settings = KeptSettings(e.Launch.Manifest, p.Settings)
+		c.Schedule.KeepPluginActions(e.Name, func(slotID string) bool {
+			s, ok := e.Launch.Manifest.Slot(slotID)
+			return ok && s.Slot == plugin.SlotSchedule
+		})
 	}
 	return nil
 }

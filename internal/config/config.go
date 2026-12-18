@@ -442,6 +442,9 @@ type ScheduleConfig struct {
 	FindRelationPairs bool   `toml:"find_relation_pairs"`
 	LookupPTR         bool   `toml:"lookup_ptr"`
 	LookupBooru       bool   `toml:"lookup_booru"`
+	// Plugins are the plugins' steps that are ticked, by PluginAction.
+	// Replaced, never written through, as Galleries is.
+	Plugins []string `toml:"plugins,omitempty"`
 	// Writers replace the map and its lists rather than write through
 	// them: a config copy shares them.
 	Galleries map[string][]string `toml:"galleries,omitempty"`
@@ -510,7 +513,27 @@ func (sc ScheduleConfig) Enabled(action string) bool {
 	case ActionLookupBooru:
 		return sc.LookupBooru
 	}
-	return false
+	return slices.Contains(sc.Plugins, action)
+}
+
+// Actions are the built-in ones, then the plugins' that are ticked.
+func (sc ScheduleConfig) Actions() []string { return slices.Concat(ScheduleActions, sc.Plugins) }
+
+// PluginAction names a plugin's step among the schedule's actions.
+func PluginAction(name, slotID string) string { return name + "/" + slotID }
+
+var pluginActionRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}/[a-z][a-z0-9-]{0,31}$`)
+
+// KeepPluginActions drops a plugin's steps the keep func refuses, with their
+// gallery lists.
+func (sc *ScheduleConfig) KeepPluginActions(name string, keep func(slotID string) bool) {
+	gone := func(action string) bool {
+		id, own := strings.CutPrefix(action, name+"/")
+		return own && !keep(id)
+	}
+	sc.Plugins = slices.DeleteFunc(slices.Clone(sc.Plugins), gone)
+	sc.Galleries = maps.Clone(sc.Galleries)
+	maps.DeleteFunc(sc.Galleries, func(action string, _ []string) bool { return gone(action) })
 }
 
 func (sc ScheduleConfig) RunsOn(action, gallery string) bool {
@@ -1120,8 +1143,15 @@ func normalizeTaggerThresholds(cfg *Config) {
 }
 
 func dropInvalidScheduleGalleries(cfg *Config) {
+	cfg.Schedule.Plugins = slices.DeleteFunc(cfg.Schedule.Plugins, func(action string) bool {
+		bad := !pluginActionRe.MatchString(action)
+		if bad {
+			logx.Warnf("config: dropping schedule.plugins entry %q: not PLUGIN/SLOT", action)
+		}
+		return bad
+	})
 	for action := range cfg.Schedule.Galleries {
-		if !slices.Contains(ScheduleActions, action) {
+		if !slices.Contains(ScheduleActions, action) && !pluginActionRe.MatchString(action) {
 			logx.Warnf("config: dropping schedule.galleries entry %q: not a schedule action", action)
 			delete(cfg.Schedule.Galleries, action)
 		}

@@ -109,12 +109,27 @@ func (p *Peers) Tasks() []Task {
 // sweepTasks ends the tasks of a process that is gone, and of a plugin that
 // no longer answers.
 func (p *Peers) sweepTasks() {
-	p.endTasks(func(t *Task) bool {
-		if t.run == 0 {
-			return p.ProbeSeed(t.Plugin).Conn == peer.ConnDown
+	p.endTasks(func(t *Task) bool { return p.gone(t.Plugin, t.run) })
+}
+
+// gone tells the end of a plugin's process, by its run; a plugin monbooru does
+// not run has none, and goes when it is down.
+func (p *Peers) gone(name string, run int) bool {
+	if run == 0 {
+		return p.ProbeSeed(name).Conn == peer.ConnDown
+	}
+	return p.PID(name) == 0 || p.Runs(name) != run
+}
+
+func (p *Peers) task(plugin string, id int64) (Task, bool) {
+	p.tasks.mu.Lock()
+	defer p.tasks.mu.Unlock()
+	for _, t := range p.tasks.list {
+		if t.ID == id && t.Plugin == plugin {
+			return *t, true
 		}
-		return p.PID(t.Plugin) == 0 || p.Runs(t.Plugin) != t.run
-	})
+	}
+	return Task{}, false
 }
 
 func (p *Peers) endTasks(match func(*Task) bool) int {

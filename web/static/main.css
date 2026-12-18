@@ -963,6 +963,7 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 .radio-grid.schedule-modes { grid-template-columns: minmax(0, 1fr); }
 .schedule-scope-table { border-collapse: collapse; }
 .schedule-scope-table th, .schedule-scope-table td { padding: 2px 10px; border-bottom: 1px solid var(--border); font-weight: normal; text-align: center; white-space: nowrap; }
+.schedule-scope-table .plugin-accent { min-width: 14ch; max-width: 16ch; font-size: 12px; white-space: normal; }
 .schedule-scope-table tbody th { padding-left: 0; text-align: left; }
 .schedule-scope-every th { color: var(--fg-dim); }
 .schedule-scope-table .scope-off, .schedule-scope-table .scope-idle { opacity: 0.45; }
@@ -2735,6 +2736,7 @@ dialog input[type="file"] { max-width: 100%; }
 .session-bridge .plugin-card:not(:has(.plugin-btn, .plugin-panel-body)) { display: none; }
 .plugin-panel-host:empty { display: none; }
 .plugin-panel { border-left: 3px solid var(--plugin); }
+#settings-page label.plugin-accent, .plugin-accent { color: var(--plugin); }
 .plugin-by { margin-left: 8px; color: var(--plugin); font-size: .8em; font-weight: normal; }
 .plugin-off { opacity: 0.45; }
 section.plugin-panel { padding-left: 12px; }

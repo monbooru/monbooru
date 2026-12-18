@@ -1,0 +1,176 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/plugins"
+)
+
+func phaseServer(t *testing.T, limit string, work func(task int64)) (*Server, *fakePlugin) {
+	t.Helper()
+	srv := newTestServer(t)
+	f := addFakePlugin(t, srv, "quality", `{"id":"night","slot":"schedule","label":"Rescore","path":"/night","max":"`+limit+`"}`)
+	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", Mode: config.ScheduleOff, Plugins: []string{"quality/night"}}
+	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+		task, err := srv.peers.AddTask("quality", "Rescoring", 3)
+		if err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = fmt.Fprintf(w, `{"task":%d}`, task.ID)
+		go work(task.ID)
+		return true
+	}
+	return srv, f
+}
+
+func lastInfo(srv *Server) string { return srv.sched.Status().LastInfo }
+
+func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
+	var srv *Server
+	var state *models.JobState
+	var held int
+	srv, f := phaseServer(t, "1m", func(task int64) {
+		state = srv.jobs.Get()
+		r := httptest.NewRequest("POST", "/api/v1/images/move", strings.NewReader(`{"ids":[1],"folder":"x"}`))
+		r.Header.Set("Authorization", "Bearer quality")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, r)
+		held = w.Code
+		_, _ = srv.peers.EditTask("quality", task, func(t *plugins.Task) { t.Done = 3 })
+	})
+	seedImage(t, srv, "a.png", 8, 8)
+	srv.cfg.Schedule.RemoveOrphans = true
+	if !srv.sched.RunNow() {
+		t.Fatal("the pass did not run")
+	}
+	call := f.last(t)
+	if call.Method != "POST" || call.Path != "/night" || call.Body["gallery"] != "default" || call.Body["phase"] != "night" || call.Body["run"] == "" {
+		t.Errorf("the plugin saw %+v", call)
+	}
+	if state == nil || state.JobType != models.JobTypePlugin || state.Message != "[default] Rescore (quality)" {
+		t.Errorf("job during the step = %+v", state)
+	}
+	if held != http.StatusConflict {
+		t.Errorf("a route that starts a job answered %d during the step, want 409", held)
+	}
+	if st := srv.jobs.Get(); srv.jobs.IsRunning() || st == nil || !strings.HasPrefix(st.Summary, "[default] Rescore (quality) done") || lastInfo(srv) != "OK" {
+		t.Errorf("after the step: %+v, %q", st, lastInfo(srv))
+	}
+}
+
+func TestAStepRunsOnTheGalleriesItIsTickedFor(t *testing.T) {
+	srv, f := phaseServer(t, "1m", nil)
+	answerWith(f, http.StatusNoContent, "")
+	srv.sched.RunNow()
+	if n := len(f.seen()); n != 1 || lastInfo(srv) != "OK" {
+		t.Errorf("%d calls, %q", n, lastInfo(srv))
+	}
+	srv.cfg.Schedule.Galleries = map[string][]string{"quality/night": {"other"}}
+	srv.sched.RunNow()
+	srv.cfg.Schedule.Galleries = nil
+	srv.cfg.Schedule.Plugins = []string{"quality/night", "gone/night"}
+	srv.cfg.Plugins[0].Paused = true
+	srv.sched.RunNow()
+	if n := len(f.seen()); n != 1 || lastInfo(srv) != "quality/night default: quality is paused" {
+		t.Errorf("%d calls, %q", n, lastInfo(srv))
+	}
+}
+
+func TestAStepThatDoesNotEndFreesTheLane(t *testing.T) {
+	for name, tc := range map[string]struct {
+		limit string
+		work  func(*Server)
+		info  string
+	}{
+		"past its max":          {"1s", func(*Server) {}, "quality/night default: timed out after 1s"},
+		"the plugin stops":      {"1h", func(s *Server) { s.peers.MarkDown("quality") }, "quality/night default: quality stopped before it was done"},
+		"the pass is stopped":   {"1h", func(s *Server) { s.jobs.Cancel() }, "cancelled"},
+		"it names no task":      {"1h", nil, "quality/night default: quality answered without a task"},
+		"it answers an error":   {"1h", nil, "quality/night default: quality returned 500 Internal Server Error"},
+		"its task ends at once": {"1h", nil, "OK"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var srv *Server
+			var f *fakePlugin
+			started := make(chan int64, 1)
+			srv, f = phaseServer(t, tc.limit, func(task int64) { started <- task; tc.work(srv) })
+			switch name {
+			case "it names no task":
+				answerWith(f, http.StatusOK, `{}`)
+			case "it answers an error":
+				answerWith(f, http.StatusInternalServerError, "")
+			case "its task ends at once":
+				answerWith(f, http.StatusAccepted, `{"task":41}`)
+			}
+			at := time.Now()
+			srv.sched.RunNow()
+			if took := time.Since(at); took > 4*time.Second {
+				t.Errorf("the lane was held %s", took)
+			}
+			if got := lastInfo(srv); got != tc.info {
+				t.Errorf("info = %q, want %q", got, tc.info)
+			}
+			if srv.jobs.IsRunning() {
+				t.Error("the lane is still held")
+			}
+			if tc.work == nil || name == "the plugin stops" {
+				return
+			}
+			id := <-started
+			asked := func() bool {
+				return slices.ContainsFunc(srv.peers.Tasks(), func(task plugins.Task) bool { return task.ID == id && task.Cancel })
+			}
+			for deadline := time.Now().Add(2 * time.Second); !asked(); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("the task was not asked to stop: %+v", srv.peers.Tasks())
+				}
+			}
+		})
+	}
+}
+
+func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
+	srv, _ := phaseServer(t, "1m", nil)
+	srv.cfg.Schedule.Plugins = []string{"away/night"}
+	body := mustGetBody(t, srv, "/settings")
+	wantIn(t, body, `<input type="checkbox" name="quality/night"> Rescore<span class="plugin-by">quality</span>`)
+
+	form := url.Values{"time": {"02:00"}, "mode": {"off"}, "plugin_step": {"quality/night"}, "quality/night": {"on"},
+		"scope_action": {"quality/night"}, "on_quality/night": {"default"}}
+	wantIn(t, postForm(t, srv, "/settings/schedule", form).Body.String(), "Saved.")
+	if got := srv.cfg.Schedule; !slices.Equal(got.Plugins, []string{"away/night", "quality/night"}) || !slices.Equal(got.Galleries["quality/night"], []string{"default"}) {
+		t.Errorf("schedule = %+v", got)
+	}
+	again, err := config.LoadWithDefaults(srv.configPath, func(*config.Config) {})
+	if err != nil || !again.Schedule.RunsOn("quality/night", "default") || again.Schedule.RunsOn("quality/night", "other") {
+		t.Errorf("read back: %+v, %v", again.Schedule, err)
+	}
+	form.Del("quality/night")
+	postForm(t, srv, "/settings/schedule", form)
+	if got := srv.cfg.Schedule.Plugins; !slices.Equal(got, []string{"away/night"}) {
+		t.Errorf("after an untick = %v", got)
+	}
+}
+
+func TestAPassIsOwedForAPluginsStepAlone(t *testing.T) {
+	srv, _ := phaseServer(t, "1m", nil)
+	srv.cfg.Schedule.Mode = config.ScheduleAtTime
+	if _, ok := srv.sched.NextFire(time.Now()); !ok {
+		t.Error("a ticked step arms no clock")
+	}
+	srv.cfg.Auth.Tokens = nil
+	if _, ok := srv.sched.NextFire(time.Now()); ok {
+		t.Error("the step of a plugin that is off arms the clock")
+	}
+	wantIn(t, srv.sched.Status().NextRunNote, "every action is off")
+}

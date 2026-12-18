@@ -33,8 +33,12 @@ func (h *fakeHost) View() (config.ScheduleConfig, []string) { return h.sched, h.
 func (h *fakeHost) Config() *config.Config {
 	return &config.Config{Schedule: h.sched, Tagger: h.tagger}
 }
-func (h *fakeHost) Naming(string) gallery.Naming { return gallery.Naming{} }
-func (h *fakeHost) MemoryMark() func(string)     { return func(string) {} }
+func (h *fakeHost) Naming(string) gallery.Naming    { return gallery.Naming{} }
+func (h *fakeHost) MemoryMark() func(string)        { return func(string) {} }
+func (h *fakeHost) PhaseLabel(action string) string { return action }
+func (h *fakeHost) RunPhase(context.Context, string, string, string) error {
+	return nil
+}
 
 type fakeLookups struct{}
 
@@ -345,6 +349,17 @@ func TestGalleryRotationAdvancesAndWraps(t *testing.T) {
 	}
 	if got := s.nextOffset(1); got != 0 {
 		t.Errorf("single-gallery offset = %d, want 0", got)
+	}
+}
+
+func TestAPluginsStepIsWorkToDo(t *testing.T) {
+	sched := config.ScheduleConfig{Time: "01:00", Plugins: []string{"quality/night"}}
+	if !hasWork(sched, []string{"default"}) || !firesAtTime(sched, []string{"default"}) {
+		t.Error("a ticked step is not counted")
+	}
+	sched.Galleries = map[string][]string{"quality/night": {"other"}}
+	if hasWork(sched, []string{"default"}) {
+		t.Error("a step ticked for another gallery is counted")
 	}
 }
 

@@ -229,6 +229,7 @@ var cancelTitles = map[string]string{
 	"merge":           "Stop the merge",
 	"import":          "Stop the import",
 	"check":           "Stop the check",
+	"plugin":          "Stop the plugin's step",
 }
 
 func cancelTitle(jobType string) string { return cancelTitles[jobType] }
@@ -255,6 +256,7 @@ var runningJobNames = map[string]string{
 	"free-memory":     "A memory reclaim",
 	"fold":            "A fold",
 	"check":           "A check",
+	"plugin":          "A plugin's step of the schedule",
 }
 
 func runningJobName(jobType string) string { return cmp.Or(runningJobNames[jobType], "A job") }

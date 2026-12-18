@@ -1271,6 +1271,12 @@
         <div class="field">
           <label><input type="checkbox" name="find_relation_pairs"{{if $sched.FindRelationPairs}} checked{{end}}> Find relation pairs</label>
         </div>
+        {{range .ScheduleSteps}}
+        <div class="field">
+          <label class="plugin-accent{{if .Why}} label-off{{end}}"{{if .Why}} title="{{.Plugin.Name}} is {{.Why}}"{{end}}><input type="checkbox" name="{{.Action}}"{{if .On}} checked{{end}}> {{.Slot.Label}}<span class="plugin-by">{{.Plugin.Name}}</span></label>
+          <input type="hidden" name="plugin_step" value="{{.Action}}">
+        </div>
+        {{end}}
       </div>
       {{$at := .ScheduleAutotag}}
       <div class="schedule-runs">
