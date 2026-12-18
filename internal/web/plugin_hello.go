@@ -46,7 +46,7 @@ func (s *Server) pluginAuth(next http.HandlerFunc, classes ...string) http.Handl
 }
 
 type helloAnswer struct {
-	contract.PluginOffer
+	plugins.Offer
 	Settings map[string]any `json:"settings"`
 }
 
@@ -122,7 +122,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("plugin %s: hello from %s", name, base)
 	go s.sendSettings(name)
 	w.Header().Set("Cache-Control", "no-store")
-	contract.WriteJSON(w, http.StatusOK, helloAnswer{PluginOffer: plugins.Offer(), Settings: settings})
+	contract.WriteJSON(w, http.StatusOK, helloAnswer{Offer: plugins.Offered(), Settings: settings})
 }
 
 var errNoPluginToken = errors.New("the token was revoked")

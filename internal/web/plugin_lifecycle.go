@@ -25,7 +25,7 @@ var (
 
 // pluginsChanged runs once a config write may have moved what plugins.Heard
 // says, before a plugin starts on it. The caller holds no gallery lock.
-func (s *Server) pluginsChanged() {}
+func (s *Server) pluginsChanged() { s.syncEventTypes() }
 
 func (s *Server) ownsToken(name string) bool {
 	s.cfgMu.RLock()

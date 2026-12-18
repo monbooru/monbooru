@@ -3,6 +3,7 @@ package plugins
 import (
 	"cmp"
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -25,7 +26,9 @@ type Peers struct {
 
 	mu     sync.Mutex
 	probes map[string]Probe
-	holds  map[string]*sync.Mutex
+	// read is how far each plugin read each gallery's event log.
+	read  map[string]map[string]int64
+	holds map[string]*sync.Mutex
 	// hellos holds, by plugin, the run that last said hello.
 	hellos map[string]int
 	faults map[string]Fault
@@ -201,4 +204,24 @@ func (p *Peers) Teardown(name, base, token string) error {
 		logx.Warnf("pairing: could not notify %s of teardown: %v", name, notifyErr)
 	}
 	return notifyErr
+}
+
+// ReadEvents keeps the cursor the plugin was given on a gallery's log.
+func (p *Peers) ReadEvents(name, gallery string, next int64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.read == nil {
+		p.read = map[string]map[string]int64{}
+	}
+	if p.read[name] == nil {
+		p.read[name] = map[string]int64{}
+	}
+	p.read[name][gallery] = next
+}
+
+// EventCursors are the galleries the plugin read since monbooru started.
+func (p *Peers) EventCursors(name string) map[string]int64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return maps.Clone(p.read[name])
 }

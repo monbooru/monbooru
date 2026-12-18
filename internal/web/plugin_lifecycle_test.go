@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
@@ -450,4 +451,50 @@ func newRecorder(t *testing.T, got chan<- string) string {
 	}))
 	t.Cleanup(up.Close)
 	return up.URL
+}
+
+func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
+	srv := pluginServer(t)
+	cx := srv.active()
+	types := func() string {
+		on, err := db.QueryStrings(cx.DB.Read, `SELECT type FROM event_types_on ORDER BY type`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(on, " ")
+	}
+	if got := types(); got != "" {
+		t.Fatalf("types on before any plugin: %s", got)
+	}
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", "contract = 2\ngrants = [\"read\"]\nevents = [\"image.added\", \"image.deleted\"]\n")
+	enable(t, srv, "quality")
+	run := plugintest.WaitRun(t, folder, 1)
+	if got := types(); got != "image.added image.deleted" {
+		t.Fatalf("types on with it enabled: %s", got)
+	}
+
+	if got := rowOf(t, srv, "quality").V2.Events; got != nil {
+		t.Errorf("lag before it read: %v", got)
+	}
+	read := func() {
+		t.Helper()
+		mustCode(t, send(srv, "GET", "/api/v1/events?gallery="+cx.Name+"&after=0", "Bearer "+run.Env["MONBOORU_TOKEN"], nil), http.StatusOK)
+	}
+	read()
+	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {
+		t.Errorf("lag once read: %v", got)
+	}
+	seedMergeTarget(t, srv, cx.Name)
+	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || !strings.HasSuffix(got[0], " behind") {
+		t.Errorf("lag with an image added since: %v", got)
+	}
+	read()
+	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {
+		t.Errorf("lag once read again: %v", got)
+	}
+
+	disable(t, srv, "quality")
+	if got := types(); got != "" {
+		t.Errorf("types on once disabled: %s", got)
+	}
 }

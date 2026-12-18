@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/shared/session"
@@ -16,12 +17,13 @@ const (
 	eventsTrimEvery = 6 * time.Hour
 )
 
-// wantedEvents are the event types someone reads.
+// wantedEvents are the event types someone reads: every one for the API's
+// clients, else what the plugins that are on were approved to hear.
 func (s *Server) wantedEvents() []string {
 	if s.cfgSnapshot().API.KeepEvents {
 		return plugin.Events
 	}
-	return nil
+	return plugins.Heard(s.cfgSnapshot())
 }
 
 // syncEventTypes follows a change of wantedEvents. The caller holds no

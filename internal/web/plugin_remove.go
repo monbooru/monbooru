@@ -155,5 +155,7 @@ func (s *Server) removePluginWrites(ctx context.Context, name string, what plugi
 		fmt.Sprintf("Removed %s: %d tag%s taken off.", name, removed, plural(removed)))
 }
 
-// dropPluginData waits for the table plugins keep their image data in.
-func dropPluginData(*db.DB, string) error { return nil }
+func dropPluginData(d *db.DB, name string) error {
+	_, err := d.Write.Exec(`DELETE FROM image_plugin_data WHERE plugin = ?`, name)
+	return err
+}

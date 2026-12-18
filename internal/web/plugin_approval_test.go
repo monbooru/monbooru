@@ -247,8 +247,8 @@ func TestRemoveTakesWhatIsTickedOnceThePluginIsOff(t *testing.T) {
 	disable(t, srv, "quality")
 
 	data, _ := srv.pluginDataDir("quality")
-	if removeAll(t, srv, "quality"); tagged() != 4 {
-		t.Errorf("nothing ticked, and %d claims are left of 4", tagged())
+	if removeAll(t, srv, "quality"); tagged() != 6 {
+		t.Errorf("nothing ticked, and %d tags and values are left of 6", tagged())
 	}
 	if _, ok := srv.plugin("quality"); !ok {
 		t.Fatal("nothing ticked, and the block went")
@@ -266,7 +266,7 @@ func TestRemoveTakesWhatIsTickedOnceThePluginIsOff(t *testing.T) {
 
 	removeAll(t, srv, "quality", "tags", "data", "folder", "settings")
 	if n := tagged(); n != 0 {
-		t.Errorf("%d claims are left", n)
+		t.Errorf("%d tags and values are left", n)
 	}
 	if _, err := os.Stat(data); !os.IsNotExist(err) {
 		t.Errorf("the data folder is left: %v", err)
@@ -344,9 +344,17 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 				t.Fatal(err)
 			}
 		}
+		for _, owner := range []string{"quality", "other"} {
+			if _, err := cx.DB.Write.Exec(`INSERT INTO image_plugin_data (image_id, plugin, key, num) VALUES (?, ?, 'score', 1)`, id, owner); err != nil {
+				t.Fatal(err)
+			}
+		}
 		t.Cleanup(func() {
 			if n := rowsIn(t, cx, `SELECT COUNT(*) FROM image_tags WHERE tag_id = ?`, both); n != 1 {
 				t.Errorf("%s: a tag the user holds too is on %d images, want 1", cx.Name, n)
+			}
+			if n := rowsIn(t, cx, `SELECT COUNT(*) FROM image_plugin_data WHERE plugin = 'other'`); n != 1 {
+				t.Errorf("%s: another plugin's data is %d rows, want 1", cx.Name, n)
 			}
 		})
 	}
@@ -354,6 +362,7 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 		n := 0
 		for _, cx := range galleries {
 			n += rowsIn(t, cx, `SELECT COUNT(*) FROM image_tag_sources WHERE source = 'plugin:quality'`)
+			n += rowsIn(t, cx, `SELECT COUNT(*) FROM image_plugin_data WHERE plugin = 'quality'`)
 		}
 		return n
 	}

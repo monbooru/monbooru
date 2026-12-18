@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
@@ -11,7 +10,16 @@ var Blocks = []string{"button", "form", "images", "meter", "notice", "pair", "ta
 // Providers are the slots monbooru asks the plugin for something through.
 var Providers = []string{plugin.SlotSchedule, plugin.SlotStatus, plugin.SlotViewerVariant}
 
-// Offer is what this monbooru has for a plugin, at /health and to a hello.
-func Offer() contract.PluginOffer {
-	return contract.PluginOffer{Contract: Contract, Slots: plugin.Slots(), Blocks: Blocks, Events: plugin.Events, Providers: Providers}
+// Offer is what this monbooru has for a plugin, at /health and to a hello, so
+// that one written for a later monbooru can tell.
+type Offer struct {
+	Contract  int      `json:"contract"`
+	Slots     []string `json:"slots"`
+	Blocks    []string `json:"blocks"`
+	Events    []string `json:"events"`
+	Providers []string `json:"providers"`
+}
+
+func Offered() Offer {
+	return Offer{Contract: Contract, Slots: plugin.Slots(), Blocks: Blocks, Events: plugin.Events, Providers: Providers}
 }

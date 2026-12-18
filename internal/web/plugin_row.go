@@ -1,6 +1,10 @@
 package web
 
 import (
+	"fmt"
+	"maps"
+	"slices"
+
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 )
@@ -21,6 +25,8 @@ type contract2Row struct {
 	Settings bool
 	Fault    *plugins.Fault
 	Tail     []string
+	// Events is how far behind it is on each gallery's log it reads.
+	Events []string
 }
 
 func (c contract2Row) StateClass() string {
@@ -81,9 +87,32 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 		row.State, row.Why = s.contract2State(e)
 		row.Tail = s.peers.Tail(e.Name)
 	}
+	if len(m.Events) > 0 {
+		row.Events = s.eventLag(e.Name)
+	}
 	if shown {
 		asks := plugins.ConsentFor(m)
 		row.Asks = &asks
 	}
 	return row
+}
+
+func (s *Server) eventLag(name string) []string {
+	cursors := s.peers.EventCursors(name)
+	var out []string
+	for _, gallery := range slices.Sorted(maps.Keys(cursors)) {
+		cx := s.get(gallery)
+		if cx == nil {
+			continue
+		}
+		n, err := cx.DB.EventsPast(cursors[gallery], plugins.Source(name))
+		switch {
+		case err != nil:
+		case n == 0:
+			out = append(out, gallery+" up to date")
+		default:
+			out = append(out, fmt.Sprintf("%s %d behind", gallery, n))
+		}
+	}
+	return out
 }

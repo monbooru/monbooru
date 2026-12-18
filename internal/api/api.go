@@ -33,6 +33,7 @@ type Handler struct {
 	fetchStatus func(galleryName string, imageID int64, state, message string)
 	memoryMark  func() func(scope string)
 	done        <-chan struct{}
+	eventsRead  func(plugin, gallery string, next int64)
 	favicon     func() string
 
 	autotagMu       sync.Mutex
@@ -74,6 +75,13 @@ func (h *Handler) WithMemoryMark(mark func() func(scope string)) *Handler {
 // closes.
 func (h *Handler) WithDone(done <-chan struct{}) *Handler {
 	h.done = done
+	return h
+}
+
+// WithEventsRead tells read which cursor a plugin was given on a gallery's
+// event log.
+func (h *Handler) WithEventsRead(read func(plugin, gallery string, next int64)) *Handler {
+	h.eventsRead = read
 	return h
 }
 

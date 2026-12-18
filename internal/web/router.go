@@ -413,9 +413,11 @@ func (s *Server) registerRoutes(rt *routes) {
 		api.SetCORS(w, r, s.cfgSnapshot())
 		// A second launch reads "app" to tell this instance from another
 		// program on the port.
-		offer := plugins.Offer()
-		contract.WriteJSON(w, http.StatusOK, contract.Health{App: contract.AppMonbooru, Status: "ok", Version: Version,
-			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI, Plugins: &offer})
+		contract.WriteJSON(w, http.StatusOK, struct {
+			contract.Health
+			Plugins plugins.Offer `json:"plugins"`
+		}{contract.Health{App: contract.AppMonbooru, Status: "ok", Version: Version,
+			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI}, plugins.Offered()})
 	})
 
 	rt.free("GET /login", s.loginPage)
@@ -732,7 +734,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	api.New(s.cfgSnapshot, s.jobs, s.apiResolver, Version).WithGalleryLock(func() func() {
 		s.set.RLock()
 		return s.set.RUnlock
-	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithFavicon(func() string {
+	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithEventsRead(s.peers.ReadEvents).WithFavicon(func() string {
 		return s.themes.FaviconURL(s.themes.Active())
 	}).Mount(apiMux)
 	// The exact pairing routes above answer ahead of this subtree, so

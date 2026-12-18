@@ -312,6 +312,13 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 	return p, err
 }
 
+// EventsPast counts what the log holds past the cursor, a source's own left
+// out.
+func (db *DB) EventsPast(cursor int64, notFrom string) (n int, err error) {
+	err = db.Read.QueryRow(`SELECT COUNT(*) FROM events WHERE seq > ? AND source IS NOT ?`, cursor, notFrom).Scan(&n)
+	return n, err
+}
+
 const eventTrimChunk = 10000
 
 // TrimEvents drops what was logged before cutoff.
