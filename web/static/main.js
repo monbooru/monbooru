@@ -552,6 +552,16 @@ function zoomer(stage, opts) {
       pressed = false;
       reset();
     },
+    // Another rendering of the same picture: both fill the same box, so the
+    // scale and the offset hold.
+    swap: function (el) {
+      if (!img || img === el) return;
+      img.hidden = true;
+      el.hidden = false;
+      img.style.transform = '';
+      img = el;
+      apply();
+    },
     handleKey: function (e) {
       if (!img) return false;
       switch (e.key) {
@@ -689,6 +699,118 @@ var viewer = (function () {
     });
   }
 
+  // A copy of the image on screen that a plugin makes. Each button holds the
+  // run of its request; a run that was dropped shows nothing, however late its
+  // answer comes.
+  var original = null, onScreen = null;
+  function variantButtons() { return Array.from(dlg.querySelectorAll('.viewer-variant')); }
+  function variantKey(b) { return 'monbooru_variant_' + b.dataset.variant; }
+  function variantMode(b) {
+    var mode = '';
+    try { mode = localStorage.getItem(variantKey(b)); } catch (e) {}
+    return mode === 'off' || mode === 'shown' ? mode : 'click';
+  }
+  function variantURL(b, id) {
+    return '/internal/plugins/' + b.dataset.pluginName + '/variant?' + new URLSearchParams({ slot: b.dataset.slot, gallery: activeGallery(), ids: id });
+  }
+  function drawVariant(b, text, title) {
+    b.textContent = b.dataset.label + (text ? ' ' + text : '');
+    b.title = b.dataset.pluginName + ': ' + title;
+  }
+  function askVariant(b) {
+    var run = b.run = { id: current.id, ctrl: new AbortController(), busy: true };
+    function live() { return b.run === run; }
+    function ended(text, title, off) {
+      run.busy = false;
+      b.disabled = !!off;
+      drawVariant(b, text, title);
+    }
+    drawVariant(b, '...', 'asked for a copy, a click stops it');
+    (function ask() {
+      fetch(variantURL(b, run.id), { signal: run.ctrl.signal, headers: { Accept: 'image/*' } }).then(function (res) {
+        if (!live()) return null;
+        if (res.status === 202) {
+          return res.json().then(function (d) {
+            if (!live()) return;
+            drawVariant(b, Math.round(d.progress * 100) + '%', 'making a copy, a click stops it');
+            run.timer = setTimeout(ask, 1000);
+          });
+        }
+        if (res.status === 204) return ended('', 'no copy of this image', true);
+        if (!res.ok) return res.text().then(function (t) { if (live()) ended('failed', t.trim() + ', a click tries again'); });
+        return res.blob().then(function (blob) {
+          var el = document.createElement('img');
+          run.url = URL.createObjectURL(blob);
+          el.alt = '';
+          el.src = run.url;
+          return el.decode().then(function () {
+            if (!live()) { URL.revokeObjectURL(run.url); return; }
+            run.el = el;
+            ended('', 'a click or u flips to the image');
+            el.hidden = true;
+            original.parentNode.appendChild(el);
+            if (onScreen === original) flip(b);
+          }, function () {
+            URL.revokeObjectURL(run.url);
+            if (live()) ended('failed', 'the copy does not read, a click tries again');
+          });
+        });
+      }).catch(function () { if (live()) ended('failed', 'no answer, a click tries again'); });
+    })();
+  }
+  function flip(b) {
+    onScreen = onScreen === b.run.el ? original : b.run.el;
+    zoom.swap(onScreen);
+    variantButtons().forEach(function (o) {
+      o.setAttribute('aria-pressed', String(!!o.run && !!o.run.el && o.run.el === onScreen));
+    });
+  }
+  // The plugin hears of a wait that ends before its copy.
+  function dropVariant(b) {
+    var run = b.run;
+    b.run = null;
+    b.setAttribute('aria-pressed', 'false');
+    b.disabled = false;
+    drawVariant(b, '', 'a click asks for a copy of the image');
+    if (!run) return;
+    clearTimeout(run.timer);
+    run.ctrl.abort();
+    if (run.el) { if (onScreen === run.el) { onScreen = original; zoom.swap(original); } run.el.remove(); }
+    if (run.url) URL.revokeObjectURL(run.url);
+    if (run.busy) fetch(variantURL(b, run.id), { method: 'DELETE', headers: pageHeaders(), keepalive: true }).catch(function () {});
+  }
+  function leaveVariants() {
+    variantButtons().forEach(dropVariant);
+    original = onScreen = null;
+  }
+  function enterVariants(media) {
+    original = onScreen = media;
+    variantButtons().forEach(function (b) {
+      var mode = variantMode(b);
+      b.hidden = mode === 'off';
+      b.disabled = current.video;
+      if (mode === 'shown' && !current.video) askVariant(b);
+    });
+  }
+  function clickVariant(b) {
+    if (!current || current.video) return;
+    if (b.run && b.run.el) flip(b);
+    else if (b.run && b.run.busy) dropVariant(b);
+    else askVariant(b);
+  }
+  function setVariantMode(b, mode) {
+    try { localStorage.setItem(variantKey(b), mode); } catch (e) {}
+    drawVariantModes();
+    b.hidden = mode === 'off';
+    if (mode === 'off') dropVariant(b);
+    else if (mode === 'shown' && !b.run && current && !current.video) askVariant(b);
+  }
+  function drawVariantModes() {
+    variantButtons().forEach(function (b) {
+      press(dlg.querySelector('.viewer-variant-modes[data-variant="' + b.dataset.variant + '"]'), 'mode', variantMode(b));
+    });
+  }
+
   function show(i, dir) {
     if (i < 0 || i >= ids.length) return;
     clearTimeout(autoTimer);
@@ -712,6 +834,7 @@ var viewer = (function () {
     });
   }
   function activate(slide) {
+    leaveVariants();
     var old = currentVideo();
     if (old) old.pause();
     slots[visibleSlot].classList.remove('active');
@@ -739,6 +862,7 @@ var viewer = (function () {
     updateControls();
     // After the controls: the bar's height sets the stage's, which the readout is measured on.
     zoom.attach(slide.media);
+    enterVariants(slide.media);
     openLink.href = '/images/' + current.id + '/file';
     dlg.querySelectorAll('.plugin-inline').forEach(function (g) { g.dataset.scope = 'ids=' + current.id; });
     if (afterShow) {
@@ -962,6 +1086,7 @@ var viewer = (function () {
     clearTimeout(skipTimer);
     clearInterval(progressTimer);
     closeMenu();
+    leaveVariants();
     prepared = null;
     current = null;
     afterShow = null;
@@ -996,6 +1121,8 @@ var viewer = (function () {
     dlg.addEventListener('click', function (e) {
       var b = e.target.closest('[data-viewer]');
       if (b) { actions[b.dataset.viewer](); return; }
+      b = e.target.closest('.viewer-variant');
+      if (b) { clickVariant(b); return; }
       b = e.target.closest('#viewer-menu button');
       if (!b) return;
       if (b.dataset.duration) {
@@ -1009,6 +1136,8 @@ var viewer = (function () {
         setOpacity(b.dataset.opacity);
       } else if (b.dataset.fullscreen) {
         if ((b.dataset.fullscreen === '1') !== !!document.fullscreenElement) toggleFullscreen();
+      } else if (b.dataset.mode) {
+        setVariantMode(dlg.querySelector('.viewer-variant[data-variant="' + b.parentNode.dataset.variant + '"]'), b.dataset.mode);
       } else if (b.dataset.zoom) {
         if (b.dataset.zoom === 'fit') zoom.fit(); else zoom.oneToOne();
       }
@@ -1091,6 +1220,11 @@ var viewer = (function () {
         seekBy(e.key === 'ArrowLeft' ? -10 : 10);
         return;
       }
+      if (e.key === 'u') {
+        var copy = document.querySelector('#viewer-dialog .viewer-variant:not([hidden])');
+        if (copy) { e.preventDefault(); copy.click(); }
+        return;
+      }
       var action = keys[e.key];
       if (!action) return;
       e.preventDefault();
@@ -1124,6 +1258,7 @@ var viewer = (function () {
     setDuration(readPref('monbooru_slideshow_duration', 5, durations));
     setOpacity(readPref('monbooru_viewer_opacity', 95, opacities));
     setVolume(readPref('monbooru_viewer_volume', 5, [1, 2, 3, 4, 5]));
+    drawVariantModes();
     document.querySelectorAll('#viewer-fullscreen button').forEach(function (b) { b.disabled = !document.fullscreenEnabled; });
     updateControls();
     document.querySelectorAll('.detail-video').forEach(function (v) { v.pause(); });

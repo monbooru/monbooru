@@ -723,6 +723,8 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
 	rt.free("POST /internal/plugin/relay", s.pluginRelay)
 	rt.free("GET /internal/plugins/{name}/panel", s.pluginPanel)
+	rt.free("GET /internal/plugins/{name}/variant", s.pluginVariant)
+	rt.free("DELETE /internal/plugins/{name}/variant", s.pluginVariantLeave)
 	rt.free("GET "+pluginMountPrefix+"{name}/", s.pluginMount)
 	rt.free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
 	rt.free("DELETE "+pluginMountPrefix+"{name}/", s.pluginMount)

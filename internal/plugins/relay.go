@@ -99,6 +99,14 @@ func CallRelay(ctx context.Context, name, target, token string, payload RelayReq
 // call sends body, when there is one, as JSON, with the secret the plugin gave
 // monbooru. An answer outside 2xx is a peer.StatusError.
 func call(ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
+	return callWith(peer.Client, ctx, name, method, target, token, body)
+}
+
+// streamClient has no limit on the whole of an answer: its caller has one on
+// the start, and the browser that reads the rest sets the pace.
+var streamClient = &http.Client{CheckRedirect: peer.Client.CheckRedirect}
+
+func callWith(client *http.Client, ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
 	var sent io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -115,7 +123,7 @@ func call(ctx context.Context, name, method, target, token string, body any) (*h
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := peer.Client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

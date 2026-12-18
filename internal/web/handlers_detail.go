@@ -158,6 +158,7 @@ type detailData struct {
 	PluginSlot     pluginSlotView
 	PluginSorts    []pluginSort
 	ViewerPlugins  pluginSlotView
+	ViewerVariants []plugins.Declared
 	RewrittenBy    int64
 	// Set for a row marked missing whose file is still there: LeftOut says
 	// why the gallery leaves it out, empty when the next sync restores it.
@@ -512,6 +513,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		PluginSorts:       s.pluginSorts(backSort),
 		PluginSlot:        s.pluginSlots(r, imagePlace(id, img.SHA256, img.FileType), plugin.SlotDetailActions, plugin.SlotDetailPanel),
 		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
+		ViewerVariants:    s.viewerVariants(),
 	}
 	s.renderTemplate(w, "detail.html", data)
 }

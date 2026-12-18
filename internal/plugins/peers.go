@@ -42,6 +42,7 @@ type Peers struct {
 	statuses map[statusKey]Status
 	tasks    taskList
 	notices  noticeList
+	wants    wants
 }
 
 func NewPeers(callbackURL func() string, done <-chan struct{}) *Peers {

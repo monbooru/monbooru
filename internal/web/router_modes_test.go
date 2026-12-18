@@ -87,6 +87,8 @@ var wantFreeRoutes = []string{
 	"GET /booru/",
 	"GET /internal/plugins/pairing",
 	"GET /internal/plugins/{name}/panel",
+	"GET /internal/plugins/{name}/variant",
+	"DELETE /internal/plugins/{name}/variant",
 	"POST /api/v1/pair/check",
 	"POST /api/v1/pair/remove",
 	"GET /api/v1/install",

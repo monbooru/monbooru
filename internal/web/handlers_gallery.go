@@ -68,6 +68,7 @@ type galleryData struct {
 	PluginSlot        pluginSlotView
 	PluginSorts       []pluginSort
 	ViewerPlugins     pluginSlotView
+	ViewerVariants    []plugins.Declared
 	CountURL          string
 	// What the searches behind this listing took on the server; the
 	// deferred count adds its own.
@@ -320,6 +321,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		PluginSorts:       s.pluginSorts(sortStr),
 		PluginSlot:        s.pluginSlots(r, plugins.Place{}, plugin.SlotBatchBar),
 		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
+		ViewerVariants:    s.viewerVariants(),
 		ActiveTagTerms:    computeActiveTagTerms(queryStr),
 		SearchTime:        took,
 	}

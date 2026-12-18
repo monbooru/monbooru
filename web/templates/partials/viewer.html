@@ -14,6 +14,9 @@
       <div class="viewer-menu-row"><span>Loop videos <span class="btn-key-hint">(l)</span></span><span id="viewer-loop" class="pref-ramp" role="group" aria-label="Loop videos"><button type="button" data-loop="0">off</button><button type="button" data-loop="1">on</button></span></div>
       <div class="viewer-menu-row"><span>Backdrop</span><span id="viewer-opacity" class="pref-ramp" role="group" aria-label="How much the viewer covers the page behind"><button type="button" data-opacity="100">100%</button><button type="button" data-opacity="95">95%</button><button type="button" data-opacity="90">90%</button><button type="button" data-opacity="80">80%</button><button type="button" data-opacity="70">70%</button><button type="button" data-opacity="60">60%</button><button type="button" data-opacity="50">50%</button></span></div>
       <div class="viewer-menu-row viewer-menu-fullscreen"><span>Fullscreen <span class="btn-key-hint">(f)</span></span><span id="viewer-fullscreen" class="pref-ramp" role="group" aria-label="Fullscreen"><button type="button" data-fullscreen="0">off</button><button type="button" data-fullscreen="1">on</button></span></div>
+      {{range .ViewerVariants}}
+      <div class="viewer-menu-row"><span class="plugin-accent" title="{{.Plugin.Name}}: {{.Slot.Label}}">{{.Plugin.Name}} {{.Slot.Label}}</span><span class="pref-ramp viewer-variant-modes" role="group" aria-label="When to show {{.Slot.Label}} of {{.Plugin.Name}}" data-variant="{{.Action}}"><button type="button" data-mode="off">off</button><button type="button" data-mode="click">on a click</button><button type="button" data-mode="shown">when shown</button></span></div>
+      {{end}}
       <div class="viewer-menu-row"><span>Zoom</span><span class="viewer-menu-zoom"><span id="viewer-zoom" class="reader-counter" title="Zoom (wheel, + -, 0 fit, 1 for 1:1)"></span><span class="pref-ramp" role="group" aria-label="Zoom"><button type="button" data-zoom="fit" title="Fit (0)">Fit</button><button type="button" data-zoom="1" title="1:1 (1)">1:1</button></span></span></div>
       <div class="viewer-menu-row"><span>Original</span><a id="viewer-open" href="" target="_blank" rel="noopener">Open in a new tab &nearr;</a></div>
     </div>
@@ -32,6 +35,11 @@
       <button type="button" class="viewer-icon" data-viewer="mute" aria-pressed="false" title="Sound on / off (m)" aria-label="Sound">{{template "icon-sound"}}{{template "icon-muted"}}</button>
       <span id="viewer-volume" class="viewer-volume" role="slider" tabindex="-1" aria-label="Volume" aria-valuemin="1" aria-valuemax="5" aria-valuenow="5" title="Volume (&uarr; / &darr;)"><span></span><span></span><span></span><span></span><span></span></span>
     </span>
+    {{with .ViewerVariants}}
+    <span class="viewer-bar-group viewer-variants">
+      {{range .}}<button type="button" class="reader-counter viewer-variant" data-variant="{{.Action}}" data-plugin-name="{{.Plugin.Name}}" data-slot="{{.Slot.ID}}" data-label="{{.Slot.Label}}" aria-pressed="false" hidden>{{.Slot.Label}}</button>{{end}}
+    </span>
+    {{end}}
     <span class="viewer-bar-group viewer-pos">
       <button type="button" class="viewer-icon" data-viewer="first" title="First (Home)" aria-label="First">{{template "icon-first"}}</button>
       <button type="button" class="viewer-icon" data-viewer="previous" title="Previous (&larr;)" aria-label="Previous">{{template "icon-previous"}}</button>
