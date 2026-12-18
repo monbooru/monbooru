@@ -63,9 +63,11 @@
   </span>
 </div>
 
-{{if .PluginSlot.Any}}
+{{with .PluginSlot}}
 <div id="plugin-batch-bar" hidden>
-  {{template "partials/plugin_buttons.html" .PluginSlot}}
+  {{range .}}
+  <div class="plugin-row"><span class="plugin-card-title">{{.Name}}</span>{{template "partials/plugin_buttons.html" .}}</div>
+  {{end}}
 </div>
 {{end}}
 </div>

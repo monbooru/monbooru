@@ -622,12 +622,13 @@
       {{template "ptr_contrib_loading"}}
       {{end}}
 
-      {{if .PluginSlot.Any}}
-      <div class="plugin-card" data-image-id="{{.Image.ID}}">
-        <div class="plugin-card-title">Plugins</div>
-        {{template "partials/plugin_buttons.html" .PluginSlot}}
+      {{range .PluginSlot}}
+      <div class="plugin-card" data-scope="ids={{$.Image.ID}}">
+        <div class="plugin-card-title">{{.Name}}</div>
+        <div class="plugin-row">{{template "partials/plugin_buttons.html" .}}</div>
       </div>
       {{end}}
+      {{if .PluginSlot.AnyOpen}}{{template "plugin_page_dialog"}}{{end}}
 
       {{template "partials/detail_danger_zone.html" (dict "ImageID" .Image.ID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "ImageTaggers" .ImageTaggers "ImageSources" .ImageSources "CanTransfer" (gt (len .Galleries) 1) "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .Image.FolderPath "PlaceFolder" .PlaceFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy)}}
       {{if gt (len .Galleries) 1}}

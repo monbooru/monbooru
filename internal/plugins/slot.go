@@ -1,57 +1,55 @@
 package plugins
 
 import (
+	"cmp"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
+// Place is what the page a slot is drawn on is about: the values its paths
+// can take, by variable, and the type of its file, "" without one.
+type Place struct {
+	Values   map[string]string
+	FileType string
+}
+
 type SlotButton struct {
-	Label, Mode, Href string
-	Index             int
+	// Key names the button to the relay: its index in a contract 1 block,
+	// its slot id in a contract 2 manifest.
+	Key, Label, Mode, Href string
 }
 
-// Off peers still render their buttons, disabled, with OffState saying why.
+// Off peers still render their buttons, disabled, with Why saying why.
 type SlotPeer struct {
-	Name     string
-	Off      bool
-	OffState string
-	Buttons  []SlotButton
+	Name, OffState string
+	Buttons        []SlotButton
 }
 
-// The peers offering a button in slot, in name order, with each open
-// button's href through mount.
-func (p *Peers) Slot(c *config.Config, slot string, imageID int64, fileType, gallery, back string, mount func(name string) string) []SlotPeer {
-	blocks := slices.Clone(c.Plugins)
-	slices.SortFunc(blocks, func(a, b config.PluginConfig) int { return strings.Compare(a.Name, b.Name) })
+func (p SlotPeer) Off() bool { return p.OffState != "" }
+
+func (p SlotPeer) Why() string { return p.Name + " is " + p.OffState }
+
+// Slots are the peers that show something in one of the slots, in the order
+// of their rows in Settings, with each open button's href through mount.
+func (p *Peers) Slots(c *config.Config, at Place, mount func(name string) string, slots ...string) []SlotPeer {
 	var out []SlotPeer
-	for _, pc := range blocks {
-		// The address, not the base: a paused peer renders inert rather
-		// than vanishing, so a pause reads as a pause.
-		if Address(c, pc) == "" {
+	for _, pc := range inRowOrder(c.Plugins) {
+		why, shown := p.Standing(c, pc)
+		if !shown {
 			continue
 		}
-		sp := SlotPeer{Name: pc.Name, Off: !p.Usable(pc)}
-		if sp.Off {
-			sp.OffState = OffState(pc)
-		}
-		for i, b := range pc.Buttons {
-			if b.Slot != slot {
-				continue
-			}
-			if fileType != "" && !b.AppliesTo(fileType) {
-				continue
-			}
-			v := SlotButton{Label: b.Label, Mode: b.Mode, Index: i}
-			if b.Mode == config.ModeOpen {
-				// Through monbooru's mount, not the paired address: that
-				// one is reachable from the server, not the browser.
-				v.Href = SubstituteVars(mount(pc.Name)+b.Path, imageID, gallery, back)
-			}
-			sp.Buttons = append(sp.Buttons, v)
+		sp := SlotPeer{Name: pc.Name, OffState: why}
+		if m, ok := pc.Approved(); ok {
+			sp.declared(m, at, mount(pc.Name), slots)
+		} else {
+			sp.offered(pc.Buttons, at, mount(pc.Name), slots)
 		}
 		if len(sp.Buttons) > 0 {
 			out = append(out, sp)
@@ -60,24 +58,77 @@ func (p *Peers) Slot(c *config.Config, slot string, imageID int64, fileType, gal
 	return out
 }
 
+func (p *SlotPeer) offered(buttons []config.PluginButton, at Place, mount string, slots []string) {
+	for i, b := range buttons {
+		if !slices.Contains(slots, b.Slot) || at.FileType != "" && !b.AppliesTo(at.FileType) {
+			continue
+		}
+		v := SlotButton{Key: strconv.Itoa(i), Label: b.Label, Mode: b.Mode}
+		if b.Mode == config.ModeOpen {
+			// Through monbooru's mount, not the paired address: that
+			// one is reachable from the server, not the browser.
+			v.Href = SubstituteVars(mount+b.Path, at.Values)
+		}
+		p.Buttons = append(p.Buttons, v)
+	}
+}
+
+func (p *SlotPeer) declared(m plugin.Manifest, at Place, mount string, slots []string) {
+	for _, s := range m.Slots {
+		if !slices.Contains(slots, s.Slot) || at.FileType != "" && !s.AppliesTo(models.MediaKind(at.FileType)) {
+			continue
+		}
+		v := SlotButton{Key: s.ID, Label: s.Label, Mode: s.Mode}
+		if s.Mode == plugin.ModeOpen {
+			v.Href = mount + plugin.Substitute(s.Path, at.Values)
+		}
+		p.Buttons = append(p.Buttons, v)
+	}
+}
+
+// Standing says whether a plugin shows on a page, and why what it shows
+// there cannot be used now, "" when it can.
+func (p *Peers) Standing(c *config.Config, pc config.PluginConfig) (why string, shown bool) {
+	if pc.Contract >= 2 {
+		t := c.Auth.Tokens.Paired(pc.Name)
+		if t == nil {
+			return "", false
+		}
+		if t.Class == apitoken.ClassPlugin && !p.Hello(pc.Name) {
+			return "starting", true
+		}
+	} else if Address(c, pc) == "" {
+		// The address, not the base: a paused peer renders inert rather
+		// than vanishing, so a pause reads as a pause.
+		return "", false
+	}
+	switch {
+	case pc.Paused:
+		return "paused", true
+	case !p.Usable(pc):
+		return "not responding", true
+	}
+	return "", true
+}
+
+// inRowOrder puts the plugins monbooru runs first, each part by name.
+func inRowOrder(blocks []config.PluginConfig) []config.PluginConfig {
+	out := slices.Clone(blocks)
+	slices.SortFunc(out, func(a, b config.PluginConfig) int {
+		if a.Enabled != b.Enabled {
+			return map[bool]int{true: -1, false: 1}[a.Enabled]
+		}
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return out
+}
+
 // Walks config.PluginVars, the list a button's path is validated
 // against, so no declared variable reaches the browser unsubstituted.
-func SubstituteVars(target string, imageID int64, gallery, backURL string) string {
-	values := map[string]string{
-		config.PluginVarImageID: strconv.FormatInt(imageID, 10),
-		config.PluginVarGallery: gallery,
-		config.PluginVarBackURL: backURL,
-	}
+func SubstituteVars(target string, values map[string]string) string {
 	pairs := make([]string, 0, 2*len(config.PluginVars))
 	for _, v := range config.PluginVars {
 		pairs = append(pairs, v, url.QueryEscape(values[v]))
 	}
 	return strings.NewReplacer(pairs...).Replace(target)
-}
-
-func OffState(p config.PluginConfig) string {
-	if p.Paused {
-		return "paused"
-	}
-	return "not responding"
 }

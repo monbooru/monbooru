@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
@@ -29,23 +28,27 @@ type RelayRequest struct {
 	Slot     string  `json:"slot"`
 	Button   string  `json:"button"`
 	ImageIDs []int64 `json:"image_ids"`
+	// Scope goes to a contract 2 plugin alone.
+	Scope *RelayScope `json:"scope,omitempty"`
 }
 
-// The rows of ids whose media b names; fileTypes reads them.
-func Scope(b config.PluginButton, ids []int64, fileTypes func([]int64) (map[int64]string, error)) []int64 {
-	if b.Media == "" {
-		return ids
-	}
+// RelayScope is what a click was about. The slot says which one it holds.
+type RelayScope struct {
+	ImageIDs []int64 `json:"image_ids,omitempty"`
+}
+
+// Fitting are the rows of ids whose file applies takes; fileTypes reads them.
+func Fitting(ids []int64, applies func(fileType string) bool, fileTypes func([]int64) (map[int64]string, error)) []int64 {
 	types, err := fileTypes(ids)
 	// A partial read knows nothing of the rows it never reached; dropping
 	// them would quietly shrink the scope.
 	if err != nil {
-		logx.Warnf("plugin scope for %s: %v", b.Label, err)
+		logx.Warnf("plugin scope: %v", err)
 		return ids
 	}
 	return slices.DeleteFunc(ids, func(id int64) bool {
 		fileType, ok := types[id]
-		return !ok || !b.AppliesTo(fileType)
+		return !ok || !applies(fileType)
 	})
 }
 

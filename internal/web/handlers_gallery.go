@@ -13,14 +13,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/searchkw"
 	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
@@ -314,7 +315,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		TaggersPresent:    taggersPresent,
 		TaggerReason:      taggerReason,
 		AutotagWorkers:    autotagWorkers(),
-		PluginSlot:        s.pluginSlot(r, config.SlotBatchBar, 0, ""),
+		PluginSlot:        s.pluginSlots(r, plugins.Place{}, plugin.SlotBatchBar),
 		ActiveTagTerms:    computeActiveTagTerms(queryStr),
 		SearchTime:        took,
 	}

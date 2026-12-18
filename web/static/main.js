@@ -25,8 +25,8 @@ var chordMap = {
     d: ['#tag-batch-bar:not([hidden]) #btn-batch-distinct', '#tag-batch-bar:not([hidden]) #btn-batch-undistinct'],
     p: ['#tag-batch-bar:not([hidden]) #btn-batch-ptr:not([disabled])'],
   },
-  // Empty on purpose: its leaves are the digits, one per plugin button on
-  // the bar that is up.
+  // Empty on purpose: its leaves are the digits, one per plugin button that
+  // can be reached.
   x: {},
   e: {
     s: ['.btn-add-source'],
@@ -41,7 +41,7 @@ var chordMap = {
 
 function chordDigitTargets(node) {
   if (node === chordMap.e) return document.querySelectorAll('.btn-edit-collection');
-  if (node === chordMap.x) return document.querySelectorAll('.plugin-card .plugin-btn, #plugin-batch-bar.visible .plugin-btn');
+  if (node === chordMap.x) return document.querySelectorAll('.plugin-btn:not(dialog *, details:not([open]) *, #plugin-batch-bar:not(.visible) *)');
   return null;
 }
 
@@ -3167,13 +3167,12 @@ function batchScopeParams(scope, flash) {
 }
 
 function relayPlugin(btn) {
-  var pinned = btn.closest('[data-image-id]');
-  var ids = pinned ? [pinned.dataset.imageId] : pickedIDs.slice();
-  if (!ids.length || !window.htmx) return;
-  window.htmx.ajax('POST', '/internal/plugin/relay', {
-    swap: 'none',
-    values: {plugin: btn.dataset.plugin, button: btn.dataset.button, ids: ids.join(',')}
-  });
+  var host = btn.closest('[data-scope]');
+  if (!window.htmx || (!host && !pickedIDs.length)) return;
+  var values = host ? Object.fromEntries(new URLSearchParams(host.dataset.scope)) : {ids: pickedIDs.join(',')};
+  values.plugin = btn.dataset.plugin;
+  values.button = btn.dataset.button;
+  window.htmx.ajax('POST', '/internal/plugin/relay', {swap: 'none', values: values});
 }
 
 // A plugin signals it is done by sending the frame to its {back_url}, off
@@ -3182,7 +3181,7 @@ function openPluginPage(btn) {
   var dlg = document.getElementById('plugin-open-dialog');
   var frame = document.getElementById('plugin-open-frame');
   if (!dlg || !frame) return;
-  dlg.querySelector('.plugin-open-title').textContent = btn.dataset.peer + ': ' + btn.textContent.trim();
+  dlg.querySelector('.plugin-open-title').textContent = btn.dataset.plugin + ': ' + btn.textContent.trim();
   dlg.querySelector('.plugin-open-tab').href = btn.dataset.href;
   if (!frame.pluginWired) {
     frame.pluginWired = true;

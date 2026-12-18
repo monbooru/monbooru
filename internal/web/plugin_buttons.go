@@ -3,57 +3,34 @@ package web
 import (
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-type pluginButtonView struct {
-	Label string
-	Mode  string
-	Href  string
-	Index int
-	Off   bool
-	Why   string
-}
-
-type pluginGroup struct {
-	Peer    string
-	Buttons []pluginButtonView
-}
-
-// ImageID is 0 on the gallery, where a relay acts on the live selection.
-type pluginSlotView struct {
-	ImageID int64
-	Groups  []pluginGroup
-}
-
-func (v pluginSlotView) Any() bool { return len(v.Groups) > 0 }
+type pluginSlotView []plugins.SlotPeer
 
 func (v pluginSlotView) AnyOpen() bool {
-	for _, g := range v.Groups {
-		if slices.ContainsFunc(g.Buttons, func(b pluginButtonView) bool { return b.Mode == config.ModeOpen }) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(v, func(p plugins.SlotPeer) bool {
+		return slices.ContainsFunc(p.Buttons, func(b plugins.SlotButton) bool { return b.Mode == config.ModeOpen })
+	})
 }
 
-func (s *Server) pluginSlot(r *http.Request, slot string, imageID int64, fileType string) pluginSlotView {
-	back, gallery := s.pageURL(r), s.activeGallery()
-	view := pluginSlotView{ImageID: imageID}
-	for _, sp := range s.peers.Slot(s.cfgSnapshot(), slot, imageID, fileType, gallery, back, pluginMountBase) {
-		g := pluginGroup{Peer: sp.Name}
-		for _, b := range sp.Buttons {
-			v := pluginButtonView{Label: b.Label, Mode: b.Mode, Href: b.Href, Index: b.Index, Off: sp.Off}
-			if sp.Off {
-				v.Why = sp.Name + " is " + sp.OffState
-			}
-			g.Buttons = append(g.Buttons, v)
-		}
-		view.Groups = append(view.Groups, g)
+// pluginSlots are the plugins with something to show on this page.
+func (s *Server) pluginSlots(r *http.Request, at plugins.Place, slots ...string) pluginSlotView {
+	values := map[string]string{plugin.VarGallery: s.activeGallery(), plugin.VarBackURL: s.pageURL(r)}
+	for k, v := range at.Values {
+		values[k] = v
 	}
-	return view
+	at.Values = values
+	return s.peers.Slots(s.cfgSnapshot(), at, pluginMountBase, slots...)
+}
+
+func imagePlace(id int64, sha, fileType string) plugins.Place {
+	return plugins.Place{FileType: fileType, Values: map[string]string{plugin.VarImageID: strconv.FormatInt(id, 10), plugin.VarSHA256: sha}}
 }
 
 func (s *Server) pageURL(r *http.Request) string { return s.browserOrigin(r) + r.URL.RequestURI() }

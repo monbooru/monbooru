@@ -199,12 +199,12 @@ func TestPluginSlotRendersUnreachablePeersInert(t *testing.T) {
 	}
 	srv.peers.MarkDown("dead")
 
-	view := srv.pluginSlot(httptest.NewRequest("GET", "/", nil), config.SlotBatchBar, 0, "")
+	view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), plugins.Place{}, config.SlotBatchBar)
 	off := map[string]bool{}
 	var got []string
-	for _, g := range view.Groups {
-		got = append(got, g.Peer)
-		off[g.Peer] = g.Buttons[0].Off
+	for _, p := range view {
+		got = append(got, p.Name)
+		off[p.Name] = p.Off()
 	}
 	want := []string{"alpha", "dead", "paused", "zeta"}
 	if !slices.Equal(got, want) {
@@ -226,12 +226,12 @@ func TestPluginSlotSubstitutesOpenTargets(t *testing.T) {
 	}
 	r := httptest.NewRequest("GET", "/images/613?back_q=blue", nil)
 	r.Host = "nas:8080"
-	view := srv.pluginSlot(r, config.SlotDetailActions, 613, models.FileTypePNG)
-	if len(view.Groups) != 1 {
-		t.Fatalf("groups = %+v", view.Groups)
+	view := srv.pluginSlots(r, imagePlace(613, "", models.FileTypePNG), config.SlotDetailActions)
+	if len(view) != 1 {
+		t.Fatalf("plugins = %+v", view)
 	}
 	want := "/plugins/monedit/edit?image=613&back=" + url.QueryEscape("http://nas:8080/images/613?back_q=blue")
-	if got := view.Groups[0].Buttons[0]; got.Href != want {
+	if got := view[0].Buttons[0]; got.Href != want {
 		t.Errorf("button = %+v, want href %q", got, want)
 	}
 	if !view.AnyOpen() {
@@ -255,9 +255,9 @@ func TestPluginSlotHonoursTheDeclaredMedia(t *testing.T) {
 		{models.FileTypeCBZ, []string{"read", "anything"}},
 		{models.FileTypeMP4, []string{"read", "anything"}},
 	} {
-		view := srv.pluginSlot(httptest.NewRequest("GET", "/", nil), config.SlotDetailActions, 1, tc.fileType)
+		view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), imagePlace(1, "", tc.fileType), config.SlotDetailActions)
 		var got []string
-		for _, b := range view.Groups[0].Buttons {
+		for _, b := range view[0].Buttons {
 			got = append(got, b.Label)
 		}
 		if !slices.Equal(got, tc.want) {
@@ -268,7 +268,7 @@ func TestPluginSlotHonoursTheDeclaredMedia(t *testing.T) {
 	srv.cfg.Plugins[0].Buttons = []config.PluginButton{
 		{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay, Media: "image"},
 	}
-	if view := srv.pluginSlot(httptest.NewRequest("GET", "/", nil), config.SlotBatchBar, 0, ""); !view.Any() {
+	if view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), plugins.Place{}, config.SlotBatchBar); len(view) == 0 {
 		t.Error("the batch bar dropped a button it has no medium to judge")
 	}
 }
@@ -279,9 +279,9 @@ func TestPluginSlotDropsAPeerWithNothingLeft(t *testing.T) {
 		{Slot: config.SlotDetailActions, Label: "crop", Mode: config.ModeOpen, Path: "/crop", Media: "image"},
 	}}}
 
-	view := srv.pluginSlot(httptest.NewRequest("GET", "/", nil), config.SlotDetailActions, 1, models.FileTypeWEBM)
-	if view.Any() {
-		t.Errorf("groups = %+v, want none", view.Groups)
+	view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), imagePlace(1, "", models.FileTypeWEBM), config.SlotDetailActions)
+	if len(view) > 0 {
+		t.Errorf("plugins = %+v, want none", view)
 	}
 }
 

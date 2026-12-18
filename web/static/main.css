@@ -2700,7 +2700,6 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-card { border-left: 3px solid var(--plugin); }
 .plugin-card-title { color: var(--plugin); font-weight: bold; }
 .plugin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.plugin-peer { color: var(--fg-dim); }
 .plugin-btn { color: var(--plugin); background: color-mix(in srgb, var(--plugin) 16%, transparent); }
 .plugin-btn:hover { color: var(--bg); background: var(--plugin); }
 
