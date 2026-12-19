@@ -38,6 +38,13 @@ func TestSlotOffersEachPeersButtonsInNameOrder(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("slot = %+v, want %+v", got, want)
 	}
+	if got := peers.Ready(c); len(got) != 0 {
+		t.Errorf("ready with one paused, one down and one with no address = %v", got)
+	}
+	peers.ClearProbe("zed")
+	if got := peers.Ready(c); !slices.Equal(got, []string{"zed"}) {
+		t.Errorf("ready once zed is up = %v", got)
+	}
 }
 
 func mountOf(name string) string { return "/plugins/" + name }

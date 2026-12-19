@@ -47,8 +47,8 @@
       <button type="button" class="viewer-icon" data-viewer="next" title="Next (&rarr;)" aria-label="Next">{{template "icon-next"}}</button>
       <button type="button" class="viewer-icon" data-viewer="last" title="Last (End)" aria-label="Last">{{template "icon-last"}}</button>
     </span>
+    {{with .ViewerPlugins}}<span class="viewer-bar-group viewer-plugins">{{template "plugin_inline" dict "Plugins" . "Scope" ""}}</span>{{end}}
     <span class="viewer-bar-group viewer-view">
-      {{template "plugin_inline" dict "Plugins" .ViewerPlugins "Scope" ""}}
       <button type="button" class="viewer-icon" data-viewer="fullscreen" title="Fullscreen (f)" aria-label="Fullscreen">{{template "icon-fullscreen"}}</button>
       <button type="button" class="viewer-icon" data-viewer="menu" aria-expanded="false" aria-controls="viewer-menu" title="Viewer settings" aria-label="Settings">{{template "icon-settings"}}</button>
       <button type="button" class="viewer-icon" data-viewer="bar" title="Hide the bar (b)" aria-label="Hide the bar">{{template "icon-hide"}}</button>

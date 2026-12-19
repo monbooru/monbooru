@@ -79,6 +79,24 @@ func oneCase(found []Launch, blocks map[string]int) ([]Launch, []Refusal) {
 	return kept, refused
 }
 
+// CaseTwin is the error of a name another block or pairing has but for the
+// case.
+func CaseTwin(c *config.Config, name string) error {
+	var held []string
+	for _, p := range c.Plugins {
+		held = append(held, p.Name)
+	}
+	for _, t := range c.Auth.Tokens {
+		held = append(held, t.Paired)
+	}
+	for _, other := range held {
+		if other != name && strings.EqualFold(other, name) {
+			return fmt.Errorf("its name is %s's but for the case: remove %s first, or name it otherwise", other, other)
+		}
+	}
+	return nil
+}
+
 func EffectiveList(blocks []config.PluginConfig, dir string) []Effective {
 	out := make([]Effective, 0, len(blocks))
 	byName := make(map[string]int, len(blocks))
@@ -169,8 +187,9 @@ func Approve(c *config.Config, e Effective) error {
 		return err
 	}
 	if p := c.FindPlugin(e.Name); p != nil {
+		before, _ := p.Approved()
 		p.Contract, p.Manifest = e.Folder, string(data)
-		p.Settings = KeptSettings(e.Launch.Manifest, p.Settings)
+		p.Settings = KeptSettings(before, e.Launch.Manifest, p.Settings)
 		c.Schedule.KeepPluginActions(e.Name, func(slotID string) bool {
 			s, ok := e.Launch.Manifest.Slot(slotID)
 			return ok && s.Slot == plugin.SlotSchedule

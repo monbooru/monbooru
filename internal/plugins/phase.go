@@ -15,7 +15,9 @@ import (
 
 const (
 	PhaseStart = 10 * time.Second
-	phasePoll  = 250 * time.Millisecond
+	// A crash's respawn has this long to say hello again.
+	PhaseWake = 30 * time.Second
+	phasePoll = 250 * time.Millisecond
 )
 
 // Action names a plugin's step in the schedule.
@@ -27,19 +29,37 @@ type phaseRequest struct {
 	Run     string `json:"run"`
 }
 
+// phase finds the step in the config as it is now, waiting for a plugin that
+// is starting: its hello changes the address and the token in there.
+func (p *Peers) phase(ctx context.Context, config func() *config.Config, action string, progress func(Task)) (d Declared, base string) {
+	giveUp := time.Now().Add(PhaseWake)
+	for {
+		c := config()
+		d = Declared{}
+		for _, each := range p.Declared(c, plugin.SlotSchedule) {
+			if each.Action() == action {
+				d = each
+			}
+		}
+		if d.Why != Starting || time.Now().After(giveUp) {
+			return d, p.Base(c, d.Plugin)
+		}
+		progress(Task{Message: Starting})
+		select {
+		case <-ctx.Done():
+			return d, ""
+		case <-time.After(phasePoll):
+		}
+	}
+}
+
 // RunPhase has a plugin do its step of the schedule on one gallery, and
 // returns when the task it answered with is over, at the slot's max, when the
 // plugin stops, or when ctx ends. The last three ask the plugin to stop.
 // progress is told how far the task is.
-func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery, run string, progress func(Task)) error {
-	var d Declared
-	for _, each := range p.Declared(c, plugin.SlotSchedule) {
-		if each.Action() == action {
-			d = each
-		}
-	}
+func (p *Peers) RunPhase(ctx context.Context, config func() *config.Config, action, gallery, run string, progress func(Task)) error {
+	d, base := p.phase(ctx, config, action, progress)
 	name := d.Plugin.Name
-	base := p.Base(c, d.Plugin)
 	switch {
 	case name == "":
 		return errors.New("its plugin is off")
@@ -48,6 +68,7 @@ func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery,
 	case base == "":
 		return fmt.Errorf("%s has no address to call", name)
 	}
+	progress(Task{})
 	process := p.Runs(name)
 	deadline := time.Now().Add(d.Slot.Phase())
 	type answer struct {

@@ -1156,7 +1156,7 @@ func buildSpec(baseURL string) map[string]any {
 						"200": resp("Filed for the operator to approve in Settings", "#/components/schemas/PairAccepted"),
 						"400": resp("No JSON body or app, or an invalid offer (invalid_request)", "#/components/schemas/Error"),
 						"403": resp("CORS: origin not allowed (forbidden)", "#/components/schemas/Error"),
-						"409": resp("A plugin contract newer than this monbooru's (contract_unsupported), or the name of a contract 2 plugin monbooru runs (managed_plugin)", "#/components/schemas/Error"),
+						"409": resp("A plugin contract newer than this monbooru's (contract_unsupported), the name of a contract 2 plugin monbooru runs (managed_plugin), or another plugin's name but for the case (name_taken)", "#/components/schemas/Error"),
 						"429": resp("Too many pending pairing requests (too_many_requests)", "#/components/schemas/Error"),
 					})),
 			},

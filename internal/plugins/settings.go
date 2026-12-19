@@ -42,17 +42,38 @@ func emptySetting(s plugin.Setting) any {
 }
 
 // KeptSettings is saved without what the manifest no longer has or no longer
-// takes, so that a setting that comes back starts from its default.
-func KeptSettings(m plugin.Manifest, saved map[string]any) map[string]any {
+// takes, so that a setting that comes back starts from its default. A text
+// that was a secret in the manifest approved before, or that it does not
+// know, is kept as a secret or not at all.
+func KeptSettings(before, m plugin.Manifest, saved map[string]any) map[string]any {
 	out := map[string]any{}
 	for key, v := range saved {
-		if s, ok := m.Settings.Find(key); ok {
-			if v, err := s.Value(v); err == nil {
-				out[key] = v
-			}
+		s, ok := m.Settings.Find(key)
+		if !ok || s.Type != plugin.TypeSecret && mayBeSecret(before, key, v) {
+			continue
+		}
+		if v, err := s.Value(v); err == nil {
+			out[key] = v
 		}
 	}
 	return out
+}
+
+// WithoutSecrets is saved for another plugin than the one m was approved for.
+func WithoutSecrets(m plugin.Manifest, saved map[string]any) map[string]any {
+	out := map[string]any{}
+	for key, v := range saved {
+		if !mayBeSecret(m, key, v) {
+			out[key] = v
+		}
+	}
+	return out
+}
+
+func mayBeSecret(m plugin.Manifest, key string, v any) bool {
+	_, text := v.(string)
+	s, known := m.Settings.Find(key)
+	return text && (!known || s.Type == plugin.TypeSecret)
 }
 
 func CallSettings(ctx context.Context, name, base, token string, values map[string]any) error {

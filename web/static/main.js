@@ -3159,6 +3159,8 @@ document.body.addEventListener('htmx:afterSettle', function(e) {
   if (!el || el.id !== 'job-status') return;
   el.classList.toggle('job-whole', _jobWhole !== '' && (el.dataset.finishedAt || '-') === _jobWhole);
 
+  (el.dataset.ready || '').split(' ').forEach(function(name) { if (name) wakePlugin(name); });
+
   var firstSettle = _firstJobStatusSettle;
   _firstJobStatusSettle = false;
 
@@ -3353,6 +3355,19 @@ function redrawPluginPanels(name) {
   });
 }
 
+// A page drawn while the plugin was starting, paused or down.
+function wakePlugin(name) {
+  document.querySelectorAll('.plugin-btn:disabled, .nav-plugin.plugin-off').forEach(function(el) {
+    if (el.dataset.plugin !== name) return;
+    if (el.disabled) { el.disabled = false; el.removeAttribute('title'); return; }
+    el.classList.remove('plugin-off');
+    el.title = 'from ' + name;
+  });
+  document.querySelectorAll('.plugin-panel-host:has(.plugin-off)').forEach(function(host) {
+    if (host.dataset.plugin === name) window.htmx.trigger(host, 'redraw');
+  });
+}
+
 var panelRefreshMs = 10 * 60 * 1000;
 
 function armPluginPanel(host) {
@@ -3400,6 +3415,7 @@ document.body.addEventListener('htmx:afterSwap', function(e) {
   if (!e.detail.target || !e.detail.target.matches('.plugin-panel-host')) return;
   foldPluginPanels(e.detail.target);
   armPluginPanel(e.detail.target);
+  if (!e.detail.target.querySelector('.plugin-off')) wakePlugin(e.detail.target.dataset.plugin);
 });
 
 // A plugin signals it is done by sending the frame to its {back_url}, off

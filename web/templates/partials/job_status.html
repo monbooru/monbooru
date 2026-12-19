@@ -5,6 +5,7 @@
      hx-trigger="every 2s"
      hx-swap="outerHTML"
      hx-vals='{"pair":"{{.PairKey}}","states":"{{.Footer.Key}}"}'
+     {{with .Ready}}data-ready="{{.}}"{{end}}
      {{if and $job $job.Running}}class="job-running st-running"{{end}}
      {{if $job}}data-job-type="{{$job.JobType}}" data-processed="{{$job.Processed}}" data-changes="{{$job.Changes}}"{{if $job.Keep}} data-keep{{end}}{{end}}
      {{if and $job $job.FinishedAt}}data-finished-at="{{$job.FinishedAt.UnixNano}}"{{end}}>

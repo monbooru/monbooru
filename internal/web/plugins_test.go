@@ -456,6 +456,7 @@ func TestPluginRelayReportsARefusalAndAnUnreachablePeer(t *testing.T) {
 	defer peer.Close()
 
 	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{
 		{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
 			Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}},
@@ -463,7 +464,7 @@ func TestPluginRelayReportsARefusalAndAnUnreachablePeer(t *testing.T) {
 			Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}},
 	}
 
-	rr := relay(srv, "plugin=monedit&button=0&ids=7")
+	rr := relay(srv, fmt.Sprintf("plugin=monedit&button=0&ids=%d", id))
 	trigger := rr.Header().Get("HX-Trigger")
 	if !strings.Contains(trigger, "cannot rotate a video") || !strings.Contains(trigger, `"kind":"err"`) {
 		t.Errorf("a refusal should flash in the error style, got %q", trigger)
@@ -472,7 +473,7 @@ func TestPluginRelayReportsARefusalAndAnUnreachablePeer(t *testing.T) {
 		t.Error("a refusal must not refresh the page")
 	}
 
-	rr2 := relay(srv, "plugin=gone&button=0&ids=7")
+	rr2 := relay(srv, fmt.Sprintf("plugin=gone&button=0&ids=%d", id))
 	wantIn(t, rr2.Header().Get("HX-Trigger"), "did not answer")
 
 	if srv.peers.ProbeSeed("gone").Conn != "down" {
@@ -492,6 +493,7 @@ func TestPluginRelayANon2xxAnswerKeepsThePeerUp(t *testing.T) {
 	defer peer.Close()
 
 	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
 		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}}}
 
@@ -500,7 +502,7 @@ func TestPluginRelayANon2xxAnswerKeepsThePeerUp(t *testing.T) {
 		{"not json", "monedit returned an unreadable answer"},
 	} {
 		body = c.answer
-		rr := relay(srv, "plugin=monedit&button=0&ids=7")
+		rr := relay(srv, fmt.Sprintf("plugin=monedit&button=0&ids=%d", id))
 		trigger := rr.Header().Get("HX-Trigger")
 		if !strings.Contains(trigger, c.want) || !strings.Contains(trigger, `"kind":"err"`) {
 			t.Errorf("flash = %q, want %q in the error style", trigger, c.want)
@@ -524,10 +526,11 @@ func TestPluginRelayAnswersARedirectAsAnUpstreamError(t *testing.T) {
 	defer peer.Close()
 
 	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
 		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay, Path: "/rotate"}}}}
 
-	rr := relay(srv, "plugin=monedit&button=0&ids=7")
+	rr := relay(srv, fmt.Sprintf("plugin=monedit&button=0&ids=%d", id))
 	mustCode(t, rr, http.StatusNoContent)
 	if loc := rr.Header().Get("Location"); loc != "" {
 		t.Errorf("the relay passed the peer's Location %q to the browser", loc)
@@ -658,10 +661,11 @@ func TestPluginRelayCapsThePeerMessage(t *testing.T) {
 	defer peer.Close()
 
 	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "loud", PeerToken: "sek", APIURL: peer.URL,
 		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "shout", Mode: config.ModeRelay}}}}
 
-	rr := relay(srv, "plugin=loud&button=0&ids=7")
+	rr := relay(srv, fmt.Sprintf("plugin=loud&button=0&ids=%d", id))
 	var trigger map[string]map[string]string
 	mustUnmarshal(t, []byte(rr.Header().Get("HX-Trigger")), &trigger)
 	if n := strings.Count(trigger["action-flash"]["text"], "é"); n != plugins.MessageMax {

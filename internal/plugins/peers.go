@@ -199,7 +199,7 @@ func (p *Peers) Check(ctx context.Context, c *config.Config, pc config.PluginCon
 	}
 	probe := Probe{Conn: peer.ConnOK, Version: h.Version, CheckedAt: time.Now()}
 	if err != nil {
-		probe.Conn, probe.Why = peer.ConnDown, faultText(err)
+		probe.Conn, probe.Why = peer.ConnDown, p.Mask(pc.Name, faultText(err))
 	}
 	if pc.Contract >= 2 {
 		p.Note(pc.Name, "health", err)

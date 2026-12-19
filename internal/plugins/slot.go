@@ -149,6 +149,17 @@ func (p *Peers) Standing(c *config.Config, pc config.PluginConfig) (why string, 
 	return "", true
 }
 
+// Ready are the plugins whose buttons work now.
+func (p *Peers) Ready(c *config.Config) []string {
+	var out []string
+	for _, pc := range c.Plugins {
+		if why, shown := p.Standing(c, pc); shown && why == "" {
+			out = append(out, pc.Name)
+		}
+	}
+	return out
+}
+
 // inRowOrder puts the plugins monbooru runs first, each part by name.
 func inRowOrder(blocks []config.PluginConfig) []config.PluginConfig {
 	out := slices.Clone(blocks)

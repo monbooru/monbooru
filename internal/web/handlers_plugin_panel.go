@@ -128,8 +128,7 @@ func (s *Server) planPanel(w http.ResponseWriter, r *http.Request) (panelPlan, b
 	}
 	at, scope, err := s.pluginSubject(r, slot.Slot)
 	base := s.pluginBase(p)
-	gone := len(scope.ImageIDs) > 0 && at.Values[plugin.VarSHA256] == ""
-	if err != nil || gone || base == "" {
+	if err != nil || len(scope.ImageIDs) > 1 || base == "" {
 		return panelPlan{}, false
 	}
 	plan.target = base + plugin.Substitute(slot.Path, at.Values)

@@ -27,6 +27,8 @@ type Req struct {
 	// Manifest is what a contract 2 plugin that runs on its own asks for, as
 	// its JSON; its scopes are the manifest's.
 	Manifest string
+	// Warnings are the parts of the manifest left out.
+	Warnings []string
 	Repair   bool
 	// Auto is an offer approved on arrival, with no click.
 	Auto          bool

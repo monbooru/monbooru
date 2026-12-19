@@ -35,7 +35,7 @@
 </div>
 {{else if eq .Kind "text"}}<p class="plugin-text">{{.Text}}</p>
 {{else if eq .Kind "link"}}<p class="plugin-text"><a href="/?q={{urlQ .Search}}">{{.Text}}</a></p>
-{{else if eq .Kind "notice"}}<p class="plugin-text{{if eq .Level "warn"}} text-warning{{else}} field-hint{{end}}">{{.Text}}</p>
+{{else if eq .Kind "notice"}}<p class="plugin-text{{if eq .Level "warn"}} plugin-warn{{else}} field-hint{{end}}">{{.Text}}</p>
 {{else if eq .Kind "meter"}}<p class="plugin-text">{{template "plugin_meter" .Percent}} {{printf "%.2f" .Meter}}</p>
 {{else if eq .Kind "tags"}}<p class="plugin-text">{{template "plugin_tags" .TagLinks}}</p>
 {{else if eq .Kind "images"}}

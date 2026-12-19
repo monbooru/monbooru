@@ -84,6 +84,11 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 			pairRefuse(w, f)
 			return
 		}
+		if err := s.caseTwin(body.App); err != nil {
+			logx.Infof("pairing: refused %s from %s: %v", body.App, req.Source, err)
+			pairRefuse(w, &pairing.Refusal{Status: http.StatusConflict, Code: "name_taken", Msg: body.App + ": " + err.Error()})
+			return
+		}
 	}
 	if body.App == contract.AppMonworker {
 		if req.WorkerName() == tagger.LocalWorker {
@@ -173,10 +178,16 @@ func (s *Server) offeredManifest(req *peer.Req, contract int, sent json.RawMessa
 	if err != nil {
 		return refuse(err.Error())
 	}
-	req.Manifest, req.Buttons = string(approved), nil
+	req.Manifest, req.Warnings, req.Buttons = string(approved), report.Warnings, nil
 	req.Scopes = plugins.Scopes(m)
 	req.Version = cmp.Or(req.Version, m.Version)
 	return nil
+}
+
+func (s *Server) caseTwin(name string) error {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return plugins.CaseTwin(s.cfg, name)
 }
 
 func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request) {
@@ -298,6 +309,11 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 		tok.Class = apitoken.ClassPluginPaired
 	}
 	tok.PeerURL = req.Address()
+	folder := false
+	if !companionApp(req.App) {
+		e, _ := s.effective(req.App)
+		folder = e.Dir != ""
+	}
 	var refused bool
 	if err := s.withConfig(func(c *config.Config) error {
 		if req.App == contract.AppMonworker && peer.AddedByAddress(c, req.WorkerName()) {
@@ -309,10 +325,24 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 			refused = true
 			return errors.New("monbooru runs " + req.App + " itself")
 		}
+		if !companionApp(req.App) {
+			if err := plugins.CaseTwin(c, req.App); err != nil {
+				refused = true
+				return err
+			}
+		}
+		var before plugin.Manifest
+		if p := c.FindPlugin(req.App); p != nil {
+			before, _ = p.Approved()
+			// The name is all that ties the offer to the plugin that left it.
+			if len(p.Settings) > 0 && !folder && c.Auth.Tokens.Paired(req.App) == nil {
+				p.Settings = plugins.WithoutSecrets(before, p.Settings)
+			}
+		}
 		peer.Grant(c, req, tok)
 		if p := c.FindPlugin(req.App); p != nil && req.Manifest != "" {
 			m, _ := p.Approved()
-			p.Settings = plugins.KeptSettings(m, p.Settings)
+			p.Settings = plugins.KeptSettings(before, m, p.Settings)
 		}
 		return nil
 	}); err != nil {
@@ -355,6 +385,13 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 		s.workerPairDecided(w, pairing.Pending, req.WorkerName()+" is already listed, added by address; pairing not completed. Remove it first, or start this worker with another MONWORKER_NAME.")
 		return
 	}
+	if !companionApp(req.App) {
+		if err := s.caseTwin(req.App); err != nil {
+			s.renderTemplate(w, "partials/plugin_pairing.html", s.pairViewData())
+			writeFlashOOB(w, "flash-plugins", "warn", req.App+": "+err.Error()+"; pairing not completed.")
+			return
+		}
+	}
 	token := ""
 	if req.Manifest != "" {
 		token = req.PeerToken
@@ -362,7 +399,7 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 	if _, err := peer.HealthOf(ctx, req.App, base, token); err != nil {
 		msg := "no api url to reach " + req.App + "; pairing not completed."
 		if peer.IsStatusError(err) {
-			msg = err.Error() + " to GET /health at " + base + "; pairing not completed."
+			msg = s.peers.MaskError(req.App, err, token).Error() + " to GET /health at " + base + "; pairing not completed."
 		} else if isWorker {
 			msg = req.WorkerName() + " is unreachable at " + base + "; pairing not completed. Check that it is running and that this machine can reach it."
 		} else if base != "" {

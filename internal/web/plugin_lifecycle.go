@@ -174,6 +174,9 @@ func (s *Server) enablePlugin(name, seen string) error {
 		return errAsksChanged
 	}
 	if err := s.withConfig(func(c *config.Config) error {
+		if err := plugins.CaseTwin(c, name); err != nil {
+			return err
+		}
 		plugins.SetEnabled(c, name, true)
 		return plugins.Approve(c, e)
 	}); err != nil {

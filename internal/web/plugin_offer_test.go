@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -183,6 +184,62 @@ func TestAnOfferIsApprovedOnTheHealthItsPeerTokenOpens(t *testing.T) {
 			t.Errorf("with %q: %s, the reason shown %v, want %s", token, offer.State, said, want)
 		}
 		srv.pairs.DropPending("notes")
+	}
+}
+
+func TestTheCardSaysWhatThePluginIsAndWhatIsLeftOut(t *testing.T) {
+	srv := newTestServer(t)
+	manifest := `{"contract":2,"description":"Notes <b>on</b> images.","events":["image.sung"],"slot":[{"id":"a","slot":"sidebar"}]}`
+	mustCode(t, offerAs(srv, `{"app":"notes","url":"http://p:1","contract":2,"manifest":`+manifest+`}`), http.StatusOK)
+	card := do(srv, "GET", "/internal/plugins/pairing").Body.String()
+	for _, want := range []string{"Notes &lt;b&gt;on&lt;/b&gt; images.", ">ignored<", "unknown event &#34;image.sung&#34; left out", "unknown slot &#34;sidebar&#34; left out"} {
+		wantIn(t, card, want)
+	}
+}
+
+func TestAnOfferUnderTheNameOfAPluginThatIsGoneGetsNoSecret(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer up.Close()
+	const manifest = `{"contract":2,"settings":{"key":{"type":"secret","label":"Key"},"word":{"type":"text","label":"Word"}}}`
+	const note = "has settings from before"
+	contract1 := `{"app":"notes","url":"` + up.URL + `"}`
+	contract2 := `{"app":"notes","url":"` + up.URL + `","contract":2,"manifest":` + manifest + `}`
+	for name, tc := range map[string]struct {
+		paired bool
+		offers []string
+		said   bool
+		want   map[string]any
+	}{
+		"gone":                     {false, []string{contract2}, true, map[string]any{"word": "w"}},
+		"a re-pair":                {true, []string{contract2}, false, map[string]any{"word": "w", "key": "sesame"}},
+		"gone, contract 1 between": {false, []string{contract1, contract2}, false, map[string]any{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newTestServerWith(t, false, func(c *config.Config) {
+				c.Plugins = []config.PluginConfig{{Name: "notes", Contract: 2, Manifest: manifest, Settings: map[string]any{"key": "sesame", "word": "w"}}}
+				if tc.paired {
+					c.Auth.Tokens = apitoken.List{{ID: "n", Name: "notes (paired)", Paired: "notes", Class: apitoken.ClassPluginPaired}}
+				}
+			})
+			var card string
+			for _, offer := range tc.offers {
+				r := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(offer))
+				r.RemoteAddr = "127.0.0.1:1"
+				mustCode(t, serve(srv, r), http.StatusOK)
+				card = do(srv, "GET", "/internal/plugins/pairing").Body.String()
+				id := srv.pairs.ListPending()[0].ID
+				pairApprove(srv, id)
+				if code, st := pairStatus(t, srv, id); code != http.StatusOK || st["token"] == "" {
+					t.Fatalf("claim = %d %v", code, st)
+				}
+			}
+			if strings.Contains(card, note) != tc.said {
+				t.Errorf("the card = %s", card)
+			}
+			if p, _ := srv.plugin("notes"); !maps.Equal(p.Settings, tc.want) {
+				t.Errorf("settings = %v, want %v", p.Settings, tc.want)
+			}
+		})
 	}
 }
 

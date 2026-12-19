@@ -51,8 +51,31 @@ func TestValuesTakeWhatWasSavedThenTheDefault(t *testing.T) {
 	if got := Values(m, saved); !reflect.DeepEqual(got, want) {
 		t.Errorf("values = %#v\nwant %#v", got, want)
 	}
-	if got := KeptSettings(m, saved); !reflect.DeepEqual(got, map[string]any{"free": int64(1), "tags": []string{"a"}}) {
+	if got := KeptSettings(plugin.Manifest{}, m, saved); !reflect.DeepEqual(got, map[string]any{"free": int64(1), "tags": []string{"a"}}) {
 		t.Errorf("kept = %#v", got)
+	}
+}
+
+func TestASecretIsKeptOnlyAsASecret(t *testing.T) {
+	typed := func(kind string) plugin.Manifest {
+		return plugin.Manifest{Settings: plugin.Settings{{Key: "key", Type: kind, Label: "Key"}}}
+	}
+	unknown := plugin.Manifest{}
+	for _, tc := range []struct {
+		before, after plugin.Manifest
+		kept          bool
+	}{
+		{typed("secret"), typed("secret"), true},
+		{typed("text"), typed("text"), true},
+		{typed("text"), typed("secret"), true},
+		{typed("secret"), typed("text"), false},
+		{typed("secret"), typed("search"), false},
+		{unknown, typed("secret"), true},
+		{unknown, typed("text"), false},
+	} {
+		if got := KeptSettings(tc.before, tc.after, map[string]any{"key": "k"}); (got["key"] == "k") != tc.kept {
+			t.Errorf("%v to %v: kept %v", tc.before.Settings, tc.after.Settings, got)
+		}
 	}
 }
 

@@ -289,6 +289,19 @@ default = "new"
 	}
 }
 
+func TestAnUpdateThatMakesASecretATextDropsItsValue(t *testing.T) {
+	srv, folder := settingsServer(t)
+	save(t, srv, settingsForm("replace_key", "1", "set_key", "hunter2hunter2"))
+	sent(t, folder, 2)
+	plugintest.Write(t, srv.pluginsDir(), "quality", strings.Replace(settingKeys, `type = "secret"`, `type = "text"`, 1))
+	mustCode(t, postForm(t, srv, "/settings/plugins/quality/restart", url.Values{}), http.StatusOK)
+	plugintest.WaitRun(t, folder, 2)
+	wantNotIn(t, dialog(t, srv, "quality", "settings"), "hunter2hunter2")
+	if p, _ := srv.plugin("quality"); p.Settings["key"] != nil || p.Settings["word"] != "word" {
+		t.Errorf("settings = %v", p.Settings)
+	}
+}
+
 func TestAPluginThatDoesNotTakeItsSettingsSaysSoOnItsRow(t *testing.T) {
 	srv, folder := settingsServer(t, plugintest.Silent)
 	run := plugintest.Runs(folder)[0]

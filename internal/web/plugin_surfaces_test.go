@@ -124,6 +124,7 @@ func TestARelayCarriesTheScopeOfItsSlot(t *testing.T) {
 
 	n := len(f.seen())
 	for form, want := range map[string]string{
+		"button=img&ids=9999":                   "no such image",
 		"button=tag&tag=9999":                   "no such tag",
 		"button=coll&collection=9999":           "no such collection",
 		fmt.Sprintf("button=pair&a=%d&b=99", a): "no such pair",

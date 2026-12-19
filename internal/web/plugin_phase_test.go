@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 )
 
 func setConfig(srv *Server, edit func(*config.Config)) {
@@ -190,4 +191,36 @@ func TestAPassIsOwedForAPluginsStepAlone(t *testing.T) {
 		t.Error("the step of a plugin that is off arms the clock")
 	}
 	wantIn(t, srv.sched.Status().NextRunNote, "every action is off")
+}
+
+func TestAStepWaitsForAPluginThatIsStarting(t *testing.T) {
+	srv, f := phaseServer(t, "1m", nil)
+	answerWith(f, http.StatusNoContent, "")
+	class := func(is string) {
+		setConfig(srv, func(c *config.Config) { c.Auth.Tokens[len(c.Auth.Tokens)-1].Class = is })
+	}
+	run := func(then func()) {
+		class(apitoken.ClassPlugin)
+		over := make(chan struct{})
+		go func() { srv.sched.RunNow(); close(over) }()
+		waits := func() bool {
+			st := srv.jobs.Get()
+			return st != nil && st.Message == "[default] Rescore (quality) - starting"
+		}
+		for deadline := time.Now().Add(5 * time.Second); !waits(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the status bar does not say it waits: %+v", srv.jobs.Get())
+			}
+		}
+		then()
+		<-over
+	}
+	run(func() { class(apitoken.ClassPluginPaired) })
+	if n := len(f.seen()); n != 1 || lastInfo(srv) != "OK" {
+		t.Errorf("%d calls, %q", n, lastInfo(srv))
+	}
+	run(srv.jobs.Cancel)
+	if n := len(f.seen()); n != 1 || lastInfo(srv) != "cancelled" {
+		t.Errorf("after a cancel: %d calls, %q", n, lastInfo(srv))
+	}
 }

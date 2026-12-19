@@ -263,8 +263,12 @@ func (s *Server) pairNotice() webui.PairNotice {
 type pendingOffer struct {
 	peer.Req
 	SessionNote bool
-	// Asks is what the manifest of a contract 2 offer asks for.
-	Asks *plugins.Consent
+	// Asks is what the manifest of a contract 2 offer asks for, About what it
+	// says the plugin is.
+	Asks  *plugins.Consent
+	About string
+	// Left is a name with the settings of a plugin that is gone.
+	Left bool
 }
 
 // A managed plugin is a process on this box, which outranks a session
@@ -276,9 +280,10 @@ func (s *Server) pendingOffers() webui.PairRequests {
 	if len(pending) == 0 {
 		return out
 	}
-	managed := map[string]bool{}
+	managed, left := map[string]bool{}, map[string]bool{}
 	for _, p := range s.effectivePlugins() {
 		managed[p.Name] = p.Installed
+		left[p.Name] = p.Dir == "" && len(p.Settings) > 0 && !s.pairedWith(p.Name)
 	}
 	for _, req := range pending {
 		if req.App == contract.AppMonworker {
@@ -289,7 +294,8 @@ func (s *Server) pendingOffers() webui.PairRequests {
 		offer := pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local}
 		if m, r := plugin.ParseJSON([]byte(req.Manifest)); req.Manifest != "" && r.Err() == nil {
 			asks := plugins.ConsentFor(m)
-			offer.Asks, out.Extra = &asks, "Asks for"
+			offer.Asks, offer.About, out.Extra = &asks, m.Description, "Asks for"
+			offer.Left = left[req.App]
 		}
 		out.Rows = append(out.Rows, webui.PairRow{
 			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,
@@ -407,6 +413,11 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ok && p.Installed {
+		if err := s.caseTwin(p.Name); err != nil {
+			s.renderPluginRows(w, r, false)
+			writeFlashOOB(w, "flash-plugins", "err", p.Name+" could not start: "+err.Error()+".")
+			return
+		}
 		s.dropApproval(p)
 		s.setPluginEnabled(p.Name, true)
 		s.peers.Run(p)

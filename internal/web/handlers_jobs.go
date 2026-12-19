@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
@@ -25,6 +26,8 @@ type jobStatusView struct {
 	PairKey   string
 	Tasks     []plugins.Task
 	Footer    footerStates
+	// Ready wakes the buttons a page drew while their plugin was starting.
+	Ready string
 }
 
 func (s *Server) footerCountsHandler(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +48,8 @@ func (s *Server) jobStatusHandler(w http.ResponseWriter, r *http.Request) {
 	key := n.Key() + auto.Key()
 	footer, notices := s.footerStates(), s.newNotices(w, r)
 	s.renderTemplate(w, "partials/job_status.html", jobStatusView{Job: s.jobs.Get(), Downloads: s.downloads.snapshot(), Mascot: s.themes.Mascots(s.themes.Active())["sparkle-head"], PairKey: key,
-		Tasks: slices.DeleteFunc(s.peers.Tasks(), func(t plugins.Task) bool { return t.Phase }), Footer: footer})
+		Tasks: slices.DeleteFunc(s.peers.Tasks(), func(t plugins.Task) bool { return t.Phase }), Footer: footer,
+		Ready: strings.Join(s.peers.Ready(s.cfgSnapshot()), " ")})
 	if len(notices) > 0 {
 		s.renderTemplate(w, "plugin_notices", notices)
 	}

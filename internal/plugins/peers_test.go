@@ -34,3 +34,23 @@ func TestAProbeOfTheRunBeforeIsDropped(t *testing.T) {
 		t.Errorf("fault = %+v, probe = %+v", f, p.ProbeSeed("quality"))
 	}
 }
+
+func TestWhyAHealthFailsHoldsNoSecret(t *testing.T) {
+	p := NewPeers(func() string { return "" }, nil)
+	p.Secrets = func(string) []string { return []string{"s3cret"} }
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		_, _ = conn.Write([]byte("HTTP/1.1 500 not s3cret\r\nContent-Length: 0\r\n\r\n"))
+		_ = conn.Close()
+	}))
+	defer up.Close()
+	p.Check(t.Context(), &config.Config{}, config.PluginConfig{Name: "quality", Contract: 2, APIURL: up.URL, PeerToken: "t"})
+	f, _ := p.Fault("quality")
+	if why := p.ProbeSeed("quality").Why; why != "quality returned 500 not ***" || f.Text != why {
+		t.Errorf("why = %q, fault = %q", why, f.Text)
+	}
+}

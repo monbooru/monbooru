@@ -57,10 +57,11 @@ func (s *Server) pluginSubject(r *http.Request, slot string) (plugins.Place, plu
 		case 1:
 			id := scope.ImageIDs[0]
 			sha, fileType, err := gallery.ImageSHAAndType(d.Read, id)
-			if err == nil {
-				at.Values[plugin.VarImageID], at.Values[plugin.VarSHA256] = strconv.FormatInt(id, 10), sha
-				at.FileType = fileType
+			if err != nil {
+				return at, scope, errors.New("no such image")
 			}
+			at.Values[plugin.VarImageID], at.Values[plugin.VarSHA256] = strconv.FormatInt(id, 10), sha
+			at.FileType = fileType
 		}
 	}
 	return at, scope, nil
