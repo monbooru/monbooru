@@ -303,6 +303,33 @@ func TestRenderStill_TruncatedJPEGXLReturnsAtOnce(t *testing.T) {
 	}
 }
 
+func TestRenderStill_TransparentJPEGXLTurnsBlack(t *testing.T) {
+	if !FFmpegAvailable() {
+		t.Skip("ffmpeg not available")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "clear.jxl")
+	cmd := fixtureFFmpeg("-y", "-loglevel", "quiet",
+		"-f", "lavfi", "-i", "color=c=red@0.0:s=32x32,format=rgba",
+		"-frames:v", "1", "-c:v", "libjxl", "-distance", "0", "--", src)
+	if err := cmd.Run(); err != nil {
+		t.Skipf("ffmpeg cannot encode libjxl: %v", err)
+	}
+	for _, maxDim := range []int{0, thumbMaxDim} {
+		dst := filepath.Join(dir, fmt.Sprintf("%d.jpg", maxDim))
+		if err := renderStill(src, dst, maxDim); err != nil {
+			t.Fatalf("renderStill(%d): %v", maxDim, err)
+		}
+		img, err := DecodeImageWithCap(bytes.NewReader(mustReadFile(t, dst)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r, g, b, _ := img.At(16, 16).RGBA(); r>>8 > 8 || g>>8 > 8 || b>>8 > 8 {
+			t.Errorf("maxDim %d: clear pixel = %d,%d,%d, want black", maxDim, r>>8, g>>8, b>>8)
+		}
+	}
+}
+
 func TestRenderStillFrame(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "wide.jxl")
 	generateStill(t, src, 4100, 64)

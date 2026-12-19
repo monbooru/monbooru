@@ -565,16 +565,16 @@ func TestLoadCompareFacts_ReadsTheImageRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := relationCompareFacts{ImageID: a, ResolutionW: 640, ResolutionH: 480, FileSize: 4096,
+	want := relationCompareFacts{ImageID: a, ResolutionW: 640, ResolutionH: 480, FileSize: 4096, Path: "/tmp/facts_a.PNG",
 		AddedAt: humanISODate("2026-03-04T12:00:00Z"), Format: ".png", Collection: "saga"}
 	if left.ImageID != want.ImageID || left.ResolutionW != want.ResolutionW || left.ResolutionH != want.ResolutionH ||
-		left.FileSize != want.FileSize || left.AddedAt != want.AddedAt || left.Format != want.Format || left.Collection != want.Collection ||
+		left.FileSize != want.FileSize || left.Path != want.Path || left.AddedAt != want.AddedAt || left.Format != want.Format || left.Collection != want.Collection ||
 		left.PageCount != want.PageCount {
 		t.Errorf("left facts = %+v, want %+v", left, want)
 	}
-	if right.ResolutionW != 0 || right.ResolutionH != 0 || right.FileSize != 1024 || right.AddedAt == "" || right.Format != "" || right.Collection != "" ||
+	if right.ResolutionW != 0 || right.ResolutionH != 0 || right.FileSize != 1024 || right.Path != "/tmp/facts_b" || right.AddedAt == "" || right.Format != "" || right.Collection != "" ||
 		right.PageCount != 0 {
-		t.Errorf("right facts = %+v, want 0x0, 1024 bytes, a date, no format, no collection, no pages", right)
+		t.Errorf("right facts = %+v, want 0x0, 1024 bytes, its path, a date, no format, no collection, no pages", right)
 	}
 }
 

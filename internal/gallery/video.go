@@ -132,7 +132,7 @@ func renderStill(srcPath, dstPath string, maxDim int) error {
 		if filepath.Ext(dstPath) == ".webp" {
 			return append(args, "-c:v", "libwebp", "-lossless", "1", "--", tmp)
 		}
-		return append(args, "-q:v", "2", "--", tmp)
+		return append(args, "-alphablend", "uniform_color", "-q:v", "2", "--", tmp)
 	})
 }
 
