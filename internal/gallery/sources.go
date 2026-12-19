@@ -72,10 +72,6 @@ func AddSourceMembership(database *db.DB, imageID int64, site, postID, url strin
 	})
 }
 
-// AddSourceToImages adds the given source to each image in ids. If an image
-// already carries the source (matching site with an empty post ID, including an
-// existing URL-only source when site is empty, or matching non-empty url), it
-// is skipped without modifying the existing row.
 func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, skipped int, err error) {
 	site = strings.TrimSpace(site)
 	url = strings.TrimSpace(url)
