@@ -23,10 +23,9 @@ type cssToken struct {
 	line int
 }
 
-// CheckTheme reads a theme's CSS as tokens, escapes decoded and case
-// ignored, and refuses anything but custom properties and color-scheme in
-// :root, values calling only themeFunctions: a text match misses \75rl( and
-// a browser fetches for it.
+// CheckTheme passes only custom properties and color-scheme in :root, whose
+// values call only themeFunctions. It reads tokens, escapes decoded and case
+// ignored: a text match misses \75rl( and a browser fetches for it.
 func CheckTheme(css string) error {
 	toks, err := cssTokens(css)
 	if err != nil {
