@@ -1,5 +1,5 @@
-# monbooru and ffmpeg on the OpenVINO monworker image.
-ARG MONWORKER_VERSION=1.0.4
+# monbooru and ffmpeg on the WebGPU monworker image.
+ARG MONWORKER_VERSION=1.1.0
 
 FROM golang:1.27.5-trixie AS build
 WORKDIR /src
@@ -8,7 +8,7 @@ RUN go mod download
 COPY . .
 RUN . ./packaging/release-env.sh && \
     CGO_ENABLED=0 go build \
-    -ldflags="-s -w $LDFLAGS -X '$MOD.Package=docker' -X '$MOD.Variant=openvino'" \
+    -ldflags="-s -w $LDFLAGS -X '$MOD.Package=docker' -X '$MOD.Variant=webgpu'" \
     -o /monbooru ./cmd/monbooru
 
 FROM debian:trixie-slim AS assets
@@ -34,7 +34,7 @@ RUN ARCH=$(dpkg --print-architecture) && \
     cp /tmp/ff/bin/ffmpeg /tmp/ff/bin/ffprobe /opt/ffmpeg/ && \
     cp /tmp/ff/licenses/* /opt/licenses/ffmpeg/
 
-FROM ghcr.io/monbooru/monworker:v${MONWORKER_VERSION}-openvino
+FROM ghcr.io/monbooru/monworker:v${MONWORKER_VERSION}-webgpu
 
 COPY --from=assets --chown=1000:1000 /idsrc/home /home/monbooru
 COPY --from=assets /opt/ffmpeg/ffmpeg /opt/ffmpeg/ffprobe /usr/local/bin/

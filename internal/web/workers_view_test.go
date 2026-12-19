@@ -61,6 +61,7 @@ func TestTheWorkersBlockShowsEachWorkersState(t *testing.T) {
 		wantIn(t, gpu, want)
 	}
 	wantNotIn(t, gpu, "differs")
+	wantIn(t, workerRowHTML(t, body, "desktop"), "DirectML")
 	wantIn(t, workerRowHTML(t, body, "desktop"), `title="Not the files gpu-box holds under this name">differs`)
 	attic := workerRowHTML(t, body, "attic")
 	wantIn(t, attic, "footer-dot-down")

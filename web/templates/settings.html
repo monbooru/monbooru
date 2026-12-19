@@ -680,7 +680,7 @@
               <label><input type="radio" name="execution_provider" value="{{.Name}}"{{if eq $cfg.Tagger.ExecutionProvider .Name}} checked{{end}}{{if $pin}} disabled{{end}}> {{.Label}}</label>
               {{end}}
             </div>
-            <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Providers need a matching ONNX Runtime library.{{end}}</p>
+            <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}WebGPU runs on any recent GPU. CUDA and TensorRT need a matching ONNX Runtime library.{{end}}</p>
           </div>
           {{template "partials/range_field.html" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16) "Hint" "Images tagged at once."}}
           {{template "partials/range_field.html" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}

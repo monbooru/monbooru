@@ -3,7 +3,7 @@ services:
     container_name: monbooru
 
     # local auto-tagging: you can use monbooru:latest-cuda if you have a CUDA compatible GPU, or
-    # monbooru:latest-openvino for an Intel GPU, for faster auto-tagging.
+    # monbooru:latest-webgpu for an AMD or Intel GPU, for faster auto-tagging.
     # use monbooru:latest-lite if you don't want local auto-tagging on this machine
     image: ghcr.io/monbooru/monbooru:latest
 
@@ -16,7 +16,7 @@ services:
     #          count: all
     #          capabilities: [gpu]
 
-    # if using OpenVINO: 
+    # if using WebGPU; set 993 to the group that owns /dev/dri/renderD128 on your host:
     #devices:
     #  - /dev/dri:/dev/dri
     #group_add:

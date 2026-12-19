@@ -8,6 +8,7 @@ command: monbooru-run
 
 finish-args:
   - --share=network
+  - --device=dri
   - --filesystem=home
   - --filesystem=/mnt
   - --filesystem=/media
@@ -19,18 +20,19 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm755 monworker /app/bin/monworker
-      - install -Dm644 libonnxruntime.so /app/bin/libonnxruntime.so
+      - install -Dm644 -t /app/bin libonnxruntime.so libonnxruntime_providers_webgpu.so
       - install -Dm644 -t /app/share/licenses/monworker LICENSE
       - install -Dm644 -t /app/share/licenses/onnxruntime licenses/onnxruntime/*
+      - install -Dm644 -t /app/share/licenses/onnxruntime-webgpu licenses/onnxruntime-webgpu/*
     sources:
       - type: archive
         only-arches: [x86_64]
-        url: https://github.com/monbooru/monworker/releases/download/v1.0.4/monworker_1.0.4_linux_amd64.tar.gz
-        sha256: 96afea75a97730c9ff3a9012b1e2c90b23e222ecdba75c3d3ac46579b05cd697
+        url: https://github.com/monbooru/monworker/releases/download/v1.1.0/monworker_1.1.0_linux_amd64.tar.gz
+        sha256: 9c067f8c70da7aef912c15b361a068c870f0d91612f9c5e2edf62a8c5a91b229
       - type: archive
         only-arches: [aarch64]
-        url: https://github.com/monbooru/monworker/releases/download/v1.0.4/monworker_1.0.4_linux_arm64.tar.gz
-        sha256: 42297321db1fb97d2def233e8f0ed1c65daf519f547877357203c2ba9c8ca424
+        url: https://github.com/monbooru/monworker/releases/download/v1.1.0/monworker_1.1.0_linux_arm64.tar.gz
+        sha256: 8367af8ada51b54e27ef702889762602bb8b1db8ef875ce05940eb9e2116c275
 
   - name: ffmpeg
     buildsystem: simple

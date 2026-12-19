@@ -628,8 +628,8 @@ func TestExecutionProviderMigration(t *testing.T) {
 	if got := load(t, "[tagger]\nuse_cuda = true\n").Tagger.ExecutionProvider; got != "cuda" {
 		t.Errorf("use_cuda=true: provider = %q, want cuda", got)
 	}
-	if got := load(t, "[tagger]\nuse_cuda = true\nexecution_provider = \"openvino\"\n").Tagger.ExecutionProvider; got != "openvino" {
-		t.Errorf("explicit provider beside use_cuda: provider = %q, want openvino", got)
+	if got := load(t, "[tagger]\nuse_cuda = true\nexecution_provider = \"tensorrt\"\n").Tagger.ExecutionProvider; got != "tensorrt" {
+		t.Errorf("explicit provider beside use_cuda: provider = %q, want tensorrt", got)
 	}
 
 	t.Setenv("MONBOORU_TAGGER_USE_CUDA", "true")
@@ -639,6 +639,29 @@ func TestExecutionProviderMigration(t *testing.T) {
 	t.Setenv("MONBOORU_TAGGER_EXECUTION_PROVIDER", "cpu")
 	if got := load(t, "").Tagger.ExecutionProvider; got != "cpu" {
 		t.Errorf("provider env beside legacy env: provider = %q, want cpu", got)
+	}
+}
+
+func TestAReplacedExecutionProviderIsReadAsWebGPU(t *testing.T) {
+	for _, old := range []string{"directml", "openvino"} {
+		path := writeConfig(t, baseTOML+"\n[tagger]\nexecution_provider = \""+old+"\"\n")
+		cfg := mustLoad(t, path)
+		if got := cfg.Tagger.ExecutionProvider; got != "webgpu" {
+			t.Errorf("%s in the file: provider = %q, want webgpu", old, got)
+		}
+		if err := Save(cfg, path); err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(path); !strings.Contains(string(data), `execution_provider = "webgpu"`) {
+			t.Errorf("%s: a save keeps the old name", old)
+		}
+		t.Run(old, func(t *testing.T) {
+			t.Setenv("MONBOORU_TAGGER_EXECUTION_PROVIDER", old)
+			cfg := mustLoad(t, writeConfig(t, baseTOML))
+			if got := cfg.Tagger.ExecutionProvider; got != "webgpu" || cfg.EnvPinned("tagger.execution_provider") == "" {
+				t.Errorf("%s in the environment: provider = %q, want webgpu, pinned", old, got)
+			}
+		})
 	}
 }
 

@@ -1,11 +1,11 @@
 [Container]
 ContainerName=monbooru
 # you can use monbooru:latest-cuda if you have a CUDA compatible GPU, or
-# monbooru:latest-openvino for an Intel GPU, for faster auto-tagging
+# monbooru:latest-webgpu for an AMD or Intel GPU, for faster auto-tagging
 Image=ghcr.io/monbooru/monbooru:latest
 # if using CUDA, pass the GPU to the container (needs the NVIDIA container toolkit).
 #AddDevice=nvidia.com/gpu=all
-# if using OpenVINO:
+# if using WebGPU; set 993 to the group that owns /dev/dri/renderD128 on your host:
 #AddDevice=/dev/dri
 #GroupAdd=993
 

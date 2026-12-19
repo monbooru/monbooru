@@ -3,6 +3,7 @@
 package config
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net/url"
@@ -305,12 +306,16 @@ type TaggerConfig struct {
 // order Settings lists them, with the label it shows.
 var ExecutionProviders = []struct{ Name, Label string }{
 	{"cpu", "CPU"},
+	{"webgpu", "WebGPU"},
 	{"cuda", "CUDA"},
-	{"directml", "DirectML"},
 	{"tensorrt", "TensorRT"},
-	{"openvino", "OpenVINO"},
 	{"coreml", "CoreML"},
 	{"coremlv2", "CoreML V2"},
+}
+
+var replacedProviders = map[string]struct{ By, Label string }{
+	"directml": {"webgpu", "DirectML"},
+	"openvino": {"webgpu", "OpenVINO"},
 }
 
 var ValidExecutionProviders = func() []string {
@@ -329,7 +334,7 @@ func ExecutionProviderLabel(name string) string {
 			return p.Label
 		}
 	}
-	return name
+	return cmp.Or(replacedProviders[name].Label, name)
 }
 
 type WorkerConfig struct {
@@ -781,6 +786,7 @@ func migrateTaggerProvider(cfg *Config) {
 			cfg.Tagger.ExecutionProvider = "cpu"
 		}
 	}
+	cfg.Tagger.ExecutionProvider = cmp.Or(replacedProviders[cfg.Tagger.ExecutionProvider].By, cfg.Tagger.ExecutionProvider)
 	cfg.Tagger.UseCUDA = false
 }
 
@@ -962,6 +968,7 @@ func parseString(v string) (string, error) { return v, nil }
 func parseList(v string) ([]string, error) { return strings.Split(v, ","), nil }
 
 func parseProvider(v string) (string, error) {
+	v = cmp.Or(replacedProviders[v].By, v)
 	if !IsValidExecutionProvider(v) {
 		return "", fmt.Errorf("must be one of %v", ValidExecutionProviders)
 	}

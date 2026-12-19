@@ -51,13 +51,14 @@ func TestTheLocalWorkerRunsAsTheConfigSays(t *testing.T) {
 		t.Fatal("the worker runs while local_worker is off")
 	}
 	cfg.Tagger.LocalWorker = true
+	t.Setenv("MONBOORU_TAGGER_WEBGPU_DEVICE_ID", "1")
 	if !w.apply(sup, cfg) {
 		t.Fatal("the worker does not run once local_worker is on")
 	}
 	env := waitEnv(t, envFile, "MONWORKER_PARALLEL=4")
 	for _, want := range []string{
 		"MONWORKER_LISTEN=127.0.0.1:47000", "MONWORKER_TOKEN=secret", "MONWORKER_MODELS=" + cfg.Paths.ModelPath,
-		"MONWORKER_CACHE=" + cfg.Paths.DataPath, "MONWORKER_PROVIDER=cpu", "MONWORKER_EXIT_ON_STDIN_EOF=1", "MONWORKER_NAME=local", "MONWORKER_THREADS=0",
+		"MONWORKER_CACHE=" + cfg.Paths.DataPath, "MONWORKER_PROVIDER=cpu", "MONWORKER_EXIT_ON_STDIN_EOF=1", "MONWORKER_NAME=local", "MONWORKER_THREADS=0", "MONWORKER_WEBGPU_DEVICE_ID=1",
 	} {
 		if !strings.Contains(env, want+"\n") {
 			t.Errorf("environment lacks %s", want)

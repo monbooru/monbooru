@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       variants:
-        description: The image variants to build, space-separated, among cpu cuda openvino lite; empty builds all
+        description: The image variants to build, space-separated, among cpu cuda webgpu lite; empty builds all
         required: false
 
 permissions: {}
@@ -41,7 +41,7 @@ jobs:
       PR: ${{ github.event.issue.number || inputs.pr }}
       BUILD: ${{ inputs.build }}
       VARIANTS: ${{ inputs.variants }}
-      KNOWN: cpu cuda openvino lite
+      KNOWN: cpu cuda webgpu lite
       BODY: ${{ github.event.comment.body }}
       COMMENT_ID: ${{ github.event.comment.id }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

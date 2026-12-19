@@ -74,7 +74,7 @@ Edit the volume paths in [`docker/docker-compose.yml`](docker/docker-compose.yml
 
 The standard images include monworker for local auto-tagging, except for `latest-lite` which requires a separate monworker instance that can run either locally or remotely. Auto-tagging is entirely optional.
 
-For GPU-accelerated auto-tagging, use `latest-cuda` (NVIDIA GPUs) or `latest-openvino` (Intel GPUs). The default `latest` image supports CPU inference only.
+For GPU-accelerated auto-tagging, use `latest-cuda` (NVIDIA GPUs) or `latest-webgpu` (AMD and Intel GPUs). The default `latest` image supports CPU inference only.
 
 ### Download
 

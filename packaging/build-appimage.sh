@@ -13,7 +13,7 @@ CGO_ENABLED=0 go build -trimpath \
   -o "$app/usr/bin/monbooru" ./cmd/monbooru
 
 # The worker and its ONNX Runtime sit beside monbooru, where each looks.
-cp tools/ffmpeg tools/ffprobe worker/monworker worker/libonnxruntime.so "$app/usr/bin/"
+cp tools/ffmpeg tools/ffprobe worker/monworker worker/*.so "$app/usr/bin/"
 cp -r tools/licenses worker/licenses "$app/usr/share/"
 
 appimage_finish

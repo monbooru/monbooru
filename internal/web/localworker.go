@@ -56,6 +56,9 @@ func newLocalWorker() *localWorker {
 	if os.Getenv("MONBOORU_TAGGER_BACKEND") != "" {
 		logx.Warnf("MONBOORU_TAGGER_BACKEND is no longer read: the tagger runs on a monworker")
 	}
+	if os.Getenv("MONBOORU_TAGGER_DIRECTML_DEVICE_ID") != "" {
+		logx.Warnf("MONBOORU_TAGGER_DIRECTML_DEVICE_ID is no longer read: MONBOORU_TAGGER_WEBGPU_DEVICE_ID picks the card, numbered its own way")
+	}
 	w := &localWorker{path: findLocalWorker(), token: rand.Text()}
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		w.addr = l.Addr().String()
@@ -91,8 +94,8 @@ func (w *localWorker) envFor(cfg *config.Config) []string {
 	if level != "" {
 		env = append(env, "MONWORKER_LOG="+level)
 	}
-	if v := os.Getenv("MONBOORU_TAGGER_DIRECTML_DEVICE_ID"); v != "" {
-		env = append(env, "MONWORKER_DIRECTML_DEVICE_ID="+v)
+	if v := os.Getenv("MONBOORU_TAGGER_WEBGPU_DEVICE_ID"); v != "" {
+		env = append(env, "MONWORKER_WEBGPU_DEVICE_ID="+v)
 	}
 	return env
 }
