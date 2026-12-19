@@ -1,6 +1,8 @@
 // Package rank turns pairwise votes into a rank per image with the
 // Bradley-Terry model (Bradley & Terry 1952): an image of strength a beats
-// one of strength b with chance sigmoid(a - b).
+// one of strength b with chance sigmoid(a - b). A strength is the sum of the
+// image's tag weights and its own adjustment (Turner & Firth 2012), so votes
+// also rank images nobody has voted on.
 package rank
 
 type Estimate struct {
