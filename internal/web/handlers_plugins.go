@@ -210,6 +210,8 @@ func (s *Server) rowsKey() string {
 			state = run
 			if s.peers.Hello(p.Name) {
 				state = "up"
+			} else if s.lacksHello(p.Name) {
+				state = "silent"
 			}
 		}
 		if _, ok := s.peers.Fault(p.Name); ok {

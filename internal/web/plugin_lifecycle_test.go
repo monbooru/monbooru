@@ -374,6 +374,31 @@ func TestAPluginWithoutHealthIsToldAtItsHello(t *testing.T) {
 	}
 }
 
+func TestAPluginThatServesWithoutAHelloSaysSoOnItsRow(t *testing.T) {
+	const line = "no hello yet: once it serves, it calls POST /api/v1/plugin/hello"
+	srv := pluginServer(t)
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	enable(t, srv, "quality")
+	run := plugintest.WaitRun(t, folder, 1)
+	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), line)
+	before := srv.rowsKey()
+
+	was := helloLate
+	helloLate = time.Millisecond
+	t.Cleanup(func() { helloLate = was })
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), line)
+	if srv.rowsKey() == before {
+		t.Error("the panel's poll does not learn of it")
+	}
+
+	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer up.Close()
+	mustCode(t, hello(srv, run.Env["MONBOORU_TOKEN"], up.URL, "127.0.0.1:1"), http.StatusOK)
+	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), line)
+	disable(t, srv, "quality")
+	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), line)
+}
+
 func TestOfTwoHellosAtOnceOneIsTaken(t *testing.T) {
 	srv := pluginServer(t)
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)

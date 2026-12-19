@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/monbooru/monbooru/internal/peer"
@@ -47,34 +48,36 @@ func pluginCalls() map[string]any {
 	})
 	scope["description"] = "What the click was about: the one of them the slot goes with"
 
+	label := fmt.Sprintf("1 to %d characters", plugin.MaxLabel)
 	field := objectSchema([]string{"key", "type", "label"}, map[string]any{
 		"key": str("A lower-case letter, then up to 31 of a-z, 0-9 and _"),
 		"type": enum(plugin.TypeText, plugin.TypeSecret, plugin.TypeInt, plugin.TypeBool, plugin.TypeChoice, plugin.TypeTags,
 			plugin.TypeSearch, plugin.TypeFolder, plugin.TypeGallery, plugin.TypeCollection),
-		"label": str(""), "hint": str(""), "required": map[string]any{"type": "boolean"},
-		"value":   map[string]any{"description": "What the field starts with, of its type"},
-		"min":     integer,
-		"max":     integer,
-		"pattern": str(""), "choices": list(str("")),
+		"label": str(label), "hint": str(fmt.Sprintf("%d characters", plugin.MaxHint)), "required": map[string]any{"type": "boolean", "description": "It cannot be sent empty"},
+		"value":   map[string]any{"description": fmt.Sprintf("What the field starts with, of its type and within its own checks; a text is %d bytes", plugin.MaxValue)},
+		"min":     map[string]any{"type": "integer", "description": "Of an int"},
+		"max":     map[string]any{"type": "integer", "description": "Of an int"},
+		"pattern": str(fmt.Sprintf("An expression a text must match, %d bytes", plugin.MaxPattern)),
+		"choices": map[string]any{"type": "array", "minItems": 1, "maxItems": plugin.MaxChoices, "items": str(""), "description": fmt.Sprintf("Of a choice, 1 to %d, none empty", plugin.MaxChoices)},
 	})
 	block := objectSchema(nil, map[string]any{
 		"text":    str("A paragraph, 4096 characters"),
-		"pair":    map[string]any{"type": "array", "minItems": 2, "maxItems": 2, "items": str(""), "description": "A label and a value, a row of the box's table"},
+		"pair":    map[string]any{"type": "array", "minItems": 2, "maxItems": 2, "items": str(""), "description": "A label, 512 characters, and a value, 4096: a row of the box's table"},
 		"meter":   map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-		"label":   str("Of a meter, tags or a link: it is then a row of the table"),
-		"link":    str("Words that open a search in the gallery; right after a row, they close it"),
-		"search":  str("The search a link opens, as the search box takes it"),
-		"tags":    map[string]any{"type": "array", "maxItems": 100, "items": str("As the API writes it: character:hakurei_reimu")},
-		"images":  map[string]any{"type": "array", "maxItems": 24, "items": integer},
-		"table":   objectSchema(nil, map[string]any{"head": list(str("")), "rows": map[string]any{"type": "array", "maxItems": 100, "items": map[string]any{"type": "array", "maxItems": 8, "items": str("")}}}),
-		"notice":  str(""),
+		"label":   str("Of a meter, tags or a link, 512 characters: it is then a row of the table"),
+		"link":    str("Words that open a search in the gallery, 512 characters; right after a row, they close it"),
+		"search":  str("The search a link opens, as the search box takes it, 4096 bytes"),
+		"tags":    map[string]any{"type": "array", "maxItems": 100, "items": str(""), "description": "The first 100, each as the API writes it: character:hakurei_reimu"},
+		"images":  map[string]any{"type": "array", "maxItems": 24, "items": integer, "description": "The ids of the first 24; one the gallery lacks or the viewer hides is left out"},
+		"table":   objectSchema(nil, map[string]any{"head": list(str("")), "rows": map[string]any{"type": "array", "maxItems": 100, "items": map[string]any{"type": "array", "maxItems": 8, "items": str("")}, "description": "The first 100, 8 cells each, 512 characters a cell"}}),
+		"notice":  str("A line, 4096 characters"),
 		"level":   enum("info", "warn"),
-		"button":  str("A button's label, 40 characters"),
+		"button":  str("A button's label, " + label),
 		"mode":    enum(plugin.ModeRelay, plugin.ModeOpen),
-		"path":    str("Of a button or a form: it starts with / and stays under the plugin's own pages"),
-		"confirm": str("What a button asks first"),
-		"form":    map[string]any{"type": "array", "maxItems": plugin.MaxSettings, "items": field},
-		"submit":  str("A form's button"),
+		"path":    str(fmt.Sprintf("Of a button or a form: it starts with / and stays under the plugin's own pages, %d bytes", plugin.MaxPath)),
+		"confirm": str("What a button asks first, 512 characters"),
+		"form":    map[string]any{"type": "array", "maxItems": plugin.MaxSettings, "items": field, "description": fmt.Sprintf("1 to %d fields, each key once", plugin.MaxSettings)},
+		"submit":  str("A form's button, " + label),
 	})
 	block["description"] = "One of the types at /health under plugins.blocks, told by its key; another is skipped"
 
@@ -93,7 +96,7 @@ func pluginCalls() map[string]any {
 			}),
 			"responses": map[string]any{"200": answer("What to say to whoever clicked", objectSchema([]string{"ok"}, map[string]any{
 				"ok":      map[string]any{"type": "boolean"},
-				"message": str("200 characters"),
+				"message": str("200 characters; an http or https address in it is a link"),
 				"refresh": map[string]any{"type": "boolean", "description": "Load the page again"},
 			}))},
 		},
@@ -105,7 +108,7 @@ func pluginCalls() map[string]any {
 			}))},
 		},
 		"settings": map[string]any{
-			"summary": "The plugin's settings, after its hello and after each save", "method": "POST", "path": "/settings", "timeout": plugins.SettingsTimeout.String(),
+			"summary": "The plugin's settings, after its hello and after each save, when its manifest has some", "method": "POST", "path": "/settings", "timeout": plugins.SettingsTimeout.String(),
 			"request": body([]string{"values"}, map[string]any{
 				"values": map[string]any{"type": "object", "additionalProperties": true, "description": "As GET /plugin/settings answers them"},
 			}),
@@ -116,7 +119,7 @@ func pluginCalls() map[string]any {
 			"request": path(map[string]any{"gallery": str(""), "image_id": integer, "sha256": str(""), "tag": str(""), "a": integer, "b": integer}),
 			"responses": map[string]any{
 				"200": answer("The box, 256 KiB at most", objectSchema([]string{"blocks"}, map[string]any{
-					"blocks":  map[string]any{"type": "array", "maxItems": 64, "items": block},
+					"blocks":  map[string]any{"type": "array", "maxItems": 64, "items": block, "description": "The first 64. A text past its limit is cut; a block with another thing past its own is left out whole, the reason on the plugin's row"},
 					"refresh": map[string]any{"type": "number", "description": "Seconds until the next call, 2 to 60; 0 for none"},
 				})),
 				"204": nothing("No box here"),

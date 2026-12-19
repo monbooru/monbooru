@@ -669,6 +669,45 @@ func TestPluginRelayCapsThePeerMessage(t *testing.T) {
 	}
 }
 
+func TestAWebAddressAPluginSaysIsALink(t *testing.T) {
+	link := func(a string) string {
+		return `<a href="` + a + `" target="_blank" rel="noopener noreferrer">` + a + `</a>`
+	}
+	for said, want := range map[string]string{
+		"done":                                  "done",
+		"at https://img.example.org/a/1.":       "at " + link("https://img.example.org/a/1") + ".",
+		"(see http://h/x), or HTTPS://h/y_(z)!": "(see " + link("http://h/x") + "), or " + link("HTTPS://h/y_(z)") + "!",
+		`<b>https://h/?a=1&b="x</b>`:            "&lt;b&gt;" + link("https://h/?a=1&amp;b=") + "&#34;x&lt;/b&gt;",
+		"javascript:alert(1) ftp://h https://":  "javascript:alert(1) ftp://h https://",
+		strings.Repeat("a", plugins.MessageMax-12) + " https://h/cut-here": strings.Repeat("a", plugins.MessageMax-12) + " https://h/c",
+	} {
+		if got := linkedText(said, plugins.MessageMax); got != want {
+			t.Errorf("%q\n got %s\nwant %s", said, got, want)
+		}
+	}
+
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":` + r.URL.Query().Get("ok") + `,"message":"<i>at</i> https://h/a"}`))
+	}))
+	defer peer.Close()
+	srv := newTestServer(t)
+	srv.cfg.Plugins = []config.PluginConfig{{Name: "share", PeerToken: "sek", APIURL: peer.URL, Buttons: []config.PluginButton{
+		{Slot: config.SlotBatchBar, Label: "a", Mode: config.ModeRelay, Path: "/?ok=true"},
+		{Slot: config.SlotBatchBar, Label: "b", Mode: config.ModeRelay, Path: "/?ok=false"}}}}
+	for button, kind := range []string{"ok", "err"} {
+		var trigger map[string]map[string]string
+		mustUnmarshal(t, []byte(relay(srv, fmt.Sprintf("plugin=share&button=%d&ids=7", button)).Header().Get("HX-Trigger")), &trigger)
+		if got := trigger["action-flash"]; got["text"] != "&lt;i&gt;at&lt;/i&gt; "+link("https://h/a") || got["kind"] != kind {
+			t.Errorf("flash = %v", got)
+		}
+	}
+
+	if err := srv.peers.AddNotice("share", "<i>at</i> https://h/a", false); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, do(srv, "GET", "/internal/job/status").Body.String(), "&lt;i&gt;at&lt;/i&gt; "+link("https://h/a"))
+}
+
 func managedScript(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "plugin.sh")

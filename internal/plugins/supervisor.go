@@ -88,6 +88,7 @@ type managedPlugin struct {
 	stopped     bool
 	restarts    int
 	runs        int
+	started     time.Time
 	tail        []string
 	stop        chan struct{}
 }
@@ -241,6 +242,7 @@ func (m *managedPlugin) run() error {
 		return err
 	}
 	m.proc, m.stdin, m.running = cmd, stdin, true
+	m.started = time.Now()
 	m.runs++
 	m.mu.Unlock()
 	logx.Infof("%s: started (pid %d)", label, cmd.Process.Pid)
@@ -385,6 +387,22 @@ func (s *Supervisor) Runs(name string) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.runs
+}
+
+// Up is how long the process under name has run, 0 when there is none.
+func (s *Supervisor) Up(name string) time.Duration {
+	s.mu.Lock()
+	m := s.managed[name]
+	s.mu.Unlock()
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.running {
+		return 0
+	}
+	return time.Since(m.started)
 }
 
 func (s *Supervisor) PID(name string) int {

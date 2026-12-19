@@ -3,8 +3,11 @@ package web
 import (
 	"cmp"
 	"fmt"
+	"html"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
@@ -50,13 +53,12 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 		relayRefused(w, "plugin "+name+" did not answer")
 		return
 	}
-	message := truncateRunes(answer.Message, plugins.MessageMax)
+	kind := "ok"
 	if !answer.OK {
-		relayRefused(w, cmp.Or(message, "plugin "+name+" refused the request")+plan.narrowed)
-		return
+		kind, answer.Message = "err", cmp.Or(answer.Message, "plugin "+name+" refused the request")
 	}
-	setFlashHeader(w, message+plan.narrowed, "ok", nil)
-	if answer.Refresh {
+	setFlashHTML(w, linkedText(answer.Message, plugins.MessageMax)+html.EscapeString(plan.narrowed), kind, nil)
+	if answer.OK && answer.Refresh {
 		w.Header().Set("HX-Refresh", "true")
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -182,4 +184,30 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(runes[:n])
+}
+
+var webAddress = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"]+`)
+
+// linkedText is a plugin's text as HTML, limit characters of it, each web
+// address in it a link. One the limit cuts is none: it would lead elsewhere.
+func linkedText(text string, limit int) string {
+	shown := truncateRunes(text, limit)
+	var b strings.Builder
+	at := 0
+	for _, m := range webAddress.FindAllStringIndex(shown, -1) {
+		if m[1] == len(shown) && len(shown) < len(text) {
+			break
+		}
+		address, after := shown[m[0]:m[1]], ".,;:!?'"
+		if !strings.Contains(address, "(") {
+			after += ")"
+		}
+		address = strings.TrimRight(address, after)
+		b.WriteString(html.EscapeString(shown[at:m[0]]))
+		a := html.EscapeString(address)
+		b.WriteString(`<a href="` + a + `" target="_blank" rel="noopener noreferrer">` + a + `</a>`)
+		at = m[0] + len(address)
+	}
+	b.WriteString(html.EscapeString(shown[at:]))
+	return b.String()
 }

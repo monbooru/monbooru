@@ -3331,11 +3331,18 @@ function relayPlugin(btn) {
   if (btn.tagName === 'FORM') new FormData(btn).forEach(function(v, key) { values[key] = v; });
   function send() {
     window.htmx.ajax('POST', '/internal/plugin/relay', {swap: 'none', values: values})
-      .then(function() { redrawPluginPanels(values.plugin); });
+      .then(function() { holdLinkedFlash(); redrawPluginPanels(values.plugin); });
   }
   if (btn.dataset.confirm) showConfirm(btn.dataset.confirm, send, '', btn.textContent.trim());
   else send();
 }
+
+// A link takes longer to follow than a flash lasts: it stays until a click.
+function holdLinkedFlash() {
+  var slot = document.querySelector('[data-action-flash]');
+  if (slot && slot.querySelector('.flash a')) slot.dataset.token = '';
+}
+document.addEventListener('DOMContentLoaded', holdLinkedFlash);
 
 // Every box of the plugin's on the page, or of all of them without a name.
 function redrawPluginPanels(name) {

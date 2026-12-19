@@ -21,10 +21,14 @@ import (
 )
 
 func setFlashHeader(w http.ResponseWriter, text, kind string, extras map[string]any) {
-	kind = cmp.Or(kind, "ok")
 	// The client renders this through innerHTML, so the text is escaped here.
+	setFlashHTML(w, html.EscapeString(text), kind, extras)
+}
+
+func setFlashHTML(w http.ResponseWriter, text, kind string, extras map[string]any) {
+	kind = cmp.Or(kind, "ok")
 	triggers := map[string]any{
-		"action-flash": map[string]any{"text": html.EscapeString(text), "kind": kind},
+		"action-flash": map[string]any{"text": text, "kind": kind},
 	}
 	for k, v := range extras {
 		triggers[k] = v

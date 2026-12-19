@@ -111,6 +111,7 @@
     {{range .V2.Warnings}}<div class="peer-line plugin-ask"><span class="peer-label">ignored</span><span>{{.}}</span></div>
     {{end}}
     {{with .V2.Events}}<div class="peer-line plugin-ask"><span class="peer-label">events</span><span>{{range $i, $e := .}}{{if $i}}; {{end}}{{$e}}{{end}}</span></div>{{end}}
+    {{if .V2.NoHello}}<div class="peer-line plugin-ask"><span class="peer-label">waiting</span><span class="plugin-fault">no hello yet: once it serves, it calls POST /api/v1/plugin/hello</span></div>{{end}}
     {{with .V2.Fault}}<div class="peer-line plugin-ask"><span class="peer-label">failed</span><span class="plugin-fault">{{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</span></div>{{end}}
     {{with .V2.Tail}}<details class="peer-line plugin-log"><summary>output</summary><pre>{{range .}}{{.}}
 {{end}}</pre></details>{{end}}

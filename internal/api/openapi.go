@@ -85,7 +85,7 @@ func buildSpec(baseURL string) map[string]any {
 					"position":   map[string]any{"type": "integer", "description": "Place in the order set on the Categories page, lowest first; list responses come in this order"},
 				}),
 				"Gallery": objectSchema(nil, map[string]any{
-					"name":   map[string]any{"type": "string"},
+					"name":   map[string]any{"type": "string", "description": "What ?gallery= takes. It is the gallery's only handle and the operator may change it, which no event tells: the old one then answers invalid_gallery"},
 					"images": map[string]any{"type": "integer", "description": "Visible (non-missing) image count"},
 					"tags":   map[string]any{"type": "integer", "description": "Non-alias tag count"},
 					"active": map[string]any{"type": "boolean", "description": "True for the gallery used when no ?gallery= selector is given"},
@@ -190,7 +190,7 @@ func buildSpec(baseURL string) map[string]any {
 					"job": map[string]any{"type": "string", "description": "GET /jobs/current follows the run"},
 				}),
 				"Events": objectSchema([]string{"log_id", "events", "next", "newest"}, map[string]any{
-					"log_id": map[string]any{"type": "string", "description": "Changes when an import replaces the library"},
+					"log_id": map[string]any{"type": "string", "description": "Changes when an import replaces the library, and not when the gallery is renamed"},
 					"next":   map[string]any{"type": "integer", "minimum": 1, "description": "The after of the next call"},
 					"newest": map[string]any{"type": "integer", "minimum": 1, "description": "The cursor past the last event kept: the after that reads from now on, without what came before"},
 					"events": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Event"}},
@@ -201,11 +201,11 @@ func buildSpec(baseURL string) map[string]any {
 					"type":     map[string]any{"type": "string", "enum": plugin.Events},
 					"image_id": map[string]any{"type": "integer", "description": "Of an image.* event. An id comes back once its image is deleted; sha256 does not"},
 					"source":   map[string]any{"type": "string", "description": "Whose call caused it: plugin:NAME, a paired app's name or token:NAME. Absent for the web UI and monbooru's own work"},
-					"data": map[string]any{"type": "object", "description": "image.added {path, origin, sha256, type, transfer?}; image.tags {added, removed}, each a list of {tag, category}, a run of one image and source folded into one; " +
+					"data": map[string]any{"type": "object", "description": "image.added {path, origin, sha256, type, transfer?}; image.tags {added?, removed?}, each a list of {tag, category}, a run of one image and source folded into one; " +
 						"image.changed {fields}; image.moved {from, to}; image.replaced {old, new}, sha256s; image.missing and image.found {path}; image.deleted {path, sha256, transfer?}; " +
 						"collection.created and collection.dissolved {id, name}; collection.renamed {id, name, from}; collection.members {id, name, ids, removed?}; " +
-						"tag.renamed {id, name, category, from}; tag.merged {id, name, category, merged, count}; tag.deleted {id, name, category, count}; tag.aliased {id, name, category, alias}; tag.implied {id, name, category, implied, removed?}; " +
-						"relation.changed {kind, ids, removed?}. transfer names the gallery at the other end"},
+						"tag.renamed {id, name, category, from}, from {name, category}; tag.merged {id, name, category, merged, count}; tag.deleted {id, name, category, count}; tag.aliased {id, name, category, alias}; tag.implied {id, name, category, implied, removed?}; " +
+						"relation.changed {kind, ids, removed?}. merged, alias and implied are {id, name, category}, a key marked ? is absent when it has nothing to say, and transfer names the gallery at the other end"},
 				}),
 				"EventsGone": objectSchema([]string{"error", "code", "oldest", "log_id"}, map[string]any{
 					"error":  map[string]any{"type": "string"},
@@ -1283,7 +1283,7 @@ func buildSpec(baseURL string) map[string]any {
 						requiredParam("gallery", "Gallery name"),
 						queryParam("after", "Cursor: the next of the last answer, or 0 (default) for the oldest event kept"),
 						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Events, ", ")),
-						queryParam("self", "1 includes the events this token caused, left out by default"),
+						queryParam("self", "1 includes the events this token caused; without it they are left out, a plugin's own from its earlier runs too"),
 						queryParam("log_id", "The log_id of the answer after comes from; another log now answers 410"),
 						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; 16 calls of a token may wait at once"),
 						queryParam("limit", "Events read per call (default 500, max 1000)"),
@@ -1429,7 +1429,7 @@ func buildSpec(baseURL string) map[string]any {
 				"post": opBody("Say something to whoever has monbooru open", "addPluginNotice",
 					nil,
 					jsonBodySchema(true, objectSchema([]string{"text"}, map[string]any{
-						"text":  map[string]any{"type": "string", "maxLength": 200},
+						"text":  map[string]any{"type": "string", "maxLength": 200, "description": "An http or https address in it is a link"},
 						"level": map[string]any{"type": "string", "enum": []string{"info", "warn"}, "default": "info"},
 					})),
 					map[string]any{

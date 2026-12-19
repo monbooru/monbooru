@@ -282,6 +282,20 @@ func TestAPluginThatDoesNotTakeItsSettingsSaysSoOnItsRow(t *testing.T) {
 	t.Fatal("no fault on the row")
 }
 
+func TestAPluginWithoutSettingsIsSentNone(t *testing.T) {
+	srv := pluginServer(t)
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	enable(t, srv, "quality")
+	run := plugintest.WaitRun(t, folder, 1)
+	srv.sendSettings("quality")
+	if calls := plugintest.Calls(folder); len(calls) != 0 {
+		t.Errorf("calls = %+v", calls)
+	}
+	if !strings.Contains(string(run.Reply), `"settings":{}`) {
+		t.Errorf("the hello answers %s", run.Reply)
+	}
+}
+
 func TestASelfManagedContract2PluginGetsItsSettingsOnceItPairs(t *testing.T) {
 	got := make(chan string, 4)
 	up := newRecorder(t, got)

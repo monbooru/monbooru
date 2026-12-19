@@ -89,7 +89,7 @@ func TestTheDocsDrawTheCallsToAPlugin(t *testing.T) {
 		wantIn(t, section, `href="#call-`+name+`"`)
 		wantIn(t, section, `<h2 id="call-`+name+`">`)
 	}
-	for _, want := range []string{"/health", "Authorization", "X-Monbooru-Ceiling", "scope.tag.name", "blocks[].form[].label", "10s", "A lower-case letter"} {
+	for _, want := range []string{"/health", "Authorization", "X-Monbooru-Ceiling", "scope.tag.name", "blocks[].form[].label", "1 to 40 characters", "10s", "A lower-case letter"} {
 		wantIn(t, section, want)
 	}
 }

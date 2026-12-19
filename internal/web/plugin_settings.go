@@ -37,7 +37,7 @@ func (s *Server) sendSettings(name string) {
 	p, ok := s.plugin(name)
 	m, approved := p.Approved()
 	base := s.pluginBase(p)
-	if !ok || !approved || base == "" || p.PeerToken == "" {
+	if !ok || !approved || len(m.Settings) == 0 || base == "" || p.PeerToken == "" {
 		return
 	}
 	err := plugins.CallSettings(context.Background(), name, base, p.PeerToken, plugins.Values(m, p.Settings))

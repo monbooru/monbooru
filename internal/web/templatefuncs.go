@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -52,8 +53,9 @@ func templateFuncs() template.FuncMap {
 			}
 			return m
 		},
-		"catDefault": tags.DefaultCategoryColor,
-		"isVideo":    gallery.IsVideoType,
+		"linkedNotice": func(text string) template.HTML { return template.HTML(linkedText(text, plugins.MaxNotice)) },
+		"catDefault":   tags.DefaultCategoryColor,
+		"isVideo":      gallery.IsVideoType,
 		// template.URL, or html/template would re-escape each % and
 		// double-encode the link.
 		"urlQ": func(s string) template.URL {

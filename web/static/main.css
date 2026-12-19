@@ -2723,6 +2723,7 @@ dialog input[type="file"] { max-width: 100%; }
 #footer-plugins { display: contents; }
 .plugin-state { color: var(--plugin); }
 /* No height of its own: the notices lie over the page's top right corner. */
+[data-action-flash] .flash { overflow-wrap: anywhere; }
 #plugin-notices { position: relative; top: 8px; z-index: 30; height: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0 16px; overflow: visible; }
 #plugin-notices .plugin-notice { display: flex; flex: none; align-items: baseline; gap: 0 6px; max-width: min(520px, 100%); margin: 0; color: var(--fg); background: var(--bg-surface); border-left: 3px solid var(--plugin); box-shadow: 5px 5px 0 0 var(--shadow-block); overflow-wrap: anywhere; }
 .plugin-notice strong { color: var(--plugin); }

@@ -47,5 +47,5 @@
   {{end}}
 </div>
 {{end}}
-{{define "plugin_notices"}}<div hx-swap-oob="beforeend:#plugin-notices">{{range .}}<div class="flash flash-{{if .Warn}}warn{{else}}ok{{end}} plugin-notice"><span><strong>{{.Plugin}}</strong> {{.Text}}</span><button type="button" class="job-dismiss" onclick="this.parentElement.remove()" title="Dismiss" aria-label="Dismiss">×</button></div>{{end}}</div>{{end}}
+{{define "plugin_notices"}}<div hx-swap-oob="beforeend:#plugin-notices">{{range .}}<div class="flash flash-{{if .Warn}}warn{{else}}ok{{end}} plugin-notice"><span><strong>{{.Plugin}}</strong> {{linkedNotice .Text}}</span><button type="button" class="job-dismiss" onclick="this.parentElement.remove()" title="Dismiss" aria-label="Dismiss">×</button></div>{{end}}</div>{{end}}
 {{define "footer_plugins"}}<span id="footer-plugins"{{if .OOB}} hx-swap-oob="true"{{end}}>{{range .List}}<span class="footer-conn plugin-state" title="{{.Plugin}}: {{.Text}}"><span class="footer-dot footer-dot-{{if eq .Level "ok"}}ok{{else if eq .Level "warn"}}rejected{{else}}paused{{end}}"></span><span class="footer-wide">{{.Plugin}}{{with .Text}}: {{.}}{{end}}</span></span><span class="footer-peer-sep"> · </span>{{end}}</span>{{end}}

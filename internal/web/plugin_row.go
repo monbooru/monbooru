@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/contract"
@@ -22,6 +23,8 @@ type contract2Row struct {
 	Gone, Removable bool
 	// Live is a process to stop, whatever its folder has become since.
 	Live bool
+	// NoHello is a process that runs for a while and has yet to say hello.
+	NoHello bool
 	// Settings is a plugin whose approved manifest has some.
 	Settings bool
 	// Infer is a plugin approved to run models, Wake one that may start an
@@ -72,6 +75,13 @@ func (s *Server) contract2State(e plugins.Effective) (state, why string) {
 	}
 }
 
+// A plugin that loads much before it serves has this long.
+var helloLate = 15 * time.Second
+
+func (s *Server) lacksHello(name string) bool {
+	return !s.peers.Hello(name) && s.peers.Up(name) >= helloLate
+}
+
 func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	if e.Contract < 2 && e.Folder < 2 {
 		return nil
@@ -90,6 +100,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	}
 	if e.Contract2() || row.Live {
 		row.State, row.Why = s.contract2State(e)
+		row.NoHello = s.lacksHello(e.Name)
 		row.Tail = s.peers.Tail(e.Name)
 	}
 	if len(m.Events) > 0 {
