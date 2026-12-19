@@ -1,8 +1,8 @@
 package main
 
 import (
+	"bufio"
 	"database/sql"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,209 +10,96 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
-func panicIfErr(msg string, err error) {
-	if err != nil {
-		logx.Errorf("schema dump: %s: %s", msg, err)
-		panic(1)
-	}
-}
-
-func safeWrite(w io.Writer, msg string) {
-	// if we fail to write out, its fine to panic as
-	// writing out is the only purpose of this command
-	_, err := w.Write([]byte(msg))
-	if err != nil {
-		panicIfErr("writer", err)
-	}
-}
-
-func suffixMatchesAny(name string, matches []string) bool {
-	for _, suffix := range matches {
-		if strings.HasSuffix(name, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
 func main() {
-	// Setup a perfectly fresh database to give us a complete schema
-	dname, err := os.MkdirTemp("", "monbooru-db-dump-*")
-	panicIfErr("temp dir creation", err)
-	defer os.RemoveAll(dname)
-
-	database, err := db.Open(filepath.Join(dname, "dump.db"))
-	panicIfErr("open db", err)
-	defer database.Close()
-	err = db.Bootstrap(database)
-	panicIfErr("bootstrap db", err)
-
-	// dump the final db schema to Stdout
-	dumpDatabase(database.Write, os.Stdout)
+	if err := run(os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "sql-schema-dump: %v\n", err)
+		os.Exit(1)
+	}
 }
 
-func dumpDatabase(db *sql.DB, w io.Writer) {
-	userVersion := userVersion(db)
-	safeWrite(w, fmt.Sprintf("-- userVersion == %d\n\n", userVersion))
-	panicIfErr("at the start", errors.New("oh boy"))
+func run(w io.Writer) error {
+	dir, err := os.MkdirTemp("", "monbooru-schema-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
 
-	tables := getSchemas(db, `
-        SELECT "name", "type", "sql"
-        FROM "sqlite_master"
-            WHERE "sql" NOT NULL AND
-            "type" == 'table'
-            ORDER BY "name"
-		`)
+	fresh, err := db.Open(filepath.Join(dir, "fresh.db"))
+	if err != nil {
+		return err
+	}
+	defer fresh.Close()
+	if err := db.Bootstrap(fresh); err != nil {
+		return err
+	}
 
-	for _, schema := range tables {
-		if schema.Name == "sqlite3_stat1" || // don't need index stats
-			strings.HasPrefix(schema.Name, "sqlite_") || // not OUR schema
-			suffixMatchesAny(schema.Name, []string{ //FTS5 tables we don't want
-				"_segments", "_segdir", "_stat",
-				"_idx", "_docsize", "_config",
-				"_data", "_content"},
-			) {
+	out := bufio.NewWriter(w)
+	if err := dump(fresh.Read, out); err != nil {
+		return err
+	}
+	return out.Flush()
+}
+
+func dump(q *sql.DB, w io.Writer) error {
+	var marker int
+	if err := q.QueryRow(`PRAGMA user_version`).Scan(&marker); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "PRAGMA user_version = %d;\n", marker)
+
+	tables, err := db.QueryStrings(q, `
+		SELECT m.name
+		  FROM sqlite_master m
+		  JOIN pragma_table_list l ON l.schema = 'main' AND l.name = m.name
+		 WHERE m.type = 'table' AND l.type IN ('table', 'virtual') AND m.name NOT LIKE 'sqlite_%'
+		 ORDER BY m.name`)
+	if err != nil {
+		return err
+	}
+	for _, name := range tables {
+		var ddl string
+		if err := q.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&ddl); err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "%s;\n", ddl)
+		if strings.HasPrefix(ddl, "CREATE VIRTUAL") {
 			continue
 		}
-
-		safeWrite(w, fmt.Sprintf("%s;\n", schema.Sql))
-		writeTableInserts(w, db, schema.Name)
-	}
-
-	for _, schema_type := range []string{"view", "trigger", "index"} {
-		results := getSchemas(db,
-			fmt.Sprintf(`
-				SELECT "name", "type", "sql" FROM "sqlite_master"
-					WHERE "sql" NOT NULL AND "type" == '%s'
-					ORDER BY "name"`,
-				schema_type),
-		)
-		for _, schema := range results {
-			safeWrite(w, fmt.Sprintf("%s;\n", schema.Sql))
+		if err := dumpRows(q, w, name); err != nil {
+			return err
 		}
 	}
+
+	rest, err := db.QueryStrings(q, `
+		SELECT sql FROM sqlite_master
+		 WHERE type IN ('view', 'trigger', 'index') AND sql IS NOT NULL
+		 ORDER BY CASE type WHEN 'view' THEN 0 WHEN 'trigger' THEN 1 ELSE 2 END, name`)
+	if err != nil {
+		return err
+	}
+	for _, ddl := range rest {
+		fmt.Fprintf(w, "%s;\n", ddl)
+	}
+	return nil
 }
 
-func writeTableInserts(w io.Writer, db *sql.DB, tableName string) {
-	columnNames := columnNames(db, tableName)
-	columnSelects := make([]string, len(columnNames))
-	quotedColumnNames := make([]string, len(columnNames))
-	for i, c := range columnNames {
-		columnSelects[i] = fmt.Sprintf(`'||quote("%s")||'`, strings.ReplaceAll(c, `"`, `""`))
+func dumpRows(q *sql.DB, w io.Writer, table string) error {
+	columns, err := db.QueryStrings(q, `SELECT name FROM pragma_table_info(?) ORDER BY cid`, table)
+	if err != nil {
+		return err
 	}
-	for i, c := range columnNames {
-		quotedColumnNames[i] = fmt.Sprintf(`"%s"`, strings.ReplaceAll(c, `"`, `""`))
+	quoted := make([]string, len(columns))
+	values := make([]string, len(columns))
+	for i, c := range columns {
+		quoted[i] = `"` + strings.ReplaceAll(c, `"`, `""`) + `"`
+		values[i] = "quote(" + quoted[i] + ")"
 	}
-	q := fmt.Sprintf(
-		`SELECT '(%s)' FROM "%s";`,
-		strings.Join(columnSelects, ","),
-		tableName,
-	)
-
-	stmt, err := db.Prepare(q)
-	panicIfErr("insert gen prep", err)
-	defer stmt.Close()
-
-	rows, err := stmt.Query()
-	panicIfErr("insert gen query", err)
-	defer rows.Close()
-
-	first_row := rows.Next()
-	if !first_row {
-		//nothing to insert, don't write anything
-		return
+	rows, err := db.QueryStrings(q, fmt.Sprintf(`SELECT '(' || %s || ')' FROM "%s"`, strings.Join(values, " || ', ' || "), table))
+	if err != nil || len(rows) == 0 {
+		return err
 	}
-
-	safeWrite(w, fmt.Sprintf(
-		"INSERT INTO %s(%s) VALUES",
-		tableName,
-		strings.Join(quotedColumnNames, ", "),
-	))
-	var values string
-	err = rows.Scan(&values)
-	panicIfErr("insert gen row scan", err)
-	safeWrite(w, fmt.Sprintf("    %s", values))
-
-	for rows.Next() {
-		safeWrite(w, ",\n")
-		err = rows.Scan(&values)
-		panicIfErr("insert gen row scan", err)
-		safeWrite(w, fmt.Sprintf("    %s", values))
-	}
-	safeWrite(w, ";\n")
-}
-
-func userVersion(db *sql.DB) uint8 {
-	q := `PRAGMA user_version;`
-	stmt, err := db.Prepare(q)
-	panicIfErr("column prep", err)
-	defer stmt.Close()
-
-	rows, err := stmt.Query()
-	panicIfErr("column query", err)
-	defer rows.Close()
-
-	var userVersion uint8
-	for rows.Next() {
-		err = rows.Scan(&userVersion)
-		panicIfErr("column scan", err)
-	}
-	panicIfErr("schema rows", rows.Err())
-	return userVersion
-}
-
-func columnNames(db *sql.DB, tableName string) []string {
-	q := `PRAGMA table_info("` + tableName + `")`
-	stmt, err := db.Prepare(q)
-	panicIfErr("column prep", err)
-	defer stmt.Close()
-
-	rows, err := stmt.Query()
-	panicIfErr("column query", err)
-	defer rows.Close()
-
-	columnNames := []string{}
-	var cid uint8
-	var name string // what we actually care about
-	var colType string
-	var notNull bool
-	var defaultValue interface{}
-	var pk uint8
-	for rows.Next() {
-		err = rows.Scan(&cid, &name, &colType, &notNull, &defaultValue, &pk)
-		panicIfErr("column scan", err)
-		columnNames = append(columnNames, name)
-	}
-	panicIfErr("schema rows", rows.Err())
-	return columnNames
-}
-
-type schema struct {
-	Name string
-	Type string
-	Sql  string
-}
-
-func getSchemas(db *sql.DB, q string) []schema {
-	stmt, err := db.Prepare(q)
-	panicIfErr("schema prep", err)
-	defer stmt.Close()
-
-	rows, err := stmt.Query()
-	panicIfErr("schema query", err)
-	defer rows.Close()
-
-	schemas := []schema{}
-	for rows.Next() {
-		s := schema{}
-		err = rows.Scan(&s.Name, &s.Type, &s.Sql)
-		panicIfErr("schema scan", err)
-		schemas = append(schemas, s)
-	}
-	panicIfErr("schema rows", rows.Err())
-
-	return schemas
+	fmt.Fprintf(w, "INSERT INTO %s (%s) VALUES\n    %s;\n", table, strings.Join(quoted, ", "), strings.Join(rows, ",\n    "))
+	return nil
 }
