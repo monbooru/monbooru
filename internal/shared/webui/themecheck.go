@@ -216,7 +216,7 @@ func cssTokens(css string) ([]cssToken, error) {
 			s, j := name(i + 1)
 			out = append(out, cssToken{"at", s, line})
 			i = j
-		case isName(c) || c == '\\':
+		case isName(c) || c == '\\' && at(i+1) != '\n':
 			s, j := name(i)
 			if at(j) == '(' {
 				kind := "function"
