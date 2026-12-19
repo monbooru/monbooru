@@ -203,7 +203,7 @@ func TestEnrichIsNotAContract2Plugins(t *testing.T) {
 	wantSources(t, e.sources(t, id), map[string]string{"a": "danbooru"})
 }
 
-func TestACallTakesOffWhatItsOwnSourceGave(t *testing.T) {
+func TestAPluginTakesOffWhatItsOwnSourceGave(t *testing.T) {
 	e := sourceEnv(t)
 	e.cfg.Auth.Tokens[len(e.cfg.Auth.Tokens)-4].Scopes = []string{config.ScopeRead, config.ScopeWrite}
 	id := e.createTestImage(t, "a.png", 12, 10)
@@ -226,19 +226,11 @@ func TestACallTakesOffWhatItsOwnSourceGave(t *testing.T) {
 		t.Errorf("%d of its tags are still on the image", n)
 	}
 
-	for body, code := range map[string]string{
-		`{"remove":["edited"]}`:                               "invalid_request",
-		`{"remove":["edited"],"tags":["new"],"via":" "}`:      "invalid_request",
-		`{"remove":["stays"],"via":"plugin:quality"}`:         "reserved_source",
-		`{"remove":["mine"],"tags":["new"],"via":"user"}`:     "reserved_source",
-		`{"remove":["mine"],"tags":["new"],"via":"MonBooru"}`: "reserved_source",
-	} {
-		wantIn(t, post("simple-edit", body, http.StatusUnprocessableEntity), code)
+	for _, body := range []string{`{"remove":["edited"]}`, `{"remove":["edited"],"tags":["new"],"via":"simple-edit"}`, `{"remove":["mine"],"via":"user"}`} {
+		for _, caller := range []string{"simple-edit", "monloader", testAPIToken} {
+			wantIn(t, post(caller, body, http.StatusForbidden), "no_plugin")
+		}
 	}
-	wantSources(t, e.sources(t, id), left)
-
-	post("simple-edit", `{"remove":["edited"],"via":"simple-edit"}`, http.StatusOK)
-	delete(left, "edited")
 	wantSources(t, e.sources(t, id), left)
 
 	post("quality", `{"tags":["stays"],"remove":["stays"]}`, http.StatusOK)
@@ -247,5 +239,5 @@ func TestACallTakesOffWhatItsOwnSourceGave(t *testing.T) {
 	post(testAPIToken, `{"tags":["artist:stays"],"via":"ci"}`, http.StatusOK)
 	wantIn(t, post("quality", `{"tags":["new"],"remove":["stays"]}`, http.StatusConflict), "use category:name")
 	post("quality", `{"remove":["general:stays"]}`, http.StatusOK)
-	wantSources(t, e.sources(t, id), map[string]string{"stays": "ci", "sharp": "plugin:quality", "shared": "simple-edit", "mine": "user"})
+	wantSources(t, e.sources(t, id), map[string]string{"stays": "ci", "sharp": "plugin:quality", "shared": "simple-edit", "edited": "simple-edit", "mine": "user"})
 }

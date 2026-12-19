@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
@@ -288,5 +289,12 @@ func transferProvenance(srcCx, dstCx gallery.Handle, srcID, dstID int64, note, o
 		                   is_favorited = MAX(is_favorited, ?) WHERE id = ?`, note, originalSource, isFav, dstID); err != nil {
 		return err
 	}
-	return gallery.CopyPluginData(srcCx.DB, dstCx.DB, srcID, dstID)
+	left, err := gallery.CopyPluginData(srcCx.DB, dstCx.DB, srcID, dstID)
+	if err != nil {
+		logx.Warnf("transfer: image %d: plugin data: %v", srcID, err)
+	}
+	if len(left) > 0 {
+		logx.Warnf("transfer: image %d: plugin data left behind, its plugin keeps %d keys there already: %s", srcID, gallery.MaxPluginDataKeys, strings.Join(left, ", "))
+	}
+	return nil
 }

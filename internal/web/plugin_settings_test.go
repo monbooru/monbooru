@@ -223,6 +223,41 @@ func TestASecretIsNeverShownAgain(t *testing.T) {
 	wantNotIn(t, dialog(t, srv, "quality", "settings"), "Replace")
 }
 
+func TestASecretNeverSavedKeepsItsDefault(t *testing.T) {
+	srv := pluginServer(t)
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+`
+[settings.key]
+type = "secret"
+label = "Key"
+default = "shipped"
+required = true
+[settings.other]
+type = "secret"
+label = "Other"
+`)
+	enable(t, srv, "quality")
+	plugintest.WaitRun(t, folder, 1)
+	for i, tc := range []struct {
+		form  url.Values
+		key   string
+		saved map[string]any
+	}{
+		{url.Values{"replace_key": {"0"}, "replace_other": {"1"}}, "shipped", map[string]any{}},
+		{url.Values{"replace_key": {"1"}, "replace_other": {"1"}}, "shipped", map[string]any{}},
+		{url.Values{"replace_key": {"1"}, "set_key": {"mine"}}, "mine", map[string]any{"key": "mine"}},
+		{url.Values{"replace_key": {"0"}}, "mine", map[string]any{"key": "mine"}},
+		{url.Values{"replace_key": {"1"}}, "shipped", map[string]any{}},
+	} {
+		wantIn(t, save(t, srv, tc.form), "Settings of quality saved.")
+		if got := sent(t, folder, i+2); got["key"] != tc.key || got["other"] != "" {
+			t.Errorf("%v sent %v", tc.form, got)
+		}
+		if p, _ := srv.plugin("quality"); !reflect.DeepEqual(p.Settings, tc.saved) {
+			t.Errorf("%v saved %v, want %v", tc.form, p.Settings, tc.saved)
+		}
+	}
+}
+
 func TestAnUpdateKeepsTheSettingsItStillHas(t *testing.T) {
 	srv, folder := settingsServer(t)
 	save(t, srv, settingsForm("replace_key", "1", "set_key", "kept", "set_below", "5000"))

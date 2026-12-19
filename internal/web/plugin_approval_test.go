@@ -106,12 +106,42 @@ func TestAnUpdateThatAsksForMoreWaitsForEnable(t *testing.T) {
 	}
 }
 
+func TestTheFirstPageOfItsOwnIsSomethingToApprove(t *testing.T) {
+	srv := pluginServer(t)
+	const button = "[[slot]]\nid = \"go\"\nslot = \"tag-actions\"\nlabel = \"Go\"\nmode = \"relay\"\npath = \"/go\"\n"
+	const box = "[[slot]]\nid = \"box\"\nslot = \"tag-panel\"\nlabel = \"Box\"\npath = \"/box\"\n"
+	const note = "Its pages run inside monbooru with your session."
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button)
+	wantNotIn(t, dialog(t, srv, "quality", "enable"), note)
+	enable(t, srv, "quality")
+	plugintest.WaitRun(t, folder, 1)
+
+	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button+box)
+	w := postForm(t, srv, "/settings/plugins/quality/restart", url.Values{})
+	wantIn(t, w.Body.String(), "managed - asks for more: pages of its own")
+	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
+		t.Errorf("block = %+v", p)
+	}
+	_, more, _ := strings.Cut(dialog(t, srv, "quality", "enable"), `id="plugin-more"`)
+	more, all, _ := strings.Cut(more, `id="plugin-asks"`)
+	for _, want := range []string{"pages of its own", note} {
+		wantIn(t, more, want)
+	}
+	wantIn(t, all, note)
+	enable(t, srv, "quality")
+	plugintest.WaitRun(t, folder, 2)
+
+	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button+box+"[[slot]]\nid = \"page\"\nslot = \"nav\"\nlabel = \"Page\"\npath = \"/\"\n")
+	mustCode(t, postForm(t, srv, "/settings/plugins/quality/restart", url.Values{}), http.StatusOK)
+	plugintest.WaitRun(t, folder, 3)
+}
+
 func TestAnUpdateThatAsksForLessAppliesAtOnce(t *testing.T) {
 	srv := pluginServer(t)
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
-	plugintest.Write(t, srv.pluginsDir(), "quality", "contract = 2\nversion = \"0.2.0\"\n[[slot]]\nid = \"page\"\nslot = \"nav\"\nlabel = \"Quality\"\npath = \"/\"\n")
+	plugintest.Write(t, srv.pluginsDir(), "quality", "contract = 2\nversion = \"0.2.0\"\n[[slot]]\nid = \"page\"\nslot = \"status\"\npath = \"/s\"\n")
 	mustCode(t, postForm(t, srv, "/settings/plugins/quality/restart", url.Values{}), http.StatusOK)
 	plugintest.WaitRun(t, folder, 2)
 	p, _ := srv.plugin("quality")

@@ -15,7 +15,8 @@ func seedData(t *testing.T) *db.DB {
 	seedVisibleRows(t, database, 5)
 	mustExec(t, database.Write, `INSERT INTO image_plugin_data (image_id, plugin, key, num, text) VALUES
 		(1, 'p', 'k', 0.5, NULL), (2, 'p', 'k', 3, NULL), (3, 'p', 'k', 2, NULL),
-		(4, 'p', 'verdict', NULL, 'Very Blurry'), (1, 'other', 'k', 9, NULL)`)
+		(4, 'p', 'verdict', NULL, 'Very Blurry'), (1, 'other', 'k', 9, NULL),
+		(1, 'p', 'year', 2024, NULL), (2, 'p', 'year', NULL, '2024'), (3, 'p', 'year', NULL, '1..3'), (4, 'p', 'year', 2, NULL), (5, 'p', 'year', NULL, '>1')`)
 	return database
 }
 
@@ -50,6 +51,15 @@ func TestDataFilter(t *testing.T) {
 		"data:other.k:>1":                       {1},
 		`data:p.verdict:"very blurry"`:          {4},
 		"data:p.verdict:blurry":                 {},
+		"data:p.year:2024":                      {1, 2},
+		"data:p.year:=2024":                     {1, 2},
+		`data:p.year:"2024"`:                    {2},
+		`data:p.year:"1..3"`:                    {3},
+		`data:p.year:">1"`:                      {5},
+		"data:p.year:>1":                        {1, 4},
+		"data:p.year:1..3":                      {4},
+		"-data:p.year:2024":                     {3, 4, 5},
+		"data:p.year:2024 data:p.k:>1":          {2},
 		"data:p.k:>abc":                         {},
 		"data:p.k:":                             {},
 		"data:p.missing":                        {},

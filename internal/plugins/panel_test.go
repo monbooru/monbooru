@@ -45,7 +45,11 @@ func TestABlockThatDoesNotReadIsLeftOutAlone(t *testing.T) {
 	for name, tc := range map[string]struct{ block, why string }{
 		"dots":            {path("/../x"), "leaves the plugin's own pages"},
 		"escaped dots":    {path("/%2e%2e/x"), "leaves the plugin's own pages"},
-		"escaped slash":   {path("/a%2Fb"), "leaves the plugin's own pages"},
+		"dots in slashes": {path("/x/%2F..%2Fy"), "leaves the plugin's own pages"},
+		"all escaped":     {path("/x/%2f%2E%2e%2Fy"), "leaves the plugin's own pages"},
+		"a backslash":     {path("/x%5C..%2Fy"), "leaves the plugin's own pages"},
+		"dots in a query": {path("/x?u=..%2Fy"), "leaves the plugin's own pages"},
+		"half an escape":  {path("/x%2"), "invalid URL escape"},
 		"two slashes":     {path("//evil.example"), "leaves the plugin's own pages"},
 		"another site":    {path("https://evil.example"), "must start with /"},
 		"no path":         {`{"button":"go","mode":"relay"}`, "it needs a path"},

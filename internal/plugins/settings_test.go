@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -124,6 +125,27 @@ func TestTheTailHoldsTheLastLinesWithNoSecret(t *testing.T) {
 	}
 	if s.Tail("nobody") != nil {
 		t.Error("a plugin that never ran has output")
+	}
+}
+
+func TestASecretIsMaskedHoweverItIsSpelled(t *testing.T) {
+	const secret = `pa"ss\é<😀`
+	s, _ := newTestSupervisor(t)
+	s.Secrets = func(string) []string { return []string{"pa", secret, ""} }
+	for _, line := range []string{secret, `pa\"ss\\é<😀`, `pa\"ss\\é\u003c😀`, `pa\"ss\\\u00e9<\ud83d\ude00`, fmt.Sprintf("%q", secret)[1 : len(fmt.Sprintf("%q", secret))-1]} {
+		if got := s.Mask("q", "a "+line+" b"); got != "a *** b" {
+			t.Errorf("%s reads %s", line, got)
+		}
+	}
+	p := NewPeers(func() string { return "" }, make(chan struct{}))
+	p.Secrets = s.Secrets
+	err := p.MaskError("q", fmt.Errorf("%w: %q", context.DeadlineExceeded, secret))
+	if !errors.Is(err, context.DeadlineExceeded) || err.Error() != `context deadline exceeded: "***"` || p.MaskError("q", nil) != nil {
+		t.Errorf("masked = %v", err)
+	}
+	p.Note("q", "x", errors.New("odd "+secret))
+	if f, _ := p.Fault("q"); f.Text != "odd ***" {
+		t.Errorf("fault = %+v", f)
 	}
 }
 

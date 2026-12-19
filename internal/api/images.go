@@ -1461,6 +1461,10 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 			"`tags`, `items` or `remove` is required and must contain at least one name")
 		return
 	}
+	if len(body.Remove) > 0 && !plugins.Contract2(plugins.TokenOf(r)) {
+		contract.WriteError(w, http.StatusForbidden, "no_plugin", "`remove` takes off a contract 2 plugin's own tags: DELETE /images/{id}/tags takes off any")
+		return
+	}
 	for _, it := range body.Items {
 		if err := it.check(); err != nil {
 			contract.WriteError(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
@@ -1476,9 +1480,6 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(body.Remove) > 0 {
-		if !sourceToRemove(w, via) {
-			return
-		}
 		tagIDs, ok := h.resolveImageTagIDs(w, g, id, body.Remove)
 		if !ok {
 			return

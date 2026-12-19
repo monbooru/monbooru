@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/models"
 )
 
 func TestTransferOneImage_CopiesFullRecord(t *testing.T) {
@@ -723,5 +726,36 @@ func TestTransferOneImage_CarriesPluginData(t *testing.T) {
 	}
 	if n := countRows(t, dst.DB, "image_plugin_data WHERE (key = 'score' AND num = 0.5) OR (key = 'verdict' AND text = 'sharp')"); n != 2 {
 		t.Errorf("the copy holds %d of the two values", n)
+	}
+}
+
+func TestAMoveLeavesThePluginDataTheTargetHasNoRoomFor(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	src, dst := newGalleryPair(t)
+	img := seedRichImage(t, src)
+	held := writeImage(t, dst, "held.png", makePNGBytes(t, 8, 8, 1, 2, 3))
+	values := map[int64]models.DataValue{held.ID: {Text: new("v")}}
+	for i := range gallery.MaxPluginDataKeys - 1 {
+		if _, err := gallery.SetPluginData(dst.DB, "notes", fmt.Sprintf("k%d", i), values); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := src.DB.Write.Exec(`INSERT INTO image_plugin_data (image_id, plugin, key, num, text)
+		VALUES (?1, 'notes', 'a_new', NULL, 'x'), (?1, 'notes', 'b_new', NULL, 'x'), (?1, 'notes', 'k0', NULL, 'x'), (?1, 'other', 'c', NULL, 'x')`, img.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, src.DB, "images"); n != 0 {
+		t.Errorf("the source still holds %d images", n)
+	}
+	if n := countRows(t, dst.DB, "image_plugin_data WHERE text = 'x' AND (plugin = 'other' OR key IN ('a_new', 'k0'))"); n != 3 {
+		t.Errorf("%d of the three values that fit were copied", n)
+	}
+	if got := buf.String(); !strings.Contains(got, "notes.b_new") || strings.Contains(got, "notes.a_new") {
+		t.Errorf("log = %s", got)
 	}
 }

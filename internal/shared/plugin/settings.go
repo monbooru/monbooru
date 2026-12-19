@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -229,7 +228,10 @@ func (s Setting) Value(v any) (any, error) {
 	}
 	if s.Pattern != "" {
 		if ok, err := regexp.MatchString(s.Pattern, text); err != nil || !ok {
-			return nil, errors.New(cmp.Or(s.Hint, "it must match "+s.Pattern))
+			if s.Hint != "" {
+				return nil, errors.New("it does not fit what the hint asks")
+			}
+			return nil, errors.New("it must match " + s.Pattern)
 		}
 	}
 	return text, nil

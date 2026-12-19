@@ -41,6 +41,7 @@ func (s *Server) sendSettings(name string) {
 		return
 	}
 	err := plugins.CallSettings(context.Background(), name, base, p.PeerToken, plugins.Values(m, p.Settings))
+	err = s.peers.MaskError(name, err)
 	if s.pluginBase(p) != base {
 		return
 	}
@@ -175,10 +176,17 @@ func (s *Server) readSettings(r *http.Request, m plugin.Manifest, saved map[stri
 			}
 			v = n
 		case plugin.TypeSecret:
-			v = r.FormValue("set_" + set.Key)
+			text := r.FormValue("set_" + set.Key)
+			kept, held := saved[set.Key].(string)
 			if r.FormValue("replace_"+set.Key) != "1" {
-				v, _ = saved[set.Key].(string)
+				text = kept
 			}
+			// Left out, its default stays in force: the form never shows it.
+			byDefault, _ := set.Default.(string)
+			if text == "" && (set.Required && byDefault != "" || !set.Required && !held) {
+				continue
+			}
+			v = text
 		}
 		v, err := set.Value(v)
 		if err != nil {

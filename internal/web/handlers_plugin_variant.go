@@ -83,6 +83,7 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.peers.Want(plan.name, plan.gallery, plan.image)()
 	v, err := plugins.CallVariant(forViewer(r).Context(), plan.name, plan.target, plan.token)
+	err = s.peers.MaskError(plan.name, err)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -104,7 +105,7 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", strconv.FormatInt(v.Length, 10))
 		}
 		if _, err := io.Copy(w, v.Body); err != nil && r.Context().Err() == nil {
-			logx.Warnf("plugin %s: copy of image %d cut short: %v", plan.name, plan.image, err)
+			logx.Warnf("plugin %s: copy of image %d cut short: %v", plan.name, plan.image, s.peers.MaskError(plan.name, err))
 		}
 	}
 }
@@ -118,7 +119,7 @@ func (s *Server) pluginVariantLeave(w http.ResponseWriter, r *http.Request) {
 	// The page that left may be gone before the plugin has heard.
 	err := plugins.LeaveVariant(context.WithoutCancel(forViewer(r).Context()), plan.name, plan.target, plan.token)
 	if err != nil {
-		logx.Debugf("plugin %s: leaving image %d: %v", plan.name, plan.image, err)
+		logx.Debugf("plugin %s: leaving image %d: %v", plan.name, plan.image, s.peers.MaskError(plan.name, err))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

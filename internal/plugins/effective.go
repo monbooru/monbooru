@@ -139,15 +139,15 @@ func (e Effective) FromRegistry() bool {
 // More is what the folder asks beyond what was approved. Only an approved
 // plugin, or one still marked to run, has something to compare with: a new
 // folder asks for everything at its first Enable.
-func (e Effective) More() plugin.Asks {
+func (e Effective) More() Asks {
 	if !e.Contract2() {
-		return plugin.Asks{}
+		return Asks{}
 	}
 	approved, ok := e.Approved()
 	if !ok && !e.Enabled {
-		return plugin.Asks{}
+		return Asks{}
 	}
-	return e.Launch.Manifest.Asks().Beyond(approved.Asks())
+	return AsksOf(e.Launch.Manifest).Beyond(AsksOf(approved))
 }
 
 // Seen names what the operator reads before an Enable, so that a folder that

@@ -228,7 +228,7 @@ func (s *Server) pluginEnableDialog(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"Name": e.Name, "About": e.Launch.Manifest.Description, "Command": e.CommandLine(), "All": all,
 		"Warnings": e.Launch.Warnings, "Seen": e.Seen()}
 	if _, approved := e.Approved(); approved && !more.Empty() {
-		data["More"] = plugins.Asked(more)
+		data["More"] = plugins.ConsentMore(more)
 	}
 	s.renderTemplate(w, "partials/plugin_enable_dialog.html", data)
 }

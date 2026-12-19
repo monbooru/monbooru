@@ -74,6 +74,7 @@ func (s *Server) pluginPanel(w http.ResponseWriter, r *http.Request) {
 	v := &plan.view
 	if plan.target != "" {
 		panel, err := plugins.CallPanel(forViewer(r).Context(), v.Plugin, plan.target, plan.token)
+		err = s.peers.MaskError(v.Plugin, err)
 		if errors.Is(r.Context().Err(), context.Canceled) {
 			return
 		}
@@ -184,7 +185,7 @@ func (s *Server) drawPanel(r *http.Request, v *panelView, p *plugins.Panel) {
 		case "button":
 			btn := panelButton{Label: b.Text, Confirm: b.Confirm}
 			if b.Mode == plugin.ModeOpen {
-				btn.Href = pluginMountBase(v.Plugin) + b.Path
+				btn.Href = pluginMountBase(v.Plugin) + plugin.Substitute(b.Path, nil)
 			} else {
 				btn.Handle = s.peers.Seal(v.Plugin, v.ID, plugins.Action{Path: b.Path, Label: b.Text})
 			}

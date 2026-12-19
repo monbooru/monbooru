@@ -126,6 +126,9 @@ func (h *Handler) collectionJob(w http.ResponseWriter, g *library.Gallery, name,
 // maxBatchIDs bounds the ids one call writes without a job.
 const maxBatchIDs = 1000
 
+// maxPosition leaves room for a batch after it.
+const maxPosition = 1_000_000_000
+
 func checkBatchIDs(w http.ResponseWriter, ids []int64) bool {
 	if len(ids) == 0 || len(ids) > maxBatchIDs {
 		contract.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("ids: want 1 to %d image ids", maxBatchIDs))
@@ -144,6 +147,10 @@ func (h *Handler) addCollectionImages(w http.ResponseWriter, r *http.Request) {
 		Position *int    `json:"position"`
 	}
 	if !contract.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
+		return
+	}
+	if body.Position != nil && (*body.Position < 1 || *body.Position > maxPosition) {
+		contract.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("position must be 1 to %d", maxPosition))
 		return
 	}
 	if serverError(w, g.Edit(func(d *db.DB) error {

@@ -361,6 +361,7 @@ func (m *Manifest) contract(r *Report) bool {
 var (
 	idRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 	keyRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	oddRe = regexp.MustCompile(`["<>\\^\x60{|}]|[^\x21-\x7e]`)
 	varRe = regexp.MustCompile(`\{[^}]*\}`)
 )
 
@@ -461,6 +462,12 @@ func (rule slotRule) check(s *Slot) error {
 			return fmt.Errorf("%s has no variable %s", s.Slot, v)
 		}
 	}
+	switch {
+	case strings.Contains(s.Path, "#"):
+		return fmt.Errorf("path %q takes no #", s.Path)
+	case strings.ContainsAny(varRe.ReplaceAllString(s.Path, ""), "{}"):
+		return fmt.Errorf("path %q has a brace without its other half", s.Path)
+	}
 	if s.Media != "" {
 		if !rule.media {
 			return fmt.Errorf("%s takes no media", s.Slot)
@@ -483,8 +490,20 @@ func (rule slotRule) check(s *Slot) error {
 	return nil
 }
 
-// CheckPath holds a plugin's path to its own mount: "" passes.
+// CheckPath holds a manifest's path to the plugin's own mount: "" passes.
 func CheckPath(p string) error {
+	head, _, _ := strings.Cut(p, "?")
+	if strings.Contains(strings.ToLower(head), "%2f") {
+		return errLeaves(p)
+	}
+	return CheckBlockPath(p)
+}
+
+func errLeaves(p string) error { return fmt.Errorf("path %q leaves the plugin's own pages", p) }
+
+// CheckBlockPath is CheckPath for a path a panel's block gives, whose values
+// are in it already: a tag's slash comes as %2F.
+func CheckBlockPath(p string) error {
 	low := strings.ToLower(p)
 	switch {
 	case p == "":
@@ -493,15 +512,20 @@ func CheckPath(p string) error {
 		return fmt.Errorf("path %q must start with /", p)
 	case len(p) > MaxPath:
 		return fmt.Errorf("path is %d characters, %d at most", len(p), MaxPath)
-	case strings.Contains(p, ".."), strings.Contains(low, "%2e"), strings.Contains(low, "%2f"), strings.Contains(low, "%5c"),
+	case strings.Contains(p, ".."), strings.Contains(low, "%2e"), strings.Contains(low, "%5c"),
 		strings.Contains(p, `\`), strings.Contains(p, "//"), strings.ContainsFunc(p, func(r rune) bool { return r <= ' ' || r == 0x7f }):
-		return fmt.Errorf("path %q leaves the plugin's own pages", p)
+		return errLeaves(p)
+	}
+	if _, err := url.PathUnescape(p); err != nil {
+		return fmt.Errorf("path %q: %v", p, err)
 	}
 	return nil
 }
 
 // Substitute fills a slot path's variables, each escaped for where it
-// stands: a path segment, or a query value after the "?".
+// stands: a path segment, or a query value after the "?". The rest of the
+// path is escaped where net/url would: it decodes every %2F of a path that
+// holds one character it does not take.
 func Substitute(p string, values map[string]string) string {
 	head, query, hasQuery := strings.Cut(p, "?")
 	fill := func(s string, escape func(string) string) string {
@@ -519,6 +543,7 @@ func Substitute(p string, values map[string]string) string {
 		}
 		return url.PathEscape(v)
 	})
+	out = oddRe.ReplaceAllStringFunc(out, url.PathEscape)
 	if hasQuery {
 		out += "?" + fill(query, url.QueryEscape)
 	}

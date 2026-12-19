@@ -2,6 +2,7 @@ package tags
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/db"
@@ -297,6 +298,57 @@ func TestDropSourceFromImageTags_KeepsWhatOthersStillVouchFor(t *testing.T) {
 	}
 	if onImage(t, database, imgID, shared.ID) {
 		t.Error("shared should be gone once no source vouches for it")
+	}
+}
+
+func TestDropSourceFromImageTags_GivesTheTagToASourceThatRemains(t *testing.T) {
+	database, svc := setupTestDB(t)
+	imgID := insertTestImage(t, database, "drop-name")
+	cat := generalCategoryID(t, svc)
+	const gone = "plugin:quality"
+	for _, tc := range []struct {
+		tag    string
+		others []string
+	}{
+		{"typed", []string{"danbooru", "user"}},
+		{"ui", []string{"user"}},
+		{"tagged", []string{"wd"}},
+	} {
+		tag := mustTag(t, svc, tc.tag, cat)
+		if _, err := svc.AddScoredTags(imgID, []ScoredTag{{TagID: tag.ID, Confidence: new(0.5)}}, gone); err != nil {
+			t.Fatal(err)
+		}
+		for _, source := range tc.others {
+			mustExec(t, database.Write, `INSERT INTO image_tag_sources (image_id, tag_id, source, created_at) VALUES (?, ?, ?, '2000-01-01')`, imgID, tag.ID, source)
+		}
+	}
+	mustExec(t, database.Write, `INSERT INTO image_tagger_runs (image_id, tagger_name, tagged_at) VALUES (?, 'wd', '2000-01-01')`, imgID)
+	mustExec(t, database.Write, `UPDATE image_tags SET stale = 1`)
+	if _, removed, err := svc.DropSourceFromImageTags(imgID, gone, nil); err != nil || removed != 0 {
+		t.Fatalf("removed %d, %v", removed, err)
+	}
+	got, err := db.QueryStrings(database.Read, `SELECT t.name || ': ' || COALESCE(it.tagger_name, '-') || ' ' || it.is_auto || ' ' || COALESCE(it.confidence, '-') || ' ' || it.stale
+		FROM image_tags it JOIN tags t ON t.id = it.tag_id ORDER BY t.name`)
+	if want := []string{"tagged: wd 1 - 0", "typed: danbooru 0 - 0", "ui: - 0 - 0"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("rows = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestDropSourceFromImageTags_LeavesAnotherSourcesRow(t *testing.T) {
+	database, svc := setupTestDB(t)
+	imgID := insertTestImage(t, database, "drop-second")
+	tag := mustTag(t, svc, "shared", generalCategoryID(t, svc))
+	if _, err := svc.AddScoredTags(imgID, []ScoredTag{{TagID: tag.ID, Confidence: new(0.5), IsAuto: true}}, "wd"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AddScoredTags(imgID, []ScoredTag{{TagID: tag.ID, Confidence: new(0.9), IsAuto: true}}, "plugin:quality"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.DropSourceFromImageTags(imgID, "plugin:quality", nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, database, "image_tags WHERE tagger_name = 'wd' AND is_auto = 1 AND confidence = 0.5"); n != 1 {
+		t.Error("the row of the source that stays was touched")
 	}
 }
 

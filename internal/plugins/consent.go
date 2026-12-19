@@ -18,6 +18,27 @@ type Consent struct {
 	Session bool
 }
 
+// Asks is what an operator approves, and what an update can widen.
+type Asks struct {
+	plugin.Asks
+	Pages bool
+}
+
+func AsksOf(m plugin.Manifest) Asks {
+	return Asks{Asks: m.Asks(), Pages: slices.ContainsFunc(m.Slots, hasPage)}
+}
+
+// hasPage counts a panel: an open button can stand in it.
+func hasPage(s plugin.Slot) bool {
+	return s.Mode == plugin.ModeOpen || s.Slot == plugin.SlotNav || IsPanel(s.Slot)
+}
+
+func (a Asks) Beyond(approved Asks) Asks {
+	return Asks{Asks: a.Asks.Beyond(approved.Asks), Pages: a.Pages && !approved.Pages}
+}
+
+func (a Asks) Empty() bool { return a.Asks.Empty() && !a.Pages }
+
 func (Consent) SessionNote() string { return "Its pages run inside monbooru with your session." }
 
 var slotWords = map[string]string{
@@ -44,21 +65,30 @@ func Scopes(m plugin.Manifest) []string {
 }
 
 func ConsentFor(m plugin.Manifest) Consent {
-	c := Asked(m.Asks())
+	c := asked(AsksOf(m))
 	for _, s := range m.Slots {
 		words := slotWords[s.Slot]
 		if s.Label != "" {
 			words = fmt.Sprintf("%q, %s", s.Label, words)
 		}
 		c.Shows = append(c.Shows, words)
-		c.Session = c.Session || s.Mode == plugin.ModeOpen || s.Slot == plugin.SlotNav
 	}
 	return c
 }
 
-// Asked is the part of a Consent an update can widen.
-func Asked(a plugin.Asks) Consent {
-	var c Consent
+const pagesWords = "pages of its own"
+
+// ConsentMore is what an update adds to a Consent.
+func ConsentMore(a Asks) Consent {
+	c := asked(a)
+	if a.Pages {
+		c.Shows = []string{pagesWords}
+	}
+	return c
+}
+
+func asked(a Asks) Consent {
+	c := Consent{Session: a.Pages}
 	for _, g := range plugin.Grants {
 		if slices.Contains(a.Grants, g) {
 			c.May = append(c.May, plugin.GrantWords[g])
@@ -74,8 +104,12 @@ func Asked(a plugin.Asks) Consent {
 }
 
 // Names spells what is asked in the manifest's own words.
-func Names(a plugin.Asks) string {
-	return strings.Join(slices.Concat(a.Grants, a.Models, a.Events), ", ")
+func Names(a Asks) string {
+	names := slices.Concat(a.Grants, a.Models, a.Events)
+	if a.Pages {
+		names = append(names, pagesWords)
+	}
+	return strings.Join(names, ", ")
 }
 
 type ConsentLine struct {

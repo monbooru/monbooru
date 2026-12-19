@@ -2,8 +2,12 @@ package web
 
 import (
 	"fmt"
+	"html"
 	"io"
+	"log"
+	"net"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -46,7 +50,7 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 		{"tags":["known_tag","nobody_knows"],"label":"Would add"},
 		{"images":[%d,9999]},
 		{"button":"view","mode":"open","path":"/view/12"},{"button":"drop","mode":"relay","path":"/drop","confirm":"Drop the copy?"},
-		{"form":[{"key":"below","type":"int","label":"Below","value":1600}],"submit":"Save","path":"/save"},
+		{"form":[{"key":"below","type":"int","label":"Below","value":1600},{"key":"pass","type":"secret","label":"Pass","value":"given"},{"key":"pin","type":"secret","label":"Pin"}],"submit":"Save","path":"/save"},
 		{"text":"<img src=x onerror=alert(1)>"}]}`, id))
 	w := do(srv, "GET", panelURL(id))
 	mustCode(t, w, http.StatusOK)
@@ -72,9 +76,9 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 		t.Fatal("the form has no handle")
 	}
 	f.answer = nil
-	relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_below=640&handle=%s", id, handle[1]))
+	relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_below=640&replace_pass=0&replace_pin=1&handle=%s", id, handle[1]))
 	call := f.last(t)
-	if form, _ := call.Body["form"].(map[string]any); call.Path != "/save" || call.Body["button"] != "Save" || form["below"] != float64(640) {
+	if form, _ := call.Body["form"].(map[string]any); call.Path != "/save" || call.Body["button"] != "Save" || form["below"] != float64(640) || form["pass"] != "given" || form["pin"] != "" {
 		t.Errorf("the form relayed %+v", call)
 	}
 	n := len(f.seen())
@@ -189,4 +193,80 @@ func TestAStartingPluginsPanelWaitsForItsHello(t *testing.T) {
 	wantIn(t, body, `<p class="field-hint">`+plugins.Starting+`</p>`)
 	wantIn(t, body, "plugin-off")
 	wantIn(t, body, `data-refresh="2"`)
+}
+
+func TestASlashInABlocksPathReachesThePluginEscaped(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
+	f := addFakePlugin(t, srv, "quality", boxSlot)
+	for path, want := range map[string]string{
+		"/add/fate%2Fstay_night": "/add/fate%2Fstay_night",
+		"/add?tag=a%2Fb":         "/add?tag=a%2Fb",
+		"/x/%2Fy":                "/x/%2Fy",
+		"/x/%2f%2fevil.example/": "/x/%2f%2fevil.example/",
+		"/add/é%2Fb":             "/add/%C3%A9%2Fb",
+		"/add/a|b%2Fc":           "/add/a%7Cb%2Fc",
+		"/add/{z}%2Fc":           "/add/%7Bz%7D%2Fc",
+	} {
+		answerWith(f, http.StatusOK, fmt.Sprintf(`{"blocks":[{"button":"go","mode":"relay","path":%q},{"button":"see","mode":"open","path":%q},{"form":[{"key":"a","type":"text","label":"A"}],"submit":"Save","path":%q}]}`, path, path, path))
+		body := do(srv, "GET", panelURL(id)).Body.String()
+		handles := regexp.MustCompile(`data-handle="([^"]+)"`).FindAllStringSubmatch(body, -1)
+		href := regexp.MustCompile(`data-href="([^"]+)"`).FindStringSubmatch(body)
+		if len(handles) != 2 || href == nil {
+			t.Fatalf("%s: the box is %s", path, body)
+		}
+		f.answer = nil
+		for _, h := range handles {
+			relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_a=x&handle=%s", id, h[1]))
+			if call := f.last(t); call.Method != "POST" || call.Path != want {
+				t.Errorf("%s relayed to %s %s, want %s", path, call.Method, call.Path, want)
+			}
+		}
+		wantCode(t, do(srv, "GET", html.UnescapeString(href[1])), http.StatusOK)
+		if call := f.last(t); call.Method != "GET" || call.Path != want {
+			t.Errorf("%s opened %s %s, want %s", path, call.Method, call.Path, want)
+		}
+	}
+}
+
+func TestAFailedCallCarriesNoSecret(t *testing.T) {
+	var buf syncBuffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
+	f := addFakePlugin(t, srv, "quality", boxSlot+`,{"id":"go","slot":"detail-actions","label":"Go","mode":"relay","path":"/go"}`)
+	srv.cfgMu.Lock()
+	srv.cfg.Plugins[0].PeerToken = `open"sesame`
+	srv.cfgMu.Unlock()
+	answerWith(f, http.StatusOK, `{"blocks":[{"button":"x","mode":"open\"sesame","path":"/x"}]}`)
+	page := do(srv, "GET", panelURL(id)).Body.String() + do(srv, "GET", "/settings").Body.String()
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	go func() {
+		for {
+			c, err := raw.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Read(make([]byte, 4096))
+			_, _ = io.WriteString(c, "HTTP/1.1 500 open\"sesame\r\nContent-Length: 0\r\n\r\n")
+			_ = c.Close()
+		}
+	}()
+	srv.cfgMu.Lock()
+	srv.cfg.Auth.Tokens[len(srv.cfg.Auth.Tokens)-1].PeerURL = "http://" + raw.Addr().String()
+	srv.cfgMu.Unlock()
+	answer := relay(srv, fmt.Sprintf("plugin=quality&button=go&ids=%d", id)).Header().Get("HX-Trigger")
+	page += do(srv, "GET", "/settings").Body.String()
+	wantIn(t, page, "box box: block 1 left out")
+	wantIn(t, page, "relay Go")
+	for where, text := range map[string]string{"page": page, "log": buf.String(), "flash": answer} {
+		if strings.Contains(text, "sesame") || !strings.Contains(text, "***") {
+			t.Errorf("%s: %s", where, text)
+		}
+	}
 }

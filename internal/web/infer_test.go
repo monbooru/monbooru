@@ -160,7 +160,7 @@ func TestAnInferThatCannotBeTakenSaysWhy(t *testing.T) {
 	refusedWith(t, send(srv, "POST", "/api/v1/infer?gallery=none", bearer, fmt.Appendf(nil, `{"model":%q,"image_id":%d}`, x4, ok)), http.StatusBadRequest, "invalid_gallery")
 	large := askInfer(srv, bearer, x4, wide)
 	refusedWith(t, large, http.StatusRequestEntityTooLarge, "too_large")
-	wantIn(t, large.Body.String(), "the picture is 2049x2, and 4x takes 2048 px a side at most")
+	wantIn(t, large.Body.String(), `"error":"the picture is 2049x2, and 4x takes 2048 px a side at most"`)
 	refusedWith(t, sendInferFile(t, srv, bearer, x4, strings.NewReader("PK\x03\x04 a zip")), http.StatusUnsupportedMediaType, "unsupported_type")
 	refusedWith(t, sendInferFile(t, srv, bearer, x4, strings.NewReader("text")), http.StatusUnsupportedMediaType, "unsupported_type")
 	refusedWith(t, sendInferFile(t, srv, bearer, x4, strings.NewReader("\x89PNG\r\n\x1a\n cut")), http.StatusUnprocessableEntity, "unreadable_picture")

@@ -736,7 +736,7 @@ func buildSpec(baseURL string) map[string]any {
 						"remove": map[string]any{
 							"type":        "array",
 							"items":       map[string]any{"type": "string"},
-							"description": "Tag names to take off before the adds, each only as far as the caller's own source gave it: via, which is then required, or plugin:NAME for a contract 2 plugin. A tag another source gives too stays",
+							"description": "For the token of a contract 2 plugin alone: tag names to take off before the adds, each only as far as its own source, plugin:NAME, gave it. A tag another source gives too stays",
 						},
 						"via": map[string]any{
 							"type":        "string",
@@ -745,8 +745,9 @@ func buildSpec(baseURL string) map[string]any {
 					})),
 					map[string]any{
 						"400": resp("Invalid request (invalid JSON, no tags, or a malformed via)", "#/components/schemas/Error"),
+						"403": resp("remove on a token that is no contract 2 plugin's (no_plugin)", "#/components/schemas/Error"),
 						"404": resp("Image not found", "#/components/schemas/Error"),
-						"422": resp("An item without a name, with is_auto and no confidence, or with one outside 0 to 1; or a via that starts with plugin: or automation:, which names a tag source of theirs (reserved_source); or remove without a via, or with user, ptr or monbooru as via (reserved_source)", "#/components/schemas/Error"),
+						"422": resp("An item without a name, with is_auto and no confidence, or with one outside 0 to 1; or a via that starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
 						"409": resp("A name in remove matches more than one tag on the image: name it category:name", "#/components/schemas/Error"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 						"200": map[string]any{
@@ -1238,11 +1239,11 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
 					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
 						"ids":      idListSchema("Image ids; an unknown one is skipped"),
-						"position": map[string]any{"type": "integer", "description": "Where the first id goes, the others after it in the order given; a member already there moves. Omitted, a new member has no position and a present one keeps its own"},
+						"position": map[string]any{"type": "integer", "minimum": 1, "maximum": maxPosition, "description": "Where the first id goes, the others after it in the order given; a member already there moves. Omitted, a new member has no position and a present one keeps its own"},
 					})),
 					map[string]any{
 						"200": resp("The collection, with its new count", "#/components/schemas/Collection"),
-						"400": resp("No ids, or over 1000", "#/components/schemas/Error"),
+						"400": resp("No ids, or over 1000; a position out of bounds", "#/components/schemas/Error"),
 						"404": resp("Unknown collection", "#/components/schemas/Error"),
 					}),
 				"delete": opBody("Take images out of a collection", "removeCollectionImages",

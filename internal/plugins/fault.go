@@ -18,11 +18,15 @@ type Fault struct {
 // Note keeps why a call failed for the plugin's row. A nil err clears what
 // the same call left there.
 func (p *Peers) Note(name, call string, err error) {
+	var text string
+	if err != nil {
+		text = p.Mask(name, faultText(err))
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	switch {
 	case err != nil:
-		p.faults[name] = Fault{At: time.Now(), Call: call, Text: faultText(err)}
+		p.faults[name] = Fault{At: time.Now(), Call: call, Text: text}
 	case p.faults[name].Call == call:
 		delete(p.faults, name)
 	}

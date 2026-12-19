@@ -64,6 +64,7 @@ func (p *Peers) AskStatuses(ctx context.Context, c *config.Config, name string) 
 		}
 		wg.Go(func() {
 			s, err := callStatus(ctx, d.Plugin.Name, base+d.Slot.Path, d.Plugin.PeerToken)
+			err = p.MaskError(d.Plugin.Name, err)
 			if err != nil {
 				logx.Debugf("plugin %s: status: %v", d.Plugin.Name, err)
 				s = Status{Plugin: d.Plugin.Name, Level: LevelOff, Text: "no answer"}

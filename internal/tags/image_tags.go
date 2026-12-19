@@ -749,6 +749,18 @@ func (s *Service) DropSourceFromImageTags(imageID int64, source string, tagIDs [
 			append([]any{imageID, source}, ids...)...); err != nil {
 			return err
 		}
+		// The row goes to the first of the sources that remain, a tagger's
+		// when it ran on the image; what only the dropped one said goes.
+		if _, err := tx.Exec(
+			`UPDATE image_tags SET tagger_name = NULLIF(next.source, 'user'), confidence = NULL, stale = 0,
+			        is_auto = EXISTS (SELECT 1 FROM image_tagger_runs r WHERE r.image_id = image_tags.image_id AND r.tagger_name = next.source)
+			   FROM (SELECT tag_id, source, MIN(created_at || ' ' || source) FROM image_tag_sources
+			          WHERE image_id = ? AND tag_id IN (`+placeholders+`) GROUP BY tag_id) next
+			  WHERE image_tags.image_id = ? AND image_tags.tag_id = next.tag_id AND image_tags.is_implied = 0
+			    AND COALESCE(NULLIF(image_tags.tagger_name, ''), 'user') = ?`,
+			slices.Concat([]any{imageID}, ids, []any{imageID, source})...); err != nil {
+			return err
+		}
 		orphaned, err := db.QueryIDs(tx,
 			`SELECT it.tag_id FROM image_tags it
 			  WHERE it.image_id = ? AND it.is_implied = 0 AND it.tag_id IN (`+placeholders+`)

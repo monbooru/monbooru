@@ -4,6 +4,7 @@ package plugins
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -253,10 +256,11 @@ func (m *managedPlugin) run() error {
 		scanner.Buffer(nil, LogLineMax)
 		var last string
 		for scanner.Scan() {
-			last = hide(scanner.Text(), secrets)
+			words := secrets
 			if live != nil {
-				last = hide(last, live(m.name))
+				words = slices.Concat(secrets, live(m.name))
 			}
+			last = hide(scanner.Text(), words)
 			m.keep(last)
 			logx.Infof("%s: %s", label, last)
 		}
@@ -319,13 +323,80 @@ func (s *Supervisor) Tail(name string) []string {
 	return slices.Clone(m.tail)
 }
 
+// Mask is text without the plugin's secrets.
+func (s *Supervisor) Mask(name, text string) string {
+	s.mu.Lock()
+	m := s.managed[name]
+	s.mu.Unlock()
+	var secrets []string
+	if m != nil {
+		m.mu.Lock()
+		secrets = slices.Clone(m.secrets)
+		m.mu.Unlock()
+	}
+	if s.Secrets != nil {
+		secrets = append(secrets, s.Secrets(name)...)
+	}
+	return hide(text, secrets)
+}
+
+type maskedError struct {
+	error
+	text string
+}
+
+func (e maskedError) Error() string { return e.text }
+func (e maskedError) Unwrap() error { return e.error }
+
+// MaskError is err with a text that holds no secret of the plugin's, nor one
+// of also, which it may no longer have.
+func (s *Supervisor) MaskError(name string, err error, also ...string) error {
+	if err == nil {
+		return nil
+	}
+	return maskedError{err, hide(s.Mask(name, err.Error()), also)}
+}
+
+// hide takes the longest first: a secret can hold another.
 func hide(line string, secrets []string) string {
+	var words []string
 	for _, secret := range secrets {
 		if secret != "" {
-			line = strings.ReplaceAll(line, secret, "***")
+			words = append(words, spellings(secret)...)
 		}
 	}
+	slices.SortFunc(words, func(a, b string) int { return len(b) - len(a) })
+	for _, word := range words {
+		line = strings.ReplaceAll(line, word, "***")
+	}
 	return line
+}
+
+// spellings are a text as it is, and as JSON writers and %q quote it.
+func spellings(text string) []string {
+	var plain, ascii strings.Builder
+	enc := json.NewEncoder(&plain)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(text)
+	quoted := strings.TrimSuffix(plain.String(), "\n")
+	for _, r := range quoted {
+		switch {
+		case r < utf8.RuneSelf:
+			ascii.WriteRune(r)
+		case r > 0xffff:
+			high, low := utf16.EncodeRune(r)
+			fmt.Fprintf(&ascii, `\u%04x\u%04x`, high, low)
+		default:
+			fmt.Fprintf(&ascii, `\u%04x`, r)
+		}
+	}
+	html, _ := json.Marshal(text)
+	out := []string{text}
+	for _, s := range []string{quoted, ascii.String(), string(html), strconv.Quote(text)} {
+		out = append(out, s[1:len(s)-1])
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // Closing stdin is the exit signal a managed plugin must honour.

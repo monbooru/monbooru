@@ -37,6 +37,7 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	name := plan.name
 	answer, err := plugins.CallRelay(forViewer(r).Context(), name, plan.target, plan.token, plan.request)
+	err = s.peers.MaskError(name, err)
 	if r.Context().Err() == nil {
 		s.peers.Note(name, "relay "+plan.request.Button, err)
 	}
@@ -95,6 +96,12 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 				return nil, false
 			}
 			form = values
+			all := plugins.Values(plugin.Manifest{Settings: fields}, values)
+			for _, f := range fields {
+				if f.Type == plugin.TypeSecret {
+					form[f.Key] = all[f.Key]
+				}
+			}
 		}
 	}
 	if !ok {

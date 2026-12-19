@@ -42,7 +42,7 @@ func (p *Peers) MountProxy(r *http.Request, name string, target *url.URL, base, 
 			// A browser that went away cancels the outbound call too.
 			if req.Context().Err() == nil {
 				p.MarkDown(name)
-				logx.Warnf("plugin %s: serving %s: %v", name, r.URL.Path, err)
+				logx.Warnf("plugin %s: serving %s: %v", name, r.URL.Path, p.MaskError(name, err))
 			}
 			http.Error(w, "plugin "+name+" did not answer", http.StatusBadGateway)
 		},

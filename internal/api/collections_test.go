@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -160,6 +161,12 @@ func TestCollectionByID_AddsRemovesAndOrders(t *testing.T) {
 	env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[%d,%d,999],"position":5}`, c, a), http.StatusOK)
 	if got, want := order(), fmt.Sprintf("%d:5 %d:6 %d:-", c, a, b); got != want {
 		t.Errorf("after an add at 5: %s, want %s", got, want)
+	}
+	for _, position := range []int{-5, 0, maxPosition + 1, math.MaxInt64} {
+		env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[%d,%d],"position":%d}`, a, b, position), http.StatusBadRequest)
+	}
+	if got, want := order(), fmt.Sprintf("%d:5 %d:6 %d:-", c, a, b); got != want {
+		t.Errorf("after the refused adds: %s, want %s", got, want)
 	}
 	env.call(t, "PUT", "/order", fmt.Sprintf(`{"ids":[%d,%d]}`, b, c), http.StatusOK)
 	if got, want := order(), fmt.Sprintf("%d:1 %d:2 %d:-", b, c, a); got != want {

@@ -58,6 +58,7 @@ func (p *Peers) RunPhase(ctx context.Context, c *config.Config, action, gallery,
 	// Not on ctx: a pass cancelled before the answer still has a task to stop.
 	go func() {
 		task, err := startPhase(name, base+d.Slot.Path, d.Plugin.PeerToken, phaseRequest{Gallery: gallery, Phase: d.Slot.ID, Run: run})
+		err = p.MaskError(name, err)
 		p.Note(name, "schedule "+d.Slot.ID, err)
 		answered <- answer{task, err}
 	}()

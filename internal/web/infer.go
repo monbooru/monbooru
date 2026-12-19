@@ -138,7 +138,7 @@ func (s *Server) inferFrame(ask inferAsk, m worker.Model) (string, error) {
 	_ = os.Remove(f.Name())
 	switch {
 	case errors.Is(err, tagger.ErrFrameTooLarge):
-		err = &refusal{http.StatusRequestEntityTooLarge, worker.CodeTooLarge, err.Error()}
+		err = &refusal{http.StatusRequestEntityTooLarge, worker.CodeTooLarge, strings.TrimPrefix(err.Error(), tagger.ErrFrameTooLarge.Error()+": ")}
 	case errors.Is(err, tagger.ErrNoPicture):
 		err = &refusal{http.StatusUnsupportedMediaType, "unsupported_type", err.Error()}
 	default:

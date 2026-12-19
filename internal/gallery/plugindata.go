@@ -78,21 +78,24 @@ func PluginDataForImages(database *db.DB, ids []int64) (map[int64]map[string]mod
 }
 
 // CopyPluginData carries an image's values to another library, over what it
-// holds there.
-func CopyPluginData(src, dst *db.DB, srcID, dstID int64) error {
+// holds there. left names those whose plugin has its keys there already.
+func CopyPluginData(src, dst *db.DB, srcID, dstID int64) (left []string, err error) {
 	type row struct {
 		plugin, key string
 		v           models.DataValue
 	}
 	rows, err := db.QueryAll(src.Read, db.ScanRow(func(r *row) []any { return []any{&r.plugin, &r.key, &r.v.Num, &r.v.Text} }),
-		`SELECT plugin, key, num, text FROM image_plugin_data WHERE image_id = ?`, srcID)
+		`SELECT plugin, key, num, text FROM image_plugin_data WHERE image_id = ? ORDER BY plugin, key`, srcID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, r := range rows {
-		if _, err := SetPluginData(dst, r.plugin, r.key, map[int64]models.DataValue{dstID: r.v}); err != nil {
-			return err
+		_, err := SetPluginData(dst, r.plugin, r.key, map[int64]models.DataValue{dstID: r.v})
+		if errors.Is(err, ErrTooManyDataKeys) {
+			left = append(left, r.plugin+"."+r.key)
+		} else if err != nil {
+			return left, err
 		}
 	}
-	return nil
+	return left, nil
 }

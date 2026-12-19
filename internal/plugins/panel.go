@@ -231,7 +231,7 @@ func checkAction(b Block) error {
 	if b.Path == "" {
 		return errors.New("it needs a path")
 	}
-	return plugin.CheckPath(b.Path)
+	return plugin.CheckBlockPath(b.Path)
 }
 
 func (b *Block) readTable(head, rows json.RawMessage) error {

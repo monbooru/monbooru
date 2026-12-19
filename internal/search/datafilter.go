@@ -12,46 +12,58 @@ import (
 const dataFilterKey = "data"
 
 // dataCondition reads PLUGIN.KEY, alone or followed by a colon and what the
-// value must be.
-func dataCondition(val string) (plugin, key, cond string, ok bool) {
+// value must be, a text once it is quoted.
+func dataCondition(val string) (plugin, key, cond string, quoted, ok bool) {
 	ref, cond, has := strings.Cut(val, ":")
 	plugin, key, ok = models.ParseDataRef(ref)
 	if has && strings.TrimSpace(cond) == "" {
 		ok = false
 	}
 	if len(cond) >= 2 && cond[0] == '"' && cond[len(cond)-1] == '"' {
-		cond = "=" + unescapeQuoted(cond[1:len(cond)-1])
+		cond, quoted = unescapeQuoted(cond[1:len(cond)-1]), true
 	}
-	return plugin, key, cond, ok
+	return plugin, key, cond, quoted, ok
 }
 
-// A number compares, as size: does; anything else is the whole text, case
-// aside. A value that is no PLUGIN.KEY reads as a tag of a category named
+// A number compares, as size: does, and with no operator but = finds the same
+// characters kept as a text too. Anything else is the whole text, case aside.
+// A value that is no PLUGIN.KEY reads as a tag of a category named
 // data, from a library that had one before the key was taken.
 func (b *whereBuilder) buildDataFilter(e FilterExpr) string {
-	plugin, key, cond, ok := dataCondition(e.Val)
+	plugin, key, cond, quoted, ok := dataCondition(e.Val)
 	if !ok {
 		if !strings.Contains(e.Val, ".") {
 			return b.buildDefaultFilter(e)
 		}
 		return "1=0"
 	}
-	b.args = append(b.args, plugin, key)
 	const holds = `i.id IN (SELECT d.image_id FROM image_plugin_data d WHERE d.plugin = ? AND d.key = ?%s)`
+	isText := func(text string) string {
+		b.args = append(b.args, plugin, key, text)
+		return fmt.Sprintf(holds, " AND d.num IS NULL AND d.text = ?")
+	}
+	if quoted {
+		return isText(cond)
+	}
+	from := len(b.args)
+	b.args = append(b.args, plugin, key)
 	if cond == "" {
 		return fmt.Sprintf(holds, "")
 	}
-	from := len(b.args)
-	if num := b.buildCompFilter(" AND d.num %s ?", cond, parseFloatValue); num != "1=0" {
-		return fmt.Sprintf(holds, num)
+	num := b.buildCompFilter(" AND d.num %s ?", cond, parseFloatValue)
+	op, text := parseCompOp(cond)
+	_, _, equal := compOf(cond, parseFloatValue)
+	switch {
+	case num == "1=0":
+		b.args = b.args[:from]
+		if op != "=" {
+			return num
+		}
+		return isText(text)
+	case op == "=" && equal:
+		return "(" + fmt.Sprintf(holds, num) + " OR " + isText(text) + ")"
 	}
-	b.args = b.args[:from]
-	if op, _ := parseCompOp(cond); op != "=" {
-		b.args = b.args[:from-2]
-		return "1=0"
-	}
-	b.args = append(b.args, strings.TrimPrefix(cond, "="))
-	return fmt.Sprintf(holds, " AND d.text = ?")
+	return fmt.Sprintf(holds, num)
 }
 
 // DataSort is the PLUGIN.KEY a data: sort names.

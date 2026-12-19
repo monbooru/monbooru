@@ -192,8 +192,9 @@ func (p *Peers) Check(ctx context.Context, c *config.Config, pc config.PluginCon
 	if pc.Contract >= 2 {
 		token = pc.PeerToken
 	}
+	run := p.Runs(pc.Name)
 	h, err := peer.HealthOf(ctx, pc.Name, base, token)
-	if p.Base(c, pc) != base {
+	if p.Runs(pc.Name) != run || p.Base(c, pc) != base {
 		return
 	}
 	probe := Probe{Conn: peer.ConnOK, Version: h.Version, CheckedAt: time.Now()}
@@ -232,7 +233,7 @@ func (p *Peers) Retire(pairs *peer.Store, name string) {
 func (p *Peers) Teardown(name, base, token string) error {
 	p.endTasks(func(t *Task) bool { return t.Plugin == name })
 	p.ClearProbe(name)
-	notifyErr := peer.NotifyTeardown(name, base, token)
+	notifyErr := p.MaskError(name, peer.NotifyTeardown(name, base, token), token)
 	if notifyErr != nil {
 		logx.Warnf("pairing: could not notify %s of teardown: %v", name, notifyErr)
 	}
