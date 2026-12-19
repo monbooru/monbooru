@@ -5,6 +5,17 @@ LDFLAGS := -ldflags="$(shell . ./packaging/release-env.sh && printf '%s' "$$LDFL
 build:
 	CGO_ENABLED=0 go build $(LDFLAGS) ./cmd/monbooru
 
+.PHONY: run dump-schema
+
+RUNDIR := "run-monbooru"
+
+run:
+	mkdir -p $(RUNDIR)
+	cd $(RUNDIR) && go run $(LDFLAGS) ../cmd/monbooru
+
+dump-schema:
+	@go run ./cmd/sql-schema-dump
+
 lint:
 	golangci-lint run
 
