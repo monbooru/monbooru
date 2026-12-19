@@ -591,6 +591,28 @@ func TestAddSourceToImages_SkipsExistingByURL(t *testing.T) {
 	}
 }
 
+func TestAddSourceToImages_LabelOnlySkipsAPostOfThatLabel(t *testing.T) {
+	database := newCollectionsTestDB(t)
+	posted := insertImage(t, database, false)
+	bare := insertImage(t, database, false)
+	mustAddSource(t, database, posted, "danbooru", "123", "https://danbooru.example/posts/123")
+
+	added, skipped, err := AddSourceToImages(database, []int64{posted, bare}, "danbooru", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added != 1 || skipped != 1 {
+		t.Fatalf("added = %d, skipped = %d; want 1 added, 1 skipped", added, skipped)
+	}
+	srcs, err := SourcesForImage(database, posted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(srcs) != 1 || srcs[0].PostID != "123" {
+		t.Errorf("image %d sources = %+v, want only the post", posted, srcs)
+	}
+}
+
 func TestAddSourceToImages_SkipsExistingURLOnlySource(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id1 := insertImage(t, database, false)

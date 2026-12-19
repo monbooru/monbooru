@@ -92,11 +92,11 @@ func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, s
 				`SELECT 1 FROM image_sources
 				 WHERE image_id = ?
 				   AND (
-				       (site = ? AND post_id = '')
+				       (site = ? AND (post_id = '' OR ? = ''))
 				       OR (? != '' AND url = ?)
 				   )
 				 LIMIT 1`,
-				id, site, url, url,
+				id, site, url, url, url,
 			).Scan(&exists)
 			if err == nil {
 				txSkipped++
