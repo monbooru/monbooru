@@ -72,6 +72,71 @@ func AddSourceMembership(database *db.DB, imageID int64, site, postID, url strin
 	})
 }
 
+// AddSourceToImages adds the given source to each image in ids. If an image
+// already carries the source (matching site with an empty post ID, including an
+// existing URL-only source when site is empty, or matching non-empty url), it
+// is skipped without modifying the existing row.
+func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, skipped int, err error) {
+	site = strings.TrimSpace(site)
+	url = strings.TrimSpace(url)
+	if site == "" && url == "" {
+		return 0, 0, errors.New("source label or url required")
+	}
+	if url != "" && !ValidExternalURL(url) {
+		return 0, 0, errors.New("url must start with http:// or https://")
+	}
+	if len(ids) == 0 {
+		return 0, 0, nil
+	}
+	var txAdded, txSkipped int
+	err = db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+		for _, id := range ids {
+			var exists int
+			err := tx.QueryRow(
+				`SELECT 1 FROM image_sources
+				 WHERE image_id = ?
+				   AND (
+				       (site = ? AND post_id = '')
+				       OR (? != '' AND url = ?)
+				   )
+				 LIMIT 1`,
+				id, site, url, url,
+			).Scan(&exists)
+			if err == nil {
+				txSkipped++
+				continue
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+
+			var imgExists int
+			if err := tx.QueryRow(`SELECT 1 FROM images WHERE id = ?`, id).Scan(&imgExists); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					continue
+				}
+				return err
+			}
+
+			if _, err := tx.Exec(
+				`INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, ?, '', ?)`,
+				id, site, url,
+			); err != nil {
+				return err
+			}
+			if err := rebindPrimarySourceTx(tx, id); err != nil {
+				return err
+			}
+			txAdded++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	return txAdded, txSkipped, nil
+}
+
 func setSourceFieldIfSet(database *db.DB, imageID int64, site, postID, col, val string) error {
 	val = strings.TrimSpace(val)
 	if val == "" {
