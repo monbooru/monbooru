@@ -65,7 +65,7 @@ func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("random_key", 2, randomKeySQL)
 }
 
-//go:embed base-schema.sql
+//go:embed schema.sql
 var schemaSQL string
 
 // NormalizeWindowsFolderPathSQL skips any row whose canonical_path has a
