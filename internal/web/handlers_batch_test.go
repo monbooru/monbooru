@@ -533,7 +533,6 @@ func TestBatchSource_RefusesInvalidInput(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "val.png", 10, 10)
 
-	// Missing site and url
 	w := postForm(t, srv, "/internal/batch-source", url.Values{
 		"scope": {"selection"},
 		"ids":   {strconv.FormatInt(id, 10)},
@@ -543,7 +542,6 @@ func TestBatchSource_RefusesInvalidInput(t *testing.T) {
 		t.Errorf("missing input: body = %q", w.Body.String())
 	}
 
-	// Invalid URL protocol
 	w = postForm(t, srv, "/internal/batch-source", url.Values{
 		"scope": {"selection"},
 		"ids":   {strconv.FormatInt(id, 10)},
@@ -554,7 +552,6 @@ func TestBatchSource_RefusesInvalidInput(t *testing.T) {
 		t.Errorf("invalid url scheme: body = %q", w.Body.String())
 	}
 
-	// Invalid scope
 	w = postForm(t, srv, "/internal/batch-source", url.Values{
 		"scope": {"unknown"},
 		"site":  {"pixiv"},
