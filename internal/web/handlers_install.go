@@ -505,7 +505,7 @@ func passModel(ctx context.Context, wv tagger.WorkerView, model string, b manife
 	}
 	client, _ := pool.InstallClient(wv.Name)
 	switch err := client.PutRegistry(ctx, data); {
-	case lacksRegistry(err):
+	case lacksRoute(err):
 		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 " + tooOld}
 	case err != nil:
 		return nil, wv, worker.CatalogEntry{}, err
@@ -515,9 +515,9 @@ func passModel(ctx context.Context, wv tagger.WorkerView, model string, b manife
 	return findTarget(wv.Name, model, true)
 }
 
-// lacksRegistry is a worker's answer to its registry route when it has
-// none, a monworker before v1.1.0.
-func lacksRegistry(err error) bool {
+// lacksRoute is a worker's answer to a route it does not have, as a
+// monworker before v1.1.0 answers its registry, file and removal routes.
+func lacksRoute(err error) bool {
 	var se *worker.StatusError
 	return errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == "")
 }
@@ -627,7 +627,10 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 			contract.WriteError(w, http.StatusRequestTimeout, "idle", fmt.Sprintf("no byte moved for %s", installIdle))
 			return
 		}
-		workerAnswer(w, wv.Name, err)
+		if lacksRoute(err) {
+			err = &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to take a model file"}
+		}
+		writeInstallError(w, wv.Name, err)
 		return
 	}
 	logx.Infof("install: %s/%s/%s from monloader", wv.Name, model, file)
@@ -701,6 +704,9 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	model := r.PathValue("model")
 	off, err := s.removeModel(r.Context(), pool, wv.Name, model, func() error { return deleteModel(r.Context(), pool, wv.Name, model) })
+	if lacksRoute(err) {
+		err = &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to remove a model"}
+	}
 	if err != nil {
 		writeInstallError(w, wv.Name, err)
 		return

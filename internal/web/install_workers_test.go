@@ -455,3 +455,36 @@ func TestACheckTheWorkerLeavesNamesItNotItsAddress(t *testing.T) {
 		}
 	}
 }
+
+func TestAnOldWorkerNeedsANewerOneToTakeOrRemoveAModel(t *testing.T) {
+	srv, tok := installServer(t, true)
+	f := &worker.Fake{Token: "tok", Info: worker.Info{Name: "old", Version: "v1.0.4", ModelsWritable: true},
+		Models:  []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "d", Ready: true, Input: worker.Input{Size: 8}}},
+		Labels:  map[string]worker.Labels{"wd-swinv2": {Model: "wd-swinv2", Labels: []worker.Label{{Name: "smile"}}}},
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx"}}}}}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut || r.Method == http.MethodDelete {
+			http.NotFound(w, r)
+			return
+		}
+		f.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	p := tagger.NewPool("")
+	p.Set([]tagger.WorkerDef{{Name: "old", URL: ts.URL, Token: "tok"}})
+	p.Refresh(t.Context())
+	tagger.SetPool(p)
+	t.Cleanup(func() { tagger.SetPool(tagger.NewPool("")) })
+
+	path := "/api/v1/install/workers/old/models/wd-swinv2"
+	w := put(srv, path+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 4), 4)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"worker_too_old"`) {
+		t.Errorf("a file: %d %s", w.Code, w.Body.String())
+	}
+	wantIn(t, w.Body.String(), "old needs monworker v1.1.0 to take a model file")
+	w = send(srv, "POST", path+"/remove", tok.monloader, nil)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"worker_too_old"`) {
+		t.Errorf("a removal: %d %s", w.Code, w.Body.String())
+	}
+	wantIn(t, w.Body.String(), "old needs monworker v1.1.0 to remove a model")
+}

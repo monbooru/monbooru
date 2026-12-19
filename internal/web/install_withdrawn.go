@@ -72,7 +72,7 @@ func (s *Server) passManifest(ctx context.Context, signed manifest.Signed) {
 			ctx, cancel := context.WithTimeout(ctx, passTimeout)
 			defer cancel()
 			switch err := client.PutRegistry(ctx, data); {
-			case lacksRegistry(err):
+			case lacksRoute(err):
 				logx.Infof("install: the registry's manifest not passed to %s, which needs monworker v1.1.0", v.Name)
 			case err != nil:
 				logx.Warnf("install: the registry's manifest to %s: %v", v.Name, err)
