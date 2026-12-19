@@ -9,8 +9,6 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
-// A transport failure marks the peer down; a browser that went away
-// does not.
 func (p *Peers) MountProxy(r *http.Request, name string, target *url.URL, base, token, mount string) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -41,7 +39,9 @@ func (p *Peers) MountProxy(r *http.Request, name string, target *url.URL, base, 
 		ErrorHandler: func(w http.ResponseWriter, req *http.Request, err error) {
 			// A browser that went away cancels the outbound call too.
 			if req.Context().Err() == nil {
-				p.MarkDown(name)
+				if Refused(err) {
+					p.MarkDown(name)
+				}
 				logx.Warnf("plugin %s: serving %s: %v", name, r.URL.Path, p.MaskError(name, err))
 			}
 			http.Error(w, "plugin "+name+" did not answer", http.StatusBadGateway)

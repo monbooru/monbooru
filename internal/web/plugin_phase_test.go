@@ -141,6 +141,9 @@ func TestAStepThatDoesNotEndFreesTheLane(t *testing.T) {
 			if srv.jobs.IsRunning() {
 				t.Error("the lane is still held")
 			}
+			if why, failed := strings.CutPrefix(tc.info, "quality/night default: "); failed && srv.jobs.Get().Error != "[default] Rescore (quality): "+why {
+				t.Errorf("the status bar says %q", srv.jobs.Get().Error)
+			}
 			if tc.work == nil || name == "the plugin stops" {
 				return
 			}

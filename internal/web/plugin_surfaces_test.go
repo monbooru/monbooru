@@ -111,7 +111,7 @@ func TestARelayCarriesTheScopeOfItsSlot(t *testing.T) {
 		{"a pair", fmt.Sprintf("button=pair&a=%d&b=%d", b, a), fmt.Sprintf("/p/%d/%d", b, a), fmt.Sprintf(`{"pair":{"a":%d,"b":%d}}`, b, a)},
 	} {
 		w := relay(srv, "plugin=quality&"+tc.form)
-		wantIn(t, w.Header().Get("HX-Trigger"), `"text":"done"`)
+		wantIn(t, w.Header().Get("HX-Trigger"), `"text":"quality: done"`)
 		call := f.last(t)
 		scope, _ := json.Marshal(call.Body["scope"])
 		if call.Path != tc.path || string(scope) != tc.scope || call.Auth != "Bearer peer-quality" {
@@ -248,5 +248,23 @@ func TestABatchButtonIsSentTheMediaItNames(t *testing.T) {
 	wantIn(t, w.Header().Get("HX-Trigger"), "nothing selected that quality handles")
 	if n := len(f.seen()); n != 1 {
 		t.Errorf("%d calls, want none for a selection it does not handle", n)
+	}
+}
+
+func TestACallThePluginDropsLeavesItUp(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
+	f := addFakePlugin(t, srv, "quality", relayButton("now", plugin.SlotDetailActions, "/now"))
+	f.answer = func(http.ResponseWriter, *http.Request) bool { panic(http.ErrAbortHandler) }
+	click := fmt.Sprintf("plugin=quality&button=now&ids=%d", id)
+	wantIn(t, relay(srv, click).Header().Get("HX-Trigger"), "did not answer")
+	wantCode(t, do(srv, "GET", "/plugins/quality/page"), http.StatusBadGateway)
+	if !srv.peers.Usable(srv.plugins()[0]) {
+		t.Error("a dropped call marked the plugin down")
+	}
+	f.Close()
+	relay(srv, click)
+	if srv.peers.Usable(srv.plugins()[0]) {
+		t.Error("a refused connection left the plugin up")
 	}
 }

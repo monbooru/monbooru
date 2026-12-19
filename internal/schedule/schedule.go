@@ -478,12 +478,17 @@ func (s *Scheduler) plugin(r *jobs.Reservation, cx *library.Gallery, action stri
 	progress(0, 0, "")
 	started := time.Now()
 	err = s.host.RunPhase(ctx, action, cx.Name, pass.UTC().Format(time.RFC3339), progress)
+	said := err
 	if err != nil && ctx.Err() == nil {
 		logx.Warnf("scheduler %s %q: %v", action, cx.Name, err)
+		said = fmt.Errorf("[%s] %s: %w", cx.Name, label, err)
 	}
-	return s.jobs.Settle(ctx, err,
+	if s.jobs.Settle(ctx, said,
 		fmt.Sprintf("[%s] %s cancelled", cx.Name, label),
-		fmt.Sprintf("[%s] %s done, %s.", cx.Name, label, time.Since(started).Round(time.Second)))
+		fmt.Sprintf("[%s] %s done, %s.", cx.Name, label, time.Since(started).Round(time.Second))) == nil {
+		return nil
+	}
+	return err
 }
 
 func (s *Scheduler) findRelationPairs(r *jobs.Reservation, cx *library.Gallery) error {

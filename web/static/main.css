@@ -88,10 +88,17 @@ button.footer-rating-link { color: var(--fg-dim); }
   white-space: nowrap;
 }
 .job-type, .job-progress { flex: none; }
-/* Short of room the words go first, the cancel never. */
-.plugin-task :is(.job-type, .job-progress) { flex: 0 1 auto; }
 .plugin-task .job-type { color: var(--plugin); }
-.plugin-task .job-msg { flex: 0 100 auto; }
+/* Cut like this, not by nowrap, the words ask for no more than a letter: the
+   task is never narrower than its name, its count and its cancel. */
+.plugin-task { min-width: min-content; }
+.plugin-task .job-msg, #job-status:has(.plugin-task):not(.job-whole) > :is(.job-msg, .job-done, .job-error) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; }
+#topbar:has(.plugin-task) { flex-wrap: wrap; }
+#topbar-right:has(.plugin-task) { flex: 1 1 min-content; min-width: min-content; }
+#job-status:has(.plugin-task) { flex: 0 1 auto; min-width: min-content; flex-wrap: wrap; gap: 2px 6px; padding: 4px 0; }
+#job-status:has(.plugin-task) > .job-msg { max-width: 50%; }
+#job-status:has(.plugin-task) > :is(.job-done, .job-error) { max-width: calc(100% - 20px); }
+.plugin-task:not(:first-child) { margin-left: 10px; }
 #job-status :is(.job-done, .job-error) { cursor: pointer; }
 #job-status.job-whole :is(.job-done, .job-error) {
   position: absolute;
@@ -129,7 +136,7 @@ button.footer-rating-link { color: var(--fg-dim); }
   #topbar-right:has(.plugin-task) { display: contents; }
   #topbar-right:has(.plugin-task) #sync-form { margin-left: auto; }
   #job-status:has(.plugin-task) { order: 9; flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; padding-bottom: 6px; }
-  .plugin-task { flex: 1 1 100%; }
+  .plugin-task, .plugin-task:not(:first-child) { flex: 1 1 100%; margin-left: 0; }
   .plugin-task .job-dismiss { margin-left: auto; padding: 2px 8px; }
 }
 @keyframes job-bob { 50% { transform: translateY(-3px); } }
@@ -370,7 +377,7 @@ button.footer-rating-link { color: var(--fg-dim); }
 #gallery-header #search-input { padding-left: 26px; }
 #search-form > .search-input-wrap { flex: 1 1 240px; min-width: 0; }
 .search-controls { display: flex; gap: 6px; align-items: center; flex: 0 1 auto; min-width: 0; }
-#search-sort { flex: 0 1 auto; min-width: 0; }
+#search-sort { flex: 0 1 auto; min-width: 0; max-width: 28ch; text-overflow: ellipsis; }
 .gallery-header-end { display: flex; gap: 8px; align-items: center; margin-left: auto; flex: none; }
 .gallery-header-end:not(:has(#save-search-btn)) { display: none; }
 @container gallery-header (max-width: 774px) {
@@ -831,6 +838,7 @@ body.marquee-active { user-select: none; }
 #tag-detail-header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 #tag-detail-name { overflow-wrap: anywhere; min-width: 0; }
 .tag-detail-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.tag-detail-actions:has(.plugin-inline) { column-gap: 10px; }
 .tag-detail-meta { color: var(--fg-dim); font-size: 12px; }
 .tag-detail-top { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 32px; align-items: start; }
 .tag-detail-top .tag-recent-strip { flex-wrap: nowrap; overflow: hidden; }
@@ -950,6 +958,7 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 @media (max-width: 600px) { .schedule-grid { grid-template-columns: 1fr; } }
 .schedule-redrawn { display: contents; }
 .settings-cols > .schedule-redrawn > .field { flex: 1 1 220px; min-width: 0; }
+.settings-cols > .schedule-redrawn > .field:has(:is(.peer-accent, .plugin-accent) ~ .plugin-accent) { flex-basis: 100%; }
 .schedule-time-input { width: 6ch; text-align: center; }
 .schedule-runs { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 4px 0 16px; }
 .schedule-runs > div { flex: 1 1 320px; min-width: 0; }
@@ -966,7 +975,12 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 .schedule-scope-table { border-collapse: collapse; }
 .schedule-scope-table th, .schedule-scope-table td { padding: 2px 10px; border-bottom: 1px solid var(--border); font-weight: normal; text-align: center; white-space: nowrap; }
 .schedule-scope-table .plugin-accent { min-width: 14ch; max-width: 16ch; font-size: 12px; white-space: normal; }
+.schedule-scope-table thead th { vertical-align: bottom; }
+#settings-page .schedule-scope-scrolls { display: none; }
+@media (max-width: 760px) { #settings-page .schedule-scope-scrolls { display: inline; margin-left: 8px; } }
+.schedule-scope-table .plugin-by { display: block; margin: 0; font-size: 11px; overflow-wrap: anywhere; }
 .schedule-scope-table tbody th { padding-left: 0; text-align: left; }
+.schedule-scope-table th:first-child { position: sticky; left: 0; background: var(--bg-surface); }
 .schedule-scope-every th { color: var(--fg-dim); }
 .schedule-scope-table .scope-off, .schedule-scope-table .scope-idle { opacity: 0.45; }
 .range-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 2px 8px; }
@@ -2730,6 +2744,14 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 #footer-plugins { display: contents; }
 .plugin-state { color: var(--plugin); }
+/* The statuses give way before the footer takes a second line. */
+@media (min-width: 601px) and (min-height: 501px) {
+  #footer-right:has(.plugin-state) { flex: 1 1 min-content; min-width: min-content; flex-wrap: nowrap; justify-content: flex-end; white-space: nowrap; }
+  .plugin-state { min-width: min-content; }
+  .plugin-state .footer-dot { flex: none; }
+  .plugin-state .footer-wide { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all; }
+}
+@media (max-width: 1599px) { #footer:has(.plugin-state) :is(.footer-rating-label, .peer-light-long), #footer-plugins .footer-peer-sep:not(:last-child) { display: none; } }
 /* No height of its own: the notices lie over the page's top right corner. */
 [data-action-flash] .flash { overflow-wrap: anywhere; }
 #plugin-notices { position: relative; top: 8px; z-index: 30; height: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0 16px; overflow: visible; }
@@ -2738,11 +2760,16 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-notice.flash-ok::before { color: var(--success); }
 .plugin-notice.flash-warn::before { color: var(--warning); }
 #plugin-notices .plugin-notice:nth-last-child(n + 6) { display: none; }
-.plugin-inline { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; border-left: 3px solid var(--plugin); padding-left: 8px; margin-left: 6px; }
+.plugin-inline { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; border-left: 3px solid var(--plugin); padding-left: 8px; }
 .plugin-inline .plugin-card-title { font-size: 13px; }
-@media (max-width: 600px) { .plugin-inline { margin-left: 0; } }
+.plugin-inline:has(+ .btn-danger) { margin-right: 14px; }
 .plugin-btn { color: var(--plugin); background: color-mix(in srgb, var(--plugin) 16%, transparent); }
 .plugin-btn:hover { color: var(--bg); background: var(--plugin); }
+#confirm-dialog.plugin-confirm { border: 1px solid var(--plugin); border-left-width: 3px; }
+.plugin-confirm .dlg-title { border-top-color: var(--plugin); color: var(--plugin); }
+.plugin-confirm .confirm-dialog-danger.confirm-dialog-note { color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }
+.plugin-confirm #confirm-dialog-ok { color: var(--plugin); background: color-mix(in srgb, var(--plugin) 16%, transparent); }
+.plugin-confirm #confirm-dialog-ok:hover { color: var(--bg); background: var(--plugin); }
 .plugin-link, .plugin-link:hover { color: var(--plugin); background: none; }
 /* As wide as the buttons above it, which it must not push apart. */
 .session-bridge .plugin-card { margin-top: 20px; width: 0; min-width: 100%; box-sizing: border-box; }

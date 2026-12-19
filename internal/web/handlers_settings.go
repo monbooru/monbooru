@@ -399,6 +399,7 @@ type scheduleColumn struct {
 	Label  string
 	Title  string
 	Accent string
+	Plugin string
 	On     bool
 	Every  bool // no list: every gallery, including ones added later
 	Picked map[string]bool
@@ -425,7 +426,7 @@ func scheduleScopeView(cfg *config.Config, taggers []tagger.TaggerStatus, monloa
 	}
 	columns := slices.Clone(scheduleColumns)
 	for _, d := range steps {
-		columns = append(columns, scheduleColumn{Action: d.Action(), Label: d.Slot.Label, Title: d.Slot.Label + " (" + d.Plugin.Name + ")", Accent: "plugin-accent"})
+		columns = append(columns, scheduleColumn{Action: d.Action(), Label: d.Slot.Label, Plugin: d.Plugin.Name, Title: d.Slot.Label + " (" + d.Plugin.Name + ")", Accent: "plugin-accent"})
 	}
 	for _, c := range columns {
 		if !monloaderPaired && (c.Action == config.ActionLookupPTR || c.Action == config.ActionLookupBooru) {

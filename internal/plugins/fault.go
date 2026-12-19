@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"errors"
+	"net"
 	"net/url"
 	"time"
 
@@ -43,6 +44,13 @@ func (p *Peers) ForgetFault(name string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	delete(p.faults, name)
+}
+
+// Refused is a plugin nothing listens for. One that is slow, or that dropped
+// the call, may still be up: its /health says.
+func Refused(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial" && !op.Timeout()
 }
 
 func faultText(err error) string {

@@ -24,6 +24,13 @@ func relayRefused(w http.ResponseWriter, msg string) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func pluginSays(name, text string) string {
+	if text = strings.TrimSpace(text); text == "" {
+		return ""
+	}
+	return name + ": " + text
+}
+
 type relayPlan struct {
 	name, target, token string
 	request             plugins.RelayRequest
@@ -49,16 +56,23 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 		relayRefused(w, err.Error())
 		return
 	case err != nil:
-		s.peers.MarkDown(name)
+		if plugins.Refused(err) {
+			s.peers.MarkDown(name)
+		}
 		logx.Warnf("plugin relay %s: %v", name, err)
 		relayRefused(w, "plugin "+name+" did not answer")
 		return
 	}
-	kind := "ok"
+	said := pluginSays(name, linkedText(answer.Message, plugins.MessageMax)+html.EscapeString(plan.narrowed))
+	// The page then redraws the plugin's boxes, the form that was sent too.
+	kind, then := "ok", map[string]any{"plugin-relayed": map[string]string{"plugin": name, "handle": r.FormValue("handle")}}
 	if !answer.OK {
-		kind, answer.Message = "err", cmp.Or(answer.Message, "plugin "+name+" refused the request")
+		kind, then = "err", nil
+		if answer.Message == "" {
+			said = html.EscapeString("plugin " + name + " refused the request" + plan.narrowed)
+		}
 	}
-	setFlashHTML(w, linkedText(answer.Message, plugins.MessageMax)+html.EscapeString(plan.narrowed), kind, nil)
+	setFlashHTML(w, said, kind, then)
 	if answer.OK && answer.Refresh {
 		w.Header().Set("HX-Refresh", "true")
 	}
@@ -92,7 +106,7 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 		if len(fields) > 0 {
 			values, err := s.readSettings(r, plugin.Manifest{Settings: fields}, nil)
 			if err != nil {
-				relayRefused(w, err.Error())
+				relayRefused(w, pluginSays(name, err.Error()))
 				return nil, false
 			}
 			form = values

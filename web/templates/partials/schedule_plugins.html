@@ -9,11 +9,11 @@
 {{define "schedule_scope"}}<div id="schedule-scope" class="schedule-redrawn" data-steps="{{.StepsKey}}"{{if .OOB}} hx-swap-oob="true"{{end}}>
 {{if .Show}}
 <div class="field">
-  <label>Galleries</label>
+  <label>Galleries{{if .Steps}}<span class="field-hint schedule-scope-scrolls">scrolls sideways →</span>{{end}}</label>
   <div class="table-scroll">
     <table class="schedule-scope-table">
       <thead><tr><th></th>
-        {{range $.Columns}}<th scope="col" class="{{.Accent}}{{if not .On}} scope-off{{end}}" data-scope-col="{{.Action}}" title="{{.Title}}">{{.Label}}<input type="hidden" name="scope_action" value="{{.Action}}"></th>{{end}}
+        {{range $.Columns}}<th scope="col" class="{{.Accent}}{{if not .On}} scope-off{{end}}" data-scope-col="{{.Action}}" title="{{.Title}}">{{.Label}}{{with .Plugin}}<span class="plugin-by">{{.}}</span>{{end}}<input type="hidden" name="scope_action" value="{{.Action}}"></th>{{end}}
       </tr></thead>
       <tbody>
         <tr class="schedule-scope-every"><th scope="row">All galleries</th>

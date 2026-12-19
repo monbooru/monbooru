@@ -698,10 +698,11 @@ func TestAWebAddressAPluginSaysIsALink(t *testing.T) {
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "share", PeerToken: "sek", APIURL: peer.URL, Buttons: []config.PluginButton{
 		{Slot: config.SlotBatchBar, Label: "a", Mode: config.ModeRelay, Path: "/?ok=true"},
 		{Slot: config.SlotBatchBar, Label: "b", Mode: config.ModeRelay, Path: "/?ok=false"}}}}
+	id := seedImage(t, srv, "a.png", 8, 8)
 	for button, kind := range []string{"ok", "err"} {
 		var trigger map[string]map[string]string
-		mustUnmarshal(t, []byte(relay(srv, fmt.Sprintf("plugin=share&button=%d&ids=7", button)).Header().Get("HX-Trigger")), &trigger)
-		if got := trigger["action-flash"]; got["text"] != "&lt;i&gt;at&lt;/i&gt; "+link("https://h/a") || got["kind"] != kind {
+		mustUnmarshal(t, []byte(relay(srv, fmt.Sprintf("plugin=share&button=%d&ids=%d", button, id)).Header().Get("HX-Trigger")), &trigger)
+		if got := trigger["action-flash"]; got["text"] != "share: &lt;i&gt;at&lt;/i&gt; "+link("https://h/a") || got["kind"] != kind {
 			t.Errorf("flash = %v", got)
 		}
 	}

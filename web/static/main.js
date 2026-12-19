@@ -3330,14 +3330,32 @@ function relayPlugin(btn) {
   ['plugin', 'button', 'slot', 'handle'].forEach(function(key) {
     if (btn.dataset[key]) values[key] = btn.dataset[key];
   });
-  if (btn.tagName === 'FORM') new FormData(btn).forEach(function(v, key) { values[key] = v; });
-  function send() {
-    window.htmx.ajax('POST', '/internal/plugin/relay', {swap: 'none', values: values})
-      .then(function() { holdLinkedFlash(); redrawPluginPanels(values.plugin); });
+  if (btn.tagName === 'FORM') {
+    new FormData(btn).forEach(function(v, key) { values[key] = v; });
+    btn.classList.replace('typed', 'sent');
   }
-  if (btn.dataset.confirm) showConfirm(btn.dataset.confirm, send, '', btn.textContent.trim());
+  function send() { window.htmx.ajax('POST', '/internal/plugin/relay', {swap: 'none', values: values}).then(holdLinkedFlash); }
+  if (btn.dataset.confirm) confirmPlugin(values.plugin, btn.dataset.confirm, btn.textContent.trim(), send);
   else send();
 }
+
+function confirmPlugin(name, question, label, send) {
+  var dlg = document.getElementById('confirm-dialog');
+  dlg.classList.add('plugin-confirm');
+  dlg.addEventListener('close', function() { dlg.classList.remove('plugin-confirm'); }, {once: true});
+  showConfirm(name, send, '', label, null, false, question);
+}
+
+// Only a relay the plugin took: a refused one leaves the boxes as they are.
+document.body.addEventListener('plugin-relayed', function(e) {
+  document.querySelectorAll('.plugin-form.sent').forEach(function(form) {
+    if (form.dataset.handle === e.detail.handle) form.classList.remove('sent');
+  });
+  redrawPluginPanels(e.detail.plugin);
+});
+
+// What was typed and not taken yet: a redraw would drop it.
+function fillingPluginForm(host) { return !!host.querySelector('.plugin-form:is(.typed, .sent)'); }
 
 // A link takes longer to follow than a flash lasts: it stays until a click.
 function holdLinkedFlash() {
@@ -3349,7 +3367,7 @@ document.addEventListener('DOMContentLoaded', holdLinkedFlash);
 // Every box of the plugin's on the page, or of all of them without a name.
 function redrawPluginPanels(name) {
   document.querySelectorAll('.plugin-panel-host').forEach(function(host) {
-    if (name && host.dataset.plugin !== name) return;
+    if (name && host.dataset.plugin !== name || fillingPluginForm(host)) return;
     host.drawnSince = 0;
     window.htmx.trigger(host, 'redraw');
   });
@@ -3380,8 +3398,7 @@ function armPluginPanel(host) {
     if (!host.isConnected || Date.now() - host.drawnSince >= panelRefreshMs) return;
     var r = host.getBoundingClientRect();
     var seen = !document.hidden && r.bottom > 0 && r.top < window.innerHeight && box.open !== false;
-    // Not under the hand of who fills its form.
-    if (seen && !host.querySelector('.plugin-form.typed')) window.htmx.trigger(host, 'redraw');
+    if (seen && !fillingPluginForm(host)) window.htmx.trigger(host, 'redraw');
     else armPluginPanel(host);
   }, every);
 }
@@ -3410,6 +3427,12 @@ document.addEventListener('input', function(e) {
 document.body.addEventListener('htmx:configRequest', function(e) {
   if (!e.target.matches('.plugin-panel-host')) return;
   new URLSearchParams(e.target.dataset.scope).forEach(function(v, key) { e.detail.parameters[key] = v; });
+});
+// Typed while the box was asked for.
+document.body.addEventListener('htmx:beforeSwap', function(e) {
+  if (!e.detail.target || !e.detail.target.matches('.plugin-panel-host') || !fillingPluginForm(e.detail.target)) return;
+  e.detail.shouldSwap = false;
+  armPluginPanel(e.detail.target);
 });
 document.body.addEventListener('htmx:afterSwap', function(e) {
   if (!e.detail.target || !e.detail.target.matches('.plugin-panel-host')) return;

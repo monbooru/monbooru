@@ -76,13 +76,16 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 		t.Fatal("the form has no handle")
 	}
 	f.answer = nil
-	relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_below=640&replace_pass=0&replace_pin=1&handle=%s", id, handle[1]))
+	took := `"plugin-relayed":{"handle":"` + handle[1] + `","plugin":"quality"}`
+	wantIn(t, relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_below=640&replace_pass=0&replace_pin=1&handle=%s", id, handle[1])).Header().Get("HX-Trigger"), took)
 	call := f.last(t)
 	if form, _ := call.Body["form"].(map[string]any); call.Path != "/save" || call.Body["button"] != "Save" || form["below"] != float64(640) || form["pass"] != "given" || form["pin"] != "" {
 		t.Errorf("the form relayed %+v", call)
 	}
+	answerWith(f, http.StatusOK, `{"ok":false,"message":"too small"}`)
+	wantNotIn(t, relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_below=1&handle=%s", id, handle[1])).Header().Get("HX-Trigger"), "plugin-relayed")
 	n := len(f.seen())
-	wantIn(t, relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_below=many&handle=%s", id, handle[1])).Header().Get("HX-Trigger"), "Below: it takes a whole number")
+	wantIn(t, relay(srv, fmt.Sprintf("plugin=quality&slot=box&ids=%d&set_below=many&handle=%s", id, handle[1])).Header().Get("HX-Trigger"), "quality: Below: it takes a whole number")
 	if len(f.seen()) != n {
 		t.Error("a value of the wrong type reached the plugin")
 	}
