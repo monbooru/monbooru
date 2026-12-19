@@ -142,6 +142,7 @@ type detailData struct {
 	BackQS         template.URL
 	BackKVQS       template.URL
 	EnabledTaggers []tagger.TaggerStatus
+	AutotagWorkers []tagger.JobWorker
 	TaggersPresent bool
 	TaggerReason   string
 	ImageTaggers   []string
@@ -491,6 +492,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		BackQS:            back.QueryString("?"),
 		BackKVQS:          back.QueryString("&"),
 		EnabledTaggers:    enabledTaggers,
+		AutotagWorkers:    imageAutotagWorkers(),
 		TaggersPresent:    taggersPresent,
 		TaggerReason:      taggerReason,
 		ImageTaggers:      imageTaggers,

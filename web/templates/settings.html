@@ -1296,13 +1296,12 @@
             <div class="field">
               <label>Workers</label>
               <input type="hidden" name="autotag_workers_drawn" value="1">
-              <label><input type="radio" name="autotag_worker_mode" value="any"{{if $at.AnyWorker}} checked{{end}}> Any worker <span class="field-hint">paired ones first, this machine when none is up</span></label>
+              <label><input type="radio" name="autotag_worker_mode" value="any"{{if $at.AnyWorker}} checked{{end}}> Any worker{{if $at.OnDemand}} <span class="field-hint">except on demand</span>{{end}}</label>
               <label><input type="radio" name="autotag_worker_mode" value="named"{{if not $at.AnyWorker}} checked{{end}}> These workers</label>
               <div class="schedule-autotag-workers">
                 {{range $at.Workers}}<label><input type="checkbox" name="autotag_worker" value="{{.Name}}"{{if .On}} checked{{end}}{{if $at.AnyWorker}} disabled{{end}}> {{.Name}} <span class="field-hint">{{.Hint}}</span></label>
                 {{end}}
               </div>
-              <span class="field-hint">With none of them up, the run skips auto-tagging and says so above.</span>
             </div>
             {{end}}
           </div>

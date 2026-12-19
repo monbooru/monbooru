@@ -3,11 +3,13 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 )
 
@@ -41,6 +43,39 @@ func TestListTaggers_AppliesFollowsTheGalleryScope(t *testing.T) {
 	}
 	if !applies["wd14"] || applies["elsewhere"] {
 		t.Errorf("applies = %v, want wd14 only", applies)
+	}
+}
+
+func TestAutotag_AnOnDemandWorkerIsNeverStarted(t *testing.T) {
+	env := newTestEnv(t)
+	enableStubTagger(t, env)
+	worker := taggertest.UsePool(t, map[string][]string{"wd14": {"sample"}}, tagger.WorkerDef{Name: "rented", OnDemand: true})[0]
+	if err := tagger.CurrentPool().Wake(t.Context(), []string{"rented"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []taggerResponse
+	mustDecode(t, env.do("GET", "/api/v1/taggers"), &got)
+	if len(got) != 1 || !got[0].Available || got[0].Applies {
+		t.Errorf("taggers = %+v, want wd14 available and not applying", got)
+	}
+	want := "only an on-demand worker holds wd14, and this job names no worker"
+	id, note := uploadForAutotag(t, env, "asleep.png", 15)
+	if note != "autotag skipped: "+want {
+		t.Errorf("upload note = %q", note)
+	}
+	for path, body := range map[string]string{
+		fmt.Sprintf("/api/v1/images/%d/autotag", id): `{}`,
+		"/api/v1/images/autotag":                     fmt.Sprintf(`{"ids":[%d],"tagger_name":"wd14"}`, id),
+	} {
+		w := doJSON(env.mux, "POST", path, []byte(body))
+		mustCode(t, w, http.StatusBadRequest)
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %s", path, w.Body.String())
+		}
+	}
+	if st := env.handler.jobs.Get(); st != nil || worker.Calls() != 0 {
+		t.Errorf("job %+v and %d calls, want neither", st, worker.Calls())
 	}
 }
 

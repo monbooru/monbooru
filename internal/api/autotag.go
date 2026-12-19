@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
@@ -68,13 +69,21 @@ func (h *Handler) autotagImages(w http.ResponseWriter, r *http.Request) {
 	h.startAutotag(w, g, strings.TrimSpace(body.TaggerName), ids)
 }
 
+func canAutotag(cfg *config.Config, gallery, taggerName string) error {
+	selected, err := tagger.SelectForGallery(cfg, gallery, taggerName)
+	if err == nil {
+		_, err = tagger.WithoutOnDemand(selected)
+	}
+	return err
+}
+
 func (h *Handler) startAutotag(w http.ResponseWriter, g *library.Gallery, taggerName string, ids []int64) {
 	cfg := h.cfg()
 	if !tagger.IsAvailable(cfg) {
 		contract.WriteError(w, http.StatusServiceUnavailable, "tagger_unavailable", "auto-tagger not available: "+tagger.UnavailableReason(cfg))
 		return
 	}
-	if _, err := tagger.SelectForGallery(cfg, g.Name, taggerName); badRequest(w, err) {
+	if badRequest(w, canAutotag(cfg, g.Name, taggerName)) {
 		return
 	}
 	contract.WriteJSON(w, http.StatusAccepted, map[string]any{
@@ -195,7 +204,7 @@ func (h *Handler) runAutotagBatch(b queuedBatch) (cancelled bool) {
 	ctx := h.jobs.Context()
 	res, err := tagger.RunOn(ctx, g.Handle, cfg, b.ids, selected, nil, h.jobs)
 	if len(b.ids) == 1 {
-		if finished, _ := tagger.SettleImage(ctx, h.jobs, b.ids[0], res.Skipped, err); finished {
+		if finished, _ := tagger.SettleImage(ctx, h.jobs, b.ids[0], res, err); finished {
 			peak(fmt.Sprintf("image #%d", b.ids[0]))
 		}
 	} else if finished, _ := tagger.Settle(ctx, h.jobs, "", "", len(b.ids), res, err); finished {

@@ -3478,6 +3478,117 @@ function closePluginPage() {
   if (dlg && dlg.open) dlg.close();
 }
 
+function autotagWorkerBoxes(form) {
+  return Array.from(form.querySelectorAll('.autotag-workers input[name="workers"]'));
+}
+
+// The ticks last chosen, by worker name; a worker never ticked or left
+// out gets the default.
+function autotagWorkerTicks() {
+  try { return JSON.parse(localStorage.getItem('monbooru_autotag_workers')) || {}; } catch (e) { return {}; }
+}
+
+function resetAutotagWorkers(form) {
+  var kept = autotagWorkerTicks();
+  autotagWorkerBoxes(form).forEach(function(box) {
+    var known = Object.prototype.hasOwnProperty.call(kept, box.value);
+    box.checked = known ? kept[box.value] === true : !box.hasAttribute('data-local') && !box.hasAttribute('data-on-demand');
+    box.dataset.auto = !known && box.hasAttribute('data-on-demand') ? '1' : '';
+  });
+  updateAutotagWorkers(form);
+}
+
+function keepAutotagWorkers(form, flash) {
+  var boxes = autotagWorkerBoxes(form);
+  if (!boxes.length) return true;
+  if (!boxes.some(function(b) { return b.checked && !b.disabled; })) {
+    setFlashText(flash, 'err', 'Tick a worker.');
+    return false;
+  }
+  var kept = autotagWorkerTicks();
+  boxes.forEach(function(b) {
+    if (!b.disabled && b.dataset.auto !== '1') kept[b.value] = b.checked;
+  });
+  try { localStorage.setItem('monbooru_autotag_workers', JSON.stringify(kept)); } catch (e) {}
+  return true;
+}
+
+// The local worker, left out at first, is ticked while a tagger the job
+// runs is held by no other ticked worker, since the pool would send those
+// calls there; unticked once one is, unless it was clicked.
+function updateAutotagWorkers(form) {
+  var tagger = (form.querySelector('input[name="tagger_name"]:checked') || {}).value || '';
+  var needed = tagger ? [tagger] : Array.prototype.map.call(
+    form.querySelectorAll('input[name="tagger_name"]:not([value=""])'), function(r) { return r.value; });
+  autotagWorkerBoxes(form).forEach(function(box) {
+    var holds = (box.getAttribute('data-holds') || '').split(' ');
+    var ok = needed.some(function(n) { return holds.indexOf(n) >= 0; });
+    var lacks = box.parentNode.querySelector('[data-lacks]');
+    if (!ok && !box.disabled) {
+      box.dataset.was = box.checked ? '1' : '';
+      box.checked = false;
+    } else if (ok && box.disabled) {
+      box.checked = box.dataset.was === '1';
+    }
+    box.disabled = !ok;
+    lacks.hidden = ok;
+    lacks.textContent = ok ? '' : '(no ' + (tagger || 'enabled tagger') + ')';
+  });
+  var can = autotagWorkerBoxes(form).filter(function(b) { return !b.disabled; });
+  can.forEach(function(b) {
+    if (b.hasAttribute('data-on-demand') && b.dataset.auto === '1') b.checked = can.length === 1;
+  });
+  var local = form.querySelector('.autotag-workers input[data-local]');
+  var auto = local && local.dataset.auto === '1';
+  var ticked = autotagWorkerBoxes(form).filter(
+    function(b) { return b.checked && !b.disabled && !(auto && b === local); });
+  var covered = needed.every(function(n) {
+    return ticked.some(function(b) { return (b.getAttribute('data-holds') || '').split(' ').indexOf(n) >= 0; });
+  });
+  if (!local || local.disabled) { hintAutotagWorkers(form); return; }
+  if (!covered && !local.checked) {
+    local.checked = true;
+    local.dataset.auto = '1';
+  } else if (covered && auto) {
+    local.checked = false;
+    local.dataset.auto = '';
+  }
+  hintAutotagWorkers(form);
+}
+
+function hintAutotagWorkers(form) {
+  var tagger = (form.querySelector('input[name="tagger_name"]:checked') || {}).value || '';
+  var needed = tagger ? [tagger] : Array.prototype.map.call(
+    form.querySelectorAll('input[name="tagger_name"]:not([value=""])'), function(r) { return r.value; });
+  autotagWorkerBoxes(form).forEach(function(b) {
+    if (!b.disabled) b.parentNode.querySelector('[data-lacks]').hidden = true;
+  });
+  var calls = {};
+  needed.forEach(function(n) {
+    var r = form.querySelector('input[name="tagger_name"][value="' + n + '"]');
+    var k = (r && r.getAttribute('data-call')) || n;
+    (calls[k] = calls[k] || []).push(n);
+  });
+  var boxes = autotagWorkerBoxes(form).filter(
+    function(b) { return b.checked && !b.disabled; });
+  var holdsOf = function(b) { return (b.getAttribute('data-holds') || '').split(' '); };
+  var whole = function(b, g) { var h = holdsOf(b); return g.every(function(n) { return h.indexOf(n) >= 0; }); };
+  boxes.forEach(function(box) {
+    var h = holdsOf(box), taker = null;
+    var works = Object.keys(calls).some(function(k) {
+      var g = calls[k];
+      if (!g.some(function(n) { return h.indexOf(n) >= 0; })) return false;
+      if (whole(box, g)) return true;
+      var other = boxes.filter(function(b) { return whole(b, g); })[0];
+      if (other) taker = taker || other.value;
+      return !other;
+    });
+    var lacks = box.parentNode.querySelector('[data-lacks]');
+    lacks.hidden = works;
+    lacks.textContent = works ? '' : '(' + taker + ' takes these)';
+  });
+}
+
 // opts: requireMatches (refuse a search scope matching nothing),
 // radio (re-checked as the default), clearIds (emptied on open),
 // beforeShow, focusId.

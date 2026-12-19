@@ -27,7 +27,7 @@ func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
 			Name:      t.Name,
 			Enabled:   t.Enabled,
 			Available: t.Available,
-			Applies:   t.Enabled && t.Available && t.AppliesToGallery(g.Name),
+			Applies:   t.Enabled && t.Available && !t.OnDemand && t.AppliesToGallery(g.Name),
 			Reason:    t.Reason,
 		})
 	}

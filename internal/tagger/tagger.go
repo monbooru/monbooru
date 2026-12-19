@@ -106,13 +106,9 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 		return Result{}, fmt.Errorf("no tagger is enabled or available")
 	}
 	if only == nil {
-		all := taggers
-		if taggers = WithoutOnDemand(all); len(taggers) == 0 {
-			names := make([]string, len(all))
-			for i, t := range all {
-				names[i] = t.Name
-			}
-			return Result{}, fmt.Errorf("only a worker that starts on demand holds %s: name the worker for the job", strings.Join(names, ", "))
+		var err error
+		if taggers, err = WithoutOnDemand(taggers); err != nil {
+			return Result{}, err
 		}
 	}
 	pool := CurrentPool()

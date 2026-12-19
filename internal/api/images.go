@@ -1189,7 +1189,7 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		cfg := h.cfg()
 		if !tagger.IsAvailable(cfg) {
 			autotagNote = "autotag skipped: tagger not available"
-		} else if _, selErr := tagger.SelectForGallery(cfg, g.Name, in.taggerName); selErr != nil {
+		} else if selErr := canAutotag(cfg, g.Name, in.taggerName); selErr != nil {
 			autotagNote = "autotag skipped: " + selErr.Error()
 		} else {
 			autotagNote = h.queueAutotag(g.Name, in.taggerName, img.ID)

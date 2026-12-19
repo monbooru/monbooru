@@ -277,14 +277,12 @@
 
   {{if .EnabledTaggers}}
   <dialog id="autotag-dialog">
-    <form hx-post="/images/{{.Image.ID}}/autotag"
+    <form id="autotag-form" hx-post="/images/{{.Image.ID}}/autotag"
           hx-target="#autotag-error"
+          hx-on::before-request="if (!keepAutotagWorkers(this, document.getElementById('autotag-error'))) event.preventDefault()"
           hx-on::after-request="if(event.detail.xhr.status === 202)document.getElementById('autotag-dialog').close()">
       <p class="dlg-title">Auto-tag this image{{template "webui/dialog_x"}}</p>
-      <div class="field">
-        <label><input type="radio" name="tagger_name" value="" checked> All enabled taggers</label>
-        {{range .EnabledTaggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}"> {{.Name}}</label>{{end}}
-      </div>
+      {{template "autotag_choice" dict "ID" "autotag-workers" "Taggers" .EnabledTaggers "Workers" .AutotagWorkers}}
       <div id="autotag-error"></div>
       {{template "webui/dialog_actions" dict "ID" "autotag-dialog" "Submit" "Auto-tag"}}
     </form>
@@ -599,7 +597,7 @@
           <button type="button" class="btn-autotag"
                   {{if .EnabledTaggers}}title="Auto-tag this image (t)"
                   {{else}}disabled title="{{.TaggerReason}}"
-                  {{end}}onclick="clearSlots('autotag-error'); document.getElementById('autotag-dialog').showModal()">Auto-tag</button>
+                  {{end}}onclick="clearSlots('autotag-error'); resetAutotagWorkers(document.getElementById('autotag-form')); document.getElementById('autotag-dialog').showModal()">Auto-tag</button>
           {{end}}
           {{if .MonloaderPaired}}
           <button type="button" class="btn-hash-lookup peer-accent" data-peer-title="Find tags and sources for this file on online boorus via monloader"

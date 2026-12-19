@@ -35,7 +35,9 @@ func TestSettleMessages(t *testing.T) {
 			{tc.summary, func(m *jobs.Manager) (bool, error) {
 				return Settle(ctx, m, "x: ", "page ", 3, Result{Skipped: tc.skipped, Tagged: map[string]int{"a": 1}}, tc.err)
 			}},
-			{tc.image, func(m *jobs.Manager) (bool, error) { return SettleImage(ctx, m, 7, tc.skipped, tc.err) }},
+			{tc.image, func(m *jobs.Manager) (bool, error) {
+				return SettleImage(ctx, m, 7, Result{Skipped: tc.skipped}, tc.err)
+			}},
 		} {
 			m := jobs.NewManager()
 			if err := m.Start("autotag"); err != nil {

@@ -1025,7 +1025,7 @@ func TestAJobNamingNoWorkerLeavesOutATaggerOnlyAnOnDemandWorkerHolds(t *testing.
 	if got := stamped(); got != "wd" {
 		t.Errorf("read by %q, want wd alone", got)
 	}
-	if _, err := run(nil, "px"); err == nil || !strings.Contains(err.Error(), "on demand") {
+	if _, err := run(nil, "px"); err == nil || !strings.Contains(err.Error(), "only an on-demand worker holds px") {
 		t.Errorf("px alone, no worker named: %v, want a failure that names the cause", err)
 	}
 	if res, err := run([]string{"rented"}, "px"); err != nil || res.Tagged["rented"] != 2 {

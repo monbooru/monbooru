@@ -611,6 +611,11 @@ func TestAScheduleNamingNoWorkerLeavesOutATaggerOnlyAnOnDemandWorkerHolds(t *tes
 		if got != step.want {
 			t.Errorf("workers %v: read by %q, want %q", step.workers, got, step.want)
 		}
+		line := "[default] Auto-tag: px left out, only an on-demand worker holds it."
+		if lines := s.Status().AutotagInfo; slices.Contains(lines, line) != (step.workers == nil) {
+			t.Errorf("workers %v: status = %q", step.workers, lines)
+		}
+		s.clearLookup()
 	}
 }
 

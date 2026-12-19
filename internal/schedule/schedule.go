@@ -619,10 +619,13 @@ func (s *Scheduler) autotag(r *jobs.Reservation, cx *library.Gallery) error {
 			}
 		}
 	}
-	var left []string
+	var left, onDemand []string
 	enabled = slices.DeleteFunc(enabled, func(t tagger.TaggerStatus) bool {
 		switch {
 		case len(opts.Workers) == 0:
+			if t.OnDemand {
+				onDemand = append(onDemand, t.Name)
+			}
 			return t.OnDemand
 		case len(only) == 0 || held[t.Name]:
 			return false
@@ -630,6 +633,9 @@ func (s *Scheduler) autotag(r *jobs.Reservation, cx *library.Gallery) error {
 		left = append(left, t.Name)
 		return true
 	})
+	if len(onDemand) > 0 {
+		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %s left out, only an on-demand worker holds %s.", cx.Name, strings.Join(onDemand, ", "), models.Plural(len(onDemand), "it", "them")))
+	}
 	if len(left) > 0 {
 		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %s left out, no ticked worker holds %s.", cx.Name, strings.Join(left, ", "), models.Plural(len(left), "it", "them")))
 	}

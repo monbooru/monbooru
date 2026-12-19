@@ -30,7 +30,7 @@ func (s *Server) spawnAutoTagJob(ids []int64, selected []tagger.TaggerStatus, im
 		ctx := s.jobs.Context()
 		res, err := tagger.RunOn(ctx, cx.Handle, cfg, ids, selected, only, s.jobs)
 		if imageID != 0 {
-			if finished, _ := tagger.SettleImage(ctx, s.jobs, imageID, res.Skipped, err); finished {
+			if finished, _ := tagger.SettleImage(ctx, s.jobs, imageID, res, err); finished {
 				peak(fmt.Sprintf("image #%d", imageID))
 			}
 			return
@@ -284,6 +284,25 @@ func jobWorkersRefusal(only []string, selected []tagger.TaggerStatus) string {
 	return ""
 }
 
+func withoutUnnamedOnDemand(only []string, selected []tagger.TaggerStatus) []tagger.TaggerStatus {
+	if len(only) == 0 {
+		return selected
+	}
+	var held []string
+	for _, w := range tagger.CurrentPool().JobWorkers() {
+		if slices.Contains(only, w.Name) {
+			held = append(held, w.Holds...)
+		}
+	}
+	left := slices.DeleteFunc(slices.Clone(selected), func(t tagger.TaggerStatus) bool {
+		return t.OnDemand && !slices.Contains(held, t.Name)
+	})
+	if len(left) == 0 {
+		return selected
+	}
+	return left
+}
+
 func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	if !tagger.IsAvailable(cfg) {
@@ -353,13 +372,22 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	only := slices.Compact(slices.Sorted(slices.Values(r.Form["workers"])))
+	if taggerName == "" {
+		selected = withoutUnnamedOnDemand(only, selected)
+	}
+	if msg := jobWorkersRefusal(only, selected); msg != "" {
+		externalErr(w, r, msg, http.StatusBadRequest)
+		return
+	}
+
 	if err := s.jobs.Start(models.JobTypeAutotag); err != nil {
 		hxErr(w, r, "A job is already running.", "job already running", http.StatusConflict)
 		return
 	}
 	s.jobs.Update(0, 1, "loading models…")
 
-	s.spawnAutoTagJob([]int64{id}, selected, id, nil)
+	s.spawnAutoTagJob([]int64{id}, selected, id, only)
 
 	if isHTMXRequest(r) {
 		setFlashHeader(w, "Auto-tagger started for this image.", "ok", nil)

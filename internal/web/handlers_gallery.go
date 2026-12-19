@@ -317,7 +317,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		EnabledTaggers:    enabledTaggers,
 		TaggersPresent:    taggersPresent,
 		TaggerReason:      taggerReason,
-		AutotagWorkers:    autotagWorkers(),
+		AutotagWorkers:    batchAutotagWorkers(),
 		PluginSorts:       s.pluginSorts(sortStr),
 		PluginSlot:        s.pluginSlots(r, plugins.Place{}, plugin.SlotBatchBar),
 		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
@@ -884,10 +884,21 @@ func buildInboxCluster(rows []models.Image, queryStr string, whole bool) *inboxC
 	}
 }
 
-// autotagWorkers are what the batch Auto-tag dialog offers, once there
-// are two to choose from.
-func autotagWorkers() []tagger.JobWorker {
-	if ws := tagger.CurrentPool().JobWorkers(); len(ws) > 1 {
+func onDemandAmong(ws []tagger.JobWorker) bool {
+	return slices.ContainsFunc(ws, func(w tagger.JobWorker) bool { return w.OnDemand })
+}
+
+// batchAutotagWorkers are what the batch Auto-tag dialog offers, once there
+// are two to choose from or one the pool does not start by itself.
+func batchAutotagWorkers() []tagger.JobWorker {
+	if ws := tagger.CurrentPool().JobWorkers(); len(ws) > 1 || onDemandAmong(ws) {
+		return ws
+	}
+	return nil
+}
+
+func imageAutotagWorkers() []tagger.JobWorker {
+	if ws := tagger.CurrentPool().JobWorkers(); onDemandAmong(ws) {
 		return ws
 	}
 	return nil

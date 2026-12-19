@@ -274,6 +274,7 @@ type scheduleAutotag struct {
 	Taggers     []scheduleChoice
 	ShowWorkers bool
 	AnyWorker   bool
+	OnDemand    bool
 	Workers     []scheduleChoice
 	MaxImages   int
 }
@@ -284,8 +285,8 @@ type scheduleChoice struct {
 	On   bool
 }
 
-// Each group shows once there are two to choose from, or while a list is
-// set, which would otherwise narrow the run unseen.
+// Each group shows once there are two to choose from or a worker is on
+// demand, or while a list is set, which would otherwise narrow the run unseen.
 func scheduleAutotagView(cfg *config.Config, taggers []tagger.TaggerStatus, workers []tagger.WorkerView) scheduleAutotag {
 	o := cfg.Schedule.AutotagOptions()
 	v := scheduleAutotag{EveryTagger: len(o.Taggers) == 0, AnyWorker: len(o.Workers) == 0, MaxImages: o.MaxImages}
@@ -312,7 +313,8 @@ func scheduleAutotagView(cfg *config.Config, taggers []tagger.TaggerStatus, work
 		v.Workers = append(v.Workers, scheduleChoice{Name: w.Name, Hint: hint, On: slices.Contains(o.Workers, w.Name)})
 	}
 	v.ShowTaggers = len(v.Taggers) > 1 || !v.EveryTagger
-	v.ShowWorkers = len(v.Workers) > 1 || !v.AnyWorker
+	v.OnDemand = slices.ContainsFunc(workers, func(w tagger.WorkerView) bool { return w.OnDemand })
+	v.ShowWorkers = len(v.Workers) > 1 || !v.AnyWorker || v.OnDemand
 	v.Show = len(v.Taggers) > 0
 	return v
 }

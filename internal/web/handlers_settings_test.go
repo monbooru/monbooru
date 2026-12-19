@@ -13,6 +13,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/tagger"
 )
 
 func TestScheduleTableShowsOnceThereIsAChoice(t *testing.T) {
@@ -172,6 +173,23 @@ func newEnvPinnedServer(t *testing.T, env, value string, edit func(*config.Confi
 	}
 	t.Cleanup(srv.Close)
 	return srv, path
+}
+
+func TestTheScheduleOffersALoneOnDemandWorker(t *testing.T) {
+	t.Parallel()
+	taggers := []tagger.TaggerStatus{{TaggerInstance: config.TaggerInstance{Name: "wd14", Enabled: true}}}
+	view := func(ws ...tagger.WorkerView) scheduleAutotag {
+		return scheduleAutotagView(&config.Config{}, taggers, ws)
+	}
+	if v := view(tagger.WorkerView{Name: "nas"}); v.ShowWorkers || v.OnDemand {
+		t.Errorf("one standing worker: %+v, want no choice", v)
+	}
+	if v := view(tagger.WorkerView{Name: "rented", OnDemand: true}); !v.ShowWorkers || !v.OnDemand {
+		t.Errorf("one on-demand worker: %+v, want it offered", v)
+	}
+	if v := view(tagger.WorkerView{Name: "nas"}, tagger.WorkerView{Name: "laptop"}); !v.ShowWorkers || v.OnDemand {
+		t.Errorf("two standing workers: %+v, want a choice without the on-demand note", v)
+	}
 }
 
 func TestScheduleAutotagFormKeepsWhatWasNotDrawn(t *testing.T) {

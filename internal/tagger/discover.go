@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/shared/worker"
@@ -104,9 +105,17 @@ func SelectForGallery(cfg *config.Config, gallery, name string) ([]TaggerStatus,
 }
 
 // WithoutOnDemand is taggers less those a job that names no worker cannot
-// reach.
-func WithoutOnDemand(taggers []TaggerStatus) []TaggerStatus {
-	return slices.DeleteFunc(slices.Clone(taggers), func(t TaggerStatus) bool { return t.OnDemand })
+// reach, an error when that leaves none.
+func WithoutOnDemand(taggers []TaggerStatus) ([]TaggerStatus, error) {
+	left := slices.DeleteFunc(slices.Clone(taggers), func(t TaggerStatus) bool { return t.OnDemand })
+	if len(left) > 0 {
+		return left, nil
+	}
+	names := make([]string, len(taggers))
+	for i, t := range taggers {
+		names[i] = t.Name
+	}
+	return nil, fmt.Errorf("only an on-demand worker holds %s, and this job names no worker", strings.Join(names, ", "))
 }
 
 func EnabledTaggersForGallery(cfg *config.Config, gallery string) []TaggerStatus {

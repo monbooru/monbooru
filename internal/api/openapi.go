@@ -100,7 +100,7 @@ func buildSpec(baseURL string) map[string]any {
 					"name":      map[string]any{"type": "string", "description": "The tagger's folder name under paths.model_path; what tagger_name takes"},
 					"enabled":   map[string]any{"type": "boolean", "description": "Turned on in Settings"},
 					"available": map[string]any{"type": "boolean", "description": "Its model loads in this build"},
-					"applies":   map[string]any{"type": "boolean", "description": "An auto-tag in the selected gallery runs it: enabled, available and in scope for the gallery"},
+					"applies":   map[string]any{"type": "boolean", "description": "An auto-tag in the selected gallery runs it: enabled, available, in scope for the gallery and not held by on-demand workers alone"},
 					"reason":    map[string]any{"type": "string", "description": "Why it is unavailable; absent when it is"},
 				}),
 				"TaggerRule": objectSchema(nil, map[string]any{
@@ -1703,7 +1703,7 @@ func propagateParam() map[string]any {
 func autotagResponses(notFound string) map[string]any {
 	return map[string]any{
 		"202": resp("Queued; GET /jobs/current follows the run", "#/components/schemas/AutotagResponse"),
-		"400": resp("Invalid ids, or no enabled tagger (or not the named one) applies to the gallery", "#/components/schemas/Error"),
+		"400": resp("Invalid ids, no enabled tagger (or not the named one) applies to the gallery, or only an on-demand worker could run it", "#/components/schemas/Error"),
 		"404": resp(notFound, "#/components/schemas/Error"),
 		"503": resp("No tagger can run in this build or configuration (tagger_unavailable)", "#/components/schemas/Error"),
 	}
