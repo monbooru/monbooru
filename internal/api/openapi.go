@@ -2,6 +2,7 @@ package api
 
 import (
 	"cmp"
+	"fmt"
 	"html/template"
 	"maps"
 	"net/http"
@@ -188,9 +189,10 @@ func buildSpec(baseURL string) map[string]any {
 				"JobStarted": objectSchema([]string{"job"}, map[string]any{
 					"job": map[string]any{"type": "string", "description": "GET /jobs/current follows the run"},
 				}),
-				"Events": objectSchema([]string{"log_id", "events", "next"}, map[string]any{
+				"Events": objectSchema([]string{"log_id", "events", "next", "newest"}, map[string]any{
 					"log_id": map[string]any{"type": "string", "description": "Changes when an import replaces the library"},
 					"next":   map[string]any{"type": "integer", "minimum": 1, "description": "The after of the next call"},
+					"newest": map[string]any{"type": "integer", "minimum": 1, "description": "The cursor past the last event kept: the after that reads from now on, without what came before"},
 					"events": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Event"}},
 				}),
 				"Event": objectSchema([]string{"seq", "at", "type", "data"}, map[string]any{
@@ -1803,6 +1805,7 @@ type docsView struct {
 	APIEnabled  bool
 	CORSOrigins []string
 	Endpoints   []endpointView
+	PluginCalls []endpointView
 	Schemas     []schemaView
 }
 
@@ -1811,6 +1814,7 @@ type endpointView struct {
 	MethodLower string
 	Path        string
 	Summary     string
+	Note        string
 	Anchor      string
 	Params      []paramView
 	Request     *requestView
@@ -1841,6 +1845,7 @@ type propertyView struct {
 
 type responseView struct {
 	Status, Description, Ref, RefAnchor string
+	Properties                          []propertyView
 }
 
 type schemaView struct {
@@ -1882,15 +1887,7 @@ func extractDocsView(spec map[string]any) docsView {
 				Anchor:      m + "-" + anchorize(p),
 			}
 			e.Summary, _ = op["summary"].(string)
-			if params, ok := op["parameters"].([]map[string]any); ok {
-				for _, pp := range params {
-					name, _ := pp["name"].(string)
-					in, _ := pp["in"].(string)
-					desc, _ := pp["description"].(string)
-					req, _ := pp["required"].(bool)
-					e.Params = append(e.Params, paramView{Name: name, In: in, Description: desc, Required: req})
-				}
-			}
+			e.Params = extractParams(op)
 			if body, ok := op["requestBody"].(map[string]any); ok {
 				e.Request = extractRequest(body)
 			}
@@ -1899,6 +1896,11 @@ func extractDocsView(spec map[string]any) docsView {
 			}
 			view.Endpoints = append(view.Endpoints, e)
 		}
+	}
+
+	calls, _ := spec["x-plugin-calls"].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(calls)) {
+		view.PluginCalls = append(view.PluginCalls, extractPluginCall(name, calls[name].(map[string]any)))
 	}
 
 	if comps, ok := spec["components"].(map[string]any); ok {
@@ -1916,6 +1918,68 @@ func extractDocsView(spec map[string]any) docsView {
 	}
 
 	return view
+}
+
+func extractParams(op map[string]any) []paramView {
+	params, _ := op["parameters"].([]map[string]any)
+	out := make([]paramView, 0, len(params))
+	for _, pp := range params {
+		name, _ := pp["name"].(string)
+		in, _ := pp["in"].(string)
+		desc, _ := pp["description"].(string)
+		req, _ := pp["required"].(bool)
+		out = append(out, paramView{Name: name, In: in, Description: desc, Required: req})
+	}
+	return out
+}
+
+// extractPluginCall titles a call with its name: the plugin's manifest says
+// the path of most.
+func extractPluginCall(name string, call map[string]any) endpointView {
+	method, _ := call["method"].(string)
+	e := endpointView{Method: method, MethodLower: strings.ToLower(method), Path: name, Anchor: "call-" + name, Params: extractParams(call)}
+	e.Summary, _ = call["summary"].(string)
+	e.Note = fmt.Sprintf("Path: %s. Time to answer: %s.", call["path"], call["timeout"])
+	request, _ := call["request"].(map[string]any)
+	schema, _ := request["schema"].(map[string]any)
+	fields := flatProps("", schema)
+	if request["in"] == "path" {
+		for _, f := range fields {
+			e.Params = append(e.Params, paramView{Name: f.Name, In: "path", Description: f.Description})
+		}
+	} else if len(fields) > 0 {
+		required, _ := schema["required"].([]string)
+		e.Request = &requestView{MediaTypes: []mediaTypeView{{ContentType: "application/json", Required: required, Properties: fields}}}
+	}
+	responses, _ := call["responses"].(map[string]any)
+	e.Responses = extractResponses(responses)
+	for i, r := range e.Responses {
+		answer, _ := responses[r.Status].(map[string]any)
+		content, _ := answer["content"].(map[string]any)
+		body, _ := content["application/json"].(map[string]any)
+		schema, _ := body["schema"].(map[string]any)
+		e.Responses[i].Properties = flatProps("", schema)
+	}
+	return e
+}
+
+// flatProps lists a schema's fields and those inside them, blocks[].text.
+func flatProps(prefix string, schema map[string]any) []propertyView {
+	var out []propertyView
+	props, _ := schema["properties"].(map[string]any)
+	for _, f := range extractProps(props) {
+		p, _ := props[f.Name].(map[string]any)
+		f.Name = prefix + f.Name
+		inside := f.Name + "."
+		if items, ok := p["items"].(map[string]any); ok {
+			p, inside = items, f.Name+"[]."
+		}
+		if values, ok := p["enum"].([]string); ok && f.Description == "" {
+			f.Description = "One of " + strings.Join(values, ", ")
+		}
+		out = append(append(out, f), flatProps(inside, p)...)
+	}
+	return out
 }
 
 func extractRequest(body map[string]any) *requestView {
@@ -2026,31 +2090,16 @@ var docsTemplate = template.Must(template.New("api-docs").Parse(`<!DOCTYPE html>
  {{end}}
  </tbody>
 </table>{{end}}
-<body>
- <p class="muted"><a href="/">‹ Back</a></p>
- <h1>{{.Title}}</h1>
- <p class="muted">Version {{.Version}} · base URL <code>{{.BaseURL}}</code></p>
- {{if .APIEnabled}}
- <p style="color:#22aa44;border:1px solid #22aa44;padding:4px 8px;">API is active - authenticate with your bearer token from Settings -&gt; Authentication.</p>
- {{else}}
- <p style="color:#ffaa00;border:1px solid #ffaa00;padding:4px 8px;">API is disabled - generate a token in Settings -&gt; Authentication to enable it. All endpoints currently return <code>503 api_disabled</code>.</p>
- {{end}}
- <p>Every endpoint except <code>/docs</code> and <code>/openapi.json</code> requires <code>Authorization: Bearer &lt;token&gt;</code>. Create a named token in Settings -&gt; Authentication; while none exists every authenticated endpoint returns <code>503 api_disabled</code>. Tokens are scoped (read/write/delete); a request whose token lacks the scope gets <code>403 insufficient_scope</code>.</p>
- <p>Endpoints take an optional <code>?gallery=&lt;name&gt;</code> (or <code>X-Monbooru-Gallery</code> header) to target a specific gallery; omit both for the active one.</p>
- <p>From a browser, the address you reached this page on can call the API. {{if .CORSOrigins}}So can: {{range $i, $o := .CORSOrigins}}{{if $i}}, {{end}}<code>{{$o}}</code>{{end}}.{{else}}Add others to <code>server.cors_origins</code> in <code>monbooru.toml</code>.{{end}}</p>
- <p class="muted">Raw spec: <a href="/api/v1/openapi.json">openapi.json</a></p>
-
- <h2>Endpoints</h2>
- <ul class="toc">
- {{range .Endpoints}}
+{{define "toc"}}<ul class="toc">
+ {{range .}}
   <li><a href="#{{.Anchor}}"><span class="method method-{{.MethodLower}}">{{.Method}}</span><span class="path">{{.Path}}</span></a>{{if .Summary}} <span class="muted">- {{.Summary}}</span>{{end}}</li>
  {{end}}
- </ul>
-
- {{range .Endpoints}}
+ </ul>{{end}}
+{{define "endpoints"}}{{range .}}
  <div class="endpoint">
   <h2 id="{{.Anchor}}"><span class="method method-{{.MethodLower}}">{{.Method}}</span><span class="path">{{.Path}}</span></h2>
   {{if .Summary}}<p>{{.Summary}}</p>{{end}}
+  {{if .Note}}<p class="muted">{{.Note}}</p>{{end}}
 
   {{if .Params}}
   <h3>Parameters</h3>
@@ -2085,9 +2134,36 @@ var docsTemplate = template.Must(template.New("api-docs").Parse(`<!DOCTYPE html>
    {{end}}
    </tbody>
   </table>
+  {{range .Responses}}{{if .Properties}}
+  <p class="muted">Body of <code>{{.Status}}</code></p>
+  {{template "proptable" .Properties}}
+  {{end}}{{end}}
   {{end}}
  </div>
+ {{end}}{{end}}
+<body>
+ <p class="muted"><a href="/">‹ Back</a></p>
+ <h1>{{.Title}}</h1>
+ <p class="muted">Version {{.Version}} · base URL <code>{{.BaseURL}}</code></p>
+ {{if .APIEnabled}}
+ <p style="color:#22aa44;border:1px solid #22aa44;padding:4px 8px;">API is active - authenticate with your bearer token from Settings -&gt; Authentication.</p>
+ {{else}}
+ <p style="color:#ffaa00;border:1px solid #ffaa00;padding:4px 8px;">API is disabled - generate a token in Settings -&gt; Authentication to enable it. All endpoints currently return <code>503 api_disabled</code>.</p>
  {{end}}
+ <p>Every endpoint except <code>/docs</code> and <code>/openapi.json</code> requires <code>Authorization: Bearer &lt;token&gt;</code>. Create a named token in Settings -&gt; Authentication; while none exists every authenticated endpoint returns <code>503 api_disabled</code>. Tokens are scoped (read/write/delete); a request whose token lacks the scope gets <code>403 insufficient_scope</code>.</p>
+ <p>Endpoints take an optional <code>?gallery=&lt;name&gt;</code> (or <code>X-Monbooru-Gallery</code> header) to target a specific gallery; omit both for the active one.</p>
+ <p>From a browser, the address you reached this page on can call the API. {{if .CORSOrigins}}So can: {{range $i, $o := .CORSOrigins}}{{if $i}}, {{end}}<code>{{$o}}</code>{{end}}.{{else}}Add others to <code>server.cors_origins</code> in <code>monbooru.toml</code>.{{end}}</p>
+ <p>What monbooru asks a plugin is under <a href="#plugin-calls">Calls to a plugin</a>.</p>
+ <p class="muted">Raw spec: <a href="/api/v1/openapi.json">openapi.json</a></p>
+
+ <h2>Endpoints</h2>
+ {{template "toc" .Endpoints}}
+ {{template "endpoints" .Endpoints}}
+
+ <h2 id="plugin-calls">Calls to a plugin</h2>
+ <p>What monbooru asks a contract 2 plugin, at the base its hello or its offer gave.</p>
+ {{template "toc" .PluginCalls}}
+ {{template "endpoints" .PluginCalls}}
 
  <h2>Schemas</h2>
  {{range .Schemas}}

@@ -36,6 +36,7 @@ type eventsResponse struct {
 	LogID  string      `json:"log_id"`
 	Events []eventJSON `json:"events"`
 	Next   int64       `json:"next"`
+	Newest int64       `json:"newest"`
 }
 
 type eventsCall struct {
@@ -167,7 +168,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 		full := len(page.Events) == c.Limit
 		events := mergeEvents(page.Events)
 		if len(events) > 0 || !full && !time.Now().Before(end) {
-			contract.WriteJSON(w, http.StatusOK, eventsResponse{LogID: page.LogID, Events: events, Next: page.Next})
+			contract.WriteJSON(w, http.StatusOK, eventsResponse{LogID: page.LogID, Events: events, Next: page.Next, Newest: page.Newest})
 			if name := plugins.Of(r); name != "" && h.eventsRead != nil {
 				h.eventsRead(name, c.gallery, page.Next)
 			}

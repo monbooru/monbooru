@@ -1,6 +1,9 @@
 package api
 
 import (
+	"slices"
+
+	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
@@ -75,7 +78,7 @@ func pluginCalls() map[string]any {
 	})
 	block["description"] = "One of the types at /health under plugins.blocks, told by its key; another is skipped"
 
-	return map[string]any{
+	calls := map[string]any{
 		"relay": map[string]any{
 			"summary": "A button was pressed, or a panel's form sent", "method": "POST", "path": "the button's path, or the base without one", "timeout": plugins.RelayTimeout.String(),
 			"request": body([]string{"payload", "monbooru", "gallery", "slot", "button", "image_ids"}, map[string]any{
@@ -153,5 +156,33 @@ func pluginCalls() map[string]any {
 				"text":  str("40 characters"),
 			}))},
 		},
+		"page": map[string]any{
+			"summary": "A page of the plugin's own, of a nav slot or an open button, and whatever it asks for under its mount", "method": "GET", "path": "the page's path; POST and DELETE under the mount are passed on too", "timeout": "no limit",
+			"request":   path(map[string]any{}),
+			"responses": map[string]any{"2XX": nothing("Passed on to the browser, without its cookies. A redirect to the plugin's own address lands on its mount")},
+		},
+		"removed": map[string]any{
+			"summary": "The pairing was removed, for a plugin that runs on its own", "method": "POST", "path": "/api/v1/pair/remove", "timeout": peer.TeardownTimeout.String(),
+			"request":   body(nil, map[string]any{}),
+			"responses": map[string]any{"2XX": nothing("Its token opens nothing any more")},
+		},
 	}
+	forViewer := []string{"relay", "panel", "page", plugin.SlotViewerVariant, "viewer-variant-left"}
+	for name, call := range calls {
+		headers := []map[string]any{headerParam("Authorization", "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls")}
+		if slices.Contains(forViewer, name) {
+			headers = append(headers, headerParam(plugins.CeilingHeader, "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out"))
+		}
+		if name == "page" {
+			headers = append(headers, headerParam("X-Monbooru-Plugin-Base", "The mount the page is served under, for the links it writes"))
+		}
+		call.(map[string]any)["parameters"] = headers
+	}
+	return calls
+}
+
+func headerParam(name, desc string) map[string]any {
+	p := requiredParam(name, desc)
+	p["in"] = "header"
+	return p
 }

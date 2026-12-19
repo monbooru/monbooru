@@ -217,6 +217,7 @@ type eventPage struct {
 	LogID  string `json:"log_id"`
 	Oldest int64  `json:"oldest"`
 	Next   int64  `json:"next"`
+	Newest int64  `json:"newest"`
 	Events []struct {
 		Seq     int64           `json:"seq"`
 		At      string          `json:"at"`
@@ -287,6 +288,13 @@ func TestEventsRoute_ReadsPastACursor(t *testing.T) {
 	first := readEvents(t, srv, two, after+"&self=1&limit=1", http.StatusOK)
 	if len(first.Events) != 1 || string(first.Events[0].Data) != `{"added":[{"tag":"a","category":"general"}]}` || first.Next != first.Events[0].Seq {
 		t.Errorf("limit 1 = %+v", first)
+	}
+	if from0 := readEvents(t, srv, two, "gallery=default&self=1&limit=1", http.StatusOK); from0.Newest != got.Next || first.Newest != got.Next {
+		t.Errorf("newest = %d and %d, want %d", from0.Newest, first.Newest, got.Next)
+	}
+	mustCode(t, send(srv, "POST", "/api/v1/images/1/tags", two, []byte(`{"tags":["e"]}`)), http.StatusOK)
+	if now := readEvents(t, srv, one, fmt.Sprintf("gallery=default&after=%d", first.Newest), http.StatusOK); len(now.Events) != 1 || now.Newest != now.Next || now.Newest <= first.Newest {
+		t.Errorf("from now = %+v, want the one tag since", now)
 	}
 
 	readEvents(t, srv, one, "", http.StatusBadRequest)

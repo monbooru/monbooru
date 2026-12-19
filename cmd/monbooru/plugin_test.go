@@ -2,9 +2,11 @@ package main
 
 import (
 	"bytes"
+	"flag"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +27,16 @@ func TestPluginCheckPrintsItsAnswerAlone(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
 		t.Errorf("the folder holds %v, %v, want plugin.toml alone", files, err)
+	}
+}
+
+func TestTheHelpNamesPluginCheck(t *testing.T) {
+	var out bytes.Buffer
+	flag.CommandLine.SetOutput(&out)
+	t.Cleanup(func() { flag.CommandLine.SetOutput(nil) })
+	usage()
+	if !strings.Contains(out.String(), "monbooru plugin check <folder>") {
+		t.Errorf("-h prints %q", out.String())
 	}
 }
 

@@ -40,6 +40,7 @@ func main() {
 	desktopMode := flag.Bool("desktop", defaultDesktop == "true", "desktop profile: OS-native paths, a log file, a browser at startup")
 	noBrowser := flag.Bool("no-browser", false, "with -desktop, do not open a browser at startup")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Usage = usage
 	flag.Parse()
 
 	if *showVersion {
@@ -218,6 +219,15 @@ func main() {
 	signal.Stop(quit)
 	drain(httpSrv, srv)
 	restartOnExit = srv.RestartRequested()
+}
+
+func usage() {
+	fmt.Fprint(flag.CommandLine.Output(), `usage: monbooru [flags]
+       monbooru plugin check <folder>   say what this monbooru makes of a plugin's folder
+       monbooru healthcheck [flags]     exit 0 when the local monbooru answers
+
+`)
+	flag.PrintDefaults()
 }
 
 func drain(httpSrv *http.Server, srv *internalweb.Server) {

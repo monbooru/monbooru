@@ -99,12 +99,14 @@ func ReachableWith(ctx context.Context, base, token string) bool {
 	return err == nil
 }
 
+const TeardownTimeout = 4 * time.Second
+
 func NotifyTeardown(app, baseURL, token string) error {
 	base := strings.TrimRight(baseURL, "/")
 	if base == "" || token == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), TeardownTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/pair/remove", nil)
 	if err != nil {

@@ -15,7 +15,7 @@ import (
 func lacking(calls map[string]any) []string {
 	var out []string
 	say := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
-	for _, name := range append([]string{"health", "relay", "settings", "panel"}, plugins.Providers...) {
+	for _, name := range append([]string{"health", "page", "panel", "relay", "removed", "settings"}, plugins.Providers...) {
 		if calls[name] == nil {
 			say("%s is not there", name)
 		}
@@ -26,6 +26,9 @@ func lacking(calls map[string]any) []string {
 			if s, _ := call[key].(string); s == "" {
 				say("%s has no %s", name, key)
 			}
+		}
+		if !slices.ContainsFunc(params(call), func(p map[string]any) bool { return p["name"] == "Authorization" && p["in"] == "header" }) {
+			say("%s does not name the Authorization header", name)
 		}
 		if dig(call, "request", "schema") == nil {
 			say("%s has no request schema", name)
@@ -51,6 +54,44 @@ func lacking(calls map[string]any) []string {
 		}
 	}
 	return out
+}
+
+func params(call map[string]any) []map[string]any {
+	list, _ := call["parameters"].([]any)
+	var out []map[string]any
+	for _, p := range list {
+		out = append(out, p.(map[string]any))
+	}
+	return out
+}
+
+func TestTheCallsForAPageNameTheCeiling(t *testing.T) {
+	var got []string
+	calls := dig(openAPIDoc(t), "x-plugin-calls")
+	for _, name := range slices.Sorted(maps.Keys(calls)) {
+		if slices.ContainsFunc(params(dig(calls, name)), func(p map[string]any) bool { return p["name"] == "X-Monbooru-Ceiling" }) {
+			got = append(got, name)
+		}
+	}
+	if want := []string{"page", "panel", "relay", "viewer-variant", "viewer-variant-left"}; !slices.Equal(got, want) {
+		t.Errorf("the ceiling is on %v, want %v", got, want)
+	}
+}
+
+func TestTheDocsDrawTheCallsToAPlugin(t *testing.T) {
+	body := newTestEnv(t).do("GET", "/api/v1/docs").Body.String()
+	_, body, found := strings.Cut(body, `<h2 id="plugin-calls">`)
+	section, _, _ := strings.Cut(body, "<h2>Schemas</h2>")
+	if !found {
+		t.Fatal("no section for the calls to a plugin")
+	}
+	for name := range dig(openAPIDoc(t), "x-plugin-calls") {
+		wantIn(t, section, `href="#call-`+name+`"`)
+		wantIn(t, section, `<h2 id="call-`+name+`">`)
+	}
+	for _, want := range []string{"/health", "Authorization", "X-Monbooru-Ceiling", "scope.tag.name", "blocks[].form[].label", "10s", "A lower-case letter"} {
+		wantIn(t, section, want)
+	}
 }
 
 func TestOpenAPIDeclaresEveryCallToAPlugin(t *testing.T) {

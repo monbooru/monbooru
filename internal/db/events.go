@@ -285,13 +285,13 @@ type EventQuery struct {
 }
 
 // EventPage is one read of the log. Oldest is the cursor that reads all it
-// keeps, Next the one to read on from. Gap says that events past the
+// keeps, Newest the one past all of it, Next the one to read on from. Gap says that events past the
 // query's After are gone or were not logged, and then holds none.
 type EventPage struct {
-	LogID        string
-	Oldest, Next int64
-	Events       []Event
-	Gap          bool
+	LogID                string
+	Oldest, Next, Newest int64
+	Events               []Event
+	Gap                  bool
 }
 
 func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
@@ -309,12 +309,11 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 	if q.Types != nil {
 		since = `(SELECT MAX(since) FROM event_types_on WHERE type IN (` + in + `))`
 	}
-	var last int64
 	if err := tx.QueryRow(`SELECT (SELECT value FROM meta WHERE key = 'event_log_id'), last, MAX(1, COALESCE((SELECT MIN(seq) - 1 FROM events), last), COALESCE(`+since+`, 0))
-		FROM (SELECT `+lastSeq+` AS last)`, typeArgs...).Scan(&p.LogID, &last, &p.Oldest); err != nil {
+		FROM (SELECT `+lastSeq+` AS last)`, typeArgs...).Scan(&p.LogID, &p.Newest, &p.Oldest); err != nil {
 		return p, err
 	}
-	if q.After != 0 && (q.After < p.Oldest || q.After > last) {
+	if q.After != 0 && (q.After < p.Oldest || q.After > p.Newest) {
 		p.Gap = true
 		return p, nil
 	}
@@ -328,7 +327,7 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 	p.Events, err = QueryAll(tx, ScanRow(func(e *Event) []any {
 		return []any{&e.Seq, &e.At, &e.Type, &e.ImageID, &e.Source, &e.Data}
 	}), `SELECT seq, at, type, image_id, COALESCE(source, ''), data FROM events WHERE `+where+` ORDER BY seq LIMIT ?`, append(args, q.Limit)...)
-	p.Next = last
+	p.Next = p.Newest
 	if len(p.Events) == q.Limit {
 		p.Next = p.Events[q.Limit-1].Seq
 	}
