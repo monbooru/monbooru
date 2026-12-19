@@ -222,10 +222,7 @@ func (f *Fake) upscale(w http.ResponseWriter, r *http.Request, token string) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, out); err != nil {
-		writeError(w, http.StatusInternalServerError, "", err.Error())
-		return
-	}
+	_ = png.Encode(&buf, out)
 	f.upscaled++
 	job := &FakeUpscale{ID: fmt.Sprintf("up%d", f.upscaled), Token: token, Request: req, Progress: UpscaleProgress{Total: 4}, PNG: buf.Bytes()}
 	if !f.HoldUpscales {
