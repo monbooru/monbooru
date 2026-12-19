@@ -100,6 +100,12 @@
       {{if .Withdrawn}}<span class="status-badge status-warn">withdrawn by the registry</span>{{end}}
     </div>
     {{with .V2.Asks}}{{template "partials/plugin_asks.html" .}}{{end}}
+    {{if and .V2.Infer (not .V2.Gone)}}
+    <form hx-post="/settings/plugins/{{.Name}}/wake" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change" class="peer-line">
+      <input type="hidden" name="wake" value="{{if .V2.Wake}}0{{else}}1{{end}}">
+      <label class="checkbox-inline"><input type="checkbox"{{if .V2.Wake}} checked{{end}}> may wake on-demand workers</label>
+    </form>
+    {{end}}
     {{with .V2.Command}}<div class="peer-line plugin-ask"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}
     {{if .TokenName}}<div class="peer-line plugin-ask"><span class="peer-label">token</span><span>{{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{else}}no scope{{end}}</span></div>{{end}}
     {{range .V2.Warnings}}<div class="peer-line plugin-ask"><span class="peer-label">ignored</span><span>{{.}}</span></div>

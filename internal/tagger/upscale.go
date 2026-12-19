@@ -14,7 +14,6 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/worker"
 )
 
-// Unavailable is why no worker can run a model for a plugin now.
 type Unavailable struct{ Code, Reason string }
 
 func (u *Unavailable) Error() string { return u.Reason }
@@ -31,8 +30,7 @@ const (
 var (
 	// ErrTagging holds an upscale back while a worker that could run it tags
 	// or is about to.
-	ErrTagging = errors.New("the workers are tagging")
-	// ErrUpscaling holds it back behind another one.
+	ErrTagging   = errors.New("the workers are tagging")
 	ErrUpscaling = errors.New("the workers are upscaling")
 )
 
@@ -44,8 +42,7 @@ var MaxHeld = 5 * time.Minute
 type UpscaleAsk struct {
 	// Interactive is for a person waiting: nothing holds it back.
 	Interactive bool
-	// Wake lets it start an on-demand worker.
-	Wake bool
+	Wake        bool
 	// Since is when tagging first held it back, zero until then.
 	Since time.Time
 }
@@ -71,7 +68,6 @@ func (u *Upscaling) Release() {
 // Lost marks the worker down after a call that never reached it.
 func (u *Upscaling) Lost(err error) { u.pool.markDown(u.w, err) }
 
-// Upscaler is the upscaler a worker can run now, or an *Unavailable.
 func (p *Pool) Upscaler(name string, wake bool) (worker.Model, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -149,8 +145,6 @@ func (p *Pool) noUpscaler(name string) *Unavailable {
 	return &Unavailable{CodeWorkerTooOld, fmt.Sprintf("%s needs monworker v1.1.0 to run %s", old, name)}
 }
 
-// cantUpscale is why a call cannot go to w, which holds m, nil when it can.
-// Caller holds p.mu.
 func cantUpscale(w *poolWorker, m worker.Model, wake bool) *Unavailable {
 	switch name := w.def.Name; {
 	case w.def.Paused:
@@ -231,7 +225,6 @@ func overdue(w *poolWorker, since time.Time) bool {
 	return !since.IsZero() && time.Since(since) >= MaxHeld
 }
 
-// Upscales reports whether monbooru has an upscale with model on the worker.
 func (p *Pool) Upscales(name, model string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -245,7 +238,6 @@ var checkUpscaleLimit = 5 * time.Minute
 
 const checkUpscaleSide = 64
 
-// checkUpscaler runs picture, made small, through the upscaler m on w alone.
 func (p *Pool) checkUpscaler(ctx context.Context, w *poolWorker, m worker.Model, picture image.Image) error {
 	p.mu.Lock()
 	up := p.startUpscale(w, m.Name)

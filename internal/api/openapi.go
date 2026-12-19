@@ -1432,6 +1432,65 @@ func buildSpec(baseURL string) map[string]any {
 						"429": resp("Over five in a minute (too_many_notices)", "#/components/schemas/Error"),
 					}),
 			},
+			"/infer": map[string]any{
+				"post": opBody("Run a model on a worker", "startInfer",
+					[]map[string]any{queryParam("gallery", "The image's gallery; the active one when absent")},
+					map[string]any{"required": true, "content": map[string]any{
+						"application/json": map[string]any{"schema": objectSchema([]string{"model", "image_id"}, map[string]any{
+							"model":    map[string]any{"type": "string", "description": "One the plugin's approved manifest names, an upscaler"},
+							"image_id": map[string]any{"type": "integer"},
+						})},
+						"multipart/form-data": map[string]any{"schema": objectSchema([]string{"model", "file"}, map[string]any{
+							"model": map[string]any{"type": "string"},
+							"file":  map[string]any{"type": "string", "format": "binary", "description": "A picture of the plugin's own, 64 MiB at most"},
+						})},
+					}},
+					map[string]any{
+						"202": map[string]any{"description": "The job, for GET, GET .../result and DELETE. The worker gets the picture turned upright, at its own size, its transparency flattened, an animation's first frame. A plugin has one job running and at most 8 waiting. A job waits while the workers that hold the model tag, 5 minutes at most, except while monbooru waits for the plugin's viewer variant of that image", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"job"}, map[string]any{
+							"job": map[string]any{"type": "string"},
+						})}}},
+						"400": resp("No model, no image_id or no file", "#/components/schemas/Error"),
+						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
+						"403": resp("no_plugin: not the token of a contract 2 plugin; insufficient_scope: it was not approved with the infer grant; model_not_approved: its approved manifest does not name the model", "#/components/schemas/Error"),
+						"404": resp("No such image, or its file is missing", "#/components/schemas/Error"),
+						"409": resp("No worker can run it now, with the reason: no_model, worker_too_old (it needs monworker v1.1.0), worker_asleep (an on-demand worker, and the plugin's row does not let it wake one), worker_paused, worker_offline, not_ready, or withdrawn by the registry", "#/components/schemas/Error"),
+						"413": resp("file_too_large: the file is over 64 MiB; too_large: the upscaled picture would pass 8192 px a side", "#/components/schemas/Error"),
+						"415": resp("unsupported_type: a video, an archive, or no picture", "#/components/schemas/Error"),
+						"422": resp("unreadable_picture", "#/components/schemas/Error"),
+						"429": resp("too_many_jobs: 8 wait already", "#/components/schemas/Error"),
+					}),
+			},
+			"/infer/{job}": map[string]any{
+				"get": op("Follow an infer job", "inferProgress",
+					[]map[string]any{inferJobParam()},
+					map[string]any{
+						"200": map[string]any{"description": "How far it is, in tiles. A job that waits has none done of one", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema([]string{"done", "total"}, map[string]any{
+							"done":  map[string]any{"type": "integer", "description": "Reaches total once the result can be read"},
+							"total": map[string]any{"type": "integer"},
+							"error": map[string]any{"type": "string", "description": "Why it failed; it is over then"},
+						})}}},
+						"403": resp("no_plugin or insufficient_scope", "#/components/schemas/Error"),
+						"404": inferJobGone(),
+					}),
+				"delete": op("Stop an infer job or free its result", "deleteInfer",
+					[]map[string]any{inferJobParam()},
+					map[string]any{
+						"204": map[string]any{"description": "Stopped on its worker too"},
+						"403": resp("no_plugin or insufficient_scope", "#/components/schemas/Error"),
+						"404": inferJobGone(),
+					}),
+			},
+			"/infer/{job}/result": map[string]any{
+				"get": op("Read what an infer job made", "inferResult",
+					[]map[string]any{inferJobParam()},
+					map[string]any{
+						"200": map[string]any{"description": "The PNG, passed on from the worker; it can be read again until DELETE or for 10 minutes", "content": binaryContent("image/png")},
+						"403": resp("no_plugin or insufficient_scope", "#/components/schemas/Error"),
+						"404": inferJobGone(),
+						"409": resp("not_done: it waits, runs or failed", "#/components/schemas/Error"),
+						"502": resp("worker_refused: the worker that holds it stopped answering", "#/components/schemas/Error"),
+					}),
+			},
 			"/install": map[string]any{
 				"get": op("Read what monloader may install here", "installState",
 					nil,
@@ -1609,6 +1668,12 @@ func op(summary, id string, params []map[string]any, responses map[string]any) m
 		m["parameters"] = params
 	}
 	return m
+}
+
+func inferJobParam() map[string]any { return pathParam("job", "The job POST /infer answered") }
+
+func inferJobGone() map[string]any {
+	return resp("job_gone: another plugin's, deleted, past its 10 minutes, or lost with a restart of monbooru or of the worker", "#/components/schemas/Error")
 }
 
 const dataKeyDescription = "A key of the calling plugin's own: a lower-case letter, then up to 31 of a-z, 0-9 and _"

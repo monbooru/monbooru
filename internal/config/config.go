@@ -132,6 +132,8 @@ type PluginConfig struct {
 	Buttons  []PluginButton `toml:"button,omitempty"`
 	// Settings is replaced whole, never written into: snapshots share it.
 	Settings map[string]any `toml:"settings,omitempty"`
+	// WakeWorkers lets its infer calls start an on-demand worker.
+	WakeWorkers bool `toml:"wake_workers,omitempty"`
 }
 
 // Approved is the approved copy of the manifest. Load drops one that no

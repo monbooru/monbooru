@@ -7,6 +7,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 // contract2Row is what the row of a contract 2 plugin shows beyond its name
@@ -23,8 +24,11 @@ type contract2Row struct {
 	Live bool
 	// Settings is a plugin whose approved manifest has some.
 	Settings bool
-	Fault    *plugins.Fault
-	Tail     []string
+	// Infer is a plugin approved to run models, Wake one that may start an
+	// on-demand worker for it.
+	Infer, Wake bool
+	Fault       *plugins.Fault
+	Tail        []string
 	// Events is how far behind it is on each gallery's log it reads.
 	Events []string
 }
@@ -75,6 +79,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	row := &contract2Row{Removable: s.removable(e), Warnings: e.Launch.Warnings, Gone: e.Dir == "" && !s.pairedWith(e.Name)}
 	m, shown := e.Approved()
 	row.Settings = len(m.Settings) > 0
+	row.Infer, row.Wake = slices.Contains(m.Grants, plugin.GrantInfer), e.WakeWorkers
 	if f, ok := s.peers.Fault(e.Name); ok {
 		row.Fault = &f
 	}

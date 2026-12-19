@@ -31,6 +31,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/globaltags"
+	"github.com/monbooru/monbooru/internal/infer"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/metadata"
@@ -129,6 +130,10 @@ type Server struct {
 	win pairWindow
 
 	downloads downloadList
+
+	// infers are the models plugins run on the workers.
+	infers      *infer.Queue
+	inferFrames sync.Mutex
 }
 
 // Desktop.LogDir is not derived from the config: the command opens the
@@ -182,6 +187,9 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	}
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
 	s.peers.Secrets = s.pluginSecrets
+	s.infers = infer.New()
+	s.infers.MayWake = s.mayWakeWorkers
+	s.infers.Awaited = s.peers.Wanted
 	s.ml = monloader.NewLink(s.monloaderLink, jobManager)
 	jobManager.OnEnd(func() { s.applyGlobalChanges(true) })
 
@@ -701,6 +709,10 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("DELETE /api/v1/tasks/{id}", s.pluginAuth(s.pluginTaskEnd, contract2Classes...))
 	rt.free("POST /api/v1/notices", s.pluginAuth(s.pluginNoticeAdd, contract2Classes...))
 	rt.free("POST /internal/plugin/task/{id}/cancel", s.pluginTaskCancel)
+	rt.free("POST /api/v1/infer", s.pluginInfer(s.inferPost))
+	rt.free("GET /api/v1/infer/{job}", s.pluginInfer(s.inferGet))
+	rt.free("GET /api/v1/infer/{job}/result", s.pluginInfer(s.inferResult))
+	rt.free("DELETE /api/v1/infer/{job}", s.pluginInfer(s.inferDelete))
 	rt.free("GET /internal/plugins/pairing", s.pluginPairingFragment)
 	rt.free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
 	rt.free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
@@ -711,6 +723,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /settings/plugins/{name}/start", s.pluginStart)
 	rt.free("POST /settings/plugins/{name}/stop", s.pluginStop)
 	rt.free("POST /settings/plugins/{name}/restart", s.pluginRestart)
+	rt.free("POST /settings/plugins/{name}/wake", s.pluginWake)
 	rt.free("GET /settings/plugins/{name}/enable", s.pluginEnableDialog)
 	rt.read("GET /settings/plugins/{name}/settings", s.pluginSettingsDialog)
 	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
@@ -786,7 +799,8 @@ func isNoisyPath(path string) bool {
 		"/internal/workers", "/internal/tagger-stats", "/api/v1/pair/status":
 		return true
 	}
-	return strings.HasPrefix(path, "/internal/plugins/") || strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/thumbnails/") || api.IsBooruFile(path)
+	return strings.HasPrefix(path, "/api/v1/infer/") || strings.HasPrefix(path, "/internal/plugins/") || strings.HasPrefix(path, "/static/") ||
+		strings.HasPrefix(path, "/thumbnails/") || api.IsBooruFile(path)
 }
 
 // Stamped by the outermost middleware so the footer's load time covers
@@ -1389,6 +1403,7 @@ func (s *Server) Close() {
 	if !s.jobs.WaitIdle(jobWait) {
 		logx.Warnf("shutdown: a job was still running %s after its cancel", jobWait)
 	}
+	s.infers.Close()
 	s.peers.StopAll()
 	s.revokePlugins(func(string) bool { return true })
 	s.set.Close()
@@ -1411,10 +1426,12 @@ func (s *Server) writeConfig(fn func(*config.Config) error, keep bool) error {
 			*s.cfg = *before
 		}
 		s.cfgMu.Unlock()
+		s.endInfers()
 		logx.Errorf("config save: %v", err)
 		return err
 	}
 	s.cfgMu.Unlock()
+	s.endInfers()
 	// Outside the lock: stopping the local worker waits for it to exit.
 	s.syncWorkers()
 	return nil
