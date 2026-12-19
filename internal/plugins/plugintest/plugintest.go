@@ -29,8 +29,13 @@ func Main() {
 	os.Exit(0)
 }
 
-// Silent keeps the plugin from saying hello.
-const Silent = "silent"
+const (
+	// Silent keeps the plugin from saying hello.
+	Silent = "silent"
+	// Guarded has its /health want the peer token, NoHealth has none.
+	Guarded  = "guarded"
+	NoHealth = "no-health"
+)
 
 // Write puts a plugin folder in dir, its manifest the launch line of this
 // binary and then the given keys.
@@ -135,7 +140,14 @@ func serve(options []string) {
 			if r.URL.Path == "/crash" {
 				os.Exit(3)
 			}
-			if r.URL.Path != "/health" {
+			switch {
+			case r.URL.Path == "/health" && slices.Contains(options, NoHealth):
+				http.NotFound(w, r)
+				return
+			case r.URL.Path == "/health" && slices.Contains(options, Guarded) && r.Header.Get("Authorization") != "Bearer "+run.Peer:
+				http.Error(w, "no", http.StatusUnauthorized)
+				return
+			case r.URL.Path != "/health":
 				body, _ := io.ReadAll(r.Body)
 				note(callsFile, Call{Method: r.Method, Path: r.URL.RequestURI(), Auth: r.Header.Get("Authorization"), Body: string(body)})
 			}

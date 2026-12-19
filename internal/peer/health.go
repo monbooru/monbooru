@@ -61,31 +61,42 @@ const (
 	MinPeerAPI = 1
 )
 
-// A 200 with any body passes; every field is optional.
 func Health(ctx context.Context, base string) (contract.Health, bool) {
+	h, err := HealthOf(ctx, "", base, "")
+	return h, err == nil
+}
+
+// HealthOf sends token when there is one, and says why app's health is none.
+// A 200 with any body passes; every field is optional.
+func HealthOf(ctx context.Context, app, base, token string) (contract.Health, error) {
+	var h contract.Health
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/health", nil)
 	if err != nil {
-		return contract.Health{}, false
+		return h, err
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := Client.Do(req)
 	if err != nil {
-		return contract.Health{}, false
+		return h, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return contract.Health{}, false
+		return h, StatusError{Peer: app, Status: resp.Status}
 	}
-	var h contract.Health
 	_ = json.NewDecoder(resp.Body).Decode(&h)
-	return h, true
+	return h, nil
 }
 
-func Reachable(ctx context.Context, base string) bool {
+func Reachable(ctx context.Context, base string) bool { return ReachableWith(ctx, base, "") }
+
+func ReachableWith(ctx context.Context, base, token string) bool {
 	if strings.TrimRight(base, "/") == "" {
 		return false
 	}
-	_, up := Health(ctx, base)
-	return up
+	_, err := HealthOf(ctx, "", base, token)
+	return err == nil
 }
 
 func NotifyTeardown(app, baseURL, token string) error {

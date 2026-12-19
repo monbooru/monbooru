@@ -152,9 +152,11 @@ func (s *Supervisor) StopAll() {
 	s.closed = true
 	names := slices.Collect(maps.Keys(s.managed))
 	s.mu.Unlock()
+	var wg sync.WaitGroup
 	for _, name := range names {
-		s.Stop(name)
+		wg.Go(func() { s.Stop(name) })
 	}
+	wg.Wait()
 }
 
 // over ends the supervision of a stopped plugin. Both are one step under the

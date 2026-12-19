@@ -15,7 +15,7 @@ import (
 func lacking(calls map[string]any) []string {
 	var out []string
 	say := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
-	for _, name := range append([]string{"relay", "settings", "panel"}, plugins.Providers...) {
+	for _, name := range append([]string{"health", "relay", "settings", "panel"}, plugins.Providers...) {
 		if calls[name] == nil {
 			say("%s is not there", name)
 		}

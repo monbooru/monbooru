@@ -257,7 +257,13 @@ default = "new"
 func TestAPluginThatDoesNotTakeItsSettingsSaysSoOnItsRow(t *testing.T) {
 	srv, folder := settingsServer(t, plugintest.Silent)
 	run := plugintest.Runs(folder)[0]
-	mustCode(t, hello(srv, run.Env["MONBOORU_TOKEN"], "http://127.0.0.1:1", "127.0.0.1:1"), http.StatusOK)
+	up := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/settings" {
+			panic(http.ErrAbortHandler)
+		}
+	}))
+	defer up.Close()
+	mustCode(t, hello(srv, run.Env["MONBOORU_TOKEN"], up.URL, "127.0.0.1:1"), http.StatusOK)
 	for range 200 {
 		if row := rowOf(t, srv, "quality"); row.V2.Fault != nil {
 			if row.V2.Fault.Call != "settings" || !strings.HasPrefix(row.V2.Fault.Text, "no answer") {

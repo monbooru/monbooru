@@ -161,6 +161,31 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 	}
 }
 
+func TestAnOfferIsApprovedOnTheHealthItsPeerTokenOpens(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer mine" {
+			http.Error(w, "no", http.StatusUnauthorized)
+		}
+	}))
+	defer up.Close()
+	srv := newTestServer(t)
+	for token, want := range map[string]pairing.State{"other": pairing.Pending, "mine": pairing.Approved} {
+		req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(
+			`{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"`+token+`","manifest":`+selfManifest+`}`))
+		req.RemoteAddr = "127.0.0.1:1"
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		mustCode(t, w, http.StatusOK)
+		id := srv.pairs.ListPending()[0].ID
+		page := pairApprove(srv, id).Body.String()
+		offer, _ := srv.pairs.Get(id)
+		if said := strings.Contains(page, "notes returned 401 Unauthorized to GET /health at "+up.URL); offer.State != want || said != (want == pairing.Pending) {
+			t.Errorf("with %q: %s, the reason shown %v, want %s", token, offer.State, said, want)
+		}
+		srv.pairs.DropPending("notes")
+	}
+}
+
 func TestAnOfferOlderThanTheFolderCannotTakeItsToken(t *testing.T) {
 	srv := pluginServer(t)
 	offer := func(name string) string {

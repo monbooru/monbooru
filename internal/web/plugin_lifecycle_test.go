@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"maps"
@@ -24,6 +25,7 @@ import (
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
 const readWrite = "contract = 2\nversion = \"0.1.0\"\ngrants = [\"read\", \"write\"]\n"
@@ -332,6 +334,46 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 	}
 }
 
+func checked(t *testing.T, srv *Server, name string) (plugins.Probe, string) {
+	t.Helper()
+	p, _ := srv.plugin(name)
+	srv.peers.Check(t.Context(), srv.cfgSnapshot(), p)
+	f, _ := srv.peers.Fault(name)
+	return srv.peers.ProbeSeed(name), f.Call + ": " + f.Text
+}
+
+func TestAPluginsHealthIsAskedWithItsPeerToken(t *testing.T) {
+	srv := pluginServer(t)
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Guarded)
+	enable(t, srv, "quality")
+	run := plugintest.WaitRun(t, folder, 1)
+	if probe, fault := checked(t, srv, "quality"); probe.Conn != "ok" || fault != ": " {
+		t.Errorf("probe = %+v, fault %q", probe, fault)
+	}
+	refusedWith(t, hello(srv, run.Env["MONBOORU_TOKEN"], "http://127.0.0.1:1", "127.0.0.1:1"), http.StatusConflict, "already_running")
+}
+
+func TestAPluginWithoutHealthIsToldAtItsHello(t *testing.T) {
+	var buf syncBuffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	srv := pluginServer(t)
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.NoHealth)
+	enable(t, srv, "quality")
+	plugintest.WaitRun(t, folder, 1)
+	const why = "quality returned 404 Not Found"
+	for deadline := time.Now().Add(5 * time.Second); srv.peers.ProbeSeed("quality").Conn != "down"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the hello is not followed by a probe")
+		}
+	}
+	checked(t, srv, "quality")
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), " health: "+why)
+	if n := strings.Count(buf.String(), "plugin quality: GET /health: "+why); n != 1 {
+		t.Errorf("%d lines in the log say it, want 1:\n%s", n, buf.String())
+	}
+}
+
 func TestOfTwoHellosAtOnceOneIsTaken(t *testing.T) {
 	srv := pluginServer(t)
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
@@ -484,9 +526,13 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {
 		t.Errorf("lag once read: %v", got)
 	}
+	if err := cx.DB.SetEventTypes(plugin.Events); err != nil {
+		t.Fatal(err)
+	}
 	seedMergeTarget(t, srv, cx.Name)
-	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || !strings.HasSuffix(got[0], " behind") {
-		t.Errorf("lag with an image added since: %v", got)
+	added := rowsIn(t, cx, `SELECT COUNT(*) FROM events WHERE type = 'image.added'`)
+	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != fmt.Sprintf("%s %d behind", cx.Name, added) {
+		t.Errorf("lag: %v, want the %d images added alone", got, added)
 	}
 	read()
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {

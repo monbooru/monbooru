@@ -335,10 +335,11 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 	return p, err
 }
 
-// EventsPast counts what the log holds past the cursor, a source's own left
-// out.
-func (db *DB) EventsPast(cursor int64, notFrom string) (n int, err error) {
-	err = db.Read.QueryRow(`SELECT COUNT(*) FROM events WHERE seq > ? AND source IS NOT ?`, cursor, notFrom).Scan(&n)
+// EventsPast counts what the log holds of types past the cursor, a source's
+// own left out.
+func (db *DB) EventsPast(cursor int64, types []string, notFrom string) (n int, err error) {
+	in, args := InPlaceholders(types)
+	err = db.Read.QueryRow(`SELECT COUNT(*) FROM events WHERE seq > ? AND source IS NOT ? AND type IN (`+in+`)`, append([]any{cursor, notFrom}, args...)...).Scan(&n)
 	return n, err
 }
 

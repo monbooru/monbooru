@@ -14,6 +14,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
@@ -225,5 +226,26 @@ func TestACallForAPageCarriesItsCeiling(t *testing.T) {
 		if len(calls) != 2 || !slices.Equal(calls[0].Ceiling, []string{"sensitive"}) || !slices.Equal(calls[1].Ceiling, []string{"explicit"}) {
 			t.Errorf("%s: %+v, want sensitive, then explicit", name, calls)
 		}
+	}
+}
+
+func TestABatchButtonIsSentTheMediaItNames(t *testing.T) {
+	srv := newTestServer(t)
+	png := seedContribImage(t, srv, "shot", models.FileTypePNG)
+	clip := seedContribImage(t, srv, "clip", models.FileTypeMP4)
+	f := addFakePlugin(t, srv, "quality", `{"id":"go","slot":"batch-bar","label":"Go","mode":"relay","path":"/go","media":"image"}`)
+	wantIn(t, do(srv, "GET", "/").Body.String(), `data-button="go"`)
+
+	w := relay(srv, fmt.Sprintf("plugin=quality&button=go&ids=%d&ids=%d", png, clip))
+	body := f.last(t).Body
+	if got, want := fmt.Sprint(body["image_ids"], body["scope"]), fmt.Sprintf("[%d] map[image_ids:[%d]]", png, png); got != want {
+		t.Errorf("sent %s, want %s", got, want)
+	}
+	wantIn(t, w.Header().Get("HX-Trigger"), "1 of 2 sent; 1 not handled by quality")
+
+	w = relay(srv, fmt.Sprintf("plugin=quality&button=go&ids=%d", clip))
+	wantIn(t, w.Header().Get("HX-Trigger"), "nothing selected that quality handles")
+	if n := len(f.seen()); n != 1 {
+		t.Errorf("%d calls, want none for a selection it does not handle", n)
 	}
 }

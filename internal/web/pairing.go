@@ -355,9 +355,15 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 		s.workerPairDecided(w, pairing.Pending, req.WorkerName()+" is already listed, added by address; pairing not completed. Remove it first, or start this worker with another MONWORKER_NAME.")
 		return
 	}
-	if !peer.Reachable(ctx, base) {
+	token := ""
+	if req.Manifest != "" {
+		token = req.PeerToken
+	}
+	if _, err := peer.HealthOf(ctx, req.App, base, token); err != nil {
 		msg := "no api url to reach " + req.App + "; pairing not completed."
-		if isWorker {
+		if peer.IsStatusError(err) {
+			msg = err.Error() + " to GET /health at " + base + "; pairing not completed."
+		} else if isWorker {
 			msg = req.WorkerName() + " is unreachable at " + base + "; pairing not completed. Check that it is running and that this machine can reach it."
 		} else if base != "" {
 			msg = req.App + " is unreachable at " + base + "; pairing not completed. Check the api url and that it is running."

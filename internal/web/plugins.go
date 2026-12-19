@@ -66,6 +66,14 @@ func (s *Server) refreshPluginProbes(ctx context.Context) {
 	wg.Wait()
 }
 
+func (s *Server) checkPlugin(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), plugins.ProbeTimeout)
+	defer cancel()
+	if p, ok := s.plugin(name); ok {
+		s.peers.Check(ctx, s.cfgSnapshot(), p)
+	}
+}
+
 func (s *Server) runPluginProbes() {
 	ticker := time.NewTicker(plugins.ProbeInterval)
 	defer ticker.Stop()

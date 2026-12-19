@@ -216,8 +216,13 @@ func main() {
 		exitCode = 1
 	}
 	signal.Stop(quit)
-	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	httpSrv.Shutdown(shutCtx) //nolint:errcheck
+	drain(httpSrv, srv)
 	restartOnExit = srv.RestartRequested()
+}
+
+func drain(httpSrv *http.Server, srv *internalweb.Server) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv.EndWaits()
+	httpSrv.Shutdown(ctx) //nolint:errcheck
 }

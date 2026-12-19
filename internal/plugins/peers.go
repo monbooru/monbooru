@@ -18,6 +18,8 @@ type Probe struct {
 	Conn      string // "" until the first probe, then peer.ConnOK or ConnDown
 	Version   string
 	CheckedAt time.Time
+	// Why is what the probe that found it down met.
+	Why string
 }
 
 const ProbeTTL = 10 * time.Second
@@ -172,21 +174,39 @@ func (p *Peers) Refresh(ctx context.Context, c *config.Config) {
 		if !p.Stale(pc.Name) {
 			continue
 		}
-		base := p.Base(c, pc)
-		if base == "" {
-			p.MarkDown(pc.Name)
-			continue
-		}
-		wg.Go(func() {
-			h, ok := peer.Health(ctx, base)
-			if !ok {
-				p.MarkDown(pc.Name)
-				return
-			}
-			p.SetProbe(pc.Name, Probe{Conn: peer.ConnOK, Version: h.Version, CheckedAt: time.Now()})
-		})
+		wg.Go(func() { p.Check(ctx, c, pc) })
 	}
 	wg.Wait()
+}
+
+// Check asks the plugin for its health now, whatever the last probe's age.
+func (p *Peers) Check(ctx context.Context, c *config.Config, pc config.PluginConfig) {
+	base := p.Base(c, pc)
+	if base == "" {
+		p.MarkDown(pc.Name)
+		return
+	}
+	// One of contract 1 was never sent the token here, and is down as long as
+	// it is off.
+	var token string
+	if pc.Contract >= 2 {
+		token = pc.PeerToken
+	}
+	h, err := peer.HealthOf(ctx, pc.Name, base, token)
+	if p.Base(c, pc) != base {
+		return
+	}
+	probe := Probe{Conn: peer.ConnOK, Version: h.Version, CheckedAt: time.Now()}
+	if err != nil {
+		probe.Conn, probe.Why = peer.ConnDown, faultText(err)
+	}
+	if pc.Contract >= 2 {
+		p.Note(pc.Name, "health", err)
+		if err != nil && p.ProbeSeed(pc.Name).Why != probe.Why {
+			logx.Warnf("plugin %s: GET /health: %s", pc.Name, probe.Why)
+		}
+	}
+	p.SetProbe(pc.Name, probe)
 }
 
 // Start and stop both drop the cached probe so the dot and buttons follow

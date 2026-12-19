@@ -1393,12 +1393,18 @@ func (s *Server) RestartRequested() bool { return s.restart.Load() }
 // them apart.
 func (s *Server) QuitRequested() <-chan struct{} { return s.quit }
 
-func (s *Server) Close() {
+// EndWaits begins the shutdown: a call held open for an event is answered,
+// which the HTTP server would otherwise wait for.
+func (s *Server) EndWaits() {
 	select {
 	case <-s.done:
 	default:
 		close(s.done)
 	}
+}
+
+func (s *Server) Close() {
+	s.EndWaits()
 	s.jobs.Cancel()
 	const jobWait = 5 * time.Second
 	if !s.jobs.WaitIdle(jobWait) {

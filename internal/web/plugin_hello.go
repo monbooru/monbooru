@@ -82,7 +82,8 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	}
 	if tok.PeerURL != "" && s.peers.Hello(name) {
 		ctx, cancel := context.WithTimeout(r.Context(), helloProbe)
-		answers := peer.Reachable(ctx, tok.PeerURL)
+		p, _ := s.plugin(name)
+		answers := peer.ReachableWith(ctx, tok.PeerURL, p.PeerToken)
 		cancel()
 		if answers {
 			taken()
@@ -122,6 +123,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("plugin %s: hello from %s", name, base)
 	go s.sendSettings(name)
 	go s.askStatuses(name)
+	go s.checkPlugin(name)
 	w.Header().Set("Cache-Control", "no-store")
 	contract.WriteJSON(w, http.StatusOK, helloAnswer{Offer: plugins.Offered(), Settings: settings})
 }

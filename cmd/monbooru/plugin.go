@@ -5,13 +5,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/monbooru/monbooru/internal/plugins"
 )
 
-// The answer is also left in the folder: a Windows build has no console to
-// print it on.
 const pluginCheckFile = "plugin-check.txt"
+
+// A Windows build has no console to print on.
+var noConsole = runtime.GOOS == "windows"
 
 func runPlugin(argv []string, stdout, stderr io.Writer) int {
 	if len(argv) != 2 || argv[0] != "check" {
@@ -20,8 +22,10 @@ func runPlugin(argv []string, stdout, stderr io.Writer) int {
 	}
 	text, ok := plugins.Check(argv[1])
 	fmt.Fprint(stdout, text)
-	if err := os.WriteFile(filepath.Join(argv[1], pluginCheckFile), []byte(text), 0o644); err != nil {
-		fmt.Fprintf(stderr, "%s not written: %v\n", pluginCheckFile, err)
+	if noConsole {
+		if err := os.WriteFile(filepath.Join(argv[1], pluginCheckFile), []byte(text), 0o644); err != nil {
+			fmt.Fprintf(stderr, "%s not written: %v\n", pluginCheckFile, err)
+		}
 	}
 	if !ok {
 		return 1

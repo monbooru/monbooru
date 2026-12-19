@@ -93,7 +93,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 		row.Tail = s.peers.Tail(e.Name)
 	}
 	if len(m.Events) > 0 {
-		row.Events = s.eventLag(e.Name)
+		row.Events = s.eventLag(e.Name, m.Events)
 	}
 	if shown {
 		asks := plugins.ConsentFor(m)
@@ -102,7 +102,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	return row
 }
 
-func (s *Server) eventLag(name string) []string {
+func (s *Server) eventLag(name string, types []string) []string {
 	cursors := s.peers.EventCursors(name)
 	var out []string
 	for _, gallery := range slices.Sorted(maps.Keys(cursors)) {
@@ -110,7 +110,7 @@ func (s *Server) eventLag(name string) []string {
 		if cx == nil {
 			continue
 		}
-		n, err := cx.DB.EventsPast(cursors[gallery], plugins.Source(name))
+		n, err := cx.DB.EventsPast(cursors[gallery], types, plugins.Source(name))
 		switch {
 		case err != nil:
 		case n == 0:

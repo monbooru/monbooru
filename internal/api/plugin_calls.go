@@ -94,6 +94,13 @@ func pluginCalls() map[string]any {
 				"refresh": map[string]any{"type": "boolean", "description": "Load the page again"},
 			}))},
 		},
+		"health": map[string]any{
+			"summary": "Whether the plugin is up, after its hello and every " + plugins.ProbeInterval.String(), "method": "GET", "path": "/health", "timeout": plugins.ProbeTimeout.String(),
+			"request": path(map[string]any{}),
+			"responses": map[string]any{"200": answer("It is up, whatever the body. Another status or no answer greys the plugin, the reason on its row and in the log", objectSchema(nil, map[string]any{
+				"version": str("Shown on the plugin's row"),
+			}))},
+		},
 		"settings": map[string]any{
 			"summary": "The plugin's settings, after its hello and after each save", "method": "POST", "path": "/settings", "timeout": plugins.SettingsTimeout.String(),
 			"request": body([]string{"values"}, map[string]any{

@@ -122,6 +122,19 @@ func TestStopAllEndsEveryPlugin(t *testing.T) {
 	}
 }
 
+func TestStopAllWaitsForTheSlowestPluginAlone(t *testing.T) {
+	s, _ := newTestSupervisor(t)
+	for _, name := range []string{"one", "two", "three"} {
+		s.Start(Launch{Name: name, Command: "/bin/sh", Args: []string{"-c", "cat; sleep 1"}})
+		waitForState(t, s, name, "running")
+	}
+	start := time.Now()
+	s.StopAll()
+	if took := time.Since(start); took < time.Second || took > 2*time.Second {
+		t.Errorf("three plugins of a second each took %s", took)
+	}
+}
+
 func TestStateOfAnUnknownPluginIsStopped(t *testing.T) {
 	s, _ := newTestSupervisor(t)
 	if got := s.State("never-enabled"); got != "stopped" {

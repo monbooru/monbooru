@@ -4,10 +4,34 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
-func TestPluginCheckPrintsExitsAndLeavesItsAnswer(t *testing.T) {
+func TestPluginCheckPrintsItsAnswerAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows build has no console")
+	}
+	dir := filepath.Join(t.TempDir(), "quality")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "plugin.toml"), []byte("contract = 2\ncommand = \"./q\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if got := runPlugin([]string{"check", dir}, &out, &errs); got != 0 || out.Len() == 0 || errs.Len() > 0 {
+		t.Errorf("exit %d, printed %q, %q", got, out.String(), errs.String())
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Errorf("the folder holds %v, %v, want plugin.toml alone", files, err)
+	}
+}
+
+func TestPluginCheckWithoutAConsoleLeavesItsAnswer(t *testing.T) {
+	was := noConsole
+	noConsole = true
+	t.Cleanup(func() { noConsole = was })
 	for manifest, want := range map[string]int{
 		"contract = 2\ncommand = \"./q\"\n":                      0,
 		"contract = 2\ncommand = \"./q\"\ngrants = [\"root\"]\n": 1,
