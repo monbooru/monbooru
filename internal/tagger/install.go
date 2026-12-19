@@ -22,7 +22,7 @@ func (p *Pool) InstallClient(name string) (worker.Client, bool) {
 		return worker.Client{}, false
 	}
 	c := w.client
-	c.HTTP = &http.Client{Transport: p.httpClient.Transport}
+	c.HTTP = &http.Client{Transport: p.httpClient.Transport, CheckRedirect: p.httpClient.CheckRedirect}
 	return c, true
 }
 

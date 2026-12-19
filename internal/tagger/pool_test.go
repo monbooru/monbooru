@@ -900,6 +900,14 @@ func TestAWorkersRedirectIsNotFollowed(t *testing.T) {
 	if _, err := c.Tag(context.Background(), worker.TagRequest{Models: []string{"wd"}, Frames: worker.FrameSpec{Size: 8}}, [][]byte{make([]byte, 8*8*3)}); !errors.As(err, &se) || se.Status != http.StatusTemporaryRedirect {
 		t.Errorf("tag: %v, want the worker's 307", err)
 	}
+	p.Set([]WorkerDef{def})
+	ic, _ := p.InstallClient(def.Name)
+	if err := ic.DeleteModel(context.Background(), "up2"); !errors.As(err, &se) || se.Status != http.StatusTemporaryRedirect {
+		t.Errorf("remove: %v, want the worker's 307", err)
+	}
+	if err := ic.PutRegistry(context.Background(), []byte(`{}`)); !errors.As(err, &se) || se.Status != http.StatusTemporaryRedirect {
+		t.Errorf("registry: %v, want the worker's 307", err)
+	}
 	if n := reached.Load(); n != 0 {
 		t.Errorf("the host redirected to was called %d times", n)
 	}
