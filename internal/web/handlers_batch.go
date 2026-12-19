@@ -543,7 +543,7 @@ func (s *Server) runBatchSource(ids []int64, site, url string) {
 	cx := s.active()
 
 	var totalAdded, totalSkipped int
-	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, chunkSize, "setting source", func(chunk []int64) error {
+	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, chunkSize, "adding a source", func(chunk []int64) error {
 		return cx.Edit(func(d *db.DB) error {
 			added, skipped, err := gallery.AddSourceToImages(d, chunk, site, url)
 			if err != nil {
@@ -557,11 +557,11 @@ func (s *Server) runBatchSource(ids []int64, site, url string) {
 
 	var done string
 	if totalSkipped > 0 {
-		done = fmt.Sprintf("Set source on %d of %d image%s (%d already had source).", totalAdded, processed, plural(processed), totalSkipped)
+		done = fmt.Sprintf("Added the source to %d of %d image%s (%d already had it).", totalAdded, processed, plural(processed), totalSkipped)
 	} else {
-		done = fmt.Sprintf("Set source on %d image%s.", totalAdded, plural(totalAdded))
+		done = fmt.Sprintf("Added the source to %d image%s.", totalAdded, plural(totalAdded))
 	}
-	s.jobs.Finish(err, cancelled, fmt.Sprintf("set source cancelled (%d/%d processed)", processed, total), done)
+	s.jobs.Finish(err, cancelled, fmt.Sprintf("source cancelled (%d/%d processed)", processed, total), done)
 }
 
 func (s *Server) batchLookup(w http.ResponseWriter, r *http.Request) {

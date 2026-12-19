@@ -55,7 +55,7 @@
     </span></span>
     <span class="batch-ramp">
       <button type="button" onclick="openBatchCollectionDialog('selection')" title="Set collection">Collection</button>
-      <button type="button" onclick="openBatchSourceDialog('selection')" title="Set source">Source</button>
+      <button type="button" onclick="openBatchSourceDialog('selection')" title="Add a source">Source</button>
       <button type="button" id="batch-download" onclick="openBatchDownloadDialog('selection')">Download</button>
       {{if gt (len .Galleries) 1}}<button type="button" id="batch-transfer" onclick="openBatchTransferDialog('selection')">Transfer</button>{{end}}
       <button type="button" onclick="openBatchPlaceDialog('selection')">Rename / move</button>
@@ -256,7 +256,7 @@
 </dialog>
 
 <dialog id="batch-source-dialog">
-  <p class="dlg-title">Set source for {{template "batch_count" "batch-source"}}{{template "webui/dialog_x"}}</p>
+  <p class="dlg-title">Add a source to {{template "batch_count" "batch-source"}}{{template "webui/dialog_x"}}</p>
   <form id="batch-source-form" onsubmit="event.preventDefault(); confirmBatchSource();">
     <input type="hidden" id="batch-source-scope">
     <div class="field">

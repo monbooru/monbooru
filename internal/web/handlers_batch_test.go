@@ -501,7 +501,7 @@ func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 	if st.Error != "" {
 		t.Fatalf("batch source job failed: %s", st.Error)
 	}
-	if want := "Set source on 1 of 2 images (1 already had source)."; st.Summary != want {
+	if want := "Added the source to 1 of 2 images (1 already had it)."; st.Summary != want {
 		t.Errorf("summary = %q, want %q", st.Summary, want)
 	}
 
