@@ -90,6 +90,7 @@ type Server struct {
 	pool       *tagger.Pool
 	local      *localWorker
 	syncMu     sync.Mutex // held by syncWorkers, so the last config written is the last applied
+	eventsMu   sync.Mutex // held by syncEventTypes, likewise
 	sessions   *session.Store
 	loginRL    *session.Backoff
 	tmpl       *template.Template

@@ -390,7 +390,8 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE TABLE IF NOT EXISTS event_types_on (
-    type TEXT PRIMARY KEY
+    type  TEXT    PRIMARY KEY,
+    since INTEGER NOT NULL DEFAULT 0 -- logged past this seq without a break
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS event_context (

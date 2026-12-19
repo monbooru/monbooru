@@ -414,16 +414,17 @@ func TestEventsRoute_AGalleryClosedDuringTheWaitIsGone(t *testing.T) {
 	srv := newTestServer(t)
 	one, _ := keepEvents(t, srv)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
-	answered := make(chan int, 1)
-	go func() { answered <- send(srv, "GET", "/api/v1/events?gallery=second&wait=30", one, nil).Code }()
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answered <- send(srv, "GET", "/api/v1/events?gallery=second&wait=30", one, nil) }()
 	time.Sleep(300 * time.Millisecond)
 	if _, err := srv.removeGallery("second", false); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case code := <-answered:
-		if code != http.StatusGone {
-			t.Errorf("the wait = %d, want 410", code)
+	case w := <-answered:
+		var p eventPage
+		if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || w.Code != http.StatusGone || p.Oldest < 1 || p.LogID == "" {
+			t.Errorf("the wait = %d %s, want 410 with a cursor", w.Code, w.Body.String())
 		}
 	case <-time.After(5 * time.Second):
 		t.Error("the wait outlived its gallery")

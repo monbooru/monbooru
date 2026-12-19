@@ -28,7 +28,11 @@ func (s *Server) wantedEvents() []string {
 
 // syncEventTypes follows a change of wantedEvents. The caller holds no
 // gallery lock.
-func (s *Server) syncEventTypes() { s.set.SetEventTypes(s.wantedEvents()) }
+func (s *Server) syncEventTypes() {
+	s.eventsMu.Lock()
+	defer s.eventsMu.Unlock()
+	s.set.SetEventTypes(s.wantedEvents())
+}
 
 func (s *Server) trimEvents(ctx context.Context) {
 	for _, cx := range s.allContexts() {

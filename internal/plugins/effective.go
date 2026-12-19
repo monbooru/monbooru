@@ -194,6 +194,16 @@ func Heard(c *config.Config) []string {
 	return slices.Compact(out)
 }
 
+// HeardBy are the event types the plugin was approved to hear, never nil.
+func HeardBy(c *config.Config, name string) []string {
+	if p := c.FindPlugin(name); p != nil {
+		if m, ok := p.Approved(); ok {
+			return append([]string{}, m.Events...)
+		}
+	}
+	return []string{}
+}
+
 func SetEnabled(c *config.Config, name string, enabled bool) {
 	if p := c.FindPlugin(name); p != nil {
 		p.Enabled = enabled

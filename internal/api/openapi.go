@@ -190,7 +190,7 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"Events": objectSchema([]string{"log_id", "events", "next"}, map[string]any{
 					"log_id": map[string]any{"type": "string", "description": "Changes when an import replaces the library"},
-					"next":   map[string]any{"type": "integer", "description": "The after of the next call"},
+					"next":   map[string]any{"type": "integer", "minimum": 1, "description": "The after of the next call"},
 					"events": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Event"}},
 				}),
 				"Event": objectSchema([]string{"seq", "at", "type", "data"}, map[string]any{
@@ -208,7 +208,7 @@ func buildSpec(baseURL string) map[string]any {
 				"EventsGone": objectSchema([]string{"error", "code", "oldest", "log_id"}, map[string]any{
 					"error":  map[string]any{"type": "string"},
 					"code":   map[string]any{"type": "string", "enum": []string{"gone"}},
-					"oldest": map[string]any{"type": "integer", "description": "The cursor that reads all the log keeps"},
+					"oldest": map[string]any{"type": "integer", "minimum": 1, "description": "The cursor that reads all the log keeps"},
 					"log_id": map[string]any{"type": "string"},
 				}),
 				"PaginatedCollections": paginatedSchema("#/components/schemas/Collection"),
@@ -1274,7 +1274,7 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{
 						requiredParam("gallery", "Gallery name"),
 						queryParam("after", "Cursor: the next of the last answer, or 0 (default) for the oldest event kept"),
-						queryParam("types", "Comma-separated event types; every type when empty: "+strings.Join(plugin.Events, ", ")),
+						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Events, ", ")),
 						queryParam("self", "1 includes the events this token caused, left out by default"),
 						queryParam("log_id", "The log_id of the answer after comes from; another log now answers 410"),
 						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; 4 calls of a token may wait at once"),
@@ -1283,7 +1283,7 @@ func buildSpec(baseURL string) map[string]any {
 					map[string]any{
 						"200": resp("The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin reads it or Settings -> Plugins keeps events for API clients, and kept 7 days", "#/components/schemas/Events"),
 						"400": resp("No gallery, an unknown one (invalid_gallery), an unknown type or a bad number", "#/components/schemas/Error"),
-						"410": resp("Events past the cursor are gone, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest", "#/components/schemas/EventsGone"),
+						"410": resp("Events past the cursor are gone, a type asked for was not logged all the time since, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest", "#/components/schemas/EventsGone"),
 						"429": resp("4 calls of this token wait already (too_many_waits)", "#/components/schemas/Error"),
 					}),
 			},

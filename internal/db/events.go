@@ -214,21 +214,39 @@ func movedFields(cols []string) string {
 	return strings.Join(out, " UNION ALL ")
 }
 
-// SetEventTypes makes types the ones the triggers record.
+// SetEventTypes makes types the ones the triggers record. One turned on takes
+// a seq of its own as its since, which no cursor handed out before reaches.
 func (db *DB) SetEventTypes(types []string) error {
 	return InWriteTx(db.Write, func(tx *sql.Tx) error {
 		in, args := InPlaceholders(types)
 		if _, err := tx.Exec(`DELETE FROM event_types_on WHERE type NOT IN (`+in+`)`, args...); err != nil {
 			return err
 		}
+		var since, turnedOn int64
+		if err := tx.QueryRow(`SELECT ` + lastSeq + ` + 1`).Scan(&since); err != nil {
+			return err
+		}
 		for _, t := range types {
-			if _, err := tx.Exec(`INSERT OR IGNORE INTO event_types_on (type) VALUES (?)`, t); err != nil {
+			res, err := tx.Exec(`INSERT OR IGNORE INTO event_types_on (type, since) VALUES (?, ?)`, t, since)
+			if err != nil {
 				return err
 			}
+			n, _ := res.RowsAffected()
+			turnedOn += n
 		}
-		return nil
+		if turnedOn == 0 {
+			return nil
+		}
+		if _, err := tx.Exec(`DELETE FROM sqlite_sequence WHERE name = 'events'`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO sqlite_sequence (name, seq) VALUES ('events', ?)`, since)
+		return err
 	})
 }
+
+// lastSeq is 1 at least: 0 reads from the oldest, so it is nobody's cursor.
+const lastSeq = `MAX(1, COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0))`
 
 // EventWanted reports whether eventType is being logged, before its data is
 // gathered.
@@ -258,7 +276,7 @@ type Event struct {
 }
 
 // EventQuery reads the log past the cursor After. NotFrom leaves a source's
-// events out, and no Types is every type.
+// events out, and nil Types are whichever are logged.
 type EventQuery struct {
 	After   int64
 	Types   []string
@@ -268,7 +286,7 @@ type EventQuery struct {
 
 // EventPage is one read of the log. Oldest is the cursor that reads all it
 // keeps, Next the one to read on from. Gap says that events past the
-// query's After are gone, and then holds none.
+// query's After are gone or were not logged, and then holds none.
 type EventPage struct {
 	LogID        string
 	Oldest, Next int64
@@ -285,9 +303,15 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 		return p, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	in, typeArgs := InPlaceholders(q.Types)
+	// Without a name, a type turned on since is no gap for who reads the others.
+	since := `(SELECT MIN(since) FROM event_types_on)`
+	if q.Types != nil {
+		since = `(SELECT MAX(since) FROM event_types_on WHERE type IN (` + in + `))`
+	}
 	var last int64
-	if err := tx.QueryRow(`SELECT (SELECT value FROM meta WHERE key = 'event_log_id'), last, COALESCE((SELECT MIN(seq) - 1 FROM events), last)
-		FROM (SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'events'), 0) AS last)`).Scan(&p.LogID, &last, &p.Oldest); err != nil {
+	if err := tx.QueryRow(`SELECT (SELECT value FROM meta WHERE key = 'event_log_id'), last, MAX(1, COALESCE((SELECT MIN(seq) - 1 FROM events), last), COALESCE(`+since+`, 0))
+		FROM (SELECT `+lastSeq+` AS last)`, typeArgs...).Scan(&p.LogID, &last, &p.Oldest); err != nil {
 		return p, err
 	}
 	if q.After != 0 && (q.After < p.Oldest || q.After > last) {
@@ -295,8 +319,7 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 		return p, nil
 	}
 	where, args := "seq > ?", []any{q.After}
-	if len(q.Types) > 0 {
-		in, typeArgs := InPlaceholders(q.Types)
+	if q.Types != nil {
 		where, args = where+" AND type IN ("+in+")", append(args, typeArgs...)
 	}
 	if q.NotFrom != "" {

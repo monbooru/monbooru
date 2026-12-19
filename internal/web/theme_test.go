@@ -375,8 +375,8 @@ func TestBuiltinLightServesItsSheetAndTheAppsLightArt(t *testing.T) {
 	}
 
 	srv.cfg.Server.Theme = "dark"
-	if code, _ := get("/theme.css"); code != http.StatusNotFound {
-		t.Errorf("/theme.css under dark = %d", code)
+	if code, body := get("/theme.css"); code != http.StatusOK || body != "" {
+		t.Errorf("/theme.css under dark = %d %q", code, body)
 	}
 	if code, _ := get("/theme.logo"); code != http.StatusNotFound {
 		t.Errorf("/theme.logo under dark = %d", code)

@@ -127,6 +127,9 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	if badRequest(w, err) {
 		return
 	}
+	if c.Types == nil && plugins.Contract2(plugins.TokenOf(r)) {
+		c.Types = plugins.HeardBy(h.cfg(), plugins.Of(r))
+	}
 	if c.wait > 0 {
 		release := h.holdEventWait(plugins.TokenOf(r).ID)
 		if release == nil {
@@ -138,6 +141,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	end := time.Now().Add(c.wait)
 	look := time.NewTicker(eventLookEvery)
 	defer look.Stop()
+	var oldest int64
 	for first := true; ; first = false {
 		page, ok, err := h.lookAtEvents(r, c)
 		switch {
@@ -147,7 +151,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 			contract.WriteError(w, http.StatusBadRequest, "invalid_gallery", "unknown gallery: "+c.gallery)
 			return
 		case !ok:
-			page.LogID = c.logID
+			page.LogID, page.Oldest = c.logID, oldest
 			eventsGone(w, page, "the gallery closed")
 			return
 		case err != nil:
@@ -157,7 +161,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 			eventsGone(w, page, "this is another log; rescan, then read on from oldest")
 			return
 		case page.Gap:
-			eventsGone(w, page, "events past this cursor are gone; rescan, then read on from oldest")
+			eventsGone(w, page, "events past this cursor are gone or were not logged; rescan, then read on from oldest")
 			return
 		}
 		full := len(page.Events) == c.Limit
@@ -169,7 +173,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		c.logID, c.After = page.LogID, page.Next
+		c.logID, c.After, oldest = page.LogID, page.Next, page.Oldest
 		if full {
 			continue
 		}
