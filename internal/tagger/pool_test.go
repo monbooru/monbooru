@@ -305,8 +305,8 @@ func TestAWorkersRefusalIsFinal(t *testing.T) {
 	f.Models = nil
 	f.Mu.Unlock()
 	var se *worker.StatusError
-	if _, err := tagOne(t, p, worker.PriorityBatch); !errors.As(err, &se) || se.Status != http.StatusNotFound {
-		t.Errorf("tag: %v, want the worker's 404", err)
+	if _, err := tagOne(t, p, worker.PriorityBatch); !errors.As(err, &se) || se.Status != http.StatusConflict {
+		t.Errorf("tag: %v, want the worker's 409", err)
 	}
 }
 

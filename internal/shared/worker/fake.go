@@ -103,12 +103,22 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.Calls = append(f.Calls, req)
-		var resp TagResponse
-		for _, m := range req.Models {
-			if !slices.ContainsFunc(f.Models, func(x Model) bool { return x.Name == m }) {
-				writeError(w, http.StatusNotFound, CodeUnknownModel, "no model "+m)
+		for _, name := range req.Models {
+			i := slices.IndexFunc(f.Models, func(x Model) bool { return x.Name == name })
+			switch {
+			case i < 0:
+				writeError(w, http.StatusConflict, CodeNotReady, "no model "+name)
+				return
+			case f.Models[i].Kind != KindTagger && f.Models[i].Kind != "":
+				writeError(w, http.StatusBadRequest, CodeBadRequest, name+" is no tagger: its kind is "+f.Models[i].Kind)
+				return
+			case f.Models[i].Input.Size > 0 && f.Models[i].Input.Size != req.Frames.Size:
+				writeError(w, http.StatusBadRequest, CodeBadRequest, fmt.Sprintf("model %s takes frames of %d px", name, f.Models[i].Input.Size))
 				return
 			}
+		}
+		var resp TagResponse
+		for _, m := range req.Models {
 			ms := ModelScores{Model: m}
 			for _, fr := range frames {
 				if f.Score != nil {
