@@ -25,6 +25,7 @@ import (
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/pairing"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
@@ -263,13 +264,70 @@ func TestABootDropsTheTokensOfTheLastOne(t *testing.T) {
 	stale.Paired, stale.Class = "gone", apitoken.ClassPlugin
 	own, _ := apitoken.New("gone-too (paired)", []string{"read"})
 	own.Paired, own.Class = "gone-too", apitoken.ClassPluginPaired
-	srv := newTestServerWith(t, false, func(c *config.Config) { c.Auth.Tokens = apitoken.List{stale, own} })
+	srv := newTestServerWith(t, false, func(c *config.Config) {
+		c.Auth.Tokens = apitoken.List{stale, own}
+		c.Plugins = []config.PluginConfig{{Name: "gone-too", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
+	})
 	if galleriesAs(srv, secret) != http.StatusUnauthorized || ownToken(srv, "gone") != nil {
 		t.Error("a token of the last run still opens the API")
 	}
 	if ownToken(srv, "gone-too") == nil {
 		t.Error("a boot took the token of a plugin monbooru does not run")
 	}
+}
+
+func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
+	lost := func(c *config.Config) string {
+		tok, secret := apitoken.New("notes (paired)", []string{"read"})
+		tok.Paired, tok.Class = "notes", apitoken.ClassPluginPaired
+
+		c.Plugins = []config.PluginConfig{{Name: "notes", Version: "0.2", PeerToken: "x"}}
+		c.Auth.Tokens = append(c.Auth.Tokens, tok)
+		return secret
+	}
+	ended := func(t *testing.T, srv *Server, secret string) {
+		t.Helper()
+		if galleriesAs(srv, secret) == http.StatusOK || ownToken(srv, "notes") != nil {
+			t.Error("the token still opens the API")
+		}
+		mustCode(t, send(srv, "POST", "/api/v1/pair/check", "Bearer "+secret, []byte(`{"app":"notes","url":"http://127.0.0.1:1"}`)), http.StatusUnauthorized)
+		if row, ok := pluginRowNamed(srv, "notes"); !ok || row.V2 == nil || !row.V2.Lost || !row.V2.Removable || row.SelfManaged {
+			t.Errorf("row = %+v %+v", row, row.V2)
+		}
+		wantIn(t, do(srv, "GET", "/settings").Body.String(), "approval lost")
+	}
+
+	t.Run("at a boot", func(t *testing.T) {
+		var secret string
+		srv := newTestServerWith(t, false, func(c *config.Config) { secret = lost(c) })
+		ended(t, srv, secret)
+		again, err := config.LoadWithDefaults(srv.configPath, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.Close()
+		srv = newTestServerWith(t, false, func(c *config.Config) { c.Plugins, c.Auth.Tokens = again.Plugins, again.Auth.Tokens })
+		ended(t, srv, secret)
+	})
+
+	t.Run("when it checks its pairing", func(t *testing.T) {
+		up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		defer up.Close()
+		srv := newTestServer(t)
+		srv.cfgMu.Lock()
+		secret := lost(srv.cfg)
+		srv.cfgMu.Unlock()
+		mustCode(t, send(srv, "POST", "/api/v1/pair/check", "Bearer "+secret, []byte(`{"app":"notes","url":"http://127.0.0.1:1"}`)), http.StatusUnauthorized)
+		ended(t, srv, secret)
+
+		mustCode(t, offerAs(srv, `{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"mine","manifest":`+selfManifest+`}`), http.StatusOK)
+		id := srv.pairs.ListPending()[0].ID
+		srv.pairs.SetState(id, pairing.Approved)
+		pairStatus(t, srv, id)
+		if row := rowOf(t, srv, "notes"); row.V2.Lost || !row.SelfManaged || row.TokenName == "" {
+			t.Errorf("paired again: row = %+v %+v", row, row.V2)
+		}
+	})
 }
 
 func hello(srv *Server, secret, base, from string) *httptest.ResponseRecorder {

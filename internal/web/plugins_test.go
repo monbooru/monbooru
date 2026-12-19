@@ -565,6 +565,7 @@ func heldPeer(t *testing.T) (*httptest.Server, <-chan struct{}) {
 func TestPluginRelayABrowserAbortKeepsThePeerUp(t *testing.T) {
 	peer, got := heldPeer(t)
 	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
 		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}}}
 
@@ -572,7 +573,7 @@ func TestPluginRelayABrowserAbortKeepsThePeerUp(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		srv.pluginRelay(httptest.NewRecorder(), pluginFormRequest("/internal/plugin/relay", "plugin=monedit&button=0&ids=7").WithContext(ctx))
+		srv.pluginRelay(httptest.NewRecorder(), pluginFormRequest("/internal/plugin/relay", fmt.Sprintf("plugin=monedit&button=0&ids=%d", id)).WithContext(ctx))
 	}()
 	<-got
 	cancel()

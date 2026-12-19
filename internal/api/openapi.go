@@ -138,6 +138,7 @@ func buildSpec(baseURL string) map[string]any {
 					"name":   map[string]any{"type": "string"},
 					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallStarting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing, contract.InstallAsksMore}, "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved"},
 					"reason": map[string]any{"type": "string", "description": "Why it is failing, what it asks for more, or withdrawn by the registry for one turned off that the kept manifest withdraws"},
+					"sha256": map[string]any{"type": "string", "description": "Of the archive it was installed from; absent for a folder put there by hand"},
 				}),
 				"PluginAsset": objectSchema(nil, map[string]any{
 					"url":    map[string]any{"type": "string"},

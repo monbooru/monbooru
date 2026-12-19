@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
@@ -48,6 +50,7 @@ func (s *Server) pluginDataDir(name string) (string, error) {
 // that was killed opens nothing again.
 func (s *Server) startPlugins() {
 	s.revokePlugins(func(string) bool { return true })
+	s.endUnapproved()
 	var rest []plugins.Effective
 	for _, e := range s.effectivePlugins() {
 		if !e.Contract2() || !e.Enabled {
@@ -62,6 +65,39 @@ func (s *Server) startPlugins() {
 		release()
 	}
 	s.peers.StartManaged(rest)
+}
+
+// endUnapproved ends the pairing of a plugin that runs on its own and whose
+// approval the config file lost, as a monbooru older than contract 2 leaves
+// it: it offers itself again, and its block says why it has to.
+func (s *Server) endUnapproved() {
+	cfg := s.cfgSnapshot()
+	var lost []string
+	for _, t := range cfg.Auth.Tokens {
+		if t.Class != apitoken.ClassPluginPaired {
+			continue
+		}
+		p := cfg.FindPlugin(t.Paired)
+		if p != nil {
+			if _, ok := p.Approved(); ok {
+				continue
+			}
+		}
+		lost = append(lost, t.Paired)
+	}
+	if len(lost) == 0 {
+		return
+	}
+	_ = s.writeConfig(func(c *config.Config) error {
+		for _, name := range lost {
+			if p := c.FindPlugin(name); p != nil {
+				p.Contract, p.Manifest = plugins.Contract, ""
+			}
+			peer.Revoke(c, name)
+		}
+		return nil
+	}, true)
+	logx.Warnf("plugins: the approval of %s is no longer in the config file: each has to pair again", strings.Join(lost, ", "))
 }
 
 // dropApproval clears what was approved for a folder that went back to

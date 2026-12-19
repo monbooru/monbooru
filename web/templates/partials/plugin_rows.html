@@ -93,7 +93,7 @@
       {{if .Conn}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span>{{end}}
       <strong>{{.Name}}</strong>
       {{if .Version}}<span class="field-hint">{{.Version}}</span>{{end}}
-      {{if .V2.Gone}}<span class="status-badge status-off">gone</span>{{else if .SelfManaged}}<span class="status-badge status-faint">self-managed</span>{{end}}
+      {{if .V2.Lost}}<span class="status-badge status-warn">approval lost</span>{{else if .V2.Gone}}<span class="status-badge status-off">gone</span>{{else if .SelfManaged}}<span class="status-badge status-faint">self-managed</span>{{end}}
       {{if .Address}}<code class="peer-address">{{.Address}}</code>{{end}}
       {{if .V2.State}}<span class="status-badge {{.V2.StateClass}}">managed - {{.V2.StateText}}</span>{{end}}
       {{if .Refused}}<span class="status-badge status-warn">refused - {{.Refused}}</span>{{end}}
@@ -116,6 +116,7 @@
     {{with .V2.Tail}}<details class="peer-line plugin-log"><summary>output</summary><pre>{{range .}}{{.}}
 {{end}}</pre></details>{{end}}
     {{if .Awaiting}}<div class="peer-line field-hint">Approved. Waiting for {{.Name}} to finish.</div>
+    {{else if .V2.Lost}}<div class="peer-line field-hint">monbooru.toml no longer has what you approved, which an older monbooru leaves out when it saves. Approve {{.Name}} again when it asks to pair, at its next start.</div>
     {{else if .V2.Gone}}<div class="peer-line field-hint">Neither paired nor in the plugins folder. Its tags, data and settings stay until Remove.</div>{{end}}
     <div class="peer-actions">
       {{if or .Installed .V2.Live}}

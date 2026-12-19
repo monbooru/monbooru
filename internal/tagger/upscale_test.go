@@ -22,7 +22,7 @@ const x4 = "realesrgan-x4"
 func upscalerFake(t *testing.T) *worker.Fake {
 	f := newFake(t, wd())
 	f.Info.Tasks = []string{worker.TaskTag, worker.TaskUpscale}
-	f.Models = append(f.Models, worker.Model{Name: x4, Kind: worker.KindUpscaler, Scale: 4, Digest: "d", Input: worker.Input{Fill: camieFill}, Ready: true})
+	f.Models = append(f.Models, worker.Model{Name: x4, Kind: worker.KindUpscaler, Scale: 4, Digest: "d", Input: worker.Input{Size: 576, Fill: white}, Ready: true})
 	return f
 }
 
@@ -170,7 +170,7 @@ func TestOneUpscaleNobodyWaitsForRunsOnAWorker(t *testing.T) {
 func upscaleFrame(t *testing.T, path, fileType string, scale int) (image.Image, error) {
 	t.Helper()
 	var out bytes.Buffer
-	if err := UpscaleFrame(&out, path, fileType, scale, camieFill); err != nil {
+	if err := UpscaleFrame(&out, path, fileType, scale, white); err != nil {
 		return nil, err
 	}
 	img, err := png.Decode(&out)
@@ -215,7 +215,7 @@ func TestAFrameToUpscaleHasItsTransparencyOnTheFill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for x, want := range []color.RGBA{{10, 20, 30, 255}, {62, 58, 52, 255}, {124, 116, 104, 255}} {
+	for x, want := range []color.RGBA{{10, 20, 30, 255}, {127, 127, 127, 255}, {255, 255, 255, 255}} {
 		got := color.RGBAModel.Convert(img.At(x, 0)).(color.RGBA)
 		if d := int(got.R) - int(want.R); got.A != 255 || d < -1 || d > 1 {
 			t.Errorf("pixel %d = %v, want %v", x, got, want)

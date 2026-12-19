@@ -20,7 +20,8 @@ type contract2Row struct {
 	Command    string
 	// Gone is a plugin neither paired nor in the plugins folder any more,
 	// whose block Remove alone takes away.
-	Gone, Removable bool
+	// Lost is one whose approval went from the config file before that.
+	Gone, Lost, Removable bool
 	// Live is a process to stop, whatever its folder has become since.
 	Live bool
 	// NoHello is a process that runs for a while and has yet to say hello.
@@ -88,6 +89,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	}
 	row := &contract2Row{Removable: s.removable(e), Warnings: e.Launch.Warnings, Gone: e.Dir == "" && !s.pairedWith(e.Name)}
 	m, shown := e.Approved()
+	row.Lost = row.Gone && !shown
 	row.Settings = len(m.Settings) > 0
 	row.Infer, row.Wake = slices.Contains(m.Grants, plugin.GrantInfer), e.WakeWorkers
 	if f, ok := s.peers.Fault(e.Name); ok {

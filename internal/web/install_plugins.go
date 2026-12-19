@@ -195,7 +195,7 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		s.setPluginEnabled(name, false)
 		s.peers.Halt(name)
 	}
-	if err := writePlugin(s.pluginsDir(), name, files); err != nil {
+	if err := writePlugin(s.pluginsDir(), name, got, files); err != nil {
 		contract.WriteError(w, http.StatusConflict, "read_only", "the plugins folder cannot be written: "+err.Error())
 		return
 	}
@@ -203,10 +203,10 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// writePlugin puts the files in dir/name, the executable bit kept and
-// nothing else of a file's mode. What the folder held beyond its last archive,
-// a token or a cache the plugin keeps there, comes along.
-func writePlugin(dir, name string, files map[string]unpackedFile) error {
+// writePlugin puts the files of the archive sum in dir/name, the executable
+// bit kept and nothing else of a file's mode. What the folder held beyond its
+// last archive, a token or a cache the plugin keeps there, comes along.
+func writePlugin(dir, name, sum string, files map[string]unpackedFile) error {
 	delete(files, plugins.InstalledList)
 	dst := filepath.Join(dir, name)
 	return fsx.ReplaceDir(dst, func(tmp string) error {
@@ -226,7 +226,7 @@ func writePlugin(dir, name string, files map[string]unpackedFile) error {
 		if err := carryOver(dst, tmp, files); err != nil {
 			return err
 		}
-		list := strings.Join(slices.Sorted(maps.Keys(files)), "\n") + "\n"
+		list := plugins.ArchiveSum + sum + "\n" + strings.Join(slices.Sorted(maps.Keys(files)), "\n") + "\n"
 		return os.WriteFile(filepath.Join(tmp, plugins.InstalledList), []byte(list), 0o644)
 	})
 }

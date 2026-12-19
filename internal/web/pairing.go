@@ -229,6 +229,7 @@ func (s *Server) pairCheck(w http.ResponseWriter, r *http.Request) {
 	if !s.pairCORS(w, r) {
 		return
 	}
+	s.endUnapproved()
 	secret := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if paired, _ := s.pairedBy(secret); paired == "" {
 		pairRefuse(w, pairing.NoPairingToken())

@@ -1253,8 +1253,10 @@ func dropInvalidPlugins(cfg *Config) {
 		if p.Contract >= 2 {
 			p.Buttons = nil
 			if _, ok := p.Approved(); !ok {
-				logx.Warnf("config: the approval of plugin %q cannot be read: it waits for Enable again", p.Name)
-				p.Contract, p.Manifest = 0, ""
+				if p.Manifest != "" {
+					logx.Warnf("config: the approval of plugin %q cannot be read: it has to be approved again", p.Name)
+				}
+				p.Manifest = ""
 			}
 			continue
 		}

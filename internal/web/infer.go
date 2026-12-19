@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -122,12 +123,23 @@ func (s *Server) inferImage(name string, id int64) (path, fileType string, err e
 	return path, fileType, err
 }
 
+// inferDir is where the pictures of the infer calls wait. No gallery can take
+// its name; a start empties it of what a killed monbooru left.
+func (s *Server) inferDir() string { return filepath.Join(s.dataPath(), ".infer") }
+
+func (s *Server) inferTemp(pattern string) (*os.File, error) {
+	if err := os.MkdirAll(s.inferDir(), 0o700); err != nil {
+		return nil, err
+	}
+	return os.CreateTemp(s.inferDir(), pattern)
+}
+
 // inferFrame writes the PNG the worker gets to a file, one at a time: a
 // picture to upscale takes some 100 MB while it is read.
 func (s *Server) inferFrame(ask inferAsk, m worker.Model) (string, error) {
 	s.inferFrames.Lock()
 	defer s.inferFrames.Unlock()
-	f, err := os.CreateTemp("", "monbooru-infer-*.png")
+	f, err := s.inferTemp("frame-*.png")
 	if err != nil {
 		return "", err
 	}
@@ -151,7 +163,7 @@ func (s *Server) readInfer(w http.ResponseWriter, r *http.Request) (ask inferAsk
 	media, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if media == "multipart/form-data" {
 		r.Body = http.MaxBytesReader(w, r.Body, maxInferFile+1<<20)
-		return readInferForm(multipart.NewReader(r.Body, params["boundary"]))
+		return s.readInferForm(multipart.NewReader(r.Body, params["boundary"]))
 	}
 	var body struct {
 		Model   string `json:"model"`
@@ -174,7 +186,7 @@ func badInfer(msg string) error {
 	return &refusal{http.StatusBadRequest, contract.CodeInvalidRequest, msg}
 }
 
-func readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
+func (s *Server) readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -191,7 +203,7 @@ func readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
 			}
 			ask.model = strings.TrimSpace(string(name))
 		case part.FormName() == contract.FieldFile && !ask.spooled:
-			if ask, err = spoolInfer(ask, part); err != nil {
+			if ask, err = s.spoolInfer(ask, part); err != nil {
 				return ask, err
 			}
 		}
@@ -205,8 +217,8 @@ func readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
 	return ask, nil
 }
 
-func spoolInfer(ask inferAsk, part io.Reader) (inferAsk, error) {
-	f, err := os.CreateTemp("", "monbooru-infer-*.tmp")
+func (s *Server) spoolInfer(ask inferAsk, part io.Reader) (inferAsk, error) {
+	f, err := s.inferTemp("file-*.tmp")
 	if err != nil {
 		return ask, err
 	}

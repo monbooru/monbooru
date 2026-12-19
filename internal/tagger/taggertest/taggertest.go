@@ -153,7 +153,7 @@ func (w *Worker) AddUpscaler(name string, scale int) {
 	w.fake.Mu.Lock()
 	w.fake.Info.Tasks = []string{worker.TaskTag, worker.TaskUpscale}
 	w.fake.Models = append(w.fake.Models, worker.Model{Name: name, Kind: worker.KindUpscaler, Scale: scale, Digest: "d-" + name,
-		ModelFile: "model.onnx", Input: worker.Input{Fill: [3]uint8{255, 255, 255}}, Ready: true})
+		ModelFile: "model.onnx", Input: worker.Input{Size: 576, Fill: [3]uint8{255, 255, 255}}, Ready: true})
 	w.fake.Mu.Unlock()
 	w.Refresh()
 }

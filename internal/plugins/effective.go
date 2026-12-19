@@ -142,9 +142,12 @@ func (e Effective) CommandLine() string {
 // Contract2 is a folder monbooru runs on a token of its own making.
 func (e Effective) Contract2() bool { return e.Installed && e.Folder >= 2 }
 
-// InstalledList names, in a folder the registry filled, the files of its
-// last archive, one a line.
-const InstalledList = ".installed"
+// InstalledList names, in a folder the registry filled, the sha256 of its last
+// archive, after ArchiveSum, then that archive's files, one a line.
+const (
+	InstalledList = ".installed"
+	ArchiveSum    = "sha256:"
+)
 
 func (e Effective) FromRegistry() bool {
 	if e.Dir == "" {
@@ -152,6 +155,24 @@ func (e Effective) FromRegistry() bool {
 	}
 	_, err := os.Stat(filepath.Join(e.Dir, InstalledList))
 	return err == nil
+}
+
+// Archive is the sha256 of the archive the folder was installed from, empty
+// for one put there by hand.
+func (e Effective) Archive() string {
+	if e.Dir == "" {
+		return ""
+	}
+	list, err := os.ReadFile(filepath.Join(e.Dir, InstalledList))
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(list), "\n")
+	sum, ok := strings.CutPrefix(first, ArchiveSum)
+	if !ok {
+		return ""
+	}
+	return sum
 }
 
 // More is what the folder asks beyond what was approved. Only an approved

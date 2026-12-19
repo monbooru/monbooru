@@ -259,6 +259,7 @@
     bridge.querySelectorAll('[data-scope]').forEach(function(el) {
       el.dataset.scope = 'a=' + leftInput.value + '&b=' + (leftInput.value === aID ? bID : aID);
     });
+    bridge.querySelectorAll('.plugin-form').forEach(function(form) { form.classList.remove('typed', 'sent'); });
     redrawPluginPanels('');
     var table = pair.querySelector('.relations-compare-table');
     if (table) {

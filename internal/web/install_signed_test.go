@@ -401,7 +401,7 @@ func TestAnUpscalerInstallsAndIsRemovedAsATagger(t *testing.T) {
 	}
 	mustCode(t, send(srv, "POST", path+"/registry", tok.monloader, nil), http.StatusNoContent)
 	f.Mu.Lock()
-	f.Models = append(f.Models, worker.Model{Name: "new-x4", Kind: worker.KindUpscaler, Scale: 4, Digest: "d", Ready: true})
+	f.Models = append(f.Models, worker.Model{Name: "new-x4", Kind: worker.KindUpscaler, Scale: 4, Digest: "d", Input: worker.Input{Size: 576, Fill: [3]uint8{255, 255, 255}}, Ready: true})
 	f.Mu.Unlock()
 	check := send(srv, "POST", path+"/check", tok.monloader, nil)
 	mustCode(t, check, http.StatusOK)

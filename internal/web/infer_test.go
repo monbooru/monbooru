@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/color"
 	"image/png"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -129,6 +131,29 @@ func TestAnInferAnswersTheUpscaledImage(t *testing.T) {
 	}
 }
 
+func TestLineArtOnNothingIsUpscaledOnWhite(t *testing.T) {
+	srv, bearer, _ := inferServer(t)
+	art := image.NewNRGBA(image.Rect(0, 0, 3, 1))
+	art.SetNRGBA(1, 0, color.NRGBA{A: 255})
+	var file bytes.Buffer
+	if err := png.Encode(&file, art); err != nil {
+		t.Fatal(err)
+	}
+	job := jobOf(t, sendInferFile(t, srv, bearer, x4, &file))
+	if at := waitInfer(t, srv, bearer, job); at.Error != "" {
+		t.Fatal(at.Error)
+	}
+	img, err := png.Decode(send(srv, "GET", job+"/result", bearer, nil).Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x, want := range []uint8{255, 0, 255} {
+		if got := color.GrayModel.Convert(img.At(4*x, 0)).(color.Gray).Y; got != want {
+			t.Errorf("at %d: %d, want %d", x, got, want)
+		}
+	}
+}
+
 func TestInferIsForTheApprovedModelsOfAPluginWithTheGrant(t *testing.T) {
 	srv, bearer, _ := inferServer(t)
 	id := imageOf(t, srv, "a.png", 4, 4)
@@ -196,6 +221,25 @@ func TestANinthInferWaitingIsRefused(t *testing.T) {
 	refusedWith(t, send(srv, "GET", jobs[8]+"/result", bearer, nil), http.StatusConflict, "not_done")
 	mustCode(t, send(srv, "DELETE", jobs[8], bearer, nil), http.StatusNoContent)
 	jobOf(t, askInfer(srv, bearer, x4, id))
+}
+
+func TestTheFramesOfAKilledMonbooruGoAtTheNextStart(t *testing.T) {
+	srv, bearer, w := inferServer(t)
+	w.Hold(true)
+	t.Setenv("TMPDIR", t.TempDir())
+	jobOf(t, askInfer(srv, bearer, x4, imageOf(t, srv, "a.png", 4, 4)))
+	frames := srv.inferDir()
+	left, err := os.ReadDir(frames)
+	if err != nil || len(left) != 1 || filepath.Dir(frames) != srv.dataPath() {
+		t.Fatalf("%s holds %v, %v, want the frame waiting in a folder of the data path", frames, left, err)
+	}
+	if loose, _ := os.ReadDir(os.TempDir()); len(loose) != 0 {
+		t.Errorf("in the temp folder: %v", loose)
+	}
+	newTestServerWith(t, false, func(c *config.Config) { c.Paths.DataPath = srv.dataPath() })
+	if left, _ := os.ReadDir(frames); len(left) != 0 {
+		t.Errorf("after a start: %v", left)
+	}
 }
 
 func TestAnAsleepWorkerWakesForAPluginWhoseRowLetsIt(t *testing.T) {

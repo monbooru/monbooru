@@ -170,7 +170,7 @@ func (s *Server) installPlugins() []contract.InstallPlugin {
 		if !p.Installed && p.Refused == "" {
 			continue
 		}
-		ip := contract.InstallPlugin{Name: p.Name, State: contract.InstallInstalled}
+		ip := contract.InstallPlugin{Name: p.Name, State: contract.InstallInstalled, SHA256: p.Archive()}
 		run := s.peers.State(p.Name)
 		switch {
 		case p.Refused != "":

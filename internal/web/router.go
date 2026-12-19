@@ -248,6 +248,9 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()
 	s.turnOffWithdrawn()
+	if err := os.RemoveAll(s.inferDir()); err != nil {
+		logx.Warnf("infer: %v", err)
+	}
 	s.startPlugins()
 	s.openWindowOnNewInstall()
 

@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -120,6 +121,32 @@ func TestAPluginInstalledAgainLandsDisabled(t *testing.T) {
 	}
 }
 
+func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
+	srv, tok := installServer(t, true)
+	installPluginFolder(t, srv, "by-hand", "command = \"./run.sh\"\n", "")
+	of := func() map[string]string {
+		t.Helper()
+		var st installView
+		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, p := range st.Plugins {
+			out[p.Name] = p.SHA256
+		}
+		return out
+	}
+	for _, body := range []string{"one", "two"} {
+		archive := pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/notes.txt", body: body, mode: 0o644})...)
+		listing(t, map[string][]byte{"simple-edit": archive})
+		mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
+		sum := sha256.Sum256(archive)
+		if got, want := of(), map[string]string{"by-hand": "", "simple-edit": hex.EncodeToString(sum[:])}; !maps.Equal(got, want) {
+			t.Errorf("%s: archives = %v, want %v", body, got, want)
+		}
+	}
+}
+
 func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 	srv, tok := installServer(t, true)
 	good := pluginTarGz(t, goodPlugin...)
@@ -182,7 +209,7 @@ func TestAPluginItsManifestRefusesIsListedFailingAndRemoved(t *testing.T) {
 	future := pluginTarGz(t, goodPlugin[0], pluginEntry{name: "simple-edit/plugin.toml", body: "command = \"./simple-edit\"\ncontract = 99\n", mode: 0o644}, goodPlugin[2])
 	listing(t, map[string][]byte{"simple-edit": future})
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, future), http.StatusNoContent)
-	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"plugins":[{"name":"simple-edit","state":"failing","reason":"it needs plugin contract 99, this monbooru speaks 2"}]`)
+	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"plugins":[{"name":"simple-edit","state":"failing","reason":"it needs plugin contract 99, this monbooru speaks 2","sha256":"`)
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/simple-edit/remove", tok.monloader, nil), http.StatusNoContent)
 	if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "simple-edit")); !os.IsNotExist(err) {
 		t.Error("remove left the folder")
@@ -280,7 +307,7 @@ func TestAnInstallKeepsWhatThePluginPutInItsFolder(t *testing.T) {
 	dir := t.TempDir()
 	at := func(rel string) string { return filepath.Join(dir, "simple-edit", filepath.FromSlash(rel)) }
 	first := map[string]unpackedFile{"plugin.toml": {data: []byte("one")}, "gone.txt": {data: []byte("one")}, "lib/a.txt": {data: []byte("one")}, "x": {data: []byte("one")}}
-	if err := writePlugin(dir, "simple-edit", first); err != nil {
+	if err := writePlugin(dir, "simple-edit", "a1", first); err != nil {
 		t.Fatal(err)
 	}
 	mustMkdirAll(t, at("cache/deep"), 0o755)
@@ -293,7 +320,7 @@ func TestAnInstallKeepsWhatThePluginPutInItsFolder(t *testing.T) {
 	}
 
 	second := map[string]unpackedFile{"plugin.toml": {data: []byte("two")}, "lib/b.txt": {data: []byte("two")}, "taken": {data: []byte("two")}, "folder/new.txt": {data: []byte("two")}}
-	if err := writePlugin(dir, "simple-edit", second); err != nil {
+	if err := writePlugin(dir, "simple-edit", "a2", second); err != nil {
 		t.Fatal(err)
 	}
 	if target, err := os.Readlink(at("link")); err != nil || target != "cache" {
@@ -304,7 +331,7 @@ func TestAnInstallKeepsWhatThePluginPutInItsFolder(t *testing.T) {
 	}
 	want := map[string]string{"plugin.toml": "two", "lib/b.txt": "two", "taken": "two", "folder/new.txt": "two",
 		"credentials.json": "mine", "cache/deep/1.bin": "mine", "lib/mine.txt": "mine",
-		".installed": "folder/new.txt\nlib/b.txt\nplugin.toml\ntaken\n"}
+		".installed": "sha256:a2\nfolder/new.txt\nlib/b.txt\nplugin.toml\ntaken\n"}
 	if got := folderFiles(t, at("")); !maps.Equal(got, want) {
 		t.Errorf("folder = %v\nwant %v", got, want)
 	}
@@ -312,7 +339,7 @@ func TestAnInstallKeepsWhatThePluginPutInItsFolder(t *testing.T) {
 		t.Errorf("credentials.json = %v, %v, want its own mode", fi, err)
 	}
 
-	if err := writePlugin(dir, "simple-edit", map[string]unpackedFile{"plugin.toml": {data: []byte("three")}}); err != nil {
+	if err := writePlugin(dir, "simple-edit", "a3", map[string]unpackedFile{"plugin.toml": {data: []byte("three")}}); err != nil {
 		t.Fatal(err)
 	}
 	got := folderFiles(t, at(""))
@@ -337,7 +364,7 @@ func TestAnInstallOverAFolderPutByHandKeepsItsFiles(t *testing.T) {
 func TestAnInstallThatFailsLeavesTheFolderWhole(t *testing.T) {
 	dir := t.TempDir()
 	at := filepath.Join(dir, "simple-edit")
-	if err := writePlugin(dir, "simple-edit", map[string]unpackedFile{"plugin.toml": {data: []byte("one")}}); err != nil {
+	if err := writePlugin(dir, "simple-edit", "a3", map[string]unpackedFile{"plugin.toml": {data: []byte("one")}}); err != nil {
 		t.Fatal(err)
 	}
 	secret := filepath.Join(at, "locked")
@@ -346,7 +373,7 @@ func TestAnInstallThatFailsLeavesTheFolderWhole(t *testing.T) {
 		_ = f.Close()
 		t.Skip("this user reads every file")
 	}
-	if err := writePlugin(dir, "simple-edit", map[string]unpackedFile{"plugin.toml": {data: []byte("two")}}); err == nil {
+	if err := writePlugin(dir, "simple-edit", "a3", map[string]unpackedFile{"plugin.toml": {data: []byte("two")}}); err == nil {
 		t.Fatal("a file that cannot be read was left behind in silence")
 	}
 	if err := os.Chmod(secret, 0o600); err != nil {
