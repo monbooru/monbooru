@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
@@ -74,6 +75,9 @@ type Service struct {
 	db       *db.DB
 	tags     *tags.Service
 	onChange func()
+
+	undoMu sync.Mutex
+	undo   *undoSnapshot
 }
 
 // onChange runs after every write the service commits itself to a table
@@ -111,6 +115,7 @@ func eitherWay(colA, colB string) string {
 }
 
 func (s *Service) changed() {
+	s.clearUndo()
 	if s.onChange != nil {
 		s.onChange()
 	}
@@ -839,6 +844,8 @@ func (s *Service) OnImagesDeleteTx(tx *sql.Tx, imageIDs []int64) error {
 	if len(imageIDs) == 0 {
 		return nil
 	}
+	// An undo could name an image that is going away, so it goes first.
+	s.clearUndo()
 	for _, cfg := range []groupMerge{dupGroupMerge, altGroupMerge} {
 		if err := groupsOnBatchDeleteTx(tx, cfg.membersTbl, cfg.groupTbl, imageIDs, cfg.promoteOriginal); err != nil {
 			return err
