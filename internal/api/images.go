@@ -1448,16 +1448,17 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Tags  []string  `json:"tags"`
-		Items []tagItem `json:"items"`
-		Via   string    `json:"via"`
+		Tags   []string  `json:"tags"`
+		Items  []tagItem `json:"items"`
+		Remove []string  `json:"remove"`
+		Via    string    `json:"via"`
 	}
 	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
-	if len(body.Tags)+len(body.Items) == 0 {
+	if len(body.Tags)+len(body.Items)+len(body.Remove) == 0 {
 		contract.WriteError(w, http.StatusBadRequest, "invalid_request",
-			"`tags` or `items` is required and must contain at least one name")
+			"`tags`, `items` or `remove` is required and must contain at least one name")
 		return
 	}
 	for _, it := range body.Items {
@@ -1474,6 +1475,21 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(body.Remove) > 0 {
+		if !sourceToRemove(w, via) {
+			return
+		}
+		tagIDs, ok := h.resolveImageTagIDs(w, g, id, body.Remove)
+		if !ok {
+			return
+		}
+		// None at all would mean every tag of the source.
+		if len(tagIDs) > 0 {
+			if _, _, err := g.TagSvc.DropSourceFromImageTags(id, via, tagIDs); serverError(w, err) {
+				return
+			}
+		}
+	}
 	_, tagWarnings, rejected, err := h.applyInitialTags(g, id, body.Tags, via)
 	if serverError(w, err) {
 		return
@@ -1624,20 +1640,9 @@ func (h *Handler) removeImageTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tagIDs := make([]int64, 0, len(body.Tags))
-	for _, tagName := range body.Tags {
-		tagID, err := h.resolveImageTagID(g, id, tagName)
-		if errors.Is(err, errTagAmbiguous) {
-			contract.WriteError(w, http.StatusConflict, "conflict", err.Error())
-			return
-		}
-		if serverError(w, err) {
-			return
-		}
-		if tagID == 0 {
-			continue
-		}
-		tagIDs = append(tagIDs, tagID)
+	tagIDs, ok := h.resolveImageTagIDs(w, g, id, body.Tags)
+	if !ok {
+		return
 	}
 	if len(tagIDs) > 0 {
 		err := g.TagSvc.RemoveTagsFromOneImage(id, tagIDs)
@@ -1651,6 +1656,24 @@ func (h *Handler) removeImageTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.writeImageTagsResponse(w, g, id, nil, nil)
+}
+
+// resolveImageTagIDs skips a name the image does not carry.
+func (h *Handler) resolveImageTagIDs(w http.ResponseWriter, g *library.Gallery, imageID int64, names []string) (ids []int64, ok bool) {
+	for _, name := range names {
+		id, err := h.resolveImageTagID(g, imageID, name)
+		if errors.Is(err, errTagAmbiguous) {
+			contract.WriteError(w, http.StatusConflict, "conflict", err.Error())
+			return nil, false
+		}
+		if serverError(w, err) {
+			return nil, false
+		}
+		if id != 0 {
+			ids = append(ids, id)
+		}
+	}
+	return ids, true
 }
 
 var errTagAmbiguous = errors.New("exists on this image in multiple categories; use category:name")

@@ -147,6 +147,7 @@ func TestEachRuleRefusesForItsOwnReason(t *testing.T) {
 		"two slashes":    {slot("slot = \"status\"\npath = \"//a\""), slot("slot = \"status\"\npath = \"/a\""), "leaves"},
 		"variable":       {slot("slot = \"tag-panel\"\nlabel = \"L\"\npath = \"/{sha256}\""), slot("slot = \"tag-panel\"\nlabel = \"L\"\npath = \"/{tag}\""), "no variable"},
 		"media":          {slot("slot = \"viewer-variant\"\nlabel = \"L\"\npath = \"/\"\nmedia = \"gif\""), slot("slot = \"viewer-variant\"\nlabel = \"L\"\npath = \"/\"\nmedia = \"animated, image\""), "unknown media"},
+		"batch media":    {slot("slot = \"batch-bar\"\nlabel = \"L\"\nmode = \"relay\"\nmedia = \"gif\""), slot("slot = \"batch-bar\"\nlabel = \"L\"\nmode = \"relay\"\nmedia = \"image\""), "unknown media"},
 		"media misuse":   {slot("slot = \"status\"\npath = \"/\"\nmedia = \"image\""), slot("slot = \"status\"\npath = \"/\""), "no media"},
 		"sort key":       {slot("slot = \"sort\"\nlabel = \"L\"\nkey = \"A b\""), slot("slot = \"sort\"\nlabel = \"L\"\nkey = \"a_b\""), "key"},
 		"max":            {slot("slot = \"schedule\"\nlabel = \"L\"\npath = \"/\"\nmax = \"7h\""), slot("slot = \"schedule\"\nlabel = \"L\"\npath = \"/\"\nmax = \"6h\""), "6h at most"},
@@ -251,5 +252,21 @@ func TestParseJSONRefusesAContract1Offer(t *testing.T) {
 	}
 	if _, r := ParseJSON([]byte(`{"contract":2,"settings":{"a":{"type":"bool","label":"A"},"a":{"type":"bool","label":"A"}}}`)); r.Err() == nil {
 		t.Error("a setting named twice passes")
+	}
+}
+
+func TestAValueOffItsPatternIsToldTheHint(t *testing.T) {
+	s := Setting{Key: "a", Type: TypeText, Label: "A", Pattern: "^[a-z]+$"}
+	if _, err := s.Value("A1"); err == nil || err.Error() != "it must match ^[a-z]+$" {
+		t.Errorf("without a hint: %v", err)
+	}
+	s.Hint = "Lower case letters only."
+	if _, err := s.Value("A1"); err == nil || err.Error() != s.Hint {
+		t.Errorf("with a hint: %v", err)
+	}
+
+	_, r := Parse([]byte("contract = 2\n[settings.a]\ntype = \"text\"\nlabel = \"A\"\nhint = \"Lower case.\"\npattern = \"^[a-z]+$\"\ndefault = \"A1\"\n"))
+	if len(r.Refused) != 1 || !strings.Contains(r.Refused[0], "it must match ^[a-z]+$") {
+		t.Errorf("a default off its own pattern: %v", r.Refused)
 	}
 }

@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -134,7 +135,9 @@ func (raw rawSetting) read(r *Report) Setting {
 		return s
 	}
 	if raw.Default != nil {
-		v, err := s.Value(raw.Default)
+		unhinted := s
+		unhinted.Hint = ""
+		v, err := unhinted.Value(raw.Default)
 		if err != nil {
 			r.refuse("setting %s: default: %v", raw.key, err)
 		}
@@ -226,7 +229,7 @@ func (s Setting) Value(v any) (any, error) {
 	}
 	if s.Pattern != "" {
 		if ok, err := regexp.MatchString(s.Pattern, text); err != nil || !ok {
-			return nil, fmt.Errorf("it must match %s", s.Pattern)
+			return nil, errors.New(cmp.Or(s.Hint, "it must match "+s.Pattern))
 		}
 	}
 	return text, nil

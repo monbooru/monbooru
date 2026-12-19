@@ -1,6 +1,8 @@
 package web
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -46,13 +48,59 @@ func TestAnOfferUnderAManagedContract2NameIsRefused(t *testing.T) {
 	}
 }
 
+const selfManifestTOML = `
+command = "./notes"
+args = ["--serve"]
+contract = 2
+version = "0.2.0"
+grants = ["read", "infer"]
+models = ["m"]
+events = ["image.added"]
+
+[[slot]]
+id = "page"
+slot = "nav"
+label = "Notes"
+path = "/"
+
+[[slot]]
+id = "box"
+slot = "tag-panel"
+label = "Notes of a tag"
+path = "/t/{tag}"
+
+[settings.word]
+type = "text"
+label = "Word"
+`
+
+func TestAContract2OfferSendsItsManifestAsAnObjectOrAsPluginTOML(t *testing.T) {
+	srv := newTestServer(t)
+	text, err := json.Marshal(selfManifestTOML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, manifest := range []string{selfManifest, string(text)} {
+		mustCode(t, offerAs(srv, `{"app":"notes","url":"http://p:1","contract":2,"manifest":`+manifest+`}`), http.StatusOK)
+		req := srv.pairs.ListPending()[0]
+		kept = append(kept, fmt.Sprint(req.Manifest, req.Scopes, req.Version))
+	}
+	if kept[0] != kept[1] || strings.Contains(kept[1], "serve") {
+		t.Errorf("as an object %s\nas a text   %s", kept[0], kept[1])
+	}
+}
+
 func TestAContract2OfferIsRefusedForWhatItsManifestSays(t *testing.T) {
 	srv := newTestServer(t)
 	for name, body := range map[string]string{
-		"no manifest":      `{"app":"notes","url":"http://p:1","contract":2}`,
-		"an unknown grant": `{"app":"notes","url":"http://p:1","contract":2,"manifest":{"contract":2,"grants":["root"]}}`,
-		"contract 1 in it": `{"app":"notes","url":"http://p:1","contract":2,"manifest":{"contract":1}}`,
-		"no object":        `{"app":"notes","url":"http://p:1","contract":2,"manifest":"x"}`,
+		"no manifest":              `{"app":"notes","url":"http://p:1","contract":2}`,
+		"an unknown grant":         `{"app":"notes","url":"http://p:1","contract":2,"manifest":{"contract":2,"grants":["root"]}}`,
+		"contract 1 in it":         `{"app":"notes","url":"http://p:1","contract":2,"manifest":{"contract":1}}`,
+		"no object":                `{"app":"notes","url":"http://p:1","contract":2,"manifest":["x"]}`,
+		"no TOML":                  `{"app":"notes","url":"http://p:1","contract":2,"manifest":"x"}`,
+		"an unknown grant in TOML": `{"app":"notes","url":"http://p:1","contract":2,"manifest":"contract = 2\ngrants = [\"root\"]"}`,
+		"contract 1 in TOML":       `{"app":"notes","url":"http://p:1","contract":2,"manifest":"command = \"./notes\""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			refusedWith(t, offerAs(srv, body), http.StatusBadRequest, pairing.CodeInvalidRequest)

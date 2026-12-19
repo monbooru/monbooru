@@ -103,7 +103,7 @@ type slotRule struct {
 var slotRules = map[string]slotRule{
 	SlotDetailActions:     {modes: []string{ModeRelay, ModeOpen}, label: true, media: true, vars: []string{VarGallery, VarImageID, VarSHA256, VarBackURL}},
 	SlotDetailPanel:       {path: true, label: true, media: true, vars: []string{VarGallery, VarImageID, VarSHA256}},
-	SlotBatchBar:          {modes: []string{ModeRelay}, label: true, vars: []string{VarGallery}},
+	SlotBatchBar:          {modes: []string{ModeRelay}, label: true, media: true, vars: []string{VarGallery}},
 	SlotSort:              {label: true},
 	SlotViewerVariant:     {path: true, label: true, media: true, vars: []string{VarGallery, VarImageID, VarSHA256}},
 	SlotViewerActions:     {modes: []string{ModeRelay}, label: true, media: true, vars: []string{VarGallery, VarImageID}},

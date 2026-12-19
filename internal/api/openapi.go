@@ -714,13 +714,13 @@ func buildSpec(baseURL string) map[string]any {
 						"404": resp("Not found", "#/components/schemas/Error"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 					}),
-				"post": opBody("Add tags to image", "addImageTags",
+				"post": opBody("Add tags to image, or take the caller's own off", "addImageTags",
 					[]map[string]any{pathParam("id", "Image ID"), galleryParam()},
 					jsonBodySchema(true, objectSchema(nil, map[string]any{
 						"tags": map[string]any{
 							"type":        "array",
 							"items":       map[string]any{"type": "string"},
-							"description": "Tag names to add; one of tags and items is required",
+							"description": "Tag names to add; one of tags, items and remove is required",
 						},
 						"items": map[string]any{
 							"type":        "array",
@@ -731,6 +731,11 @@ func buildSpec(baseURL string) map[string]any {
 								"is_auto":    map[string]any{"type": "boolean", "description": "Adds it as an auto-tagger's: needs confidence, counts the image as auto-tagged, goes with Remove auto tags, and as a rating yields to one no tagger gave"},
 							}),
 						},
+						"remove": map[string]any{
+							"type":        "array",
+							"items":       map[string]any{"type": "string"},
+							"description": "Tag names to take off before the adds, each only as far as the caller's own source gave it: via, which is then required, or plugin:NAME for a contract 2 plugin. A tag another source gives too stays",
+						},
 						"via": map[string]any{
 							"type":        "string",
 							"description": "Optional caller-supplied identifier attached to each added tag (app name, URL...); stored in image_tags.tagger_name so the detail page can surface which third party contributed them. A contract 2 plugin's tags go under plugin:NAME whatever it sends",
@@ -739,7 +744,8 @@ func buildSpec(baseURL string) map[string]any {
 					map[string]any{
 						"400": resp("Invalid request (invalid JSON, no tags, or a malformed via)", "#/components/schemas/Error"),
 						"404": resp("Image not found", "#/components/schemas/Error"),
-						"422": resp("An item without a name, with is_auto and no confidence, or with one outside 0 to 1; or a via that starts with plugin: or automation:, which names a tag source of theirs (reserved_source)", "#/components/schemas/Error"),
+						"422": resp("An item without a name, with is_auto and no confidence, or with one outside 0 to 1; or a via that starts with plugin: or automation:, which names a tag source of theirs (reserved_source); or remove without a via, or with user, ptr or monbooru as via (reserved_source)", "#/components/schemas/Error"),
+						"409": resp("A name in remove matches more than one tag on the image: name it category:name", "#/components/schemas/Error"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 						"200": map[string]any{
 							"description": "Bare TagArray on success; wrapped in {tags, tag_warnings?, rejected_tags?} when any tag failed validation or a name is rejected in the gallery.",
@@ -1141,7 +1147,7 @@ func buildSpec(baseURL string) map[string]any {
 						"version":          map[string]any{"type": "string", "description": "The client's version, shown on its pairing card"},
 						"buttons":          map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "A plugin's buttons"},
 						"contract":         map[string]any{"type": "integer", "description": "The plugin contract the client speaks"},
-						"manifest":         map[string]any{"type": "object", "description": "What a contract 2 plugin that runs on its own asks for: the keys of plugin.toml without the launch line. Its grants are the token's scopes; requested_scopes and buttons are not read"},
+						"manifest":         map[string]any{"oneOf": []map[string]any{{"type": "object"}, {"type": "string"}}, "description": "What a contract 2 plugin that runs on its own asks for: the keys of plugin.toml as an object, or the file's text, its launch line ignored. Its grants are the token's scopes; requested_scopes and buttons are not read"},
 					})),
 					map[string]any{
 						"200": resp("Filed for the operator to approve in Settings", "#/components/schemas/PairAccepted"),
@@ -1277,14 +1283,14 @@ func buildSpec(baseURL string) map[string]any {
 						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Events, ", ")),
 						queryParam("self", "1 includes the events this token caused, left out by default"),
 						queryParam("log_id", "The log_id of the answer after comes from; another log now answers 410"),
-						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; 4 calls of a token may wait at once"),
+						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; 16 calls of a token may wait at once"),
 						queryParam("limit", "Events read per call (default 500, max 1000)"),
 					},
 					map[string]any{
 						"200": resp("The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin reads it or Settings -> Plugins keeps events for API clients, and kept 7 days", "#/components/schemas/Events"),
 						"400": resp("No gallery, an unknown one (invalid_gallery), an unknown type or a bad number", "#/components/schemas/Error"),
 						"410": resp("Events past the cursor are gone, a type asked for was not logged all the time since, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest", "#/components/schemas/EventsGone"),
-						"429": resp("4 calls of this token wait already (too_many_waits)", "#/components/schemas/Error"),
+						"429": resp("16 calls of this token wait already (too_many_waits)", "#/components/schemas/Error"),
 					}),
 			},
 			"/galleries": map[string]any{

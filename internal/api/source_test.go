@@ -202,3 +202,50 @@ func TestEnrichIsNotAContract2Plugins(t *testing.T) {
 	mustCode(t, e.as("monloader", "POST", target, "application/json", []byte(`{"source":"plugin:quality","tags":["a"]}`)), http.StatusUnprocessableEntity)
 	wantSources(t, e.sources(t, id), map[string]string{"a": "danbooru"})
 }
+
+func TestACallTakesOffWhatItsOwnSourceGave(t *testing.T) {
+	e := sourceEnv(t)
+	e.cfg.Auth.Tokens[len(e.cfg.Auth.Tokens)-4].Scopes = []string{config.ScopeRead, config.ScopeWrite}
+	id := e.createTestImage(t, "a.png", 12, 10)
+	post := func(caller, body string, want int) string {
+		t.Helper()
+		w := e.as(caller, "POST", fmt.Sprintf("/api/v1/images/%d/tags", id), "application/json", []byte(body))
+		mustCode(t, w, want)
+		return w.Body.String()
+	}
+	post("quality", `{"tags":["blurry","shared","stays"],"items":[{"name":"dark","confidence":0.8,"is_auto":true}]}`, http.StatusOK)
+	post("simple-edit", `{"tags":["shared","edited"],"via":"simple-edit"}`, http.StatusOK)
+	post(testAPIToken, `{"tags":["mine"],"via":"user"}`, http.StatusOK)
+
+	answer := post("quality", `{"tags":["sharp"],"remove":["blurry","shared","dark","mine","edited","never_seen"],"via":"user"}`, http.StatusOK)
+	wantIn(t, answer, `"sharp"`)
+	wantNotIn(t, answer, `"blurry"`)
+	left := map[string]string{"stays": "plugin:quality", "sharp": "plugin:quality", "shared": "simple-edit", "edited": "simple-edit", "mine": "user"}
+	wantSources(t, e.sources(t, id), left)
+	if n := countRows(t, e.database, "image_tags it JOIN tags t ON t.id = it.tag_id WHERE t.name IN ('blurry', 'dark')"); n != 0 {
+		t.Errorf("%d of its tags are still on the image", n)
+	}
+
+	for body, code := range map[string]string{
+		`{"remove":["edited"]}`:                               "invalid_request",
+		`{"remove":["edited"],"tags":["new"],"via":" "}`:      "invalid_request",
+		`{"remove":["stays"],"via":"plugin:quality"}`:         "reserved_source",
+		`{"remove":["mine"],"tags":["new"],"via":"user"}`:     "reserved_source",
+		`{"remove":["mine"],"tags":["new"],"via":"MonBooru"}`: "reserved_source",
+	} {
+		wantIn(t, post("simple-edit", body, http.StatusUnprocessableEntity), code)
+	}
+	wantSources(t, e.sources(t, id), left)
+
+	post("simple-edit", `{"remove":["edited"],"via":"simple-edit"}`, http.StatusOK)
+	delete(left, "edited")
+	wantSources(t, e.sources(t, id), left)
+
+	post("quality", `{"tags":["stays"],"remove":["stays"]}`, http.StatusOK)
+	wantSources(t, e.sources(t, id), left)
+
+	post(testAPIToken, `{"tags":["artist:stays"],"via":"ci"}`, http.StatusOK)
+	wantIn(t, post("quality", `{"tags":["new"],"remove":["stays"]}`, http.StatusConflict), "use category:name")
+	post("quality", `{"remove":["general:stays"]}`, http.StatusOK)
+	wantSources(t, e.sources(t, id), map[string]string{"stays": "ci", "sharp": "plugin:quality", "shared": "simple-edit", "mine": "user"})
+}

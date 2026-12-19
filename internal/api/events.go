@@ -18,7 +18,7 @@ import (
 
 const (
 	maxEventWait   = 30
-	maxEventWaits  = 4
+	maxEventWaits  = 16
 	maxEvents      = 1000
 	eventLookEvery = time.Second
 )

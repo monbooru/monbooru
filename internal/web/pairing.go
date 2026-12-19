@@ -125,6 +125,20 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 	contract.WriteJSON(w, http.StatusOK, accepted)
 }
 
+// readManifest takes the manifest as an object, or as the text of a
+// plugin.toml.
+func readManifest(sent json.RawMessage) (plugin.Manifest, plugin.Report) {
+	var text string
+	if json.Unmarshal(sent, &text) != nil {
+		return plugin.ParseJSON(sent)
+	}
+	m, report := plugin.Parse([]byte(text))
+	if m.Contract < 2 && report.Err() == nil {
+		report.Refused = append(report.Refused, "a manifest is sent with contract 2")
+	}
+	return m, report
+}
+
 // offeredManifest reads what a contract 2 offer asks for into req. A plugin
 // monbooru runs pairs through its folder alone: an offer under its name could
 // otherwise take its place, the name being the offer's own claim.
@@ -148,7 +162,7 @@ func (s *Server) offeredManifest(req *peer.Req, contract int, sent json.RawMessa
 	if reason, refused := plugins.ReserveName(req.App); refused {
 		return refuse(reason)
 	}
-	m, report := plugin.ParseJSON(sent)
+	m, report := readManifest(sent)
 	if err := report.Err(); err != nil {
 		return refuse(err.Error())
 	}

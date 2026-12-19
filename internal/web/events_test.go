@@ -305,7 +305,7 @@ func TestEventsRoute_AWaitHoldsNoLock(t *testing.T) {
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
 	answered := make(chan int, 1)
 	go func() { answered <- send(srv, "GET", "/api/v1/events?gallery=default&wait=30", one, nil).Code }()
-	waits := make(chan int, 5)
+	waits := make(chan int, 17)
 
 	handler := srv.Handler()
 	wait := func(seconds int) int {
@@ -315,11 +315,11 @@ func TestEventsRoute_AWaitHoldsNoLock(t *testing.T) {
 		handler.ServeHTTP(w, req)
 		return w.Code
 	}
-	for range 5 {
+	for range 17 {
 		go func() { waits <- wait(3) }()
 	}
 	if code := <-waits; code != http.StatusTooManyRequests {
-		t.Errorf("the first answer to five waits of one token = %d, want 429", code)
+		t.Errorf("the first answer to seventeen waits of one token = %d, want 429", code)
 	}
 	readEvents(t, srv, two, "gallery=second", http.StatusOK)
 
@@ -331,7 +331,7 @@ func TestEventsRoute_AWaitHoldsNoLock(t *testing.T) {
 	if srv.activeGallery() != "second" {
 		t.Fatal("the switch did not take")
 	}
-	for range 4 {
+	for range 16 {
 		if code := <-waits; code != http.StatusOK {
 			t.Errorf("a wait without an event = %d", code)
 		}
