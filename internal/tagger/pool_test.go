@@ -1045,6 +1045,16 @@ func TestWakeGivesUpOnAWorkerThatRefusesTheToken(t *testing.T) {
 	}
 }
 
+func TestAWorkerThatDoesNotStartIsNamedWithoutItsAddress(t *testing.T) {
+	was := wakeLimit
+	wakeLimit = 0
+	t.Cleanup(func() { wakeLimit = was })
+	p := usePool(t, "", WorkerDef{Name: "rented", URL: "http://127.0.0.1:1", Token: "tok", OnDemand: true})
+	if err := p.Wake(context.Background(), []string{"rented"}, nil); err == nil || err.Error() != "worker rented did not start: it does not answer" {
+		t.Errorf("wake = %v", err)
+	}
+}
+
 func TestAnOnDemandWorkerThatStopsAnsweringTakesNoMoreOfTheJobsCalls(t *testing.T) {
 	od := newFake(t, wd())
 	od.Info.Slots = 4

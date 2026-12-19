@@ -81,6 +81,7 @@ var wantFreeRoutes = []string{
 	"POST /settings/workers/{name}/pause",
 	"POST /settings/workers/{name}/resume",
 	"POST /settings/workers/{name}/remove",
+	"POST /settings/workers/{name}/models/{model}/remove",
 	"GET /internal/workers",
 	"GET /internal/tagger-stats",
 	"GET /api/v1/pair/status",

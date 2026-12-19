@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"path"
 	"testing"
+	"testing/fstest"
 
 	"github.com/monbooru/monbooru/internal/registry"
 )
@@ -29,7 +30,19 @@ func TestTheRegistrysPluginsAreEmbedded(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("embedded plugin entries = %v, %v; want the registry's plugins/", files, err)
 	}
-	if listed := registry.Listed(registry.FS, "linux_amd64"); len(listed) == 0 {
-		t.Errorf("the release lists no plugin for linux_amd64 out of %v", files)
+}
+
+func TestTheReleaseListsThePluginsBuiltForAPlatform(t *testing.T) {
+	const asset = `{"url":"https://x/a.tar.gz","size":3,"sha256":"abc"}`
+	tree := fstest.MapFS{
+		"plugins/plugins/built.json": {Data: []byte(`{"format":2,"language":"go","assets":{"linux_amd64":` + asset + `}}`)},
+		"plugins/plugins/new.json":   {Data: []byte(`{"format":2,"language":"go"}`)},
+		"plugins/plugins/link.json":  {Data: []byte(`{"format":1,"language":"python"}`)},
+	}
+	if listed := registry.Listed(tree, "linux_amd64"); len(listed) != 1 || listed["built"].SHA256 != "abc" {
+		t.Errorf("listed for linux_amd64 = %v", listed)
+	}
+	if listed := registry.Listed(tree, "windows_arm64"); len(listed) != 0 {
+		t.Errorf("listed for windows_arm64 = %v", listed)
 	}
 }

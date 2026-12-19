@@ -199,3 +199,22 @@ func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
 		t.Error("a withdrawn tagger enabled by hand stays enabled")
 	}
 }
+
+func TestAWithdrawnSelfManagedPluginSaysSoOnItsRow(t *testing.T) {
+	srv, _ := selfManaged(t, "upscale", upscaleManifest)
+	_, priv := useTestKey(t, srv)
+	row := func() string {
+		_, after, _ := strings.Cut(mustGetBody(t, srv, "/settings"), `data-plugin="upscale"`)
+		row, _, _ := strings.Cut(after, "peer-actions")
+		return row
+	}
+	wantNotIn(t, row(), "withdrawn")
+	var b manifest.Bundle
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.signed.Accept(b); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, row(), "withdrawn by the registry")
+}

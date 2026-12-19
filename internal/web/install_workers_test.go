@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -378,5 +379,79 @@ func TestAWorkerThatStopsAnsweringIsNamedNotQuoted(t *testing.T) {
 	w := put(srv, modelPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "NAS stopped answering") || strings.Contains(w.Body.String(), ln.Addr().String()) {
 		t.Errorf("a worker gone mid-send: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestACheckLeftMidwayMarksNothing(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
+	w := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
+	w.AddUpscaler(x4, 4)
+	w.Hold(true)
+	blocked := w.Block()
+	for model, checking := range map[string]func() bool{
+		"wd-swinv2": func() bool {
+			select {
+			case <-blocked:
+				return true
+			default:
+				return false
+			}
+		},
+		x4: func() bool { return len(w.Upscales()) == 1 },
+	} {
+		ctx, leave := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			req := httptest.NewRequestWithContext(ctx, "POST", "/api/v1/install/workers/NAS/models/"+model+"/check", nil)
+			req.Header.Set("Authorization", tok.monloader)
+			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+		}()
+		for end := time.Now().Add(5 * time.Second); !checking(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: the check did not start", model)
+			}
+		}
+		leave()
+		<-done
+		if why := tagger.CurrentPool().Failing("NAS", model); why != "" {
+			t.Errorf("%s reads %q once the check was left", model, why)
+		}
+	}
+}
+
+func TestACheckThatPassedCountsOnceItsCallerLeft(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
+	taggertest.UsePool(t, nil, tagger.WorkerDef{Name: "NAS"})[0].AddUpscaler(x4, 4)
+	tagger.CurrentPool().SetFailing("NAS", x4, "an older failure")
+	ctx, leave := context.WithCancel(t.Context())
+	through(t, "NAS", func(next http.Handler) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				leave()
+			}
+			next.ServeHTTP(w, r)
+		}
+	})
+	req := httptest.NewRequestWithContext(ctx, "POST", "/api/v1/install/workers/NAS/models/"+x4+"/check", nil)
+	req.Header.Set("Authorization", tok.monloader)
+	srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	if why := tagger.CurrentPool().Failing("NAS", x4); ctx.Err() == nil || why != "" {
+		t.Errorf("left %v, the copy reads %q", ctx.Err(), why)
+	}
+}
+
+func TestACheckTheWorkerLeavesNamesItNotItsAddress(t *testing.T) {
+	srv, tok, _ := installPool(t, 1024)
+	w := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
+	w.AddUpscaler(x4, 4)
+	w.Cut()
+	at := strings.TrimPrefix(tagger.CurrentPool().Workers()[0].URL, "http://")
+	for _, model := range []string{"wd-swinv2", x4} {
+		body := send(srv, "POST", "/api/v1/install/workers/NAS/models/"+model+"/check", tok.monloader, nil).Body.String()
+		why := tagger.CurrentPool().Failing("NAS", model)
+		if !strings.Contains(body, "NAS stopped answering") || why != "NAS stopped answering" || strings.Contains(body+why, at) {
+			t.Errorf("%s: %s, marked %q", model, body, why)
+		}
 	}
 }

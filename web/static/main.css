@@ -1728,7 +1728,7 @@ section#tagger .tagger-table td:nth-child(3) { text-align: left; }
 section#tagger .tagger-table th:nth-child(4),
 section#tagger .tagger-table td:nth-child(4) { width: 1%; white-space: nowrap; text-align: right; }
 .tagger-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.tagger-actions button, .worker-actions button { min-width: 5.5em; }
+.tagger-actions button, .worker-actions button, .worker-other button { min-width: 5.5em; }
 .tagger-reset-slot { display: contents; }
 section#tagger .tagger-table td:nth-child(1) .status-badge { margin-left: 6px; }
 section#tagger .tagger-table td:nth-child(2) .status-badge { margin-left: 0; }
@@ -2721,6 +2721,9 @@ dialog input[type="file"] { max-width: 100%; }
 .worker-table .worker-name strong { white-space: normal; overflow-wrap: anywhere; }
 .worker-actions { display: inline-flex; gap: 6px; }
 .worker-table th.cell-action { padding-right: 8px; }
+.worker-other { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.worker-other .field-hint { min-width: 0; overflow-wrap: anywhere; }
+.worker-other button { flex: none; }
 .peer-line { margin-top: 4px; font-size: 12px; }
 .peer-label { display: inline-block; min-width: 64px; color: var(--fg-dim); }
 .plugin-ask { display: flex; }

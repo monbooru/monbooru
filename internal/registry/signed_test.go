@@ -8,8 +8,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -21,7 +23,12 @@ const entry = `{"assets":{"linux_amd64":{"url":"https://x/a.tar.gz","size":3,"sh
 
 func sign(t *testing.T, priv ed25519.PrivateKey, at time.Time, listed map[string]string, sent ...string) manifest.Bundle {
 	t.Helper()
-	m := manifest.Manifest{Format: 1, At: at, Files: map[string]string{}}
+	return signWithdrawing(t, priv, at, listed, nil, sent...)
+}
+
+func signWithdrawing(t *testing.T, priv ed25519.PrivateKey, at time.Time, listed map[string]string, gone []manifest.Withdrawn, sent ...string) manifest.Bundle {
+	t.Helper()
+	m := manifest.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: gone}
 	b := manifest.Bundle{Files: map[string][]byte{}}
 	for p, data := range listed {
 		sum := sha256.Sum256([]byte(data))
@@ -64,6 +71,57 @@ func TestAKeptFileStaysWhileTheNewestManifestListsIt(t *testing.T) {
 	if _, err := s.Plugin("b", "linux_amd64"); err != nil {
 		t.Errorf("a file the newer manifest still lists is dropped: %v", err)
 	}
+}
+
+func TestAnUpscalersFilesAreThoseOfThePluginsThatDeclareIt(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	file := filepath.Join(t.TempDir(), "registry.json")
+	s := registry.OpenSigned(file, pub)
+	at := time.Now().UTC().Truncate(time.Second)
+	const declares = `{"models":[{"name":"x4","kind":"upscaler","scale":4}]}`
+	files := map[string]string{"plugins/a.json": entry, "plugins/b.json": declares, "plugins/c.json": declares + "\n", "taggers/wd/model.json": "{}", "taggers/wd/dispatch_default.json": "{}"}
+	var sent []string
+	for p := range files {
+		sent = append(sent, p)
+	}
+	if _, err := s.Accept(sign(t, priv, at, files, sent...)); err != nil {
+		t.Fatal(err)
+	}
+	holds := func(when, model string, want ...string) {
+		t.Helper()
+		for _, s := range []*registry.Signed{s, registry.OpenSigned(file, pub)} {
+			b, err := s.Model(model)
+			if len(want) == 0 {
+				if !errors.Is(err, manifest.ErrNotListed) {
+					t.Errorf("%s: %v", when, err)
+				}
+				continue
+			}
+			if got := slices.Sorted(maps.Keys(b.Files)); err != nil || !slices.Equal(got, want) {
+				t.Errorf("%s: %v, %v, want %v", when, got, err, want)
+			}
+			if _, err := b.Verify(pub); err != nil {
+				t.Errorf("%s: the bundle does not check: %v", when, err)
+			}
+		}
+	}
+	holds("a model two plugins declare", "x4", "plugins/b.json", "plugins/c.json")
+	holds("a tagger", "wd", "taggers/wd/dispatch_default.json", "taggers/wd/model.json")
+	holds("a model no file lists", "x2")
+	withdraw := func(after time.Duration, names ...string) {
+		t.Helper()
+		var gone []manifest.Withdrawn
+		for _, name := range names {
+			gone = append(gone, manifest.Withdrawn{Kind: "plugins", Name: name})
+		}
+		if _, err := s.Accept(signWithdrawing(t, priv, at.Add(after), files, gone)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	withdraw(time.Minute, "b")
+	holds("the first withdrawn", "x4", "plugins/c.json")
+	withdraw(2*time.Minute, "b", "c")
+	holds("both withdrawn", "x4")
 }
 
 func TestAManifestMoreThanAWeekOldIsRefused(t *testing.T) {

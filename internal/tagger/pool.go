@@ -393,6 +393,11 @@ func (p *Pool) Wake(ctx context.Context, names []string, tick func(name string, 
 	p.mu.Unlock()
 	for i, w := range ws {
 		if err := p.wake(ctx, w, found[i], tick); err != nil {
+			// What a call without an answer says is the worker's address.
+			if _, ok := errors.AsType[*url.Error](err); ok && ctx.Err() == nil {
+				logx.Warnf("tagger: worker %s did not start: %v", found[i], err)
+				err = errors.New("it does not answer")
+			}
 			return fmt.Errorf("worker %s did not start: %w", found[i], err)
 		}
 	}

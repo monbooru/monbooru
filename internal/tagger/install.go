@@ -26,12 +26,15 @@ func (p *Pool) InstallClient(name string) (worker.Client, bool) {
 	return c, true
 }
 
-func (p *Pool) Reread(ctx context.Context, name string) {
+// Reread reads what the named worker holds again, on demand or not, and goes
+// on when ctx ends; one that does not answer within limit keeps its state.
+func (p *Pool) Reread(ctx context.Context, name string, limit time.Duration) {
 	p.mu.Lock()
 	w := p.find(name)
+	read := w != nil && !w.def.Paused && w.def.URL != ""
 	p.mu.Unlock()
-	if w != nil {
-		_ = p.refreshOne(ctx, w, true, 2*time.Second)
+	if read {
+		_ = p.refreshOne(context.WithoutCancel(ctx), w, true, limit)
 	}
 }
 

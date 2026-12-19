@@ -75,8 +75,8 @@ func (s *Server) startInfer(token, name string, ask inferAsk) (string, error) {
 	if m, ok := p.Approved(); !ok || !slices.Contains(m.Models, ask.model) {
 		return "", &refusal{http.StatusForbidden, "model_not_approved", fmt.Sprintf("%s was not approved to run %q", name, ask.model)}
 	}
-	if s.signed.Withdraws(worker.RegistryDir(worker.KindUpscaler), ask.model) {
-		return "", &refusal{http.StatusConflict, "withdrawn", ask.model + " is " + contract.ReasonWithdrawn}
+	if s.signed.Withdraws("plugins", name) {
+		return "", &refusal{http.StatusConflict, "withdrawn", name + " is " + contract.ReasonWithdrawn}
 	}
 	m, err := tagger.CurrentPool().Upscaler(ask.model, p.WakeWorkers)
 	if err != nil {

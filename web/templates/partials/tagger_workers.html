@@ -51,7 +51,10 @@
         <td data-label="Where">{{if .Local}}this machine{{else}}<code class="peer-address">{{.URL}}</code>{{end}}</td>
         <td data-label="Provider">{{or .Provider "-"}}</td>
         <td data-label="State"{{if eq .State "standby"}} title="Takes calls only when no paired worker can"{{end}}>{{.State}}</td>
-        <td data-label="Models">{{if .Missing}}<span class="field-hint">No monworker beside monbooru or on PATH.</span>{{else}}{{range $i, $m := .Models}}{{if $i}}, {{end}}{{$m.Name}}{{with $m.Differs}} <span class="status-badge status-warn" title="Not the files {{.}} holds under this name">differs</span>{{end}}{{else}}{{if not .Others}}<span class="status-dim">-</span>{{end}}{{end}}{{with .Others}} <span class="field-hint">other models: {{range $i, $m := .}}{{if $i}}, {{end}}{{$m.Name}} ({{$m.Kind}}){{end}}</span>{{end}}{{end}}</td>
+        <td data-label="Models">{{if .Missing}}<span class="field-hint">No monworker beside monbooru or on PATH.</span>{{else}}{{range $i, $m := .Models}}{{if $i}}, {{end}}{{$m.Name}}{{with $m.Differs}} <span class="status-badge status-warn" title="Not the files {{.}} holds under this name">differs</span>{{end}}{{else}}{{if not .Others}}<span class="status-dim">-</span>{{end}}{{end}}{{$row := .}}{{range $i, $m := .Others}}<div class="worker-other"><span class="field-hint">{{if not $i}}other models: {{end}}{{.Name}} ({{.Kind}}){{with .Reason}}, {{.}}{{end}}</span>
+          {{if not .Reason}}<button type="button" class="btn-sm" hx-post="/settings/workers/{{$row.Name}}/models/{{.Name}}/remove" hx-target="#tagger-workers" hx-swap="outerHTML" hx-disabled-elt="this"
+                  hx-confirm="Remove {{.Name}} from {{$row.Name}}?" data-confirm-ok="Remove"
+                  data-confirm-danger="{{if $row.Asleep}}{{$row.Name}} starts first, which can take a few minutes, then removes the model's folder.{{else}}{{$row.Name}} removes the model's folder from its disk.{{end}}{{with .RunBy}} Used by {{.}}.{{end}}">Remove</button>{{end}}</div>{{end}}{{end}}</td>
         <td class="cell-action">
           {{if and .Local $.LocalPin}}<span class="field-hint">Set by {{$.LocalPin}}</span>
           {{else}}<div class="worker-actions">

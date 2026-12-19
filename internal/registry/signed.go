@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -126,32 +127,43 @@ func (s *Signed) Plugin(name, platform string) (contract.PluginAsset, error) {
 	return a, nil
 }
 
-var modelKinds = []string{worker.KindTagger, worker.KindUpscaler}
-
-// Model is the kept manifest with the registry files of the model name, a
-// tagger or an upscaler, for a worker, while the kept manifest is fresh.
+// Model is the kept manifest with the registry files a worker runs the model
+// name with, while the kept manifest is fresh: a tagger's folder, or the files
+// of the plugins that declare it and are not withdrawn.
 func (s *Signed) Model(name string) (manifest.Bundle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prefix := ""
-	for _, kind := range modelKinds {
-		dir := worker.RegistryDir(kind) + "/" + name + "/"
-		if _, ok := s.kept.Files[dir+"model.json"]; ok {
-			prefix = dir
-			break
-		}
-	}
-	if prefix == "" {
-		return manifest.Bundle{}, fmt.Errorf("the model.json of %s: %w", name, manifest.ErrNotListed)
+	files := s.model(name)
+	if len(files) == 0 {
+		return manifest.Bundle{}, fmt.Errorf("a model named %s: %w", name, manifest.ErrNotListed)
 	}
 	if err := s.m.Fresh(time.Now()); err != nil {
 		return manifest.Bundle{}, err
 	}
-	b := manifest.Bundle{Signed: s.kept.Signed, Files: map[string][]byte{}}
+	return manifest.Bundle{Signed: s.kept.Signed, Files: files}, nil
+}
+
+// Caller holds s.mu.
+func (s *Signed) model(name string) map[string][]byte {
+	files := map[string][]byte{}
+	dir := "taggers/" + name + "/"
+	if _, ok := s.kept.Files[dir+"model.json"]; ok {
+		for p, data := range s.kept.Files {
+			if strings.HasPrefix(p, dir) {
+				files[p] = data
+			}
+		}
+		return files
+	}
 	for p, data := range s.kept.Files {
-		if strings.HasPrefix(p, prefix) {
-			b.Files[p] = data
+		rest, ok := strings.CutPrefix(p, "plugins/")
+		if !ok || s.m.IsWithdrawn("plugins", strings.TrimSuffix(rest, ".json")) {
+			continue
+		}
+		models, err := worker.PluginModels(data)
+		if err == nil && slices.ContainsFunc(models, func(m worker.PluginModel) bool { return m.Name == name }) {
+			files[p] = data
 		}
 	}
-	return b, nil
+	return files
 }

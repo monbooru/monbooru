@@ -100,18 +100,9 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 		}
 		dot, _ := workerState(v)
 		l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Dir: dir}
-		switch state := installWorkerState(v); {
-		case v.Local:
-		case state == "paused":
-			l.Reason = "paused"
-		case state == "offline":
-			l.Reason = "offline"
-		case s.oldWorker(v, pool.WorkerCatalog(v.Name)):
-			l.Reason = "needs monworker v1.1.0"
-		case !v.Info.ModelsWritable:
-			l.Reason = "read-only"
-		default:
-			l.Asleep = state == "asleep"
+		if !v.Local {
+			l.Reason = s.keepsModels(v)
+			l.Asleep = l.Reason == "" && installWorkerState(v) == contract.WorkerAsleep
 		}
 		l.Last = l.Reason == "" && enabled && working-btoi(works(v)) == 0
 		out = append(out, l)
@@ -124,6 +115,19 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 		out[0].Sole = true
 	}
 	return out
+}
+
+// keepsModels says why the worker cannot remove a model, empty when it can.
+func (s *Server) keepsModels(v tagger.WorkerView) string {
+	switch state := installWorkerState(v); {
+	case state == contract.WorkerPaused || state == contract.WorkerOffline:
+		return state
+	case s.oldWorker(v, tagger.CurrentPool().WorkerCatalog(v.Name)):
+		return "needs monworker v1.1.0"
+	case !v.Info.ModelsWritable:
+		return "read-only"
+	}
+	return ""
 }
 
 func btoi(b bool) int {
@@ -956,8 +960,7 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 			s.deleteRefused(w, name, on, wv.Info.Version, err)
 			return
 		}
-		client, _ := p.InstallClient(on)
-		remove = func() error { return client.DeleteModel(r.Context(), name) }
+		remove = func() error { return deleteModel(r.Context(), p, on, name) }
 	}
 	off, err := s.removeModel(r.Context(), pool, on, name, remove)
 	if err != nil {
@@ -980,9 +983,15 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, err error) {
+	writeInlineFlash(w, "err", s.removalRefused("delete", name, on, version, err))
+}
+
+// removalRefused says why the model name stays on the worker on, verb being
+// the word of the button.
+func (s *Server) removalRefused(verb, name, on, version string, err error) string {
 	var ir *refusal
 	var se *worker.StatusError
-	msg := "Could not delete " + name + " from " + on + ": " + err.Error()
+	msg := "Could not " + verb + " " + name + " from " + on + ": " + workerError(on, err) + "."
 	switch {
 	case errors.As(err, &ir) && ir.code == "unknown_worker":
 		msg = "No worker " + on + "."
@@ -991,17 +1000,17 @@ func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, 
 	case errors.As(err, &ir) && ir.code == "job_running":
 		msg = "A job is running; try again when it finishes."
 	case errors.As(err, &ir):
-		msg = "Could not delete " + name + ": " + ir.msg + "."
+		msg = "Could not " + verb + " " + name + ": " + ir.msg + "."
 	case errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == ""):
 		s.noDelete.Store(on, version)
-		msg = on + " needs monworker v1.1.0 to delete a model."
+		msg = on + " needs monworker v1.1.0 to " + verb + " a model."
 	case errors.As(err, &se) && se.Msg != "":
-		msg = "Could not delete " + name + " from " + on + ": " + se.Msg + "."
+		msg = "Could not " + verb + " " + name + " from " + on + ": " + se.Msg + "."
 	}
 	if !errors.As(err, &ir) {
-		logx.Warnf("settings: delete tagger %q from %s: %v", name, on, err)
+		logx.Warnf("settings: %s %q from %s: %v", verb, name, on, err)
 	}
-	writeInlineFlash(w, "err", msg)
+	return msg
 }
 
 func isDir(path string) bool {

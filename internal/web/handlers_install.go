@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -231,7 +232,7 @@ func (s *Server) installWorkers() []installWorker {
 		}
 		iw.Models = modelStates(slices.Concat(v.Models, v.Others), iw.Catalog, enabled, func(m string) string { return s.failing(v.Name, m) })
 		for i, m := range iw.Models {
-			if m.Reason == "" && !m.Enabled && s.signed.Withdraws(worker.RegistryDir(m.Kind), m.Name) {
+			if m.Kind == "" && m.Reason == "" && !m.Enabled && s.signed.Withdraws("taggers", m.Name) {
 				iw.Models[i].Reason = contract.ReasonWithdrawn
 			}
 		}
@@ -410,6 +411,12 @@ func (s *Server) installThemeRemove(w http.ResponseWriter, r *http.Request) {
 // installIdle ends a file's send once no byte moved for this long.
 var installIdle = 60 * time.Second
 
+// rereadLimit bounds the reading of a worker a call changed.
+const rereadLimit = 10 * time.Second
+
+// removeLimit bounds a worker's answer to a removal.
+var removeLimit = 15 * time.Second
+
 // installWake bounds the wait for an on-demand worker to come up.
 var installWake = 9 * time.Minute
 
@@ -504,7 +511,7 @@ func passModel(ctx context.Context, wv tagger.WorkerView, model string, b manife
 		return nil, wv, worker.CatalogEntry{}, err
 	}
 	logx.Infof("install: the registry's files of %s to %s", model, wv.Name)
-	pool.Refresh(ctx)
+	pool.Reread(ctx, wv.Name, rereadLimit)
 	return findTarget(wv.Name, model, true)
 }
 
@@ -549,6 +556,17 @@ func workerAnswer(w http.ResponseWriter, name string, err error) {
 	}
 	logx.Warnf("install: worker %s: %v", name, err)
 	contract.WriteError(w, http.StatusBadGateway, "worker_refused", name+" stopped answering")
+}
+
+// workerError is err without the address of the worker name, which a call
+// that got no answer quotes; the log has it.
+func workerError(name string, err error) string {
+	var ue *url.Error
+	if !errors.As(err, &ue) {
+		return err.Error()
+	}
+	logx.Warnf("install: worker %s: %v", name, err)
+	return name + " stopped answering"
 }
 
 // idleReader cancels the send when no byte has moved for idle, until the
@@ -613,7 +631,7 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("install: %s/%s/%s from monloader", wv.Name, model, file)
-	pool.Reread(r.Context(), wv.Name)
+	pool.Reread(r.Context(), wv.Name, 2*time.Second)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -648,11 +666,17 @@ func (s *Server) installModelCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model := r.PathValue("model")
-	pool.Refresh(r.Context())
+	pool.Reread(r.Context(), wv.Name, rereadLimit)
+	defer pool.Reread(r.Context(), wv.Name, 2*time.Second)
 	err := pool.CheckModel(r.Context(), wv.Name, model, checkPicture())
+	if err != nil && r.Context().Err() != nil {
+		logx.Infof("install: the check of %s on %s was left", model, wv.Name)
+		return
+	}
 	if err != nil {
-		pool.SetFailing(wv.Name, model, err.Error())
-		contract.WriteJSON(w, http.StatusOK, contract.InstallCheck{Reason: err.Error()})
+		why := workerError(wv.Name, err)
+		pool.SetFailing(wv.Name, model, why)
+		contract.WriteJSON(w, http.StatusOK, contract.InstallCheck{Reason: why})
 		return
 	}
 	pool.SetFailing(wv.Name, model, "")
@@ -676,8 +700,7 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model := r.PathValue("model")
-	client, _ := pool.InstallClient(wv.Name)
-	off, err := s.removeModel(r.Context(), pool, wv.Name, model, func() error { return client.DeleteModel(r.Context(), model) })
+	off, err := s.removeModel(r.Context(), pool, wv.Name, model, func() error { return deleteModel(r.Context(), pool, wv.Name, model) })
 	if err != nil {
 		writeInstallError(w, wv.Name, err)
 		return
@@ -687,6 +710,14 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 		logx.Infof("install: turned off tagger %q, its last working copy removed from %s", model, wv.Name)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteModel has the worker name remove model, and goes on when ctx ends.
+func deleteModel(ctx context.Context, pool *tagger.Pool, name, model string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeLimit)
+	defer cancel()
+	client, _ := pool.InstallClient(name)
+	return client.DeleteModel(ctx, model)
 }
 
 // removeModel removes model from the worker name through remove, holding
@@ -705,7 +736,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 			return false, err
 		}
 		pool.SetFailing(name, model, "")
-		pool.Refresh(ctx)
+		pool.Reread(ctx, name, rereadLimit)
 		return false, nil
 	}
 	others, holders := 0, 0
@@ -729,7 +760,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 		return false, err
 	}
 	pool.SetFailing(name, model, "")
-	pool.Refresh(ctx)
+	pool.Reread(ctx, name, rereadLimit)
 	if holders > 0 && !last {
 		return false, nil
 	}

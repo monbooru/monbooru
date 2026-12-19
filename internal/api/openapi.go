@@ -151,14 +151,14 @@ func buildSpec(baseURL string) map[string]any {
 					"version":    map[string]any{"type": "string"},
 					"free_bytes": map[string]any{"type": "integer", "description": "When the worker says"},
 					"writable":   map[string]any{"type": "boolean"},
-					"catalog":    map[string]any{"type": "array", "description": "The worker's own /v1/catalog; an entry's kind is absent for a tagger, and its registry is the sha256 of each registry file the worker runs the model with, by file name", "items": map[string]any{"type": "object"}},
+					"catalog":    map[string]any{"type": "array", "description": "The worker's own /v1/catalog; an entry's kind is absent for a tagger, and its registry is the sha256 of each registry file the worker runs the model with, by file name, its differs the files a received model's folder lacks or holds with other bytes", "items": map[string]any{"type": "object"}},
 					"models":     map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallModel"}},
 				}),
 				"InstallModel": objectSchema(nil, map[string]any{
 					"name":    map[string]any{"type": "string"},
 					"kind":    map[string]any{"type": "string", "description": "What the model does when it is no tagger; absent for a tagger"},
 					"state":   map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallPartial, contract.InstallFailing}},
-					"reason":  map[string]any{"type": "string", "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a model the kept manifest withdraws, a tagger once it is turned off"},
+					"reason":  map[string]any{"type": "string", "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a tagger turned off that the kept manifest withdraws"},
 					"enabled": map[string]any{"type": "boolean", "description": "Of a tagger; false for another kind, which has no switch"},
 				}),
 				"InstallCheck": objectSchema([]string{"ok"}, map[string]any{
@@ -1513,7 +1513,7 @@ func buildSpec(baseURL string) map[string]any {
 				"put": op("Pass the registry's signed manifest and an entry's registry files", "installManifest",
 					nil,
 					map[string]any{
-						"204": map[string]any{"description": "Body: {\"manifest\", \"signature\", \"files\"}, the manifest's bytes, their ed25519 signature and each registry file by its path, base64. Checked with the registry's key built into this release and kept, in memory and on disk, for the installs that follow: a plugin whose plugins/<name>.json lists the archive, a tagger or an upscaler whose files go to the worker first. An installed plugin and a tagger the manifest withdraws are turned off, an upscaler it withdraws runs for no plugin, and a manifest newer than the one kept goes on, without files, to every worker online"},
+						"204": map[string]any{"description": "Body: {\"manifest\", \"signature\", \"files\"}, the manifest's bytes, their ed25519 signature and each registry file by its path, base64. Checked with the registry's key built into this release and kept, in memory and on disk, for the installs that follow: a plugin whose plugins/<name>.json lists the archive, a tagger whose files, or an upscaler whose plugin's file, go to the worker first. An installed plugin and a tagger the manifest withdraws are turned off, a plugin it withdraws runs no model, and a manifest newer than the one kept goes on, without files, to every worker online"},
 						"400": resp("invalid_request: not a bundle", "#/components/schemas/Error"),
 						"403": resp("Installs are off, or not monloader's paired token", "#/components/schemas/Error"),
 						"409": resp("older_manifest: older than the newest manifest taken; stale_manifest: more than 7 days old", "#/components/schemas/Error"),
@@ -1568,11 +1568,11 @@ func buildSpec(baseURL string) map[string]any {
 			},
 			"/install/workers/{worker}/models/{model}/registry": map[string]any{
 				"post": op("Send a model's registry files to a worker", "updateModelRegistry",
-					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A tagger or an upscaler whose registry files the kept signed manifest holds")},
+					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A tagger whose registry files the kept signed manifest holds, or an upscaler a plugin's file held there declares")},
 					map[string]any{
-						"204": map[string]any{"description": "The kept signed manifest with the files under taggers/<model>/ or upscalers/<model>/ went to the worker, which runs the model with them from then on, one its catalog already lists or its release ships included; the worker's catalog is read again, its registry hashes the new files'. Files the new model.json lists that the folder lacks are then sent with the file route"},
+						"204": map[string]any{"description": "The kept signed manifest with the files under taggers/<model>/, or the plugins/<plugin>.json of each plugin that declares the model, went to the worker, which runs the model with them from then on, one its catalog already lists or its release ships included; the worker's catalog is read again, its registry hashes the new files'. Files the new list has and the folder lacks are then sent with the file route"},
 						"404": resp("unknown_worker; or the worker's own 404", "#/components/schemas/Error"),
-						"409": resp("not_kept: no kept bundle holds the model's model.json; worker_offline, worker_paused, worker_too_old (a worker older than monworker v1.1.0), or the worker's older_manifest or stale_manifest", "#/components/schemas/Error"),
+						"409": resp("not_kept: no kept file lists the model; worker_offline, worker_paused, worker_too_old (a worker older than monworker v1.1.0), or the worker's older_manifest or stale_manifest", "#/components/schemas/Error"),
 						"422": resp("stale_manifest: the kept manifest is more than 7 days old; or the worker's bad_manifest or withdrawn", "#/components/schemas/Error"),
 						"502": resp("worker_refused: any other answer of the worker, or a worker that stopped answering", "#/components/schemas/Error"),
 						"504": resp("worker_asleep: the on-demand worker did not come up", "#/components/schemas/Error"),

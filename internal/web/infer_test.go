@@ -308,24 +308,37 @@ func TestWhatEndsAPluginEndsItsInfers(t *testing.T) {
 	}
 }
 
-func TestAWithdrawnUpscalerRunsForNoPlugin(t *testing.T) {
+func TestAWithdrawnPluginRunsNoModel(t *testing.T) {
 	srv, bearer, w := inferServer(t)
 	_, priv := useTestKey(t, srv)
 	id := imageOf(t, srv, "a.png", 4, 4)
 	var b manifest.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "upscalers", Name: x4}), &b); err != nil {
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "other"}, manifest.Withdrawn{Kind: "taggers", Name: "upscale"}), &b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.signed.Accept(b); err != nil {
+		t.Fatal(err)
+	}
+	w.Hold(true)
+	mustCode(t, askInfer(srv, bearer, x4, id), http.StatusAccepted)
+	for deadline := time.Now().Add(10 * time.Second); len(w.Upscales()) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the withdrawal of another name stops it")
+		}
+	}
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
 	refusedWith(t, askInfer(srv, bearer, x4, id), http.StatusConflict, "withdrawn")
-	if len(w.Upscales()) != 0 {
+	if len(w.Upscales()) != 1 {
 		t.Error("the worker was called")
 	}
 	for _, m := range srv.installWorkers()[0].Models {
-		if want := map[string]string{x4: "withdrawn by the registry"}[m.Name]; m.Reason != want {
-			t.Errorf("%s reason = %q, want %q", m.Name, m.Reason, want)
+		if m.Reason != "" {
+			t.Errorf("%s reason = %q", m.Name, m.Reason)
 		}
 	}
 }

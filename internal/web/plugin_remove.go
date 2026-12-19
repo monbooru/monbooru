@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/db"
@@ -14,8 +16,11 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
 )
 
 // removable is a contract 2 plugin that does not run and that Remove has
@@ -36,6 +41,9 @@ func (s *Server) pluginRemoveDialog(w http.ResponseWriter, r *http.Request) {
 			data["DataDir"] = dir
 		}
 	}
+	models := s.modelsOf(e)
+	data["Models"] = heldText(models)
+	data["Asleep"] = asleepText(models)
 	s.renderTemplate(w, "partials/plugin_remove_dialog.html", data)
 }
 
@@ -61,14 +69,136 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 		}
 		defer lane.Release()
 	}
-	err := s.removePlugin(e, ticked("folder"), ticked("settings"))
+	var models []heldModel
+	if ticked("models") {
+		models = s.modelsOf(e)
+	}
+	failed, err := "was not removed whole", s.removePlugin(e, ticked("folder"), ticked("settings"))
 	if err == nil && lane != nil {
 		err = s.startPluginWrites(lane, name, written)
 	}
 	if err == nil {
 		logx.Infof("plugins: removed %s from %s", name, session.ClientIP(r))
+		// The workers are asked one after the other: leaving the page stops none.
+		if err = s.removeModels(context.WithoutCancel(r.Context()), name, models); err != nil {
+			failed = "was removed, but not its models everywhere"
+		}
 	}
-	s.pluginSettled(w, r, name, "was not removed whole", err)
+	s.pluginSettled(w, r, name, failed, err)
+}
+
+// heldModel is a model a plugin runs and a worker that holds it.
+type heldModel struct {
+	name   string
+	worker string
+	asleep bool
+}
+
+// pluginModels are the models a plugin was approved to run, then those its
+// folder declares.
+func pluginModels(e plugins.Effective) []string {
+	approved, _ := e.Approved()
+	return slices.Concat(approved.Models, e.Launch.Manifest.Models)
+}
+
+// modelsOf are the upscalers the plugin runs that a worker holds, but for
+// those another plugin is approved to run or, installed, declares.
+func (s *Server) modelsOf(e plugins.Effective) []heldModel {
+	var names []string
+	for _, name := range pluginModels(e) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for _, o := range s.effectivePlugins() {
+		if o.Name != e.Name {
+			names = slices.DeleteFunc(names, func(name string) bool { return slices.Contains(pluginModels(o), name) })
+		}
+	}
+	var out []heldModel
+	for _, name := range names {
+		for _, v := range tagger.CurrentPool().Workers() {
+			if slices.ContainsFunc(v.Others, func(m worker.Model) bool { return m.Name == name && m.Kind == worker.KindUpscaler }) {
+				out = append(out, heldModel{name, v.Name, installWorkerState(v) == contract.WorkerAsleep})
+			}
+		}
+	}
+	return out
+}
+
+func heldText(models []heldModel) string {
+	var out []string
+	for i, m := range models {
+		if i > 0 && models[i-1].name == m.name {
+			out[len(out)-1] += ", " + m.worker
+			continue
+		}
+		out = append(out, m.name+" on "+m.worker)
+	}
+	return strings.Join(out, "; ")
+}
+
+func asleepText(models []heldModel) string {
+	var out []string
+	for _, m := range models {
+		if m.asleep && !slices.Contains(out, m.worker) {
+			out = append(out, m.worker)
+		}
+	}
+	return strings.Join(out, ", ")
+}
+
+// tileWait bounds the wait for a worker to leave the models of upscales the
+// removal ended: it finishes the tile it runs, which a slow CPU takes a minute
+// for.
+var tileWait = time.Minute
+
+func inUse(err error) bool {
+	var se *worker.StatusError
+	var ir *refusal
+	return errors.As(err, &ir) && ir.code == worker.CodeInUse || errors.As(err, &se) && se.Code == worker.CodeInUse
+}
+
+// removeModels takes the models off the workers, all it can: its error says
+// which stay and why.
+func (s *Server) removeModels(ctx context.Context, plugin string, models []heldModel) error {
+	var stay []string
+	silent := map[string]error{}
+	waited := time.Now().Add(tileWait)
+	for _, m := range models {
+		pool, wv, _, err := findTarget(m.worker, m.name, false)
+		if err == nil {
+			err = silent[m.worker]
+		}
+		if err == nil {
+			err = readyTarget(ctx, pool, wv)
+		}
+		if err == nil {
+			remove := func() error { return deleteModel(ctx, pool, m.worker, m.name) }
+			for _, err = s.removeModel(ctx, pool, m.worker, m.name, remove); inUse(err) && time.Now().Before(waited); {
+				time.Sleep(250 * time.Millisecond)
+				_, err = s.removeModel(ctx, pool, m.worker, m.name, remove)
+			}
+		}
+		var se *worker.StatusError
+		var ir *refusal
+		switch {
+		case err == nil:
+			logx.Infof("plugins: removed %s, which %s ran, from %s", m.name, plugin, m.worker)
+			continue
+		case errors.As(err, &se) && se.Msg != "":
+			err = errors.New(se.Msg)
+		case !errors.As(err, &ir):
+			logx.Warnf("plugins: remove %s from %s: %v", m.name, m.worker, err)
+			err = errors.New(m.worker + " stopped answering")
+			silent[m.worker] = err
+		}
+		stay = append(stay, fmt.Sprintf("%s stays on %s (%v)", m.name, m.worker, err))
+	}
+	if len(stay) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(stay, ", "))
 }
 
 // removePlugin takes the plugin away but for what it wrote in the galleries.

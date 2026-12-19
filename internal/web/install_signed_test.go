@@ -13,6 +13,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -371,8 +372,8 @@ func TestAnUpdateCarriesTheWorkersRefusals(t *testing.T) {
 
 func upscalerBundle(size int64) map[string]string {
 	return map[string]string{
-		"upscalers/new-x4/model.json": fmt.Sprintf(`{"version":1,"kind":"upscaler","scale":4,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":%d,"sha256":%q}]}`, size, sumOf(zeros{}, size)),
-		"plugins/simple-edit.json":    pluginJSON([]byte("x")),
+		"plugins/viewer.json":      fmt.Sprintf(`{"format":2,"models":[{"name":"new-x4","kind":"upscaler","scale":4,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":%d,"sha256":%q}]}]}`, size, sumOf(zeros{}, size)),
+		"plugins/simple-edit.json": pluginJSON([]byte("x")),
 	}
 }
 
@@ -386,18 +387,18 @@ func TestAnUpscalerInstallsAndIsRemovedAsATagger(t *testing.T) {
 		if err := json.Unmarshal(body, &got); err != nil {
 			return err
 		}
-		var doc worker.ModelFile
-		if err := json.Unmarshal(got.Files["upscalers/new-x4/model.json"], &doc); err != nil {
-			return err
+		models, err := worker.PluginModels(got.Files["plugins/viewer.json"])
+		if err != nil || len(models) != 1 {
+			return fmt.Errorf("models %v, %v", models, err)
 		}
-		f.Catalog = append(f.Catalog, doc.Entry("new-x4"))
+		f.Catalog = append(f.Catalog, models[0].ModelFile().Entry("new-x4"))
 		return nil
 	}
 	f.Mu.Unlock()
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, upscalerBundle(1024))), http.StatusNoContent)
 	mustCode(t, put(srv, path+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024), http.StatusNoContent)
 	if len(got.Files) != 1 {
-		t.Errorf("the worker got %d files, want the upscaler's alone", len(got.Files))
+		t.Errorf("the worker got %d files, want the file of the plugin that declares the upscaler alone", len(got.Files))
 	}
 	mustCode(t, send(srv, "POST", path+"/registry", tok.monloader, nil), http.StatusNoContent)
 	f.Mu.Lock()
@@ -425,4 +426,36 @@ func TestAnUpscalerInstallsAndIsRemovedAsATagger(t *testing.T) {
 	up.Release()
 	mustCode(t, send(srv, "POST", path+"/remove", tok.monloader, nil), http.StatusNoContent)
 	wantNotIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"kind":"upscaler","state"`)
+}
+
+func TestAnOnDemandWorkerIsReadAgainAtEachStep(t *testing.T) {
+	const path = "/api/v1/install/workers/NAS/models/new-x4"
+	srv, tok, f := installPool(t, 1024)
+	_, priv := useTestKey(t, srv)
+	p := tagger.CurrentPool()
+	p.Set([]tagger.WorkerDef{{Name: "NAS", URL: p.Workers()[0].URL, Token: "tok", OnDemand: true}})
+	f.Mu.Lock()
+	f.Registry = func([]byte) error {
+		e := f.Catalog[0]
+		e.Name, e.Kind, e.Scale, e.Command = "new-x4", worker.KindUpscaler, 4, "curl ..."
+		f.Catalog = append(f.Catalog, e)
+		return nil
+	}
+	f.Mu.Unlock()
+	state := func() string { return send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String() }
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, upscalerBundle(1024))), http.StatusNoContent)
+	mustCode(t, put(srv, path+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024), http.StatusNoContent)
+	f.Mu.Lock()
+	f.Catalog[1].Command = ""
+	f.Models = append(f.Models, worker.Model{Name: "new-x4", Kind: worker.KindUpscaler, Scale: 4, Digest: "d", Input: worker.Input{Size: 576}, Ready: true})
+	f.Mu.Unlock()
+	check := send(srv, "POST", path+"/check", tok.monloader, nil)
+	if strings.TrimSpace(check.Body.String()) != `{"ok":true}` {
+		t.Errorf("check = %s", check.Body.String())
+	}
+	wantIn(t, state(), `{"name":"new-x4","kind":"upscaler","state":"installed","enabled":false}`)
+	mustCode(t, send(srv, "POST", path+"/remove", tok.monloader, nil), http.StatusNoContent)
+	wantNotIn(t, state(), `"kind":"upscaler","state"`)
+	wantIn(t, postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}}).Header().Get("HX-Trigger"), "wd-swinv2 deleted from NAS")
+	wantIn(t, state(), `"models":[]`)
 }

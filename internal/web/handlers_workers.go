@@ -28,6 +28,15 @@ type workerModel struct {
 	Differs string
 }
 
+// otherModel is a model that is no tagger on a worker's row.
+type otherModel struct {
+	Name, Kind string
+	// Reason says why the worker cannot remove it, empty when it can.
+	Reason string
+	// RunBy names the plugins that run it.
+	RunBy string
+}
+
 type workerRow struct {
 	Name, Version, URL, Provider, ModelsDir string
 	Local, Paused, Disabled                 bool
@@ -41,8 +50,10 @@ type workerRow struct {
 	// Dot is the footer dot's state: ok, down or paused.
 	Dot, State string
 	Models     []workerModel
-	Others     []worker.Model
-	Loaded     []string
+	Others     []otherModel
+	// Asleep is a worker a removal starts first.
+	Asleep bool
+	Loaded []string
 }
 
 type workersData struct {
@@ -87,7 +98,7 @@ func (s *Server) workersView() workersData {
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})
 	}
 	for _, v := range views {
-		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir, Others: v.Others,
+		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir, Others: s.otherModels(v), Asleep: installWorkerState(v) == contract.WorkerAsleep,
 			Loaded: slices.Sorted(slices.Values(v.Info.Loaded))}
 		if wc := peer.FindWorker(cfg, v.Name); wc != nil && !v.Local {
 			row.Manual = wc.Manual
@@ -107,6 +118,22 @@ func (s *Server) workersView() workersData {
 		}
 	}
 	return d
+}
+
+func (s *Server) otherModels(v tagger.WorkerView) []otherModel {
+	var out []otherModel
+	for _, m := range v.Others {
+		o := otherModel{Name: m.Name, Kind: m.Kind, Reason: s.keepsModels(v)}
+		var by []string
+		for _, p := range s.effectivePlugins() {
+			if slices.Contains(pluginModels(p), m.Name) {
+				by = append(by, p.Name)
+			}
+		}
+		o.RunBy = strings.Join(by, ", ")
+		out = append(out, o)
+	}
+	return out
 }
 
 func workerState(v tagger.WorkerView) (dot, state string) {
@@ -239,6 +266,33 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 	default:
 		writeFlashOOB(w, "flash-tagger", "", "")
 	}
+}
+
+// workerModelRemovePost removes a model that is no tagger from a worker; a
+// tagger has its Delete.
+func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
+	if !parseFormOK(w, r) {
+		return
+	}
+	name, model := r.PathValue("name"), r.PathValue("model")
+	pool, wv, _, err := findTarget(name, model, false)
+	if err == nil && !slices.ContainsFunc(wv.Others, func(m worker.Model) bool { return m.Name == model }) {
+		err = &refusal{http.StatusNotFound, "unknown_model", model + " is a tagger"}
+	}
+	if err == nil {
+		err = readyTarget(r.Context(), pool, wv)
+	}
+	if err == nil {
+		_, err = s.removeModel(r.Context(), pool, name, model, func() error { return deleteModel(r.Context(), pool, name, model) })
+	}
+	kind, msg := "ok", model+" removed from "+name+"."
+	if err != nil {
+		kind, msg = "err", s.removalRefused("remove", model, name, wv.Info.Version, err)
+	} else {
+		logx.Infof("settings: removed %s from %s, from %s", model, name, session.ClientIP(r))
+	}
+	s.renderWorkers(w, false)
+	writeFlashOOB(w, "flash-tagger", kind, msg)
 }
 
 // taggerWorkerAddPost lists a worker monbooru reaches by itself, started

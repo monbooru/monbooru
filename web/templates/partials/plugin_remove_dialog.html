@@ -1,13 +1,15 @@
 {{define "partials/plugin_remove_dialog.html"}}
-<form id="plugin-remove" hx-post="/settings/plugins/{{.Name}}/uninstall" hx-target="#plugin-rows" hx-swap="outerHTML"
+<form id="plugin-remove" hx-post="/settings/plugins/{{.Name}}/uninstall" hx-target="#plugin-rows" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]"
       hx-on::after-request="this.closest('dialog').close(); refreshJobStatus()">
   <p class="dlg-title">Remove {{.Name}}{{template "webui/dialog_x"}}</p>
   <ul class="check-list">
     <li><label><input type="checkbox" name="tags" value="1" checked> the tags it added, in every gallery</label></li>
     <li><label><input type="checkbox" name="data" value="1" checked> the data it keeps on images</label></li>
     {{with .DataDir}}<li><label><input type="checkbox" name="folder" value="1" checked> its data folder <code>{{.}}</code></label></li>{{end}}
+    {{with .Models}}<li><label><input type="checkbox" name="models" value="1" checked> its models on your workers: {{.}}</label></li>{{end}}
     <li><label><input type="checkbox" name="settings" value="1" checked> its settings and your approval</label></li>
   </ul>
+  {{with .Asleep}}<p class="field-hint">To remove its models, {{.}} starts first, which can take a few minutes.</p>{{end}}
   {{if .FromRegistry}}<p class="field-hint">Its code folder goes too: it came from the Registry.</p>
   {{else if .Folder}}<p class="field-hint">Its code folder stays, as you put it there: <code>{{.Folder}}</code></p>
   {{else if .Paired}}<p class="field-hint">Its pairing ends.</p>{{end}}

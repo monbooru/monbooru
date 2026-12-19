@@ -69,7 +69,7 @@ func (s *Server) pluginRows() []pluginRowView {
 			Installed: p.Installed,
 			Enabled:   p.Enabled,
 			Refused:   p.Refused,
-			Withdrawn: p.Installed && s.signed.Withdraws("plugins", p.Name),
+			Withdrawn: (p.Installed || s.pairedWith(p.Name)) && s.signed.Withdraws("plugins", p.Name),
 			V2:        s.contract2Row(p),
 		}
 		if row.V2 != nil && (p.Dir != "" || row.V2.Live) {
