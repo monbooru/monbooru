@@ -170,7 +170,7 @@ func TestTheSettingsPageOffersDeleteOnAnEnabledTagger(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	installTagger(t, modelPath, "wd-swinv2")
 	body := mustGetBody(t, srv, "/settings")
-	if !strings.Contains(body, `id="tagger-delete-wd-swinv2"`) || !strings.Contains(body, "No other worker holds wd-swinv2, so its thresholds and galleries go with it.") {
+	if !strings.Contains(body, `id="model-delete-wd-swinv2"`) || !strings.Contains(body, "No other worker holds wd-swinv2, so its thresholds and galleries go with it.") {
 		t.Errorf("the page has no Delete dialog for the enabled tagger, or its only copy's confirm does not say its entry goes")
 	}
 }

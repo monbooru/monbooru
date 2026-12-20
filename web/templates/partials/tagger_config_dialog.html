@@ -46,12 +46,12 @@
           <td></td>
           <td></td>
         </tr>
-        {{range .Rows}}
-        <tr>
+        {{$head := false}}{{range .Rows}}
+        {{if and .Unused (not $head)}}{{$head = true}}<tr><td colspan="5" class="field-hint tagger-thresh-unused-head">Not used by this tagger</td></tr>{{end}}
+        <tr{{if .Unused}} class="tagger-thresh-unused"{{end}}>
           <td>
             <input type="hidden" name="category" value="{{.Category}}">
             <span style="color:{{catColor .Color}}">{{.Category}}</span>
-            {{if .ViaRules}}<span class="field-hint">via rules</span>{{end}}
           </td>
           <td>
             <input type="number" name="threshold_{{.Category}}" value="{{.Override}}"

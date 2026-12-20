@@ -366,7 +366,7 @@ func TestAWorkerThatUpscalesSaysSo(t *testing.T) {
 	defer up.Release()
 	body := do(srv, "GET", "/internal/workers").Body.String()
 	wantIn(t, body, ">upscaling</td>")
-	wantIn(t, body, "other models: realesrgan-x4 (upscaler)")
+	wantIn(t, workerRowHTML(t, body, "NAS"), "realesrgan-x4")
 }
 
 func TestAPluginWhoseModelNoWorkerHoldsSaysSoOnItsRow(t *testing.T) {

@@ -1077,7 +1077,7 @@ func tagPathSVG(tag *models.Tag, p tagPath, avail float64) template.HTML {
 	b.text(c.tx, 20, "set in monbooru", "link", 11, "start", true)
 	where := "this page"
 	if p.hasTaggerLane() {
-		where = "Settings → Auto-Tagger · this page"
+		where = "Settings → Models · this page"
 	}
 	b.text(c.gx+c.gw, 20, where, "dim", 10, "end", false)
 	type head struct {

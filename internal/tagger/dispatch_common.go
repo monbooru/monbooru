@@ -23,7 +23,7 @@ type dispatchDoc struct {
 func DispatchTargetCategories(dataPath, taggerName string) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, e := range allDispatchRules(dataPath, taggerName) {
+	for _, e := range slices.Concat(allDispatchRules(dataPath, taggerName), setLayer(setMappings(taggerName))) {
 		if e.Category == "" || seen[e.Category] {
 			continue
 		}

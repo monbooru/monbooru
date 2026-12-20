@@ -18,6 +18,35 @@
           </td>
         </tr>
 {{end}}
+{{define "model_delete_dialog"}}
+    <dialog id="model-delete-{{.Name}}" class="model-delete-dialog">
+      <p class="dlg-title">Delete {{.Name}}{{template "webui/dialog_x"}}</p>
+      <div class="table-scroll">
+      <table class="data-table stack-table">
+        <thead><tr><th>Worker</th><th>Where</th><th class="cell-action"></th></tr></thead>
+        <tbody>
+          {{range .Lines}}
+          <tr>
+            <td class="stack-head"><span class="footer-dot footer-dot-{{.Dot}}"></span> <strong>{{.Worker}}</strong>{{if .OnDemand}} <span class="status-badge">on demand</span>{{end}}</td>
+            <td data-label="Where">{{if .Local}}this machine{{else}}<code class="peer-address">{{.URL}}</code>{{end}}</td>
+            <td class="cell-action">{{if .Reason}}<span class="field-hint">{{.Reason}}</span>{{else}}
+              <button type="button" class="btn-sm btn-danger"
+                      {{if $.Tagger}}hx-post="/settings/tagger/{{$.Name}}/delete" hx-vals='{"worker": "{{.Worker}}"}'{{else}}hx-post="/settings/workers/{{.Worker}}/models/{{$.Name}}/remove"{{end}}
+                      hx-target="#flash-model-delete-{{$.Name}}" hx-swap="innerHTML"
+                      hx-confirm="Delete {{$.Name}} from {{.Worker}}?"
+                      data-confirm-danger="{{if $.Tagger}}{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Sole}} No other worker holds {{$.Name}}, so its thresholds and galleries go with it.{{else if .Last}} No other worker has a working copy, so {{$.Name}} is turned off.{{end}}{{else}}{{if .Asleep}}{{.Worker}} starts first, which can take a few minutes.{{if $.UsedBy}} {{end}}{{end}}{{with $.UsedBy}}The {{joinAnd .}} {{plural (len .) "plugin uses" "plugins use"}} it.{{end}}{{end}}"
+                      data-confirm-ok="Delete">Delete</button>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+      <div id="flash-model-delete-{{.Name}}"></div>
+      <div class="dialog-actions">
+        <button type="button" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </dialog>
+{{end}}
 {{define "settings.html"}}
 {{template "layout_head" .}}
 <div id="sidebar-inner">
@@ -27,7 +56,7 @@
     <a href="#galleries">Galleries</a>
     <a href="#plugins">Plugins<span id="settings-pair-count" class="nav-count">{{with len .PluginPairing.Requests.Rows}} ({{.}}){{end}}</span></a>
     <a href="#workers">Workers<span id="settings-worker-count" class="nav-count">{{with len .Workers.Pending}} ({{.}}){{end}}</span></a>
-    <a href="#tagger">Auto-Tagger</a>
+    <a href="#tagger">Models</a>
     <a href="#relations">Relations</a>
     <a href="#auth">Authentication</a>
     <a href="#maintenance">Maintenance</a>
@@ -718,9 +747,9 @@
   </section>
 
   <section id="tagger" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "Auto-Tagger"}}
+    {{template "webui/settings_section_header" dict "Title" "Models"}}
     <div id="flash-tagger" data-action-flash role="status">{{with .TaggerUnknown}}<div class="flash flash-warn">No tagger named {{.}} here. Install it from {{with $.MLRegistry}}<a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>{{else}}monloader's Registry{{end}}.</div>{{end}}</div>
-    {{$rows := .TaggerRows}}
+    {{$rows := .TaggerRows}}{{$others := .OtherModels}}
     {{if not .Workers.None}}
     <div class="settings-sub">
       <div class="sub-with-action">
@@ -793,7 +822,7 @@
                 {{template "tagger_reset_button" (dict "Name" $r.Name "Differs" $r.Differs)}}
                 {{if $r.DeleteLines}}
                 <button type="button" class="btn-sm btn-danger"
-                        onclick="document.getElementById('tagger-delete-{{$r.Name}}').showModal()">Delete</button>
+                        onclick="document.getElementById('model-delete-{{$r.Name}}').showModal()">Delete</button>
                 {{end}}
               {{end}}
               </div>
@@ -807,6 +836,44 @@
       <p class="field-hint">No tagger in the workers' models folders.</p>
       {{end}}
     </div>
+    {{if $others}}
+    <div class="settings-sub" id="other-models">
+      <h4>Other models</h4>
+      <div class="table-scroll">
+      <table class="tagger-table stack-table">
+        <thead>
+          <tr><th>Model</th><th>Status</th><th>Workers</th><th>Used by</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {{range $others}}
+          <tr>
+            <td class="stack-head">
+              <strong>{{.Name}}</strong>
+              {{if or .Description .Size}}<div class="field-hint tagger-row-desc">{{.Description}}{{if .Size}}{{if .Description}} · {{end}}<span class="tagger-row-size">{{humanBytes .Size}}</span>{{end}}</div>{{end}}
+            </td>
+            <td data-label="Status">
+              {{if not .Installed}}<span class="status-badge status-faint">not installed</span>
+              {{else if .Ready}}<span class="status-badge status-enabled">installed</span>
+              {{else}}<span class="status-badge status-warn" title="{{.Reason}}">unavailable</span>{{end}}
+            </td>
+            <td data-label="Workers">{{range $i, $l := .WorkerLines}}{{if $i}},<br>{{end}}{{$l}}{{else}}<span class="status-dim">-</span>{{end}}</td>
+            <td data-label="Used by">{{range $i, $p := .UsedBy}}{{if $i}}, {{end}}{{$p}}{{else}}<span class="status-dim">-</span>{{end}}</td>
+            <td>
+              <div class="tagger-actions">
+                {{if and .Lacking $.MLRegistry}}<a class="btn-sm" href="{{$.MLRegistry}}?view=plugins" target="_blank" rel="noopener">Add to a worker ↗</a>{{end}}
+                {{if .DeleteLines}}
+                <button type="button" class="btn-sm btn-danger"
+                        onclick="document.getElementById('model-delete-{{.Name}}').showModal()">Delete</button>
+                {{end}}
+              </div>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    {{end}}
     {{else}}
     <p class="field-hint">No worker to tag with.</p>
     {{end}}
@@ -816,35 +883,8 @@
       <div id="tagger-config-{{.Name}}-body">Loading...</div>
     </dialog>
     {{end}}{{end}}
-    {{range $rows}}{{if and .Installed (not .Malformed) .DeleteLines}}{{$name := .Name}}
-    <dialog id="tagger-delete-{{.Name}}" class="tagger-delete-dialog">
-      <p class="dlg-title">Delete {{.Name}}{{template "webui/dialog_x"}}</p>
-      <div class="table-scroll">
-      <table class="data-table stack-table">
-        <thead><tr><th>Worker</th><th>Where</th><th class="cell-action"></th></tr></thead>
-        <tbody>
-          {{range .DeleteLines}}
-          <tr>
-            <td class="stack-head"><span class="footer-dot footer-dot-{{.Dot}}"></span> <strong>{{.Worker}}</strong>{{if .OnDemand}} <span class="status-badge">on demand</span>{{end}}</td>
-            <td data-label="Where">{{if .Local}}this machine{{else}}<code class="peer-address">{{.URL}}</code>{{end}}</td>
-            <td class="cell-action">{{if .Reason}}<span class="field-hint">{{.Reason}}</span>{{else}}
-              <button type="button" class="btn-sm btn-danger"
-                      hx-post="/settings/tagger/{{$name}}/delete" hx-vals='{"worker": "{{.Worker}}"}'
-                      hx-target="#flash-tagger-delete-{{$name}}" hx-swap="innerHTML"
-                      hx-confirm="Delete {{$name}} from {{.Worker}}?"
-                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Sole}} No other worker holds {{$name}}, so its thresholds and galleries go with it.{{else if .Last}} No other worker has a working copy, so {{$name}} is turned off.{{end}}"
-                      data-confirm-ok="Delete">Delete</button>{{end}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-      </div>
-      <div id="flash-tagger-delete-{{.Name}}"></div>
-      <div class="dialog-actions">
-        <button type="button" onclick="this.closest('dialog').close()">Close</button>
-      </div>
-    </dialog>
-    {{end}}{{end}}
+    {{range $rows}}{{if and .Installed (not .Malformed) .DeleteLines}}{{template "model_delete_dialog" (dict "Name" .Name "Lines" .DeleteLines "Tagger" true)}}{{end}}{{end}}
+    {{range $others}}{{if .DeleteLines}}{{template "model_delete_dialog" (dict "Name" .Name "Lines" .DeleteLines "UsedBy" .UsedBy)}}{{end}}{{end}}
     {{if .DesktopProfile}}
     {{range $rows}}{{if .Files}}
     <dialog id="tagger-get-{{.Name}}" class="tagger-get-dialog">

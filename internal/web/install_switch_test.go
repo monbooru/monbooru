@@ -152,7 +152,7 @@ func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
 	body := do(srv, "GET", "/settings?tagger=joytag&panel=mappings&q=smile").Body.String()
 	wantIn(t, body, flash+"monloader's Registry.")
 	if i, j := strings.Index(body, `id="flash-tagger"`), strings.Index(body, flash); i < 0 || j < i || strings.Contains(body[i:j], "</div>") {
-		t.Error("the flash is not in the Auto-Tagger section's flash slot")
+		t.Error("the flash is not in the Models section's flash slot")
 	}
 	pairPeer(srv, "monloader")
 	srv.cfg.Monloader.APIURL = stub.URL

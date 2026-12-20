@@ -53,13 +53,15 @@ type taggerRow struct {
 	DeleteLines []deleteLine
 }
 
-// WorkerLines are the workers that hold the tagger, two to a line.
-func (r taggerRow) WorkerLines() []string {
+func (r taggerRow) WorkerLines() []string { return workerLines(r.DeleteLines) }
+
+// workerLines are the workers that hold a model, two to a line.
+func workerLines(held []deleteLine) []string {
 	var out []string
-	for i := 0; i < len(r.DeleteLines); i += 2 {
-		names := []string{r.DeleteLines[i].Worker}
-		if i+1 < len(r.DeleteLines) {
-			names = append(names, r.DeleteLines[i+1].Worker)
+	for i := 0; i < len(held); i += 2 {
+		names := []string{held[i].Worker}
+		if i+1 < len(held) {
+			names = append(names, held[i+1].Worker)
 		}
 		out = append(out, strings.Join(names, ", "))
 	}
@@ -211,7 +213,7 @@ type thresholdRow struct {
 	MaxDefault       int
 	Color            string
 	Disabled         bool
-	ViaRules         bool // reached only through dispatch rules, not the model
+	Unused           bool
 	DefaultThreshold string
 	DefaultMaxTags   string
 }
@@ -814,7 +816,7 @@ func (s *Server) thresholdDialogData(inst config.TaggerInstance) (rows []thresho
 	name := inst.Name
 	global = inst.ConfidenceThreshold
 
-	emit := tagger.EmittedCategories(name)
+	emit, reachesAny := tagger.EmittedCategories(name)
 
 	colors := s.categoryColors()
 
@@ -823,7 +825,7 @@ func (s *Server) thresholdDialogData(inst config.TaggerInstance) (rows []thresho
 	defaults := tagger.SeedTaggerInstance(name, false, catalogEntryByName(name))
 
 	seen := map[string]bool{}
-	appendRow := func(cat string, viaRules bool) {
+	appendRow := func(cat string, unused bool) {
 		if seen[cat] {
 			return
 		}
@@ -835,14 +837,14 @@ func (s *Server) thresholdDialogData(inst config.TaggerInstance) (rows []thresho
 			MaxDefault:       tagger.ResolveTopK(nil, cat),
 			Color:            colors[cat],
 			Disabled:         slices.Contains(inst.DisabledCategories, cat),
-			ViaRules:         viaRules,
+			Unused:           unused,
 			DefaultThreshold: formatOverride(defaults.CategoryThresholds, cat),
 			DefaultMaxTags:   formatTopKOverride(defaults.PerCategoryTopK, cat),
 		})
 	}
-	appendSorted := func(cats []string, viaRules bool) {
+	appendSorted := func(cats []string, unused bool) {
 		for _, cat := range slices.Sorted(slices.Values(cats)) {
-			appendRow(cat, viaRules)
+			appendRow(cat, unused)
 		}
 	}
 	appendSorted(emit, false)
@@ -852,15 +854,15 @@ func (s *Server) thresholdDialogData(inst config.TaggerInstance) (rows []thresho
 			dispatchTargets = append(dispatchTargets, cat)
 		}
 	}
-	appendSorted(dispatchTargets, true)
-	appendSorted(slices.Collect(maps.Keys(colors)), false)
+	appendSorted(dispatchTargets, false)
+	appendSorted(slices.Collect(maps.Keys(colors)), !reachesAny)
 	// Overrides for categories the gallery no longer has still render, so
 	// they can be cleared.
 	appendSorted(slices.Concat(
 		slices.Collect(maps.Keys(inst.CategoryThresholds)),
 		slices.Collect(maps.Keys(inst.PerCategoryTopK)),
 		inst.DisabledCategories,
-	), false)
+	), !reachesAny)
 	return rows, global
 }
 
@@ -1008,16 +1010,11 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 	w.Header().Set("HX-Refresh", "true")
 }
 
+// deleteRefused says why the model name stays on the worker on.
 func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, err error) {
-	writeInlineFlash(w, "err", s.removalRefused("delete", name, on, version, err))
-}
-
-// removalRefused says why the model name stays on the worker on, verb being
-// the word of the button.
-func (s *Server) removalRefused(verb, name, on, version string, err error) string {
 	var ir *refusal
 	var se *worker.StatusError
-	msg := "Could not " + verb + " " + name + " from " + on + ": " + workerError(on, err) + "."
+	msg := "Could not delete " + name + " from " + on + ": " + workerError(on, err) + "."
 	switch {
 	case errors.As(err, &ir) && ir.code == "unknown_worker":
 		msg = "No worker " + on + "."
@@ -1026,17 +1023,17 @@ func (s *Server) removalRefused(verb, name, on, version string, err error) strin
 	case errors.As(err, &ir) && ir.code == "job_running":
 		msg = "A job is running; try again when it finishes."
 	case errors.As(err, &ir):
-		msg = "Could not " + verb + " " + name + ": " + ir.msg + "."
+		msg = "Could not delete " + name + ": " + ir.msg + "."
 	case errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == ""):
 		s.noDelete.Store(on, version)
-		msg = on + " needs monworker v1.1.0 to " + verb + " a model."
+		msg = on + " needs monworker v1.1.0 to delete a model."
 	case errors.As(err, &se) && se.Msg != "":
-		msg = "Could not " + verb + " " + name + " from " + on + ": " + se.Msg + "."
+		msg = "Could not delete " + name + " from " + on + ": " + se.Msg + "."
 	}
 	if !errors.As(err, &ir) {
-		logx.Warnf("settings: %s %q from %s: %v", verb, name, on, err)
+		logx.Warnf("settings: delete %q from %s: %v", name, on, err)
 	}
-	return msg
+	writeInlineFlash(w, "err", msg)
 }
 
 func isDir(path string) bool {

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -28,14 +29,18 @@ type workerModel struct {
 	Differs string
 }
 
-// otherModel is a model that is no tagger on a worker's row.
-type otherModel struct {
-	Name, Kind string
-	// Reason says why the worker cannot remove it, empty when it can.
-	Reason string
-	// RunBy names the plugins that run it.
-	RunBy []string
+type otherModelRow struct {
+	Name, Description string
+	Size              int64
+	Installed, Ready  bool
+	Reason            string
+	DeleteLines       []deleteLine
+	UsedBy            []string
+	// Lacking is a worker without it, for monloader's Registry to fill.
+	Lacking bool
 }
+
+func (r otherModelRow) WorkerLines() []string { return workerLines(r.DeleteLines) }
 
 type workerRow struct {
 	Name, Version, URL, Provider, ModelsDir string
@@ -50,10 +55,7 @@ type workerRow struct {
 	// Dot is the footer dot's state: ok, down or paused.
 	Dot, State string
 	Models     []workerModel
-	Others     []otherModel
-	// Asleep is a worker a removal starts first.
-	Asleep bool
-	Loaded []string
+	Loaded     []string
 }
 
 type workersData struct {
@@ -95,7 +97,7 @@ func (s *Server) workersView() workersData {
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})
 	}
 	for _, v := range views {
-		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir, Others: s.otherModels(v), Asleep: installWorkerState(v) == contract.WorkerAsleep,
+		row := workerRow{Name: v.Name, Version: v.Info.Version, URL: v.URL, Local: v.Local, Paused: v.Paused, OnDemand: v.OnDemand, ModelsDir: v.Info.ModelsDir,
 			Loaded: slices.Sorted(slices.Values(v.Info.Loaded))}
 		if wc := peer.FindWorker(cfg, v.Name); wc != nil && !v.Local {
 			row.Manual = wc.Manual
@@ -104,7 +106,7 @@ func (s *Server) workersView() workersData {
 			row.Provider = config.ExecutionProviderLabel(v.Info.Provider)
 		}
 		row.Dot, row.State = workerState(v)
-		for _, m := range v.Models {
+		for _, m := range slices.Concat(v.Models, v.Others) {
 			row.Models = append(row.Models, workerModel{Name: m.Name, Differs: v.Differs[m.Name]})
 		}
 		d.Rows = append(d.Rows, row)
@@ -117,16 +119,53 @@ func (s *Server) workersView() workersData {
 	return d
 }
 
-func (s *Server) otherModels(v tagger.WorkerView) []otherModel {
-	var out []otherModel
-	for _, m := range v.Others {
-		o := otherModel{Name: m.Name, Kind: m.Kind, Reason: s.keepsModels(v)}
-		for _, p := range s.effectivePlugins() {
-			if slices.Contains(pluginModels(p), m.Name) {
-				o.RunBy = append(o.RunBy, p.Name)
+func (s *Server) otherModelRows() []otherModelRow {
+	pool := tagger.CurrentPool()
+	views := pool.Workers()
+	rows := map[string]*otherModelRow{}
+	for _, v := range views {
+		for _, m := range v.Others {
+			r := rows[m.Name]
+			if r == nil {
+				r = &otherModelRow{Name: m.Name, Installed: true, Reason: m.Reason}
+				rows[m.Name] = r
+			}
+			r.Ready = r.Ready || m.Ready
+			dot, _ := workerState(v)
+			l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Reason: s.keepsModels(v)}
+			l.Asleep = l.Reason == "" && installWorkerState(v) == contract.WorkerAsleep
+			r.DeleteLines = append(r.DeleteLines, l)
+		}
+	}
+	for _, p := range s.effectivePlugins() {
+		models := pluginModels(p)
+		slices.Sort(models)
+		for _, name := range slices.Compact(models) {
+			r := rows[name]
+			if r == nil {
+				if p.Dir == "" && !s.pairedWith(p.Name) || pool.HoldsUpscaler(name, nil) {
+					continue
+				}
+				r = &otherModelRow{Name: name}
+				rows[name] = r
+			}
+			r.UsedBy = append(r.UsedBy, p.Name)
+		}
+	}
+	var out []otherModelRow
+	for _, name := range slices.Sorted(maps.Keys(rows)) {
+		r := rows[name]
+		for _, v := range views {
+			if e := catalogEntry(pool.WorkerCatalog(v.Name), name); e != nil && r.Description == "" {
+				r.Description = e.Description
+				for _, f := range e.Files {
+					r.Size += f.Size
+				}
 			}
 		}
-		out = append(out, o)
+		slices.Sort(r.UsedBy)
+		r.Lacking = len(r.DeleteLines) < len(views) && len(r.UsedBy) > 0
+		out = append(out, *r)
 	}
 	return out
 }
@@ -280,17 +319,13 @@ func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		_, err = s.removeModel(r.Context(), pool, name, model, func() error { return deleteModel(r.Context(), pool, name, model) })
 	}
-	kind, msg := "ok", model+" removed from "+name+"."
 	if err != nil {
-		kind, msg = "err", s.removalRefused("remove", model, name, wv.Info.Version, err)
-	} else {
-		logx.Infof("settings: removed %s from %s, from %s", model, name, session.ClientIP(r))
+		s.deleteRefused(w, model, name, wv.Info.Version, err)
+		return
 	}
-	s.renderWorkers(w, false)
-	if err == nil {
-		s.renderPluginRows(w, r, true)
-	}
-	writeFlashOOB(w, "flash-workers", kind, msg)
+	logx.Infof("settings: deleted %s from %s, from %s", model, name, session.ClientIP(r))
+	setFlashHeader(w, model+" deleted from "+name+".", "ok", nil)
+	w.Header().Set("HX-Refresh", "true")
 }
 
 // taggerWorkerAddPost lists a worker monbooru reaches by itself, started

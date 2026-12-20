@@ -43,6 +43,7 @@ type settingsData struct {
 	Config             *config.Config
 	Taggers            []tagger.TaggerStatus
 	TaggerRows         []taggerRow
+	OtherModels        []otherModelRow
 	ScheduleStatus     schedule.Status
 	Schedule           scheduleTable
 	Stats              statsData
@@ -135,6 +136,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Config:             cfg,
 		Taggers:            taggers,
 		TaggerRows:         taggerRows,
+		OtherModels:        s.otherModelRows(),
 		ScheduleStatus:     s.sched.Status(),
 		Schedule:           s.scheduleTable(cfg, taggers),
 		Stats:              s.gatherStats(),

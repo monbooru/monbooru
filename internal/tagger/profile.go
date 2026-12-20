@@ -32,16 +32,16 @@ func ProfileExport(name string) (doc []byte, sidecar []string, ok bool) {
 
 // EmittedCategories is informational: a mapping can still route a label
 // into any category.
-func EmittedCategories(name string) []string {
+func EmittedCategories(name string) (cats []string, reachesAny bool) {
 	h, ok := CurrentPool().heldModel(name)
 	if !ok {
-		return nil
+		return nil, true
 	}
 	set := map[string]bool{}
 	mapped := func(c string) string { return cmp.Or(h.labels.CategoryMap[c], c) }
 	switch h.labels.CategoryScheme {
 	case worker.SchemeSingleGeneral:
-		return []string{"general"}
+		return []string{"general"}, true
 	case worker.SchemeWD14Numeric:
 		for _, c := range wd14Category {
 			set[mapped(c)] = true
@@ -58,5 +58,5 @@ func EmittedCategories(name string) []string {
 			set[mapped(l.categoryName)] = true
 		}
 	}
-	return slices.Sorted(maps.Keys(set))
+	return slices.Sorted(maps.Keys(set)), false
 }

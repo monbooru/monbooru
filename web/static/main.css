@@ -1745,7 +1745,7 @@ section#tagger .tagger-table td:nth-child(4) { text-align: left; }
 section#tagger .tagger-table th:nth-child(5),
 section#tagger .tagger-table td:nth-child(5) { width: 1%; white-space: nowrap; text-align: right; }
 .tagger-actions { display: flex; justify-content: flex-end; gap: 6px; }
-.tagger-actions button, .worker-actions button, .worker-other button { min-width: 5.5em; }
+.tagger-actions button, .worker-actions button { min-width: 5.5em; }
 .tagger-reset-slot { display: contents; }
 section#tagger .tagger-table td:nth-child(1) .status-badge { margin-left: 6px; }
 section#tagger .tagger-table td:nth-child(2) .status-badge { margin-left: 0; }
@@ -1759,7 +1759,7 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
   section#tagger .tagger-table.stack-table td.stack-head:nth-child(n) { display: block; }
 }
 .tagger-config-dialog { width: min(720px, 92vw); max-height: 85vh; overflow-y: auto; }
-.tagger-delete-dialog { width: min(560px, 92vw); }
+.model-delete-dialog { width: min(560px, 92vw); }
 .tagger-config-dialog .field-hint { margin-bottom: 8px; }
 .tagger-config-dialog .code-block-label { flex-wrap: wrap; }
 .tagger-config-dialog .code-block-label .btn-sm { flex: none; }
@@ -1814,6 +1814,8 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
 .tagger-thresh-table td:nth-child(4) { width: 4.5em; text-align: center; }
 .tagger-thresh-table input[type=number] { width: 8em; }
 .tagger-thresh-table tr.tagger-thresh-global td { border-bottom: 1px solid var(--border); }
+.tagger-thresh-table td.tagger-thresh-unused-head { padding-top: 10px; }
+.tagger-thresh-table .tagger-thresh-unused { opacity: 0.55; }
 .tagger-thresh-table .reset-thresh { visibility: hidden; }
 .tagger-thresh-table .reset-thresh.reset-thresh-shown { visibility: visible; }
 
@@ -2774,9 +2776,6 @@ dialog input[type="file"] { max-width: 100%; }
 .worker-table .worker-name strong { white-space: normal; overflow-wrap: anywhere; }
 .worker-actions { display: inline-flex; gap: 6px; }
 .worker-table th.cell-action { padding-right: 8px; }
-.worker-other { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.worker-other .field-hint { min-width: 0; overflow-wrap: anywhere; }
-.worker-other button { flex: none; }
 .peer-line { margin-top: 4px; font-size: 12px; }
 .peer-label { display: inline-block; min-width: 78px; color: var(--fg-dim); }
 .plugin-ask { display: flex; }

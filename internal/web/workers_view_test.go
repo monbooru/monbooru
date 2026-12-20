@@ -77,7 +77,7 @@ func TestWorkersHaveTheirSectionBeforeAutoTagger(t *testing.T) {
 	srv := newTestServer(t)
 	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: fakeWorker(t, "cuda", "wd-swinv2").URL, Token: "tok"})
 	_, page := getBody(t, srv, "/settings")
-	order := []string{`<a href="#plugins">`, `<a href="#workers">Workers<span id="settings-worker-count"`, `<a href="#tagger">Auto-Tagger</a>`,
+	order := []string{`<a href="#plugins">`, `<a href="#workers">Workers<span id="settings-worker-count"`, `<a href="#tagger">Models</a>`,
 		`<section id="workers"`, `showModal()">Add a worker</button>`, `id="tagger-mode-badge"`, `id="tagger-workers"`,
 		`<section id="tagger"`, `name="prepare_parallel"`, `<table class="tagger-table`}
 	at := 0

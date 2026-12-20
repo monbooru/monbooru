@@ -238,7 +238,7 @@ func TestSettingsListsAModelOfAnotherKindUnderItsWorkerAlone(t *testing.T) {
 	if slices.ContainsFunc(srv.cfgSnapshot().Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == "realesrgan-x4" }) {
 		t.Error("the upscaler became a tagger")
 	}
-	wantIn(t, workerRowHTML(t, body, "fake"), "other models: realesrgan-x4 (upscaler)")
+	wantIn(t, workerRowHTML(t, body, "fake"), "realesrgan-x4")
 	wantNotIn(t, body, "/settings/tagger/realesrgan-x4/")
 }
 
@@ -555,4 +555,37 @@ func TestSettingsTaggerConfigPost_TakesTheMappingLeftOpen(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestThresholdsPutTheCategoriesTheTaggerNeverReachesLast(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"1girl"}})
+	dialog := func() string { return mustGetBody(t, srv, "/settings/tagger/wd-swinv2/config") }
+	used, unused, _ := strings.Cut(dialog(), "Not used by this tagger")
+	for _, cat := range []string{"medium", "person", "species", "year"} {
+		wantNotIn(t, used, `name="threshold_`+cat)
+		wantIn(t, unused, `name="threshold_`+cat)
+	}
+	wantIn(t, used, `name="threshold_general"`)
+
+	postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"1girl"}, "rule_category": {"person"}})
+	used, _, _ = strings.Cut(dialog(), "Not used by this tagger")
+	wantIn(t, used, `name="threshold_person"`)
+
+	tagger.SetRuleSource(func(string) []tagger.SetMapping {
+		return []tagger.SetMapping{{Set: "house", Mapping: worker.Mapping{Source: "1girl", Category: "species"}}}
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(srv.taggerSetRules) })
+	used, _, _ = strings.Cut(dialog(), "Not used by this tagger")
+	wantIn(t, used, `name="threshold_species"`)
+
+	w := taggertest.Use(t, map[string][]string{"wd-swinv2": {"1girl"}})
+	w.Fake().Mu.Lock()
+	l := w.Fake().Labels["wd-swinv2"]
+	l.CategoryScheme, l.ETag = worker.SchemeSingleGeneral, `"other"`
+	w.Fake().Labels["wd-swinv2"] = l
+	w.Fake().Models[0].LabelsETag = l.ETag
+	w.Fake().Mu.Unlock()
+	w.Refresh()
+	wantNotIn(t, dialog(), "Not used by this tagger")
 }
