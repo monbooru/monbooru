@@ -44,8 +44,7 @@ type settingsData struct {
 	Taggers            []tagger.TaggerStatus
 	TaggerRows         []taggerRow
 	ScheduleStatus     schedule.Status
-	ScheduleScope      scheduleScope
-	ScheduleAutotag    scheduleAutotag
+	Schedule           scheduleTable
 	Stats              statsData
 	ExecutionProviders []struct{ Name, Label string }
 	ProvidersOff       map[string]string
@@ -130,7 +129,6 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	if slices.ContainsFunc(taggerRows, func(row taggerRow) bool { return row.Installed && row.Name == unknown }) {
 		unknown = ""
 	}
-	steps := scheduleSteps(cfg.Schedule, s.peers.Declared(cfg, plugin.SlotSchedule))
 	s.renderTemplate(w, "settings.html", settingsData{
 		baseData:           base,
 		Galleries:          s.galleryRowsWithSnapshot(s.activeGallery(), base.VisibleCount, base.TagCount),
@@ -138,8 +136,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Taggers:            taggers,
 		TaggerRows:         taggerRows,
 		ScheduleStatus:     s.sched.Status(),
-		ScheduleScope:      scheduleScopeView(cfg, taggers, base.MonloaderPaired, steps),
-		ScheduleAutotag:    scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
+		Schedule:           s.scheduleTable(cfg, taggers),
 		Stats:              s.gatherStats(),
 		DataFree:           dataFree(cfg.Paths.DataPath),
 		ExecutionProviders: config.ExecutionProviders,
@@ -418,17 +415,21 @@ func scheduleAutotagForm(r *http.Request) (func(*config.Config), string) {
 	}, ""
 }
 
-type scheduleScope struct {
-	Show      bool
+// scheduleTable is the Schedule's steps in run order, a row each, with a
+// column per gallery while there is more than one or a list is set.
+type scheduleTable struct {
 	Galleries []string
-	Columns   []scheduleColumn
+	Rows      []scheduleRow
+	Autotag   scheduleAutotag
+	// Lookups is monloader paired: its two steps are drawn.
+	Lookups bool
 	// Steps are the plugins', which come and go with them while the page is
 	// open; StepsKey tells one set from another.
 	Steps []scheduleStep
 	OOB   bool
 }
 
-func (v scheduleScope) StepsKey() string {
+func (v scheduleTable) StepsKey() string {
 	var key strings.Builder
 	for _, d := range v.Steps {
 		key.WriteString(d.Action() + " " + d.Slot.Label + " " + d.Why + ";")
@@ -436,66 +437,99 @@ func (v scheduleScope) StepsKey() string {
 	return key.String()
 }
 
+// Span is the width of the table in cells.
+func (v scheduleTable) Span() int {
+	if len(v.Galleries) == 0 {
+		return 1
+	}
+	return len(v.Galleries) + 2
+}
+
+type scheduleRow struct {
+	Action string
+	Label  string
+	Accent string
+	Plugin string
+	Hint   string
+	// Why is what keeps the step from running now, on its label.
+	Why        string
+	On         bool
+	Every      bool // no list: every gallery, including ones added later
+	Picked     map[string]bool
+	Idle       map[string]bool
+	PluginStep bool
+	Options    bool
+}
+
 // renderScheduleOOB redraws what the Schedule section has of the plugins.
 func (s *Server) renderScheduleOOB(w http.ResponseWriter) {
 	cfg := s.cfgSnapshot()
-	v := scheduleScopeView(cfg, tagger.DiscoverTaggers(cfg), cfg.MonloaderPaired(), scheduleSteps(cfg.Schedule, s.peers.Declared(cfg, plugin.SlotSchedule)))
+	v := s.scheduleTable(cfg, tagger.DiscoverTaggers(cfg))
 	v.OOB = true
-	s.renderTemplate(w, "schedule_steps", v)
-	s.renderTemplate(w, "schedule_scope", v)
+	s.renderTemplate(w, "schedule_table", v)
 	s.renderTemplate(w, "partials/schedule_status.html", map[string]any{"Status": s.sched.Status(), "OOB": true})
 }
 
-type scheduleColumn struct {
-	Action string
-	Label  string
-	Title  string
-	Accent string
-	Plugin string
-	On     bool
-	Every  bool // no list: every gallery, including ones added later
-	Picked map[string]bool
-	Idle   map[string]bool
-}
+const unsourcedOnly = "unsourced images only"
 
-var scheduleColumns = []scheduleColumn{
-	{Action: config.ActionSyncGallery, Label: "Sync", Title: "Sync gallery"},
-	{Action: config.ActionRemoveOrphans, Label: "Orphans", Title: "Remove orphaned thumbnails"},
-	{Action: config.ActionRunAutoTaggers, Label: "Auto-tag", Title: "Run enabled auto-taggers", Accent: "tagger-accent"},
-	{Action: config.ActionFindRelationPairs, Label: "Pairs", Title: "Find relation pairs"},
-	{Action: config.ActionLookupPTR, Label: "PTR", Title: "Look up unsourced images in the Public Tag Repository", Accent: "peer-accent"},
-	{Action: config.ActionLookupBooru, Label: "Boorus", Title: "Look up unsourced images on online boorus", Accent: "peer-accent"},
-}
-
-// Shown with one gallery too while a list is set, or that list would
-// restrict it unseen.
-func scheduleScopeView(cfg *config.Config, taggers []tagger.TaggerStatus, monloaderPaired bool, steps []scheduleStep) scheduleScope {
+func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus) scheduleTable {
 	sched := cfg.Schedule
-	names := galleryNames(cfg.Galleries)
-	v := scheduleScope{Show: len(names) > 1 || len(sched.Galleries) > 0, Galleries: names, Steps: steps}
-	if !v.Show {
-		return v
+	v := scheduleTable{
+		Autotag: scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
+		Lookups: s.pairedWith(monloader.App),
+		Steps:   scheduleSteps(sched, s.peers.Declared(cfg, plugin.SlotSchedule)),
 	}
-	columns := slices.Clone(scheduleColumns)
-	for _, d := range steps {
-		columns = append(columns, scheduleColumn{Action: d.Action(), Label: d.Slot.Label, Plugin: d.Plugin.Name, Title: d.Slot.Label + " (" + d.Plugin.Name + ")", Accent: "plugin-accent"})
+	rows := []scheduleRow{
+		{Action: config.ActionSyncGallery, Label: "Sync gallery"},
+		{Action: config.ActionRemoveOrphans, Label: "Remove orphaned thumbnails"},
+		{Action: config.ActionRunAutoTaggers, Label: "Run enabled auto-taggers", Accent: "tagger-accent", Options: v.Autotag.Show},
+		{Action: config.ActionFindRelationPairs, Label: "Find relation pairs"},
 	}
-	for _, c := range columns {
-		if !monloaderPaired && (c.Action == config.ActionLookupPTR || c.Action == config.ActionLookupBooru) {
-			continue
+	if v.Lookups {
+		ptr, booru := scheduleRow{Action: config.ActionLookupPTR, Label: "Look up in the Public Tag Repository", Accent: "peer-accent", Hint: unsourcedOnly},
+			scheduleRow{Action: config.ActionLookupBooru, Label: "Look up on online boorus", Accent: "peer-accent", Hint: unsourcedOnly}
+		ml := s.ml.Status()
+		switch {
+		case s.ml.Paused() || !s.ml.Usable():
+			conn := ml.Conn
+			if s.ml.Paused() {
+				conn = peer.ConnPaused
+			}
+			ptr.Why = monloaderOffReason(conn)
+			booru.Why = ptr.Why
+		case ml.PTRSyncing:
+			ptr.Hint += "; monloader's PTR index is still syncing"
+		case !ml.PTR:
+			ptr.Hint += "; the PTR index is off on monloader"
 		}
-		list, listed := sched.Galleries[c.Action]
-		c.On, c.Every = sched.Enabled(c.Action), !listed
-		c.Picked, c.Idle = map[string]bool{}, map[string]bool{}
-		for _, name := range names {
-			c.Picked[name] = slices.Contains(list, name)
-			if c.Action == config.ActionRunAutoTaggers {
-				c.Idle[name] = !slices.ContainsFunc(taggers, func(t tagger.TaggerStatus) bool {
+		rows = append(rows, ptr, booru)
+	}
+	for _, d := range v.Steps {
+		row := scheduleRow{Action: d.Action(), Label: d.Slot.Label, Accent: "plugin-accent", Plugin: d.Plugin.Name, PluginStep: true}
+		if d.Why != "" {
+			row.Why = d.Plugin.Name + " is " + d.Why
+		}
+		rows = append(rows, row)
+	}
+	names := galleryNames(cfg.Galleries)
+	// Shown with one gallery too while a list is set, or that list would
+	// restrict it unseen.
+	if len(names) > 1 || len(sched.Galleries) > 0 {
+		v.Galleries = names
+	}
+	for _, row := range rows {
+		list, listed := sched.Galleries[row.Action]
+		row.On, row.Every = sched.Enabled(row.Action), !listed
+		row.Picked, row.Idle = map[string]bool{}, map[string]bool{}
+		for _, name := range v.Galleries {
+			row.Picked[name] = slices.Contains(list, name)
+			if row.Action == config.ActionRunAutoTaggers {
+				row.Idle[name] = !slices.ContainsFunc(taggers, func(t tagger.TaggerStatus) bool {
 					return t.Enabled && t.Available && t.AppliesToGallery(name)
 				})
 			}
 		}
-		v.Columns = append(v.Columns, c)
+		v.Rows = append(v.Rows, row)
 	}
 	return v
 }
@@ -530,8 +564,8 @@ type scheduleModeRow struct {
 
 func scheduleModeRows() []scheduleModeRow {
 	return []scheduleModeRow{
-		{config.ScheduleAtTime, "Every day at the time above"},
-		{config.ScheduleAtTimeCatchup, "Every day at the time above, and later if that run was missed"},
+		{config.ScheduleAtTime, "Every day at this time"},
+		{config.ScheduleAtTimeCatchup, "Every day at this time, and later if that run was missed"},
 		{config.ScheduleOnStart, "At startup only, at most once a day"},
 		{config.ScheduleOff, "Never"},
 	}
