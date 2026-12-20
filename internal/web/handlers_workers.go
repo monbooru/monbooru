@@ -1,11 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
 	"net/url"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -34,7 +34,7 @@ type otherModel struct {
 	// Reason says why the worker cannot remove it, empty when it can.
 	Reason string
 	// RunBy names the plugins that run it.
-	RunBy string
+	RunBy []string
 }
 
 type workerRow struct {
@@ -70,8 +70,6 @@ type workersData struct {
 	// Swap carries the settings nav's count of requests waiting here, on
 	// every answer but the page's own render.
 	Swap bool
-	// PrepareParallel and CPUCount draw the jobs slider on the Workers line.
-	PrepareParallel, CPUCount int
 }
 
 // None is no worker to tag with, running or not.
@@ -81,8 +79,7 @@ func (d workersData) None() bool {
 
 func (s *Server) workersView() workersData {
 	cfg := s.cfgSnapshot()
-	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker"),
-		PrepareParallel: cfg.Tagger.PrepareParallel, CPUCount: runtime.NumCPU()}
+	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker")}
 	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !desktop.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
 	}
@@ -124,13 +121,11 @@ func (s *Server) otherModels(v tagger.WorkerView) []otherModel {
 	var out []otherModel
 	for _, m := range v.Others {
 		o := otherModel{Name: m.Name, Kind: m.Kind, Reason: s.keepsModels(v)}
-		var by []string
 		for _, p := range s.effectivePlugins() {
 			if slices.Contains(pluginModels(p), m.Name) {
-				by = append(by, p.Name)
+				o.RunBy = append(o.RunBy, p.Name)
 			}
 		}
-		o.RunBy = strings.Join(by, ", ")
 		out = append(out, o)
 	}
 	return out
@@ -205,14 +200,14 @@ func (s *Server) taggerLocalWorkerPost(on bool) http.HandlerFunc {
 			return
 		}
 		if pin := s.envPinned("tagger.local_worker"); pin != "" {
-			writeFlashOOB(w, "flash-tagger", "err", "Set by "+pin+".")
+			writeFlashOOB(w, "flash-workers", "err", "Set by "+pin+".")
 			return
 		}
 		if err := s.withConfig(func(c *config.Config) error {
 			c.Tagger.LocalWorker = on
 			return nil
 		}); err != nil {
-			writeFlashOOB(w, "flash-tagger", "err", "Could not save: "+err.Error())
+			writeFlashOOB(w, "flash-workers", "err", "Could not save: "+err.Error())
 			return
 		}
 		logx.Infof("settings: local worker %s from %s", map[bool]string{true: "enabled", false: "disabled"}[on], session.ClientIP(r))
@@ -232,7 +227,7 @@ func (s *Server) taggerWorkerPausePost(paused bool) http.HandlerFunc {
 			}
 			return nil
 		}); err != nil {
-			writeFlashOOB(w, "flash-tagger", "err", "Could not save: "+err.Error())
+			writeFlashOOB(w, "flash-workers", "err", "Could not save: "+err.Error())
 		}
 		s.renderWorkers(w, false)
 	}
@@ -260,11 +255,11 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 	s.renderTemplate(w, "partials/plugin_pairing.html", panel)
 	switch {
 	case saveErr != nil:
-		writeFlashOOB(w, "flash-tagger", "err", "Could not save: "+saveErr.Error())
+		writeFlashOOB(w, "flash-workers", "err", "Could not save: "+saveErr.Error())
 	case notifyErr != nil:
-		writeFlashOOB(w, "flash-tagger", "warn", "Removed here, but could not reach "+name+": it offers itself again at its next start.")
+		writeFlashOOB(w, "flash-workers", "warn", "Removed here, but could not reach "+name+": it offers itself again at its next start.")
 	default:
-		writeFlashOOB(w, "flash-tagger", "", "")
+		writeFlashOOB(w, "flash-workers", "", "")
 	}
 }
 
@@ -292,7 +287,7 @@ func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
 		logx.Infof("settings: removed %s from %s, from %s", model, name, session.ClientIP(r))
 	}
 	s.renderWorkers(w, false)
-	writeFlashOOB(w, "flash-tagger", kind, msg)
+	writeFlashOOB(w, "flash-workers", kind, msg)
 }
 
 // taggerWorkerAddPost lists a worker monbooru reaches by itself, started
@@ -379,11 +374,11 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) workerPairDecided(w http.ResponseWriter, state pairing.State, msg string) {
 	s.renderWorkers(w, false)
 	if state == pairing.Approved {
-		writeFlashOOB(w, "flash-tagger", "", "")
+		writeFlashOOB(w, "flash-workers", "", "")
 		return
 	}
 	if msg != "" {
-		writeFlashOOB(w, "flash-tagger", "warn", msg)
+		writeFlashOOB(w, "flash-workers", "warn", msg)
 	}
 }
 
@@ -398,7 +393,7 @@ func (s *Server) taggerProvider(cfg *config.Config) string {
 	return cfg.Tagger.ExecutionProvider
 }
 
-type installTarget struct{ Name, Where, Dir string }
+type installTarget struct{ Name, Dir string }
 
 // installTargets are the workers a model can be installed on, the local
 // one first; with none, the models folder of this machine.
@@ -407,13 +402,29 @@ func (s *Server) installTargets(cfg *config.Config, d workersData) []installTarg
 	for _, r := range d.Rows {
 		switch {
 		case r.Local && !r.Disabled:
-			out = append(out, installTarget{Name: r.Name, Where: "this machine", Dir: cfg.Paths.ModelPath})
+			out = append(out, installTarget{Name: r.Name, Dir: cfg.Paths.ModelPath})
 		case !r.Local && r.ModelsDir != "":
-			out = append(out, installTarget{Name: r.Name, Where: r.Name, Dir: r.ModelsDir})
+			out = append(out, installTarget{Name: r.Name, Dir: r.ModelsDir})
 		}
 	}
 	if len(out) == 0 {
-		out = append(out, installTarget{Name: tagger.LocalWorker, Where: "this machine", Dir: cfg.Paths.ModelPath})
+		out = append(out, installTarget{Name: tagger.LocalWorker, Dir: cfg.Paths.ModelPath})
 	}
 	return out
+}
+
+// lackingTargets are, by model, the targets whose worker gives a command for
+// it, which it does while its folder misses files, and the first command.
+func lackingTargets(targets []installTarget) (map[string][]string, map[string]string) {
+	lacks, commands := map[string][]string{}, map[string]string{}
+	for _, t := range targets {
+		for _, e := range tagger.CurrentPool().WorkerCatalog(t.Name) {
+			if e.Command == "" || slices.Contains(lacks[e.Name], t.Name) {
+				continue
+			}
+			lacks[e.Name] = append(lacks[e.Name], t.Name)
+			commands[e.Name] = cmp.Or(commands[e.Name], e.Command)
+		}
+	}
+	return lacks, commands
 }

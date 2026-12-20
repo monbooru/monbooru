@@ -155,6 +155,7 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 	body := w.Body.String()
 	export := oob(body, "tc-export-wd-swinv2")
 	wantIn(t, export, "1 rule - 1 change vs stock")
+	wantNotIn(t, export, "Nothing to share yet")
 	wantIn(t, export[strings.Index(export, `id="tc-export-json-wd-swinv2"`):], "monochrome")
 	wantIn(t, oob(body, "tagger-config-summary-wd-swinv2"), ", 1 rule<")
 	wantIn(t, oob(body, "tagger-reset-wd-swinv2"), ">Reset</button>")
@@ -164,8 +165,22 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 	})
 	body = w.Body.String()
 	wantIn(t, oob(body, "tc-export-wd-swinv2"), "0 rules - 0 changes vs stock")
+	wantIn(t, oob(body, "tc-export-wd-swinv2"), "Nothing to share yet: change a threshold or a rule first.")
 	wantNotIn(t, oob(body, "tagger-config-summary-wd-swinv2"), "rule")
 	wantNotIn(t, oob(body, "tagger-reset-wd-swinv2"), "Reset")
+}
+
+func TestTheConfigDialogSaysOnceWhereItsSettingsApply(t *testing.T) {
+
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", ConfidenceThreshold: 0.35})
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/config")
+	if n := strings.Count(body, `<p class="tc-scope">For this tagger only, applied when it tags.</p>`); n != 2 {
+		t.Errorf("the scope sentence shows %d times, want on thresholds and mappings", n)
+	}
+	wantNotIn(t, body, ">this tagger</span>")
+	wantIn(t, body, `<div class="dialog-panel tc-export" id="tc-export-wd-swinv2" hidden>`)
+	wantNotIn(t, body, "Nothing to share yet")
 }
 
 func TestTheConfigDialogCountsOneInTheSingular(t *testing.T) {

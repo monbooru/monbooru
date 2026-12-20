@@ -26,7 +26,8 @@
     <a href="#general">General</a>
     <a href="#galleries">Galleries</a>
     <a href="#plugins">Plugins<span id="settings-pair-count" class="nav-count">{{with len .PluginPairing.Requests.Rows}} ({{.}}){{end}}</span></a>
-    <a href="#tagger">Auto-Tagger<span id="settings-worker-count" class="nav-count">{{with len .Workers.Pending}} ({{.}}){{end}}</span></a>
+    <a href="#workers">Workers<span id="settings-worker-count" class="nav-count">{{with len .Workers.Pending}} ({{.}}){{end}}</span></a>
+    <a href="#tagger">Auto-Tagger</a>
     <a href="#relations">Relations</a>
     <a href="#auth">Authentication</a>
     <a href="#maintenance">Maintenance</a>
@@ -657,18 +658,17 @@
   }
   </script>
 
-  <section id="tagger" class="settings-section">
+  <section id="workers" class="settings-section">
     <div class="settings-section-header">
-      <h3>Auto-Tagger</h3>
+      <h3>Workers</h3>
+      <button type="button" class="btn-sm pair-window-toggle" onclick="document.getElementById('worker-add-dialog').showModal()">Add a worker</button>
       {{template "partials/tagger_mode_badge.html" (dict "Provider" .TaggerProvider "None" .Workers.None)}}
     </div>
-    <div id="flash-tagger" data-action-flash role="status">{{with .TaggerUnknown}}<div class="flash flash-warn">No tagger named {{.}} here. Install it from {{with $.MLRegistry}}<a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>{{else}}monloader's Registry{{end}}.</div>{{end}}</div>
-    {{$taggers := .Taggers}}
-    {{$rows := .TaggerRows}}
+    <div id="flash-workers" data-action-flash role="status"></div>
     {{template "partials/tagger_workers.html" .Workers}}
     {{template "partials/worker_add_dialog.html" .Workers}}
     {{if .LocalRunning}}
-    <form hx-post="/settings/tagger" hx-target="#flash-tagger" hx-swap="innerHTML">
+    <form hx-post="/settings/tagger" hx-target="#flash-workers" hx-swap="innerHTML">
       <div class="settings-sub">
         <h4>Local worker</h4>
         <div class="settings-cols">
@@ -677,10 +677,11 @@
             {{$pin := $cfg.EnvPinned "tagger.execution_provider"}}
             <div class="radio-grid">
               {{range .ExecutionProviders}}
-              <label><input type="radio" name="execution_provider" value="{{.Name}}"{{if eq $cfg.Tagger.ExecutionProvider .Name}} checked{{end}}{{if $pin}} disabled{{end}}> {{.Label}}</label>
+              {{$off := and (ne $cfg.Tagger.ExecutionProvider .Name) (index $.ProvidersOff .Name)}}
+              <label{{with $off}} class="provider-off" title="{{.}}"{{end}}><input type="radio" name="execution_provider" value="{{.Name}}"{{if eq $cfg.Tagger.ExecutionProvider .Name}} checked{{end}}{{if or $pin $off}} disabled{{end}}> {{.Label}}</label>
               {{end}}
             </div>
-            <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}WebGPU runs on any recent GPU. CUDA and TensorRT need a matching ONNX Runtime library.{{end}}</p>
+            <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Each provider needs its ONNX Runtime library on this machine.{{end}}</p>
           </div>
           {{template "partials/range_field.html" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16) "Hint" "Images tagged at once."}}
           {{template "partials/range_field.html" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
@@ -690,20 +691,33 @@
       </div>
     </form>
     {{end}}
+  </section>
+
+  <section id="tagger" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Auto-Tagger"}}
+    <div id="flash-tagger" data-action-flash role="status">{{with .TaggerUnknown}}<div class="flash flash-warn">No tagger named {{.}} here. Install it from {{with $.MLRegistry}}<a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>{{else}}monloader's Registry{{end}}.</div>{{end}}</div>
+    {{$rows := .TaggerRows}}
     {{if not .Workers.None}}
     <div class="settings-sub">
-      <h4>Taggers</h4>
+      <div class="sub-with-action">
+        <h4>Taggers</h4>
+        <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-target="#flash-tagger" hx-swap="innerHTML">
+          {{template "partials/range_field.html" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.PrepareParallel "ZeroLabel" "auto"}}
+          <button type="submit" class="btn-sm">Save</button>
+        </form>
+        {{with .MLRegistry}}<a class="btn-sm pair-window-toggle" href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Add a tagger ↗</a>{{end}}
+      </div>
       {{if $rows}}
       <div class="table-scroll">
       <table class="tagger-table stack-table">
         <thead>
-          <tr><th>Tagger</th><th>Status</th><th>Configuration</th><th>Actions</th></tr>
+          <tr><th>Tagger</th><th>Status</th><th>Workers</th><th>Configuration</th><th>Actions</th></tr>
         </thead>
         <tbody>
           {{range $r := $rows}}
           <tr>
             <td class="stack-head">
-              <strong>{{$r.Name}}</strong>
+              <strong>{{$r.Name}}</strong>{{if $r.Recommended}}<span class="tagger-rec" title="Recommended by the registry">recommended</span>{{end}}
               {{if and $r.Installed (not $r.Supported)}}<span class="status-badge status-off" title="Not in the catalog">not in catalog</span>{{end}}
               {{if or $r.Description $r.Size}}<div class="field-hint tagger-row-desc">{{$r.Description}}{{if $r.Size}}{{if $r.Description}} · {{end}}<span class="tagger-row-size">{{humanBytes $r.Size}}</span>{{end}}</div>{{end}}
             </td>
@@ -714,6 +728,7 @@
               {{else if $r.Enabled}}<span class="status-badge status-enabled" title="Enabled">enabled</span>
               {{else}}<span class="status-badge status-off" title="Disabled">disabled</span>{{end}}
             </td>
+            <td data-label="Workers">{{range $i, $l := $r.WorkerLines}}{{if $i}},<br>{{end}}{{$l}}{{else}}<span class="status-dim">-</span>{{end}}</td>
             <td data-label="Configuration">
               {{if $r.Malformed}}
               <span class="field-hint">{{$r.Reason}}</span>
@@ -730,17 +745,18 @@
             </td>
             <td>
               <div class="tagger-actions">
-              {{if $r.Files}}
-                {{if $.DesktopProfile}}
+              {{if $.DesktopProfile}}
+                {{if $r.Files}}
                 <button type="button" class="btn-sm"
                         onclick="document.getElementById('tagger-get-{{$r.Name}}').showModal()">Install</button>
-                {{else}}
+                {{end}}
+              {{else if $r.HostCommand}}
                 <button type="button" class="btn-sm btn-tagger-cmd"
                         data-tagger-name="{{$r.Name}}"
                         data-tagger-desc="{{$r.Description}}"
                         data-gated="{{if $r.Gated}}1{{end}}"
-                        data-host-cmd="{{$r.HostCommand}}">Install</button>
-                {{end}}
+                        data-lacking="{{$r.Lacking}}"
+                        data-host-cmd="{{$r.HostCommand}}">{{if $r.AddTo}}Add to a worker{{else}}Install{{end}}</button>
               {{end}}
               {{if and $r.Installed (not $r.Malformed)}}
                 {{if $r.Enabled}}
@@ -766,8 +782,9 @@
       {{else}}
       <p class="field-hint">No tagger in the workers' models folders.</p>
       {{end}}
-      {{with .MLRegistry}}<p class="field-hint" id="tagger-registry"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get taggers in monloader's Registry ↗</a></p>{{end}}
     </div>
+    {{else}}
+    <p class="field-hint">No worker to tag with.</p>
     {{end}}
     {{range $rows}}{{if and .Installed (not .Malformed)}}
     <dialog id="tagger-config-{{.Name}}" class="tagger-config-dialog">
@@ -836,18 +853,15 @@
     <dialog id="tagger-cmd-dialog">
       <p class="dlg-title"><span id="tagger-cmd-name"></span> <span class="dlg-title-sub">- <span id="tagger-cmd-desc"></span></span>{{template "webui/dialog_x"}}</p>
       {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
-      {{$targets := .InstallTargets}}
-      {{if gt (len $targets) 1}}
-      <div class="field"><label>Worker</label><div class="radio-grid">
-        {{range $i, $t := $targets}}<label><input type="radio" name="tagger-cmd-worker" data-where="{{$t.Where}}" data-dir="{{$t.Dir}}"{{if eq $i 0}} checked{{end}}> {{$t.Name}}</label>
-        {{end}}
-      </div></div>
-      {{end}}
-      {{with index $targets 0}}
-      <p class="field-hint">Run the command below on <span id="tagger-cmd-where">{{.Where}}</span>, then reload the Settings page.</p>
-      {{end}}
+      <p class="field-hint">By hand: run the command below in the models folder of the worker, then reload this page.</p>
+      <table class="tagger-cmd-lacks">
+        <tbody>
+          {{range .InstallTargets}}<tr data-worker="{{.Name}}"><td><strong>{{.Name}}</strong></td><td><code>{{.Dir}}</code></td></tr>
+          {{end}}
+        </tbody>
+      </table>
       <p class="field-hint" id="tagger-cmd-gated" hidden>This model is login-gated on Hugging Face: accept its terms on the model page while logged in, then <code>export HF_TOKEN=&lt;your access token&gt;</code> before running.</p>
-      <p class="code-block-label"><strong>Direct host install</strong> <span class="field-hint">(run inside <code id="tagger-cmd-dir">{{(index $targets 0).Dir}}</code>)</span>
+      <p class="code-block-label"><strong>Command</strong>
         <button type="button" class="btn-sm code-block-copy" id="tagger-cmd-host-copy" title="Copy command">Copy</button>
         <span class="copy-flash" hidden>copied</span>
       </p>

@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 )
 
@@ -111,9 +112,9 @@ func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
 		w := taggertest.Use(t, nil)
 		w.Fake().Mu.Lock()
 		w.Fake().Catalog = []worker.CatalogEntry{{
-			Name: "camie-v2", Description: "Anime tagger",
-			Files:   []worker.CatalogFile{{URL: "https://example.invalid/camie.onnx", Filename: "camie.onnx"}},
-			Command: "curl -L -o 'camie-v2/camie.onnx' 'https://example.invalid/camie.onnx'",
+			Name: "wd-swinv2", Description: "Anime tagger",
+			Files:   []worker.CatalogFile{{URL: "https://example.invalid/wd.onnx", Filename: "wd.onnx"}},
+			Command: "curl -L -o 'wd-swinv2/wd.onnx' 'https://example.invalid/wd.onnx'",
 		}}
 		w.Fake().Mu.Unlock()
 		w.Refresh()
@@ -124,7 +125,7 @@ func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
 		}
 		dialog := `id="tagger-cmd-dialog"`
 		if desktop {
-			dialog = `id="tagger-get-camie-v2"`
+			dialog = `id="tagger-get-wd-swinv2"`
 		}
 		link := `<a href="` + stub.URL + `/registry?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a>`
 		body := page()
@@ -182,4 +183,53 @@ func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
 	page := do(srv, "GET", "/settings").Body.String()
 	wantIn(t, page, `id="monloader-allow-install"`)
 	wantIn(t, page, `href="http://192.168.1.20:8456/registry?view=themes"`)
+}
+
+func taggerOrder(body string) []string {
+	_, table, _ := strings.Cut(body, `<table class="tagger-table`)
+	table, _, _ = strings.Cut(table, "</table>")
+	var names []string
+	for _, part := range strings.Split(table, "<strong>")[1:] {
+		name, _, _ := strings.Cut(part, "</strong>")
+		names = append(names, name)
+	}
+	return names
+}
+
+func TestTheRecommendedTaggerIsMarkedWithOrWithoutMonloader(t *testing.T) {
+	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	srv := newTestServer(t)
+	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+		Models: []worker.Model{{Name: "joytag", Kind: worker.KindTagger, Digest: "a", Ready: true}}}
+	for _, name := range []string{"wd-swinv2", "animetimm-eva02", "joytag"} {
+		e := worker.CatalogEntry{Name: name, Description: name + " tagger"}
+		if name != "joytag" {
+			e.Command = "mkdir -p '" + name + "'"
+		}
+		f.Catalog = append(f.Catalog, e)
+	}
+	w := httptest.NewServer(f)
+	t.Cleanup(w.Close)
+	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: w.URL, Token: "tok"})
+	const mark = `<strong>wd-swinv2</strong><span class="tagger-rec" title="Recommended by the registry">recommended</span>`
+
+	body := do(srv, "GET", "/settings").Body.String()
+	if got := taggerOrder(body); strings.Join(got, " ") != "wd-swinv2 animetimm-eva02 joytag" {
+		t.Errorf("without monloader the rows are %v", got)
+	}
+	wantIn(t, body, mark)
+	wantNotIn(t, body, "Add a tagger")
+
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	srv.cfg.Server.MonloaderURL = stub.URL
+	srv.ml.Refresh(context.Background())
+	body = do(srv, "GET", "/settings").Body.String()
+	if got := taggerOrder(body); strings.Join(got, " ") != "joytag wd-swinv2" {
+		t.Errorf("with monloader the rows are %v", got)
+	}
+	wantIn(t, body, mark)
+	wantIn(t, body, `<a class="btn-sm pair-window-toggle" href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Add a tagger ↗</a>`)
+	wantNotIn(t, body, "Get taggers in monloader")
 }

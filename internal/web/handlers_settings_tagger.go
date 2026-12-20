@@ -39,13 +39,31 @@ type taggerRow struct {
 	Differs             bool
 	Installed           bool
 	Supported           bool
+	Recommended         bool
 	Gated               bool
 	HostCommand         string
+	// Lacking names the workers to install on that miss the model's files;
+	// AddTo is a model another worker holds whole.
+	Lacking string
+	AddTo   bool
 	// The browser fetches these itself, which keeps the server's
 	// no-outbound-request promise.
 	Files       []worker.CatalogFile
 	TargetDir   string
 	DeleteLines []deleteLine
+}
+
+// WorkerLines are the workers that hold the tagger, two to a line.
+func (r taggerRow) WorkerLines() []string {
+	var out []string
+	for i := 0; i < len(r.DeleteLines); i += 2 {
+		names := []string{r.DeleteLines[i].Worker}
+		if i+1 < len(r.DeleteLines) {
+			names = append(names, r.DeleteLines[i+1].Worker)
+		}
+		out = append(out, strings.Join(names, ", "))
+	}
+	return out
 }
 
 // deleteLine is a worker holding a tagger in its Delete dialog: Reason says
@@ -168,25 +186,22 @@ func taggerConfigSummary(inst config.TaggerInstance, totalGalleries, ruleCount i
 }
 
 func taggerDiffersFromStock(inst config.TaggerInstance, dataPath string, entry *worker.CatalogEntry) bool {
-	seed := tagger.SeedTaggerInstance(inst.Name, inst.Enabled, entry)
-	if inst.ConfidenceThreshold != seed.ConfidenceThreshold {
-		return true
-	}
-	if !maps.Equal(inst.CategoryThresholds, seed.CategoryThresholds) {
-		return true
-	}
-	if !maps.Equal(inst.PerCategoryTopK, seed.PerCategoryTopK) {
-		return true
-	}
-	if !slices.Equal(slices.Sorted(slices.Values(inst.DisabledCategories)), slices.Sorted(slices.Values(seed.DisabledCategories))) {
-		return true
-	}
-	if inst.Galleries != nil {
+	if thresholdsDiffer(inst, entry) || inst.Galleries != nil {
 		return true
 	}
 	// An overlay that cannot be read differs too: Reset is how it goes.
 	_, err := os.Stat(tagger.OverlayPath(dataPath, inst.Name))
 	return !errors.Is(err, fs.ErrNotExist)
+}
+
+// thresholdsDiffer is a tagger whose thresholds, tag caps or dropped
+// categories are not the catalog's.
+func thresholdsDiffer(inst config.TaggerInstance, entry *worker.CatalogEntry) bool {
+	seed := tagger.SeedTaggerInstance(inst.Name, inst.Enabled, entry)
+	return inst.ConfidenceThreshold != seed.ConfidenceThreshold ||
+		!maps.Equal(inst.CategoryThresholds, seed.CategoryThresholds) ||
+		!maps.Equal(inst.PerCategoryTopK, seed.PerCategoryTopK) ||
+		!slices.Equal(slices.Sorted(slices.Values(inst.DisabledCategories)), slices.Sorted(slices.Values(seed.DisabledCategories)))
 }
 
 type thresholdRow struct {
@@ -342,7 +357,7 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 		labelCount = len(views)
 	}
 
-	export, overlayErr := taggerExport(s.dataPath(), name)
+	export, overlayErr := taggerExport(s.dataPath(), inst)
 	export["MLShare"] = s.monloaderShare()
 	data := map[string]any{
 		"Name":       name,
@@ -388,7 +403,8 @@ func taggerSetLines(name string, overlay []worker.Mapping) ([]exportLine, string
 	return lines, strings.Join(texts, ",\n") + "\n"
 }
 
-func taggerExport(dataPath, name string) (map[string]any, error) {
+func taggerExport(dataPath string, inst config.TaggerInstance) (map[string]any, error) {
+	name := inst.Name
 	embedded := tagger.DefaultDispatchRules(name)
 	overlay, overlayErr := tagger.ReadDispatchOverlay(dataPath, name)
 	merged := tagger.MergedDispatchRules(dataPath, name)
@@ -411,6 +427,7 @@ func taggerExport(dataPath, name string) (map[string]any, error) {
 	}
 	setLines, setJSON := taggerSetLines(name, overlay)
 	return map[string]any{
+		"Stock":        overlayErr == nil && len(overlay) == 0 && len(sidecarFields) == 0 && !thresholdsDiffer(inst, catalogEntryByName(name)),
 		"Name":         name,
 		"SetLines":     setLines,
 		"SetJSON":      setJSON,
@@ -661,7 +678,7 @@ func (s *Server) settingsTaggerMappingPost(w http.ResponseWriter, r *http.Reques
 	}
 	writeFlashOOB(w, "flash-tagger-config-"+name, "", "")
 	s.renderTaggerLabels(w, r, inst)
-	export, _ := taggerExport(s.dataPath(), name)
+	export, _ := taggerExport(s.dataPath(), inst)
 	export["OOB"], export["MLShare"] = true, s.monloaderShare()
 	s.renderTemplate(w, "tagger_export_panel", export)
 	summary := taggerConfigSummary(inst, len(s.galleries()), len(tagger.OverlayDispatchRules(s.dataPath(), name)))

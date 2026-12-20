@@ -21,6 +21,7 @@ import (
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
@@ -34,7 +35,8 @@ import (
 
 // Galleries shadows the layout's list with the rows this page's table renders.
 // ExecutionProviders is not probed: the parent must not load ONNX Runtime on
-// a page render, so a bad pick is refused at save time.
+// a page render, so ProvidersOff is what the local worker last said cannot
+// load there, and a bad pick is refused at save time.
 type settingsData struct {
 	baseData
 	Galleries          []galleryRow
@@ -46,6 +48,7 @@ type settingsData struct {
 	ScheduleAutotag    scheduleAutotag
 	Stats              statsData
 	ExecutionProviders []struct{ Name, Label string }
+	ProvidersOff       map[string]string
 	Workers            workersData
 	LocalRunning       bool
 	TaggerProvider     string
@@ -90,6 +93,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var supportedRows, unsupportedRows []taggerRow
 	totalGalleries := len(s.galleries())
+	workers := s.workersView()
+	targets := s.installTargets(cfg, workers)
+	lacks, commands := lackingTargets(targets)
 	catalogNames := map[string]bool{}
 	for _, e := range catalog {
 		catalogNames[e.Name] = true
@@ -104,7 +110,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			row.Size += f.Size
 		}
 		row.Gated = e.Gated
-		row.HostCommand = e.Command
+		row.HostCommand = cmp.Or(commands[e.Name], e.Command)
+		row.Lacking = strings.Join(lacks[e.Name], " ")
+		row.AddTo = slices.ContainsFunc(row.DeleteLines, func(l deleteLine) bool { return !slices.Contains(lacks[e.Name], l.Worker) })
 		if e.Command != "" {
 			row.Files, row.TargetDir = e.Files, filepath.Join(s.modelPath(), e.Name)
 		}
@@ -116,12 +124,12 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		unsupportedRows = append(unsupportedRows, s.installedTaggerRow(t, totalGalleries, nil))
 	}
-	taggerRows := append(supportedRows, unsupportedRows...)
+	mlRegistry := s.monloaderRegistry()
+	taggerRows := pickedTaggers(append(supportedRows, unsupportedRows...), registry.Picks(registry.FS, "taggers"), mlRegistry != "")
 	unknown := r.URL.Query().Get("tagger")
 	if slices.ContainsFunc(taggerRows, func(row taggerRow) bool { return row.Installed && row.Name == unknown }) {
 		unknown = ""
 	}
-	workers := s.workersView()
 	steps := scheduleSteps(cfg.Schedule, s.peers.Declared(cfg, plugin.SlotSchedule))
 	s.renderTemplate(w, "settings.html", settingsData{
 		baseData:           base,
@@ -135,10 +143,11 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Stats:              s.gatherStats(),
 		DataFree:           dataFree(cfg.Paths.DataPath),
 		ExecutionProviders: config.ExecutionProviders,
+		ProvidersOff:       localProvidersOff(),
 		Workers:            workers,
 		LocalRunning:       s.local.running(),
 		TaggerProvider:     s.taggerProvider(cfg),
-		InstallTargets:     s.installTargets(cfg, workers),
+		InstallTargets:     targets,
 		CPUCount:           runtime.NumCPU(),
 		ScheduleModes:      scheduleModeRows(),
 		PluginPairing:      panel,
@@ -148,13 +157,47 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		DesktopFolders:     s.availableFolders(),
 		Desktop:            s.desktopIntegration(),
 		DesktopPower:       s.desktopPower(r),
-		MLRegistry:         s.monloaderRegistry(),
+		MLRegistry:         mlRegistry,
 		TaggerUnknown:      unknown,
 		BooruEndpoints:     s.booruEndpoints(r),
 		Tokens:             shownTokens(cfg.Auth.Tokens),
 		TokenRevokeNotes:   tokenRevokeNotes(),
 		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
 	})
+}
+
+// localProvidersOff is nil until the local worker answers, and from a
+// worker too old to say.
+func localProvidersOff() map[string]string {
+	for _, v := range tagger.CurrentPool().Workers() {
+		if v.Local {
+			return v.Info.ProvidersOff
+		}
+	}
+	return nil
+}
+
+// pickedTaggers marks the taggers the registry recommends. With monloader's
+// Registry to add one from, the rows are the installed taggers, then the
+// recommended ones not installed; without it every row stays, the
+// recommended first.
+func pickedTaggers(rows []taggerRow, picks []string, fromRegistry bool) []taggerRow {
+	var first, rest []taggerRow
+	for _, r := range rows {
+		r.Recommended = slices.Contains(picks, r.Name)
+		switch {
+		case fromRegistry && r.Installed:
+			first = append(first, r)
+		case fromRegistry && r.Recommended:
+			rest = append(rest, r)
+		case fromRegistry:
+		case r.Recommended:
+			first = append(first, r)
+		default:
+			rest = append(rest, r)
+		}
+	}
+	return append(first, rest...)
 }
 
 func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {

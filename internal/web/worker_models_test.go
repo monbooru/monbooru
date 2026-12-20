@@ -16,8 +16,9 @@ func TestAWorkersRowRemovesAModelThatIsNoTagger(t *testing.T) {
 	box := workerRowHTML(t, page, "box")
 	wantIn(t, box, "other models: realesrgan-x4 (upscaler)")
 	wantIn(t, box, `hx-post="/settings/workers/box/models/realesrgan-x4/remove"`)
-	wantIn(t, box, `hx-confirm="Remove realesrgan-x4 from box?"`)
-	wantIn(t, box, "box removes the model's folder from its disk. Used by upscale.")
+	wantIn(t, box, `class="btn-sm btn-danger" hx-post="/settings/workers/box/models/realesrgan-x4/remove"`)
+	wantIn(t, box, `hx-confirm="Delete realesrgan-x4 from box?" data-confirm-ok="Delete"`)
+	wantIn(t, box, `data-confirm-danger="The upscale plugin uses it."`)
 
 	w := postForm(t, srv, "/settings/workers/box/models/realesrgan-x4/remove", url.Values{})
 	mustCode(t, w, http.StatusOK)
@@ -64,7 +65,7 @@ func TestAWorkersRowSaysWhyAModelStays(t *testing.T) {
 	tagger.CurrentPool().Set(defs)
 	_, page = getBody(t, srv, "/internal/workers")
 	wantIn(t, workerRowHTML(t, page, "box"), "(upscaler), paused")
-	wantIn(t, workerRowHTML(t, page, "attic"), "attic starts first, which can take a few minutes, then removes the model's folder.")
+	wantIn(t, workerRowHTML(t, page, "attic"), `data-confirm-danger="attic starts first, which can take a few minutes. The upscale plugin uses it."`)
 	wantIn(t, remove("box/models/realesrgan-x4"), "box is paused.")
 	if d := append(deleted(ws[0]), deleted(ws[1])...); len(d) != 0 {
 		t.Errorf("%v went", d)

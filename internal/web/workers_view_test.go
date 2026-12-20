@@ -69,7 +69,25 @@ func TestTheWorkersBlockShowsEachWorkersState(t *testing.T) {
 	spare := workerRowHTML(t, body, "spare")
 	wantIn(t, spare, ">paused<")
 	wantIn(t, spare, "/settings/workers/spare/resume")
-	wantIn(t, body, `showModal()">Add a worker</button>`)
+	wantNotIn(t, body, "Add a worker")
+	wantNotIn(t, body, "prepare_parallel")
+}
+
+func TestWorkersHaveTheirSectionBeforeAutoTagger(t *testing.T) {
+	srv := newTestServer(t)
+	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: fakeWorker(t, "cuda", "wd-swinv2").URL, Token: "tok"})
+	_, page := getBody(t, srv, "/settings")
+	order := []string{`<a href="#plugins">`, `<a href="#workers">Workers<span id="settings-worker-count"`, `<a href="#tagger">Auto-Tagger</a>`,
+		`<section id="workers"`, `showModal()">Add a worker</button>`, `id="tagger-mode-badge"`, `id="tagger-workers"`,
+		`<section id="tagger"`, `name="prepare_parallel"`, `<table class="tagger-table`}
+	at := 0
+	for _, want := range order {
+		i := strings.Index(page[at:], want)
+		if i < 0 {
+			t.Fatalf("%q missing or out of order", want)
+		}
+		at += i
+	}
 }
 
 func TestTheWorkersBlockFollowsAWorkerThatStartsOrStopsTagging(t *testing.T) {
@@ -140,7 +158,7 @@ func TestAWorkersRequestWaitsInTheWorkersBlock(t *testing.T) {
 	id := workerOffer(t, srv, p, "gpu-box")
 
 	_, body := getBody(t, srv, "/settings")
-	wantIn(t, body, `href="/settings#tagger"`)
+	wantIn(t, body, `href="/settings#workers"`)
 	wantIn(t, body, "gpu-box wants to pair")
 	wantIn(t, body, `<span id="settings-pair-count" class="nav-count"></span>`)
 	wantIn(t, body, `<span id="settings-worker-count" class="nav-count"> (1)</span>`)
@@ -209,12 +227,47 @@ func TestTheInstallDialogNamesEachWorkersFolder(t *testing.T) {
 		tagger.WorkerDef{Name: "desktop", URL: fakeWorker(t, "cpu", "a").URL, Token: "tok"},
 	)
 	targets := srv.installTargets(srv.cfgSnapshot(), srv.workersView())
-	if len(targets) != 2 || targets[0] != (installTarget{Name: "gpu-box", Where: "gpu-box", Dir: "/models"}) {
+	if len(targets) != 2 || targets[0] != (installTarget{Name: "gpu-box", Dir: "/models"}) {
 		t.Errorf("targets = %+v", targets)
 	}
 	_, body := getBody(t, srv, "/settings")
-	wantIn(t, body, `name="tagger-cmd-worker" data-where="desktop" data-dir="/models"`)
-	wantIn(t, body, `Run the command below on <span id="tagger-cmd-where">gpu-box</span>`)
+	wantIn(t, body, `<tr data-worker="desktop"><td><strong>desktop</strong></td><td><code>/models</code></td></tr>`)
+	wantIn(t, body, "By hand: run the command below in the models folder of the worker, then reload this page.")
+	wantNotIn(t, body, "tagger-cmd-worker")
+}
+
+func TestATaggerOnOneOfTwoWorkersCanStillBeAddedToTheOther(t *testing.T) {
+	srv := newTestServer(t)
+	entry := worker.CatalogEntry{Name: "wd-swinv2", Description: "Anime tagger", Files: []worker.CatalogFile{{URL: "https://example.com/model.onnx", Filename: "model.onnx", Size: 10}}}
+	serve := func(holds bool) string {
+		f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"}}
+		e := entry
+		if holds {
+			f.Models = []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "a", Ready: true}}
+		} else {
+			e.Command = "mkdir -p 'wd-swinv2'"
+		}
+		f.Catalog = []worker.CatalogEntry{e}
+		w := httptest.NewServer(f)
+		t.Cleanup(w.Close)
+		return w.URL
+	}
+	usePool(t,
+		tagger.WorkerDef{Name: "gpu-box", URL: serve(true), Token: "tok"},
+		tagger.WorkerDef{Name: "desktop", URL: serve(false), Token: "tok"},
+	)
+	_, body := getBody(t, srv, "/settings")
+	row := taggerRowHTML(t, body, "wd-swinv2")
+	wantIn(t, row, ">enabled<")
+	wantIn(t, row, `data-lacking="desktop"`)
+	wantIn(t, row, `data-host-cmd="mkdir -p &#39;wd-swinv2&#39;">Add to a worker</button>`)
+
+	usePool(t,
+		tagger.WorkerDef{Name: "gpu-box", URL: serve(true), Token: "tok"},
+		tagger.WorkerDef{Name: "desktop", URL: serve(true), Token: "tok"},
+	)
+	_, body = getBody(t, srv, "/settings")
+	wantNotIn(t, taggerRowHTML(t, body, "wd-swinv2"), "btn-tagger-cmd")
 }
 
 func TestOnlyAFolderOnThisMachineOffersDelete(t *testing.T) {
@@ -236,7 +289,7 @@ func TestTheStatsBlockOfTheTaggerPollsOnItsOwn(t *testing.T) {
 	for _, body := range []string{page, block} {
 		wantIn(t, body, `id="tagger-stats"`)
 		wantIn(t, body, `hx-get="/internal/tagger-stats" hx-trigger="every 5s"`)
-		wantIn(t, body, "<h4>Auto-tagger</h4>")
+		wantIn(t, body, "<h4>Workers</h4>")
 	}
 	wantNotIn(t, block, "<h4>Database size per gallery</h4>")
 }
@@ -305,4 +358,60 @@ func TestTheLocalWorkerStandingBySaysWhy(t *testing.T) {
 		tagger.WorkerDef{Name: "gpu-box", URL: fakeWorker(t, "cuda", "a").URL, Token: "tok"})
 	_, body := getBody(t, srv, "/internal/workers")
 	wantIn(t, workerRowHTML(t, body, "local"), `title="Takes calls only when no paired worker can">standby<`)
+}
+
+func taggerRowHTML(t *testing.T, body, name string) string {
+	t.Helper()
+	_, table, _ := strings.Cut(body, `<table class="tagger-table`)
+	_, row, ok := strings.Cut(table, "<strong>"+name+"</strong>")
+	if !ok {
+		t.Fatalf("no tagger row for %s", name)
+	}
+	row, _, _ = strings.Cut(row, "</tr>")
+	return row
+}
+
+func TestTheTaggersTableNamesTheWorkersThatHoldEach(t *testing.T) {
+	srv := newTestServer(t)
+	usePool(t,
+		tagger.WorkerDef{Name: "gpu-box", URL: fakeWorker(t, "cuda", "a").URL, Token: "tok"},
+		tagger.WorkerDef{Name: "desktop", URL: fakeWorker(t, "cpu", "a").URL, Token: "tok"},
+		tagger.WorkerDef{Name: "nas", URL: fakeWorker(t, "cpu", "a").URL, Token: "tok"},
+	)
+	_, body := getBody(t, srv, "/settings")
+	wantIn(t, body, "<th>Status</th><th>Workers</th><th>Configuration</th>")
+	wantIn(t, taggerRowHTML(t, body, "wd-swinv2"), `<td data-label="Workers">gpu-box, desktop,<br>nas</td>`)
+}
+
+func TestTheProvidersTheLocalWorkerCannotLoadAreGreyed(t *testing.T) {
+	srv := newTestServerWith(t, false, func(c *config.Config) { c.Tagger.ExecutionProvider = "cuda" })
+	srv.local = &localWorker{env: []string{"MONWORKER_PROVIDER=cuda"}}
+	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cuda", Slots: 1}}
+	local := httptest.NewServer(f)
+	t.Cleanup(local.Close)
+	usePool(t, tagger.WorkerDef{Name: tagger.LocalWorker, URL: local.URL, Token: "tok", Local: true})
+	radio := func(body, name string) string {
+		i := strings.Index(body, `name="execution_provider" value="`+name+`"`)
+		if i < 0 {
+			t.Fatalf("no %s radio", name)
+		}
+		return body[strings.LastIndex(body[:i], "<label") : i+strings.Index(body[i:], "</label>")]
+	}
+	_, body := getBody(t, srv, "/settings")
+	wantIn(t, body, "<h4>Local worker</h4>")
+	wantNotIn(t, body, "provider-off")
+
+	f.Mu.Lock()
+	f.Info.ProvidersOff = map[string]string{"coreml": "CoreML runs on macOS only", "cuda": "needs libonnxruntime_providers_cuda.so beside libonnxruntime.so"}
+	f.Mu.Unlock()
+	tagger.CurrentPool().Refresh(context.Background())
+	_, body = getBody(t, srv, "/settings")
+	coreml := radio(body, "coreml")
+	wantIn(t, coreml, `class="provider-off" title="CoreML runs on macOS only"`)
+	wantIn(t, coreml, " disabled>")
+	cuda := radio(body, "cuda")
+	wantNotIn(t, cuda, "provider-off")
+	wantNotIn(t, cuda, "disabled")
+	wantIn(t, cuda, "checked")
+	wantNotIn(t, radio(body, "webgpu"), "disabled")
 }

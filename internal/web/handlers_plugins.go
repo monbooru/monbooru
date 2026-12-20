@@ -241,7 +241,7 @@ func (s *Server) pairViewData() map[string]any {
 	return data
 }
 
-// A worker's request waits in the Auto-Tagger section, under its name;
+// A worker's request waits in the Workers section, under its name;
 // the notice leads there when no other request waits.
 func (s *Server) pairNotice() webui.PairNotice {
 	n := webui.PairNotice{Href: "/settings#plugins"}
@@ -255,7 +255,7 @@ func (s *Server) pairNotice() webui.PairNotice {
 		n.Items = append(n.Items, webui.PairItem{App: name, Source: req.Source, Version: req.Version, Repair: req.Repair, ExpiresAt: req.ExpiresAt()})
 	}
 	if workers > 0 && workers == len(n.Items) {
-		n.Href = "/settings#tagger"
+		n.Href = "/settings#workers"
 	}
 	return n
 }

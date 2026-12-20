@@ -335,7 +335,7 @@ func TestAWorkerPairedAutomaticallyIsNamedAndLeadsToItsBlock(t *testing.T) {
 	pairStatus(t, srv, id)
 	body := do(srv, "GET", "/").Body.String()
 	wantIn(t, body, "[! gpu-box paired automatically]")
-	wantIn(t, body, `<a id="auto-pair-notice" class="pair-notice" href="/settings#tagger"`)
+	wantIn(t, body, `<a id="auto-pair-notice" class="pair-notice" href="/settings#workers"`)
 }
 
 func TestOpeningTheWindowApprovesWhatAlreadyWaits(t *testing.T) {

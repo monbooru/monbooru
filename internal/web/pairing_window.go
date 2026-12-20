@@ -241,7 +241,7 @@ type autoPairNotice struct {
 func (s *Server) autoPairNotice() autoPairNotice {
 	n := autoPairNotice{Href: "/settings#plugins", Items: s.win.unseen()}
 	if len(n.Items) > 0 && !slices.ContainsFunc(n.Items, func(a autoPairing) bool { return a.Worker() == "" }) {
-		n.Href = "/settings#tagger"
+		n.Href = "/settings#workers"
 	}
 	return n
 }

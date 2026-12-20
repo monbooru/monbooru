@@ -3079,14 +3079,11 @@ document.addEventListener('click', function (e) {
   document.getElementById('tagger-cmd-gated').hidden = !btn.dataset.gated;
   document.getElementById('tagger-cmd-host').textContent = host;
   document.getElementById('tagger-cmd-host-copy').dataset.copy = host;
+  var lacking = (btn.dataset.lacking || '').split(' ').filter(Boolean);
+  dlg.querySelectorAll('.tagger-cmd-lacks tr').forEach(function (tr) {
+    tr.hidden = lacking.length > 0 && lacking.indexOf(tr.dataset.worker) < 0;
+  });
   dlg.showModal();
-});
-
-document.addEventListener('change', function (e) {
-  var r = e.target.closest('input[name="tagger-cmd-worker"]');
-  if (!r) return;
-  document.getElementById('tagger-cmd-where').textContent = r.dataset.where || '';
-  document.getElementById('tagger-cmd-dir').textContent = r.dataset.dir || '';
 });
 
 var _jobAutoClearTimer = null;
