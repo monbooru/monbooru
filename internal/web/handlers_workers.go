@@ -36,8 +36,7 @@ type otherModelRow struct {
 	Reason            string
 	DeleteLines       []deleteLine
 	UsedBy            []string
-	// Lacking is a worker without it, for monloader's Registry to fill.
-	Lacking bool
+	Lacking           bool
 }
 
 func (r otherModelRow) WorkerLines() []string { return workerLines(r.DeleteLines) }
@@ -231,26 +230,26 @@ func (s *Server) taggerStatsGet(w http.ResponseWriter, r *http.Request) {
 	s.renderTemplate(w, "partials/tagger_stats.html", gatherTaggerStats(s))
 }
 
-// The rest of the section shows or hides with the local worker, so the
-// page reloads.
 func (s *Server) taggerLocalWorkerPost(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !parseFormOK(w, r) {
 			return
 		}
 		if pin := s.envPinned("tagger.local_worker"); pin != "" {
-			writeFlashOOB(w, "flash-workers", "err", "Set by "+pin+".")
+			writeActionFlash(w, "err", "Set by "+pin+".")
 			return
 		}
 		if err := s.withConfig(func(c *config.Config) error {
 			c.Tagger.LocalWorker = on
 			return nil
 		}); err != nil {
-			writeFlashOOB(w, "flash-workers", "err", "Could not save: "+err.Error())
+			writeActionFlash(w, "err", "Could not save: "+err.Error())
 			return
 		}
-		logx.Infof("settings: local worker %s from %s", map[bool]string{true: "enabled", false: "disabled"}[on], session.ClientIP(r))
-		w.Header().Set("HX-Refresh", "true")
+		state := map[bool]string{true: "enabled", false: "disabled"}[on]
+		logx.Infof("settings: local worker %s from %s", state, session.ClientIP(r))
+		setSettingsChanged(w, "", workerBlocks...)
+		writeActionFlash(w, "ok", "Local worker "+state+".")
 	}
 }
 
@@ -266,9 +265,13 @@ func (s *Server) taggerWorkerPausePost(paused bool) http.HandlerFunc {
 			}
 			return nil
 		}); err != nil {
-			writeFlashOOB(w, "flash-workers", "err", "Could not save: "+err.Error())
+			s.renderWorkers(w, false)
+			writeActionFlash(w, "err", "Could not save: "+err.Error())
+			return
 		}
+		setSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
 		s.renderWorkers(w, false)
+		writeActionFlash(w, "ok", name+map[bool]string{true: " paused.", false: " resumed."}[paused])
 	}
 }
 
@@ -287,6 +290,9 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	saveErr, notifyErr := s.teardownWorkerPairing(r, name)
+	if saveErr == nil {
+		setSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
+	}
 	s.renderWorkers(w, false)
 	s.renderAuthTokensOOB(w, r)
 	panel := s.pairViewData()
@@ -294,11 +300,11 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 	s.renderTemplate(w, "partials/plugin_pairing.html", panel)
 	switch {
 	case saveErr != nil:
-		writeFlashOOB(w, "flash-workers", "err", "Could not save: "+saveErr.Error())
+		writeActionFlash(w, "err", "Could not save: "+saveErr.Error())
 	case notifyErr != nil:
-		writeFlashOOB(w, "flash-workers", "warn", "Removed here, but could not reach "+name+": it offers itself again at its next start.")
+		writeActionFlash(w, "warn", "Removed here, but could not reach "+name+": it offers itself again at its next start.")
 	default:
-		writeFlashOOB(w, "flash-workers", "", "")
+		writeActionFlash(w, "ok", name+" removed.")
 	}
 }
 
@@ -324,8 +330,8 @@ func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: deleted %s from %s, from %s", model, name, session.ClientIP(r))
-	setFlashHeader(w, model+" deleted from "+name+".", "ok", nil)
-	w.Header().Set("HX-Refresh", "true")
+	setSettingsChanged(w, "model-delete-"+model, modelBlocks...)
+	writeActionFlash(w, "ok", model+" deleted from "+name+".")
 }
 
 // taggerWorkerAddPost lists a worker monbooru reaches by itself, started
@@ -398,26 +404,20 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	logx.Infof("settings: worker %s added at %s (monworker %s) from %s", def.Name, def.URL, info.Version, session.ClientIP(r))
+	setSettingsChanged(w, "worker-add-dialog", workerBlocks...)
 	if def.OnDemand {
 		if err := tagger.CurrentPool().Wake(ctx, []string{def.Name}, nil); err != nil {
 			logx.Warnf("settings: %v", err)
-			writeInlineFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+". Reload the page.")
+			writeActionFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+".")
 			return
 		}
 	}
-	// The taggers list and the dialogs follow the workers, so the page reloads.
-	w.Header().Set("HX-Refresh", "true")
+	writeActionFlash(w, "ok", def.Name+" added.")
 }
 
-func (s *Server) workerPairDecided(w http.ResponseWriter, state pairing.State, msg string) {
+func (s *Server) workerPairDecided(w http.ResponseWriter, kind, msg string) {
 	s.renderWorkers(w, false)
-	if state == pairing.Approved {
-		writeFlashOOB(w, "flash-workers", "", "")
-		return
-	}
-	if msg != "" {
-		writeFlashOOB(w, "flash-workers", "warn", msg)
-	}
+	writeActionFlash(w, kind, msg)
 }
 
 // taggerProvider is what the badge names: the provider of the worker that

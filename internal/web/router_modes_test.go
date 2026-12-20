@@ -150,7 +150,6 @@ var wantFreeRoutes = []string{
 	"DELETE /api/v1/sources/{source}",
 	"POST /settings/plugins/theme",
 	"POST /settings/plugins/theme/remove",
-	"POST /settings/plugins/monloader/install",
 	"POST /settings/plugins/{name}/pause",
 	"POST /settings/plugins/{name}/remove",
 	"POST /settings/plugins/{name}/start",

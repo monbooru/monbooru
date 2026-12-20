@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"html/template"
 	"maps"
 	"net/http"
 	"net/url"
@@ -64,7 +65,7 @@ type settingsData struct {
 	DesktopPower       webui.DesktopPower
 	// MLRegistry is monloader's Registry tab, when monloaderPages allows it.
 	MLRegistry       string
-	TaggerUnknown    string
+	Flash            template.HTML
 	BooruEndpoints   booruEndpointsView
 	Tokens           apitoken.List
 	TokenRevokeNotes map[string]string
@@ -130,6 +131,10 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	if slices.ContainsFunc(taggerRows, func(row taggerRow) bool { return row.Installed && row.Name == unknown }) {
 		unknown = ""
 	}
+	var flash template.HTML
+	if unknown != "" {
+		flash = s.renderHTML("tagger_unknown_flash", map[string]string{"Name": unknown, "Registry": mlRegistry})
+	}
 	s.renderTemplate(w, "settings.html", settingsData{
 		baseData:           base,
 		Galleries:          s.galleryRowsWithSnapshot(s.activeGallery(), base.VisibleCount, base.TagCount),
@@ -157,7 +162,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Desktop:            s.desktopIntegration(),
 		DesktopPower:       s.desktopPower(r),
 		MLRegistry:         mlRegistry,
-		TaggerUnknown:      unknown,
+		Flash:              flash,
 		BooruEndpoints:     s.booruEndpoints(r),
 		Tokens:             shownTokens(cfg.Auth.Tokens),
 		TokenRevokeNotes:   tokenRevokeNotes(),
@@ -425,17 +430,9 @@ type scheduleTable struct {
 	// Lookups is monloader paired: its two steps are drawn.
 	Lookups bool
 	// Steps are the plugins', which come and go with them while the page is
-	// open; StepsKey tells one set from another.
+	// open.
 	Steps []scheduleStep
 	OOB   bool
-}
-
-func (v scheduleTable) StepsKey() string {
-	var key strings.Builder
-	for _, d := range v.Steps {
-		key.WriteString(d.Action() + " " + d.Slot.Label + " " + d.Why + ";")
-	}
-	return key.String()
 }
 
 func (v scheduleTable) Span() int {
@@ -672,6 +669,11 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "err", "The monloader addresses must be http(s) URLs. Nothing was saved.")
 		return
 	}
+	drawn, allow := r.FormValue("install_drawn") != "", r.FormValue("allow_install") == "on"
+	if drawn && allow && !s.pairedWith(monloader.App) {
+		writeInlineFlash(w, "err", "monloader is not paired.")
+		return
+	}
 	if err := s.withConfig(func(c *config.Config) error {
 		if c.EnvPinned("server.monloader_url") == "" {
 			c.Server.MonloaderURL = webURL
@@ -679,13 +681,20 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 		if c.EnvPinned("monloader.api_url") == "" {
 			c.Monloader.APIURL = apiURL
 		}
+		if drawn {
+			c.Monloader.AllowInstall = allow
+		}
 		return nil
 	}); err != nil {
 		writeInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: monloader link updated")
+	if drawn {
+		logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
+	}
 	writeInlineFlash(w, "ok", "Saved.")
+	s.renderPluginRows(w, r, true)
 }
 
 func httpURLOrBlank(s string) bool {
@@ -764,7 +773,8 @@ func (s *Server) settingsTokenCreate(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("settings: API token %q created from %s", name, session.ClientIP(r))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("HX-Trigger", "token-created")
-	s.renderTemplate(w, "webui/token_created", map[string]any{"Token": secret})
+	writeInlineFlash(w, "ok", "Token "+name+" created.")
+	s.renderTemplate(w, "new_token", map[string]any{"Name": name, "Token": secret})
 	s.renderAuthTokensOOB(w, r)
 }
 
@@ -790,6 +800,8 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		name, worker := peer.WorkerLabel(app)
 		if !worker {
 			name = app
+		} else {
+			setSettingsChanged(w, "", "tagger", "schedule-table", "tagger-workers")
 		}
 		switch {
 		case own:
@@ -899,6 +911,7 @@ func (s *Server) settingsTokenPrivilegesPost(w http.ResponseWriter, r *http.Requ
 	logx.Infof("settings: API token %s privileges updated from %s", id, session.ClientIP(r))
 	setDialogSavedTrigger(w, "token-saved", "token-cfg-"+id)
 	s.renderTemplate(w, "webui/token_scopes_saved", map[string]string{"ID": id, "Scopes": strings.Join(scopes, " ")})
+	writeActionFlash(w, "ok", "Token privileges saved.")
 }
 
 func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Request) {

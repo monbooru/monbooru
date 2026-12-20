@@ -108,6 +108,7 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logx.Infof("settings: theme set to %q", name)
+	setFlashHeader(w, "Theme set to "+s.themes.Active().Name+".", "ok", nil)
 	backToThemes(w)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -132,10 +133,9 @@ func (s *Server) settingsThemeRemovePost(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// The cluster's buttons swap nothing, and the page's first action-flash slot
-// is another section's.
+// The cluster's buttons swap nothing.
 func themeRefused(w http.ResponseWriter, msg string) {
-	w.Header().Set("HX-Retarget", "#flash-plugins")
+	w.Header().Set("HX-Retarget", "#action-flash")
 	w.Header().Set("HX-Reswap", "innerHTML")
 	writeInlineFlash(w, "err", msg)
 }

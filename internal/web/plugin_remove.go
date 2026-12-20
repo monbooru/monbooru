@@ -55,7 +55,7 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	e, ok := s.effective(name)
 	if !ok || !s.removable(e) {
-		s.pluginSettled(w, r, name, "was not removed", errors.New("there is nothing left of it"))
+		s.pluginSettled(w, r, name, "removed", "was not removed", errors.New("there is nothing left of it"))
 		return
 	}
 	ticked := func(what string) bool { return r.FormValue(what) == "1" }
@@ -65,7 +65,7 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 		// Before the rest: refused for a running job, nothing is removed.
 		var err error
 		if lane, err = s.jobs.Reserve(); err != nil {
-			s.pluginSettled(w, r, name, "was not removed", errors.New("a job is running, try again when it finishes"))
+			s.pluginSettled(w, r, name, "removed", "was not removed", errors.New("a job is running, try again when it finishes"))
 			return
 		}
 		defer lane.Release()
@@ -85,7 +85,8 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 			failed = "was removed, but not its models everywhere"
 		}
 	}
-	s.pluginSettled(w, r, name, failed, err)
+	setSettingsChanged(w, "", "tagger", "tagger-workers")
+	s.pluginSettled(w, r, name, "removed", failed, err)
 }
 
 // heldModel is a model a plugin runs and a worker that holds it.

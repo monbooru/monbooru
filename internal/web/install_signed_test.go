@@ -456,6 +456,6 @@ func TestAnOnDemandWorkerIsReadAgainAtEachStep(t *testing.T) {
 	wantIn(t, state(), `{"name":"new-x4","kind":"upscaler","state":"installed","enabled":false}`)
 	mustCode(t, send(srv, "POST", path+"/remove", tok.monloader, nil), http.StatusNoContent)
 	wantNotIn(t, state(), `"kind":"upscaler","state"`)
-	wantIn(t, postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}}).Header().Get("HX-Trigger"), "wd-swinv2 deleted from NAS")
+	wantIn(t, postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}}).Body.String(), "wd-swinv2 deleted from NAS")
 	wantIn(t, state(), `"models":[]`)
 }

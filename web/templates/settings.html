@@ -5,7 +5,7 @@
             {{if .Dialog}}
             <button type="button" class="btn-sm" onclick="openMaintenanceDialog({{.Dialog}})">{{.Verb}}</button>
             {{else}}
-            <form hx-post="{{.URL}}" hx-target="#flash-maintenance" hx-swap="innerHTML"
+            <form hx-post="{{.URL}}" hx-target="#action-flash" hx-swap="innerHTML"
                   {{if .JobKick}}hx-on::after-request="if(event.detail.successful){refreshJobStatus()}"
                   {{end}}{{if .Confirm}}hx-confirm="{{.Confirm}}"
                   {{if .ConfirmDanger}}data-confirm-danger="{{.ConfirmDanger}}"
@@ -47,6 +47,8 @@
       </div>
     </dialog>
 {{end}}
+{{define "new_token"}}<div hx-swap-oob="beforeend:#new-token"><p class="field-hint"><strong>{{.Name}}</strong></p>{{template "webui/token_created" .}}</div>{{end}}
+{{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here. Install it from {{with .Registry}}<a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>{{else}}monloader's Registry{{end}}.</div>{{end}}
 {{define "settings.html"}}
 {{template "layout_head" .}}
 <div id="sidebar-inner">
@@ -74,6 +76,7 @@
 
 <div id="settings-page">
   <h2>Settings</h2>
+  {{template "webui/action_flash" .Flash}}
 
   {{if .DesktopProfile}}
   {{template "webui/desktop_section" (dict "Folders" .DesktopFolders "FolderURL" "/internal/open-folder" "Desktop" .Desktop "Power" .DesktopPower)}}
@@ -81,8 +84,7 @@
 
   <section id="general" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "General"}}
-    <div id="flash-general"></div>
-    <form hx-post="/settings/general" hx-target="#flash-general" hx-swap="innerHTML">
+    <form hx-post="/settings/general" hx-target="#action-flash" hx-swap="innerHTML">
       <div class="settings-grid">
         {{$sizeHint := "Larger files are skipped."}}{{if eq $cfg.Gallery.MaxFileSizeMB 0}}{{$sizeHint = "0 = no limit."}}{{end}}
         {{template "partials/range_field.html" dict "Name" "max_file_size_mb" "Label" "Max file size (MB)" "Min" 1 "Max" 5120 "Step" 1 "Value" $cfg.Gallery.MaxFileSizeMB "Ticks" (list 512 1024 2048 3072 4096 5120) "Hint" $sizeHint "Pinned" ($cfg.EnvPinned "gallery.max_file_size_mb")}}
@@ -186,7 +188,7 @@
   function onIgnoreSaved() {
     var flash = document.getElementById('flash-ignore');
     if (flash && flash.querySelector('.flash-ok')) {
-      document.getElementById('flash-general').innerHTML = flash.innerHTML;
+      showActionFlash(flash.innerHTML);
       flash.innerHTML = '';
       document.getElementById('ignore-dialog').close();
     }
@@ -195,7 +197,6 @@
 
   <section id="galleries" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Galleries"}}
-    <div id="flash-galleries"></div>
     <div class="table-scroll">
     <table class="gallery-table stack-table">
       <thead>
@@ -216,7 +217,7 @@
           <td>
             <div class="gallery-actions">
             {{if ne .Name $active}}
-            <form hx-post="/internal/gallery/switch" hx-target="#flash-galleries" hx-swap="innerHTML">
+            <form hx-post="/internal/gallery/switch" hx-target="#action-flash" hx-swap="innerHTML" data-reloads>
               <input type="hidden" name="name" value="{{.Name}}">
               <button type="submit" class="btn-sm">Switch</button>
             </form>
@@ -224,7 +225,7 @@
             <button class="btn-sm gallery-action-spacer" tabindex="-1" aria-hidden="true">Switch</button>
             {{end}}
             {{if ne .Name $cfg.DefaultGallery}}
-            <form hx-post="/settings/galleries/{{.Name}}/default" hx-target="#flash-galleries" hx-swap="innerHTML">
+            <form hx-post="/settings/galleries/{{.Name}}/default" hx-target="#action-flash" hx-swap="innerHTML">
               <button type="submit" class="btn-sm btn-success">Set default</button>
             </form>
             {{else}}
@@ -251,86 +252,86 @@
       <button type="button" id="add-gallery-btn"
               onclick="openAddGalleryDialog()">Add gallery</button>
     </div>
-
-    <dialog id="gallery-add-dialog">
-      <form hx-post="/settings/galleries" hx-target="#flash-gallery-add" hx-swap="innerHTML"
-            hx-encoding="multipart/form-data" class="add-gallery-form"
-            data-free="{{.DataFree}}"
-            hx-on::before-request="if (importFits(this, event, 'import_file', 'flash-gallery-add')) setAddGalleryBusy(this, true)"
-            hx-on:htmx:xhr:progress="showImportProgress(this, event)"
-            hx-on::after-request="onAddGalleryResponse(this, event)">
-        <p class="dlg-title">Add a new gallery{{template "webui/dialog_x"}}</p>
-        <div class="field">
-          <label>Name</label>
-          <input type="text" name="name" required pattern="[A-Za-z0-9_\-]+"
-                 title="Letters, digits, underscore, dash"
-                 placeholder="letters / digits / _ / -">
-        </div>
-        <div class="field">
-          <label>Gallery path</label>
-          <div class="path-row">
-            <input type="text" name="gallery_path" id="gallery-add-path" required>
-            {{if .DesktopProfile}}
-            <button type="button" class="btn-sm dir-picker-open" data-into="gallery-add-path"
-                    hx-get="/internal/browse?into=gallery-add-path" hx-vals='js:{path: document.getElementById("gallery-add-path").value}' hx-target="#dir-picker-body">Browse</button>
-            {{end}}
-          </div>
-        </div>
-        <div class="field">
-          <label><input type="checkbox" id="gallery-add-import-toggle" onchange="syncImportToggle()"> Import an existing gallery</label>
-        </div>
-        <div class="field" id="gallery-add-import-row" hidden>
-          <label>Import file (.db / .json / .zip)</label>
-          <input type="file" name="import_file" accept=".db,.sqlite,.json,.zip" onchange="dropServerFile(this.form)">
-        </div>
-        <div class="field" data-import-files hidden></div>
-        <p class="field-hint" data-import-progress hidden></p>
-        <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
-        <div id="flash-gallery-add"></div>
-        {{template "webui/dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
-      </form>
-    </dialog>
-    <script>
-    function openAddGalleryDialog() {
-      var dlg = document.getElementById('gallery-add-dialog');
-      var form = dlg.querySelector('form');
-      form.reset();
-      setAddGalleryBusy(form, false);
-      clearSlots('flash-gallery-add');
-      syncImportToggle();
-      loadImportFiles(form);
-      dlg.showModal();
-    }
-    function syncImportToggle() {
-      var toggle = document.getElementById('gallery-add-import-toggle');
-      var row = document.getElementById('gallery-add-import-row');
-      if (!toggle || !row) return;
-      var file = row.querySelector('input[type=file]');
-      row.hidden = !toggle.checked;
-      file.disabled = !toggle.checked;
-      if (!toggle.checked) file.value = '';
-      var slot = toggle.form.querySelector('[data-import-files]');
-      slot.hidden = !toggle.checked;
-      if (!toggle.checked) dropServerFile(toggle.form);
-    }
-    function setAddGalleryBusy(form, busy) {
-      startImportProgress(form, busy && (form.elements.import_file.files.length > 0 || serverFile(form) !== ''));
-      var submit = form.querySelector('button[type=submit]');
-      if (!submit) return;
-      submit.disabled = busy;
-      submit.textContent = busy ? 'Adding…' : 'Add';
-    }
-    function onAddGalleryResponse(form, e) {
-      if (e.target !== form) return;
-      setAddGalleryBusy(form, false);
-      explainImportFailure('flash-gallery-add', e);
-      reloadWithGalleryFlash('flash-gallery-add', 'gallery-add-dialog', '.flash-ok');
-    }
-    </script>
   </section>
 
+  <dialog id="gallery-add-dialog">
+    <form hx-post="/settings/galleries" hx-target="#flash-gallery-add" hx-swap="innerHTML" data-reloads
+          hx-encoding="multipart/form-data" class="add-gallery-form"
+          data-free="{{.DataFree}}"
+          hx-on::before-request="if (importFits(this, event, 'import_file', 'flash-gallery-add')) setAddGalleryBusy(this, true)"
+          hx-on:htmx:xhr:progress="showImportProgress(this, event)"
+          hx-on::after-request="onAddGalleryResponse(this, event)">
+      <p class="dlg-title">Add a new gallery{{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <label>Name</label>
+        <input type="text" name="name" required pattern="[A-Za-z0-9_\-]+"
+               title="Letters, digits, underscore, dash"
+               placeholder="letters / digits / _ / -">
+      </div>
+      <div class="field">
+        <label>Gallery path</label>
+        <div class="path-row">
+          <input type="text" name="gallery_path" id="gallery-add-path" required>
+          {{if .DesktopProfile}}
+          <button type="button" class="btn-sm dir-picker-open" data-into="gallery-add-path"
+                  hx-get="/internal/browse?into=gallery-add-path" hx-vals='js:{path: document.getElementById("gallery-add-path").value}' hx-target="#dir-picker-body">Browse</button>
+          {{end}}
+        </div>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="gallery-add-import-toggle" onchange="syncImportToggle()"> Import an existing gallery</label>
+      </div>
+      <div class="field" id="gallery-add-import-row" hidden>
+        <label>Import file (.db / .json / .zip)</label>
+        <input type="file" name="import_file" accept=".db,.sqlite,.json,.zip" onchange="dropServerFile(this.form)">
+      </div>
+      <div class="field" data-import-files hidden></div>
+      <p class="field-hint" data-import-progress hidden></p>
+      <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
+      <div id="flash-gallery-add"></div>
+      {{template "webui/dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
+    </form>
+  </dialog>
+  <script>
+  function openAddGalleryDialog() {
+    var dlg = document.getElementById('gallery-add-dialog');
+    var form = dlg.querySelector('form');
+    form.reset();
+    setAddGalleryBusy(form, false);
+    clearSlots('flash-gallery-add');
+    syncImportToggle();
+    loadImportFiles(form);
+    dlg.showModal();
+  }
+  function syncImportToggle() {
+    var toggle = document.getElementById('gallery-add-import-toggle');
+    var row = document.getElementById('gallery-add-import-row');
+    if (!toggle || !row) return;
+    var file = row.querySelector('input[type=file]');
+    row.hidden = !toggle.checked;
+    file.disabled = !toggle.checked;
+    if (!toggle.checked) file.value = '';
+    var slot = toggle.form.querySelector('[data-import-files]');
+    slot.hidden = !toggle.checked;
+    if (!toggle.checked) dropServerFile(toggle.form);
+  }
+  function setAddGalleryBusy(form, busy) {
+    startImportProgress(form, busy && (form.elements.import_file.files.length > 0 || serverFile(form) !== ''));
+    var submit = form.querySelector('button[type=submit]');
+    if (!submit) return;
+    submit.disabled = busy;
+    submit.textContent = busy ? 'Adding…' : 'Add';
+  }
+  function onAddGalleryResponse(form, e) {
+    if (e.target !== form) return;
+    setAddGalleryBusy(form, false);
+    explainImportFailure('flash-gallery-add', e);
+    reloadWithGalleryFlash('flash-gallery-add', 'gallery-add-dialog', '.flash-ok');
+  }
+  </script>
+
   <dialog id="gallery-rename-dialog">
-    <form id="gallery-rename-form" hx-post="" hx-target="#flash-gallery-rename" hx-swap="innerHTML"
+    <form id="gallery-rename-form" hx-post="" hx-target="#flash-gallery-rename" hx-swap="innerHTML" data-reloads
           hx-on::after-request="onRenameGalleryResponse()">
       <p class="dlg-title">Rename <strong id="gallery-rename-src"></strong>{{template "webui/dialog_x"}}</p>
       <div class="field">
@@ -345,7 +346,7 @@
   </dialog>
 
   <dialog id="gallery-delete-dialog">
-    <form id="gallery-delete-form" hx-post="" hx-target="#flash-gallery-delete" hx-swap="innerHTML"
+    <form id="gallery-delete-form" hx-post="" hx-target="#flash-gallery-delete" hx-swap="innerHTML" data-reloads
           hx-on::after-request="onDeleteGalleryResponse()">
       <p class="dlg-title">Delete gallery <strong id="gallery-delete-src"></strong>?{{template "webui/dialog_x"}}</p>
       <p class="confirm-dialog-danger">The database and thumbnails will be erased.</p>
@@ -383,7 +384,7 @@
   </dialog>
 
   <dialog id="gallery-import-dialog">
-    <form id="gallery-import-form" hx-post="" hx-target="#flash-gallery-import" hx-swap="innerHTML"
+    <form id="gallery-import-form" hx-post="" hx-target="#flash-gallery-import" hx-swap="innerHTML" data-reloads
           hx-encoding="multipart/form-data"
           data-free="{{.DataFree}}"
           hx-on::before-request="if (importFits(this, event, 'file', 'flash-gallery-import')) setImportBusy(this, true)"
@@ -571,12 +572,12 @@
   });
   function reloadKeepingImport() {
     var at = document.activeElement;
-    if (document.querySelector('dialog[open]') || (at && at.matches('input, select, textarea'))) return;
-    writeStash('monbooru_import_flash', {h: document.getElementById('flash-galleries').innerHTML});
+    if (document.querySelector('dialog[open]') || (at && at.matches('input, select, textarea')) || unsavedSections().length) return;
+    writeStash('monbooru_import_flash', {h: document.getElementById('action-flash').innerHTML});
     window.location.reload();
   }
   function importEnded(kind, text) {
-    setFlashText(document.getElementById('flash-galleries'), kind, text);
+    showActionFlash('<div class="flash flash-' + kind + '">' + escapeHTML(text) + '</div>', kind);
     reloadKeepingImport();
   }
   document.body.addEventListener('htmx:responseError', function(e) {
@@ -594,8 +595,7 @@
     startImportProgress(form, busy);
   }
 
-  // A dialog flash matching sel moves to #flash-galleries across the
-  // reload.
+  // A dialog flash matching sel moves to the corner across the reload.
   function reloadWithGalleryFlash(flashId, dialogId, sel) {
     var flash = document.getElementById(flashId);
     if (!flash || !flash.querySelector(sel)) return;
@@ -629,14 +629,12 @@
 
   document.addEventListener('DOMContentLoaded', function() {
     var stash = readStash('monbooru_import_flash', 30000, true);
-    var outer = document.getElementById('flash-galleries');
-    if (stash && stash.h && outer) outer.innerHTML = stash.h;
+    if (stash) showActionFlash(stash.h);
   });
   </script>
 
   <section id="plugins" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Plugins"}}
-    <div id="flash-plugins"></div>
     <div class="settings-sub">
       {{template "partials/plugin_pairing.html" .PluginPairing}}
     </div>
@@ -714,14 +712,12 @@
   <section id="workers" class="settings-section">
     <div class="settings-section-header">
       <h3>Workers</h3>
-      <button type="button" class="btn-sm pair-window-toggle" onclick="document.getElementById('worker-add-dialog').showModal()">Add a worker</button>
+      <button type="button" class="btn-sm pair-window-toggle" onclick="openWorkerAdd()">Add a worker</button>
       {{template "partials/tagger_mode_badge.html" (dict "Provider" .TaggerProvider "None" .Workers.None)}}
     </div>
-    <div id="flash-workers" data-action-flash role="status"></div>
     {{template "partials/tagger_workers.html" .Workers}}
-    {{template "partials/worker_add_dialog.html" .Workers}}
     {{if .LocalRunning}}
-    <form hx-post="/settings/tagger" hx-target="#flash-workers" hx-swap="innerHTML">
+    <form hx-post="/settings/tagger" hx-target="#action-flash" hx-swap="innerHTML">
       <div class="settings-sub">
         <h4>Local worker</h4>
         <div class="settings-cols">
@@ -745,16 +741,16 @@
     </form>
     {{end}}
   </section>
+  {{template "partials/worker_add_dialog.html" .Workers}}
 
   <section id="tagger" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Models"}}
-    <div id="flash-tagger" data-action-flash role="status">{{with .TaggerUnknown}}<div class="flash flash-warn">No tagger named {{.}} here. Install it from {{with $.MLRegistry}}<a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>{{else}}monloader's Registry{{end}}.</div>{{end}}</div>
     {{$rows := .TaggerRows}}{{$others := .OtherModels}}
     {{if not .Workers.None}}
     <div class="settings-sub">
       <div class="sub-with-action">
         <h4>Taggers</h4>
-        <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-target="#flash-tagger" hx-swap="innerHTML">
+        <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-target="#action-flash" hx-swap="innerHTML">
           {{template "partials/range_field.html" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.PrepareParallel "ZeroLabel" "auto"}}
           <button type="submit" class="btn-sm">Save</button>
         </form>
@@ -789,8 +785,7 @@
               <button type="button" class="btn-sm"
                       hx-get="/settings/tagger/{{$r.Name}}/config"
                       hx-target="#tagger-config-{{$r.Name}}-body"
-                      hx-trigger="click once"
-                      onclick="document.getElementById('tagger-config-{{$r.Name}}').showModal()">Configure</button>
+                      onclick="openTaggerConfig('{{$r.Name}}')">Configure</button>
               <span id="tagger-config-summary-{{$r.Name}}" class="field-hint">{{$r.ConfigSummary}}</span>
               {{else}}
               <span class="status-dim">-</span>
@@ -814,10 +809,10 @@
               {{if and $r.Installed (not $r.Malformed)}}
                 {{if $r.Enabled}}
                 <button type="button" class="btn-sm"
-                        hx-post="/settings/tagger/{{$r.Name}}/disable" hx-target="#flash-tagger" hx-swap="innerHTML">Disable</button>
+                        hx-post="/settings/tagger/{{$r.Name}}/disable" hx-target="#action-flash" hx-swap="innerHTML">Disable</button>
                 {{else if and $r.Available (not $r.Withdrawn)}}
                 <button type="button" class="btn-sm btn-success"
-                        hx-post="/settings/tagger/{{$r.Name}}/enable" hx-target="#flash-tagger" hx-swap="innerHTML">Enable</button>
+                        hx-post="/settings/tagger/{{$r.Name}}/enable" hx-target="#action-flash" hx-swap="innerHTML">Enable</button>
                 {{end}}
                 {{template "tagger_reset_button" (dict "Name" $r.Name "Differs" $r.Differs)}}
                 {{if $r.DeleteLines}}
@@ -935,7 +930,7 @@
       </div>
     </dialog>
     {{end}}
-
+  </section>
   <script>
   // Enter would implicitly submit the dialog's config form; the input
   // already searches on its search event.
@@ -1028,6 +1023,11 @@
     btn.click();
   });
 
+  function openTaggerConfig(name) {
+    document.getElementById('tagger-config-' + name + '-body').textContent = 'Loading...';
+    document.getElementById('tagger-config-' + name).showModal();
+  }
+
   function taggerGalAllToggle(cb) {
     var form = cb.closest('form');
     if (!form) return;
@@ -1092,12 +1092,10 @@
     if (table) table.querySelectorAll('tbody tr').forEach(syncThreshRow);
   });
   </script>
-  </section>
 
   <section id="relations" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Relations"}}
-    <div id="flash-relations-settings"></div>
-    <form hx-post="/settings/relations" hx-target="#flash-relations-settings" hx-swap="innerHTML">
+    <form hx-post="/settings/relations" hx-target="#action-flash" hx-swap="innerHTML">
       <div class="settings-cols">
         <div class="settings-sub">
           <h4>Default session order</h4>
@@ -1131,18 +1129,18 @@
 
   <section id="auth" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Authentication"}}
-    <div id="flash-auth"></div>
     <div class="settings-cols">
       {{template "webui/auth_password_section" (dict "AuthEnabled" $cfg.Auth.EnablePassword "HasPassword" (ne $cfg.Auth.PasswordHash "") "Pinned" (or ($cfg.EnvPinned "auth.password_hash") ($cfg.EnvPinned "auth.enable_password")))}}
       <div class="settings-sub">
         <h4>API Tokens</h4>
         <p class="field-hint">For scripts and apps that talk to monbooru.</p>
         {{template "webui/auth_tokens" (dict "Tokens" .Tokens "RevokeNotes" .TokenRevokeNotes)}}
-        <form hx-post="/settings/auth/tokens" hx-target="#flash-auth" hx-swap="innerHTML" style="margin-top:8px"
+        <form hx-post="/settings/auth/tokens" hx-target="#action-flash" hx-swap="innerHTML" style="margin-top:8px"
               hx-on:token-created="this.reset()">
           <input type="text" name="name" placeholder="token name" maxlength="64" required>
           <button type="submit">Create token</button>
         </form>
+        <div id="new-token"></div>
       </div>
     </div>
     <div class="settings-sub" style="margin-top:16px">
@@ -1154,7 +1152,6 @@
 
   <section id="maintenance" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Maintenance" "Hint" "For the current gallery."}}
-    <div id="flash-maintenance"></div>
     <div class="settings-cols">
       <div class="settings-col">
         <div class="settings-sub">
@@ -1231,7 +1228,7 @@
       </div>
     </div>
     <div id="flash-empty-folders"></div>
-
+  </section>
   <script>
   // Delegated: the empty-folder list is swapped in after load.
   function emptyFolderBoxes() {
@@ -1283,13 +1280,12 @@
   function onMaintenanceDialogStarted(id) {
     var flash = document.getElementById(id + '-flash');
     if (!flash.querySelector('.flash-ok')) return;
-    document.getElementById('flash-maintenance').innerHTML = flash.innerHTML;
+    showActionFlash(flash.innerHTML);
     flash.innerHTML = '';
     document.getElementById(id).close();
     refreshJobStatus();
   }
   </script>
-  </section>
 
   <dialog id="apply-dest-dialog">
     <p class="dlg-title">Apply the received-file destination to every image in the gallery{{template "webui/dialog_x"}}</p>
@@ -1334,14 +1330,13 @@
   {{$schedSt := .ScheduleStatus}}
   <section id="schedule" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Schedule"}}
-    <div id="flash-schedule"></div>
     {{template "partials/schedule_status.html" (dict "Status" $schedSt)}}
     {{if $schedSt.LookupInfo}}
     <p class="field-hint">
       {{range $schedSt.LookupInfo}}{{.}} {{end}}<a href="/?q=lookup:due">[see them]</a>
     </p>
     {{end}}
-    <form hx-post="/settings/schedule" hx-target="#flash-schedule" hx-swap="innerHTML">
+    <form hx-post="/settings/schedule" hx-target="#action-flash" hx-swap="innerHTML">
       {{template "schedule_table" .Schedule}}
       <div class="field schedule-when">
         <label for="schedule-time">Run time</label>
@@ -1355,17 +1350,11 @@
       </div>
       <div class="settings-actions">
         <button type="button" hx-post="/settings/schedule/run"
-                hx-target="#flash-schedule" hx-swap="innerHTML">Run now</button>
+                hx-target="#action-flash" hx-swap="innerHTML">Run now</button>
         <button type="submit">Save</button>
       </div>
     </form>
   <script>
-  // Redrawn with the plugin rows, but only for a step that came or went: the
-  // ticks may be half edited.
-  document.body.addEventListener('htmx:oobBeforeSwap', function(e) {
-    var drawn = e.detail.fragment.firstElementChild;
-    if (drawn && e.detail.target.dataset.steps !== undefined && drawn.dataset.steps === e.detail.target.dataset.steps) e.detail.shouldSwap = false;
-  });
   // A switched-off column only dims: a disabled box submits nothing, and
   // the save would read it as unticked.
   document.addEventListener('change', function(e) {
@@ -1440,6 +1429,57 @@
     </div>
     </div>
   </section>
+  <script>
+  var drafts = [];
+  var savedForm = null;
+  function draftKey(form) { return form.id || form.getAttribute('hx-post'); }
+  function holdDrafts(root) {
+    root.querySelectorAll('form').forEach(function(form) {
+      var key = draftKey(form);
+      drafts = drafts.filter(function(d) { return d.key !== key; });
+      if (form === savedForm || form.closest('dialog')) return;
+      Array.from(form.elements).filter(fieldChanged).forEach(function(el) {
+        drafts.push({key: key, name: el.name, value: el.value, box: 'defaultChecked' in el && /checkbox|radio/.test(el.type), checked: el.checked});
+      });
+    });
+  }
+  function restoreDrafts(root) {
+    root.querySelectorAll('form').forEach(function(form) {
+      var key = draftKey(form);
+      drafts.filter(function(d) { return d.key === key; }).forEach(function(d) {
+        var el = Array.from(form.elements).find(function(el) { return el.name === d.name && (!d.box || el.value === d.value); });
+        if (!el || d.box && !d.checked && el.type === 'radio') return;
+        if (d.box) el.checked = d.checked;
+        else el.value = d.value;
+        el.dispatchEvent(new Event(d.box ? 'change' : 'input', {bubbles: true}));
+      });
+      drafts = drafts.filter(function(d) { return d.key !== key; });
+    });
+  }
+  function refreshBlocks(ids) {
+    var open = document.querySelector(ids.map(function(id) { return '#' + id + ' dialog[open]'; }).join(','));
+    if (open) {
+      open.addEventListener('close', function() { refreshBlocks(ids); }, {once: true});
+      return;
+    }
+    htmx.ajax('GET', '/settings', {
+      target: '#' + ids[0], select: '#' + ids[0], swap: 'outerHTML ignoreTitle:true',
+      selectOOB: ids.slice(1).map(function(id) { return '#' + id; }).join(','),
+    });
+  }
+  document.body.addEventListener('settings-changed', function(e) { refreshBlocks(e.detail.blocks); });
+  document.body.addEventListener('htmx:beforeSwap', function(e) {
+    var elt = e.detail.requestConfig && e.detail.requestConfig.elt;
+    savedForm = elt && elt.tagName === 'FORM' && !/flash-err/.test(e.detail.xhr.responseText) ? elt : null;
+    if (e.detail.shouldSwap && e.detail.target.matches('#settings-page *')) holdDrafts(e.detail.target);
+  });
+  document.body.addEventListener('htmx:oobBeforeSwap', function(e) {
+    if (e.detail.shouldSwap && e.detail.target.matches('#settings-page *')) holdDrafts(e.detail.target);
+  });
+  document.body.addEventListener('htmx:load', function(e) {
+    if (drafts.length && e.detail.elt.matches('#settings-page *')) restoreDrafts(e.detail.elt);
+  });
+  </script>
 </div>
 
 {{if .DesktopProfile}}

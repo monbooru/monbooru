@@ -184,7 +184,7 @@ function showActionFlash(html, kind) {
 function timeActionFlash(slot, kind) {
   var token = String(Date.now()) + Math.random();
   slot.dataset.token = token;
-  if (kind === 'err' || /flash-(err|warn)/.test(slot.innerHTML)) return;
+  if (kind === 'err' || /flash-(err|warn)/.test(slot.innerHTML) || slot.querySelector('.flash a')) return;
   setTimeout(function() {
     if (slot.dataset.token === token) slot.innerHTML = '';
   }, 5000);
@@ -193,7 +193,7 @@ function timeActionFlash(slot, kind) {
 ['htmx:afterSwap', 'htmx:oobAfterSwap'].forEach(function(name) {
   document.body.addEventListener(name, function(e) {
     var slot = e.detail && e.detail.target;
-    if (slot && slot.matches && slot.matches('[data-action-flash]') && !slot.querySelector('.flash a')) timeActionFlash(slot);
+    if (slot && slot.matches && slot.matches('[data-action-flash]')) timeActionFlash(slot);
   });
 });
 
@@ -494,11 +494,11 @@ function settleFields(form) {
   });
 }
 
-function unsavedSections() {
+function unsavedSections(sent) {
   var names = [];
   document.querySelectorAll('.settings-section').forEach(function(section) {
     var changed = Array.from(section.querySelectorAll('form')).some(function(form) {
-      return !form.closest('dialog') && Array.from(form.elements).some(fieldChanged);
+      return form !== sent && !form.closest('dialog') && Array.from(form.elements).some(fieldChanged);
     });
     var title = section.querySelector('h3');
     if (changed && title) names.push(title.textContent.trim());
@@ -516,7 +516,7 @@ document.body.addEventListener('htmx:confirm', function(e) {
   if (!e.detail) return;
   var elt = e.detail.elt;
   var ds = elt && elt.dataset ? elt.dataset : {};
-  var unsaved = 'reloads' in ds ? unsavedSections() : [];
+  var unsaved = 'reloads' in ds ? unsavedSections(elt) : [];
   if (!e.detail.question && !unsaved.length) return;
   e.preventDefault();
   var lost = unsaved.length ? 'The unsaved changes in ' + unsaved.join(', ') + ' will be lost.' : '';

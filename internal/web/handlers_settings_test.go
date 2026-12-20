@@ -143,8 +143,8 @@ func TestLocalWorkerToggleKeepsAnEnvPinnedKey(t *testing.T) {
 	w := postHTMXForm(t, srv, "/settings/workers/local/disable", url.Values{})
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Set by MONBOORU_TAGGER_LOCAL_WORKER.")
-	if !srv.cfgSnapshot().Tagger.LocalWorker || w.Header().Get("HX-Refresh") != "" {
-		t.Errorf("local_worker = %v, refresh = %q, want the environment's true kept", srv.cfgSnapshot().Tagger.LocalWorker, w.Header().Get("HX-Refresh"))
+	if !srv.cfgSnapshot().Tagger.LocalWorker || w.Header().Get("HX-Trigger") != "" {
+		t.Errorf("local_worker = %v, trigger = %q, want the environment's true kept", srv.cfgSnapshot().Tagger.LocalWorker, w.Header().Get("HX-Trigger"))
 	}
 }
 

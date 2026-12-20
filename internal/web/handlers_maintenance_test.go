@@ -387,11 +387,11 @@ func TestEmptyFolders_OutcomeGoesToTheSectionFlash(t *testing.T) {
 	wantNotIn(t, listed, `class="flash`)
 
 	removed := postForm(t, srv, "/settings/maintenance/empty-folders/remove", url.Values{"folder": {"listed"}}).Body.String()
-	wantIn(t, removed, `<div id="flash-empty-folders" hx-swap-oob="true"></div>`)
+	wantIn(t, removed, `<div id="flash-empty-folders" hx-swap-oob="innerHTML"></div>`)
 	wantIn(t, removed, "Removed 1 empty folder.")
 
 	none := postForm(t, srv, "/settings/maintenance/empty-folders", url.Values{}).Body.String()
-	wantIn(t, none, `<div id="flash-empty-folders" hx-swap-oob="true"></div>`)
+	wantIn(t, none, `<div id="flash-empty-folders" hx-swap-oob="innerHTML"></div>`)
 	wantIn(t, none, "No empty folders.")
 }
 

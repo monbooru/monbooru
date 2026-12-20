@@ -1727,13 +1727,6 @@ dialog select { max-width: 100%; }
 #settings-page .settings-sub .maintenance-table { margin-bottom: 0; }
 #cat-cleanup-dialog .field-hint { display: block; margin: 2px 0 0; }
 #maintenance .settings-cols > .settings-col { flex-basis: 380px; }
-#flash-maintenance:not(:empty) {
-  position: sticky; top: 0; z-index: 1;
-  background: var(--bg-surface);
-  padding: 8px 0;
-}
-#flash-maintenance .flash { margin: 0; }
-
 section#tagger .tagger-table th:nth-child(1),
 section#tagger .tagger-table td:nth-child(1) { width: 240px; max-width: 240px; }
 section#tagger .tagger-table th:nth-child(2),
@@ -2753,7 +2746,9 @@ dialog input[type="file"] { max-width: 100%; }
 .pm-workers > button { flex: none; align-self: flex-end; margin-left: auto; }
 .pm-worker { flex: none; white-space: nowrap; overflow-wrap: normal; }
 #settings-page .pm-choice .field-hint { display: inline; min-width: 0; margin: 0; }
-.pm-save { padding-left: 78px; margin-top: 4px; }
+.pm-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; max-width: 520px; padding-left: 78px; margin-top: 8px; }
+.pm-save label { flex: 1 1 300px; min-width: 0; margin: 0; }
+.pm-save button { margin-left: auto; }
 #plugins .pm-body .field { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 0 8px; max-width: 520px; margin: 4px 0 0; font-size: 12px; }
 #plugins .pm-body .field label { margin-bottom: 0; color: var(--fg-dim); }
 #plugins .pm-body .field input[type="text"] { max-width: none; }
@@ -2766,6 +2761,7 @@ dialog input[type="file"] { max-width: 100%; }
   #plugin-rows tr > td:is(.pl-what, .pl-more-cell, .cell-action):nth-child(n) { grid-column: 1 / -1; margin: 4px 0 0; }
   #plugin-rows tr > td.cell-action:nth-child(n) { order: 1; }
   .plugin-list .worker-actions { flex-wrap: wrap; }
+  .pm-save { padding-left: 0; }
   .pl-desc, .pl-more > summary { text-wrap: wrap; }
   .pm-seg { white-space: normal; }
   .pm-place { min-width: 0; }

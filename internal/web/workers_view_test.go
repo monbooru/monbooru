@@ -78,7 +78,7 @@ func TestWorkersHaveTheirSectionBeforeAutoTagger(t *testing.T) {
 	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: fakeWorker(t, "cuda", "wd-swinv2").URL, Token: "tok"})
 	_, page := getBody(t, srv, "/settings")
 	order := []string{`<a href="#plugins">`, `<a href="#workers">Workers<span id="settings-worker-count"`, `<a href="#tagger">Models</a>`,
-		`<section id="workers"`, `showModal()">Add a worker</button>`, `id="tagger-mode-badge"`, `id="tagger-workers"`,
+		`<section id="workers"`, `openWorkerAdd()">Add a worker</button>`, `id="tagger-mode-badge"`, `id="tagger-workers"`,
 		`<section id="tagger"`, `name="prepare_parallel"`, `<table class="tagger-table`}
 	at := 0
 	for _, want := range order {
@@ -125,8 +125,10 @@ func TestALocalWorkerTurnedOffOffersToEnable(t *testing.T) {
 	}
 
 	w := postForm(t, srv, "/settings/workers/local/enable", url.Values{})
-	if w.Header().Get("HX-Refresh") != "true" || !srv.cfgSnapshot().Tagger.LocalWorker {
-		t.Errorf("enable: refresh %q, local_worker %v", w.Header().Get("HX-Refresh"), srv.cfgSnapshot().Tagger.LocalWorker)
+	wantIn(t, w.Body.String(), "Local worker enabled.")
+	wantIn(t, w.Header().Get("HX-Trigger"), "settings-changed")
+	if !srv.cfgSnapshot().Tagger.LocalWorker {
+		t.Error("enable left local_worker off")
 	}
 	_ = postForm(t, srv, "/settings/workers/local/disable", url.Values{})
 	if srv.cfgSnapshot().Tagger.LocalWorker {

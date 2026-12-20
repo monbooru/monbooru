@@ -48,7 +48,7 @@ func TestTaggerDeleteOnAWorkerKeepsTheEntryWhileAnotherHoldsIt(t *testing.T) {
 	}
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}})
-	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from NAS.")
+	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from NAS.")
 	if d := ws[0].Fake().Deletes; len(d) != 1 {
 		t.Errorf("NAS deletes = %v", d)
 	}
@@ -59,7 +59,7 @@ func TestTaggerDeleteOnAWorkerKeepsTheEntryWhileAnotherHoldsIt(t *testing.T) {
 		t.Errorf("box, now the last copy, reads %+v", l)
 	}
 	w = postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"box"}})
-	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from box and turned off.")
+	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from box and turned off.")
 	if got := srv.cfgSnapshot().Tagger.Taggers; len(got) != 0 {
 		t.Errorf("taggers = %v, want the entry gone with the last copy", got)
 	}
@@ -88,7 +88,7 @@ func TestTaggerDeleteOfTheLastWorkingCopyTurnsTheTaggerOff(t *testing.T) {
 	}
 
 	w = postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}})
-	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from NAS and turned off.")
+	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from NAS and turned off.")
 	got := srv.cfgSnapshot().Tagger.Taggers
 	if len(got) != 1 || got[0].Enabled || got[0].ConfidenceThreshold != 0.5 {
 		t.Errorf("taggers = %+v, want wd-swinv2 kept, turned off, while box holds a copy", got)
@@ -158,9 +158,7 @@ func TestTaggerDeleteOnThisMachineWorksWithTheLocalWorkerOff(t *testing.T) {
 		t.Fatalf("lines = %+v, want this machine's folder offered", lines)
 	}
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {tagger.LocalWorker}})
-	if w.Header().Get("HX-Refresh") != "true" {
-		t.Fatalf("delete: %s", w.Body.String())
-	}
+	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from local.")
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the folder survived: %v", err)
 	}

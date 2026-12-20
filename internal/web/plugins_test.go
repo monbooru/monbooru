@@ -1115,7 +1115,7 @@ func TestAPluginChangeThatCannotBeSavedSaysSo(t *testing.T) {
 		"resume":  {"/settings/plugins/peer/pause", url.Values{"paused": {"0"}}, "Could not save: "},
 		"start":   {"/settings/plugins/dropped/start", url.Values{}, "Could not save: "},
 		"stop":    {"/settings/plugins/dropped/stop", url.Values{}, "dropped is stopped, but that could not be saved: "},
-		"install": {"/settings/plugins/monloader/install", url.Values{"allow_install": {"1"}}, "Could not save: "},
+		"install": {"/settings/monloader", url.Values{"install_drawn": {"1"}, "allow_install": {"on"}}, "Could not save: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := newTestServer(t)

@@ -111,7 +111,7 @@ func TestAddAWorkerByAddressOnceItAnswersWithItsToken(t *testing.T) {
 		t.Helper()
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {url_}, "token": {token}, "gateway_token": {""}})
 		mustCode(t, w, http.StatusOK)
-		if w.Header().Get("HX-Refresh") == "true" {
+		if w.Header().Get("HX-Trigger") != "" {
 			return ""
 		}
 		return w.Body.String()
@@ -159,7 +159,7 @@ func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
 	other := workerOffer(t, srv, p, "laptop")
 	for _, name := range []string{"rented", "rented-too"} {
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {addr}, "token": {"tok"}})
-		if w.Header().Get("HX-Refresh") != "true" {
+		if !strings.Contains(w.Body.String(), name+" added.") {
 			t.Fatalf("add %s: %s", name, w.Body.String())
 		}
 	}
@@ -286,9 +286,7 @@ func TestAnOnDemandWorkerAddedByAddressCanBeNamedAtOnce(t *testing.T) {
 	srv.pool = tagger.CurrentPool()
 	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"tok"}, "on_demand": {"on"}})
 	mustCode(t, w, http.StatusOK)
-	if w.Header().Get("HX-Refresh") != "true" {
-		t.Fatalf("add: %s", w.Body.String())
-	}
+	wantIn(t, w.Body.String(), "rented added.")
 	_, body := getBody(t, srv, "/")
 	wantIn(t, workerBox(t, body, "rented"), `data-holds="wd14"`)
 }

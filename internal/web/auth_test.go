@@ -889,6 +889,7 @@ func TestACreatedTokenResetsItsFormThroughAnEvent(t *testing.T) {
 	if trig := w.Header().Get("HX-Trigger"); trig != "token-created" {
 		t.Errorf("HX-Trigger = %q, want token-created", trig)
 	}
+	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Token ci created.</div><div hx-swap-oob="beforeend:#new-token"><p class="field-hint"><strong>ci</strong></p>`)
 	wantIn(t, w.Body.String(), "Token generated")
 	wantNotIn(t, w.Body.String(), "<script")
 }

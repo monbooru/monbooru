@@ -120,7 +120,7 @@
   <div id="flash-tagger-config-{{.Name}}">{{if .OverlayErr}}<div class="flash flash-err">dispatch.json cannot be read, so mapping edits are refused: {{.OverlayErr}}</div>{{end}}</div>
   <div class="dialog-actions">
     <button type="submit">Save</button>
-    <button type="button" onclick="this.closest('dialog').close()">Close</button>
+    <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
   </div>
 </form>
 {{end}}
@@ -153,7 +153,7 @@
 
 {{define "tagger_reset_button"}}<span id="tagger-reset-{{.Name}}" class="tagger-reset-slot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .Differs}}
   <button type="button" class="btn-sm"
-          hx-post="/settings/tagger/{{.Name}}/reset" hx-target="#flash-tagger" hx-swap="innerHTML"
+          hx-post="/settings/tagger/{{.Name}}/reset" hx-target="#action-flash" hx-swap="innerHTML"
           hx-confirm="Reset tagger {{.Name}} to stock?"
           data-confirm-danger="Thresholds, gallery scope and custom mapping rules will be discarded."
           data-confirm-ok="Reset">Reset</button>

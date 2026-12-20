@@ -68,10 +68,8 @@ func TestSettingsTaggerDeletePost_RemovesTheFolderAndTheEntry(t *testing.T) {
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from local.")
-	if w.Header().Get("HX-Refresh") != "true" {
-		t.Error("the delete no longer refreshes the page")
-	}
+	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from local.")
+	wantIn(t, w.Header().Get("HX-Trigger"), `"settings-changed":{"blocks":["tagger","schedule-table","tagger-workers","plugin-rows"]}`)
 
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the model folder survived, stat err = %v", err)
@@ -290,7 +288,7 @@ func TestSettingsTaggerDeletePost_DeletesAnEnabledTaggersLastCopy(t *testing.T) 
 
 	w := postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Header().Get("HX-Trigger"), "Tagger wd-swinv2 deleted from local and turned off.")
+	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from local and turned off.")
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the folder survived: %v", err)
 	}

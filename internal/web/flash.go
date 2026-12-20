@@ -39,6 +39,15 @@ func externalErr(w http.ResponseWriter, r *http.Request, msg string, code int) {
 	hxErr(w, r, msg, msg, code)
 }
 
+func setSettingsChanged(w http.ResponseWriter, dialogID string, blocks ...string) {
+	triggers := map[string]any{"settings-changed": map[string]any{"blocks": blocks}}
+	if dialogID != "" {
+		triggers["token-saved"] = map[string]any{"dialog": dialogID}
+	}
+	payload, _ := json.Marshal(triggers)
+	w.Header().Set("HX-Trigger", string(payload))
+}
+
 func setDialogSavedTrigger(w http.ResponseWriter, event, dialogID string) {
 	payload, _ := json.Marshal(map[string]any{event: map[string]any{"dialog": dialogID}})
 	w.Header().Set("HX-Trigger", string(payload))

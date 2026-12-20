@@ -159,7 +159,7 @@ func (s *Server) pluginSettingsPost(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("plugins: settings of %s saved from %s", name, session.ClientIP(r))
 	go s.sendSettings(name)
 	setDialogSavedTrigger(w, "token-saved", "plugin-dialog")
-	writeFlashOOB(w, "flash-plugins", "ok", "Settings of "+name+" saved.")
+	writeActionFlash(w, "ok", "Settings of "+name+" saved.")
 }
 
 // readSettings reads the form, or says which field it cannot take.

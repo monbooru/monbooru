@@ -328,7 +328,7 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(named) == 0 {
 			w.Header().Set("HX-Reswap", "none")
-			writeFlashOOB(w, "flash-plugins", "err", "Tick a worker.")
+			writeActionFlash(w, "err", "Tick a worker.")
 			return
 		}
 	}
@@ -344,10 +344,11 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		s.pluginSettled(w, r, name, "was not changed", err)
+		s.renderPluginRows(w, r, false)
+		writeActionFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("plugins: %s runs on %s, from %s", name, cmp.Or(strings.Join(named, ", "), "any worker"), session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
-	writeFlashOOB(w, "flash-plugins", "ok", "Saved.")
+	writeActionFlash(w, "ok", "Saved.")
 }

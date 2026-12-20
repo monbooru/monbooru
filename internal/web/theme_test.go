@@ -473,8 +473,8 @@ func TestThemeSwitchPersistsAndRefuses(t *testing.T) {
 	if srv.cfg.Server.Theme != "light" {
 		t.Errorf("theme = %q", srv.cfg.Server.Theme)
 	}
-	if rr := post("nope"); rr.Code != http.StatusOK || rr.Header().Get("HX-Retarget") != "#flash-plugins" || rr.Header().Get("HX-Reswap") != "innerHTML" {
-		t.Errorf("unknown theme = %d %v, want a 200 flash in the plugins section", rr.Code, rr.Header())
+	if rr := post("nope"); rr.Code != http.StatusOK || rr.Header().Get("HX-Retarget") != "#action-flash" || rr.Header().Get("HX-Reswap") != "innerHTML" {
+		t.Errorf("unknown theme = %d %v, want a 200 flash in the corner", rr.Code, rr.Header())
 	} else {
 		wantIn(t, rr.Body.String(), `<div class="flash flash-err">No theme named nope.</div>`)
 	}
@@ -685,7 +685,7 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 		t.Errorf("dusk.css stays: %v", err)
 	}
 	for _, name := range []string{"aurora", "light", "dark"} {
-		if rr := post(name); rr.Header().Get("HX-Retarget") != "#flash-plugins" {
+		if rr := post(name); rr.Header().Get("HX-Retarget") != "#action-flash" {
 			t.Errorf("removing %s was not refused: %d %q", name, rr.Code, rr.Body.String())
 		}
 	}

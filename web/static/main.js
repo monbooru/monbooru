@@ -3362,7 +3362,7 @@ function fillingPluginForm(host) { return !!host.querySelector('.plugin-form:is(
 // A link takes longer to follow than a flash lasts: it stays until a click.
 function holdLinkedFlash() {
   var slot = document.querySelector('[data-action-flash]');
-  if (slot && slot.querySelector('.flash a')) slot.dataset.token = '';
+  if (slot && slot.querySelector('.flash :is(a, [data-import-running])')) slot.dataset.token = '';
 }
 document.addEventListener('DOMContentLoaded', holdLinkedFlash);
 

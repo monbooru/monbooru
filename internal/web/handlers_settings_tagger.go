@@ -294,6 +294,12 @@ func (s *Server) settingsTaggerJobsPost(w http.ResponseWriter, r *http.Request) 
 	writeInlineFlash(w, "ok", "Saved.")
 }
 
+var (
+	taggerBlocks = []string{"tagger", "schedule-table"}
+	modelBlocks  = []string{"tagger", "schedule-table", "tagger-workers", "plugin-rows"}
+	workerBlocks = []string{"tagger", "schedule-table", "workers", "plugin-rows"}
+)
+
 func (s *Server) settingsTaggerEnablePost(w http.ResponseWriter, r *http.Request) {
 	s.applyTaggerEnabled(w, strings.TrimSpace(r.PathValue("name")), true)
 }
@@ -336,9 +342,8 @@ func (s *Server) applyTaggerEnabled(w http.ResponseWriter, name string, enabled 
 		verb = "disabled"
 	}
 	logx.Infof("settings: tagger %q %s", name, verb)
-	// A header flash: the refresh discards an inline body before it paints.
-	setFlashHeader(w, "Tagger "+name+" "+verb+".", "ok", nil)
-	w.Header().Set("HX-Refresh", "true")
+	setSettingsChanged(w, "", taggerBlocks...)
+	writeInlineFlash(w, "ok", "Tagger "+name+" "+verb+".")
 }
 
 func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request) {
@@ -768,8 +773,8 @@ func (s *Server) settingsTaggerConfigPost(w http.ResponseWriter, r *http.Request
 	}
 	logx.Infof("settings: tagger %q config updated (global=%.2f, %d threshold overrides, %d top-K overrides, %d disabled, all_galleries=%t)",
 		name, global, len(overrides), len(topK), len(disabled), galleries == nil)
-	setFlashHeader(w, "Tagger "+name+" configuration saved.", "ok", nil)
-	w.Header().Set("HX-Refresh", "true")
+	setSettingsChanged(w, "tagger-config-"+name, taggerBlocks...)
+	writeActionFlash(w, "ok", "Tagger "+name+" configuration saved.")
 }
 
 func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request) {
@@ -795,8 +800,8 @@ func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	logx.Infof("settings: tagger %q reset to stock", name)
-	setFlashHeader(w, "Tagger "+name+" reset to stock.", "ok", nil)
-	w.Header().Set("HX-Refresh", "true")
+	setSettingsChanged(w, "", taggerBlocks...)
+	writeInlineFlash(w, "ok", "Tagger "+name+" reset to stock.")
 }
 
 // Through discovery: a tagger a worker holds may have no entry yet, and
@@ -1006,8 +1011,8 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 	} else {
 		logx.Infof("settings: tagger %q deleted from %s", name, on)
 	}
-	setFlashHeader(w, msg, "ok", nil)
-	w.Header().Set("HX-Refresh", "true")
+	setSettingsChanged(w, "model-delete-"+name, modelBlocks...)
+	writeActionFlash(w, "ok", msg)
 }
 
 // deleteRefused says why the model name stays on the worker on.

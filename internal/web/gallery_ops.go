@@ -250,6 +250,7 @@ func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Reques
 		writeInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s.", oldName, newName)+notes)
 		return
 	}
+	setFlashHeader(w, fmt.Sprintf("Renamed %s to %s.", oldName, newName), "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 }
 
@@ -273,6 +274,7 @@ func (s *Server) settingsGalleryDeletePost(w http.ResponseWriter, r *http.Reques
 		writeInlineFlash(w, "ok", fmt.Sprintf("Deleted %s. Kept what it leaves out: %s.", name, library.KeptList(kept)))
 		return
 	}
+	setFlashHeader(w, "Deleted "+name+".", "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 }
 
@@ -282,7 +284,8 @@ func (s *Server) settingsGalleryDefaultPost(w http.ResponseWriter, r *http.Reque
 		writeInlineFlash(w, "err", err.Error())
 		return
 	}
-	w.Header().Set("HX-Refresh", "true")
+	setSettingsChanged(w, "", "galleries")
+	writeInlineFlash(w, "ok", name+" is the default gallery.")
 }
 
 type setHost struct{ s *Server }

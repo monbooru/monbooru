@@ -17,16 +17,27 @@ import (
 
 func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
 	srv := newTestServer(t)
-	if w := postForm(t, srv, "/settings/plugins/monloader/install", url.Values{"allow_install": {"1"}}); w.Code != http.StatusConflict {
-		t.Errorf("unpaired: %d, want 409", w.Code)
+	tick := url.Values{"monloader_url": {"http://loader:8456"}, "install_drawn": {"1"}, "allow_install": {"on"}}
+	wantIn(t, postForm(t, srv, "/settings/monloader", tick).Body.String(), "monloader is not paired.")
+	if srv.cfg.Server.MonloaderURL != "" {
+		t.Error("a refused save kept the address")
 	}
 	pairPeer(srv, "monloader")
-	w := postForm(t, srv, "/settings/plugins/monloader/install", url.Values{"allow_install": {"1"}})
+	w := postForm(t, srv, "/settings/monloader", tick)
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), `id="monloader-allow-install" checked`)
 	if !srv.cfg.Monloader.AllowInstall {
 		t.Fatal("the switch is not saved")
 	}
+	postForm(t, srv, "/settings/monloader", url.Values{})
+	if !srv.cfg.Monloader.AllowInstall {
+		t.Error("a form that did not draw the switch turned it off")
+	}
+	postForm(t, srv, "/settings/monloader", url.Values{"install_drawn": {"1"}})
+	if srv.cfg.Monloader.AllowInstall {
+		t.Error("the switch does not go off")
+	}
+	postForm(t, srv, "/settings/monloader", tick)
 	pairPeer(srv, "monloader")
 	if !srv.cfg.Monloader.AllowInstall {
 		t.Error("pairing again over a standing pairing cleared the switch")
@@ -151,8 +162,8 @@ func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
 	wantNotIn(t, do(srv, "GET", "/settings?tagger=wd-swinv2&panel=mappings&q=smile").Body.String(), "No tagger named")
 	body := do(srv, "GET", "/settings?tagger=joytag&panel=mappings&q=smile").Body.String()
 	wantIn(t, body, flash+"monloader's Registry.")
-	if i, j := strings.Index(body, `id="flash-tagger"`), strings.Index(body, flash); i < 0 || j < i || strings.Contains(body[i:j], "</div>") {
-		t.Error("the flash is not in the Models section's flash slot")
+	if i, j := strings.Index(body, `id="action-flash"`), strings.Index(body, flash); i < 0 || j < i || strings.Contains(body[i:j], "</div>") {
+		t.Error("the flash is not in the corner")
 	}
 	pairPeer(srv, "monloader")
 	srv.cfg.Monloader.APIURL = stub.URL

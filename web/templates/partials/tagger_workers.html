@@ -109,8 +109,16 @@
   </form>
 </dialog>
 <script>
+function openWorkerAdd() {
+  var dlg = document.getElementById('worker-add-dialog');
+  dlg.querySelector('form').reset();
+  dlg.querySelector('input[name=worker_add_way][value=pair]').checked = true;
+  workerAddWay(dlg);
+  clearSlots('worker-add-flash');
+  dlg.showModal();
+}
 function workerAddWay(group) {
-  var way = group.querySelector('input:checked').value;
+  var way = group.querySelector('input[name=worker_add_way]:checked').value;
   document.querySelectorAll('#worker-add-dialog [data-worker-way]').forEach(function(el) {
     el.hidden = el.dataset.workerWay !== way;
   });

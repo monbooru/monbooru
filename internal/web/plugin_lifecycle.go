@@ -277,7 +277,7 @@ func (s *Server) pluginEnable(w http.ResponseWriter, r *http.Request, name strin
 	if err == nil {
 		logx.Infof("plugins: started %s from %s", name, session.ClientIP(r))
 	}
-	s.pluginSettled(w, r, name, "could not start", err)
+	s.pluginSettled(w, r, name, "enabled", "could not start", err)
 }
 
 func (s *Server) pluginRestart(w http.ResponseWriter, r *http.Request) {
@@ -287,18 +287,18 @@ func (s *Server) pluginRestart(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	err := s.restartPlugin(name)
 	logx.Infof("plugins: restarted %s from %s", name, session.ClientIP(r))
-	s.pluginSettled(w, r, name, "could not restart", err)
+	s.pluginSettled(w, r, name, "restarted", "could not restart", err)
 }
 
-// pluginSettled redraws what a change of a plugin's state shows in, with a
-// flash when it failed.
-func (s *Server) pluginSettled(w http.ResponseWriter, r *http.Request, name, failed string, err error) {
+// pluginSettled redraws what a change of a plugin's state shows in, and says
+// how it ended.
+func (s *Server) pluginSettled(w http.ResponseWriter, r *http.Request, name, done, failed string, err error) {
 	s.renderPluginRows(w, r, false)
 	s.renderAuthTokensOOB(w, r)
 	if err != nil {
 		logx.Warnf("plugins: %s %s: %v", name, failed, err)
-		writeFlashOOB(w, "flash-plugins", "err", name+" "+failed+": "+err.Error()+".")
+		writeActionFlash(w, "err", name+" "+failed+": "+err.Error()+".")
 		return
 	}
-	writeFlashOOB(w, "flash-plugins", "", "")
+	writeActionFlash(w, "ok", name+" "+done+".")
 }

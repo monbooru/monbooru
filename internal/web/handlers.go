@@ -97,7 +97,11 @@ func writeFlashOOB(w http.ResponseWriter, id, kind, text string) {
 		kind = cmp.Or(kind, "ok")
 		body = `<div class="flash flash-` + kind + `">` + html.EscapeString(text) + `</div>`
 	}
-	_, _ = w.Write([]byte(`<div id="` + id + `" hx-swap-oob="true">` + body + `</div>`))
+	_, _ = w.Write([]byte(`<div id="` + id + `" hx-swap-oob="innerHTML">` + body + `</div>`))
+}
+
+func writeActionFlash(w http.ResponseWriter, kind, text string) {
+	writeFlashOOB(w, "action-flash", kind, text)
 }
 
 func (s *Server) notFoundHandler(w http.ResponseWriter, r *http.Request) {

@@ -41,7 +41,7 @@ func TestAModelThatIsNoTaggerIsDeletedFromOneWorker(t *testing.T) {
 	wantIn(t, dialog, `data-confirm-danger="The upscale plugin uses it."`)
 
 	w := postForm(t, srv, "/settings/workers/box/models/realesrgan-x4/remove", url.Values{})
-	wantIn(t, w.Header().Get("HX-Trigger"), "realesrgan-x4 deleted from box.")
+	wantIn(t, w.Body.String(), "realesrgan-x4 deleted from box.")
 	row, dialog = otherModelHTML(t, srv, x4)
 	wantIn(t, row, `data-label="Workers">attic<`)
 	wantNotIn(t, dialog, "/settings/workers/box/")

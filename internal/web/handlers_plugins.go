@@ -169,27 +169,6 @@ func peerSummary(scopes []string, buttons int) []string {
 	return out
 }
 
-func (s *Server) monloaderInstallPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
-		return
-	}
-	allow := r.FormValue("allow_install") == "1"
-	if allow && !s.pairedWith(monloader.App) {
-		http.Error(w, "monloader is not paired", http.StatusConflict)
-		return
-	}
-	if err := s.withConfig(func(c *config.Config) error {
-		c.Monloader.AllowInstall = allow
-		return nil
-	}); err != nil {
-		s.renderPluginRows(w, r, false)
-		writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+err.Error())
-		return
-	}
-	logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
-	s.renderPluginRows(w, r, false)
-}
-
 func peerConn(paused bool, probe string) string {
 	if paused {
 		return peer.ConnPaused
@@ -349,10 +328,11 @@ func (s *Server) pluginPairDeny(w http.ResponseWriter, r *http.Request) {
 	req, _ := s.pairs.Get(r.PathValue("id"))
 	s.pairs.SetState(r.PathValue("id"), pairing.Denied)
 	if req.App == contract.AppMonworker {
-		s.workerPairDecided(w, pairing.Denied, "")
+		s.workerPairDecided(w, "ok", req.WorkerName()+" denied.")
 		return
 	}
 	s.renderTemplate(w, "partials/plugin_pairing.html", s.pairViewData())
+	writeActionFlash(w, "ok", cmp.Or(req.App, "Request")+" denied.")
 }
 
 func (s *Server) pluginPairRemove(w http.ResponseWriter, r *http.Request) {
@@ -366,10 +346,13 @@ func (s *Server) pluginPairRemove(w http.ResponseWriter, r *http.Request) {
 	panel := s.pairViewData()
 	panel["OOB"] = true
 	s.renderTemplate(w, "partials/plugin_pairing.html", panel)
-	if saveErr != nil {
-		writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+saveErr.Error())
-	} else if notifyErr != nil {
-		writeFlashOOB(w, "flash-plugins", "warn", "Removed here, but could not reach "+name+" - remove the pairing there too.")
+	switch {
+	case saveErr != nil:
+		writeActionFlash(w, "err", "Could not save: "+saveErr.Error())
+	case notifyErr != nil:
+		writeActionFlash(w, "warn", "Removed here, but could not reach "+name+" - remove the pairing there too.")
+	default:
+		writeActionFlash(w, "ok", name+" removed.")
 	}
 }
 
@@ -413,14 +396,16 @@ func (s *Server) pluginPause(w http.ResponseWriter, r *http.Request) {
 	paused := r.FormValue("paused") == "1"
 	if err := s.setPluginPaused(name, paused); err != nil {
 		s.renderPluginRows(w, r, false)
-		writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+err.Error())
+		writeActionFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
-	logx.Infof("plugins: %s %s from %s", name, map[bool]string{true: "paused", false: "resumed"}[paused], session.ClientIP(r))
+	state := map[bool]string{true: "paused", false: "resumed"}[paused]
+	logx.Infof("plugins: %s %s from %s", name, state, session.ClientIP(r))
 	if !paused {
 		go s.sendSettings(name)
 	}
 	s.renderPluginRows(w, r, false)
+	writeActionFlash(w, "ok", name+" "+state+".")
 }
 
 func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
@@ -430,29 +415,32 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.effective(r.PathValue("name"))
 	if ok && p.Installed && s.signed.Withdraws("plugins", p.Name) {
 		s.renderPluginRows(w, r, false)
-		writeFlashOOB(w, "flash-plugins", "err", p.Name+" is "+contract.ReasonWithdrawn+".")
+		writeActionFlash(w, "err", p.Name+" is "+contract.ReasonWithdrawn+".")
 		return
 	}
 	if ok && p.Contract2() {
 		s.pluginEnable(w, r, p.Name)
 		return
 	}
-	if ok && p.Installed {
-		if err := s.caseTwin(p.Name); err != nil {
-			s.renderPluginRows(w, r, false)
-			writeFlashOOB(w, "flash-plugins", "err", p.Name+" could not start: "+err.Error()+".")
-			return
-		}
-		s.dropApproval(p)
-		if err := s.setPluginEnabled(p.Name, true); err != nil {
-			s.renderPluginRows(w, r, false)
-			writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+err.Error())
-			return
-		}
-		s.peers.Run(p)
-		logx.Infof("plugins: started %s from %s", p.Name, session.ClientIP(r))
+	if !ok || !p.Installed {
+		s.renderPluginRows(w, r, false)
+		return
 	}
+	if err := s.caseTwin(p.Name); err != nil {
+		s.renderPluginRows(w, r, false)
+		writeActionFlash(w, "err", p.Name+" could not start: "+err.Error()+".")
+		return
+	}
+	s.dropApproval(p)
+	if err := s.setPluginEnabled(p.Name, true); err != nil {
+		s.renderPluginRows(w, r, false)
+		writeActionFlash(w, "err", "Could not save: "+err.Error())
+		return
+	}
+	s.peers.Run(p)
+	logx.Infof("plugins: started %s from %s", p.Name, session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
+	writeActionFlash(w, "ok", p.Name+" enabled.")
 }
 
 func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
@@ -464,7 +452,7 @@ func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
 	if ok && p.Contract2() || s.ownsToken(name) {
 		err := s.disablePlugin(name)
 		logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
-		s.pluginSettled(w, r, name, "is stopped, but that could not be saved", err)
+		s.pluginSettled(w, r, name, "disabled", "is stopped, but that could not be saved", err)
 		return
 	}
 	var err error
@@ -475,8 +463,10 @@ func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
 	if err != nil {
-		writeFlashOOB(w, "flash-plugins", "err", name+" is stopped, but that could not be saved: "+err.Error()+".")
+		writeActionFlash(w, "err", name+" is stopped, but that could not be saved: "+err.Error()+".")
+		return
 	}
+	writeActionFlash(w, "ok", name+" disabled.")
 }
 
 func (s *Server) setPluginEnabled(name string, enabled bool) error {

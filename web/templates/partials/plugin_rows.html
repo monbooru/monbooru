@@ -55,25 +55,25 @@
         <div class="pm-body">
           {{if .Address}}<div class="pm-line"><span class="peer-label">address</span><code class="peer-address">{{.Address}}</code></div>{{end}}
           {{if .Companion}}
-          <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#flash-plugins" hx-swap="innerHTML">
+          <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#action-flash" hx-swap="innerHTML">
             <div class="field">
               <label for="monloader_api_url">API URL</label>
-              <input type="text" name="api_url" id="monloader_api_url" value="{{.APIURL}}" hx-preserve="true" placeholder="auto-detected from pairing"{{if .APIURLPinned}} disabled{{end}}>
+              <input type="text" name="api_url" id="monloader_api_url" value="{{.APIURL}}" placeholder="auto-detected from pairing"{{if .APIURLPinned}} disabled{{end}}>
               {{if .APIURLPinned}}<span class="field-hint">Set by {{.APIURLPinned}} in the environment.</span>{{end}}
             </div>
             <div class="field">
               <label for="monloader_url">Web URL</label>
-              <input type="text" name="monloader_url" id="monloader_url" value="{{.WebURL}}" hx-preserve="true" placeholder="{{.WebURLHint}}"{{if .WebURLPinned}} disabled{{end}}>
+              <input type="text" name="monloader_url" id="monloader_url" value="{{.WebURL}}" placeholder="{{.WebURLHint}}"{{if .WebURLPinned}} disabled{{end}}>
               {{if .WebURLPinned}}<span class="field-hint">Set by {{.WebURLPinned}} in the environment.</span>{{end}}
             </div>
-            <div class="pm-save"><button type="submit" class="btn-sm">Save</button></div>
+            <div class="pm-save">
+              {{if and .Paired .InstallOffered}}
+              <input type="hidden" name="install_drawn" value="1">
+              <label class="checkbox-inline"><input type="checkbox" name="allow_install" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> can install plugins, themes and models from the monbooru registry</label>
+              {{end}}
+              <button type="submit" class="btn-sm">Save</button>
+            </div>
           </form>
-          {{if and .Paired .InstallOffered}}
-          <form hx-post="/settings/plugins/monloader/install" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change" class="pm-line">
-            <input type="hidden" name="allow_install" value="{{if .AllowInstall}}0{{else}}1{{end}}">
-            <label class="checkbox-inline"><input type="checkbox" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> can install plugins, themes and models from the monbooru registry</label>
-          </form>
-          {{end}}
           {{end}}
           {{if .Buttons}}<div class="pm-line"><span class="peer-label">buttons</span><span>{{template "partials/plugin_button_decl.html" .Buttons}}</span></div>{{end}}
           {{with .Command}}<div class="pm-line"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}

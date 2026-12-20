@@ -383,13 +383,13 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	isWorker := req.App == contract.AppMonworker
 	if isWorker && s.addedByAddress(req.WorkerName()) {
-		s.workerPairDecided(w, pairing.Pending, req.WorkerName()+" is already listed, added by address; pairing not completed. Remove it first, or start this worker with another MONWORKER_NAME.")
+		s.workerPairDecided(w, "warn", req.WorkerName()+" is already listed, added by address; pairing not completed. Remove it first, or start this worker with another MONWORKER_NAME.")
 		return
 	}
 	if !companionApp(req.App) {
 		if err := s.caseTwin(req.App); err != nil {
 			s.renderTemplate(w, "partials/plugin_pairing.html", s.pairViewData())
-			writeFlashOOB(w, "flash-plugins", "warn", req.App+": "+err.Error()+"; pairing not completed.")
+			writeActionFlash(w, "warn", req.App+": "+err.Error()+"; pairing not completed.")
 			return
 		}
 	}
@@ -407,21 +407,21 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 			msg = req.App + " is unreachable at " + base + "; pairing not completed. Check the api url and that it is running."
 		}
 		if isWorker {
-			s.workerPairDecided(w, pairing.Pending, msg)
+			s.workerPairDecided(w, "warn", msg)
 			return
 		}
 		s.renderTemplate(w, "partials/plugin_pairing.html", s.pairViewData())
-		writeFlashOOB(w, "flash-plugins", "warn", msg)
+		writeActionFlash(w, "warn", msg)
 		return
 	}
 	s.pairs.SetState(id, pairing.Approved)
 	logx.Infof("pairing: approved request %s from %s", id, session.ClientIP(r))
 	if isWorker {
-		s.workerPairDecided(w, pairing.Approved, "")
+		s.workerPairDecided(w, "ok", req.WorkerName()+" approved.")
 		return
 	}
 	s.renderTemplate(w, "partials/plugin_pairing.html", s.pairViewData())
-	writeFlashOOB(w, "flash-plugins", "", "")
+	writeActionFlash(w, "ok", req.App+" approved.")
 	s.renderPluginRows(w, r, true)
 }
 

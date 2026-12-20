@@ -207,7 +207,9 @@ func (s *Server) pairWindowPost(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
 	}
+	msg := "Pairings closed."
 	if r.FormValue("open") == "1" {
+		msg = "Accepting pairings for 10 minutes."
 		s.win.open(pairWindowLength)
 		logx.Infof("pairing: window opened for %s from %s", pairWindowLength, session.ClientIP(r))
 		s.approveWaiting(r.Context())
@@ -216,6 +218,7 @@ func (s *Server) pairWindowPost(w http.ResponseWriter, r *http.Request) {
 		logx.Infof("pairing: window closed from %s", session.ClientIP(r))
 	}
 	s.renderTemplate(w, "partials/plugin_pairing.html", s.pairViewData())
+	writeActionFlash(w, "ok", msg)
 }
 
 // The first minutes of a new install, so the peers started beside it
