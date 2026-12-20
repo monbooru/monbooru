@@ -246,8 +246,7 @@ func keepEvents(t *testing.T, srv *Server) (one, two string) {
 	a, aSecret := apitoken.New("one", config.AllScopes)
 	b, bSecret := apitoken.New("two", config.AllScopes)
 	setTokens(srv, []apitoken.Token{a, b})
-	w := postForm(t, srv, "/settings/plugins/events", url.Values{"keep_events": {"1"}})
-	wantIn(t, w.Body.String(), `id="keep-events-box" checked`)
+	readEvents(t, srv, "Bearer "+aSecret, "gallery=default", http.StatusOK)
 	return "Bearer " + aSecret, "Bearer " + bSecret
 }
 
@@ -439,7 +438,7 @@ func TestEventsRoute_AGalleryClosedDuringTheWaitIsGone(t *testing.T) {
 	}
 }
 
-func TestKeepEvents_ReachesEveryGalleryOpenedAfter(t *testing.T) {
+func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 	srv := newTestServer(t)
 	on := func(name string) int { return countRows(t, srv.get(name).DB, "event_types_on") }
 	if n := on("default"); n != 0 {
@@ -453,12 +452,51 @@ func TestKeepEvents_ReachesEveryGalleryOpenedAfter(t *testing.T) {
 	if a, b := on("default"), on("third"); a != len(plugin.Events) || b != a {
 		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugin.Events))
 	}
-	if !srv.cfgSnapshot().API.KeepEvents {
-		t.Error("the switch was not saved")
+	today := time.Now().Format(time.DateOnly)
+	if got := srv.cfgSnapshot().API.EventsRead; got != today {
+		t.Errorf("events_read = %q, want %s", got, today)
 	}
-	w := postForm(t, srv, "/settings/plugins/events", url.Values{"keep_events": {"0"}})
-	wantNotIn(t, w.Body.String(), "checked")
+
+	before, err := os.ReadFile(srv.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := "# untouched\n" + string(before)
+	mustWriteFile(t, srv.configPath, []byte(marked), 0o644)
+	one, _ := keepEvents(t, srv)
+	readEvents(t, srv, one, "gallery=default", http.StatusOK)
+	if got, _ := os.ReadFile(srv.configPath); string(got) != marked {
+		t.Error("a second read the same day wrote the file again")
+	}
+
+	if err := srv.withConfig(func(c *config.Config) error {
+		c.API.EventsRead = time.Now().AddDate(0, 0, -8).Format(time.DateOnly)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv.syncEventTypes()
 	if a, b := on("default"), on("third"); a != 0 || b != 0 {
-		t.Errorf("types on = %d and %d once off", a, b)
+		t.Errorf("types on = %d and %d a week after the last read", a, b)
+	}
+}
+
+func TestAPluginsReadLogsNoOtherType(t *testing.T) {
+	srv := newTestServer(t)
+	tok, secret := apitoken.New("upscale", []string{config.ScopeRead})
+	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
+	setTokens(srv, []apitoken.Token{tok})
+	readEvents(t, srv, "Bearer "+secret, "gallery=default", http.StatusOK)
+	if n := countRows(t, srv.db(), "event_types_on"); n != 0 || srv.cfgSnapshot().API.EventsRead != "" {
+		t.Errorf("a plugin's read turned %d types on, events_read %q", n, srv.cfgSnapshot().API.EventsRead)
+	}
+}
+
+func TestClientReadsLastAWeek(t *testing.T) {
+	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.Local)
+	for day, want := range map[string]bool{"": false, "2026-12-19": true, "2026-12-12": true, "2026-12-11": false, "bad": false} {
+		if got := clientReads(day, now); got != want {
+			t.Errorf("clientReads(%q) = %v", day, got)
+		}
 	}
 }

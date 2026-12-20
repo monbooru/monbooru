@@ -406,8 +406,9 @@ type DesktopConfig struct {
 }
 
 type APIConfig struct {
-	// KeepEvents logs every event type, for a client that is no plugin.
-	KeepEvents bool `toml:"keep_events"`
+	// EventsRead is the day a client that is no plugin last read the event
+	// log, 2006-01-02: every type is logged until a week after.
+	EventsRead string `toml:"events_read,omitempty"`
 }
 
 type LogConfig struct {

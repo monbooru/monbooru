@@ -34,6 +34,7 @@ type Handler struct {
 	memoryMark  func() func(scope string)
 	done        <-chan struct{}
 	eventsRead  func(plugin, gallery string, next int64)
+	clientReads func()
 	favicon     func() string
 
 	autotagMu       sync.Mutex
@@ -82,6 +83,13 @@ func (h *Handler) WithDone(done <-chan struct{}) *Handler {
 // event log.
 func (h *Handler) WithEventsRead(read func(plugin, gallery string, next int64)) *Handler {
 	h.eventsRead = read
+	return h
+}
+
+// WithClientReads tells read that a client that is no plugin reads the event
+// log, before it does.
+func (h *Handler) WithClientReads(read func()) *Handler {
+	h.clientReads = read
 	return h
 }
 

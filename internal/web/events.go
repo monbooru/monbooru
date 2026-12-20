@@ -2,14 +2,12 @@ package web
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
-	"github.com/monbooru/monbooru/internal/shared/session"
 )
 
 const (
@@ -17,13 +15,36 @@ const (
 	eventsTrimEvery = 6 * time.Hour
 )
 
-// wantedEvents are the event types someone reads: every one for the API's
-// clients, else what the plugins that are on were approved to hear.
+// wantedEvents are the event types someone reads: every one while a client
+// that is no plugin reads the log, else what the plugins that are on were
+// approved to hear.
 func (s *Server) wantedEvents() []string {
-	if s.cfgSnapshot().API.KeepEvents {
+	if clientReads(s.cfgSnapshot().API.EventsRead, time.Now()) {
 		return plugin.Events
 	}
 	return plugins.Heard(s.cfgSnapshot())
+}
+
+// clientReads is a week after the day of the last read at the latest.
+func clientReads(day string, now time.Time) bool {
+	read, err := time.ParseInLocation(time.DateOnly, day, time.Local)
+	return err == nil && now.Before(read.AddDate(0, 0, 8))
+}
+
+// clientReadsEvents keeps the day a client read the log, at most once a
+// day, and logs every type from then on. The caller holds no gallery lock.
+func (s *Server) clientReadsEvents() {
+	today := time.Now().Format(time.DateOnly)
+	if s.cfgSnapshot().API.EventsRead == today {
+		return
+	}
+	if err := s.writeConfig(func(c *config.Config) error {
+		c.API.EventsRead = today
+		return nil
+	}, true); err != nil {
+		logx.Warnf("events: the day of a client's read is kept for this run only: %v", err)
+	}
+	s.syncEventTypes()
 }
 
 // syncEventTypes follows a change of wantedEvents. The caller holds no
@@ -52,27 +73,12 @@ func (s *Server) runEventTrim() {
 	defer ticker.Stop()
 	for {
 		s.trimEvents(ctx)
+		// A client that stopped reading stops the log of every type.
+		s.syncEventTypes()
 		select {
 		case <-ticker.C:
 		case <-s.done:
 			return
 		}
 	}
-}
-
-func (s *Server) keepEventsPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
-		return
-	}
-	keep := r.FormValue("keep_events") == "1"
-	if err := s.withConfig(func(c *config.Config) error {
-		c.API.KeepEvents = keep
-		return nil
-	}); err != nil {
-		writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+err.Error())
-	} else {
-		logx.Infof("settings: events for API clients %s from %s", map[bool]string{true: "kept", false: "no longer kept"}[keep], session.ClientIP(r))
-		s.syncEventTypes()
-	}
-	s.renderTemplate(w, "partials/keep_events.html", s.cfgSnapshot().API.KeepEvents)
 }

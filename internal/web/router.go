@@ -735,7 +735,6 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
 	rt.free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
 	rt.free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
-	rt.free("POST /settings/plugins/events", s.keepEventsPost)
 	rt.free("POST /settings/plugins/theme", s.settingsThemePost)
 	rt.free("POST /settings/plugins/theme/remove", s.settingsThemeRemovePost)
 	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
@@ -765,7 +764,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	api.New(s.cfgSnapshot, s.jobs, s.apiResolver, Version).WithGalleryLock(func() func() {
 		s.set.RLock()
 		return s.set.RUnlock
-	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithEventsRead(s.peers.ReadEvents).WithFavicon(func() string {
+	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithEventsRead(s.peers.ReadEvents).WithClientReads(s.clientReadsEvents).WithFavicon(func() string {
 		return s.themes.FaviconURL(s.themes.Active())
 	}).Mount(apiMux)
 	// The exact pairing routes above answer ahead of this subtree, so

@@ -131,6 +131,9 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	if c.Types == nil && plugins.Contract2(plugins.TokenOf(r)) {
 		c.Types = plugins.HeardBy(h.cfg(), plugins.Of(r))
 	}
+	if plugins.Of(r) == "" && h.clientReads != nil {
+		h.clientReads()
+	}
 	if c.wait > 0 {
 		release := h.holdEventWait(plugins.TokenOf(r).ID)
 		if release == nil {

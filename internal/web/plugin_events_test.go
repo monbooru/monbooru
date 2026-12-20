@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
@@ -66,7 +67,9 @@ func TestEventsRoute_NoTypesAreAPluginsOwnOrWhateverIsLogged(t *testing.T) {
 	if p := read(made, client.Next, "", http.StatusOK); len(p.Events) != 1 || p.Events[0].Type != plugin.EventImageDeleted {
 		t.Errorf("an API client's read = %+v, want the delete", p)
 	}
-	read(made, client.Next, "&types=image.deleted", http.StatusGone)
+	if p := read(made, client.Next, "&types=image.deleted", http.StatusOK); len(p.Events) != 1 {
+		t.Errorf("an API client's read of the deletes = %+v, logged since its first read", p)
+	}
 	if p := read(quality, own.Next, "", http.StatusOK); len(p.Events) != 0 || p.Next <= own.Next {
 		t.Errorf("the plugin's read = %+v, want nothing it was not approved for", p)
 	}
@@ -78,7 +81,7 @@ func TestEventsRoute_NoTypesAreAPluginsOwnOrWhateverIsLogged(t *testing.T) {
 func TestEventsRoute_ARestartOrARenameMakesNoGap(t *testing.T) {
 	var galleries []config.Gallery
 	keep := func(c *config.Config) {
-		c.API.KeepEvents = true
+		c.API.EventsRead = time.Now().Format(time.DateOnly)
 		if galleries != nil {
 			c.Galleries = galleries
 		}

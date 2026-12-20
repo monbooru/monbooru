@@ -147,7 +147,6 @@ var wantFreeRoutes = []string{
 	"POST /settings/plugins/pair/{id}/deny",
 	"GET /api/v1/events",
 	"DELETE /api/v1/sources/{source}",
-	"POST /settings/plugins/events",
 	"POST /settings/plugins/theme",
 	"POST /settings/plugins/theme/remove",
 	"POST /settings/plugins/monloader/install",
