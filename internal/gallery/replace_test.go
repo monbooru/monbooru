@@ -78,10 +78,25 @@ func TestApplyReplacedFile_ClearsTheAutoTagStamp(t *testing.T) {
 	}
 }
 
+func longestName(t *testing.T, dir, ext string) string {
+	t.Helper()
+	for n := 255 - len(ext); n > 0; n-- {
+		name := strings.Repeat("a", n) + ext
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		_ = f.Close()
+		mustRemove(t, f.Name())
+		return name
+	}
+	t.Fatalf("no name ending in %s can be created in %s", ext, dir)
+	return ""
+}
+
 func TestApplyReplacedFile_KeepsTheOldFileWhenTheNewNameCannotBeCreated(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
-
-	oldPath := createTestPNGFile(t, galleryDir, strings.Repeat("a", 251)+".png")
+	oldPath := createTestPNGFile(t, galleryDir, longestName(t, galleryDir, ".png"))
 	rec, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, oldPath, "")
 	oldBytes := mustReadFile(t, oldPath)
 	staged := filepath.Join(t.TempDir(), "new.webp")
