@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -242,26 +243,34 @@ func TestTheFramesOfAKilledMonbooruGoAtTheNextStart(t *testing.T) {
 	}
 }
 
-func TestAnAsleepWorkerWakesForAPluginWhoseRowLetsIt(t *testing.T) {
+func TestAnAsleepWorkerWakesForAPluginWhoseRowNamesIt(t *testing.T) {
 	srv, bearer, _ := inferServer(t)
 	id := imageOf(t, srv, "a.png", 4, 4)
 	p := tagger.CurrentPool()
 	p.Set([]tagger.WorkerDef{{Name: "NAS", URL: p.Workers()[0].URL, Token: "tok", OnDemand: true}})
 	refusedWith(t, askInfer(srv, bearer, x4, id), http.StatusConflict, "worker_asleep")
 
-	wantIn(t, do(srv, "GET", "/settings").Body.String(), "may wake on-demand workers")
-	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/wake", url.Values{"wake": {"1"}}), http.StatusOK)
-	if at := waitInfer(t, srv, bearer, jobOf(t, askInfer(srv, bearer, x4, id))); at.Error != "" {
-		t.Errorf("once ticked: %s", at.Error)
+	page := do(srv, "GET", "/settings").Body.String()
+	wantIn(t, page, `Any worker <span class="field-hint">except on demand</span>`)
+	wantIn(t, page, `value="NAS" disabled> <span class="pm-worker">NAS</span> <span class="field-hint">2 at once, on demand</span>`)
+	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"named"}, "worker": {"NAS", "gone"}}), http.StatusOK)
+	if p, _ := srv.plugin("upscale"); !slices.Equal(p.Workers, []string{"NAS"}) {
+		t.Errorf("workers = %v", p.Workers)
 	}
-	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/wake", url.Values{"wake": {"0"}}), http.StatusOK)
+	if at := waitInfer(t, srv, bearer, jobOf(t, askInfer(srv, bearer, x4, id))); at.Error != "" {
+		t.Errorf("once named: %s", at.Error)
+	}
+	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"any"}, "worker": {"NAS"}}), http.StatusOK)
+	if p, _ := srv.plugin("upscale"); p.Workers != nil {
+		t.Errorf("any worker = %v", p.Workers)
+	}
 	refusedWith(t, askInfer(srv, bearer, x4, id), http.StatusConflict, "worker_asleep")
 
 	srv, _ = selfManaged(t, "quality", `{"contract":2,"grants":["read"]}`)
-	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), "may wake on-demand workers")
-	postForm(t, srv, "/settings/plugins/quality/wake", url.Values{"wake": {"1"}})
-	if p, _ := srv.plugin("quality"); p.WakeWorkers {
-		t.Error("ticked for a plugin without the grant")
+	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), "These workers")
+	postForm(t, srv, "/settings/plugins/quality/workers", url.Values{"mode": {"named"}, "worker": {"NAS"}})
+	if p, _ := srv.plugin("quality"); p.Workers != nil {
+		t.Error("named workers for a plugin without the grant")
 	}
 }
 
@@ -353,4 +362,19 @@ func TestAWorkerThatUpscalesSaysSo(t *testing.T) {
 	body := do(srv, "GET", "/internal/workers").Body.String()
 	wantIn(t, body, ">upscaling</td>")
 	wantIn(t, body, "other models: realesrgan-x4 (upscaler)")
+}
+
+func TestAPluginWhoseModelNoWorkerHoldsSaysSoOnItsRow(t *testing.T) {
+	srv, _ := selfManaged(t, "upscale", upscaleManifest)
+	w := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
+	const line = "runs realesrgan-x4, on no worker"
+	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []string{x4}) {
+		t.Errorf("unheld = %v", row.V2.Unheld)
+	}
+	wantIn(t, mustGetBody(t, srv, "/settings"), line)
+	w.AddUpscaler(x4, 4)
+	if row := rowOf(t, srv, "upscale"); len(row.V2.Unheld) != 0 {
+		t.Errorf("unheld once NAS holds it = %v", row.V2.Unheld)
+	}
+	wantNotIn(t, mustGetBody(t, srv, "/settings"), line)
 }

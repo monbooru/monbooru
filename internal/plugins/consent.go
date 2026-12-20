@@ -13,6 +13,8 @@ import (
 // Consent is what the operator reads before a contract 2 plugin runs.
 type Consent struct {
 	May, Runs, Hears, Shows []string
+	// Places is Shows by where each slot shows.
+	Places []ShownAt
 	// Session is a plugin with pages of its own, which run on monbooru's
 	// origin whatever its grants say.
 	Session bool
@@ -64,14 +66,53 @@ func Scopes(m plugin.Manifest) []string {
 	return append([]string{}, apitoken.Filter(m.Grants, config.AllScopes)...)
 }
 
+// ShownAt is where a plugin shows, with what it puts there.
+type ShownAt struct {
+	Name  string
+	Items []string
+}
+
+type slotPlace struct{ place, noun, kind string }
+
+var slotPlaces = map[string]slotPlace{
+	plugin.SlotDetailActions:     {"image page", "button", ""},
+	plugin.SlotDetailPanel:       {"image page", "box", " (box)"},
+	plugin.SlotBatchBar:          {"selection", "button", ""},
+	plugin.SlotViewerVariant:     {"viewer", "copy", " (copy)"},
+	plugin.SlotViewerActions:     {"viewer", "button", ""},
+	plugin.SlotTagActions:        {"tag page", "button", ""},
+	plugin.SlotTagPanel:          {"tag page", "box", " (box)"},
+	plugin.SlotCollectionActions: {"collection", "button", ""},
+	plugin.SlotRelationsActions:  {"relations session", "button", ""},
+	plugin.SlotRelationsPanel:    {"relations session", "box", " (box)"},
+	plugin.SlotSort:              {"sort orders", "sort order", ""},
+	plugin.SlotNav:               {"top menu", "page", ""},
+	plugin.SlotSchedule:          {"schedule", "step", ""},
+	plugin.SlotStatus:            {"footer", "status", ""},
+}
+
+var placeOrder = []string{"image page", "selection", "viewer", "tag page", "collection", "relations session", "sort orders", "top menu", "schedule", "footer"}
+
 func ConsentFor(m plugin.Manifest) Consent {
 	c := asked(AsksOf(m))
+	byPlace := map[string][]string{}
 	for _, s := range m.Slots {
 		words := slotWords[s.Slot]
 		if s.Label != "" {
 			words = fmt.Sprintf("%q, %s", s.Label, words)
 		}
 		c.Shows = append(c.Shows, words)
+		at := slotPlaces[s.Slot]
+		item := at.noun
+		if s.Label != "" {
+			item = s.Label + at.kind
+		}
+		byPlace[at.place] = append(byPlace[at.place], item)
+	}
+	for _, name := range placeOrder {
+		if items := byPlace[name]; len(items) > 0 {
+			c.Places = append(c.Places, ShownAt{name, items})
+		}
 	}
 	return c
 }

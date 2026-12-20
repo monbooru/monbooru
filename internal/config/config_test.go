@@ -1234,6 +1234,27 @@ workers = ["attic", "gpu-box"]
 	}
 }
 
+func TestAPluginDropsAWorkerThatIsGone(t *testing.T) {
+	path := writeConfig(t, baseTOML+`
+[[worker]]
+name = "gpu-box"
+url = "http://10.0.0.2:8457"
+token = "t"
+
+[[plugin]]
+name = "upscale"
+workers = ["attic", "gpu-box", "local"]
+`)
+	cfg := mustLoad(t, path)
+	if got := cfg.FindPlugin("upscale").Workers; !slices.Equal(got, []string{"gpu-box", "local"}) {
+		t.Errorf("workers = %v, want gpu-box and local", got)
+	}
+	cfg.DropWorkerRefs("gpu-box")
+	if got := cfg.FindPlugin("upscale").Workers; !slices.Equal(got, []string{"local"}) {
+		t.Errorf("workers once gpu-box went = %v", got)
+	}
+}
+
 func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "monbooru.toml")
 	cfg := Default()

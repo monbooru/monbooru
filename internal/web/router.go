@@ -189,7 +189,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
 	s.peers.Secrets = s.pluginSecrets
 	s.infers = infer.New()
-	s.infers.MayWake = s.mayWakeWorkers
+	s.infers.Workers = s.pluginWorkers
 	s.infers.Awaited = s.peers.Wanted
 	s.ml = monloader.NewLink(s.monloaderLink, jobManager)
 	jobManager.OnEnd(func() { s.applyGlobalChanges(true) })
@@ -729,7 +729,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /settings/plugins/{name}/start", s.pluginStart)
 	rt.free("POST /settings/plugins/{name}/stop", s.pluginStop)
 	rt.free("POST /settings/plugins/{name}/restart", s.pluginRestart)
-	rt.free("POST /settings/plugins/{name}/wake", s.pluginWake)
+	rt.free("POST /settings/plugins/{name}/workers", s.pluginWorkersPost)
 	rt.free("GET /settings/plugins/{name}/enable", s.pluginEnableDialog)
 	rt.read("GET /settings/plugins/{name}/settings", s.pluginSettingsDialog)
 	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)

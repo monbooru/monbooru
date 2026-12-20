@@ -653,6 +653,27 @@
     document.getElementById('plugin-dialog-body').textContent = 'Loading...';
     document.getElementById('plugin-dialog').showModal();
   }
+  document.addEventListener('change', function(e) {
+    var form = e.target.closest('#plugin-rows .pm-workers');
+    if (!form || e.target.name !== 'mode') return;
+    form.querySelectorAll('input[name=worker]').forEach(function(box) { box.disabled = e.target.value === 'any'; });
+  });
+  // A swap draws the rows folded: the ones open stay open.
+  var openPluginRows = [];
+  document.addEventListener('click', function(e) {
+    var summary = e.target.closest('#plugin-rows .pl-more > summary');
+    if (!summary) return;
+    var name = summary.closest('[data-plugin]').dataset.plugin;
+    openPluginRows = openPluginRows.filter(function(n) { return n !== name; });
+    if (!summary.parentNode.open) openPluginRows.push(name);
+  });
+  document.body.addEventListener('htmx:load', function(e) {
+    if (e.detail.elt.id !== 'plugin-rows') return;
+    e.detail.elt.querySelectorAll('[data-plugin]').forEach(function(row) {
+      var more = row.querySelector('.pl-more');
+      if (more && openPluginRows.indexOf(row.dataset.plugin) !== -1) more.open = true;
+    });
+  });
   if (location.hash === '#themes') {
     window.addEventListener('load', function() { document.getElementById('themes').scrollIntoView(); });
   }

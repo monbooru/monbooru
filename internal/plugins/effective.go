@@ -215,7 +215,9 @@ func Approve(c *config.Config, e Effective) error {
 			s, ok := e.Launch.Manifest.Slot(slotID)
 			return ok && s.Slot == plugin.SlotSchedule
 		})
-		p.WakeWorkers = p.WakeWorkers && slices.Contains(e.Launch.Manifest.Grants, plugin.GrantInfer)
+		if !slices.Contains(e.Launch.Manifest.Grants, plugin.GrantInfer) {
+			p.Workers = nil
+		}
 	}
 	return nil
 }

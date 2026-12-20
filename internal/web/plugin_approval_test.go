@@ -81,7 +81,7 @@ func TestAnUpdateThatAsksForMoreWaitsForEnable(t *testing.T) {
 		t.Errorf("state of the running one = %s", state)
 	}
 	w := postForm(t, srv, "/settings/plugins/quality/restart", url.Values{})
-	wantIn(t, w.Body.String(), "managed - asks for more: infer, realesrgan-x4")
+	wantIn(t, w.Body.String(), "asks for more: infer, realesrgan-x4")
 	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
 		t.Errorf("block = %+v, %s", p, srv.peers.State("quality"))
 	}
@@ -118,7 +118,7 @@ func TestTheFirstPageOfItsOwnIsSomethingToApprove(t *testing.T) {
 
 	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button+box)
 	w := postForm(t, srv, "/settings/plugins/quality/restart", url.Values{})
-	wantIn(t, w.Body.String(), "managed - asks for more: pages of its own")
+	wantIn(t, w.Body.String(), "asks for more: pages of its own")
 	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
 		t.Errorf("block = %+v", p)
 	}
@@ -163,8 +163,8 @@ func TestABootStartsOnlyWhatWasApproved(t *testing.T) {
 	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
 		t.Errorf("an update that asks for more started at boot: %+v", p)
 	}
-	if row := rowOf(t, srv, "quality"); row.V2.StateText() != "asks for more: write" {
-		t.Errorf("row = %s", row.V2.StateText())
+	if row := rowOf(t, srv, "quality"); row.V2.StateNote() != "asks for more: write" {
+		t.Errorf("row = %s", row.V2.StateNote())
 	}
 
 	srv = boot(config.PluginConfig{Name: "quality", Enabled: true})
@@ -193,7 +193,7 @@ func TestTheRowFollowsThePluginToItsHello(t *testing.T) {
 	}
 	run.Crash()
 	waitForManaged(t, srv, "quality", "restarting (1)")
-	if row := rowOf(t, srv, "quality"); row.V2.StateText() != "failing, restarting (1)" || row.Address != "" {
+	if row := rowOf(t, srv, "quality"); row.V2.StateWord() != "failing" || row.V2.StateNote() != "restarting (1)" || row.Address != "" {
 		t.Errorf("row after a crash = %+v %+v", row, row.V2)
 	}
 	if state, reason := installState(srv, "quality"); state != "failing" || reason != "restarting (1)" {
@@ -249,6 +249,12 @@ func TestMonloadersRemoveLeavesTheRestToTheRow(t *testing.T) {
 		t.Errorf("its data folder went: %v", err)
 	}
 	wantIn(t, dialog(t, srv, "quality", "uninstall"), data)
+	_, html, _ := strings.Cut(mustGetBody(t, srv, "/settings"), `data-plugin="quality"`)
+	html, _, _ = strings.Cut(html, "</tbody>")
+	wantIn(t, html, "Removed. Its tags, data and settings stay until you press Remove.")
+	for _, gone := range []string{"read the library", "may", "shows", "with your session", "Neither paired"} {
+		wantNotIn(t, html, gone)
+	}
 }
 
 func removeAll(t *testing.T, srv *Server, name string, ticks ...string) string {
@@ -265,16 +271,31 @@ func removeAll(t *testing.T, srv *Server, name string, ticks ...string) string {
 	return w.Body.String()
 }
 
-func TestRemoveTakesWhatIsTickedOnceThePluginIsOff(t *testing.T) {
+func TestRemoveStopsARunningPluginFirst(t *testing.T) {
+	srv := pluginServer(t)
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	enable(t, srv, "quality")
+	plugintest.WaitRun(t, folder, 1)
+	if !rowOf(t, srv, "quality").V2.Removable {
+		t.Error("Remove is not offered while it runs")
+	}
+	wantIn(t, dialog(t, srv, "quality", "uninstall"), "quality is running: it is stopped, then removed.")
+	removeAll(t, srv, "quality", "settings")
+	if _, ok := srv.plugin("quality"); ok {
+		t.Error("the block stays")
+	}
+	if state := srv.peers.State("quality"); state != "stopped" || ownToken(srv, "quality") != nil {
+		t.Errorf("state = %s, token %v", state, ownToken(srv, "quality"))
+	}
+}
+
+func TestRemoveTakesWhatIsTicked(t *testing.T) {
 	srv, tagged := serverWithPluginTags(t)
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
-	if rowOf(t, srv, "quality").V2.Removable {
-		t.Error("Remove is offered while it runs")
-	}
-	wantIn(t, removeAll(t, srv, "quality", "settings"), "it is running")
 	disable(t, srv, "quality")
+	wantNotIn(t, dialog(t, srv, "quality", "uninstall"), "is running")
 
 	data, _ := srv.pluginDataDir("quality")
 	if removeAll(t, srv, "quality"); tagged() != 6 {

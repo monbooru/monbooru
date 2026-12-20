@@ -49,7 +49,10 @@ type pluginRowView struct {
 	SelfManaged    bool
 	AllowInstall   bool
 	InstallOffered bool
-	V2             *contract2Row
+	// Description and Summary are for a peer that is no contract 2 plugin.
+	Description string
+	Summary     []string
+	V2          *contract2Row
 }
 
 func (s *Server) pluginRows() []pluginRowView {
@@ -87,6 +90,7 @@ func (s *Server) pluginRows() []pluginRowView {
 			row.TokenName, row.Scopes = s.pairedTokenInfo(p.Name)
 			row.Paired = true
 		}
+		row.Summary = peerSummary(row.Scopes, len(p.Buttons))
 		if p.Installed {
 			row.Command = p.CommandLine()
 			row.RunState = s.peers.State(p.Name)
@@ -128,6 +132,10 @@ func (s *Server) monloaderRow() pluginRowView {
 	paused, allow := s.cfg.Monloader.Paused, s.cfg.Monloader.AllowInstall
 	s.cfgMu.RUnlock()
 	name, scopes := s.pairedTokenInfo(monloader.App)
+	summary := peerSummary(scopes, 0)
+	if allow {
+		summary = append(summary, "installs from its Registry")
+	}
 	return pluginRowView{
 		Name:           monloader.App,
 		Version:        ml.Version,
@@ -145,7 +153,20 @@ func (s *Server) monloaderRow() pluginRowView {
 		WebURLPinned:   webPinned,
 		AllowInstall:   allow,
 		InstallOffered: allow || s.monloaderHasRegistry(),
+		Description:    "Downloads from boorus and other sites, and finds tags for your images.",
+		Summary:        summary,
 	}
+}
+
+func peerSummary(scopes []string, buttons int) []string {
+	var out []string
+	if may := libraryWords(scopes); may != "" {
+		out = append(out, may)
+	}
+	if buttons > 0 {
+		out = append(out, showsIn(buttons))
+	}
+	return out
 }
 
 func (s *Server) monloaderInstallPost(w http.ResponseWriter, r *http.Request) {

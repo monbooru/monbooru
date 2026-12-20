@@ -1,71 +1,41 @@
 {{define "partials/plugin_rows.html"}}
 <div id="plugin-rows"{{if .OOB}} hx-swap-oob="true"{{end}}>
-  {{range .Rows}}
-  {{if .V2}}{{template "plugin_row_contract2" .}}{{else}}
-  <div class="peer-row">
-    <div class="peer-head">
-      {{if .Paired}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span>{{end}}
-      <strong>{{.Name}}</strong>
-      {{if .Version}}<span class="field-hint">{{.Version}}</span>{{end}}
-      {{if .Companion}}<span class="status-badge status-ok">companion</span>{{end}}
-      {{if .SelfManaged}}<span class="status-badge status-faint">self-managed</span>{{end}}
-      {{if .Address}}<code class="peer-address">{{.Address}}</code>{{end}}
-      {{if .Command}}<span class="status-badge {{if eq .RunState "running"}}status-enabled{{else if eq .RunState "stopped"}}status-off{{else}}status-warn{{end}}">managed - {{.RunState}}</span>{{end}}
-      {{if .Refused}}<span class="status-badge status-warn">refused - {{.Refused}}</span>{{end}}
-      {{if .Withdrawn}}<span class="status-badge status-warn">withdrawn by the registry</span>{{end}}
-    </div>
-    {{if .Companion}}
-    <div class="peer-line field-hint">Downloads from boorus and other sites, and finds tags for your images.</div>
-    <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#flash-plugins" hx-swap="innerHTML">
-      <div class="field">
-        <label for="monloader_api_url">API URL</label>
-        <input type="text" name="api_url" id="monloader_api_url" value="{{.APIURL}}" hx-preserve="true" placeholder="auto-detected from pairing"{{if .APIURLPinned}} disabled{{end}}>
-        {{if .APIURLPinned}}<span class="field-hint">Set by {{.APIURLPinned}} in the environment.</span>{{end}}
-      </div>
-      <div class="field">
-        <label for="monloader_url">Web URL</label>
-        <input type="text" name="monloader_url" id="monloader_url" value="{{.WebURL}}" hx-preserve="true" placeholder="{{.WebURLHint}}"{{if .WebURLPinned}} disabled{{end}}>
-        {{if .WebURLPinned}}<span class="field-hint">Set by {{.WebURLPinned}} in the environment.</span>{{end}}
-      </div>
-    </form>
-    {{if and .Paired .InstallOffered}}
-    <form hx-post="/settings/plugins/monloader/install" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change" class="peer-line">
-      <input type="hidden" name="allow_install" value="{{if .AllowInstall}}0{{else}}1{{end}}">
-      <label class="checkbox-inline"><input type="checkbox" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> installs themes, models and plugins from its Registry</label>
-    </form>
-    {{end}}
-    {{end}}
-    {{if .Buttons}}
-    <div class="peer-line"><span class="peer-label">buttons</span>
-      {{template "partials/plugin_button_decl.html" .Buttons}}
-    </div>
-    {{end}}
-    {{if .Command}}
-    <div class="peer-line"><span class="peer-label">command</span><code>{{.Command}}</code></div>
-    {{end}}
-    {{if .TokenName}}
-    <div class="peer-line"><span class="peer-label">token</span>
-      {{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{end}}
-    </div>
-    {{end}}
-    {{if .Awaiting}}
-    <div class="peer-line field-hint">Approved. Waiting for {{.Name}} to finish.</div>
-    {{else if and (not .Paired) .Companion}}
-    <div class="peer-line field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>
-    {{else if and (not .Paired) (not .Refused)}}
-    <div class="peer-line field-hint">Not paired yet. Its buttons appear once it offers to pair and you approve it above.</div>
-    {{end}}
-    <div class="peer-actions">
-      {{if .Companion}}<button type="submit" form="monloader-urls" class="btn-sm">Save</button>{{end}}
+  <table class="data-table stack-table plugin-list">
+    <thead><tr><th>Plugin</th><th>Status</th><th>What it does</th><th class="cell-action">Actions</th></tr></thead>
+    {{range .Rows}}{{if .V2}}{{template "plugin_row_contract2" .}}{{else}}{{template "plugin_row_peer" .}}{{end}}{{end}}
+  </table>
+  {{if le (len .Rows) 1}}
+  <p class="field-hint">No other plugins.</p>
+  {{end}}
+</div>
+{{end}}
+{{define "plugin_row_name"}}<td class="stack-head pl-name" rowspan="2">{{if and .Conn (or .Paired .V2)}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span> {{end}}<strong>{{.Name}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}</td>{{end}}
+{{define "plugin_row_summary"}}<summary>{{range $i, $s := .}}{{if $i}} · {{end}}<span class="pm-seg">{{$s}}</span>{{else}}details{{end}}</summary>{{end}}
+{{define "plugin_row_peer"}}
+  <tbody class="plugin-entry" data-plugin="{{.Name}}"><tr class="pl-head">
+    {{template "plugin_row_name" .}}
+    <td class="pl-status" rowspan="2">{{if .Companion}}<span class="status-badge status-ok">companion</span>
+      {{else if .Refused}}<span class="status-badge status-warn">refused</span>
+      {{else if .Command}}<span class="status-badge {{if eq .RunState "running"}}status-enabled{{else if eq .RunState "stopped"}}status-off{{else}}status-warn{{end}}">{{.RunState}}</span>
+      {{else if .SelfManaged}}<span class="status-badge status-faint">self-managed</span>{{end}}</td>
+    <td class="pl-what">
+      {{with .Description}}<div class="pl-desc">{{.}}</div>{{end}}
+      {{with .Refused}}<div class="plugin-fault">{{.}}</div>{{end}}
+      {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
+      {{if .Awaiting}}<div class="field-hint">Approved. Waiting for {{.Name}} to finish.</div>
+      {{else if and (not .Paired) .Companion}}<div class="field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>
+      {{else if and (not .Paired) (not .Refused)}}<div class="field-hint">Not paired yet. Its buttons appear once it offers to pair and you approve it above.</div>{{end}}
+    </td>
+    <td class="cell-action"><div class="worker-actions">
       {{if and .Installed (or .Enabled (not .Withdrawn))}}
       <form hx-post="/settings/plugins/{{.Name}}/{{if .Enabled}}stop{{else}}start{{end}}" hx-target="#plugin-rows" hx-swap="outerHTML"
-            {{if not .Enabled}}hx-confirm="Run {{.Command}}?" data-confirm-note="" data-confirm-ok="Enable"{{end}} style="display:inline">
+            {{if not .Enabled}}hx-confirm="Run {{.Command}}?" data-confirm-note="" data-confirm-ok="Enable"{{end}}>
         <button type="submit" class="btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
       </form>
       {{end}}
       {{if .Paired}}
       {{if not .Installed}}
-      <form hx-post="/settings/plugins/{{.Name}}/pause" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
+      <form hx-post="/settings/plugins/{{.Name}}/pause" hx-target="#plugin-rows" hx-swap="outerHTML">
         <input type="hidden" name="paused" value="{{if .Paused}}0{{else}}1{{end}}">
         <button type="submit" class="btn-sm">{{if .Paused}}Resume{{else}}Pause{{end}}</button>
       </form>
@@ -73,72 +43,117 @@
       {{if or (not .Installed) .Enabled}}
       <form hx-post="/settings/plugins/{{.Name}}/remove" hx-target="#plugin-rows" hx-swap="outerHTML"
             hx-confirm="Remove the {{.Name}} pairing?" data-confirm-ok="Remove"
-            data-confirm-danger="{{if .Installed}}{{.Name}} stops, and must pair again when you enable it.{{else}}{{.Name}} must pair again before it can call monbooru.{{end}}" style="display:inline">
+            data-confirm-danger="{{if .Installed}}{{.Name}} stops, and must pair again when you enable it.{{else}}{{.Name}} must pair again before it can call monbooru.{{end}}">
         <button type="submit" class="btn-sm btn-danger">Remove</button>
       </form>
       {{end}}
       {{end}}
-    </div>
-  </div>
-  {{end}}
-  {{end}}
-  {{if le (len .Rows) 1}}
-  <p class="field-hint">No other plugins.</p>
-  {{end}}
-</div>
+    </div></td>
+  </tr>
+  <tr class="pl-foot"><td class="pl-more-cell" colspan="2">
+      <details class="pl-more">{{template "plugin_row_summary" .Summary}}
+        <div class="pm-body">
+          {{if .Address}}<div class="pm-line"><span class="peer-label">address</span><code class="peer-address">{{.Address}}</code></div>{{end}}
+          {{if .Companion}}
+          <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#flash-plugins" hx-swap="innerHTML">
+            <div class="field">
+              <label for="monloader_api_url">API URL</label>
+              <input type="text" name="api_url" id="monloader_api_url" value="{{.APIURL}}" hx-preserve="true" placeholder="auto-detected from pairing"{{if .APIURLPinned}} disabled{{end}}>
+              {{if .APIURLPinned}}<span class="field-hint">Set by {{.APIURLPinned}} in the environment.</span>{{end}}
+            </div>
+            <div class="field">
+              <label for="monloader_url">Web URL</label>
+              <input type="text" name="monloader_url" id="monloader_url" value="{{.WebURL}}" hx-preserve="true" placeholder="{{.WebURLHint}}"{{if .WebURLPinned}} disabled{{end}}>
+              {{if .WebURLPinned}}<span class="field-hint">Set by {{.WebURLPinned}} in the environment.</span>{{end}}
+            </div>
+            <div class="pm-save"><button type="submit" class="btn-sm">Save</button></div>
+          </form>
+          {{if and .Paired .InstallOffered}}
+          <form hx-post="/settings/plugins/monloader/install" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change" class="pm-line">
+            <input type="hidden" name="allow_install" value="{{if .AllowInstall}}0{{else}}1{{end}}">
+            <label class="checkbox-inline"><input type="checkbox" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> installs themes, models and plugins from its Registry</label>
+          </form>
+          {{end}}
+          {{end}}
+          {{if .Buttons}}<div class="pm-line"><span class="peer-label">buttons</span><span>{{template "partials/plugin_button_decl.html" .Buttons}}</span></div>{{end}}
+          {{with .Command}}<div class="pm-line"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}
+          {{if .TokenName}}<div class="pm-line"><span class="peer-label">token</span><span>{{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{end}}</span></div>{{end}}
+        </div>
+      </details>
+  </td></tr></tbody>
 {{end}}
 {{define "plugin_row_contract2"}}
-  <div class="peer-row" data-plugin="{{.Name}}">
-    <div class="peer-head">
-      {{if .Conn}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span>{{end}}
-      <strong>{{.Name}}</strong>
-      {{if .Version}}<span class="field-hint">{{.Version}}</span>{{end}}
-      {{if .V2.Lost}}<span class="status-badge status-warn">approval lost</span>{{else if .V2.Gone}}<span class="status-badge status-off">gone</span>{{else if .SelfManaged}}<span class="status-badge status-faint">self-managed</span>{{end}}
-      {{if .Address}}<code class="peer-address">{{.Address}}</code>{{end}}
-      {{if .V2.State}}<span class="status-badge {{.V2.StateClass}}">managed - {{.V2.StateText}}</span>{{end}}
-      {{if .Refused}}<span class="status-badge status-warn">refused - {{.Refused}}</span>{{end}}
-      {{if .Withdrawn}}<span class="status-badge status-warn">withdrawn by the registry</span>{{end}}
-    </div>
-    {{with .V2.Asks}}{{template "partials/plugin_asks.html" .}}{{end}}
-    {{if and .V2.Infer (not .V2.Gone)}}
-    <form hx-post="/settings/plugins/{{.Name}}/wake" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change" class="peer-line">
-      <input type="hidden" name="wake" value="{{if .V2.Wake}}0{{else}}1{{end}}">
-      <label class="checkbox-inline"><input type="checkbox"{{if .V2.Wake}} checked{{end}}> may wake on-demand workers</label>
-    </form>
-    {{end}}
-    {{with .V2.Command}}<div class="peer-line plugin-ask"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}
-    {{if .TokenName}}<div class="peer-line plugin-ask"><span class="peer-label">token</span><span>{{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{else}}no scope{{end}}</span></div>{{end}}
-    {{range .V2.Warnings}}<div class="peer-line plugin-ask"><span class="peer-label">ignored</span><span>{{.}}</span></div>
-    {{end}}
-    {{with .V2.Events}}<div class="peer-line plugin-ask"><span class="peer-label">events</span><span>{{range $i, $e := .}}{{if $i}}; {{end}}{{$e}}{{end}}</span></div>{{end}}
-    {{if .V2.NoHello}}<div class="peer-line plugin-ask"><span class="peer-label">waiting</span><span class="plugin-fault">no hello yet: once it serves, it calls POST /api/v1/plugin/hello</span></div>{{end}}
-    {{with .V2.Fault}}<div class="peer-line plugin-ask"><span class="peer-label">failed</span><span class="plugin-fault">{{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</span></div>{{end}}
-    {{with .V2.Tail}}<details class="peer-line plugin-log"><summary>output</summary><pre>{{range .}}{{.}}
-{{end}}</pre></details>{{end}}
-    {{if .Awaiting}}<div class="peer-line field-hint">Approved. Waiting for {{.Name}} to finish.</div>
-    {{else if .V2.Lost}}<div class="peer-line field-hint">monbooru.toml no longer has what you approved, which an older monbooru leaves out when it saves. Approve {{.Name}} again when it asks to pair, at its next start.</div>
-    {{else if .V2.Gone}}<div class="peer-line field-hint">Neither paired nor in the plugins folder. Its tags, data and settings stay until Remove.</div>{{end}}
-    <div class="peer-actions">
+  <tbody class="plugin-entry" data-plugin="{{.Name}}"><tr class="pl-head">
+    {{template "plugin_row_name" .}}
+    <td class="pl-status" rowspan="2">{{if .V2.Lost}}<span class="status-badge status-warn">approval lost</span>
+      {{else if .V2.Gone}}<span class="status-badge status-off">gone</span>
+      {{else if .Refused}}<span class="status-badge status-warn">refused</span>
+      {{else if .V2.State}}<span class="status-badge {{.V2.StateClass}}">{{.V2.StateWord}}</span>
+      {{else if .SelfManaged}}<span class="status-badge status-faint">self-managed</span>{{end}}</td>
+    <td class="pl-what">
+      {{if .V2.Leftover}}<div class="pl-desc">Removed. Its tags, data and settings stay until you press Remove.</div>
+      {{else}}
+      {{with .V2.Description}}<div class="pl-desc">{{.}}</div>{{end}}
+      {{with .Refused}}<div class="plugin-fault">{{.}}</div>{{end}}
+      {{with .V2.StateNote}}<div class="plugin-fault">{{.}}</div>{{end}}
+      {{range .V2.Unheld}}<div class="plugin-fault">runs {{.}}, on no worker{{with $.V2.Registry}}: install it from <a href="{{.}}?view=plugins" target="_blank" rel="noopener">monloader's Registry ↗</a>{{end}}</div>{{end}}
+      {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
+      {{if .V2.NoHello}}<div class="plugin-fault">not started yet</div>{{end}}
+      {{with .V2.Fault}}<div class="plugin-fault">failed {{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</div>{{end}}
+      {{if .Awaiting}}<div class="field-hint">Approved. Waiting for {{.Name}} to finish.</div>
+      {{else if .V2.Lost}}<div class="field-hint">Its approval was lost. Approve it again when it asks.</div>{{end}}
+      {{end}}
+    </td>
+    <td class="cell-action"><div class="worker-actions">
       {{if or .Installed .V2.Live}}
       {{if or .Enabled .V2.Live}}
-      <form hx-post="/settings/plugins/{{.Name}}/stop" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
+      <form hx-post="/settings/plugins/{{.Name}}/stop" hx-target="#plugin-rows" hx-swap="outerHTML">
         <button type="submit" class="btn-sm">Disable</button>
       </form>
       {{if .Installed}}
-      <form hx-post="/settings/plugins/{{.Name}}/restart" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
+      <form hx-post="/settings/plugins/{{.Name}}/restart" hx-target="#plugin-rows" hx-swap="outerHTML">
         <button type="submit" class="btn-sm">Restart</button>
       </form>
       {{end}}
       {{else if not .Withdrawn}}{{template "plugin_dialog_button" dict "Name" .Name "What" "enable" "Label" "Enable"}}{{end}}
       {{else if .Paired}}
-      <form hx-post="/settings/plugins/{{.Name}}/pause" hx-target="#plugin-rows" hx-swap="outerHTML" style="display:inline">
+      <form hx-post="/settings/plugins/{{.Name}}/pause" hx-target="#plugin-rows" hx-swap="outerHTML">
         <input type="hidden" name="paused" value="{{if .Paused}}0{{else}}1{{end}}">
         <button type="submit" class="btn-sm">{{if .Paused}}Resume{{else}}Pause{{end}}</button>
       </form>
       {{end}}
       {{if and .V2.Settings (not .V2.Gone)}}{{template "plugin_dialog_button" dict "Name" .Name "What" "settings" "Label" "Settings"}}{{end}}
       {{if .V2.Removable}}{{template "plugin_dialog_button" dict "Name" .Name "What" "uninstall" "Label" "Remove" "Class" " btn-danger"}}{{end}}
-    </div>
-  </div>
+    </div></td>
+  </tr>
+  <tr class="pl-foot"><td class="pl-more-cell" colspan="2">{{if not .V2.Leftover}}
+      <details class="pl-more">{{template "plugin_row_summary" .V2.Summary}}
+        <div class="pm-body">
+          {{with .V2.Asks}}{{$asks := .}}{{range .Lines}}
+          {{if eq .Label "shows"}}<div class="pm-line"><span class="peer-label">shows</span><span class="pm-shows">{{range $asks.Places}}<span class="pm-place">{{.Name}}</span><span>{{range $i, $s := .Items}}{{if $i}}, {{end}}{{$s}}{{end}}</span>{{end}}{{if $asks.Session}}<span class="pm-note field-hint">{{$asks.SessionNote}}</span>{{end}}</span></div>
+          {{else}}<div class="pm-line"><span class="peer-label">{{.Label}}</span><span>{{.Text}}</span></div>{{end}}
+          {{if and (eq .Label "runs") $.V2.Infer (not $.V2.Gone)}}
+          <form hx-post="/settings/plugins/{{$.Name}}/workers" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change[target.name!='mode'||target.value=='any']" class="pm-line pm-workers">
+            <span class="peer-label">workers</span>
+            <span class="pm-choice">
+              <label><input type="radio" name="mode" value="any"{{if $.V2.AnyWorker}} checked{{end}}> Any worker{{if $.V2.OnDemand}} <span class="field-hint">except on demand</span>{{end}}</label>
+              <label><input type="radio" name="mode" value="named"{{if not $.V2.AnyWorker}} checked{{end}}> These workers</label>
+              {{range $.V2.Workers}}<label class="pm-sub"><input type="checkbox" name="worker" value="{{.Name}}"{{if .On}} checked{{end}}{{if $.V2.AnyWorker}} disabled{{end}}> <span class="pm-worker">{{.Name}}</span> <span class="field-hint">{{.Hint}}</span></label>
+              {{end}}
+            </span>
+          </form>
+          {{end}}
+          {{end}}{{end}}
+          {{with .V2.Command}}<div class="pm-line"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}
+          {{with .Address}}<div class="pm-line"><span class="peer-label">address</span><code class="peer-address">{{.}}</code></div>{{end}}
+          {{if .TokenName}}<div class="pm-line"><span class="peer-label">token</span><span>{{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{else}}no scope{{end}}</span></div>{{end}}
+          {{range .V2.Warnings}}<div class="pm-line"><span class="peer-label">ignored</span><span>{{.}}</span></div>
+          {{end}}
+          {{if .V2.Behind}}<div class="pm-line"><span class="peer-label">events</span><span>{{range $i, $e := .V2.Events}}{{if $i}}; {{end}}{{$e}}{{end}}</span></div>{{end}}
+          {{with .V2.Tail}}<details class="plugin-log"><summary>output</summary><pre>{{range .}}{{.}}
+{{end}}</pre></details>{{end}}
+        </div>
+      </details>{{end}}
+  </td></tr></tbody>
 {{end}}
 {{define "plugin_dialog_button"}}<button type="button" class="btn-sm{{.Class}}" hx-get="/settings/plugins/{{.Name}}/{{.What}}" hx-target="#plugin-dialog-body" onclick="openPluginDialog()">{{.Label}}</button>{{end}}

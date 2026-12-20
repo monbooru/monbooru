@@ -23,10 +23,11 @@ import (
 	"github.com/monbooru/monbooru/internal/tagger"
 )
 
-// removable is a contract 2 plugin that does not run and that Remove has
-// something to take away for: its block, or a folder the registry filled.
+// removable is a contract 2 plugin that Remove has something to take away
+// for: its block, or a folder the registry filled. One that runs is stopped
+// first.
 func (s *Server) removable(e plugins.Effective) bool {
-	return s.peers.State(e.Name) == "stopped" && (e.Contract >= 2 || e.Folder >= 2 && e.FromRegistry())
+	return e.Contract >= 2 || e.Folder >= 2 && e.FromRegistry()
 }
 
 func (s *Server) pluginRemoveDialog(w http.ResponseWriter, r *http.Request) {
@@ -35,7 +36,7 @@ func (s *Server) pluginRemoveDialog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Nothing to remove.", http.StatusNotFound)
 		return
 	}
-	data := map[string]any{"Name": e.Name, "Paired": s.pairedWith(e.Name), "Folder": e.Dir, "FromRegistry": e.FromRegistry()}
+	data := map[string]any{"Name": e.Name, "Paired": s.pairedWith(e.Name), "Folder": e.Dir, "FromRegistry": e.FromRegistry(), "Running": s.peers.State(e.Name) != contract.InstallStopped}
 	if dir, err := s.pluginDataDir(e.Name); err == nil {
 		if _, err := os.Stat(dir); err == nil {
 			data["DataDir"] = dir
@@ -54,7 +55,7 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	e, ok := s.effective(name)
 	if !ok || !s.removable(e) {
-		s.pluginSettled(w, r, name, "was not removed", errors.New("it is running, or there is nothing left of it"))
+		s.pluginSettled(w, r, name, "was not removed", errors.New("there is nothing left of it"))
 		return
 	}
 	ticked := func(what string) bool { return r.FormValue(what) == "1" }

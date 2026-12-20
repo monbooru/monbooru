@@ -42,7 +42,9 @@ var MaxHeld = 5 * time.Minute
 type UpscaleAsk struct {
 	// Interactive is for a person waiting: nothing holds it back.
 	Interactive bool
-	Wake        bool
+	// Workers keeps it to these, which may be started on demand; none is any
+	// worker but one on demand.
+	Workers []string
 	// Since is when tagging first held it back, zero until then.
 	Since time.Time
 }
@@ -68,11 +70,24 @@ func (u *Upscaling) Release() {
 // Lost marks the worker down after a call that never reached it.
 func (u *Upscaling) Lost(err error) { u.pool.markDown(u.w, err) }
 
-func (p *Pool) Upscaler(name string, wake bool) (worker.Model, error) {
+func (p *Pool) Upscaler(name string, workers []string) (worker.Model, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	m, _, _, err := p.upscalers(name, wake)
+	m, _, _, err := p.upscalers(name, workers)
 	return m, err
+}
+
+// HoldsUpscaler is false for a model no worker holds, once each one said
+// what it holds.
+func (p *Pool) HoldsUpscaler(name string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, w := range p.workers {
+		if _, ok := upscalerOn(w, name); ok || w.cache.Seen.IsZero() {
+			return true
+		}
+	}
+	return false
 }
 
 func upscalerOn(w *poolWorker, name string) (worker.Model, bool) {
@@ -85,12 +100,18 @@ func upscalerOn(w *poolWorker, name string) (worker.Model, bool) {
 
 // upscalers are the workers that can run name's first copy with a digest, or
 // its first while none has one: those that stand, the paired ones first, else
-// those wake allows to start. Caller holds p.mu.
-func (p *Pool) upscalers(name string, wake bool) (m worker.Model, paired, rest []*poolWorker, err error) {
+// the ones on demand that workers names, which may be started. Caller holds
+// p.mu.
+func (p *Pool) upscalers(name string, workers []string) (m worker.Model, paired, rest []*poolWorker, err error) {
 	var holders []*poolWorker
+	named := false
 	for _, w := range p.workers {
 		c, ok := upscalerOn(w, name)
 		if !ok {
+			continue
+		}
+		if len(workers) > 0 && !slices.Contains(workers, w.def.Name) {
+			named = true
 			continue
 		}
 		if len(holders) == 0 || m.Digest == "" && c.Digest != "" {
@@ -98,14 +119,17 @@ func (p *Pool) upscalers(name string, wake bool) (m worker.Model, paired, rest [
 		}
 		holders = append(holders, w)
 	}
-	if len(holders) == 0 {
+	switch {
+	case len(holders) == 0 && named:
+		return m, nil, nil, &Unavailable{CodeNoModel, "none of the workers the plugin's row names holds " + name}
+	case len(holders) == 0:
 		return m, nil, nil, p.noUpscaler(name)
 	}
 	var why *Unavailable
 	var asleep []*poolWorker
 	for _, w := range holders {
 		c, _ := upscalerOn(w, name)
-		switch u := cantUpscale(w, c, wake); {
+		switch u := cantUpscale(w, c, len(workers) > 0); {
 		case c.Digest != m.Digest:
 		case u != nil:
 			why = cmp.Or(why, u)
@@ -147,12 +171,12 @@ func (p *Pool) noUpscaler(name string) *Unavailable {
 	return &Unavailable{CodeWorkerTooOld, fmt.Sprintf("%s needs monworker v1.1.0 to run %s", old, name)}
 }
 
-func cantUpscale(w *poolWorker, m worker.Model, wake bool) *Unavailable {
+func cantUpscale(w *poolWorker, m worker.Model, named bool) *Unavailable {
 	switch name := w.def.Name; {
 	case w.def.Paused:
 		return &Unavailable{CodeWorkerPaused, name + " is paused"}
-	case w.def.OnDemand && !wake:
-		return &Unavailable{CodeWorkerAsleep, name + " starts on demand, and the plugin's row does not let it wake one"}
+	case w.def.OnDemand && !named:
+		return &Unavailable{CodeWorkerAsleep, name + " starts on demand, and the plugin's row does not name it"}
 	case !runnable(w):
 		return &Unavailable{CodeWorkerOffline, name + " does not answer"}
 	case w.failing[m.Name] != "":
@@ -169,7 +193,7 @@ func cantUpscale(w *poolWorker, m worker.Model, wake bool) *Unavailable {
 func (p *Pool) TakeUpscaler(name string, ask UpscaleAsk) (*Upscaling, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, paired, rest, err := p.upscalers(name, ask.Wake)
+	_, paired, rest, err := p.upscalers(name, ask.Workers)
 	if err != nil {
 		return nil, err
 	}

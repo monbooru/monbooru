@@ -46,7 +46,7 @@ func TestWhyNoWorkerRunsAnUpscaler(t *testing.T) {
 			d := p.workers[0].def
 			d.OnDemand = true
 			p.Set([]WorkerDef{d})
-		}, CodeWorkerAsleep, "NAS starts on demand, and the plugin's row does not let it wake one"},
+		}, CodeWorkerAsleep, "NAS starts on demand, and the plugin's row does not name it"},
 		{"down", func(*worker.Fake, *WorkerDef) {}, func(p *Pool) { p.markDown(p.workers[0], errors.New("x")) }, CodeWorkerOffline, "NAS does not answer"},
 		{"failing", func(*worker.Fake, *WorkerDef) {}, func(p *Pool) { p.SetFailing("NAS", x4, "no memory") }, CodeNotReady, "realesrgan-x4 failed its check on NAS: no memory"},
 		{"not read yet", func(f *worker.Fake, _ *WorkerDef) {
@@ -62,7 +62,7 @@ func TestWhyNoWorkerRunsAnUpscaler(t *testing.T) {
 			if tc.then != nil {
 				tc.then(p)
 			}
-			_, err := p.Upscaler(x4, false)
+			_, err := p.Upscaler(x4, nil)
 			var u *Unavailable
 			if !errors.As(err, &u) || u.Code != tc.code || u.Reason != tc.reason {
 				t.Errorf("err = %#v, want %s %q", err, tc.code, tc.reason)
@@ -70,7 +70,7 @@ func TestWhyNoWorkerRunsAnUpscaler(t *testing.T) {
 		})
 	}
 	var u *Unavailable
-	if _, err := NewPool("").Upscaler(x4, true); !errors.As(err, &u) || u.Reason != "there is no worker to run realesrgan-x4" {
+	if _, err := NewPool("").Upscaler(x4, []string{"NAS"}); !errors.As(err, &u) || u.Reason != "there is no worker to run realesrgan-x4" {
 		t.Errorf("no worker: %v", err)
 	}
 }
@@ -80,7 +80,8 @@ func TestAnUpscaleGoesToAStandingWorkerBeforeOneToWake(t *testing.T) {
 	p := usePool(t, "", WorkerDef{Name: "cloud", URL: url, Token: "tok"}, WorkerDef{Name: "box", URL: url, Token: "tok"})
 	p.Set([]WorkerDef{{Name: "cloud", URL: url, Token: "tok", OnDemand: true}, {Name: "box", URL: url, Token: "tok"}})
 	p.Refresh(context.Background())
-	up, err := p.TakeUpscaler(x4, UpscaleAsk{Wake: true})
+	both := UpscaleAsk{Workers: []string{"cloud", "box"}}
+	up, err := p.TakeUpscaler(x4, both)
 	if err != nil || up.Worker != "box" || up.OnDemand {
 		t.Fatalf("took %+v, %v", up, err)
 	}
@@ -95,8 +96,50 @@ func TestAnUpscaleGoesToAStandingWorkerBeforeOneToWake(t *testing.T) {
 		t.Error("still in use once released")
 	}
 	p.markDown(p.workers[1], errors.New("x"))
-	if up, err := p.TakeUpscaler(x4, UpscaleAsk{Wake: true}); err != nil || up.Worker != "cloud" || !up.OnDemand {
+	if up, err := p.TakeUpscaler(x4, both); err != nil || up.Worker != "cloud" || !up.OnDemand {
 		t.Errorf("with the standing one down: %+v, %v", up, err)
+	}
+}
+
+func TestAnyWorkerSkipsOneOnDemand(t *testing.T) {
+	url := serve(t, upscalerFake(t))
+	p := usePool(t, "", WorkerDef{Name: "cloud", URL: url, Token: "tok"}, WorkerDef{Name: "box", URL: url, Token: "tok"})
+	p.Set([]WorkerDef{{Name: "cloud", URL: url, Token: "tok", OnDemand: true}, {Name: "box", URL: url, Token: "tok"}})
+	p.Refresh(context.Background())
+	if up, err := p.TakeUpscaler(x4, UpscaleAsk{}); err != nil || up.Worker != "box" {
+		t.Fatalf("took %+v, %v", up, err)
+	}
+	p.markDown(p.workers[1], errors.New("x"))
+	var u *Unavailable
+	if up, err := p.TakeUpscaler(x4, UpscaleAsk{Interactive: true}); !errors.As(err, &u) || u.Code != CodeWorkerAsleep {
+		t.Errorf("with the standing one down: %+v, %v", up, err)
+	}
+}
+
+func TestAListedOnDemandWorkerIsTaken(t *testing.T) {
+	url := serve(t, upscalerFake(t))
+	p := usePool(t, "", WorkerDef{Name: "cloud", URL: url, Token: "tok"}, WorkerDef{Name: "box", URL: url, Token: "tok"})
+	p.Set([]WorkerDef{{Name: "cloud", URL: url, Token: "tok", OnDemand: true}, {Name: "box", URL: url, Token: "tok"}})
+	p.Refresh(context.Background())
+	if up, err := p.TakeUpscaler(x4, UpscaleAsk{Workers: []string{"cloud"}}); err != nil || up.Worker != "cloud" || !up.OnDemand {
+		t.Errorf("took %+v, %v", up, err)
+	}
+}
+
+func TestARunKeptToItsWorkersGoesToNoOther(t *testing.T) {
+	url := serve(t, upscalerFake(t))
+	p := usePool(t, "", WorkerDef{Name: "NAS", URL: url, Token: "tok"}, WorkerDef{Name: "box", URL: url, Token: "tok"})
+	ask := UpscaleAsk{Interactive: true, Workers: []string{"box"}}
+	if up, err := p.TakeUpscaler(x4, ask); err != nil || up.Worker != "box" {
+		t.Fatalf("took %+v, %v", up, err)
+	}
+	p.markDown(p.workers[1], errors.New("x"))
+	var u *Unavailable
+	if up, err := p.TakeUpscaler(x4, ask); !errors.As(err, &u) || u.Code != CodeWorkerOffline {
+		t.Errorf("with box down: %+v, %v", up, err)
+	}
+	if _, err := p.Upscaler(x4, []string{"gone"}); !errors.As(err, &u) || u.Code != CodeNoModel || u.Reason != "none of the workers the plugin's row names holds realesrgan-x4" {
+		t.Errorf("named none that holds it: %v", err)
 	}
 }
 
@@ -327,5 +370,23 @@ func TestAFrameToUpscaleOfAnAVIFOrAJPEGXLKeepsItsSize(t *testing.T) {
 				t.Fatalf("frame = %v, %v", img, err)
 			}
 		})
+	}
+}
+
+func TestHoldsUpscalerOnceTheWorkersSaid(t *testing.T) {
+	if NewPool("").HoldsUpscaler(x4) {
+		t.Error("held with no worker")
+	}
+	f := upscalerFake(t)
+	p := usePool(t, "", WorkerDef{Name: "NAS", Token: "tok", URL: serve(t, f)})
+	if !p.HoldsUpscaler(x4) {
+		t.Error("NAS holds it")
+	}
+	if p.HoldsUpscaler("other") {
+		t.Error("nobody holds other")
+	}
+	p.Set([]WorkerDef{p.workers[0].def, {Name: "asleep", Token: "tok", URL: "http://127.0.0.1:1", OnDemand: true}})
+	if !p.HoldsUpscaler("other") {
+		t.Error("a worker never read may hold it")
 	}
 }

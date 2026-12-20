@@ -327,12 +327,17 @@ func TestAWorkerSilentTooLongEndsTheJob(t *testing.T) {
 	until(t, "it fails", func() bool { at, _ := q.Progress("a", id); return at.Error == "worker NAS stopped answering" })
 }
 
-func TestAnOnDemandWorkerIsWokenOnlyWhenThePluginMay(t *testing.T) {
+func TestAnOnDemandWorkerIsWokenOnlyWhenThePluginNamesIt(t *testing.T) {
 	q, ws := rig(t)
 	p := tagger.CurrentPool()
 	p.Set([]tagger.WorkerDef{{Name: "NAS", URL: p.Workers()[0].URL, Token: "tok", OnDemand: true}})
 	var may atomic.Bool
-	q.MayWake = func(plugin string) bool { return plugin == "a" && may.Load() }
+	q.Workers = func(plugin string) []string {
+		if plugin == "a" && may.Load() {
+			return []string{"NAS"}
+		}
+		return nil
+	}
 	id := add(t, q, "a", 1)
 	until(t, "it is refused", func() bool { at, _ := q.Progress("a", id); return strings.Contains(at.Error, "starts on demand") })
 	may.Store(true)

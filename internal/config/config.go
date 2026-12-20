@@ -133,8 +133,9 @@ type PluginConfig struct {
 	Buttons  []PluginButton `toml:"button,omitempty"`
 	// Settings is replaced whole, never written into: snapshots share it.
 	Settings map[string]any `toml:"settings,omitempty"`
-	// WakeWorkers lets its infer calls start an on-demand worker.
-	WakeWorkers bool `toml:"wake_workers,omitempty"`
+	// Workers keeps its infer calls to these workers, which may then be
+	// started on demand; none is any worker but one on demand.
+	Workers []string `toml:"workers,omitempty"`
 }
 
 // Approved is the approved copy of the manifest. Load drops one that no
@@ -488,8 +489,12 @@ func (sc *ScheduleConfig) SetAutotagOptions(o ScheduleAutotag) {
 // LocalWorkerName is the pairing label of the worker monbooru runs itself.
 const LocalWorkerName = "local"
 
-// DropWorkerRefs takes a removed worker out of the schedule's list.
+// DropWorkerRefs takes a removed worker out of the schedule's list and the
+// plugins'.
 func (cfg *Config) DropWorkerRefs(name string) {
+	for i := range cfg.Plugins {
+		cfg.Plugins[i].Workers = dropFrom(cfg.Plugins[i].Workers, name)
+	}
 	o := cfg.Schedule.AutotagOptions()
 	if !slices.Contains(o.Workers, name) {
 		return
@@ -1129,6 +1134,7 @@ func validate(cfg *Config) error {
 	dropInvalidIgnorePatterns(cfg)
 	dropInvalidScheduleGalleries(cfg)
 	dropInvalidScheduleWorkers(cfg)
+	dropInvalidPluginWorkers(cfg)
 	return nil
 }
 
@@ -1167,10 +1173,27 @@ func dropInvalidScheduleGalleries(cfg *Config) {
 	}
 }
 
+func knownWorker(cfg *Config, name string) bool {
+	return name == LocalWorkerName || slices.ContainsFunc(cfg.Workers, func(w WorkerConfig) bool { return w.Name == name })
+}
+
+func dropInvalidPluginWorkers(cfg *Config) {
+	for i := range cfg.Plugins {
+		p := &cfg.Plugins[i]
+		p.Workers = slices.DeleteFunc(p.Workers, func(name string) bool {
+			known := knownWorker(cfg, name)
+			if !known {
+				logx.Warnf("config: dropping worker %q of plugin %q: no such worker", name, p.Name)
+			}
+			return !known
+		})
+	}
+}
+
 func dropInvalidScheduleWorkers(cfg *Config) {
 	o := cfg.Schedule.AutotagOptions()
 	kept := slices.DeleteFunc(slices.Clone(o.Workers), func(name string) bool {
-		known := name == LocalWorkerName || slices.ContainsFunc(cfg.Workers, func(w WorkerConfig) bool { return w.Name == name })
+		known := knownWorker(cfg, name)
 		if !known {
 			logx.Warnf("config: dropping schedule.autotag worker %q: no such worker", name)
 		}

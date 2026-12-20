@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -294,7 +295,9 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		if row, ok := pluginRowNamed(srv, "notes"); !ok || row.V2 == nil || !row.V2.Lost || !row.V2.Removable || row.SelfManaged {
 			t.Errorf("row = %+v %+v", row, row.V2)
 		}
-		wantIn(t, do(srv, "GET", "/settings").Body.String(), "approval lost")
+		page := do(srv, "GET", "/settings").Body.String()
+		wantIn(t, page, "approval lost")
+		wantIn(t, page, "Its approval was lost. Approve it again when it asks.")
 	}
 
 	t.Run("at a boot", func(t *testing.T) {
@@ -433,7 +436,7 @@ func TestAPluginWithoutHealthIsToldAtItsHello(t *testing.T) {
 }
 
 func TestAPluginThatServesWithoutAHelloSaysSoOnItsRow(t *testing.T) {
-	const line = "no hello yet: once it serves, it calls POST /api/v1/plugin/hello"
+	const line = `<div class="plugin-fault">not started yet</div>`
 	srv := pluginServer(t)
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
@@ -625,5 +628,25 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	disable(t, srv, "quality")
 	if got := types(); got != "" {
 		t.Errorf("types on once disabled: %s", got)
+	}
+}
+
+func TestAPluginRowSaysWhatItDoesInAFewWords(t *testing.T) {
+	srv := newTestServer(t)
+	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+
+		"description = \"Scores how sharp each image is.\"\nevents = [\"image.added\", \"image.replaced\"]\n"+
+		"[[slot]]\nid = \"box\"\nslot = \"detail-panel\"\nlabel = \"Quality\"\npath = \"/box\"\n"+
+		"[[slot]]\nid = \"score\"\nslot = \"detail-actions\"\nlabel = \"Rescore\"\nmode = \"relay\"\npath = \"/score\"\n"+
+		"[[slot]]\nid = \"status\"\nslot = \"status\"\npath = \"/status\"\n")
+	row := rowOf(t, srv, "quality")
+	if row.V2.Description != "Scores how sharp each image is." {
+		t.Errorf("description = %q", row.V2.Description)
+	}
+	if got := strings.Join(row.V2.Summary, " · "); got != "may read and edit the library · hears 2 events · shows in 3 places" {
+		t.Errorf("summary = %q", got)
+	}
+	want := []plugins.ShownAt{{Name: "image page", Items: []string{"Quality (box)", "Rescore"}}, {Name: "footer", Items: []string{"status"}}}
+	if got := row.V2.Asks.Places; !reflect.DeepEqual(got, want) {
+		t.Errorf("places = %+v, want %+v", got, want)
 	}
 }

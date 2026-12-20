@@ -2713,17 +2713,51 @@ dialog input[type="file"] { max-width: 100%; }
 .copy-tags-preview-list li { padding: 1px 0; font-size: 12px; }
 
 
-#plugin-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; }
-@media (max-width: 900px) { #plugin-rows { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; } }
-.peer-row {
-  border: 1px solid var(--border);
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
+.plugin-list { margin-bottom: 0; }
+.plugin-list td { vertical-align: top; padding-top: 8px; padding-bottom: 8px; }
+.plugin-list .pl-name { white-space: nowrap; }
+#settings-page .plugin-list .pl-name .field-hint { display: inline; margin: 0 0 0 4px; }
+.plugin-list .pl-status { width: 1%; white-space: nowrap; }
+.plugin-list .pl-status .status-badge { margin-left: 0; }
+.plugin-list .worker-actions form { display: inline; }
+.plugin-list .pl-head > td.pl-what, .plugin-list .pl-head > td.cell-action { border-bottom: 0; padding-bottom: 0; }
+.plugin-list .pl-foot > td { padding-top: 0; }
+.pl-desc { text-wrap: balance; }
+.pl-more { margin-top: 2px; font-size: 12px; }
+.pl-more > summary { color: var(--fg-dim); cursor: pointer; text-wrap: balance; }
+.pm-seg { white-space: nowrap; }
+.pm-body { margin: 6px 0 2px; }
+.pm-body .plugin-log { margin-top: 4px; }
+.pm-line { display: flex; margin-top: 4px; }
+.pm-line .peer-label { flex: none; }
+.pm-shows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 1ch; }
+.pm-place { min-width: 17ch; color: var(--fg-dim); }
+#settings-page .pm-shows .pm-note { grid-column: 1 / -1; margin: 4px 0 0; }
+.pm-choice { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pm-choice label { display: flex; align-items: baseline; gap: 4px; margin: 0; }
+.pm-choice input { flex: none; }
+.pm-choice .pm-sub { padding-left: 20px; }
+.pm-worker { flex: none; white-space: nowrap; overflow-wrap: normal; }
+#settings-page .pm-choice .field-hint { display: inline; min-width: 0; margin: 0; }
+.pm-save { padding-left: 72px; margin-top: 4px; }
+#plugins .pm-body .field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 0 8px; max-width: 520px; margin: 4px 0 0; font-size: 12px; }
+#plugins .pm-body .field label { margin-bottom: 0; color: var(--fg-dim); }
+#plugins .pm-body .field input[type="text"] { max-width: none; }
+#plugins .pm-body .field .field-hint { grid-column: 2; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  #plugin-rows tbody { display: grid; grid-template-columns: auto minmax(min-content, 1fr); align-items: baseline; column-gap: 1ch; border: 1px solid var(--border); padding: 6px 8px; margin-bottom: 6px; }
+  #plugin-rows tbody > tr { display: contents; }
+  #plugin-rows tr > td.pl-name:nth-child(n) { margin: 0; white-space: normal; }
+  #plugin-rows tr > td.pl-status:nth-child(n) { justify-self: start; margin: 0; white-space: nowrap; overflow-wrap: normal; }
+  #plugin-rows tr > td:is(.pl-what, .pl-more-cell, .cell-action):nth-child(n) { grid-column: 1 / -1; margin: 4px 0 0; }
+  #plugin-rows tr > td.cell-action:nth-child(n) { order: 1; }
+  .plugin-list .worker-actions { flex-wrap: wrap; }
+  .pl-desc, .pl-more > summary { text-wrap: wrap; }
+  .pm-seg { white-space: normal; }
+  .pm-place { min-width: 0; }
 }
-.peer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .peer-address { color: var(--fg-dim); }
-.peer-address, .peer-line code { overflow-wrap: anywhere; }
+.peer-address, .peer-line code, .pm-line code { overflow-wrap: anywhere; }
 .worker-table .worker-name { white-space: nowrap; }
 .worker-table .worker-name strong { white-space: normal; overflow-wrap: anywhere; }
 .worker-actions { display: inline-flex; gap: 6px; }
@@ -2741,11 +2775,6 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-dialog { width: min(560px, 92vw); }
 .plugin-secret .status-badge { margin-left: 0; }
 .plugin-settings-fields { max-height: 60vh; overflow-y: auto; }
-#plugins .peer-row .field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 0 8px; margin: 4px 0 0; font-size: 12px; }
-#plugins .peer-row .field label { margin-bottom: 0; }
-#plugins .peer-row .field input[type="text"] { max-width: none; }
-#plugins .peer-row .field .field-hint { grid-column: 2; overflow-wrap: anywhere; }
-.peer-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; }
 .plugin-button-decl { color: var(--plugin); }
 
 .plugin-card, .ptr-contrib-card { border: 1px solid var(--border); padding: 8px 10px; margin-top: 12px; }

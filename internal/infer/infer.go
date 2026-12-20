@@ -70,7 +70,8 @@ type Queue struct {
 	// Awaited reports whether someone looks at the image now and waits for
 	// what the plugin makes of it; such a job passes the tagging. Nil is no.
 	Awaited func(plugin, gallery string, image int64) bool
-	MayWake func(plugin string) bool
+	// Workers are those a plugin's runs keep to, none for any.
+	Workers func(plugin string) []string
 
 	mu   sync.Mutex
 	jobs map[string]*job
@@ -277,6 +278,13 @@ func (q *Queue) next(token string) (j *job, awaited bool) {
 	return lane[0], false
 }
 
+func (q *Queue) workers(plugin string) []string {
+	if q.Workers == nil {
+		return nil
+	}
+	return q.Workers(plugin)
+}
+
 func (q *Queue) run(token string) {
 	var held time.Time
 	for {
@@ -285,7 +293,7 @@ func (q *Queue) run(token string) {
 			return
 		}
 		up, err := tagger.CurrentPool().TakeUpscaler(j.Model, tagger.UpscaleAsk{
-			Interactive: awaited, Wake: q.MayWake != nil && q.MayWake(j.Plugin), Since: held})
+			Interactive: awaited, Workers: q.workers(j.Plugin), Since: held})
 		switch {
 		case errors.Is(err, tagger.ErrTagging):
 			if held.IsZero() {

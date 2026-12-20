@@ -1463,7 +1463,7 @@ func buildSpec(baseURL string) map[string]any {
 						"401": resp("The token is no longer one of monbooru's", "#/components/schemas/Error"),
 						"403": resp("no_plugin: not the token of a contract 2 plugin; insufficient_scope: it was not approved with the infer grant; model_not_approved: its approved manifest does not name the model", "#/components/schemas/Error"),
 						"404": resp("No such image, or its file is missing", "#/components/schemas/Error"),
-						"409": resp("No worker can run it now, with the reason: no_model, worker_too_old (it needs monworker v1.1.0), worker_asleep (an on-demand worker, and the plugin's row does not let it wake one), worker_paused, worker_offline, not_ready, or withdrawn by the registry", "#/components/schemas/Error"),
+						"409": resp("No worker can run it now, with the reason: no_model, worker_too_old (it needs monworker v1.1.0), worker_asleep (an on-demand worker the plugin's row does not name), worker_paused, worker_offline, not_ready, or withdrawn by the registry", "#/components/schemas/Error"),
 						"413": resp("file_too_large: the file is over 64 MiB; too_large: the upscaled picture would pass 8192 px a side", "#/components/schemas/Error"),
 						"415": resp("unsupported_type: a video, an archive, or no picture", "#/components/schemas/Error"),
 						"422": resp("unreadable_picture", "#/components/schemas/Error"),

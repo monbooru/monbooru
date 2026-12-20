@@ -115,7 +115,7 @@ var wantFreeRoutes = []string{
 	"GET /api/v1/infer/{job}/result",
 	"DELETE /api/v1/infer/{job}",
 	"GET /settings/plugins/{name}/enable",
-	"POST /settings/plugins/{name}/wake",
+	"POST /settings/plugins/{name}/workers",
 	"GET /settings/plugins/{name}/uninstall",
 	"POST /settings/plugins/{name}/restart",
 	"POST /settings/plugins/{name}/uninstall",

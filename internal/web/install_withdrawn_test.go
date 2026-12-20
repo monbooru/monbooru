@@ -38,7 +38,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 		t.Errorf("block = %+v, want enabled false", p)
 	}
 	page := do(srv, "GET", "/settings").Body.String()
-	wantIn(t, page, "withdrawn by the registry")
+	wantIn(t, page, "Withdrawn by the registry.")
 	if strings.Contains(page, "/settings/plugins/simple-edit/start") {
 		t.Error("a withdrawn plugin's row offers Enable")
 	}
@@ -52,7 +52,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	}
 
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt.Add(time.Minute), nil)), http.StatusNoContent)
-	if strings.Contains(do(srv, "GET", "/settings").Body.String(), "withdrawn by the registry") {
+	if strings.Contains(do(srv, "GET", "/settings").Body.String(), "Withdrawn by the registry.") {
 		t.Error("the note stays once the registry no longer withdraws it")
 	}
 	postForm(t, srv, "/settings/plugins/simple-edit/start", url.Values{})
@@ -205,7 +205,7 @@ func TestAWithdrawnSelfManagedPluginSaysSoOnItsRow(t *testing.T) {
 	_, priv := useTestKey(t, srv)
 	row := func() string {
 		_, after, _ := strings.Cut(mustGetBody(t, srv, "/settings"), `data-plugin="upscale"`)
-		row, _, _ := strings.Cut(after, "peer-actions")
+		row, _, _ := strings.Cut(after, "cell-action")
 		return row
 	}
 	wantNotIn(t, row(), "withdrawn")
@@ -216,5 +216,5 @@ func TestAWithdrawnSelfManagedPluginSaysSoOnItsRow(t *testing.T) {
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
-	wantIn(t, row(), "withdrawn by the registry")
+	wantIn(t, row(), "Withdrawn by the registry.")
 }

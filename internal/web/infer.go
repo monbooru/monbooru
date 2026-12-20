@@ -78,7 +78,7 @@ func (s *Server) startInfer(token, name string, ask inferAsk) (string, error) {
 	if s.signed.Withdraws("plugins", name) {
 		return "", &refusal{http.StatusConflict, "withdrawn", name + " is " + contract.ReasonWithdrawn}
 	}
-	m, err := tagger.CurrentPool().Upscaler(ask.model, p.WakeWorkers)
+	m, err := tagger.CurrentPool().Upscaler(ask.model, p.Workers)
 	if err != nil {
 		return "", err
 	}
@@ -309,27 +309,39 @@ func (s *Server) endInfers() {
 	s.infers.Keep(func(id string) bool { return tokens.ByID(id) != nil })
 }
 
-func (s *Server) mayWakeWorkers(name string) bool {
-	p, ok := s.plugin(name)
-	return ok && p.WakeWorkers
+func (s *Server) pluginWorkers(name string) []string {
+	p, _ := s.plugin(name)
+	return p.Workers
 }
 
-func (s *Server) pluginWake(w http.ResponseWriter, r *http.Request) {
+// pluginWorkersPost keeps a plugin's infer calls to the workers ticked, or
+// to none in particular.
+func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
 	}
-	name, on := r.PathValue("name"), r.FormValue("wake") == "1"
+	name := r.PathValue("name")
+	var named []string
+	if r.FormValue("mode") == "named" {
+		for _, v := range tagger.CurrentPool().Workers() {
+			if slices.Contains(r.Form["worker"], v.Name) {
+				named = append(named, v.Name)
+			}
+		}
+	}
 	err := s.withConfig(func(c *config.Config) error {
 		p := c.FindPlugin(name)
 		if p == nil {
 			return errNotInstalled
 		}
-		m, _ := p.Approved()
-		p.WakeWorkers = on && slices.Contains(m.Grants, plugin.GrantInfer)
+		p.Workers = nil
+		if m, _ := p.Approved(); slices.Contains(m.Grants, plugin.GrantInfer) {
+			p.Workers = named
+		}
 		return nil
 	})
 	if err == nil {
-		logx.Infof("plugins: %s %s wake on-demand workers, from %s", name, map[bool]string{true: "may", false: "may not"}[on], session.ClientIP(r))
+		logx.Infof("plugins: %s runs on %s, from %s", name, cmp.Or(strings.Join(named, ", "), "any worker"), session.ClientIP(r))
 	}
 	s.pluginSettled(w, r, name, "was not changed", err)
 }

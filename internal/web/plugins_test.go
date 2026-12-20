@@ -1066,9 +1066,10 @@ func TestPluginRowsShowARefusedFolder(t *testing.T) {
 	rr := httptest.NewRecorder()
 	srv.renderPluginRows(rr, httptest.NewRequest("GET", "/settings", nil), false)
 	body := rr.Body.String()
-	want := fmt.Sprintf("refused - it needs plugin contract %d, this monbooru speaks %d", plugins.Contract+1, plugins.Contract)
-	if !strings.Contains(body, want) {
-		t.Errorf("rows do not carry %q:\n%s", want, body)
+	for _, want := range []string{">refused</span>", fmt.Sprintf("it needs plugin contract %d, this monbooru speaks %d", plugins.Contract+1, plugins.Contract)} {
+		if !strings.Contains(body, want) {
+			t.Errorf("rows do not carry %q:\n%s", want, body)
+		}
 	}
 	if strings.Contains(body, "/settings/plugins/futureplug/start") {
 		t.Error("a refused folder offers Enable")

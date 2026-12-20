@@ -338,6 +338,17 @@ func scheduleAutotagView(cfg *config.Config, taggers []tagger.TaggerStatus, work
 			v.Taggers = append(v.Taggers, scheduleChoice{Name: t.Name, On: slices.Contains(o.Taggers, t.Name)})
 		}
 	}
+	v.Workers = workerChoices(workers, o.Workers)
+	v.ShowTaggers = len(v.Taggers) > 1 || !v.EveryTagger
+	v.OnDemand = slices.ContainsFunc(workers, func(w tagger.WorkerView) bool { return w.OnDemand })
+	v.ShowWorkers = len(v.Workers) > 1 || !v.AnyWorker || v.OnDemand
+	v.Show = len(v.Taggers) > 0
+	return v
+}
+
+// workerChoices are the workers to tick, as the auto-tag dialog names them.
+func workerChoices(workers []tagger.WorkerView, on []string) []scheduleChoice {
+	var out []scheduleChoice
 	for _, w := range workers {
 		hint := fmt.Sprintf("%d at once", max(1, w.Info.Slots))
 		if w.Info.Provider != "" {
@@ -353,13 +364,9 @@ func scheduleAutotagView(cfg *config.Config, taggers []tagger.TaggerStatus, work
 		case !w.Up:
 			hint += ", offline"
 		}
-		v.Workers = append(v.Workers, scheduleChoice{Name: w.Name, Hint: hint, On: slices.Contains(o.Workers, w.Name)})
+		out = append(out, scheduleChoice{Name: w.Name, Hint: hint, On: slices.Contains(on, w.Name)})
 	}
-	v.ShowTaggers = len(v.Taggers) > 1 || !v.EveryTagger
-	v.OnDemand = slices.ContainsFunc(workers, func(w tagger.WorkerView) bool { return w.OnDemand })
-	v.ShowWorkers = len(v.Workers) > 1 || !v.AnyWorker || v.OnDemand
-	v.Show = len(v.Taggers) > 0
-	return v
+	return out
 }
 
 // scheduleAutotagForm reads the auto-tag block and returns the write to

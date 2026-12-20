@@ -4,11 +4,15 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monbooru/internal/tagger"
 )
 
 // contract2Row is what the row of a contract 2 plugin shows beyond its name
@@ -16,8 +20,12 @@ import (
 type contract2Row struct {
 	State, Why string
 	Asks       *plugins.Consent
-	Warnings   []string
-	Command    string
+	// Description and Summary are the manifest's own line and what the
+	// folded lines say in a few words.
+	Description string
+	Summary     []string
+	Warnings    []string
+	Command     string
 	// Gone is a plugin neither paired nor in the plugins folder any more,
 	// whose block Remove alone takes away.
 	// Lost is one whose approval went from the config file before that.
@@ -28,13 +36,20 @@ type contract2Row struct {
 	NoHello bool
 	// Settings is a plugin whose approved manifest has some.
 	Settings bool
-	// Infer is a plugin approved to run models, Wake one that may start an
-	// on-demand worker for it.
-	Infer, Wake bool
-	Fault       *plugins.Fault
-	Tail        []string
-	// Events is how far behind it is on each gallery's log it reads.
+	// Infer is a plugin approved to run models, on any worker but one on
+	// demand while AnyWorker, else on the Workers ticked.
+	Infer, AnyWorker, OnDemand bool
+	Workers                    []scheduleChoice
+	// Unheld are the models it was approved to run that no worker holds,
+	// and Registry where to get them.
+	Unheld   []string
+	Registry string
+	Fault    *plugins.Fault
+	Tail     []string
+	// Events is how far behind it is on each gallery's log it reads, shown
+	// while Behind.
 	Events []string
+	Behind bool
 }
 
 func (c contract2Row) StateClass() string {
@@ -47,15 +62,23 @@ func (c contract2Row) StateClass() string {
 	return "status-warn"
 }
 
-func (c contract2Row) StateText() string {
-	text := c.State
-	if text == contract.InstallAsksMore {
+// Leftover is a plugin removed elsewhere, whose tags, data and settings
+// wait for Remove.
+func (c contract2Row) Leftover() bool { return c.Gone && !c.Lost }
+
+// StateWord is the state in one word, and StateNote what it needs said.
+func (c contract2Row) StateWord() string {
+	if c.State == contract.InstallAsksMore {
+		return contract.InstallStopped
+	}
+	return c.State
+}
+
+func (c contract2Row) StateNote() string {
+	if c.State == contract.InstallAsksMore {
 		return "asks for more: " + c.Why
 	}
-	if c.Why != "" {
-		text += ", " + c.Why
-	}
-	return text
+	return c.Why
 }
 
 // contract2State is the state of a plugin monbooru runs on a token of its
@@ -91,7 +114,20 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	m, shown := e.Approved()
 	row.Lost = row.Gone && !shown
 	row.Settings = len(m.Settings) > 0
-	row.Infer, row.Wake = slices.Contains(m.Grants, plugin.GrantInfer), e.WakeWorkers
+	row.Infer = slices.Contains(m.Grants, plugin.GrantInfer)
+	if row.Infer && !row.Gone {
+		views := tagger.CurrentPool().Workers()
+		row.AnyWorker, row.Workers = len(e.Workers) == 0, workerChoices(views, e.Workers)
+		row.OnDemand = slices.ContainsFunc(views, func(w tagger.WorkerView) bool { return w.OnDemand })
+		for _, model := range m.Models {
+			if !tagger.CurrentPool().HoldsUpscaler(model) {
+				row.Unheld = append(row.Unheld, model)
+			}
+		}
+		if len(row.Unheld) > 0 {
+			row.Registry = s.monloaderRegistry()
+		}
+	}
 	if f, ok := s.peers.Fault(e.Name); ok {
 		row.Fault = &f
 	}
@@ -106,18 +142,63 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 		row.Tail = s.peers.Tail(e.Name)
 	}
 	if len(m.Events) > 0 {
-		row.Events = s.eventLag(e.Name, m.Events)
+		row.Events, row.Behind = s.eventLag(e.Name, m.Events)
 	}
 	if shown {
 		asks := plugins.ConsentFor(m)
 		row.Asks = &asks
+		row.Description = m.Description
+		row.Summary = consentSummary(plugins.AsksOf(m).Grants, asks)
 	}
 	return row
 }
 
-func (s *Server) eventLag(name string, types []string) []string {
-	cursors := s.peers.EventCursors(name)
+func consentSummary(grants []string, c plugins.Consent) []string {
 	var out []string
+	if may := libraryWords(grants); may != "" {
+		out = append(out, may)
+	}
+	if len(c.Runs) > 0 {
+		out = append(out, "runs "+strings.Join(c.Runs, ", "))
+	}
+	if n := len(c.Hears); n > 0 {
+		out = append(out, fmt.Sprintf("hears %d %s", n, models.Plural(n, "event", "events")))
+	}
+	if n := len(c.Shows); n > 0 {
+		out = append(out, showsIn(n))
+	}
+	return out
+}
+
+func showsIn(n int) string {
+	return fmt.Sprintf("shows in %d %s", n, models.Plural(n, "place", "places"))
+}
+
+// libraryWords say in a few words what grants or scopes let a peer do to
+// the library.
+func libraryWords(grants []string) string {
+	var verbs []string
+	for _, g := range []struct{ grant, verb string }{{config.ScopeRead, "read"}, {config.ScopeWrite, "edit"}, {config.ScopeDelete, "delete"}} {
+		if slices.Contains(grants, g.grant) {
+			verbs = append(verbs, g.verb)
+		}
+	}
+	object := " the library"
+	if slices.Contains(grants, config.ScopeDelete) {
+		object = " from the library"
+	}
+	switch n := len(verbs); n {
+	case 0:
+		return ""
+	case 1:
+		return "may " + verbs[0] + object
+	default:
+		return "may " + strings.Join(verbs[:n-1], ", ") + " and " + verbs[n-1] + object
+	}
+}
+
+func (s *Server) eventLag(name string, types []string) (lag []string, behind bool) {
+	cursors := s.peers.EventCursors(name)
 	for _, gallery := range slices.Sorted(maps.Keys(cursors)) {
 		cx := s.get(gallery)
 		if cx == nil {
@@ -127,10 +208,11 @@ func (s *Server) eventLag(name string, types []string) []string {
 		switch {
 		case err != nil:
 		case n == 0:
-			out = append(out, gallery+" up to date")
+			lag = append(lag, gallery+" up to date")
 		default:
-			out = append(out, fmt.Sprintf("%s %d behind", gallery, n))
+			lag = append(lag, fmt.Sprintf("%s %d behind", gallery, n))
+			behind = true
 		}
 	}
-	return out
+	return lag, behind
 }
