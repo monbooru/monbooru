@@ -2747,6 +2747,8 @@ dialog input[type="file"] { max-width: 100%; }
 .pm-choice label { display: flex; align-items: baseline; gap: 4px; margin: 0; }
 .pm-choice input { flex: none; }
 .pm-choice .pm-sub { padding-left: 20px; }
+.pm-workers { max-width: 520px; }
+.pm-workers > button { flex: none; align-self: flex-end; margin-left: auto; }
 .pm-worker { flex: none; white-space: nowrap; overflow-wrap: normal; }
 #settings-page .pm-choice .field-hint { display: inline; min-width: 0; margin: 0; }
 .pm-save { padding-left: 78px; margin-top: 4px; }

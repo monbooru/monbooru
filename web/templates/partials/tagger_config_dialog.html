@@ -101,6 +101,7 @@
       <tr class="tc-editor-row">
         <td colspan="4">
           <span class="tc-editor-fields">
+            <input type="hidden" name="rule_source" class="tc-edit-source" disabled>
             <label>category <select name="rule_category" class="tc-edit-category">
               {{range .Categories}}<option value="{{.}}">{{.}}</option>{{end}}
             </select></label>

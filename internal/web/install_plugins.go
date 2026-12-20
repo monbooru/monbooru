@@ -192,7 +192,7 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case ok && p.Enabled:
-		s.setPluginEnabled(name, false)
+		_ = s.setPluginEnabled(name, false)
 		s.peers.Halt(name)
 	}
 	if err := writePlugin(s.pluginsDir(), name, got, files); err != nil {
@@ -317,7 +317,7 @@ func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		s.setPluginEnabled(name, false)
+		_ = s.setPluginEnabled(name, false)
 		s.peers.Halt(name)
 	}
 	logx.Infof("install: stopped plugin %s for monloader", name)
@@ -350,7 +350,7 @@ func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case p.Enabled:
-		s.setPluginEnabled(name, false)
+		_ = s.setPluginEnabled(name, false)
 		s.peers.Halt(name)
 	}
 	if err := os.RemoveAll(filepath.Join(s.pluginsDir(), name)); err != nil {

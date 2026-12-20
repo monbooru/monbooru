@@ -26,7 +26,7 @@ func (s *Server) turnOffWithdrawn() {
 					logx.Errorf("plugins: persist enabled=false for %s: %v", p.Name, err)
 				}
 			} else {
-				s.setPluginEnabled(p.Name, false)
+				_ = s.setPluginEnabled(p.Name, false)
 				s.peers.Halt(p.Name)
 			}
 			logx.Infof("install: turned off plugin %s, withdrawn by the registry", p.Name)

@@ -739,6 +739,12 @@ func (s *Server) settingsTaggerConfigPost(w http.ResponseWriter, r *http.Request
 		writeInlineFlash(w, "err", errMsg)
 		return
 	}
+	if r.FormValue("rule_source") != "" {
+		if errMsg := s.applyMappingRule(name, r); errMsg != "" {
+			writeInlineFlash(w, "err", errMsg)
+			return
+		}
+	}
 	galleries := s.parseGalleriesForm(r)
 	if err := s.updateTagger(name, func(t *config.TaggerInstance) {
 		t.ConfidenceThreshold = global
@@ -930,7 +936,10 @@ func (s *Server) reconcileTaggers() {
 			fresh = append(fresh, d)
 		}
 	}
-	gone := func(t config.TaggerInstance) bool { return all && t.Enabled && missing[t.Name] }
+	localOff := !slices.ContainsFunc(tagger.CurrentPool().Workers(), func(v tagger.WorkerView) bool { return v.Local })
+	gone := func(t config.TaggerInstance) bool {
+		return all && t.Enabled && missing[t.Name] && (!localOff || !isDir(filepath.Join(cfg.Paths.ModelPath, t.Name)))
+	}
 	if len(fresh) == 0 && !slices.ContainsFunc(cfg.Tagger.Taggers, gone) {
 		return
 	}

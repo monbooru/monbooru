@@ -260,6 +260,11 @@ func TestAnAsleepWorkerWakesForAPluginWhoseRowNamesIt(t *testing.T) {
 	if at := waitInfer(t, srv, bearer, jobOf(t, askInfer(srv, bearer, x4, id))); at.Error != "" {
 		t.Errorf("once named: %s", at.Error)
 	}
+	w := postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"named"}})
+	wantIn(t, w.Body.String(), "Tick a worker.")
+	if p, _ := srv.plugin("upscale"); !slices.Equal(p.Workers, []string{"NAS"}) || w.Header().Get("HX-Reswap") != "none" {
+		t.Errorf("none ticked: workers = %v, reswap %q", p.Workers, w.Header().Get("HX-Reswap"))
+	}
 	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"any"}, "worker": {"NAS"}}), http.StatusOK)
 	if p, _ := srv.plugin("upscale"); p.Workers != nil {
 		t.Errorf("any worker = %v", p.Workers)

@@ -502,3 +502,57 @@ func TestTheMappingsPanelNamesTheSetWhoseRuleApplies(t *testing.T) {
 	wantIn(t, body, ">set second</span>")
 	wantIn(t, body, "meta:monochrome")
 }
+
+func TestOnlyARemovedModelTurnsItsTaggerOff(t *testing.T) {
+	for name, tc := range map[string]struct {
+		local, folder, want bool
+	}{
+		"the local worker is off":                  {folder: true, want: true},
+		"the local worker is off, the folder gone": {},
+		"the local worker no longer lists it":      {local: true, folder: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
+			defs := []tagger.WorkerDef{{Name: "box"}}
+			if tc.local {
+				defs = append(defs, tagger.WorkerDef{Name: tagger.LocalWorker, Local: true})
+			}
+			taggertest.UsePool(t, map[string][]string{"joytag": {"1girl"}}, defs...)
+			if tc.folder {
+				installTagger(t, modelPath, "wd-swinv2")
+			}
+			mustGetBody(t, srv, "/settings")
+			if got := taggerEnabled(srv, "wd-swinv2"); got != tc.want {
+				t.Errorf("enabled = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSettingsTaggerConfigPost_TakesTheMappingLeftOpen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rename, flash string
+		rules         int
+		threshold     float64
+	}{
+		"a rename":            {rename: "engrish_text", rules: 1, threshold: 0.6},
+		"a rename it refuses": {rename: "bad*name", flash: "Invalid rename for label engrish", threshold: 0.35},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", ConfidenceThreshold: 0.35})
+			taggertest.Use(t, map[string][]string{"wd-swinv2": {"engrish"}})
+			w := postForm(t, srv, "/settings/tagger/wd-swinv2/config", url.Values{
+				"all": {"on"}, "global_threshold": {"0.6"},
+				"rule_source": {"engrish"}, "rule_category": {"meta"}, "rule_name": {tc.rename},
+			})
+			wantIn(t, w.Body.String(), tc.flash)
+			rules := tagger.OverlayDispatchRules(srv.dataPath(), "wd-swinv2")
+			if len(rules) != tc.rules || tc.rules > 0 && rules[0] != (worker.Mapping{Source: "engrish", Category: "meta", Name: tc.rename}) {
+				t.Errorf("rules = %+v", rules)
+			}
+			if got := srv.cfgSnapshot().Tagger.Taggers[0].ConfidenceThreshold; got != tc.threshold {
+				t.Errorf("threshold = %v, want %v", got, tc.threshold)
+			}
+		})
+	}
+}

@@ -133,7 +133,7 @@
           {{if eq .Label "shows"}}<div class="pm-line"><span class="peer-label">shows</span><span class="pm-shows">{{range $asks.Places}}<span class="pm-place">{{.Name}}</span><span>{{range $i, $s := .Items}}{{if $i}}, {{end}}{{$s}}{{end}}</span>{{end}}</span></div>
           {{else}}<div class="pm-line"><span class="peer-label">{{.Label}}</span><span>{{.Text}}</span></div>{{end}}
           {{if and (eq .Label "runs") $.V2.Infer (not $.V2.Gone)}}
-          <form hx-post="/settings/plugins/{{$.Name}}/workers" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change[target.name!='mode'||target.value=='any']" class="pm-line pm-workers">
+          <form hx-post="/settings/plugins/{{$.Name}}/workers" hx-target="#plugin-rows" hx-swap="outerHTML" class="pm-line pm-workers">
             <span class="peer-label">workers</span>
             <span class="pm-choice">
               <label><input type="radio" name="mode" value="any"{{if $.V2.AnyWorker}} checked{{end}}> Any worker{{if $.V2.OnDemand}} <span class="field-hint">except on demand</span>{{end}}</label>
@@ -141,6 +141,7 @@
               {{range $.V2.Workers}}<label class="pm-sub"><input type="checkbox" name="worker" value="{{.Name}}"{{if .On}} checked{{end}}{{if $.V2.AnyWorker}} disabled{{end}}> <span class="pm-worker">{{.Name}}</span> <span class="field-hint">{{.Hint}}</span></label>
               {{end}}
             </span>
+            <button type="submit" class="btn-sm">Save</button>
           </form>
           {{end}}
           {{end}}{{end}}

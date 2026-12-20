@@ -1046,11 +1046,11 @@ func TestStartPersistsEnabledForDiscovered(t *testing.T) {
 	if p, ok := srv.effective("dropped"); !ok || !p.Installed || p.Enabled {
 		t.Fatalf("effective = %+v, ok %v", p, ok)
 	}
-	srv.setPluginEnabled("dropped", true)
+	_ = srv.setPluginEnabled("dropped", true)
 	if blk := srv.cfg.FindPlugin("dropped"); blk == nil || !blk.Enabled {
 		t.Fatalf("enable did not land on a block: %+v", srv.cfg.Plugins)
 	}
-	srv.setPluginEnabled("dropped", false)
+	_ = srv.setPluginEnabled("dropped", false)
 	if blk := srv.cfg.FindPlugin("dropped"); blk == nil || blk.Enabled {
 		t.Errorf("disable did not clear the block: %+v", srv.cfg.Plugins)
 	}
@@ -1103,4 +1103,48 @@ func TestPluginRowsShowARefusedFolder(t *testing.T) {
 	if strings.Contains(body, "/settings/plugins/futureplug/start") {
 		t.Error("a refused folder offers Enable")
 	}
+}
+
+func TestAPluginChangeThatCannotBeSavedSaysSo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path string
+		form url.Values
+		want string
+	}{
+		"pause":   {"/settings/plugins/peer/pause", url.Values{"paused": {"1"}}, "Could not save: "},
+		"resume":  {"/settings/plugins/peer/pause", url.Values{"paused": {"0"}}, "Could not save: "},
+		"start":   {"/settings/plugins/dropped/start", url.Values{}, "Could not save: "},
+		"stop":    {"/settings/plugins/dropped/stop", url.Values{}, "dropped is stopped, but that could not be saved: "},
+		"install": {"/settings/plugins/monloader/install", url.Values{"allow_install": {"1"}}, "Could not save: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newTestServer(t)
+			installPluginFolder(t, srv, "dropped", "command = \"./run.sh\"\n", "cat > /dev/null\n")
+			pairPeer(srv, "peer")
+			pairPeer(srv, "monloader")
+			unwritableConfig(t, srv)
+			w := postForm(t, srv, tc.path, tc.form)
+			mustCode(t, w, http.StatusOK)
+			wantIn(t, w.Body.String(), `flash-err">`+tc.want)
+			if state := srv.peers.State("dropped"); state != "stopped" {
+				t.Errorf("dropped is %s", state)
+			}
+		})
+	}
+}
+
+func TestTheFooterSaysAPauseThatCannotBeSaved(t *testing.T) {
+	srv := newTestServer(t)
+	pairPeer(srv, "monloader")
+	unwritableConfig(t, srv)
+	for _, action := range []string{"disconnect", "reconnect"} {
+		w := postForm(t, srv, "/internal/monloader/"+action, url.Values{})
+		wantIn(t, w.Header().Get("HX-Trigger"), "Could not save: ")
+	}
+}
+
+func unwritableConfig(t *testing.T, srv *Server) {
+	t.Helper()
+	_ = os.Remove(srv.configPath)
+	mustMkdirAll(t, srv.configPath, 0o755)
 }

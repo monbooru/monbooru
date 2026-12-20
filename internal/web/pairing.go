@@ -431,7 +431,9 @@ func (s *Server) monloaderLightDisconnect(w http.ResponseWriter, r *http.Request
 	}
 	if s.pairedWith(monloader.App) {
 		if err := s.setPluginPaused(monloader.App, true); err != nil {
-			logx.Errorf("pairing: pause failed: %v", err)
+			setFlashHeader(w, "Could not save: "+err.Error(), "err", nil)
+			s.renderMonloaderLight(w, r, "", "")
+			return
 		}
 		logx.Infof("pairing: monloader link paused from %s", session.ClientIP(r))
 	}
@@ -443,7 +445,9 @@ func (s *Server) monloaderLightReconnect(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if err := s.setPluginPaused(monloader.App, false); err != nil {
-		logx.Errorf("pairing: resume failed: %v", err)
+		setFlashHeader(w, "Could not save: "+err.Error(), "err", nil)
+		s.renderMonloaderLight(w, r, "", "")
+		return
 	}
 	logx.Infof("pairing: monloader link resumed from %s", session.ClientIP(r))
 	s.renderMonloaderLight(w, r, "", "")

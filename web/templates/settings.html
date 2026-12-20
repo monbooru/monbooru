@@ -939,11 +939,15 @@
     if (!row || !tpl) return;
     var editor = tpl.content.firstElementChild.cloneNode(true);
     var apply = editor.querySelector('.tc-edit-apply');
-    apply.value = row.dataset.source;
+    var source = editor.querySelector('.tc-edit-source');
+    apply.value = source.value = row.dataset.source;
     if (row.dataset.category) editor.querySelector('.tc-edit-category').value = row.dataset.category;
     editor.querySelector('.tc-edit-name').value =
       row.dataset.name !== row.dataset.source ? row.dataset.name : '';
     editor.querySelector('.tc-edit-mute').checked = row.dataset.muted === '1';
+    ['input', 'change'].forEach(function(type) {
+      editor.addEventListener(type, function() { source.disabled = false; });
+    });
     // Left alone, Enter would submit the dialog's form and close the pop-in.
     editor.addEventListener('keydown', function(ev) {
       if (ev.key !== 'Enter' || ev.target.closest('button')) return;

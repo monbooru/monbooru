@@ -182,7 +182,9 @@ func (s *Server) monloaderInstallPost(w http.ResponseWriter, r *http.Request) {
 		c.Monloader.AllowInstall = allow
 		return nil
 	}); err != nil {
-		logx.Errorf("plugins: monloader installs: %v", err)
+		s.renderPluginRows(w, r, false)
+		writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+err.Error())
+		return
 	}
 	logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
@@ -392,13 +394,13 @@ func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notif
 	logx.Infof("pairing: removed %s pairing from %s", name, session.ClientIP(r))
 	if p, ok := s.effective(name); ok && p.Installed {
 		if p.Enabled {
-			s.setPluginEnabled(name, false)
+			saveErr = s.setPluginEnabled(name, false)
 			s.peers.Retire(s.pairs, name)
 		}
 		// A folder has no far end to clean up by hand, and the token is
 		// revoked either way, so a copy the plugin kept authenticates to
 		// nothing.
-		return nil, nil
+		return saveErr, nil
 	}
 	return nil, notifyErr
 }
@@ -410,7 +412,9 @@ func (s *Server) pluginPause(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	paused := r.FormValue("paused") == "1"
 	if err := s.setPluginPaused(name, paused); err != nil {
-		logx.Errorf("plugins: pause %s: %v", name, err)
+		s.renderPluginRows(w, r, false)
+		writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+err.Error())
+		return
 	}
 	logx.Infof("plugins: %s %s from %s", name, map[bool]string{true: "paused", false: "resumed"}[paused], session.ClientIP(r))
 	if !paused {
@@ -440,7 +444,11 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.dropApproval(p)
-		s.setPluginEnabled(p.Name, true)
+		if err := s.setPluginEnabled(p.Name, true); err != nil {
+			s.renderPluginRows(w, r, false)
+			writeFlashOOB(w, "flash-plugins", "err", "Could not save: "+err.Error())
+			return
+		}
 		s.peers.Run(p)
 		logx.Infof("plugins: started %s from %s", p.Name, session.ClientIP(r))
 	}
@@ -459,15 +467,19 @@ func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
 		s.pluginSettled(w, r, name, "is stopped, but that could not be saved", err)
 		return
 	}
+	var err error
 	if ok && p.Installed {
-		s.setPluginEnabled(name, false)
+		err = s.setPluginEnabled(name, false)
 	}
 	s.peers.Halt(name)
 	logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
+	if err != nil {
+		writeFlashOOB(w, "flash-plugins", "err", name+" is stopped, but that could not be saved: "+err.Error()+".")
+	}
 }
 
-func (s *Server) setPluginEnabled(name string, enabled bool) {
+func (s *Server) setPluginEnabled(name string, enabled bool) error {
 	err := s.withConfig(func(c *config.Config) error {
 		plugins.SetEnabled(c, name, enabled)
 		return nil
@@ -476,6 +488,7 @@ func (s *Server) setPluginEnabled(name string, enabled bool) {
 		logx.Errorf("plugins: persist enabled=%v for %s: %v", enabled, name, err)
 	}
 	s.pluginsChanged()
+	return err
 }
 
 func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bool) {

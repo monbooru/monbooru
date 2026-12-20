@@ -124,7 +124,7 @@ func (s *Server) runPlugin(e plugins.Effective) error {
 		return s.startPlugin(e)
 	}
 	s.peers.MarkDown(e.Name)
-	s.setPluginEnabled(e.Name, false)
+	_ = s.setPluginEnabled(e.Name, false)
 	return fmt.Errorf("%w: %s", errAsksMore, plugins.Names(more))
 }
 
