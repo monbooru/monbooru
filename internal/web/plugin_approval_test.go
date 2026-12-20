@@ -466,3 +466,20 @@ func TestAPluginWhoseFolderChangedUnderItCanBeStopped(t *testing.T) {
 		})
 	}
 }
+
+func TestMonloaderStopsAPluginAsItsRowsDisableDoes(t *testing.T) {
+	srv, tokens := installServer(t, true)
+	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	enable(t, srv, "quality")
+	waitForManaged(t, srv, "quality", "running")
+	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/quality/stop", tokens.monloader, nil), http.StatusNoContent)
+	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
+		t.Errorf("block = %+v, %s", p, srv.peers.State("quality"))
+	}
+	if state, _ := installState(srv, "quality"); state != "installed" {
+		t.Errorf("install state = %s", state)
+	}
+	w := send(srv, "POST", "/api/v1/install/plugins/nothere/stop", tokens.monloader, nil)
+	mustCode(t, w, http.StatusNotFound)
+	wantIn(t, w.Body.String(), `"code":"not_installed"`)
+}

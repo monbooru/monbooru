@@ -1551,6 +1551,14 @@ func buildSpec(baseURL string) map[string]any {
 						"409": resp("running: stop it first", "#/components/schemas/Error"),
 					}),
 			},
+			"/install/plugins/{name}/stop": map[string]any{
+				"post": op("Stop an installed plugin", "stopPlugin",
+					[]map[string]any{pathParam("name", "The plugin's folder name")},
+					map[string]any{
+						"204": map[string]any{"description": "The plugin is off, as Disable on its row in Settings -> Plugins turns it off: it is stopped, and not started again at the next start of monbooru, until Enable there"},
+						"404": resp("not_installed: no such plugin folder", "#/components/schemas/Error"),
+					}),
+			},
 			"/install/workers/{worker}/models/{model}/files/{file}": map[string]any{
 				"put": op("Send a model file to a worker", "installModelFile",
 					[]map[string]any{pathParam("worker", "A worker of monbooru's own list"), pathParam("model", "A model of that worker's catalog"), pathParam("file", "One of that model's files in the catalog")},

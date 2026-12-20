@@ -306,6 +306,28 @@ func carryFile(from, to string, d fs.DirEntry) error {
 
 // The code folder alone: what a contract 2 plugin wrote, and what was set for
 // it, stay until Remove on its row.
+// installPluginStop turns a plugin off as its row's Disable does: it stops,
+// and stays off at the next start.
+func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	p, ok := s.effective(name)
+	if !contract.ValidPluginName(name) || !ok || !p.Installed {
+		contract.WriteError(w, http.StatusNotFound, "not_installed", fmt.Sprintf("no plugin %q in the plugins folder", name))
+		return
+	}
+	if p.Contract2() || s.ownsToken(name) {
+		if err := s.disablePlugin(name); err != nil {
+			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
+			return
+		}
+	} else {
+		s.setPluginEnabled(name, false)
+		s.peers.Halt(name)
+	}
+	logx.Infof("install: stopped plugin %s for monloader", name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	defer s.peers.Hold(name)()

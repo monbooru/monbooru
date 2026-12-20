@@ -20,7 +20,7 @@ func TestDrainAnswersWhoWaitsForEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Gallery.WatchEnabled = false
-	cfg.API.KeepEvents = true
+	cfg.API.EventsRead = time.Now().Format(time.DateOnly)
 	token, secret := apitoken.New("client", []string{"read"})
 	cfg.Auth.Tokens = apitoken.List{token}
 	srv, err := internalweb.NewServer(cfg, path, jobs.NewManager(), internalweb.Desktop{})

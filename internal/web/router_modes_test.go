@@ -98,6 +98,7 @@ var wantFreeRoutes = []string{
 	"POST /api/v1/install/themes/{name}/remove",
 	"PUT /api/v1/install/plugins/{name}",
 	"POST /api/v1/install/plugins/{name}/remove",
+	"POST /api/v1/install/plugins/{name}/stop",
 	"PUT /api/v1/install/workers/{worker}/models/{model}/files/{file}",
 	"POST /api/v1/install/workers/{worker}/models/{model}/check",
 	"POST /api/v1/install/workers/{worker}/models/{model}/registry",

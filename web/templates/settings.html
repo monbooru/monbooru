@@ -670,6 +670,17 @@
       if (more && openPluginRows.indexOf(row.dataset.plugin) !== -1) more.open = true;
     });
   });
+  // ?enable=X opens X's Enable dialog. Deferred to htmx's load: inline, the
+  // button is not yet wired.
+  document.body.addEventListener('htmx:load', function onEnable(e) {
+    if (e.detail.elt !== document.body) return;
+    document.body.removeEventListener('htmx:load', onEnable);
+    var name = new URLSearchParams(location.search).get('enable');
+    var btn = name && Array.prototype.find.call(document.querySelectorAll('#plugin-rows button[hx-get]'), function(b) {
+      return b.getAttribute('hx-get') === '/settings/plugins/' + name + '/enable';
+    });
+    if (btn) btn.click();
+  });
   if (location.hash === '#themes') {
     window.addEventListener('load', function() { document.getElementById('themes').scrollIntoView(); });
   }
