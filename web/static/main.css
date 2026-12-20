@@ -2762,10 +2762,10 @@ dialog input[type="file"] { max-width: 100%; }
   .plugin-state .footer-wide { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all; }
 }
 @media (max-width: 1599px) { #footer:has(.plugin-state) :is(.footer-rating-label, .peer-light-long), #footer-plugins .footer-peer-sep:not(:last-child) { display: none; } }
-/* No height of its own: the notices lie over the page's top right corner. */
 [data-action-flash] .flash { overflow-wrap: anywhere; }
-#plugin-notices { position: relative; top: 8px; z-index: 30; height: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0 16px; overflow: visible; }
-#plugin-notices .plugin-notice { display: flex; flex: none; align-items: baseline; gap: 0 6px; max-width: min(520px, 100%); margin: 0; color: var(--fg); background: var(--bg-surface); border-left: 3px solid var(--plugin); box-shadow: 5px 5px 0 0 var(--shadow-block); overflow-wrap: anywhere; }
+#plugin-notices { position: fixed; right: 16px; bottom: calc(var(--footer-h, 26px) + 12px + var(--action-flash-h, 0px)); z-index: 200; max-width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+#plugin-notices .plugin-notice { display: flex; flex: none; align-items: baseline; gap: 0 6px; max-width: 100%; margin: 0; padding: 8px 14px; font-size: 13px; color: var(--fg); background: var(--bg-surface); border-left: 3px solid var(--plugin); box-shadow: 5px 5px 0 0 var(--shadow-block); overflow-wrap: anywhere; pointer-events: auto; }
+@media (max-width: 600px) { #plugin-notices { left: 12px; right: 12px; max-width: none; align-items: stretch; } }
 .plugin-notice strong { color: var(--plugin); }
 .plugin-notice.flash-ok::before { color: var(--success); }
 .plugin-notice.flash-warn::before { color: var(--warning); }
@@ -2773,6 +2773,7 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-inline { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; border-left: 3px solid var(--plugin); padding-left: 8px; }
 .plugin-inline .plugin-card-title { font-size: 13px; }
 .plugin-inline:has(+ .btn-danger) { margin-right: 14px; }
+.plugin-line { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
 .plugin-btn { color: var(--plugin); background: color-mix(in srgb, var(--plugin) 16%, transparent); }
 .plugin-btn:hover { color: var(--bg); background: var(--plugin); }
 #confirm-dialog.plugin-confirm { border: 1px solid var(--plugin); border-left-width: 3px; }
@@ -2793,6 +2794,7 @@ dialog input[type="file"] { max-width: 100%; }
 section.plugin-panel { padding-left: 12px; }
 .plugin-blocks > * { margin: 0; }
 .plugin-blocks > * + * { margin-top: 10px; }
+.plugin-blocks > .plugin-own + * { margin-top: 8px; }
 .plugin-panel-host:not(:empty) + .plugin-row { margin-top: 10px; }
 .plugin-card-title + .plugin-panel-host { margin-top: 6px; }
 .plugin-text { overflow-wrap: anywhere; white-space: pre-line; }
@@ -2801,9 +2803,11 @@ section.plugin-panel { padding-left: 12px; }
 .plugin-blocks .meta-table td { min-width: 0; overflow-wrap: anywhere; }
 .plugin-table :is(th, td) { max-width: 20ch; overflow-wrap: break-word; }
 .plugin-tag { margin-right: 6px; }
-.plugin-meter { display: inline-block; width: 120px; max-width: 100%; height: 8px; background: var(--border); vertical-align: middle; }
+.meta-table tr:has(> th) td:has(> .plugin-meter-line) { flex: 1 1 auto; min-width: 0; }
+.plugin-meter-line { display: flex; align-items: center; gap: 8px; }
+.plugin-meter { flex: 1 1 auto; height: 8px; background: var(--border); }
 .plugin-meter > span { display: block; height: 100%; background: var(--plugin); }
-.session-bridge .plugin-meter { width: 70px; }
+.plugin-meter-value { flex: none; min-width: 4ch; text-align: right; align-self: baseline; }
 .plugin-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; }
 .viewer-variants:not(:has(.viewer-variant:not([hidden]))) { display: none; }
 .viewer-bar .viewer-variant { border: 1px dashed var(--border); padding: 2px 8px; color: var(--plugin); }

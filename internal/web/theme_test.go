@@ -525,7 +525,11 @@ func TestThemeVarsAreTheSheetsContract(t *testing.T) {
 	for _, v := range append(decls(mainCSS), themeVars...) {
 		defined[v] = true
 	}
-	setters := read("static/main.js")
+	shared, err := fs.ReadFile(webui.Static, "base.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setters := read("static/main.js") + string(shared)
 	_ = fs.WalkDir(webFS.FS, "templates", func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			setters += read(path)

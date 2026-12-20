@@ -34,9 +34,9 @@ func TestWhyNoWorkerRunsAnUpscaler(t *testing.T) {
 		code   string
 		reason string
 	}{
-		{"none holds it", func(f *worker.Fake, _ *WorkerDef) { f.Models = f.Models[:1] }, nil, CodeNoModel, "no worker holds realesrgan-x4"},
+		{"none holds it", func(f *worker.Fake, _ *WorkerDef) { f.Models = f.Models[:1] }, nil, CodeNoModel, "no worker holds realesrgan-x4: install it from monloader's Registry"},
 		{"an older monworker", func(f *worker.Fake, _ *WorkerDef) { f.Models, f.Info.Tasks = f.Models[:1], []string{"tag"} }, nil, CodeWorkerTooOld, "NAS needs monworker v1.1.0 to run realesrgan-x4"},
-		{"a tagger of that name", func(f *worker.Fake, _ *WorkerDef) { f.Models[1].Kind = worker.KindTagger }, nil, CodeNoModel, "no worker holds realesrgan-x4"},
+		{"a tagger of that name", func(f *worker.Fake, _ *WorkerDef) { f.Models[1].Kind = worker.KindTagger }, nil, CodeNoModel, "no worker holds realesrgan-x4: install it from monloader's Registry"},
 		{"paused", func(*worker.Fake, *WorkerDef) {}, func(p *Pool) {
 			d := p.workers[0].def
 			d.Paused = true

@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
@@ -64,12 +65,19 @@ func (s *Server) pluginSorts(sort string) []pluginSort {
 	for _, d := range s.peers.Declared(s.cfgSnapshot(), plugin.SlotSort) {
 		out = append(out, pluginSort{
 			Value: models.DataSortPrefix + d.Plugin.Name + "." + d.Slot.Key,
-			Label: d.Slot.Label + " (" + d.Plugin.Name + ")",
+			Label: sortLabel(d.Slot.Label, d.Plugin.Name),
 		})
 	}
 	name, key, ok := search.DataSort(sort)
 	if ok && !slices.ContainsFunc(out, func(p pluginSort) bool { return p.Value == sort }) {
-		out = append(out, pluginSort{Value: sort, Label: key + " (" + name + ")"})
+		out = append(out, pluginSort{Value: sort, Label: sortLabel(key, name)})
 	}
 	return out
+}
+
+func sortLabel(label, plugin string) string {
+	if strings.EqualFold(label, plugin) {
+		return label
+	}
+	return label + " (" + plugin + ")"
 }

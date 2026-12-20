@@ -8,4 +8,4 @@
   {{template "plugin_sorts" dict "Sorts" .PluginSorts "Sort" .Sort}}
 </select>
 {{end}}
-{{define "plugin_sorts"}}{{with .Sorts}}<optgroup label="plugin data">{{range .}}<option value="{{.Value}}"{{if eq $.Sort .Value}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}{{end}}
+{{define "plugin_sorts"}}{{with .Sorts}}<optgroup label="plugins">{{range .}}<option value="{{.Value}}"{{if eq $.Sort .Value}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}{{end}}

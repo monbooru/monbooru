@@ -126,11 +126,13 @@ func (p *Pool) upscalers(name string, wake bool) (m worker.Model, paired, rest [
 	return m, paired, rest, nil
 }
 
+const installFromRegistry = ": install it from monloader's Registry"
+
 func (p *Pool) noUpscaler(name string) *Unavailable {
 	old := ""
 	for _, w := range p.workers {
 		if slices.Contains(w.cache.Info.Tasks, worker.TaskUpscale) {
-			return &Unavailable{CodeNoModel, "no worker holds " + name}
+			return &Unavailable{CodeNoModel, "no worker holds " + name + installFromRegistry}
 		}
 		if !w.cache.Seen.IsZero() {
 			old = cmp.Or(old, w.def.Name)
@@ -140,7 +142,7 @@ func (p *Pool) noUpscaler(name string) *Unavailable {
 	case len(p.workers) == 0:
 		return &Unavailable{CodeNoModel, "there is no worker to run " + name}
 	case old == "":
-		return &Unavailable{CodeNoModel, "no worker said yet that it holds " + name}
+		return &Unavailable{CodeNoModel, "no worker said yet that it holds " + name + installFromRegistry}
 	}
 	return &Unavailable{CodeWorkerTooOld, fmt.Sprintf("%s needs monworker v1.1.0 to run %s", old, name)}
 }

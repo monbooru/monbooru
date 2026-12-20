@@ -24,6 +24,7 @@ type panelView struct {
 	Groups                  []panelGroup
 	Refresh                 int
 	Gallery                 string
+	Peer                    *plugins.SlotPeer
 }
 
 // panelGroup is a run of blocks drawn together: a table's rows, a row of
@@ -90,7 +91,7 @@ func (s *Server) pluginPanel(w http.ResponseWriter, r *http.Request) {
 			if f, ok := s.peers.Fault(v.Plugin); ok {
 				v.Why = f.Text
 			}
-		default:
+		case v.Peer == nil:
 			return
 		}
 	}
@@ -119,6 +120,10 @@ func (s *Server) planPanel(w http.ResponseWriter, r *http.Request) (panelPlan, b
 		return panelPlan{}, false
 	}
 	plan := panelPlan{token: p.PeerToken, view: panelView{Plugin: p.Name, Slot: slot.Slot, ID: slot.ID, Label: slot.Label, Gallery: active}}
+	at, scope, err := s.pluginSubject(r, slot.Slot)
+	if err == nil && slot.Slot == plugin.SlotDetailPanel {
+		plan.view.Peer = s.boxButtons(p.Name, slot.ID, at)
+	}
 	if why != "" {
 		plan.view.Off, plan.view.Said = true, why
 		if why == plugins.Starting {
@@ -126,13 +131,23 @@ func (s *Server) planPanel(w http.ResponseWriter, r *http.Request) (panelPlan, b
 		}
 		return plan, true
 	}
-	at, scope, err := s.pluginSubject(r, slot.Slot)
 	base := s.pluginBase(p)
 	if err != nil || len(scope.ImageIDs) > 1 || base == "" {
 		return panelPlan{}, false
 	}
 	plan.target = base + plugin.Substitute(slot.Path, at.Values)
 	return plan, true
+}
+
+// boxButtons are the plugin's image page buttons when this box is the first
+// it has there: they are drawn in it rather than on their own.
+func (s *Server) boxButtons(name, id string, at plugins.Place) *plugins.SlotPeer {
+	for _, p := range s.peers.Slots(s.cfgSnapshot(), at, pluginMountBase, plugin.SlotDetailActions, plugin.SlotDetailPanel) {
+		if p.Name == name && len(p.Buttons) > 0 && len(p.Panels) > 0 && p.Panels[0].ID == id {
+			return &p
+		}
+	}
+	return nil
 }
 
 func (s *Server) drawPanel(r *http.Request, v *panelView, p *plugins.Panel) {
@@ -202,7 +217,7 @@ func (s *Server) drawPanel(r *http.Request, v *panelView, p *plugins.Panel) {
 			row := panelRow{Label: b.Label, Text: b.Text, TagLinks: g.TagLinks}
 			switch b.Kind {
 			case "meter":
-				row.Text, row.Percent = fmt.Sprintf("%.2f", b.Meter), g.Percent
+				row.Text, row.Percent = "", g.Percent
 			case "link":
 				row.Text, row.Link, row.Search = "", b.Text, b.Search
 			}

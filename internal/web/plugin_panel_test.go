@@ -51,7 +51,7 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 		{"images":[%d,9999]},
 		{"button":"view","mode":"open","path":"/view/12"},{"button":"drop","mode":"relay","path":"/drop","confirm":"Drop the copy?"},
 		{"form":[{"key":"below","type":"int","label":"Below","value":1600},{"key":"pass","type":"secret","label":"Pass","value":"given"},{"key":"pin","type":"secret","label":"Pin"}],"submit":"Save","path":"/save"},
-		{"text":"<img src=x onerror=alert(1)>"}]}`, id))
+		{"text":"<img src=x onerror=alert(1)>"},{"meter":0.4}]}`, id))
 	w := do(srv, "GET", panelURL(id))
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
@@ -61,13 +61,13 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 	for _, want := range []string{
 		`Upscaled copy<span class="plugin-by">quality</span>`, `data-refresh="5"`,
 		`&lt;script&gt;alert(1)&lt;/script&gt;`, `&lt;img src=x onerror=alert(1)&gt;`,
-		`0.82 · <a href="/?q=data%3Aquality.score%3A%3C20&#43;%22a&#43;b%22">show them</a></td>`, `<p class="plugin-text"><a href="/?q=x">all of them</a></p>`,
-		`width:82%`, `0.82`, `>known_tag</a>`, `<span class="plugin-tag">nobody_knows</span>`,
+		`<span class="plugin-meter-value">82%</span></span><a href="/?q=data%3Aquality.score%3A%3C20&#43;%22a&#43;b%22">show them</a></td>`, `<p class="plugin-text"><a href="/?q=x">all of them</a></p>`,
+		`width:82%`, `<span class="plugin-meter-value">40%</span></span></p>`, `>known_tag</a>`, `<span class="plugin-tag">nobody_knows</span>`,
 		fmt.Sprintf(`href="/images/%d"`, id), `data-href="/plugins/quality/view/12"`, `data-confirm="Drop the copy?"`, `value="1600"`,
 	} {
 		wantIn(t, body, want)
 	}
-	for _, no := range []string{"<script", "<img src=x", "/images/9999", `"/drop"`, `"/save"`} {
+	for _, no := range []string{"<script", "<img src=x", "/images/9999", `"/drop"`, `"/save"`, "0.82"} {
 		wantNotIn(t, body, no)
 	}
 
@@ -272,4 +272,42 @@ func TestAFailedCallCarriesNoSecret(t *testing.T) {
 			t.Errorf("%s: %s", where, text)
 		}
 	}
+}
+
+func TestAPluginsImagePageButtonsAreInItsBox(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
+	f := addFakePlugin(t, srv, "quality", boxSlot+","+relayButton("now", "detail-actions", "/now"))
+	addFakePlugin(t, srv, "rotate", relayButton("turn", "detail-actions", "/turn"))
+	alone := addFakePlugin(t, srv, "only-box", strings.Replace(boxSlot, "Upscaled copy", "Box", 1))
+
+	page := do(srv, "GET", fmt.Sprintf("/images/%d", id)).Body.String()
+	wantNotIn(t, page, `class="plugin-card"`)
+	wantIn(t, page, fmt.Sprintf(`<div class="plugin-line">
+<span class="plugin-inline" data-scope="ids=%d"><span class="plugin-card-title">rotate</span>`, id))
+	box := page[strings.Index(page, `data-panel="quality/box"`):]
+	wantIn(t, box[:strings.Index(box, "</details>")], `<div class="plugin-row plugin-own">`)
+	wantIn(t, box[:strings.Index(box, "</details>")], `data-button="now"`)
+
+	answerWith(f, http.StatusNoContent, "")
+	answerWith(alone, http.StatusNoContent, "")
+	body := do(srv, "GET", panelURL(id)).Body.String()
+	wantIn(t, body, `data-panel="quality/box"`)
+	wantIn(t, body, `data-plugin="quality"
+        data-button="now"`)
+	wantNotIn(t, body, "field-hint")
+	if w := do(srv, "GET", strings.Replace(panelURL(id), "quality", "only-box", 1)); strings.TrimSpace(w.Body.String()) != "" {
+		t.Errorf("a box with no buttons and nothing to show drew %q", w.Body.String())
+	}
+
+	answerWith(f, http.StatusOK, `{"blocks":[{"text":"fine"}]}`)
+	body = do(srv, "GET", panelURL(id)).Body.String()
+	if own, text := strings.Index(body, "plugin-own"), strings.Index(body, "fine"); own < 0 || text < own {
+		t.Errorf("the buttons are not the box's first row: %s", body)
+	}
+
+	srv.cfg.Plugins[0].Paused = true
+	body = do(srv, "GET", panelURL(id)).Body.String()
+	wantIn(t, body, `disabled title="quality is paused"`)
+	wantIn(t, body, `<p class="field-hint">paused</p>`)
 }

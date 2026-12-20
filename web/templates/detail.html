@@ -621,12 +621,7 @@
       {{template "ptr_contrib_loading"}}
       {{end}}
 
-      {{range .PluginSlot}}{{if .Buttons}}
-      <div class="plugin-card" data-scope="ids={{$.Image.ID}}">
-        <div class="plugin-card-title">{{.Name}}</div>
-        <div class="plugin-row">{{template "partials/plugin_buttons.html" dict "Peer" .}}</div>
-      </div>
-      {{end}}{{end}}
+      {{with .PluginSlot.WithoutBox}}<div class="plugin-line">{{template "plugin_inline" dict "Plugins" . "Scope" (printf "ids=%d" $.Image.ID)}}</div>{{end}}
       {{if .PluginSlot.OpensPages}}{{template "plugin_page_dialog"}}{{end}}
 
       {{template "partials/detail_danger_zone.html" (dict "ImageID" .Image.ID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "ImageTaggers" .ImageTaggers "ImageSources" .ImageSources "CanTransfer" (gt (len .Galleries) 1) "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .Image.FolderPath "PlaceFolder" .PlaceFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy)}}
@@ -1076,6 +1071,7 @@
       </div>
     </details>
 
+    {{template "plugin_panels" dict "Plugins" .PluginSlot "Slot" "detail-panel" "Scope" (printf "ids=%d" .Image.ID)}}
     {{range .SourcePanels}}
     <details class="detail-meta-panel detail-source-panel" open>
       <summary>{{if .Site}}{{.Site}}{{else}}source{{end}}</summary>
@@ -1117,7 +1113,6 @@
       </div>
     </details>
     {{end}}
-    {{template "plugin_panels" dict "Plugins" .PluginSlot "Slot" "detail-panel" "Scope" (printf "ids=%d" .Image.ID)}}
 
     <div id="related-entries-panel"
          hx-get="/internal/images/{{.Image.ID}}/related-entries{{.BackQS}}"

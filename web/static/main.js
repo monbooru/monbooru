@@ -715,7 +715,7 @@ var viewer = (function () {
   }
   function drawVariant(b, text, title) {
     b.textContent = b.dataset.label + (text ? ' ' + text : '');
-    b.title = b.dataset.pluginName + ': ' + title;
+    b.title = title;
   }
   function askVariant(b) {
     var run = b.run = { id: current.id, ctrl: new AbortController(), busy: true };
@@ -725,14 +725,14 @@ var viewer = (function () {
       b.disabled = !!off;
       drawVariant(b, text, title);
     }
-    drawVariant(b, '...', 'asked for a copy, a click stops it');
+    drawVariant(b, '...', 'waiting, click to stop');
     (function ask() {
       fetch(variantURL(b, run.id), { signal: run.ctrl.signal, headers: { Accept: 'image/*' } }).then(function (res) {
         if (!live()) return null;
         if (res.status === 202) {
           return res.json().then(function (d) {
             if (!live()) return;
-            drawVariant(b, Math.round(d.progress * 100) + '%', 'making a copy, a click stops it');
+            drawVariant(b, Math.round(d.progress * 100) + '%', 'making the copy, click to stop');
             run.timer = setTimeout(ask, 1000);
           });
         }
@@ -746,7 +746,7 @@ var viewer = (function () {
           return el.decode().then(function () {
             if (!live()) { URL.revokeObjectURL(run.url); return; }
             run.el = el;
-            ended('', 'a click or u flips to the image');
+            ended('', 'click or u to show the original');
             el.hidden = true;
             original.parentNode.appendChild(el);
             if (onScreen === original) flip(b);
@@ -771,7 +771,7 @@ var viewer = (function () {
     b.run = null;
     b.setAttribute('aria-pressed', 'false');
     b.disabled = false;
-    drawVariant(b, '', 'a click asks for a copy of the image');
+    drawVariant(b, '', 'click to make the ' + b.dataset.label + ' copy');
     if (!run) return;
     clearTimeout(run.timer);
     run.ctrl.abort();
@@ -3362,6 +3362,34 @@ function holdLinkedFlash() {
   if (slot && slot.querySelector('.flash a')) slot.dataset.token = '';
 }
 document.addEventListener('DOMContentLoaded', holdLinkedFlash);
+
+// Each page has its own action flash slot; the notices stand above it.
+var actionFlashSlot = null;
+var actionFlashSize = window.ResizeObserver && new ResizeObserver(function(entries) {
+  var h = entries[entries.length - 1].target.getBoundingClientRect().height;
+  document.documentElement.style.setProperty('--action-flash-h', h ? h + 6 + 'px' : '0px');
+});
+function watchActionFlash() {
+  var slot = document.querySelector('[data-action-flash]');
+  if (!actionFlashSize || slot === actionFlashSlot) return;
+  if (actionFlashSlot) actionFlashSize.unobserve(actionFlashSlot);
+  actionFlashSlot = slot;
+  if (slot) actionFlashSize.observe(slot);
+}
+watchActionFlash();
+document.body.addEventListener('htmx:afterSettle', watchActionFlash);
+
+// An OK notice goes as an action flash does; a warning stays until its ×.
+var pluginNotices = document.getElementById('plugin-notices');
+if (pluginNotices) {
+  new MutationObserver(function(changes) {
+    changes.forEach(function(change) {
+      change.addedNodes.forEach(function(n) {
+        if (n.nodeType === 1 && n.matches('.plugin-notice.flash-ok:not(:has(a))')) setTimeout(function() { n.remove(); }, 5000);
+      });
+    });
+  }).observe(pluginNotices, {childList: true});
+}
 
 // Every box of the plugin's on the page, or of all of them without a name.
 function redrawPluginPanels(name) {

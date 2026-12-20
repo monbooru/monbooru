@@ -1,7 +1,7 @@
-{{define "plugin_panels"}}{{range $p := .Plugins}}{{range .Panels}}
+{{define "plugin_panels"}}{{range $p := .Plugins}}{{range $i, $_ := .Panels}}
 <div class="plugin-panel-host" data-plugin="{{$p.Name}}" data-scope="{{$.Scope}}" hx-get="/internal/plugins/{{$p.Name}}/panel?slot={{.ID}}"
      hx-trigger="{{if or (not $p.Off) (eq $p.OffState "starting")}}load, {{end}}redraw" hx-swap="innerHTML">
-  {{- template "partials/plugin_panel.html" dict "Plugin" $p.Name "Slot" $.Slot "ID" .ID "Label" .Label "Off" $p.Off "Said" (or $p.OffState "Loading...") -}}
+  {{- template "partials/plugin_panel.html" dict "Plugin" $p.Name "Slot" $.Slot "ID" .ID "Label" .Label "Off" $p.Off "Said" (or $p.OffState "Loading...") "Peer" (and (eq $i 0) (eq $.Slot "detail-panel") $p.Buttons $p) -}}
 </div>
 {{end}}{{end}}{{end}}
 {{define "partials/plugin_panel.html"}}
@@ -20,11 +20,12 @@
 {{- end -}}
 {{end}}
 {{define "plugin_blocks"}}{{$v := .}}<div class="plugin-blocks">
+{{with .Peer}}<div class="plugin-row plugin-own">{{template "partials/plugin_buttons.html" dict "Peer" .}}</div>{{end}}
 {{if .Said}}<p class="field-hint">{{.Said}}{{with .Why}} ({{.}}){{end}}</p>{{end}}
 {{range .Groups}}
 {{if .Rows}}
 <table class="meta-table"><tbody>
-  {{range .Rows}}<tr><th>{{.Label}}</th><td class="meta-prose">{{with .Percent}}{{template "plugin_meter" .}} {{end}}{{.Text}}{{template "plugin_tags" .TagLinks}}{{if .Link}}{{if .Text}} · {{end}}<a href="/?q={{urlQ .Search}}">{{.Link}}</a>{{end}}</td></tr>
+  {{range .Rows}}<tr><th>{{.Label}}</th><td class="meta-prose">{{with .Percent}}{{template "plugin_meter" .}}{{end}}{{.Text}}{{template "plugin_tags" .TagLinks}}{{if .Link}}{{if .Text}} · {{end}}<a href="/?q={{urlQ .Search}}">{{.Link}}</a>{{end}}</td></tr>
   {{end}}
 </tbody></table>
 {{else if .Buttons}}
@@ -36,7 +37,7 @@
 {{else if eq .Kind "text"}}<p class="plugin-text">{{.Text}}</p>
 {{else if eq .Kind "link"}}<p class="plugin-text"><a href="/?q={{urlQ .Search}}">{{.Text}}</a></p>
 {{else if eq .Kind "notice"}}<p class="plugin-text{{if eq .Level "warn"}} plugin-warn{{else}} field-hint{{end}}">{{.Text}}</p>
-{{else if eq .Kind "meter"}}<p class="plugin-text">{{template "plugin_meter" .Percent}} {{printf "%.2f" .Meter}}</p>
+{{else if eq .Kind "meter"}}<p class="plugin-text">{{template "plugin_meter" .Percent}}</p>
 {{else if eq .Kind "tags"}}<p class="plugin-text">{{template "plugin_tags" .TagLinks}}</p>
 {{else if eq .Kind "images"}}
 <div class="plugin-images">
@@ -55,5 +56,5 @@
 </form>
 {{end}}
 {{end}}</div>{{end}}
-{{define "plugin_meter"}}<span class="plugin-meter"><span style="width:{{.}}%"></span></span>{{end}}
+{{define "plugin_meter"}}<span class="plugin-meter-line"><span class="plugin-meter"><span style="width:{{.}}%"></span></span><span class="plugin-meter-value">{{.}}%</span></span>{{end}}
 {{define "plugin_tags"}}{{range .}}{{if .Known}}<a class="plugin-tag" href="{{.Href}}" style="color:{{.Color}}">{{.Name}}</a>{{else}}<span class="plugin-tag">{{.Name}}</span>{{end}} {{end}}{{end}}
