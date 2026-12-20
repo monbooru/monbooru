@@ -71,13 +71,14 @@ func (s *Server) runEventTrim() {
 	defer cancel()
 	ticker := time.NewTicker(eventsTrimEvery)
 	defer ticker.Stop()
+	s.trimEvents(ctx)
 	for {
-		s.trimEvents(ctx)
-		s.syncEventTypes()
 		select {
 		case <-ticker.C:
 		case <-s.done:
 			return
 		}
+		s.trimEvents(ctx)
+		s.syncEventTypes()
 	}
 }

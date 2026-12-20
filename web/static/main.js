@@ -1923,10 +1923,8 @@ document.addEventListener('mouseout', function(e) {
 
 document.addEventListener('input', function(e) {
   if (e.target.id !== 'tag-input') return;
-  var tagsDiv = document.getElementById('image-tags');
-  if (!tagsDiv) return;
-  var err = tagsDiv.querySelector('.flash-err');
-  if (err) err.remove();
+  var slot = document.getElementById('detail-flash');
+  if (slot && slot.querySelector('.flash-err')) slot.innerHTML = '';
 });
 
 // The live search leaves the sidebar's filter links on a stale q, and htmx

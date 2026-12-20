@@ -1,11 +1,12 @@
 {{define "partials/tag_list.html"}}
-<div id="image-tags" data-image-id="{{.ImageID}}">
-  {{if .ErrMsg}}<div class="flash flash-err" style="margin-bottom:4px">{{.ErrMsg}}</div>{{end}}
-  {{range .RejectedRows}}<div class="flash flash-err" style="margin-bottom:4px">{{.Name}} is rejected in this gallery
+<div id="image-tags" data-image-id="{{.ImageID}}"></div>
+{{if or .ErrMsg .RejectedRows .WarnMsg .OkMsg}}<div id="detail-flash" hx-swap-oob="innerHTML">
+  {{with .ErrMsg}}<div class="flash flash-err">{{.}}</div>{{end}}
+  {{range .RejectedRows}}<div class="flash flash-err">{{.Name}} is rejected in this gallery
     <button type="button" class="btn-link-accent" hx-post="/tags/{{.ID}}/unreject" hx-swap="none" title="Make the name a tag again, then add it">[un-reject]</button></div>{{end}}
-  {{if .WarnMsg}}<div class="flash flash-warn" style="margin-bottom:4px">{{.WarnMsg}}</div>{{end}}
-  {{if .OkMsg}}<div class="flash flash-ok" style="margin-bottom:4px">{{.OkMsg}}</div>{{end}}
-</div>
+  {{with .WarnMsg}}<div class="flash flash-warn">{{.}}</div>{{end}}
+  {{with .OkMsg}}<div class="flash flash-ok">{{.}}</div>{{end}}
+</div>{{end}}
 {{if .SetInput}}<script>
 (function(){var i=document.getElementById('tag-input');if(i){i.value={{.Input}};var d=document.getElementById('tag-suggest-dropdown');if(d)d.innerHTML='';}})();
 </script>{{end}}

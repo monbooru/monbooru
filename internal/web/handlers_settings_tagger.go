@@ -77,8 +77,14 @@ type deleteLine struct {
 	Local, OnDemand, Asleep, Last, Sole bool
 }
 
+const localOffReason = "the local worker is off"
+
 func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, entry *worker.CatalogEntry) taggerRow {
 	ruleCount := len(tagger.OverlayDispatchRules(s.dataPath(), t.Name))
+	lines := s.deleteLines(t.Name, t.Enabled)
+	if t.Missing && len(lines) > 0 {
+		t.Reason = localOffReason
+	}
 	return taggerRow{
 		Name:                t.Name,
 		Available:           t.Available,
@@ -90,7 +96,7 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
 		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
 		Installed:           true,
-		DeleteLines:         s.deleteLines(t.Name, t.Enabled),
+		DeleteLines:         lines,
 	}
 }
 

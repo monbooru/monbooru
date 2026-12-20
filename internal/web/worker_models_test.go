@@ -126,3 +126,20 @@ func TestAModelAPluginRunsShowsUntilAWorkerHoldsIt(t *testing.T) {
 	taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "box"})
 	wantNotIn(t, mustGetBody(t, srv, "/settings"), "other-models")
 }
+
+func TestTheModelsOfALocalWorkerTurnedOffReadSo(t *testing.T) {
+	srv, _ := selfManaged(t, "upscale", upscaleManifest)
+	srv.cfg.Paths.ModelPath = t.TempDir()
+	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
+	taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "box"})
+	installTagger(t, srv.cfg.Paths.ModelPath, "wd-swinv2")
+	installTagger(t, srv.cfg.Paths.ModelPath, x4)
+	const off = `title="the local worker is off">unavailable<`
+	row, dialog := otherModelHTML(t, srv, x4)
+	wantIn(t, row, off)
+	wantIn(t, row, `data-label="Workers">local<`)
+	wantIn(t, dialog, `<span class="field-hint">off</span>`)
+	_, row, _ = strings.Cut(mustGetBody(t, srv, "/settings"), "<strong>wd-swinv2</strong>")
+	row, _, _ = strings.Cut(row, "</tr>")
+	wantIn(t, row, off)
+}

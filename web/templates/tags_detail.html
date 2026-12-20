@@ -203,11 +203,10 @@
       <p class="field-hint">No aliases point at this tag.</p>
       {{end}}
       <form class="add-tag-form" hx-post="/tags/{{.Tag.ID}}/aliases"
-            hx-target="#alias-add-flash" hx-swap="innerHTML">
+            hx-target="#tag-flash" hx-swap="innerHTML">
         <input type="text" name="name" id="alias-add-input" placeholder="Alias name(s)..." required autocomplete="off">
         <button type="submit" class="btn-sm">Add</button>
       </form>
-      <div id="alias-add-flash"></div>
     </section>
     <section class="tag-detail-section" id="tag-implied-by">
       <h3>Implied by</h3>
@@ -234,13 +233,12 @@
       <p class="field-hint">Nothing implies this tag.</p>
       {{end}}
       <form class="add-tag-form" hx-post="/tags/{{.Tag.ID}}/implied-by"
-            hx-target="#implied-by-add-flash" hx-swap="innerHTML">
+            hx-target="#tag-flash" hx-swap="innerHTML">
         <div class="add-tag-input-wrap">
           {{template "webui/tags_input" tagsInput "Name" "parent_id" "InputID" "implied-by-add-input" "SuggestID" "implied-by-add-suggest" "Placeholder" "Implied by tags..." "Required" true "ValsKey" "q"}}
         </div>
         <button type="submit" class="btn-sm">Add</button>
       </form>
-      <div id="implied-by-add-flash"></div>
     </section>
     <section class="tag-detail-section tag-rel-implies" style="border-color:{{catColor .Tag.CategoryColor}}">
       <h3>Implies</h3>

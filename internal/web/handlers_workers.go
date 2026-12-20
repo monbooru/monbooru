@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -122,6 +123,7 @@ func (s *Server) otherModelRows() []otherModelRow {
 	pool := tagger.CurrentPool()
 	views := pool.Workers()
 	rows := map[string]*otherModelRow{}
+	localOff := !slices.ContainsFunc(views, func(v tagger.WorkerView) bool { return v.Local })
 	for _, v := range views {
 		for _, m := range v.Others {
 			r := rows[m.Name]
@@ -146,6 +148,10 @@ func (s *Server) otherModelRows() []otherModelRow {
 					continue
 				}
 				r = &otherModelRow{Name: name}
+				if localOff && isDir(filepath.Join(s.modelPath(), name)) {
+					r.Installed, r.Reason = true, localOffReason
+					r.DeleteLines = []deleteLine{{Worker: tagger.LocalWorker, Dot: "paused", Local: true, Reason: "off"}}
+				}
 				rows[name] = r
 			}
 			r.UsedBy = append(r.UsedBy, p.Name)
@@ -163,7 +169,9 @@ func (s *Server) otherModelRows() []otherModelRow {
 			}
 		}
 		slices.Sort(r.UsedBy)
-		r.Lacking = len(r.DeleteLines) < len(views) && len(r.UsedBy) > 0
+		r.Lacking = len(r.UsedBy) > 0 && slices.ContainsFunc(views, func(v tagger.WorkerView) bool {
+			return !slices.ContainsFunc(r.DeleteLines, func(l deleteLine) bool { return l.Worker == v.Name })
+		})
 		out = append(out, *r)
 	}
 	return out

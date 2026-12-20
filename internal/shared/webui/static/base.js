@@ -508,8 +508,9 @@ function unsavedSections(sent) {
 
 document.body.addEventListener('htmx:afterRequest', function(e) {
   var form = e.detail && e.detail.elt;
-  if (!form || form.tagName !== 'FORM' || !e.detail.successful || /flash-err/.test(e.detail.xhr.responseText)) return;
-  settleFields(form);
+  if (!form || form.tagName !== 'FORM' || !form.closest('.settings-section') || !e.detail.successful) return;
+  if (/flash-err/.test(e.detail.xhr.responseText) || /"kind":"err"/.test(e.detail.xhr.getResponseHeader('HX-Trigger') || '')) return;
+  setTimeout(function() { settleFields(form); }, 0);
 });
 
 document.body.addEventListener('htmx:confirm', function(e) {
