@@ -36,7 +36,7 @@ func (s *Server) pluginRemoveDialog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Nothing to remove.", http.StatusNotFound)
 		return
 	}
-	data := map[string]any{"Name": e.Name, "Paired": s.pairedWith(e.Name), "Folder": e.Dir, "FromRegistry": e.FromRegistry(), "Running": s.peers.State(e.Name) != contract.InstallStopped}
+	data := map[string]any{"Name": e.Name, "Paired": s.pairedWith(e.Name), "Folder": e.Dir, "FromRegistry": e.FromRegistry()}
 	if dir, err := s.pluginDataDir(e.Name); err == nil {
 		if _, err := os.Stat(dir); err == nil {
 			data["DataDir"] = dir

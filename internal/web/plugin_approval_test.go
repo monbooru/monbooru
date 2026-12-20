@@ -45,7 +45,7 @@ func TestEnableApprovesWhatItsDialogShowed(t *testing.T) {
 	srv := pluginServer(t)
 	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+"events = [\"image.added\"]\n[[slot]]\nid = \"page\"\nslot = \"nav\"\nlabel = \"Quality\"\npath = \"/\"\n")
 	text := dialog(t, srv, "quality", "enable")
-	for _, want := range []string{"read the library; edit tags and fields, move and rename files", "images added", "&#34;Quality&#34;, page in the top menu", "Its pages run inside monbooru with your session."} {
+	for _, want := range []string{"read the library; edit tags and fields, move and rename files", "images added", "&#34;Quality&#34;, page in the top menu"} {
 		wantIn(t, text, want)
 	}
 	if state, _ := installState(srv, "quality"); state != "installed" {
@@ -110,9 +110,7 @@ func TestTheFirstPageOfItsOwnIsSomethingToApprove(t *testing.T) {
 	srv := pluginServer(t)
 	const button = "[[slot]]\nid = \"go\"\nslot = \"tag-actions\"\nlabel = \"Go\"\nmode = \"relay\"\npath = \"/go\"\n"
 	const box = "[[slot]]\nid = \"box\"\nslot = \"tag-panel\"\nlabel = \"Box\"\npath = \"/box\"\n"
-	const note = "Its pages run inside monbooru with your session."
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button)
-	wantNotIn(t, dialog(t, srv, "quality", "enable"), note)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 
@@ -124,10 +122,8 @@ func TestTheFirstPageOfItsOwnIsSomethingToApprove(t *testing.T) {
 	}
 	_, more, _ := strings.Cut(dialog(t, srv, "quality", "enable"), `id="plugin-more"`)
 	more, all, _ := strings.Cut(more, `id="plugin-asks"`)
-	for _, want := range []string{"pages of its own", note} {
-		wantIn(t, more, want)
-	}
-	wantIn(t, all, note)
+	wantIn(t, more, "pages of its own")
+	wantIn(t, all, "&#34;Box&#34;, box on the tag page")
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 2)
 
@@ -252,7 +248,7 @@ func TestMonloadersRemoveLeavesTheRestToTheRow(t *testing.T) {
 	_, html, _ := strings.Cut(mustGetBody(t, srv, "/settings"), `data-plugin="quality"`)
 	html, _, _ = strings.Cut(html, "</tbody>")
 	wantIn(t, html, "Removed. Its tags, data and settings stay until you press Remove.")
-	for _, gone := range []string{"read the library", "may", "shows", "with your session", "Neither paired"} {
+	for _, gone := range []string{"read the library", "may", "shows", "Neither paired"} {
 		wantNotIn(t, html, gone)
 	}
 }
@@ -279,7 +275,6 @@ func TestRemoveStopsARunningPluginFirst(t *testing.T) {
 	if !rowOf(t, srv, "quality").V2.Removable {
 		t.Error("Remove is not offered while it runs")
 	}
-	wantIn(t, dialog(t, srv, "quality", "uninstall"), "quality is running: it is stopped, then removed.")
 	removeAll(t, srv, "quality", "settings")
 	if _, ok := srv.plugin("quality"); ok {
 		t.Error("the block stays")

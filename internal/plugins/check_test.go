@@ -34,10 +34,9 @@ path = "/"
 	}{
 		"a contract 2 folder": {"quality", strings.Replace(good, "%s", "", 1), true, []string{
 			"quality 0.3.0, contract 2\n",
-			"may    read the library; edit tags and fields, move and rename files; run models on your workers\n",
-			"runs   realesrgan-x4\n", "hears  images added\n",
-			`shows  "Rescore", button on the image page; "Quality", page in the top menu` + "\n",
-			"Its pages run inside monbooru with your session.\n"}},
+			"may        read the library; edit tags and fields, move and rename files; run models on your workers\n",
+			"runs       realesrgan-x4\n", "reacts to  images added\n",
+			`shows      "Rescore", button on the image page; "Quality", page in the top menu` + "\n"}},
 		"a part left out": {"quality", strings.Replace(good, "%s", `, "image.sung"`, 1), true, []string{
 			"ignored: unknown event \"image.sung\" left out\n", "Enable shows:\n"}},
 		"an unknown grant": {"quality", "contract = 2\ncommand = \"x\"\ngrants = [\"root\"]\n", false, []string{

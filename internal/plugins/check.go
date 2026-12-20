@@ -56,10 +56,7 @@ func Check(folder string) (text string, ok bool) {
 	c := ConsentFor(l.Manifest)
 	b.WriteString("Enable shows:\n")
 	for _, line := range c.Lines() {
-		fmt.Fprintf(&b, "  %-5s  %s\n", line.Label, line.Text())
-	}
-	if c.Session {
-		fmt.Fprintf(&b, "  %s\n", c.SessionNote())
+		fmt.Fprintf(&b, "  %-9s  %s\n", line.Label, line.Text())
 	}
 	return b.String(), true
 }

@@ -304,7 +304,7 @@ func (s *Server) makeTagLocalPost(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/tags/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
 	}
-	setFlashHeader(w, tag.Name+" is local again. Every gallery keeps what it has.", "ok", nil)
+	setFlashHeader(w, tag.Name+" is local again.", "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }

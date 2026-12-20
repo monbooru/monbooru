@@ -74,7 +74,7 @@ func TestTaggerDeleteOfTheLastWorkingCopyTurnsTheTaggerOff(t *testing.T) {
 		t.Fatalf("NAS, the last working copy, reads %+v", l)
 	}
 	body := mustGetBody(t, srv, "/settings")
-	wantIn(t, body, "No other worker has a working copy, so wd-swinv2 is turned off. Once no worker holds it, its thresholds and galleries go too.")
+	wantIn(t, body, "No other worker has a working copy, so wd-swinv2 is turned off.")
 
 	held, err := srv.jobs.Reserve()
 	if err != nil {

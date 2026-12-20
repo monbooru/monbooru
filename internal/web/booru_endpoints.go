@@ -141,7 +141,7 @@ func (s *Server) settingsBooruEndpointCreate(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	logx.Infof("settings: Danbooru compatible endpoint created from %s", session.ClientIP(r))
-	writeInlineFlash(w, "ok", "Danbooru compatible endpoint created. Turn on the galleries to share.")
+	writeInlineFlash(w, "ok", "Danbooru compatible endpoint created.")
 	s.renderAuthTokensOOB(w, r)
 }
 

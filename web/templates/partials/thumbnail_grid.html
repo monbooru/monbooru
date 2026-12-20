@@ -6,7 +6,7 @@
 {{if .InboxUploadActive}}
 <div id="inbox-upload" class="inbox-upload">
   {{if .Degraded}}
-  <p class="field-hint">Upload is disabled for this gallery because its path is unreadable. Fix the configuration or switch to another gallery.</p>
+  <p class="field-hint">Upload is off: the gallery folder can't be read.</p>
   {{else}}
   <form id="inbox-upload-form"
         hx-post="/upload"
@@ -24,7 +24,7 @@
     <div class="thumb-cluster-header inbox-upload-footer">
       <span class="thumb-cluster-rule" aria-hidden="true"></span>
       {{template "webui/folder_picker" .UploadFolder}}
-      <button type="button" id="inbox-upload-reset-btn" class="btn-sm thumb-cluster-select" title="Clears files you picked but did not upload yet. Already-uploaded files stay in the inbox.">Clear staged</button>
+      <button type="button" id="inbox-upload-reset-btn" class="btn-sm thumb-cluster-select" title="Clear the files not uploaded yet">Clear staged</button>
       <button type="submit" id="inbox-upload-submit-btn" class="btn-sm thumb-cluster-select">Upload</button>
     </div>
     <div id="inbox-upload-result"></div>
@@ -88,7 +88,7 @@
     {{else}}{{with $.Mascot.lost}}<img src="{{.}}" alt="" class="mascot">{{end}}{{end}}
     <div>
     {{if $.Degraded}}No images found. (≖_≖ )
-    <p class="field-hint">The gallery folder can't be read, so nothing can be listed. Check its path in the configuration.</p>
+    <p class="field-hint">The gallery folder can't be read. Check its path in the configuration.</p>
     {{else if eq $.Query "inbox:true"}}Inbox zero. (－ω－) zzZ
     <p class="field-hint">New images land here. Press <kbd>Y</kbd> to sync now.</p>
     {{else if $.Query}}No images found. (￣～￣;)

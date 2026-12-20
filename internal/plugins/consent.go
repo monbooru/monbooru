@@ -15,9 +15,6 @@ type Consent struct {
 	May, Runs, Hears, Shows []string
 	// Places is Shows by where each slot shows.
 	Places []ShownAt
-	// Session is a plugin with pages of its own, which run on monbooru's
-	// origin whatever its grants say.
-	Session bool
 }
 
 // Asks is what an operator approves, and what an update can widen.
@@ -40,8 +37,6 @@ func (a Asks) Beyond(approved Asks) Asks {
 }
 
 func (a Asks) Empty() bool { return a.Asks.Empty() && !a.Pages }
-
-func (Consent) SessionNote() string { return "Its pages run inside monbooru with your session." }
 
 var slotWords = map[string]string{
 	plugin.SlotDetailActions:     "button on the image page",
@@ -129,7 +124,7 @@ func ConsentMore(a Asks) Consent {
 }
 
 func asked(a Asks) Consent {
-	c := Consent{Session: a.Pages}
+	var c Consent
 	for _, g := range plugin.Grants {
 		if slices.Contains(a.Grants, g) {
 			c.May = append(c.May, plugin.GrantWords[g])
@@ -160,7 +155,7 @@ type ConsentLine struct {
 
 func (c Consent) Lines() []ConsentLine {
 	var out []ConsentLine
-	for _, l := range []ConsentLine{{"may", c.May}, {"runs", c.Runs}, {"hears", c.Hears}, {"shows", c.Shows}} {
+	for _, l := range []ConsentLine{{"may", c.May}, {"runs", c.Runs}, {"reacts to", c.Hears}, {"shows", c.Shows}} {
 		if len(l.Items) > 0 {
 			out = append(out, l)
 		}

@@ -85,8 +85,7 @@ func (s *Server) settingsRelationsPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	logx.Infof("settings: relations { distance=%d order=%s tag_pairs=%v threshold=%.2f }", d, order, tagPairs, threshold)
-	writeInlineFlash(w, "ok", fmt.Sprintf("Saved. distance=%d order=%s tag pairs=%v (%.0f%%)%s",
-		d, order, tagPairs, threshold*100, pruned))
+	writeInlineFlash(w, "ok", "Saved."+pruned)
 }
 
 // Every gallery, not only the active one: the settings are app-wide but

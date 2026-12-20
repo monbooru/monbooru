@@ -1313,7 +1313,7 @@ func TestSettingsPage_SlidersHoldAStoredValueOutsideTheirRange(t *testing.T) {
 		})
 	}
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Gallery.MaxFileSizeMB = 0 })
-	wantIn(t, do(srv, "GET", "/settings").Body.String(), "0 means no cap")
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), "0 = no limit.")
 }
 
 func TestSettingsIgnorePost(t *testing.T) {
@@ -1322,7 +1322,7 @@ func TestSettingsIgnorePost(t *testing.T) {
 
 	w := postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\r\ndrafts/\r\n\r\n"}})
 	body := w.Body.String()
-	wantIn(t, body, "A sync applies the ignore list")
+	wantIn(t, body, "Saved.")
 	wantIn(t, body, `<div id="ignore-list" class="ignore-list" hx-swap-oob="true">`)
 	wantIn(t, body, "<span title=\"@eaDir\ndrafts\">2 patterns</span>")
 	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.cfg.Gallery.Ignore, want) {
@@ -1360,7 +1360,7 @@ func TestSettingsIgnorePost(t *testing.T) {
 		mustIngest(t, srv.db(), root, srv.active().ThumbnailsPath, path, "")
 	}
 	w = postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\ndrafts\nlate"}})
-	wantIn(t, w.Body.String(), "The next sync sets aside 2 indexed images this list leaves out.")
+	wantIn(t, w.Body.String(), "Saved. The next sync leaves out 2 indexed images. Their tags are kept.")
 }
 
 func TestSettingsMonloaderPost(t *testing.T) {

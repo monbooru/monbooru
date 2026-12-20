@@ -8,7 +8,7 @@
   <div class="relations-hub-cols">
     <section id="find" class="settings-section">
       <h3>Find relations</h3>
-      <p class="field-hint">Monbooru lists pairs of images that look alike or share unusual tags. Go through them one pair at a time and say how they are related.</p>
+      <p class="field-hint">Review pairs of images that look alike or share rare tags, and say how they are related.</p>
       {{- $emptyQueue := and (eq .Counts.QueueOpen 0) (eq .Counts.QueueSkipped 0) -}}
       <div class="relations-header-row">
         <form hx-post="/relations/find-pairs" hx-target="#flash-relations" hx-swap="innerHTML"
@@ -50,13 +50,12 @@
       </p>
       {{end}}
       {{if and (eq .Counts.QueueOpen 0) (eq .Counts.QueueSkipped 0)}}
-      <p class="field-hint">The queue is empty. Click <strong>Find new pairs</strong> to find images that look alike.</p>
+      <p class="field-hint">The queue is empty.</p>
       {{end}}
     </section>
 
     <section id="browse" class="settings-section">
       <h3>Browse relations</h3>
-      <p class="field-hint">Review every relation already declared, grouped by kind. Dissolve groups, merge groups, unlink edges, or jump back to the images.</p>
       <p class="field-hint">
         <strong>{{.Counts.DupGroups}}</strong> same-image {{plural .Counts.DupGroups "group" "groups"}} ·
         <strong>{{.Counts.AltGroups}}</strong> variant {{plural .Counts.AltGroups "group" "groups"}} ·

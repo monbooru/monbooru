@@ -223,7 +223,7 @@ func TestPairingCardSaysAReadOnlyOpenButtonActsWithTheSessionUnlessManaged(t *te
 			}
 			card := httptest.NewRecorder()
 			srv.pluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
-			if got := strings.Contains(card.Body.String(), "run with your session"); got != tc.want {
+			if got := strings.Contains(card.Body.String(), "can do anything you can do here"); got != tc.want {
 				t.Errorf("session line shown = %v, want %v:\n%s", got, tc.want, card.Body.String())
 			}
 		})

@@ -47,7 +47,7 @@
 
   {{if not .Cards}}
   {{if eq .Kind "not_related"}}
-  <p class="field-hint">You haven't rejected any pairs yet - pairs you mark Not related during a session will appear here so the queue stops resurfacing them.</p>
+  <p class="field-hint">Pairs you mark Not related show here.</p>
   {{else}}
   <p class="field-hint">Nothing declared yet for this kind.</p>
   {{end}}
@@ -106,7 +106,7 @@
         </label>
         <strong>Version chain #{{index .Members 0}}</strong>
         ({{len .Members}} {{plural (len .Members) "image" "images"}}, oldest #{{index .Members 0}} → newest #{{index .Members (sub (len .Members) 1)}})
-        {{template "relation_remove_form" dict "Confirm" (printf "Dissolve this version chain? Every edge between the %d images is dropped." (len .Members)) "OK" "Dissolve" "Label" "dissolve" "Reload" true "Fields" (dict "type" "dissolve-version" "root_id" (index .Members 0))}}
+        {{template "relation_remove_form" dict "Confirm" (printf "Dissolve this version chain of %d images?" (len .Members)) "OK" "Dissolve" "Label" "dissolve" "Reload" true "Fields" (dict "type" "dissolve-version" "root_id" (index .Members 0))}}
         {{if eq (len .Members) 2}}
         {{template "relation_remove_form" dict "Confirm" "Unlink this revision edge and queue the pair for the session?" "OK" "Review again" "Label" "review again" "Fields" (dict "type" "review-again" "kind" "version" "a" (index .Members 0) "b" (index .Members 1))}}
         {{end}}
@@ -116,7 +116,7 @@
         </label>
         <strong>Derivative tree</strong>
         ({{len .Members}} {{plural (len .Members) "image" "images"}}, source{{if gt (len .Roots) 1}}s{{end}}{{range .Roots}} #{{.}}{{end}})
-        {{template "relation_remove_form" dict "Confirm" (printf "Dissolve this derivative tree? Every edge between the %d images is dropped." (len .Members)) "OK" "Dissolve" "Label" "dissolve" "Reload" true "Fields" (dict "type" "dissolve-derivative" "root_id" (index .Members 0))}}
+        {{template "relation_remove_form" dict "Confirm" (printf "Dissolve this derivative tree of %d images?" (len .Members)) "OK" "Dissolve" "Label" "dissolve" "Reload" true "Fields" (dict "type" "dissolve-derivative" "root_id" (index .Members 0))}}
         {{if eq (len .Members) 2}}
         {{template "relation_remove_form" dict "Confirm" "Unlink this derivative edge and queue the pair for the session?" "OK" "Review again" "Label" "review again" "Fields" (dict "type" "review-again" "kind" "derivative" "a" (index .Members 0) "b" (index .Members 1))}}
         {{end}}
@@ -271,8 +271,8 @@
     var prompt = {
       duplicate: 'Dissolve ' + n + ' same-image group' + s + '?',
       alternate: 'Dissolve ' + n + ' variant group' + s + '?',
-      version: 'Dissolve ' + n + ' revision chain' + s + '? Every edge in each chain is dropped.',
-      derivative: 'Dissolve ' + n + ' derivative tree' + s + '? Every edge in each tree is dropped.'
+      version: 'Dissolve ' + n + ' revision chain' + s + '?',
+      derivative: 'Dissolve ' + n + ' derivative tree' + s + '?'
     }[kind] || 'Unlink ' + n + ' not-related pair' + s + '? They can resurface in find-pairs.';
     showConfirm(prompt, function() {
       submitDissolve(kind, sel.map(function(cb) { return cb.value; }));

@@ -117,10 +117,10 @@ func lookupMissBody(trail, hashes string) string {
 		b.WriteString(`<span class="field-hint">Searched ` + html.EscapeString(hashes) + `</span>`)
 	}
 	if !monloader.SimilarityRan(trail) {
-		b.WriteString(`<div class="field-hint">A miss can happen when the file was compressed or re-encoded, since its hash no longer matches the original.`)
+		b.WriteString(`<div class="field-hint">A compressed or re-encoded copy has another hash.`)
 		// Similarity services serve the online walk; the PTR is hash-only.
 		if trail == "" || len(online) > 0 {
-			b.WriteString(` Set up a similarity lookup service in monloader so it can still find such copies.`)
+			b.WriteString(` A similarity lookup service in monloader can find it.`)
 		}
 		b.WriteString(`</div>`)
 	}

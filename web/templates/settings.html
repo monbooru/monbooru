@@ -55,7 +55,7 @@
     <div id="flash-general"></div>
     <form hx-post="/settings/general" hx-target="#flash-general" hx-swap="innerHTML">
       <div class="settings-grid">
-        {{$sizeHint := "Files larger than this are skipped on upload and during sync."}}{{if eq $cfg.Gallery.MaxFileSizeMB 0}}{{$sizeHint = "0 means no cap: no file is skipped for its size."}}{{end}}
+        {{$sizeHint := "Larger files are skipped."}}{{if eq $cfg.Gallery.MaxFileSizeMB 0}}{{$sizeHint = "0 = no limit."}}{{end}}
         {{template "partials/range_field.html" dict "Name" "max_file_size_mb" "Label" "Max file size (MB)" "Min" 1 "Max" 5120 "Step" 1 "Value" $cfg.Gallery.MaxFileSizeMB "Ticks" (list 512 1024 2048 3072 4096 5120) "Hint" $sizeHint "Pinned" ($cfg.EnvPinned "gallery.max_file_size_mb")}}
         {{template "partials/range_field.html" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
         <div class="field">
@@ -86,7 +86,7 @@
             <input type="checkbox" name="auto_meta_tags" {{if $cfg.Gallery.AutoMetaTags}}checked{{end}}{{if $pin}} disabled{{end}}>
             Automatically generate meta tags from the file
           </label>
-          <span class="field-hint">Adds tags like highres, animated or greyscale from the file itself.</span>
+          <span class="field-hint">Like highres, animated or greyscale.</span>
           {{with $pin}}<span class="field-hint">Set by {{.}} in the environment.</span>{{end}}
         </div>
         <div class="field">
@@ -344,7 +344,7 @@
         <label><input type="radio" name="format" value="json"> JSON (.json): human-readable dump, monbooru format</label>
       </div>
       <div class="field">
-        <label><input type="radio" name="format" value="light"> Light (.json): images<->tags only, no monbooru-specific data, missing images left out</label>
+        <label><input type="radio" name="format" value="light"> Light (.json): images and their tags only, missing images left out</label>
       </div>
       <div class="field">
         <label><input type="checkbox" name="with_images" value="true" id="gallery-export-with-images"> Include image files (bundled in a .zip)</label>
@@ -367,7 +367,7 @@
       <div class="field">
         <label><input type="radio" name="mode" value="replace" onchange="syncImportModeFields()"> Replace: wipe this gallery and restore from the uploaded file</label>
       </div>
-      <p id="gallery-import-danger" class="confirm-dialog-danger">Destructive: replaces the current database. If the uploaded file is a .zip with images, the source folder is replaced as well.</p>
+      <p id="gallery-import-danger" class="confirm-dialog-danger">The current database is replaced. With a .zip that has images, the gallery folder too.</p>
       <div class="field" id="gallery-import-confirm-row">
         <label>Type the gallery name to confirm</label>
         <input type="text" name="confirm_name" autocomplete="off">
@@ -503,7 +503,7 @@
     var local = on && serverFile(form) !== '';
     importSending = on && !local;
     hint.hidden = !on;
-    hint.textContent = local ? 'Reading the file. You can leave this page: the import carries on.' : on ? 'Uploading...' : '';
+    hint.textContent = local ? 'Reading the file. You can leave this page.' : on ? 'Uploading...' : '';
     setImportMeter(form, importSending ? 0 : -1);
   }
   function setImportMeter(form, pct) {
@@ -523,7 +523,7 @@
     }
     importSending = false;
     setImportMeter(form, -1);
-    hint.textContent = 'Uploaded. You can leave this page: the import carries on.';
+    hint.textContent = 'Uploaded. You can leave this page.';
   }
   function explainImportFailure(flashId, e) {
     if (e.detail.successful) return;
@@ -612,11 +612,9 @@
       {{template "partials/plugin_pairing.html" .PluginPairing}}
     </div>
     <div class="settings-sub">
-      <div class="settings-sub-head">
-        <h4>Installed</h4>
-        {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a></p>{{end}}
-      </div>
+      <h4>Installed</h4>
       {{template "partials/plugin_rows.html" (dict "Rows" $pluginRows)}}
+      {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a></p>{{end}}
       <dialog id="plugin-dialog" class="plugin-dialog"><div id="plugin-dialog-body"></div></dialog>
     </div>
 
@@ -709,7 +707,7 @@
             </div>
             <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Each provider needs its ONNX Runtime library on this machine.{{end}}</p>
           </div>
-          {{template "partials/range_field.html" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16) "Hint" "Images tagged at once."}}
+          {{template "partials/range_field.html" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16)}}
           {{template "partials/range_field.html" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
           {{template "partials/range_field.html" dict "Name" "idle_release_after_minutes" "Label" "Unload the model after (minutes idle)" "Min" 0 "Max" 60 "Step" 1 "Value" $cfg.Tagger.IdleReleaseAfterMinutes "Ticks" (list 0 15 30 45 60) "Hint" "0 unloads it half a minute after each run."}}
         </div>
@@ -821,7 +819,6 @@
     {{range $rows}}{{if and .Installed (not .Malformed) .DeleteLines}}{{$name := .Name}}
     <dialog id="tagger-delete-{{.Name}}" class="tagger-delete-dialog">
       <p class="dlg-title">Delete {{.Name}}{{template "webui/dialog_x"}}</p>
-      <p class="field-hint">Deletes the model's folder on the worker. Once no worker holds it, its thresholds and galleries go too.</p>
       <div class="table-scroll">
       <table class="data-table stack-table">
         <thead><tr><th>Worker</th><th>Where</th><th class="cell-action"></th></tr></thead>
@@ -835,7 +832,7 @@
                       hx-post="/settings/tagger/{{$name}}/delete" hx-vals='{"worker": "{{.Worker}}"}'
                       hx-target="#flash-tagger-delete-{{$name}}" hx-swap="innerHTML"
                       hx-confirm="Delete {{$name}} from {{.Worker}}?"
-                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes, then removes the model's folder.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Sole}} No other worker holds {{$name}}, so its thresholds and galleries go with it.{{else if .Last}} No other worker has a working copy, so {{$name}} is turned off. Once no worker holds it, its thresholds and galleries go too.{{end}}"
+                      data-confirm-danger="{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Sole}} No other worker holds {{$name}}, so its thresholds and galleries go with it.{{else if .Last}} No other worker has a working copy, so {{$name}} is turned off.{{end}}"
                       data-confirm-ok="Delete">Delete</button>{{end}}</td>
           </tr>
           {{end}}
@@ -854,7 +851,7 @@
       <p class="dlg-title">{{.Name}} <span class="dlg-title-sub">- {{.Description}}</span>{{template "webui/dialog_x"}}</p>
       {{with $.MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
       {{if .Gated}}
-      <p class="field-hint">This model is login-gated on Hugging Face: accept its terms on the model page while signed in to this browser, then use the links below.</p>
+      <p class="field-hint">Gated on Hugging Face: sign in and accept its terms on the model page first.</p>
       {{end}}
       <ol class="tagger-get-steps">
         <li>Download each file:
@@ -879,20 +876,20 @@
     <dialog id="tagger-cmd-dialog">
       <p class="dlg-title"><span id="tagger-cmd-name"></span> <span class="dlg-title-sub">- <span id="tagger-cmd-desc"></span></span>{{template "webui/dialog_x"}}</p>
       {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
-      <p class="field-hint">By hand: run the command below in the models folder of the worker, then reload this page.</p>
+      <p class="field-hint">By hand, in the worker's models folder:</p>
       <table class="tagger-cmd-lacks">
         <tbody>
           {{range .InstallTargets}}<tr data-worker="{{.Name}}"><td><strong>{{.Name}}</strong></td><td><code>{{.Dir}}</code></td></tr>
           {{end}}
         </tbody>
       </table>
-      <p class="field-hint" id="tagger-cmd-gated" hidden>This model is login-gated on Hugging Face: accept its terms on the model page while logged in, then <code>export HF_TOKEN=&lt;your access token&gt;</code> before running.</p>
+      <p class="field-hint" id="tagger-cmd-gated" hidden>Gated on Hugging Face: accept its terms on the model page, then <code>export HF_TOKEN=&lt;your access token&gt;</code> before running.</p>
       <p class="code-block-label"><strong>Command</strong>
         <button type="button" class="btn-sm code-block-copy" id="tagger-cmd-host-copy" title="Copy command">Copy</button>
         <span class="copy-flash" hidden>copied</span>
       </p>
       <pre class="code-block"><code id="tagger-cmd-host"></code></pre>
-      <p class="field-hint">Docker: the image has no shell or <code>curl</code>, so run the same command on the host, inside the folder mounted at <code>/models</code>.</p>
+      <p class="field-hint">Docker: run it on the host, in the folder mounted at <code>/models</code>.</p>
       <div class="dialog-actions">
         <button type="button" onclick="this.closest('dialog').close()">Close</button>
       </div>
@@ -1070,7 +1067,7 @@
           <h4>Rare tag similarity pairs</h4>
           <div class="field">
             <label><input type="checkbox" name="tag_pairs" {{if $cfg.Relations.TagPairs}}checked{{end}}> Also queue pairs that share rare tags</label>
-            <p class="field-hint">Finds recolours, redraws and based-on work that image similarity cannot see. Makes Find new pairs take longer.</p>
+            <p class="field-hint">Finds recolours and redraws that image similarity misses. Find new pairs takes longer.</p>
           </div>
         </div>
       </div>
@@ -1081,7 +1078,7 @@
         </div>
         <div class="settings-sub">
           <h4>Rare tag similarity match strength</h4>
-          {{template "partials/range_field.html" dict "Name" "tag_pair_threshold" "Label" "Strength (%)" "Min" 70 "Max" 100 "Step" 1 "Value" (pct $cfg.Relations.TagPairThreshold) "Ticks" (list 70 80 90 100) "Hint" "100% requires exactly the same rare tags on both sides to match."}}
+          {{template "partials/range_field.html" dict "Name" "tag_pair_threshold" "Label" "Strength (%)" "Min" 70 "Max" 100 "Step" 1 "Value" (pct $cfg.Relations.TagPairThreshold) "Ticks" (list 70 80 90 100) "Hint" "100 = exactly the same rare tags."}}
         </div>
       </div>
       <div class="settings-actions"><button type="submit">Save</button></div>
@@ -1095,7 +1092,7 @@
       {{template "webui/auth_password_section" (dict "AuthEnabled" $cfg.Auth.EnablePassword "HasPassword" (ne $cfg.Auth.PasswordHash "") "Pinned" (or ($cfg.EnvPinned "auth.password_hash") ($cfg.EnvPinned "auth.enable_password")))}}
       <div class="settings-sub">
         <h4>API Tokens</h4>
-        <p class="field-hint">For scripts and apps that talk to monbooru. A token is shown once, when you create it.</p>
+        <p class="field-hint">For scripts and apps that talk to monbooru.</p>
         {{template "webui/auth_tokens" (dict "Tokens" .Tokens "RevokeNotes" .TokenRevokeNotes)}}
         <form hx-post="/settings/auth/tokens" hx-target="#flash-auth" hx-swap="innerHTML" style="margin-top:8px"
               hx-on:token-created="this.reset()">
@@ -1106,13 +1103,13 @@
     </div>
     <div class="settings-sub" style="margin-top:16px">
       <h4>Danbooru compatible endpoint</h4>
-      <p class="field-hint">For booru client apps such as LoliSnatcher or Boorusama: turn on the galleries to share, then add an address as a Danbooru site, one per gallery. Login and API key can stay empty.</p>
+      <p class="field-hint">For apps such as LoliSnatcher or Boorusama. Add an address as a Danbooru site, login and API key can stay empty.</p>
       {{template "partials/booru_endpoints.html" (dict "View" .BooruEndpoints)}}
     </div>
   </section>
 
   <section id="maintenance" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "Maintenance" "Hint" "Cleanup and rebuild tasks for the current gallery."}}
+    {{template "webui/settings_section_header" dict "Title" "Maintenance" "Hint" "For the current gallery."}}
     <div id="flash-maintenance"></div>
     <div class="settings-cols">
       <div class="settings-col">
@@ -1121,10 +1118,10 @@
           <div class="table-scroll">
           <table class="maintenance-table">
             <tbody>
-              {{template "maintenance_row" dict "Title" "Missing images" "Desc" "Forget images whose file is gone from disk, with their tags and notes" "View" "/?q=missing:true" "URL" "/settings/maintenance/prune-missing" "Verb" "Remove" "Danger" true "Confirm" "Remove the images marked missing whose file is gone from disk?" "ConfirmDanger" "Tags on those images are removed too. An image whose file is still on disk is kept." "ConfirmOK" "Remove"}}
+              {{template "maintenance_row" dict "Title" "Missing images" "Desc" "Forget images whose file is gone from disk, with their tags and notes" "View" "/?q=missing:true" "URL" "/settings/maintenance/prune-missing" "Verb" "Remove" "Danger" true "Confirm" "Remove the images marked missing whose file is gone from disk?" "ConfirmDanger" "Their tags, sources and notes go too." "ConfirmOK" "Remove"}}
               {{template "maintenance_row" dict "Title" "Orphaned thumbnails" "Desc" "Remove thumbnail files with no matching image" "URL" "/settings/maintenance/prune-orphaned-thumbnails" "Verb" "Remove" "Confirm" "Remove every thumbnail file with no matching image?" "ConfirmOK" "Remove"}}
               {{template "maintenance_row" dict "Title" "Empty folders" "Desc" "List empty folders in the gallery, then remove the ones you pick" "URL" "/settings/maintenance/empty-folders" "Verb" "Scan" "Mark" "report"}}
-              {{template "maintenance_row" dict "Title" "Apply destination" "Desc" "Rename and file the images already in the gallery the way Where received files go names new ones" "Dialog" "apply-dest-dialog" "Verb" "Preview" "Mark" "long job"}}
+              {{template "maintenance_row" dict "Title" "Apply destination" "Desc" "Rename and move existing images to Where received files go" "Dialog" "apply-dest-dialog" "Verb" "Preview" "Mark" "long job"}}
               {{template "maintenance_row" dict "Title" "Rebuild thumbnails" "Desc" "Regenerate thumbnail files for every image" "URL" "/settings/maintenance/rebuild-thumbnails" "Verb" "Rebuild" "Mark" "long job" "JobKick" true "Confirm" "Rebuild thumbnails for every image in this gallery?" "ConfirmNote" "Other jobs wait until it finishes." "ConfirmOK" "Rebuild"}}
             </tbody>
           </table>
@@ -1139,7 +1136,7 @@
               {{template "maintenance_row" dict "Title" "Tag counts" "Desc" "Fix the image counts shown next to tags" "URL" "/settings/maintenance/recalc-tags" "Verb" "Recalculate"}}
               {{template "maintenance_row" dict "Title" "Category conflicts" "Desc" "List tag names used in more than one category" "URL" "/settings/maintenance/tag-conflicts" "Verb" "List" "Mark" "report"}}
               {{template "maintenance_row" dict "Title" "Find old tag spellings" "Desc" "Find tags an older version saved simplified, then merge them on the Tags page (Old spellings filter)" "URL" "/settings/maintenance/find-folded-duplicates" "Verb" "Scan" "Mark" "report" "JobKick" true}}
-              {{template "maintenance_row" dict "Title" "Unused tags" "Desc" "Delete the tags no image carries; ones with aliases, implications or a note are kept unless you say so" "Verb" "Remove…" "Dialog" "unused-tags-dialog"}}
+              {{template "maintenance_row" dict "Title" "Unused tags" "Desc" "Delete the tags no image carries" "Verb" "Remove…" "Dialog" "unused-tags-dialog"}}
               {{template "maintenance_row" dict "Title" "Reset tags" "Desc" "Delete every tag, alias and implication in the gallery" "Verb" "Reset…" "Dialog" "reset-tags-dialog" "Mark" "long job"}}
             </tbody>
           </table>
@@ -1154,9 +1151,9 @@
           <table class="maintenance-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Compute hashes" "Desc" "Compute the hashes used to find look-alikes and known images, for images missing them" "URL" "/settings/maintenance/compute-hashes" "Verb" "Compute" "Mark" "long job" "JobKick" true "Confirm" "Compute the missing perceptual hashes and md5 digests?" "ConfirmNote" "The md5 pass reads every file in the gallery from disk. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Compute"}}
-              {{template "maintenance_row" dict "Title" "Meta tags" "Desc" "Add highres, animated, greyscale... to existing images; new images get them automatically" "URL" "/settings/maintenance/meta-tags" "Verb" "Generate" "Mark" "long job" "JobKick" true "Confirm" "Derive meta tags for every image in this gallery?" "ConfirmNote" "Reads a thumbnail per image. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Generate"}}
-              {{template "maintenance_row" dict "Title" "Remove meta tags" "Desc" "Remove those tags again; a tag a source also added stays" "URL" "/settings/maintenance/meta-tags/remove" "Verb" "Remove" "Mark" "long job" "Danger" true "JobKick" true "Confirm" "Remove every meta tag monbooru derived?" "ConfirmDanger" "Tags you added by hand, and tags a source also vouches for, are kept." "ConfirmOK" "Remove"}}
-              {{template "maintenance_row" dict "Title" "Index ComfyUI workflows" "Desc" "Rebuild what comfyui: searches look through; new images are indexed automatically" "URL" "/settings/maintenance/index-workflows" "Verb" "Index" "Mark" "long job" "JobKick" true "Confirm" "Rebuild the ComfyUI workflow index?" "ConfirmNote" "Re-reads every stored workflow. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Index"}}
+              {{template "maintenance_row" dict "Title" "Meta tags" "Desc" "Add highres, animated, greyscale... to existing images" "URL" "/settings/maintenance/meta-tags" "Verb" "Generate" "Mark" "long job" "JobKick" true "Confirm" "Derive meta tags for every image in this gallery?" "ConfirmNote" "Reads a thumbnail per image. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Generate"}}
+              {{template "maintenance_row" dict "Title" "Remove meta tags" "Desc" "Remove those tags again" "URL" "/settings/maintenance/meta-tags/remove" "Verb" "Remove" "Mark" "long job" "Danger" true "JobKick" true "Confirm" "Remove every meta tag monbooru derived?" "ConfirmDanger" "Tags you added by hand, and tags a source also vouches for, are kept." "ConfirmOK" "Remove"}}
+              {{template "maintenance_row" dict "Title" "Index ComfyUI workflows" "Desc" "Rebuild the index comfyui: searches use" "URL" "/settings/maintenance/index-workflows" "Verb" "Index" "Mark" "long job" "JobKick" true "Confirm" "Rebuild the ComfyUI workflow index?" "ConfirmNote" "Re-reads every stored workflow. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Index"}}
               {{template "maintenance_row" dict "Title" "Re-extract metadata" "Desc" "Read prompts and generation settings from every file again" "URL" "/settings/maintenance/re-extract-metadata" "Verb" "Re-extract" "Mark" "long job" "Confirm" "Re-parse metadata for every image in this gallery?" "ConfirmNote" "Other jobs wait until it finishes." "ConfirmOK" "Re-extract"}}
             </tbody>
           </table>
@@ -1252,7 +1249,7 @@
 
   <dialog id="apply-dest-dialog">
     <p class="dlg-title">Apply the received-file destination to every image in the gallery{{template "webui/dialog_x"}}</p>
-    <p class="field-hint">Each image goes where a file found on disk would: renamed, and moved when the folder says so. An image that already follows the destination is left alone, so a second run changes nothing. <a href="#general" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in General]</a></p>
+    <p class="field-hint"><a href="#general" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in General]</a></p>
     <div id="apply-dest-dialog-body"
          hx-get="/settings/maintenance/apply-destination"
          hx-trigger="preview"
@@ -1292,7 +1289,7 @@
   {{$sched := $cfg.Schedule}}
   {{$schedSt := .ScheduleStatus}}
   <section id="schedule" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "Schedule" "Hint" "Runs the selected actions once per day, one gallery after another."}}
+    {{template "webui/settings_section_header" dict "Title" "Schedule"}}
     <div id="flash-schedule"></div>
     {{template "partials/schedule_status.html" (dict "Status" $schedSt)}}
     {{if $schedSt.LookupInfo}}

@@ -35,7 +35,7 @@
   <section class="session-empty">
     {{if gt .HiddenByCeiling 0}}
     <h3>No pairs at your <strong>{{.Ceiling}}</strong> rating ceiling.</h3>
-    <p class="field-hint"><strong>{{.HiddenByCeiling}}</strong> {{plural .HiddenByCeiling "pair is" "pairs are"}} hidden because one or both sides exceed the current ceiling.</p>
+    <p class="field-hint"><strong>{{.HiddenByCeiling}}</strong> {{plural .HiddenByCeiling "pair is" "pairs are"}} above it.</p>
     <form hx-post="/internal/rating-ceiling?level=explicit" hx-swap="none"
           hx-on::after-request="if(event.detail.successful){window.location.reload()}"
           style="display:inline">
@@ -46,10 +46,10 @@
     <p class="field-hint"><strong>{{.Skipped}}</strong> {{plural .Skipped "pair" "pairs"}} you skipped {{plural .Skipped "is" "are"}} still queued. <a href="/relations">Reset skipped</a> puts them back.</p>
     {{else if and .TagPairs (ne .Detector "both")}}
     <h3>No pairs from this detector.</h3>
-    <p class="field-hint">Nothing in the queue was found by {{if eq .Detector "phash"}}image{{else}}rare tag{{end}} similarity. Switch <strong>Found by</strong> back to <a href="/relations/session?detector=both">Both</a>, or run <a href="/relations">Find new pairs</a>.</p>
+    <p class="field-hint">Switch <strong>Found by</strong> back to <a href="/relations/session?detector=both">Both</a>, or run <a href="/relations">Find new pairs</a>.</p>
     {{else}}
     <h3>No pairs to review.</h3>
-    <p class="field-hint">The queue is empty. Run <a href="/relations">Find new pairs</a> to surface more candidates.</p>
+    <p class="field-hint">Run <a href="/relations">Find new pairs</a>.</p>
     {{end}}
   </section>
   {{else}}
@@ -130,7 +130,7 @@
       </div>
     </div>
 
-    <p class="session-prompt"><span id="session-prompt-text" data-default="How is the right image related to the left one? Hover a choice to see what it does.">How is the right image related to the left one? Hover a choice to see what it does.</span></p>
+    <p class="session-prompt"><span id="session-prompt-text" data-default="How is the right image related to the left one?">How is the right image related to the left one?</span></p>
 
     <form id="session-decision-form" hx-post="/relations/session/decide" hx-target="#flash-relations" hx-swap="innerHTML"
           hx-on::after-request="onSessionDecideResponse(event)">
@@ -196,7 +196,7 @@
       <h4 class="dlg-title">Mark <span id="postdecide-dup-id">#?</span> as a duplicate of <span id="postdecide-original-id">#?</span>{{template "webui/dialog_x"}}</h4>
       <p id="postdecide-group-note" hidden></p>
       <p>Delete <span id="postdecide-dup-id-body">#?</span> from the gallery now?</p>
-      <p class="field-hint">The original stays; the duplicate leaves the gallery and its file is removed from disk. This cannot be undone.</p>
+      <p class="field-hint">Its file is removed from disk. This cannot be undone.</p>
       <div class="field" id="postdecide-copy-tags-label" hidden>
         <label>
           <input type="checkbox" id="postdecide-copy-tags">

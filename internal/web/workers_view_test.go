@@ -232,7 +232,7 @@ func TestTheInstallDialogNamesEachWorkersFolder(t *testing.T) {
 	}
 	_, body := getBody(t, srv, "/settings")
 	wantIn(t, body, `<tr data-worker="desktop"><td><strong>desktop</strong></td><td><code>/models</code></td></tr>`)
-	wantIn(t, body, "By hand: run the command below in the models folder of the worker, then reload this page.")
+	wantIn(t, body, "By hand, in the worker's models folder:")
 	wantNotIn(t, body, "tagger-cmd-worker")
 }
 

@@ -134,7 +134,7 @@ func (s *Server) monloaderRow() pluginRowView {
 	name, scopes := s.pairedTokenInfo(monloader.App)
 	summary := peerSummary(scopes, 0)
 	if allow {
-		summary = append(summary, "installs from its Registry")
+		summary = append(summary, "can install from the registry")
 	}
 	return pluginRowView{
 		Name:           monloader.App,

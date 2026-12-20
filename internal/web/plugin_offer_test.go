@@ -123,8 +123,7 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 	mustCode(t, w, http.StatusOK)
 
 	card := do(srv, "GET", "/internal/plugins/pairing").Body.String()
-	for _, want := range []string{"read the library; run models on your workers", ">m<", "images added", "&#34;Notes&#34;, page in the top menu; &#34;Notes of a tag&#34;, box on the tag page",
-		"Its pages run inside monbooru with your session."} {
+	for _, want := range []string{"read the library; run models on your workers", ">m<", "images added", "&#34;Notes&#34;, page in the top menu; &#34;Notes of a tag&#34;, box on the tag page"} {
 		wantIn(t, card, want)
 	}
 	id := srv.pairs.ListPending()[0].ID

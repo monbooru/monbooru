@@ -34,7 +34,7 @@ func (s *Server) lookupDuePost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "err", fmt.Sprintf("lookups are off for gallery %q in Settings > Schedule", cx.Name))
 		return
 	}
-	s.goJob(w, models.JobTypeLookup, "Lookup started. Watch the status bar.", func(ctx context.Context) {
+	s.goJob(w, models.JobTypeLookup, "Lookup started.", func(ctx context.Context) {
 		s.ml.LookupDue(ctx, cx, ptrOn, booruOn)
 	})
 }

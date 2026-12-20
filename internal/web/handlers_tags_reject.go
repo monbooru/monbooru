@@ -91,7 +91,7 @@ func (s *Server) rejectTagPost(w http.ResponseWriter, r *http.Request) {
 		hxRefuse(w, r, http.StatusBadRequest, msg)
 		return
 	}
-	setFlashHeader(w, "Rejected "+tag.Name+": it is off every image, and nothing brings it back until you un-reject it.", "ok",
+	setFlashHeader(w, "Rejected "+tag.Name+".", "ok",
 		map[string]any{"tag-relations-changed": ""})
 	w.WriteHeader(http.StatusNoContent)
 }

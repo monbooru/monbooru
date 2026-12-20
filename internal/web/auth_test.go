@@ -607,7 +607,7 @@ func TestBooruEndpointInSettings(t *testing.T) {
 			[]string{"[+ create danbooru compatible endpoint]"},
 			[]string{"Remove endpoint"}},
 		{"an endpoint", []apitoken.Token{tok},
-			[]string{"Remove endpoint", "the Danbooru compatible addresses are disabled", `status-badge status-ok">danbooru</span>`, booruRevokeNote},
+			[]string{"Remove endpoint", "Apps using its addresses stop working.", `status-badge status-ok">danbooru</span>`, booruRevokeNote},
 			[]string{"[+ create danbooru compatible endpoint]"}},
 	}
 	for _, tc := range cases {
@@ -673,7 +673,7 @@ func TestRemovingTheBooruEndpointRevokesItsToken(t *testing.T) {
 	wantIn(t, block.Body.String(), `hx-delete="/settings/auth/tokens/`+tok.ID+`"`)
 
 	body := sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+tok.ID, url.Values{}, [2]string{"HX-Request", "true"}).Body.String()
-	wantIn(t, body, "Danbooru compatible endpoint removed, its addresses are disabled.")
+	wantIn(t, body, "Danbooru compatible endpoint removed.")
 	wantIn(t, body, "[+ create danbooru compatible endpoint]")
 	if srv.cfg.Auth.Tokens.ByClass(api.BooruClass) != nil || srv.cfg.Auth.Tokens.ByID(reader.ID) == nil {
 		t.Errorf("tokens left: %+v, want only reader", srv.cfg.Auth.Tokens)

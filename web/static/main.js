@@ -4141,7 +4141,7 @@ function deleteTagFlow(btn, tagID, onSuccess) {
   var alt = null;
   // An alias follows its target, so only the target can be rejected.
   if (!isRating && !btn.dataset.rejected && !btn.dataset.alias) {
-    danger += ' Delete and reject also drops the name on arrival, whatever brings it, until you un-reject it.';
+    danger += ' Delete and reject also keeps it off until you un-reject it.';
     alt = {label: 'Delete and reject', run: function() { rejectTagFlow(btn, tagID, onSuccess); }};
   }
   showConfirm(msg, function() {
@@ -4183,7 +4183,7 @@ function rejectTagFlow(btn, tagID, onSuccess) {
       el.textContent = '';
     },
     onOK: function() {
-      stashActionFlash(escapeHTML('Rejected "' + name + '": it is off every image, and nothing brings it back until you un-reject it.'), 'ok');
+      stashActionFlash(escapeHTML('Rejected "' + name + '".'), 'ok');
       onSuccess();
     },
     onErr: function(t) {

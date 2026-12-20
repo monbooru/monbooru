@@ -551,7 +551,7 @@ func (s *Server) settingsScheduleRunPost(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	go s.sched.RunNow()
-	writeInlineFlash(w, "ok", "Started. Watch the job status bar.")
+	writeInlineFlash(w, "ok", "Started.")
 }
 
 type scheduleModeRow struct {
@@ -650,9 +650,8 @@ func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
 	msg := "Saved."
 	if changed {
 		s.set.Redraw()
-		msg = "Saved. A sync applies the ignore list to what is already indexed."
 		if n := s.set.LeftOutBy(ignore); n > 0 {
-			msg = fmt.Sprintf("Saved. The next sync sets aside %d indexed %s this list leaves out. Tags are kept, and a file the list lets in again comes back with them.",
+			msg = fmt.Sprintf("Saved. The next sync leaves out %d indexed %s. Their tags are kept.",
 				n, models.Plural(n, "image", "images"))
 		}
 	}
@@ -822,7 +821,7 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
 	if booru {
-		writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed, its addresses are disabled.")
+		writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed.")
 	} else {
 		writeInlineFlash(w, "ok", "Token revoked.")
 	}

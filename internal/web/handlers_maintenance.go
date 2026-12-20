@@ -575,7 +575,7 @@ func (s *Server) removeMetaTagsPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) vacuumDBPost(w http.ResponseWriter, r *http.Request) {
-	s.goJob(w, models.JobTypeVacuum, "Vacuum started. Watch the status bar for the reclaimed-space report.", func(context.Context) {
+	s.goJob(w, models.JobTypeVacuum, "Vacuum started.", func(context.Context) {
 		cx := s.active()
 		beforeSize := dbFileSize(cx.DBPath)
 		if err := cx.DB.Vacuum(context.Background()); errors.Is(err, db.ErrCheckpoint) {

@@ -161,7 +161,7 @@ func consentSummary(grants []string, c plugins.Consent) []string {
 		out = append(out, "runs "+strings.Join(c.Runs, ", "))
 	}
 	if n := len(c.Hears); n > 0 {
-		out = append(out, fmt.Sprintf("hears %d %s", n, models.Plural(n, "event", "events")))
+		out = append(out, fmt.Sprintf("reacts to %d %s", n, models.Plural(n, "event", "events")))
 	}
 	if n := len(c.Shows); n > 0 {
 		out = append(out, showsIn(n))

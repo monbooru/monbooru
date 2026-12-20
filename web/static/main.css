@@ -1763,7 +1763,6 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
 .tagger-config-dialog .field-hint { margin-bottom: 8px; }
 .tagger-config-dialog .code-block-label { flex-wrap: wrap; }
 .tagger-config-dialog .code-block-label .btn-sm { flex: none; }
-.tc-scope { margin: 0 0 6px; font-size: 12px; color: var(--fg); }
 .tagger-config-dialog:has(.tc-export:not([hidden])) .dialog-actions [type=submit] { display: none; }
 
 .tagger-config-dialog:has(.tc-mappings:not([hidden])) { width: min(1200px, 92vw); }
@@ -2744,15 +2743,14 @@ dialog input[type="file"] { max-width: 100%; }
 .pm-line .peer-label { flex: none; }
 .pm-shows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 1ch; }
 .pm-place { min-width: 17ch; color: var(--fg-dim); }
-#settings-page .pm-shows .pm-note { grid-column: 1 / -1; margin: 4px 0 0; }
 .pm-choice { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pm-choice label { display: flex; align-items: baseline; gap: 4px; margin: 0; }
 .pm-choice input { flex: none; }
 .pm-choice .pm-sub { padding-left: 20px; }
 .pm-worker { flex: none; white-space: nowrap; overflow-wrap: normal; }
 #settings-page .pm-choice .field-hint { display: inline; min-width: 0; margin: 0; }
-.pm-save { padding-left: 72px; margin-top: 4px; }
-#plugins .pm-body .field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 0 8px; max-width: 520px; margin: 4px 0 0; font-size: 12px; }
+.pm-save { padding-left: 78px; margin-top: 4px; }
+#plugins .pm-body .field { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 0 8px; max-width: 520px; margin: 4px 0 0; font-size: 12px; }
 #plugins .pm-body .field label { margin-bottom: 0; color: var(--fg-dim); }
 #plugins .pm-body .field input[type="text"] { max-width: none; }
 #plugins .pm-body .field .field-hint { grid-column: 2; overflow-wrap: anywhere; }
@@ -2778,7 +2776,7 @@ dialog input[type="file"] { max-width: 100%; }
 .worker-other .field-hint { min-width: 0; overflow-wrap: anywhere; }
 .worker-other button { flex: none; }
 .peer-line { margin-top: 4px; font-size: 12px; }
-.peer-label { display: inline-block; min-width: 64px; color: var(--fg-dim); }
+.peer-label { display: inline-block; min-width: 78px; color: var(--fg-dim); }
 .plugin-ask { display: flex; }
 .plugin-ask .peer-label { flex: none; }
 .plugin-fault { color: var(--warning); overflow-wrap: anywhere; }

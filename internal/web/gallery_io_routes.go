@@ -216,7 +216,7 @@ func (s *Server) answerImport(w http.ResponseWriter, name string, done <-chan im
 		}
 		writeInlineFlash(w, "ok", res.msg)
 	case <-time.After(importAnswerWait):
-		writeInlineFlashHTML(w, "ok", `<span data-import-running>Importing into `+html.EscapeString(name)+`: the status bar follows it, and you can leave this page.</span>`)
+		writeInlineFlashHTML(w, "ok", `<span data-import-running>Importing into `+html.EscapeString(name)+`. You can leave this page.</span>`)
 	}
 }
 

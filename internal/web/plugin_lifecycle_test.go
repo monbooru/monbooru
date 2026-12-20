@@ -297,7 +297,7 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		}
 		page := do(srv, "GET", "/settings").Body.String()
 		wantIn(t, page, "approval lost")
-		wantIn(t, page, "Its approval was lost. Approve it again when it asks.")
+		wantIn(t, page, "Approve it again when it asks.")
 	}
 
 	t.Run("at a boot", func(t *testing.T) {
@@ -642,7 +642,7 @@ func TestAPluginRowSaysWhatItDoesInAFewWords(t *testing.T) {
 	if row.V2.Description != "Scores how sharp each image is." {
 		t.Errorf("description = %q", row.V2.Description)
 	}
-	if got := strings.Join(row.V2.Summary, " · "); got != "may read and edit the library · hears 2 events · shows in 3 places" {
+	if got := strings.Join(row.V2.Summary, " · "); got != "may read and edit the library · reacts to 2 events · shows in 3 places" {
 		t.Errorf("summary = %q", got)
 	}
 	want := []plugins.ShownAt{{Name: "image page", Items: []string{"Quality (box)", "Rescore"}}, {Name: "footer", Items: []string{"status"}}}

@@ -377,7 +377,7 @@
     <label for="batch-imply-target">Implied tags</label>
     {{template "webui/tags_input" tagsInput "Name" "target" "InputID" "batch-imply-target" "SuggestID" "batch-imply-suggest" "Placeholder" "tag names, category:name, or IDs" "ValsKey" "target"}}
   </div>
-  <p style="color:var(--fg-dim);font-size:12px">Every image with these tags also gets the implied tags. Add applies them to images already tagged; Remove takes back what they added.</p>
+  <p style="color:var(--fg-dim);font-size:12px">Add also applies to images already tagged; Remove takes back what was added.</p>
   <div id="batch-imply-flash"></div>
   <div class="dialog-actions">
     <button type="button" onclick="confirmBatchImply()">Run</button>
@@ -396,7 +396,7 @@
            hx-target="#batch-clean-preview"
            hx-vals='js:{...cleanPreviewVals()}'>
   </div>
-  <p style="color:var(--fg-dim);font-size:12px">A tag whose cleaned name already exists merges into it. Every old name stays as an alias, so a source still sending it lands on the cleaned tag.</p>
+  <p style="color:var(--fg-dim);font-size:12px">A tag whose cleaned name already exists merges into it. Old names stay as aliases.</p>
   <div id="batch-clean-preview"></div>
   <div id="batch-clean-flash"></div>
   <div class="dialog-actions">
@@ -428,7 +428,7 @@
   <form hx-post="/tags/aliases"
         hx-target="#alias-create-error">
     <p class="dlg-title">Create an alias{{template "webui/dialog_x"}}</p>
-    <p class="field-hint">An alias is another name for a tag. The target is created if it does not exist. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
+    <p class="field-hint">The target is created if it does not exist. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
     <div class="field">
       <label>Alias name</label>
       <input type="text" name="name" id="alias-create-name" required autocomplete="off">
@@ -450,7 +450,7 @@
   <form hx-post="/tags/reject"
         hx-target="#tag-reject-error">
     <p class="dlg-title">Reject tags{{template "webui/dialog_x"}}</p>
-    <p class="field-hint">Each name is removed from every image and dropped on arrival, whatever brings it, until you un-reject it. Separate names with spaces; a name may start with its category. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
+    <p class="field-hint">Each name is taken off every image and kept off until you un-reject it. Separate names with spaces; a name may start with its category. <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></p>
     <div class="field" style="position:relative">
       <label for="tag-reject-name">Tag names</label>
       {{template "webui/tags_input" tagsInput "Name" "name" "InputID" "tag-reject-name" "SuggestID" "tag-reject-suggest" "ValsKey" "name" "Required" true}}
@@ -466,7 +466,7 @@
 
 <dialog id="reject-tags-search-dialog">
   <p class="dlg-title"><span id="reject-tags-scope-line"></span>{{template "webui/dialog_x"}}</p>
-  <p style="color:var(--error);font-size:12px">Each tag is removed from every image and its name is dropped on arrival, whatever brings it, until you un-reject it. Ratings and aliases are skipped: an alias follows its target.</p>
+  <p style="color:var(--error);font-size:12px">Each tag is taken off every image and kept off until you un-reject it. Ratings and aliases are skipped.</p>
   <div id="reject-tags-search-flash"></div>
   <div class="dialog-actions">
     <button type="button" class="btn-danger" onclick="confirmRejectTagsSearch()">Reject</button>
@@ -491,7 +491,7 @@
 {{if .MonloaderPTRPresent}}
 <dialog id="ptr-lookup-search-dialog">
   <p class="dlg-title"><span id="ptr-lookup-scope-line"></span>{{template "webui/dialog_x"}}</p>
-  <p style="color:var(--fg-dim);font-size:12px">Aliases and implications the Public Tag Repository declares are added to the catalog.</p>
+  <p style="color:var(--fg-dim);font-size:12px">Those the Public Tag Repository has are added.</p>
   <div id="ptr-lookup-search-flash"></div>
   <div class="dialog-actions">
     <button type="button" class="peer-accent" onclick="confirmPTRLookupSearch()">Find</button>

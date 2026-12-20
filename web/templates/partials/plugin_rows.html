@@ -24,7 +24,7 @@
       {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
       {{if .Awaiting}}<div class="field-hint">Approved. Waiting for {{.Name}} to finish.</div>
       {{else if and (not .Paired) .Companion}}<div class="field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>
-      {{else if and (not .Paired) (not .Refused)}}<div class="field-hint">Not paired yet. Its buttons appear once it offers to pair and you approve it above.</div>{{end}}
+      {{else if and (not .Paired) (not .Refused)}}<div class="field-hint">Not paired yet. Approve it above when it asks.</div>{{end}}
     </td>
     <td class="cell-action"><div class="worker-actions">
       {{if and .Installed (or .Enabled (not .Withdrawn))}}
@@ -71,7 +71,7 @@
           {{if and .Paired .InstallOffered}}
           <form hx-post="/settings/plugins/monloader/install" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change" class="pm-line">
             <input type="hidden" name="allow_install" value="{{if .AllowInstall}}0{{else}}1{{end}}">
-            <label class="checkbox-inline"><input type="checkbox" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> installs themes, models and plugins from its Registry</label>
+            <label class="checkbox-inline"><input type="checkbox" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> can install plugins, themes and models from the monbooru registry</label>
           </form>
           {{end}}
           {{end}}
@@ -101,7 +101,7 @@
       {{if .V2.NoHello}}<div class="plugin-fault">not started yet</div>{{end}}
       {{with .V2.Fault}}<div class="plugin-fault">failed {{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</div>{{end}}
       {{if .Awaiting}}<div class="field-hint">Approved. Waiting for {{.Name}} to finish.</div>
-      {{else if .V2.Lost}}<div class="field-hint">Its approval was lost. Approve it again when it asks.</div>{{end}}
+      {{else if .V2.Lost}}<div class="field-hint">Approve it again when it asks.</div>{{end}}
       {{end}}
     </td>
     <td class="cell-action"><div class="worker-actions">
@@ -130,7 +130,7 @@
       <details class="pl-more">{{template "plugin_row_summary" .V2.Summary}}
         <div class="pm-body">
           {{with .V2.Asks}}{{$asks := .}}{{range .Lines}}
-          {{if eq .Label "shows"}}<div class="pm-line"><span class="peer-label">shows</span><span class="pm-shows">{{range $asks.Places}}<span class="pm-place">{{.Name}}</span><span>{{range $i, $s := .Items}}{{if $i}}, {{end}}{{$s}}{{end}}</span>{{end}}{{if $asks.Session}}<span class="pm-note field-hint">{{$asks.SessionNote}}</span>{{end}}</span></div>
+          {{if eq .Label "shows"}}<div class="pm-line"><span class="peer-label">shows</span><span class="pm-shows">{{range $asks.Places}}<span class="pm-place">{{.Name}}</span><span>{{range $i, $s := .Items}}{{if $i}}, {{end}}{{$s}}{{end}}</span>{{end}}</span></div>
           {{else}}<div class="pm-line"><span class="peer-label">{{.Label}}</span><span>{{.Text}}</span></div>{{end}}
           {{if and (eq .Label "runs") $.V2.Infer (not $.V2.Gone)}}
           <form hx-post="/settings/plugins/{{$.Name}}/workers" hx-target="#plugin-rows" hx-swap="outerHTML" hx-trigger="change[target.name!='mode'||target.value=='any']" class="pm-line pm-workers">

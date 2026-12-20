@@ -366,7 +366,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 	if def.OnDemand {
 		if err := tagger.CurrentPool().Wake(ctx, []string{def.Name}, nil); err != nil {
 			logx.Warnf("settings: %v", err)
-			writeInlineFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+". Reload the page; a job cannot name it until they are.")
+			writeInlineFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+". Reload the page.")
 			return
 		}
 	}

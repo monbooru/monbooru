@@ -8,7 +8,6 @@
     <button type="button" class="dialog-tab" data-panel="tc-export-{{.Name}}">share</button>
   </div>
   <div class="dialog-panel" id="tc-galleries-{{.Name}}">
-    <p class="field-hint">Galleries this tagger runs on.</p>
     <div class="tagger-gal-cols">
       <div class="field tagger-gal-allrow">
         <label><input type="checkbox" name="all" value="on"
@@ -31,10 +30,8 @@
     </div>
   </div>
   <div class="dialog-panel" id="tc-thresholds-{{.Name}}" hidden>
-    <p class="tc-scope">For this tagger only, applied when it tags.</p>
-    <p class="field-hint">Threshold sets the minimum confidence a tag in this category needs to be added.<br>
-      Max tags caps how many tags of this category the tagger adds to an image; 0 keeps every tag.<br>
-      Untick Enable to stop this tagger adding the category at all.</p>
+    <p class="field-hint">Threshold: the lowest confidence a tag needs.<br>
+      Max tags: the most per image, 0 = no limit.</p>
     <div class="table-scroll">
     <table class="tagger-thresh-table">
       <thead><tr><th>Category</th><th>Threshold</th><th>Max tags</th><th>Enable</th><th></th></tr></thead>
@@ -80,10 +77,7 @@
     </div>
   </div>
   <div class="dialog-panel tc-mappings" id="tc-mappings-{{.Name}}" hidden>
-    <p class="tc-scope">For this tagger only, applied when it tags.</p>
-    <p class="field-hint">Rules rename a label, change its category, or drop it for this tagger.<br>
-      Applied edits take effect on the next run.<br>
-      {{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
+    <p class="field-hint">{{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
     <div class="tc-search-row" id="tc-search-row-{{.Name}}">
       <input type="search" name="q" placeholder="search labels"
              hx-get="/settings/tagger/{{.Name}}/labels"
@@ -132,7 +126,7 @@
 
 {{define "tagger_export_panel"}}
   <div class="dialog-panel tc-export" id="tc-export-{{.Name}}" hidden{{if .OOB}} hx-swap-oob="true"{{end}}>
-    {{if .Stock}}<p class="field-hint">Nothing to share yet: add a mapping or change a rule first.</p>{{end}}
+    {{if .Stock}}<p class="field-hint">Nothing to share yet.</p>{{end}}
     {{template "tagger_export_block" dict "Label" "rules" "Hint" (printf "%d %s - %d %s vs stock" .RuleCount (plural .RuleCount "rule" "rules") .CustomRules (plural .CustomRules "change" "changes")) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
     {{if .ProfileJSON}}
     {{$hint := "tagger.json"}}{{if .ProfileStock}}{{$hint = "tagger.json - stock"}}{{end}}

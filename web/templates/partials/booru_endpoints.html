@@ -35,7 +35,7 @@
           hx-target="#flash-auth" hx-swap="innerHTML"
           hx-confirm="Remove the Danbooru compatible endpoint?"
           data-confirm-ok="Remove"
-          data-confirm-danger="Its token is revoked and the Danbooru compatible addresses are disabled.">Remove endpoint</button>
+          data-confirm-danger="Apps using its addresses stop working.">Remove endpoint</button>
   {{else}}
   <button type="button" class="btn-link-accent"
           hx-post="/settings/auth/booru-endpoint"

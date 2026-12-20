@@ -124,7 +124,7 @@ func TestRecomputePhashPost_KeepsTheHashWhenTheThumbnailIsGone(t *testing.T) {
 	}
 }
 
-func TestSettingsRelationsPost_FlashesTheSavedValues(t *testing.T) {
+func TestSettingsRelationsPost_SavesWhatItWasGiven(t *testing.T) {
 	srv := newTestServer(t)
 
 	w := postForm(t, srv, "/settings/relations", url.Values{
@@ -135,5 +135,8 @@ func TestSettingsRelationsPost_FlashesTheSavedValues(t *testing.T) {
 	})
 
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Saved. distance=4 order=random tag pairs=true (90%)</div>`)
+	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Saved.</div>`)
+	if rc := srv.cfg.Relations; rc.DefaultDistance != 4 || rc.DefaultSessionOrder != "random" || !rc.TagPairs || rc.TagPairThreshold != 0.9 {
+		t.Errorf("relations = %+v", rc)
+	}
 }

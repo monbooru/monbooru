@@ -251,13 +251,13 @@ func TestDetailPage_NamesTheImageWhoseBytesItsFileNowHolds(t *testing.T) {
 	cx := srv.active()
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 12, 12)
-	wantNotIn(t, detailBody(t, srv, a), "now holds the bytes of")
+	wantNotIn(t, detailBody(t, srv, a), "is now the same as")
 
 	mustExec(t, cx.DB.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, b)
 	if err := os.Rename(filepath.Join(cx.GalleryPath, "b.png"), filepath.Join(cx.GalleryPath, "a.png")); err != nil {
 		t.Fatal(err)
 	}
-	wantIn(t, detailBody(t, srv, a), fmt.Sprintf(`now holds the bytes of <a href="/images/%d">image #%d</a>`, b, b))
+	wantIn(t, detailBody(t, srv, a), fmt.Sprintf(`is now the same as <a href="/images/%d">image #%d</a>`, b, b))
 }
 
 func TestDetailDeleteConfirm_RewrittenFileSaysTheFileStays(t *testing.T) {

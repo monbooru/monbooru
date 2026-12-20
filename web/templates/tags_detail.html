@@ -110,7 +110,7 @@
       · last used {{if .LastUsedAt.IsZero}}—{{else}}{{.LastUsedAt.Format "2006-01-02"}}{{end}}
       · <a href="/tags/{{.ID}}">details →</a>
     </div>
-    <p class="field-hint">This is another name for {{.Name}}: tagging or searching with it uses {{.Name}}. <a href="/tags/{{.ID}}#tag-path">[where it comes from ›]</a></p>
+    <p class="field-hint">Tagging or searching with it uses {{.Name}}. <a href="/tags/{{.ID}}#tag-path">[where it comes from ›]</a></p>
     {{else}}
     <p class="field-hint">Its target tag no longer exists.</p>
     {{end}}
@@ -118,7 +118,7 @@
   {{else if .Tag.Rejected}}
   <section class="tag-detail-section" id="tag-rejected">
     <h3>Rejected <span class="status-badge status-ok">this gallery</span><span class="status-badge status-off">on arrival</span></h3>
-    <p class="field-hint">A name mapped to nothing: it is kept off every image and dropped on arrival, whatever brings it. Un-reject it to make it a tag again.</p>
+    <p class="field-hint">Kept off every image until you un-reject it.</p>
     {{if .Aliases}}
     <p class="field-hint">Dropped with it:</p>
     <ul class="tag-list">

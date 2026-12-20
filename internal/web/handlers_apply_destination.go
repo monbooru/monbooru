@@ -156,7 +156,7 @@ func applyDestinationNotes(n gallery.Naming, rawFolder string) string {
 	}
 	for _, t := range []*gallery.NameTemplate{n.Folder, n.Name} {
 		if t.Uses("source") || t.Uses("post_id") {
-			notes = append(notes, "{source} and {post_id} come with a received file: images already in the gallery render them empty.")
+			notes = append(notes, "{source} and {post_id} are empty for images already in the gallery.")
 			break
 		}
 	}

@@ -28,7 +28,7 @@
 
   {{if and .Image.IsMissing .LeftOut}}
   <div class="missing-banner">
-    <span>⚠ This file is still on disk, but the gallery leaves it out: {{.LeftOut}}. Its tags stay with it, and it comes back if the ignore list lets it in again.</span>
+    <span>⚠ This file is still on disk, but the gallery leaves it out: {{.LeftOut}}.</span>
   </div>
   {{else if and .Image.IsMissing .OnDisk}}
   <div class="missing-banner">
@@ -41,12 +41,12 @@
             hx-delete="/images/{{.Image.ID}}"
             hx-swap="none"
             hx-confirm="Remove this missing image from the library?"
-            data-confirm-danger="Its tags, sources and notes go with the row."
+            data-confirm-danger="Its tags, sources and notes go too."
             data-confirm-ok="Remove">Remove from library</button>
   </div>
   {{else if .RewrittenBy}}
   <div class="missing-banner">
-    <span>⚠ This file now holds the bytes of <a href="/images/{{.RewrittenBy}}">image #{{.RewrittenBy}}</a>. Sync leaves both images as they are: delete this one and the next sync gives the file to #{{.RewrittenBy}}; the file stays on disk.</span>
+    <span>⚠ This file is now the same as <a href="/images/{{.RewrittenBy}}">image #{{.RewrittenBy}}</a>. Delete this one and the next sync gives the file to #{{.RewrittenBy}}; it stays on disk.</span>
   </div>
   {{end}}
 
@@ -144,7 +144,7 @@
   <dialog id="generate-collection-dialog">
     <form id="generate-collection-form">
       <p class="dlg-title">Generate a collection from <strong>{{.Filename}}</strong>?{{template "webui/dialog_x"}}</p>
-      <p class="field-hint">Every page is extracted as its own image and grouped under this collection. The archive itself is left untouched.</p>
+      <p class="field-hint">Every page becomes an image in this collection.</p>
       <div class="field">
         <label>Collection name</label>
         {{template "suggest_input" dict "Name" "collection" "InputID" "generate-collection-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "generate-collection-suggest"}}
@@ -628,7 +628,6 @@
       {{if gt (len .Galleries) 1}}
       <dialog id="transfer-image-dialog">
         <p class="dlg-title">Transfer this image to another gallery{{template "webui/dialog_x"}}</p>
-        <p class="field-hint">The image and its tags, sources and notes are copied into the target gallery.</p>
         <p class="field-hint" style="color:var(--error)">Relations and collections are not carried over.</p>
         <form id="transfer-image-form"
               hx-post="/images/{{.Image.ID}}/transfer"
