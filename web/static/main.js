@@ -737,7 +737,7 @@ var viewer = (function () {
           });
         }
         if (res.status === 204) return ended('', 'no copy of this image', true);
-        if (!res.ok) return res.text().then(function (t) { if (live()) ended('failed', t.trim() + ', a click tries again'); });
+        if (!res.ok) return res.text().then(function (t) { if (live()) ended('failed', t.trim() + ', click to try again'); });
         return res.blob().then(function (blob) {
           var el = document.createElement('img');
           run.url = URL.createObjectURL(blob);
@@ -746,23 +746,28 @@ var viewer = (function () {
           return el.decode().then(function () {
             if (!live()) { URL.revokeObjectURL(run.url); return; }
             run.el = el;
-            ended('', 'click or u to show the original');
             el.hidden = true;
             original.parentNode.appendChild(el);
             if (onScreen === original) flip(b);
+            ended('', variantTitle(b));
           }, function () {
             URL.revokeObjectURL(run.url);
-            if (live()) ended('failed', 'the copy does not read, a click tries again');
+            if (live()) ended('failed', 'the copy does not read, click to try again');
           });
         });
-      }).catch(function () { if (live()) ended('failed', 'no answer, a click tries again'); });
+      }).catch(function () { if (live()) ended('failed', 'no answer, click to try again'); });
     })();
+  }
+  function variantTitle(b) {
+    return 'click or u to show the ' + (b.run.el === onScreen ? 'original' : b.dataset.label + ' copy');
   }
   function flip(b) {
     onScreen = onScreen === b.run.el ? original : b.run.el;
     zoom.swap(onScreen);
     variantButtons().forEach(function (o) {
-      o.setAttribute('aria-pressed', String(!!o.run && !!o.run.el && o.run.el === onScreen));
+      var made = !!o.run && !!o.run.el;
+      o.setAttribute('aria-pressed', String(made && o.run.el === onScreen));
+      if (made && !o.run.busy) o.title = variantTitle(o);
     });
   }
   // The plugin hears of a wait that ends before its copy.
@@ -1543,11 +1548,9 @@ document.addEventListener('keydown', function(e) {
     if (focusFirstSelector(['.add-cat-form input[name="name"]'])) { e.preventDefault(); return; }
   }
 
-  // Indexed off the rendered nav so a profile-gated section cannot shift
-  // the digits.
   if (isSettingsPage() && /^[0-9]$/.test(e.key)) {
     var nth = e.key === '0' ? 9 : parseInt(e.key, 10) - 1;
-    var link = document.querySelectorAll('.settings-nav a')[nth];
+    var link = document.querySelectorAll('.settings-nav a:not([href="#desktop"])')[nth];
     var sec = link && document.querySelector(link.getAttribute('href'));
     if (sec) { e.preventDefault(); sec.scrollIntoView({ block: 'start' }); return; }
   }
@@ -3363,23 +3366,25 @@ function holdLinkedFlash() {
 }
 document.addEventListener('DOMContentLoaded', holdLinkedFlash);
 
-// Each page has its own action flash slot; the notices stand above it.
-var actionFlashSlot = null;
-var actionFlashSize = window.ResizeObserver && new ResizeObserver(function(entries) {
-  var h = entries[entries.length - 1].target.getBoundingClientRect().height;
+var actionFlashSlots = [];
+function sizeActionFlash() {
+  var h = 0;
+  actionFlashSlots.forEach(function(slot) { h = Math.max(h, slot.getBoundingClientRect().height); });
   document.documentElement.style.setProperty('--action-flash-h', h ? h + 6 + 'px' : '0px');
-});
+}
+var actionFlashSize = window.ResizeObserver && new ResizeObserver(sizeActionFlash);
 function watchActionFlash() {
-  var slot = document.querySelector('[data-action-flash]');
-  if (!actionFlashSize || slot === actionFlashSlot) return;
-  if (actionFlashSlot) actionFlashSize.unobserve(actionFlashSlot);
-  actionFlashSlot = slot;
-  if (slot) actionFlashSize.observe(slot);
+  if (!actionFlashSize) return;
+  var slots = Array.prototype.slice.call(document.querySelectorAll('[data-action-flash]'));
+  if (slots.length === actionFlashSlots.length && slots.every(function(slot, i) { return slot === actionFlashSlots[i]; })) return;
+  actionFlashSlots.forEach(function(slot) { actionFlashSize.unobserve(slot); });
+  actionFlashSlots = slots;
+  slots.forEach(function(slot) { actionFlashSize.observe(slot); });
+  sizeActionFlash();
 }
 watchActionFlash();
 document.body.addEventListener('htmx:afterSettle', watchActionFlash);
 
-// An OK notice goes as an action flash does; a warning stays until its ×.
 var pluginNotices = document.getElementById('plugin-notices');
 if (pluginNotices) {
   new MutationObserver(function(changes) {

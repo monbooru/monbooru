@@ -287,6 +287,9 @@ func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
 		logx.Infof("settings: removed %s from %s, from %s", model, name, session.ClientIP(r))
 	}
 	s.renderWorkers(w, false)
+	if err == nil {
+		s.renderPluginRows(w, r, true)
+	}
 	writeFlashOOB(w, "flash-workers", kind, msg)
 }
 

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 )
 
 func TestAWorkersRowRemovesAModelThatIsNoTagger(t *testing.T) {
@@ -70,4 +71,15 @@ func TestAWorkersRowSaysWhyAModelStays(t *testing.T) {
 	if d := append(deleted(ws[0]), deleted(ws[1])...); len(d) != 0 {
 		t.Errorf("%v went", d)
 	}
+}
+
+func TestAModelRemovedFromAWorkerRedrawsThePluginRows(t *testing.T) {
+	srv, _ := selfManaged(t, "upscale", upscaleManifest)
+	ws := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "box"})
+	ws[0].AddUpscaler(x4, 4)
+	writable(t, ws...)
+	wantNotIn(t, mustGetBody(t, srv, "/settings"), "on no worker")
+	body := postForm(t, srv, "/settings/workers/box/models/realesrgan-x4/remove", url.Values{}).Body.String()
+	wantIn(t, body, `<div id="plugin-rows" hx-swap-oob="true">`)
+	wantIn(t, body, "runs realesrgan-x4, on no worker")
 }

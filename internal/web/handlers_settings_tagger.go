@@ -427,7 +427,7 @@ func taggerExport(dataPath string, inst config.TaggerInstance) (map[string]any, 
 	}
 	setLines, setJSON := taggerSetLines(name, overlay)
 	return map[string]any{
-		"Stock":        overlayErr == nil && len(overlay) == 0 && len(sidecarFields) == 0 && !thresholdsDiffer(inst, catalogEntryByName(name)),
+		"Stock":        overlayErr == nil && len(overlay) == 0 && len(sidecarFields) == 0,
 		"Name":         name,
 		"SetLines":     setLines,
 		"SetJSON":      setJSON,

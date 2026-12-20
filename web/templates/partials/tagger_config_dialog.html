@@ -132,7 +132,7 @@
 
 {{define "tagger_export_panel"}}
   <div class="dialog-panel tc-export" id="tc-export-{{.Name}}" hidden{{if .OOB}} hx-swap-oob="true"{{end}}>
-    {{if .Stock}}<p class="field-hint">Nothing to share yet: change a threshold or a rule first.</p>{{end}}
+    {{if .Stock}}<p class="field-hint">Nothing to share yet: add a mapping or change a rule first.</p>{{end}}
     {{template "tagger_export_block" dict "Label" "rules" "Hint" (printf "%d %s - %d %s vs stock" .RuleCount (plural .RuleCount "rule" "rules") .CustomRules (plural .CustomRules "change" "changes")) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
     {{if .ProfileJSON}}
     {{$hint := "tagger.json"}}{{if .ProfileStock}}{{$hint = "tagger.json - stock"}}{{end}}

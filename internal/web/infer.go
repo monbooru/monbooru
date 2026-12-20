@@ -314,8 +314,6 @@ func (s *Server) pluginWorkers(name string) []string {
 	return p.Workers
 }
 
-// pluginWorkersPost keeps a plugin's infer calls to the workers ticked, or
-// to none in particular.
 func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return

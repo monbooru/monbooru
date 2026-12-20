@@ -73,7 +73,6 @@ func (s *Server) runEventTrim() {
 	defer ticker.Stop()
 	for {
 		s.trimEvents(ctx)
-		// A client that stopped reading stops the log of every type.
 		s.syncEventTypes()
 		select {
 		case <-ticker.C:

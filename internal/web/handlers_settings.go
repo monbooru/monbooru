@@ -343,7 +343,6 @@ func scheduleAutotagView(cfg *config.Config, taggers []tagger.TaggerStatus, work
 	return v
 }
 
-// workerChoices are the workers to tick, as the auto-tag dialog names them.
 func workerChoices(workers []tagger.WorkerView, on []string) []scheduleChoice {
 	var out []scheduleChoice
 	for _, w := range workers {
@@ -437,7 +436,6 @@ func (v scheduleTable) StepsKey() string {
 	return key.String()
 }
 
-// Span is the width of the table in cells.
 func (v scheduleTable) Span() int {
 	if len(v.Galleries) == 0 {
 		return 1
@@ -461,7 +459,6 @@ type scheduleRow struct {
 	Options    bool
 }
 
-// renderScheduleOOB redraws what the Schedule section has of the plugins.
 func (s *Server) renderScheduleOOB(w http.ResponseWriter) {
 	cfg := s.cfgSnapshot()
 	v := s.scheduleTable(cfg, tagger.DiscoverTaggers(cfg))

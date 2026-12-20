@@ -66,7 +66,6 @@ func (c contract2Row) StateClass() string {
 // wait for Remove.
 func (c contract2Row) Leftover() bool { return c.Gone && !c.Lost }
 
-// StateWord is the state in one word, and StateNote what it needs said.
 func (c contract2Row) StateWord() string {
 	if c.State == contract.InstallAsksMore {
 		return contract.InstallStopped
@@ -120,7 +119,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 		row.AnyWorker, row.Workers = len(e.Workers) == 0, workerChoices(views, e.Workers)
 		row.OnDemand = slices.ContainsFunc(views, func(w tagger.WorkerView) bool { return w.OnDemand })
 		for _, model := range m.Models {
-			if !tagger.CurrentPool().HoldsUpscaler(model) {
+			if !tagger.CurrentPool().HoldsUpscaler(model, e.Workers) {
 				row.Unheld = append(row.Unheld, model)
 			}
 		}

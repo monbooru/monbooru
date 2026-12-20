@@ -378,3 +378,22 @@ func TestAPluginWhoseModelNoWorkerHoldsSaysSoOnItsRow(t *testing.T) {
 	}
 	wantNotIn(t, mustGetBody(t, srv, "/settings"), line)
 }
+
+func TestAPluginKeptToWorkersWithoutItsModelSaysSoOnItsRow(t *testing.T) {
+	srv, _ := selfManaged(t, "upscale", upscaleManifest)
+	ws := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "NAS"}, tagger.WorkerDef{Name: "GPU"})
+	ws[0].AddUpscaler(x4, 4)
+	if row := rowOf(t, srv, "upscale"); len(row.V2.Unheld) != 0 {
+		t.Errorf("unheld on any worker = %v", row.V2.Unheld)
+	}
+	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"named"}, "worker": {"GPU"}}), http.StatusOK)
+	const line = "runs realesrgan-x4, on none of its workers"
+	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []string{x4}) {
+		t.Errorf("unheld on GPU = %v", row.V2.Unheld)
+	}
+	body := mustGetBody(t, srv, "/settings")
+	wantIn(t, body, line)
+	wantNotIn(t, body, "on no worker")
+	ws[1].AddUpscaler(x4, 4)
+	wantNotIn(t, mustGetBody(t, srv, "/settings"), line)
+}

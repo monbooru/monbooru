@@ -96,7 +96,7 @@
       {{with .V2.Description}}<div class="pl-desc">{{.}}</div>{{end}}
       {{with .Refused}}<div class="plugin-fault">{{.}}</div>{{end}}
       {{with .V2.StateNote}}<div class="plugin-fault">{{.}}</div>{{end}}
-      {{range .V2.Unheld}}<div class="plugin-fault">runs {{.}}, on no worker{{with $.V2.Registry}}: install it from <a href="{{.}}?view=plugins" target="_blank" rel="noopener">monloader's Registry ↗</a>{{end}}</div>{{end}}
+      {{range .V2.Unheld}}<div class="plugin-fault">runs {{.}}, on {{if $.V2.AnyWorker}}no worker{{else}}none of its workers{{end}}{{with $.V2.Registry}}: install it from <a href="{{.}}?view=plugins" target="_blank" rel="noopener">monloader's Registry ↗</a>{{end}}</div>{{end}}
       {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
       {{if .V2.NoHello}}<div class="plugin-fault">not started yet</div>{{end}}
       {{with .V2.Fault}}<div class="plugin-fault">failed {{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</div>{{end}}

@@ -24,7 +24,7 @@
     {{range .Options}}<option value="{{.}}"{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}
   </select>
   {{else if eq .Type "int"}}
-  <input type="number" name="set_{{.Key}}" id="{{.ID}}" value="{{.Value}}"{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}}>
+  <input type="number" name="set_{{.Key}}" id="{{.ID}}" value="{{.Value}}"{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}} class="int-field" style="--digits:{{.Digits}}">
   {{else if eq .Type "secret"}}
   {{if .Set}}<span class="plugin-secret"><span class="status-badge status-ok">set</span>
     <button type="button" class="btn-sm" onclick="replaceSecret(this)">Replace</button></span>{{end}}

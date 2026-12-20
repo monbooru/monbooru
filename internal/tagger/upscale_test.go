@@ -374,19 +374,25 @@ func TestAFrameToUpscaleOfAnAVIFOrAJPEGXLKeepsItsSize(t *testing.T) {
 }
 
 func TestHoldsUpscalerOnceTheWorkersSaid(t *testing.T) {
-	if NewPool("").HoldsUpscaler(x4) {
+	if NewPool("").HoldsUpscaler(x4, nil) {
 		t.Error("held with no worker")
 	}
 	f := upscalerFake(t)
 	p := usePool(t, "", WorkerDef{Name: "NAS", Token: "tok", URL: serve(t, f)})
-	if !p.HoldsUpscaler(x4) {
+	if !p.HoldsUpscaler(x4, nil) {
 		t.Error("NAS holds it")
 	}
-	if p.HoldsUpscaler("other") {
+	if p.HoldsUpscaler("other", nil) {
 		t.Error("nobody holds other")
 	}
+	if p.HoldsUpscaler(x4, []string{"GPU"}) {
+		t.Error("GPU, which is not there, holds it")
+	}
+	if !p.HoldsUpscaler(x4, []string{"GPU", "NAS"}) {
+		t.Error("NAS holds it among the workers named")
+	}
 	p.Set([]WorkerDef{p.workers[0].def, {Name: "asleep", Token: "tok", URL: "http://127.0.0.1:1", OnDemand: true}})
-	if !p.HoldsUpscaler("other") {
+	if !p.HoldsUpscaler("other", nil) {
 		t.Error("a worker never read may hold it")
 	}
 }

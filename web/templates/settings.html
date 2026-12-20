@@ -654,7 +654,6 @@
     if (!form || e.target.name !== 'mode') return;
     form.querySelectorAll('input[name=worker]').forEach(function(box) { box.disabled = e.target.value === 'any'; });
   });
-  // A swap draws the rows folded: the ones open stay open.
   var openPluginRows = [];
   document.addEventListener('click', function(e) {
     var summary = e.target.closest('#plugin-rows .pl-more > summary');
@@ -670,8 +669,7 @@
       if (more && openPluginRows.indexOf(row.dataset.plugin) !== -1) more.open = true;
     });
   });
-  // ?enable=X opens X's Enable dialog. Deferred to htmx's load: inline, the
-  // button is not yet wired.
+  // Inline, htmx has not wired the button yet.
   document.body.addEventListener('htmx:load', function onEnable(e) {
     if (e.detail.elt !== document.body) return;
     document.body.removeEventListener('htmx:load', onEnable);

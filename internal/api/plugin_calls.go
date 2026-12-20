@@ -98,6 +98,7 @@ func pluginCalls() map[string]any {
 				"ok":      map[string]any{"type": "boolean"},
 				"message": str("200 characters; an http or https address in it is a link"),
 				"refresh": map[string]any{"type": "boolean", "description": "Load the page again"},
+				"level":   map[string]any{"type": "string", "enum": []string{"warn"}, "description": "With ok false: a refusal the person can act on, shown as a warning"},
 			}))},
 		},
 		"health": map[string]any{

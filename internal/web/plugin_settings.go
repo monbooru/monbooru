@@ -79,6 +79,17 @@ type settingField struct {
 // browser would show the first option in its place.
 func (f settingField) Blank() bool { return !f.Required || !slices.Contains(f.Options, f.Value) }
 
+func (f settingField) Digits() int {
+	if f.Max == nil {
+		return 10
+	}
+	n := len(strconv.FormatInt(*f.Max, 10))
+	if f.Min != nil {
+		n = max(n, len(strconv.FormatInt(*f.Min, 10)))
+	}
+	return n
+}
+
 func (s *Server) settingFields(idPrefix string, m plugin.Manifest, saved map[string]any) []settingField {
 	values := plugins.Values(m, saved)
 	out := make([]settingField, 0, len(m.Settings))

@@ -481,6 +481,35 @@ func TestPluginRelayReportsARefusalAndAnUnreachablePeer(t *testing.T) {
 	}
 }
 
+func TestPluginRelayFlashesARefusalAtTheLevelItSays(t *testing.T) {
+	answer := ""
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer peer.Close()
+
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 8, 8)
+	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
+		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}}}
+
+	for _, c := range []struct{ answer, kind, class string }{
+		{`{"ok":false,"level":"warn","message":"no model on any worker"}`, `"kind":"warn"`, `class=\"flash flash-warn\"`},
+		{`{"ok":false,"level":"oops","message":"no model on any worker"}`, `"kind":"err"`, ""},
+		{`{"ok":true,"level":"warn","message":"no model on any worker"}`, `"kind":"ok"`, ""},
+	} {
+		answer = c.answer
+		trigger := relay(srv, fmt.Sprintf("plugin=monedit&button=0&ids=%d", id)).Header().Get("HX-Trigger")
+		wantIn(t, trigger, "no model on any worker")
+		wantIn(t, trigger, c.kind)
+		if c.class != "" {
+			wantIn(t, trigger, c.class)
+		} else {
+			wantNotIn(t, trigger, "flash-warn")
+		}
+	}
+}
+
 func TestPluginRelayANon2xxAnswerKeepsThePeerUp(t *testing.T) {
 	body := ""
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

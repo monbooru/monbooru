@@ -304,10 +304,6 @@ func carryFile(from, to string, d fs.DirEntry) error {
 	return errors.Join(err, dst.Close())
 }
 
-// The code folder alone: what a contract 2 plugin wrote, and what was set for
-// it, stay until Remove on its row.
-// installPluginStop turns a plugin off as its row's Disable does: it stops,
-// and stays off at the next start.
 func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	p, ok := s.effective(name)
@@ -328,6 +324,8 @@ func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// The code folder alone: what a contract 2 plugin wrote, and what was set for
+// it, stay until Remove on its row.
 func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	defer s.peers.Hold(name)()

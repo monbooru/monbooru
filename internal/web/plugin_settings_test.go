@@ -223,6 +223,16 @@ func TestASecretIsNeverShownAgain(t *testing.T) {
 	wantNotIn(t, dialog(t, srv, "quality", "settings"), "Replace")
 }
 
+func TestAnIntFieldIsAsWideAsItsMax(t *testing.T) {
+	srv, _ := settingsServer(t)
+	form := dialog(t, srv, "quality", "settings")
+	wantIn(t, form, `id="plugin-setting-below" value="1600" min="64" max="9000" class="int-field" style="--digits:4">`)
+	wantIn(t, form, `<input type="text" name="set_word" id="plugin-setting-word" value="abc">`)
+	if d := (settingField{}).Digits(); d != 10 {
+		t.Errorf("an int with no max is %d digits wide", d)
+	}
+}
+
 func TestASecretNeverSavedKeepsItsDefault(t *testing.T) {
 	srv := pluginServer(t)
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+`

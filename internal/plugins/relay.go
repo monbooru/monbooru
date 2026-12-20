@@ -79,6 +79,7 @@ type RelayAnswer struct {
 	OK      bool   `json:"ok"`
 	Message string `json:"message"`
 	Refresh bool   `json:"refresh"`
+	Level   string `json:"level"`
 }
 
 func CallRelay(ctx context.Context, name, target, token string, payload RelayRequest) (RelayAnswer, error) {

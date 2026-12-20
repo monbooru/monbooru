@@ -77,12 +77,15 @@ func (p *Pool) Upscaler(name string, workers []string) (worker.Model, error) {
 	return m, err
 }
 
-// HoldsUpscaler is false for a model no worker holds, once each one said
-// what it holds.
-func (p *Pool) HoldsUpscaler(name string) bool {
+// HoldsUpscaler is false for a model none of workers holds, or no worker
+// when workers is empty, once each one said what it holds.
+func (p *Pool) HoldsUpscaler(name string, workers []string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, w := range p.workers {
+		if len(workers) > 0 && !slices.Contains(workers, w.def.Name) {
+			continue
+		}
 		if _, ok := upscalerOn(w, name); ok || w.cache.Seen.IsZero() {
 			return true
 		}

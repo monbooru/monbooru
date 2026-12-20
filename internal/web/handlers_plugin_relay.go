@@ -71,6 +71,9 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 		if answer.Message == "" {
 			said = html.EscapeString("plugin " + name + " refused the request" + plan.narrowed)
 		}
+		if answer.Level == plugins.LevelWarn {
+			kind, said = "warn", `<div class="flash flash-warn">`+said+`</div>`
+		}
 	}
 	setFlashHTML(w, said, kind, then)
 	if answer.OK && answer.Refresh {
