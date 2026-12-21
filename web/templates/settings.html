@@ -48,7 +48,7 @@
     </dialog>
 {{end}}
 {{define "new_token"}}<div hx-swap-oob="beforeend:#new-token"><p class="field-hint"><strong>{{.Name}}</strong></p>{{template "webui/token_created" .}}</div>{{end}}
-{{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here. Install it from {{with .Registry}}<a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>{{else}}monloader's Registry{{end}}.</div>{{end}}
+{{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here.{{with .Registry}} Install it from <a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.{{end}}</div>{{end}}
 {{define "settings.html"}}
 {{template "layout_head" .}}
 <div id="sidebar-inner">
@@ -122,7 +122,7 @@
         </div>
         <div class="field">
           <label>Where received files go</label>
-          <span class="field-hint">Uploads, and files sent by monloader or the API.</span>
+          <span class="field-hint">Uploads, and files sent {{if .MonloaderUsable}}by monloader or {{end}}through the API.</span>
           {{template "partials/name_tokens.html" (dict "Targets" "default-upload-folder-input default_upload_name" "Received" true)}}
           <div class="dest-row">
             <div class="dest-part">
@@ -713,7 +713,6 @@
     <div class="settings-section-header">
       <h3>Workers</h3>
       <button type="button" class="btn-sm pair-window-toggle" onclick="openWorkerAdd()">Add a worker</button>
-      {{template "partials/tagger_mode_badge.html" (dict "Provider" .TaggerProvider "None" .Workers.None)}}
     </div>
     {{template "partials/tagger_workers.html" .Workers}}
     {{if .LocalRunning}}
@@ -754,7 +753,6 @@
           {{template "partials/range_field.html" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.PrepareParallel "ZeroLabel" "auto"}}
           <button type="submit" class="btn-sm">Save</button>
         </form>
-        {{with .MLRegistry}}<a class="btn-sm pair-window-toggle" href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Add a tagger ↗</a>{{end}}
       </div>
       {{if $rows}}
       <div class="table-scroll">
@@ -869,6 +867,7 @@
       </div>
     </div>
     {{end}}
+    {{with $.MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get models in monloader's Registry ↗</a></p>{{end}}
     {{else}}
     <p class="field-hint">No worker to tag with.</p>
     {{end}}

@@ -158,10 +158,10 @@ func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
 	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
 	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
-	const flash = "No tagger named joytag here. Install it from "
+	const flash = "No tagger named joytag here."
 	wantNotIn(t, do(srv, "GET", "/settings?tagger=wd-swinv2&panel=mappings&q=smile").Body.String(), "No tagger named")
 	body := do(srv, "GET", "/settings?tagger=joytag&panel=mappings&q=smile").Body.String()
-	wantIn(t, body, flash+"monloader's Registry.")
+	wantIn(t, body, flash+"</div>")
 	if i, j := strings.Index(body, `id="action-flash"`), strings.Index(body, flash); i < 0 || j < i || strings.Contains(body[i:j], "</div>") {
 		t.Error("the flash is not in the corner")
 	}
@@ -171,7 +171,28 @@ func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
 	srv.cfg.Server.MonloaderURL = stub.URL
 	srv.ml.Refresh(context.Background())
 	body = do(srv, "GET", "/settings?tagger=joytag&panel=mappings&q=smile").Body.String()
-	wantIn(t, body, flash+`<a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.`)
+	wantIn(t, body, flash+` Install it from <a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.`)
+}
+
+func TestTheRegistryLinksGoWhileMonloaderIsDown(t *testing.T) {
+	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	srv := newTestServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	srv.cfg.Server.MonloaderURL = stub.URL
+	srv.ml.Refresh(context.Background())
+	body := do(srv, "GET", "/settings").Body.String()
+	wantIn(t, body, `id="registry-plugins"`)
+	wantIn(t, body, "files sent by monloader or through the API")
+	stub.Close()
+	srv.ml.Cache.Store(srv.ml.Probe(context.Background()))
+	body = do(srv, "GET", "/settings").Body.String()
+	for _, link := range []string{`id="registry-plugins"`, `id="registry-themes"`, `id="registry-taggers"`, "files sent by monloader"} {
+		wantNotIn(t, body, link)
+	}
+	wantIn(t, body, "files sent through the API")
 }
 
 func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
@@ -229,7 +250,7 @@ func TestTheRecommendedTaggerIsMarkedWithOrWithoutMonloader(t *testing.T) {
 		t.Errorf("without monloader the rows are %v", got)
 	}
 	wantIn(t, body, mark)
-	wantNotIn(t, body, "Add a tagger")
+	wantNotIn(t, body, "Get models in monloader")
 
 	pairPeer(srv, "monloader")
 	srv.cfg.Monloader.APIURL = stub.URL
@@ -241,6 +262,6 @@ func TestTheRecommendedTaggerIsMarkedWithOrWithoutMonloader(t *testing.T) {
 		t.Errorf("with monloader the rows are %v", got)
 	}
 	wantIn(t, body, mark)
-	wantIn(t, body, `<a class="btn-sm pair-window-toggle" href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Add a tagger ↗</a>`)
+	wantIn(t, body, `<a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get models in monloader's Registry ↗</a>`)
 	wantNotIn(t, body, "Get taggers in monloader")
 }

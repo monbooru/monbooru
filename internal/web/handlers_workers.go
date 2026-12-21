@@ -44,7 +44,9 @@ func (r otherModelRow) WorkerLines() []string { return workerLines(r.DeleteLines
 
 type workerRow struct {
 	Name, Version, URL, Provider, ModelsDir string
-	Local, Paused, Disabled                 bool
+	// OnGPU is a worker that runs on another provider than the CPU.
+	OnGPU                   bool
+	Local, Paused, Disabled bool
 	// Manual is a worker added by address and token, which no pairing
 	// brought.
 	Manual bool
@@ -103,7 +105,7 @@ func (s *Server) workersView() workersData {
 			row.Manual = wc.Manual
 		}
 		if v.Info.Provider != "" {
-			row.Provider = config.ExecutionProviderLabel(v.Info.Provider)
+			row.Provider, row.OnGPU = config.ExecutionProviderLabel(v.Info.Provider), v.Info.Provider != "cpu"
 		}
 		row.Dot, row.State = workerState(v)
 		for _, m := range slices.Concat(v.Models, v.Others) {
@@ -426,17 +428,6 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) workerPairDecided(w http.ResponseWriter, kind, msg string) {
 	s.renderWorkers(w, false)
 	writeActionFlash(w, kind, msg)
-}
-
-// taggerProvider is what the badge names: the provider of the worker that
-// tags first, the local one's setting until one has answered.
-func (s *Server) taggerProvider(cfg *config.Config) string {
-	for _, v := range tagger.CurrentPool().Workers() {
-		if v.Up && !v.Paused && !v.Standby && v.Info.Provider != "" {
-			return v.Info.Provider
-		}
-	}
-	return cfg.Tagger.ExecutionProvider
 }
 
 type installTarget struct{ Name, Dir string }

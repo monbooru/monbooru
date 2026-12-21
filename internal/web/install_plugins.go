@@ -158,7 +158,7 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin this release or the registry's signed manifest lists for this platform")
 		return
 	}
-	if s.peers.State(name) == "running" {
+	if p, ok := s.effective(name); s.peers.State(name) == "running" && (!ok || !p.Contract2() || !p.Enabled) {
 		contract.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
 		return
 	}
@@ -182,10 +182,13 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.peers.Hold(name)()
 	p, ok := s.effective(name)
+	restart := ok && p.Contract2() && p.Enabled
 	switch {
-	case s.peers.State(name) == "running":
+	case s.peers.State(name) == "running" && !restart:
 		contract.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
 		return
+	case restart:
+		s.stopPlugin(name)
 	case ok && p.Contract2() || s.ownsToken(name):
 		if err := s.turnOff(name); err != nil {
 			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
@@ -197,6 +200,17 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := writePlugin(s.pluginsDir(), name, got, files); err != nil {
 		contract.WriteError(w, http.StatusConflict, "read_only", "the plugins folder cannot be written: "+err.Error())
+		return
+	}
+	if restart {
+		s.pluginsChanged()
+		if e, ok := s.effective(name); ok {
+			if err := s.runPlugin(e); err != nil {
+				logx.Warnf("install: plugin %s updated from monloader, not started again: %v", name, err)
+			}
+		}
+		logx.Infof("install: plugin %s updated from monloader and started again", name)
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	logx.Infof("install: plugin %s from monloader, not enabled", name)

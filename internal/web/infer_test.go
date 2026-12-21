@@ -373,7 +373,7 @@ func TestAPluginWhoseModelNoWorkerHoldsSaysSoOnItsRow(t *testing.T) {
 	srv, _ := selfManaged(t, "upscale", upscaleManifest)
 	w := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
 	const line = "runs realesrgan-x4, on no worker"
-	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []string{x4}) {
+	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []unheldModel{{Name: x4}}) {
 		t.Errorf("unheld = %v", row.V2.Unheld)
 	}
 	wantIn(t, mustGetBody(t, srv, "/settings"), line)
@@ -392,13 +392,14 @@ func TestAPluginKeptToWorkersWithoutItsModelSaysSoOnItsRow(t *testing.T) {
 		t.Errorf("unheld on any worker = %v", row.V2.Unheld)
 	}
 	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"named"}, "worker": {"GPU"}}), http.StatusOK)
-	const line = "runs realesrgan-x4, on none of its workers"
-	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []string{x4}) {
+	const line = "realesrgan-x4 is on NAS, which this plugin does not use: pick it under workers below"
+	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []unheldModel{{Name: x4, Elsewhere: "NAS"}}) {
 		t.Errorf("unheld on GPU = %v", row.V2.Unheld)
 	}
 	body := mustGetBody(t, srv, "/settings")
 	wantIn(t, body, line)
 	wantNotIn(t, body, "on no worker")
+	wantNotIn(t, body, "install it from")
 	ws[1].AddUpscaler(x4, 4)
 	wantNotIn(t, mustGetBody(t, srv, "/settings"), line)
 }

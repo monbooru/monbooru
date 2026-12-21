@@ -128,14 +128,18 @@
 {{define "tagger_export_panel"}}
   <div class="dialog-panel tc-export" id="tc-export-{{.Name}}" hidden{{if .OOB}} hx-swap-oob="true"{{end}}>
     {{if .Stock}}<p class="field-hint">Nothing to share yet.</p>{{end}}
-    {{template "tagger_export_block" dict "Label" "rules" "Hint" (printf "%d %s - %d %s vs stock" .RuleCount (plural .RuleCount "rule" "rules") .CustomRules (plural .CustomRules "change" "changes")) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
+    {{if and .SetJSON .MLShare}}
+    <p class="code-block-label"><strong>your rules</strong>
+      <span class="field-hint">{{.CustomRules}} {{plural .CustomRules "change" "changes"}}, shared as a rule set</span>
+      <a class="btn-sm" href="{{.MLShare}}" target="_blank" rel="noopener">Share in monloader ↗</a>
+    </p>
+    {{else if .SetJSON}}
+    {{template "tagger_export_block" dict "Label" "your rules" "Hint" "as a rule set's tagger rules, to paste into a set's file" "ID" (printf "tc-set-json-%s" .Name) "Title" "Copy your rules as a rule set's lines" "Lines" .SetLines "JSON" .SetJSON}}
+    {{end}}
+    {{template "tagger_export_block" dict "Label" "default rules" "Hint" (printf "dispatch.json - %d %s, %d %s vs stock" .RuleCount (plural .RuleCount "rule" "rules") .CustomRules (plural .CustomRules "change" "changes")) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
     {{if .ProfileJSON}}
     {{$hint := "tagger.json"}}{{if .ProfileStock}}{{$hint = "tagger.json - stock"}}{{end}}
     {{template "tagger_export_block" dict "Label" "profile" "Hint" $hint "ID" (printf "tc-profile-json-%s" .Name) "Title" "Copy the effective tagger.json" "Lines" .ProfileLines "JSON" .ProfileJSON}}
-    {{end}}
-    {{if .SetJSON}}
-    {{$hint := "your rules as a rule set's tagger rules, to paste into a set's file"}}{{if .MLShare}}{{$hint = "your rules as a rule set's tagger rules"}}{{end}}
-    {{template "tagger_export_block" dict "Label" "for a rule set" "Hint" $hint "ID" (printf "tc-set-json-%s" .Name) "Title" "Copy your rules as a rule set's lines" "Lines" .SetLines "JSON" .SetJSON "Share" .MLShare}}
     {{end}}
   </div>
 {{end}}

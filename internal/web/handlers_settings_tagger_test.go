@@ -152,7 +152,7 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 	})
 	body := w.Body.String()
 	export := oob(body, "tc-export-wd-swinv2")
-	wantIn(t, export, "1 rule - 1 change vs stock")
+	wantIn(t, export, "dispatch.json - 1 rule, 1 change vs stock")
 	wantNotIn(t, export, "Nothing to share yet")
 	wantIn(t, export[strings.Index(export, `id="tc-export-json-wd-swinv2"`):], "monochrome")
 	wantIn(t, oob(body, "tagger-config-summary-wd-swinv2"), ", 1 rule<")
@@ -162,7 +162,7 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 		"rule_source": {"monochrome"}, "rule_reset": {"1"},
 	})
 	body = w.Body.String()
-	wantIn(t, oob(body, "tc-export-wd-swinv2"), "0 rules - 0 changes vs stock")
+	wantIn(t, oob(body, "tc-export-wd-swinv2"), "dispatch.json - 0 rules, 0 changes vs stock")
 	wantIn(t, oob(body, "tc-export-wd-swinv2"), "Nothing to share yet.")
 	wantNotIn(t, oob(body, "tagger-config-summary-wd-swinv2"), "rule")
 	wantNotIn(t, oob(body, "tagger-reset-wd-swinv2"), "Reset")
@@ -182,7 +182,7 @@ func TestTheConfigDialogCountsOneInTheSingular(t *testing.T) {
 	postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"monochrome"}, "rule_category": {"meta"}})
 	_, body := getBody(t, srv, "/settings/tagger/wd-swinv2/config")
 	wantIn(t, body, "1 label - ")
-	wantIn(t, body, "1 rule - 1 change vs stock")
+	wantIn(t, body, "dispatch.json - 1 rule, 1 change vs stock")
 }
 
 func TestSettingsShowsAMalformedTaggerFolderWithoutActions(t *testing.T) {

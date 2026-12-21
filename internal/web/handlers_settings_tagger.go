@@ -165,12 +165,13 @@ func btoi(b bool) int {
 
 // oldWorker is a monworker without the delete route: one that answered a
 // delete with 404 or 405 at the version it runs now, or whose catalog, as
-// before v1.1.0, gives no file a sha256.
+// before v1.1.0, gives no file a sha256. An asleep worker's catalog is the one
+// it gave when last up: the delete wakes it and finds out.
 func (s *Server) oldWorker(v tagger.WorkerView, catalog []worker.CatalogEntry) bool {
 	if at, ok := s.noDelete.Load(v.Name); ok && at == v.Info.Version {
 		return true
 	}
-	return len(catalog) > 0 && !slices.ContainsFunc(catalog, func(e worker.CatalogEntry) bool {
+	return installWorkerState(v) != contract.WorkerAsleep && len(catalog) > 0 && !slices.ContainsFunc(catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
 	})
 }
@@ -274,10 +275,6 @@ func (s *Server) settingsTaggerPost(w http.ResponseWriter, r *http.Request) {
 	}
 	logx.Infof("settings: tagger updated (execution_provider=%s)", newProvider)
 	writeInlineFlash(w, "ok", "Saved.")
-	s.renderTemplate(w, "partials/tagger_mode_badge.html", map[string]any{
-		"Provider": newProvider,
-		"OOB":      true,
-	})
 }
 
 func (s *Server) settingsTaggerJobsPost(w http.ResponseWriter, r *http.Request) {

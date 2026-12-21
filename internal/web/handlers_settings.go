@@ -52,7 +52,6 @@ type settingsData struct {
 	ProvidersOff       map[string]string
 	Workers            workersData
 	LocalRunning       bool
-	TaggerProvider     string
 	InstallTargets     []installTarget
 	CPUCount           int
 	ScheduleModes      []scheduleModeRow
@@ -150,7 +149,6 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		ProvidersOff:       localProvidersOff(),
 		Workers:            workers,
 		LocalRunning:       s.local.running(),
-		TaggerProvider:     s.taggerProvider(cfg),
 		InstallTargets:     targets,
 		CPUCount:           runtime.NumCPU(),
 		ScheduleModes:      scheduleModeRows(),
@@ -956,9 +954,12 @@ func (s *Server) monloaderHasRegistry() bool {
 	return versionAtLeast(s.ml.Status().Version, 1, 16) || s.taggerSetsAnswered()
 }
 
-// monloaderPages is monloader's web address while it has its Registry and
-// Share pages; without a web URL, the address it paired from.
+// monloaderPages is monloader's web address while it is connected and has its
+// Registry and Share pages; without a web URL, the address it paired from.
 func (s *Server) monloaderPages() string {
+	if !s.ml.Usable() {
+		return ""
+	}
 	web := s.monloaderWebBase()
 	if web == "" {
 		s.cfgMu.RLock()

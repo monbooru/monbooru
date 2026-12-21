@@ -203,6 +203,38 @@ func TestTaggerDeleteLinesForAnOfflineAndAnOnDemandWorker(t *testing.T) {
 	wantIn(t, w.Body.String(), "NAS does not answer")
 }
 
+func TestAnAsleepWorkerLastSeenOldStillOffersDelete(t *testing.T) {
+	srv, _ := newModelServer(t)
+	f := &worker.Fake{Token: "tok", Info: worker.Info{Name: "rented", Version: "v1.0.4", ModelsWritable: true},
+		Models:  []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "d", Ready: true, Input: worker.Input{Size: 8}}},
+		Labels:  map[string]worker.Labels{"wd-swinv2": {Model: "wd-swinv2", Labels: []worker.Label{{Name: "smile"}}}},
+		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: "https://example.invalid/m.onnx", Filename: "model.onnx"}}}}}
+	ts := httptest.NewServer(f)
+	t.Cleanup(ts.Close)
+	dir := t.TempDir()
+	seen := tagger.NewPool(dir)
+	seen.Set([]tagger.WorkerDef{{Name: "rented", URL: ts.URL, Token: "tok"}})
+	seen.Refresh(t.Context())
+	tagger.SetPool(seen)
+	t.Cleanup(func() { tagger.SetPool(tagger.NewPool("")) })
+	if l := deleteLineOf(t, srv, "wd-swinv2", "rented"); l.Reason != "needs monworker v1.1.0" {
+		t.Fatalf("up, the old worker reads %q", l.Reason)
+	}
+	var p *tagger.Pool
+	for range 100 {
+		p = tagger.NewPool(dir)
+		p.Set([]tagger.WorkerDef{{Name: "rented", URL: ts.URL, Token: "tok", OnDemand: true}})
+		if len(p.WorkerCatalog("rented")) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	tagger.SetPool(p)
+	if l := deleteLineOf(t, srv, "wd-swinv2", "rented"); l.Reason != "" || !l.Asleep {
+		t.Errorf("asleep, the worker last seen old reads %+v, want Delete asking to start it", l)
+	}
+}
+
 func TestTaggerDeleteOfTheOnlyCopySaysTheEntryGoes(t *testing.T) {
 	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true})
 	ws := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})

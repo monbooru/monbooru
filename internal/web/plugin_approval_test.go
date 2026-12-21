@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/manifest"
 )
 
@@ -353,6 +354,42 @@ func TestRemoveEndsASelfManagedContract2Pairing(t *testing.T) {
 	removeAll(t, srv, "notes", "settings")
 	if _, ok := srv.plugin("notes"); ok {
 		t.Error("the block is left")
+	}
+}
+
+func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
+	srv := pluginServer(t)
+	ml, secret := apitoken.New("monloader (paired)", config.AllScopes)
+	ml.Paired = "monloader"
+	setTokens(srv, append(srv.cfgSnapshot().Auth.Tokens, ml))
+	srv.cfgMu.Lock()
+	srv.cfg.Monloader.AllowInstall = true
+	srv.cfgMu.Unlock()
+	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	enable(t, srv, "quality")
+	plugintest.WaitRun(t, folder, 1)
+	manifest, err := os.ReadFile(filepath.Join(folder, "plugin.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := func(toml string) []byte {
+		archive := pluginTarGz(t, pluginEntry{name: "quality/", mode: 0o755}, pluginEntry{name: "quality/plugin.toml", body: toml, mode: 0o644})
+		listing(t, map[string][]byte{"quality": archive})
+		return archive
+	}
+
+	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/quality", "Bearer "+secret, update(string(manifest)+"# 0.1.1\n")), http.StatusNoContent)
+	if run := plugintest.WaitRun(t, folder, 2); run.Hello != http.StatusOK {
+		t.Errorf("hello after the update = %d", run.Hello)
+	}
+	if p, _ := srv.plugin("quality"); !p.Enabled {
+		t.Errorf("block = %+v, want it still enabled", p)
+	}
+
+	more := strings.Replace(string(manifest), `"write"`, `"write", "infer"`, 1) + "models = [\"realesrgan-x4\"]\n"
+	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/quality", "Bearer "+secret, update(more)), http.StatusNoContent)
+	if state, reason := installState(srv, "quality"); state != "asks_more" || reason != "infer, realesrgan-x4" {
+		t.Errorf("an update that asks for more = %s %q", state, reason)
 	}
 }
 

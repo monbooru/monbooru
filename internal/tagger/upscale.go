@@ -93,6 +93,19 @@ func (p *Pool) HoldsUpscaler(name string, workers []string) bool {
 	return false
 }
 
+// UpscalerHolders names the workers that hold name.
+func (p *Pool) UpscalerHolders(name string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, w := range p.workers {
+		if _, ok := upscalerOn(w, name); ok {
+			out = append(out, w.def.Name)
+		}
+	}
+	return out
+}
+
 func upscalerOn(w *poolWorker, name string) (worker.Model, bool) {
 	i := slices.IndexFunc(w.cache.Others, func(m worker.Model) bool { return m.Kind == worker.KindUpscaler && m.Name == name })
 	if i < 0 {

@@ -40,9 +40,9 @@ type contract2Row struct {
 	// demand while AnyWorker, else on the Workers ticked.
 	Infer, AnyWorker, OnDemand bool
 	Workers                    []scheduleChoice
-	// Unheld are the models it was approved to run that no worker holds,
-	// and Registry where to get them.
-	Unheld   []string
+	// Unheld are the models it was approved to run that none of its workers
+	// holds, and Registry where to get them.
+	Unheld   []unheldModel
 	Registry string
 	Fault    *plugins.Fault
 	Tail     []string
@@ -50,6 +50,12 @@ type contract2Row struct {
 	// while Behind.
 	Events []string
 	Behind bool
+}
+
+// unheldModel is a model none of a plugin's workers holds, Elsewhere naming
+// the workers it does not use that hold it.
+type unheldModel struct {
+	Name, Elsewhere string
 }
 
 func (c contract2Row) StateClass() string {
@@ -120,7 +126,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 		row.OnDemand = slices.ContainsFunc(views, func(w tagger.WorkerView) bool { return w.OnDemand })
 		for _, model := range m.Models {
 			if !tagger.CurrentPool().HoldsUpscaler(model, e.Workers) {
-				row.Unheld = append(row.Unheld, model)
+				row.Unheld = append(row.Unheld, unheldModel{Name: model, Elsewhere: strings.Join(tagger.CurrentPool().UpscalerHolders(model), ", ")})
 			}
 		}
 		if len(row.Unheld) > 0 {

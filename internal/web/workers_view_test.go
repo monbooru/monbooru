@@ -78,7 +78,7 @@ func TestWorkersHaveTheirSectionBeforeAutoTagger(t *testing.T) {
 	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: fakeWorker(t, "cuda", "wd-swinv2").URL, Token: "tok"})
 	_, page := getBody(t, srv, "/settings")
 	order := []string{`<a href="#plugins">`, `<a href="#workers">Workers<span id="settings-worker-count"`, `<a href="#tagger">Models</a>`,
-		`<section id="workers"`, `openWorkerAdd()">Add a worker</button>`, `id="tagger-mode-badge"`, `id="tagger-workers"`,
+		`<section id="workers"`, `openWorkerAdd()">Add a worker</button>`, `id="tagger-workers"`, `<span class="status-badge status-ok">CUDA</span>`,
 		`<section id="tagger"`, `name="prepare_parallel"`, `<table class="tagger-table`}
 	at := 0
 	for _, want := range order {
@@ -109,7 +109,6 @@ func TestWithNoWorkerOnlyTheWorkersBlockShows(t *testing.T) {
 	_, body := getBody(t, srv, "/settings")
 	wantIn(t, body, `<p class="field-hint">No worker.</p>`)
 	wantIn(t, body, `<dialog id="worker-add-dialog">`)
-	wantIn(t, body, `title="No worker to tag with">no worker`)
 	wantNotIn(t, body, "<h4>Taggers</h4>")
 	wantNotIn(t, body, "<h4>Local worker</h4>")
 }
@@ -150,7 +149,7 @@ func TestALocalWorkerOnWithNoMonworkerSaysSo(t *testing.T) {
 		wantIn(t, row, want)
 	}
 	_, page := getBody(t, srv, "/settings")
-	wantIn(t, page, `title="No worker to tag with">no worker`)
+	wantIn(t, page, "No worker to tag with.")
 	wantNotIn(t, page, "<h4>Taggers</h4>")
 }
 

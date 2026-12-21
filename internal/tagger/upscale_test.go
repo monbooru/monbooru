@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -390,6 +391,9 @@ func TestHoldsUpscalerOnceTheWorkersSaid(t *testing.T) {
 	}
 	if !p.HoldsUpscaler(x4, []string{"GPU", "NAS"}) {
 		t.Error("NAS holds it among the workers named")
+	}
+	if got := p.UpscalerHolders(x4); !slices.Equal(got, []string{"NAS"}) {
+		t.Errorf("holders = %v", got)
 	}
 	p.Set([]WorkerDef{p.workers[0].def, {Name: "asleep", Token: "tok", URL: "http://127.0.0.1:1", OnDemand: true}})
 	if !p.HoldsUpscaler("other", nil) {
