@@ -1548,12 +1548,7 @@ document.addEventListener('keydown', function(e) {
     if (focusFirstSelector(['.add-cat-form input[name="name"]'])) { e.preventDefault(); return; }
   }
 
-  if (isSettingsPage() && /^[0-9]$/.test(e.key)) {
-    var nth = e.key === '0' ? 9 : parseInt(e.key, 10) - 1;
-    var link = document.querySelectorAll('.settings-nav a:not([href="#desktop"])')[nth];
-    var sec = link && document.querySelector(link.getAttribute('href'));
-    if (sec) { e.preventDefault(); sec.scrollIntoView({ block: 'start' }); return; }
-  }
+  if (settingsSectionKey(e)) return;
 
   if (e.key === 'f') {
     if (batchBarVisible()) { e.preventDefault(); openBatchDialog('batch-fav', 'selection'); return; }

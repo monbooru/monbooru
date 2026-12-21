@@ -54,7 +54,7 @@ func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
 }
 
 func TestSettingsLinksToMonloadersRegistryOnlyWhenItCanAnswer(t *testing.T) {
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
 	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
 	links := []string{`id="registry-taggers"`, `id="registry-themes"`, `id="registry-plugins"`, `class="tagger-install-registry"`}
@@ -111,7 +111,7 @@ func TestSettingsLinksToADevMonloaderThatServesTheSetsRules(t *testing.T) {
 }
 
 func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	for _, desktop := range []bool{false, true} {
 		srv := newTestServer(t)
 		if desktop {
@@ -155,7 +155,7 @@ func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
 }
 
 func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
 	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
 	const flash = "No tagger named joytag here."
@@ -175,7 +175,7 @@ func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
 }
 
 func TestTheRegistryLinksGoWhileMonloaderIsDown(t *testing.T) {
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
 	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
 	pairPeer(srv, "monloader")
@@ -204,7 +204,7 @@ func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
 	srv.ml.Refresh(context.Background())
 	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), `id="monloader-allow-install"`)
 
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.ml.Cache.Store(srv.ml.Probe(context.Background()))
 	for i := range srv.cfg.Auth.Tokens {
@@ -229,7 +229,7 @@ func taggerOrder(body string) []string {
 }
 
 func TestTheTaggerTableListsTheInstalledOnesAloneWithMonloader(t *testing.T) {
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
 	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
 		Models: []worker.Model{{Name: "joytag", Kind: worker.KindTagger, Digest: "a", Ready: true}}}

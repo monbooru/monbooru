@@ -547,11 +547,11 @@ func TestTagRulesPanel_NamesTheSetBehindEachStep(t *testing.T) {
 	}
 }
 
-func TestTagRulesPanel_AMonloaderFromV1_16LinksToItsPages(t *testing.T) {
+func TestTagRulesPanel_AMonloaderFromV2LinksToItsPages(t *testing.T) {
 	for _, c := range []struct {
 		version, taggerRules string
 		pages                bool
-	}{{"v1.16.0", "", true}, {"v1.15.1", "", false}, {"v1.15.1", `{"rules":[]}`, true}} {
+	}{{"v2.0.0", "", true}, {"v1.15.1", "", false}, {"v1.15.1", `{"rules":[]}`, true}} {
 		stub := rulesStubWith(t, c.version, rulesAnswer, c.taggerRules)
 		srv := newTestServer(t)
 		pairPeer(srv, "monloader")
@@ -574,8 +574,8 @@ func TestTagRulesPanel_AMonloaderFromV1_16LinksToItsPages(t *testing.T) {
 }
 
 func TestVersionAtLeast(t *testing.T) {
-	for v, want := range map[string]bool{"v1.16.0": true, "v1.16.0-rc1": true, "v2.0.0": true, "1.17.3": true, "v1.15.1": false, "v0.99.0": false, "v-stub": false, "dev": false, "": false} {
-		if got := versionAtLeast(v, 1, 16); got != want {
+	for v, want := range map[string]bool{"v2.0.0": true, "v2.0.0-rc1": true, "v3.0.0": true, "2.1.3": true, "v1.99.0": false, "v0.99.0": false, "v-stub": false, "dev": false, "": false} {
+		if got := versionAtLeast(v, 2, 0); got != want {
 			t.Errorf("versionAtLeast(%q) = %v", v, got)
 		}
 	}

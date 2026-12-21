@@ -16,7 +16,7 @@ func TestTaggingAsksMonloaderForTheSetsRulesOnceAWhile(t *testing.T) {
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
-			_, _ = w.Write([]byte(`{"version":"v1.16.0"}`))
+			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
 		case "/api/v1/rules/taggers":
 			calls.Add(1)
 			if fail.Load() {
@@ -63,7 +63,7 @@ func TestTheMappingsPanelAsksMonloaderFresh(t *testing.T) {
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
-			_, _ = w.Write([]byte(`{"version":"v1.16.0"}`))
+			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
 		case "/api/v1/rules/taggers":
 			calls.Add(1)
 			_, _ = w.Write([]byte(`{"rules":[{"set":"example","tagger":"wd-swinv2","label":"monochrome","category":"` + category.Load().(string) + `"}]}`))
@@ -101,7 +101,7 @@ func TestASlowCallToMonloaderDoesNotHoldBackTheLastAnswer(t *testing.T) {
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
-			_, _ = w.Write([]byte(`{"version":"v1.16.0"}`))
+			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
 		case "/api/v1/rules/taggers":
 			if calls.Add(1) > 1 {
 				<-release

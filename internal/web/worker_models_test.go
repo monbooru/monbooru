@@ -92,7 +92,7 @@ func TestTheDeleteDialogSaysWhyAModelStays(t *testing.T) {
 }
 
 func TestAModelAPluginRunsShowsUntilAWorkerHoldsIt(t *testing.T) {
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv, _ := selfManaged(t, "upscale", upscaleManifest)
 	own := srv.cfg.Auth.Tokens
 	setTokens(srv, append(own, pairPeer(srv, "monloader")))

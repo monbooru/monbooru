@@ -1035,7 +1035,7 @@ dialog .series-input-wrap { max-width: 360px; }
 .add-cat-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
 .add-cat-form input[type="text"] { flex: 1; max-width: 200px; }
 .add-cat-form > input[type="text"] { flex: 1 1 140px; min-width: 0; }
-.add-cat-form input[type="color"] { padding: 0; width: 40px; }
+.add-cat-form input[type="color"] { padding: 0; width: 40px; height: auto; align-self: stretch; }
 .add-cat-form .cat-hex { flex: none; }
 .add-cat-form #cat-order-reset { margin-left: auto; white-space: nowrap; }
 

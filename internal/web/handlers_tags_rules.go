@@ -265,7 +265,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answers, state := s.tagRulesAnswers(r.Context(), tag, aliases)
-	pages := state == "live" && (namesSets(answers) || versionAtLeast(s.ml.Status().Version, 1, 16) || s.taggerSetsAnswered())
+	pages := state == "live" && (namesSets(answers) || versionAtLeast(s.ml.Status().Version, 2, 0) || s.taggerSetsAnswered())
 	s.set.RLock()
 	defer s.set.RUnlock()
 	if s.active() != cx {
@@ -316,7 +316,7 @@ func (s *Server) tagRulesAnswers(ctx context.Context, tag *models.Tag, aliases [
 }
 
 // pages is whether monloader has its Rules and Sites pages: it names a set,
-// reports v1.16.0 or later, or serves its sets' tagger rules, as a dev build
+// reports v2.0.0 or later, or serves its sets' tagger rules, as a dev build
 // reports the last release's version.
 func (s *Server) buildTagPath(tag *models.Tag, aliases []models.Tag, answers []contract.TagRules, state string, pages bool) tagPath {
 	colors := s.categoryColors()
@@ -1366,7 +1366,7 @@ func tagPathSVG(tag *models.Tag, p tagPath, avail float64) template.HTML {
 }
 
 // mlWeb is where the lanes open monloader: its Rules and Sites pages, from
-// v1.16.0, or the Settings tabs of the ones before.
+// v2.0.0, or the Settings tabs of the ones before.
 type mlWeb struct {
 	base  string
 	pages bool

@@ -29,7 +29,7 @@ type taggerSets struct {
 }
 
 // taggerSetRules are the paired monloader's rule sets' rules for a tagger;
-// none while it is unpaired, paused, unreachable or older than v1.16.0. A
+// none while it is unpaired, paused, unreachable or older than v2.0.0. A
 // call that fails keeps the last answer.
 func (s *Server) taggerSetRules(name string) []tagger.SetMapping {
 	var out []tagger.SetMapping

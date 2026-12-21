@@ -930,13 +930,13 @@ func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Reque
 }
 
 // monloaderHasRegistry is a paired monloader with its Registry and Share
-// pages: v1.16.0 or later, or one that serves its sets' tagger rules, as a
+// pages: v2.0.0 or later, or one that serves its sets' tagger rules, as a
 // dev build reports the last release's version.
 func (s *Server) monloaderHasRegistry() bool {
 	if !s.pairedWith(monloader.App) {
 		return false
 	}
-	return versionAtLeast(s.ml.Status().Version, 1, 16) || s.taggerSetsAnswered()
+	return versionAtLeast(s.ml.Status().Version, 2, 0) || s.taggerSetsAnswered()
 }
 
 // monloaderPages is monloader's web address while it is connected and has its
