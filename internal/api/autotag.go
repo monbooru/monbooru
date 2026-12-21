@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/shared/contract"
@@ -53,18 +52,8 @@ func (h *Handler) autotagImages(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("`ids` must name 1 to %d images", maxAutotagIDs))
 		return
 	}
-	placeholders, args := db.InPlaceholders(ids)
-	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
-	if serverError(w, err) {
+	if !imagesExist(w, g, ids) {
 		return
-	}
-	if len(found) != len(ids) {
-		for _, id := range ids {
-			if !slices.Contains(found, id) {
-				contract.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("image %d not found", id))
-				return
-			}
-		}
 	}
 	h.startAutotag(w, g, strings.TrimSpace(body.TaggerName), ids)
 }

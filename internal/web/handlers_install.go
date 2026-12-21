@@ -347,7 +347,7 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 
 func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !webui.ValidThemeName(name) || builtinTheme(name) {
+	if !webui.ValidThemeName(name) || !portableName(name) || builtinTheme(name) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a theme can take here", name))
 		return
 	}

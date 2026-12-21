@@ -118,7 +118,7 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(srv.themesDir(), "other")); !os.IsNotExist(err) {
 		t.Error("a refused theme left a folder")
 	}
-	for _, name := range []string{"light", "dark"} {
+	for _, name := range []string{"light", "dark", "con", "nul", "aux.x", "abc."} {
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, themeTar(t, good)), http.StatusUnprocessableEntity)
 	}
 	srv.cfgMu.Lock()

@@ -64,7 +64,9 @@ func (h *Handler) putPluginData(w http.ResponseWriter, r *http.Request) {
 	values := make(map[int64]models.DataValue, len(body.Values))
 	for name, v := range body.Values {
 		id, err := strconv.ParseInt(name, 10, 64)
-		if err == nil {
+		if err != nil {
+			err = errors.New("not an image id")
+		} else {
 			err = v.Check()
 		}
 		if err != nil {

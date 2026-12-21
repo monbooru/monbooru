@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,6 +30,8 @@ type pluginEntry struct {
 	name, body string
 	mode       int64
 	link       bool
+
+	size int64
 }
 
 func pluginTarGz(t *testing.T, entries ...pluginEntry) []byte {
@@ -37,7 +40,7 @@ func pluginTarGz(t *testing.T, entries ...pluginEntry) []byte {
 	zw := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
 	for _, e := range entries {
-		h := &tar.Header{Typeflag: tar.TypeReg, Name: e.name, Mode: e.mode, Size: int64(len(e.body))}
+		h := &tar.Header{Typeflag: tar.TypeReg, Name: e.name, Mode: e.mode, Size: cmp.Or(e.size, int64(len(e.body)))}
 		if e.link {
 			h.Typeflag, h.Linkname, h.Size = tar.TypeSymlink, "/etc/passwd", 0
 		}
@@ -161,6 +164,12 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 		"too large":  pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/big", body: strings.Repeat("\x00", maxPluginUnpacked+1)})...),
 		"a file and a folder": pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/a", body: "x", mode: 0o644},
 			pluginEntry{name: "simple-edit/a/b", body: "x", mode: 0o644})...),
+		"a file and a folder by case": pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/A", body: "x", mode: 0o644},
+			pluginEntry{name: "simple-edit/a/b", body: "x", mode: 0o644})...),
+		"one name by case": pluginZip(t, append(goodPlugin, pluginEntry{name: "simple-edit/PLUGIN.TOML", body: "command = \"./other\"\n", mode: 0o644})...),
+	}
+	for _, name := range []string{"e\u0301", "run.", "run ", "con", "Aux.txt", "lpt1", "a:b", "a?b", "tab\tname", "lib/nul/x"} {
+		bad[name] = pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/" + name, body: "x", mode: 0o644})...)
 	}
 	listing(t, srv, map[string][]byte{"simple-edit": good})
 	if w := send(srv, "PUT", "/api/v1/install/plugins/other", tok.monloader, unlisted); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "not_listed") {
@@ -179,6 +188,13 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 		}
 	}
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/monbooru", tok.monloader, good), http.StatusUnprocessableEntity)
+}
+
+func TestAnArchivePastItsBudgetIsRefusedBeforeTheReadOfAFile(t *testing.T) {
+	archive := pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/a", body: "x", size: maxPluginUnpacked, mode: 0o644})...)
+	if _, err := unpackPlugin("simple-edit", archive); err == nil || !strings.Contains(err.Error(), "more than 256 MiB") {
+		t.Errorf("err = %v, want the budget before the file was read", err)
+	}
 }
 
 func TestTheAnswerListsNoPluginOfItsOwn(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
@@ -81,11 +82,17 @@ func (h *Handler) moveImages(w http.ResponseWriter, r *http.Request) {
 	if !contract.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
 		return
 	}
+	var ids []int64
+	for _, id := range body.IDs {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
 	p, err := library.ParsePlacement(body.Folder, body.Template, true)
-	if refusedPlacement(w, g, p, err) || !h.startJob(w, g, models.JobTypeMove) {
+	if refusedPlacement(w, g, p, err) || !imagesExist(w, g, ids) || !h.startJob(w, g, models.JobTypeMove) {
 		return
 	}
-	h.goJob(g, func(ctx context.Context) { h.runMove(ctx, g, p, body.IDs) })
+	h.goJob(g, func(ctx context.Context) { h.runMove(ctx, g, p, ids) })
 	writeJob(w, "move started")
 }
 
@@ -100,12 +107,10 @@ func (h *Handler) runMove(ctx context.Context, g *library.Gallery, p library.Pla
 		if _, err := h.placeOne(ctx, g, p, i, total, id); err != nil {
 			logx.Warnf("api: move %d: %v", id, err)
 			failed++
-			continue
+		} else {
+			done++
 		}
-		done++
-		if (i+1)%25 == 0 {
-			h.jobs.Update(i+1, total, "moving…")
-		}
+		h.jobs.Update(i+1, total, "moving…")
 	}
 	summary := fmt.Sprintf("Moved %d %s.", done, models.Plural(done, "image", "images"))
 	if failed > 0 {

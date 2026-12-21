@@ -3,6 +3,7 @@ package gallery
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -587,18 +588,40 @@ func AddCollectionToImages(database *db.DB, ids []int64, name string) error {
 	})
 }
 
-// PlaceInCollection puts ids in name in the order given, the first at
-// position; one that is a member already moves.
+// PlaceInCollection puts the images of ids in name in the order given, the
+// first at position; one that is a member already moves, and the members at
+// position or past it move down to make room.
 func PlaceInCollection(database *db.DB, ids []int64, name string, position int) error {
 	return db.InWriteTx(database.Write, func(tx *sql.Tx) error {
-		for i, id := range ids {
-			var known bool
-			if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM images WHERE id = ?)`, id).Scan(&known); err != nil {
-				return err
+		name, err := ExistingLabelTx(tx, name)
+		if err != nil {
+			return err
+		}
+		in, args := db.InPlaceholders(ids)
+		known, err := db.QueryIDs(tx, `SELECT id FROM images WHERE id IN (`+in+`)`, args...)
+		if err != nil {
+			return err
+		}
+		var place []int64
+		for _, id := range ids {
+			if slices.Contains(known, id) && !slices.Contains(place, id) {
+				place = append(place, id)
 			}
-			if !known {
-				continue
-			}
+		}
+		if len(place) == 0 {
+			return nil
+		}
+		in, args = db.InPlaceholders(place)
+		if _, err := tx.Exec(`UPDATE image_collections SET position = position + ? WHERE name = ? AND position >= ? AND image_id NOT IN (`+in+`)`,
+			append([]any{len(place), name, position}, args...)...); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE images SET series_order =
+			   (SELECT position FROM image_collections WHERE image_id = images.id AND name = ?1)
+			 WHERE series = ?1 COLLATE NOCASE`, name); err != nil {
+			return err
+		}
+		for i, id := range place {
 			at := position + i
 			if _, err := addMembershipTx(tx, id, name, &at); err != nil {
 				return err

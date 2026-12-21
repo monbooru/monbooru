@@ -83,7 +83,7 @@ func (h *Handler) patchCollection(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
 		return
 	}
-	if badRequest(w, validateImageCollection(name)) {
+	if badRequest(w, validateCollectionName(name)) {
 		return
 	}
 	if name == c.Name {

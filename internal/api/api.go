@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
@@ -168,6 +170,22 @@ func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*library
 	return g, id, true
 }
 
+// imagesExist answers 404 for the first of ids that names no image.
+func imagesExist(w http.ResponseWriter, g *library.Gallery, ids []int64) bool {
+	placeholders, args := db.InPlaceholders(ids)
+	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
+	if serverError(w, err) {
+		return false
+	}
+	for _, id := range ids {
+		if !slices.Contains(found, id) {
+			contract.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("image %d not found", id))
+			return false
+		}
+	}
+	return true
+}
+
 // Without the probe, a tag add on a missing id still creates its tags
 // before failing.
 func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (*library.Gallery, int64, bool) {
@@ -204,7 +222,7 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 
 	mux.HandleFunc("PUT /api/v1/images/data/{key}", h.auth(h.putPluginData))
 	mux.HandleFunc("PUT /api/v1/images/{id}/data/{key}", h.auth(h.putImageData))
-	mux.HandleFunc("DELETE /api/v1/images/{id}/data/{key}", h.auth(h.deleteImageData))
+	mux.HandleFunc("DELETE /api/v1/images/{id}/data/{key}", h.authAs(config.ScopeWrite, h.deleteImageData))
 
 	mux.HandleFunc("GET /api/v1/images/{id}/file", h.auth(h.serveImageFile))
 	mux.HandleFunc("POST /api/v1/images/{id}/file", h.auth(h.bodyThenLock(h.replaceImageFile)))
@@ -364,13 +382,18 @@ func (h *Handler) preflight(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
+	return h.authAs("", next)
+}
+
+// authAs checks scope, or the method's when it is empty.
+func (h *Handler) authAs(scope string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := h.cfg()
 		if !CORSOK(w, r, cfg) {
 			return
 		}
 
-		tok, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), scopeForMethod(r.Method))
+		tok, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), cmp.Or(scope, scopeForMethod(r.Method)))
 		if status != 0 {
 			contract.WriteError(w, status, code, msg)
 			return

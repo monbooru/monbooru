@@ -185,3 +185,32 @@ func TestCollectionByID_AddsRemovesAndOrders(t *testing.T) {
 	env.call(t, "DELETE", "/images", fmt.Sprintf(`{"ids":[%d]}`, a), http.StatusNotFound)
 	env.call(t, "PUT", "/order", fmt.Sprintf(`{"ids":[%d]}`, a), http.StatusNotFound)
 }
+
+func TestCollectionByID_AnAddAtAPositionMovesTheOthersDown(t *testing.T) {
+	env := newCollectionEnv(t)
+	a, b, c := env.ids[0], env.ids[1], env.ids[2]
+	d := env.createTestImage(t, "m3.png", 14, 10)
+	env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[%d]}`, b), http.StatusOK)
+	env.call(t, "PUT", "/order", fmt.Sprintf(`{"ids":[%d,%d]}`, a, b), http.StatusOK)
+	env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[999,%d,%d,%d],"position":1}`, c, d, c), http.StatusOK)
+	got, err := db.QueryStrings(env.database.Read, `SELECT image_id || ':' || position FROM image_collections ORDER BY position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("%d:1 %d:2 %d:3 %d:4", c, d, a, b); strings.Join(got, " ") != want {
+		t.Errorf("order = %s, want %s", strings.Join(got, " "), want)
+	}
+	var home int
+	if err := env.database.Read.QueryRow(`SELECT series_order FROM images WHERE id = ?`, a).Scan(&home); err != nil || home != 3 {
+		t.Errorf("the home position of the first member = %d, %v, want 3", home, err)
+	}
+}
+
+func TestCollectionNamesHoldNoControlCharacter(t *testing.T) {
+	env := newCollectionEnv(t)
+	env.call(t, "PATCH", "", `{"name":"bad\nname"}`, http.StatusBadRequest)
+	mustCode(t, doJSON(env.mux, "PATCH", fmt.Sprintf("/api/v1/images/%d", env.ids[1]), []byte(`{"collection":"bad\u0007bell"}`)), http.StatusBadRequest)
+	if got := env.call(t, "GET", "", "", http.StatusOK); got.Name != "Beach" || got.Count != 1 {
+		t.Errorf("after the refusals = %+v", got)
+	}
+}

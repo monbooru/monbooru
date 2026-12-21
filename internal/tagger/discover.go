@@ -78,6 +78,20 @@ func DiscoverTaggers(cfg *config.Config) []TaggerStatus {
 	return out
 }
 
+// InSettingsOrder sorts list as Settings -> Models does: the catalog's
+// taggers first, in its order, then the others as they came.
+func InSettingsOrder(list []TaggerStatus) []TaggerStatus {
+	catalog := LoadCatalog()
+	rank := func(name string) int {
+		if i := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == name }); i >= 0 {
+			return i
+		}
+		return len(catalog)
+	}
+	slices.SortStableFunc(list, func(a, b TaggerStatus) int { return cmp.Compare(rank(a.Name), rank(b.Name)) })
+	return list
+}
+
 // The worker's reason while it reads a model's weights for its digest.
 const reasonReading = "reading the weights"
 

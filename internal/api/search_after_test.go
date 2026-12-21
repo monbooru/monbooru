@@ -63,6 +63,9 @@ func TestSearchImages_WalksPastACursor(t *testing.T) {
 			t.Errorf("%s = %s, want bad_cursor", query, w.Body.String())
 		}
 	}
+	if body := env.do("GET", "/api/v1/images/search?after=abc").Body.String(); !strings.Contains(body, `which \"abc\" is not`) {
+		t.Errorf("after=abc = %s, want it named", body)
+	}
 	mustExec(t, env.database.Write, `DELETE FROM images WHERE id = 5`)
 	mustCode(t, env.do("GET", "/api/v1/images/search?after=5"), http.StatusBadRequest)
 }

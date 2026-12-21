@@ -69,14 +69,20 @@ func TestMoveImages_RunsOneJob(t *testing.T) {
 		return w.Body.String()
 	}
 	list := strings.Join(ids, ",")
-	if got := post(`{"ids":[`+list+`,999],"folder":"all","template":"set-"}`, http.StatusAccepted); !strings.Contains(got, `"job":"move started"`) {
+	if got := post(`{"ids":[`+list+`,999],"folder":"all","template":"set-"}`, http.StatusNotFound); !strings.Contains(got, "image 999 not found") {
+		t.Errorf("an unknown id = %s", got)
+	}
+	if env.handler.jobs.Get() != nil {
+		t.Error("a refused move started a job")
+	}
+	if got := post(`{"ids":[`+list+`,`+ids[0]+`],"folder":"all","template":"set-"}`, http.StatusAccepted); !strings.Contains(got, `"job":"move started"`) {
 		t.Errorf("answer = %s", got)
 	}
 	if !env.handler.jobs.WaitIdle(5 * time.Second) {
 		t.Fatal("the move never ended")
 	}
-	if st := env.handler.jobs.Get(); st == nil || st.Summary != "Moved 3 images, 1 failed." {
-		t.Errorf("job = %+v", st)
+	if st := env.handler.jobs.Get(); st == nil || st.Summary != "Moved 3 images." || st.Processed != 3 || st.Total != 3 {
+		t.Errorf("job = %+v, want 3 of 3 moved once each", st)
 	}
 	got, err := db.QueryStrings(env.database.Read, `SELECT canonical_path FROM images ORDER BY id`)
 	if err != nil {

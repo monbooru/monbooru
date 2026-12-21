@@ -34,8 +34,11 @@ func TestReadEvents_ATypeTurnedOffAndOnAgainIsAGap(t *testing.T) {
 	}
 
 	setTypes(t, d, tagged)
-	if readLog(t, d, kept, added).Gap {
-		t.Error("a gap while the type is off, before anything is known to be lost")
+	if !readLog(t, d, kept, added).Gap || !readLog(t, d, 0, added).Gap || !readLog(t, d, kept, added, tagged).Gap {
+		t.Error("a read of a type that is off reads on")
+	}
+	if readLog(t, d, kept, tagged, tagged).Gap {
+		t.Error("a type named twice made a gap")
 	}
 	mustExec(t, d.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('lost', '/lost.png', 'png', 1)`)
 	setTypes(t, d, tagged, added)

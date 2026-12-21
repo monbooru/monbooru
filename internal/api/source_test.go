@@ -179,6 +179,25 @@ func TestAPushOfAContract2PluginTagsUnderItsOwnSource(t *testing.T) {
 	mustCode(t, e.as("simple-edit", "PATCH", fmt.Sprintf("/api/v1/images/%d", id), "application/json", []byte(`{"source":"plugin:quality"}`)), http.StatusUnprocessableEntity)
 }
 
+func TestAContract2PluginNamesNoOtherOwnedSource(t *testing.T) {
+	e := sourceEnv(t)
+	id := e.createTestImage(t, "own.png", 6, 7)
+	png := pngOf(t, e, "other.png", 9, 6)
+	for _, source := range []string{"plugin:notes", "Automation:night"} {
+		ct, body := form(t, png, map[string]string{"tags": `["a"]`, "source": source})
+		w := e.as("quality", "POST", "/api/v1/images", ct, body)
+		mustCode(t, w, http.StatusUnprocessableEntity)
+		wantIn(t, w.Body.String(), "reserved_source")
+		patch, _ := json.Marshal(map[string]string{"source": source})
+		mustCode(t, e.as("quality", "PATCH", fmt.Sprintf("/api/v1/images/%d", id), "application/json", patch), http.StatusUnprocessableEntity)
+	}
+	mustCode(t, e.as("quality", "PATCH", fmt.Sprintf("/api/v1/images/%d", id), "application/json", []byte(`{"source":"plugin:quality"}`)), http.StatusOK)
+	var site string
+	if err := e.database.Read.QueryRow(`SELECT source FROM images WHERE id = ?`, id).Scan(&site); err != nil || site != "plugin:quality" {
+		t.Errorf("site %q, %v: want the plugin's own", site, err)
+	}
+}
+
 func TestAReplaceByAContract2PluginTagsUnderItsOwnSource(t *testing.T) {
 	e := sourceEnv(t)
 	id := e.createTestImage(t, "old.png", 6, 6)

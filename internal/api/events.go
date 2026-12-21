@@ -18,7 +18,7 @@ import (
 
 const (
 	maxEventWait   = 30
-	maxEventWaits  = 16
+	minEventWaits  = 16
 	maxEvents      = 1000
 	eventLookEvery = time.Second
 )
@@ -47,7 +47,7 @@ type eventsCall struct {
 
 func readEventsCall(r *http.Request) (eventsCall, error) {
 	q := r.URL.Query()
-	c := eventsCall{gallery: strings.TrimSpace(q.Get("gallery")), logID: q.Get("log_id")}
+	c := eventsCall{gallery: cmp.Or(strings.TrimSpace(q.Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery"))), logID: q.Get("log_id")}
 	if c.gallery == "" {
 		return c, fmt.Errorf("gallery is required")
 	}
@@ -84,12 +84,18 @@ func readEventsCall(r *http.Request) (eventsCall, error) {
 	return c, nil
 }
 
-// holdEventWait counts the calls a token keeps waiting; the release is nil
-// for one too many.
-func (h *Handler) holdEventWait(token string) (release func()) {
+// eventWaitLimit is one wait a gallery and one more for a token that
+// follows them all, 16 at least.
+func (h *Handler) eventWaitLimit() int {
+	return max(minEventWaits, len(h.cfg().Galleries)+1)
+}
+
+// holdEventWait counts the calls a token keeps waiting, up to limit; the
+// release is nil for one too many.
+func (h *Handler) holdEventWait(token string, limit int) (release func()) {
 	h.eventWaitsMu.Lock()
 	defer h.eventWaitsMu.Unlock()
-	if h.eventWaits[token] >= maxEventWaits {
+	if h.eventWaits[token] >= limit {
 		return nil
 	}
 	if h.eventWaits == nil {
@@ -128,16 +134,24 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	if badRequest(w, err) {
 		return
 	}
-	if c.Types == nil && plugins.Contract2(plugins.TokenOf(r)) {
-		c.Types = plugins.HeardBy(h.cfg(), plugins.Of(r))
+	if plugins.Contract2(plugins.TokenOf(r)) {
+		heard := plugins.HeardBy(h.cfg(), plugins.Of(r))
+		if i := slices.IndexFunc(c.Types, func(t string) bool { return !slices.Contains(heard, t) }); i >= 0 {
+			contract.WriteError(w, http.StatusForbidden, "event_not_approved", fmt.Sprintf("%s was not approved to hear %s", plugins.Of(r), c.Types[i]))
+			return
+		}
+		if c.Types == nil {
+			c.Types = heard
+		}
 	}
 	if plugins.Of(r) == "" && h.clientReads != nil {
 		h.clientReads()
 	}
 	if c.wait > 0 {
-		release := h.holdEventWait(plugins.TokenOf(r).ID)
+		limit := h.eventWaitLimit()
+		release := h.holdEventWait(plugins.TokenOf(r).ID, limit)
 		if release == nil {
-			contract.WriteError(w, http.StatusTooManyRequests, "too_many_waits", fmt.Sprintf("this token already has %d calls waiting", maxEventWaits))
+			contract.WriteError(w, http.StatusTooManyRequests, "too_many_waits", fmt.Sprintf("this token already has %d calls waiting", limit))
 			return
 		}
 		defer release()

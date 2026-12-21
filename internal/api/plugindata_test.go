@@ -69,6 +69,29 @@ func TestPluginData_IsWrittenAndReadBackUnderItsPlugin(t *testing.T) {
 	}
 }
 
+func TestPluginData_ADeleteTakesTheWriteScope(t *testing.T) {
+	env := newTestEnv(t)
+	env.cfg.Auth.Tokens = append(env.cfg.Auth.Tokens, apitoken.Token{ID: "quality", Name: "quality (plugin)", TokenHash: apitoken.Hash("quality-secret"),
+		Scopes: []string{config.ScopeRead, config.ScopeWrite}, Paired: "quality", Class: apitoken.ClassPlugin})
+	id := env.createTestImage(t, "a.png", 12, 10)
+	one := fmt.Sprintf("/api/v1/images/%d/data/score", id)
+	call := func(method, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, one, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer quality-secret")
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		env.mux.ServeHTTP(w, req)
+		return w
+	}
+	mustCode(t, call("PUT", `{"value":1}`), http.StatusNoContent)
+	mustCode(t, call("DELETE", ""), http.StatusNoContent)
+	if n := countRows(t, env.database, "image_plugin_data WHERE image_id = ?", id); n != 0 {
+		t.Errorf("%d values left", n)
+	}
+	env.cfg.Auth.Tokens[len(env.cfg.Auth.Tokens)-1].Scopes = []string{config.ScopeRead, config.ScopeDelete}
+	mustCode(t, call("DELETE", ""), http.StatusForbidden)
+}
+
 func TestPluginData_Refusals(t *testing.T) {
 	env := newTestEnv(t)
 	quality := env.addPeer("quality", "")
@@ -91,6 +114,9 @@ func TestPluginData_Refusals(t *testing.T) {
 	}
 	mustCode(t, quality("PUT", "/api/v1/images/999/data/score", `{"value":1}`), http.StatusNotFound)
 	mustCode(t, quality("PUT", fmt.Sprintf("/api/v1/images/%d/data/Score", id), `{"value":1}`), http.StatusUnprocessableEntity)
+	if w := quality("PUT", "/api/v1/images/data/score", `{"values":{"abc":1}}`); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"values: abc: not an image id"`) {
+		t.Errorf("a key that is no id = %d %s", w.Code, w.Body.String())
+	}
 
 	values := func(n int) string {
 		list := make([]string, n)

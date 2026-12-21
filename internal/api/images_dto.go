@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/gallery"
@@ -46,6 +47,15 @@ func validateImageURL(s string) error {
 
 func validateImageCollection(s string) error {
 	return validateMaxLen("collection", s, contract.MaxCollection)
+}
+
+// validateCollectionName is for a name the caller picks; a push keeps a
+// site's pool name as it came.
+func validateCollectionName(s string) error {
+	if strings.ContainsFunc(s, unicode.IsControl) {
+		return fmt.Errorf("collection must not hold a control character")
+	}
+	return validateImageCollection(s)
 }
 
 type provenanceJSON struct {

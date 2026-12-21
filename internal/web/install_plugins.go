@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -44,12 +45,13 @@ func pluginRefusal(format string, args ...any) error {
 }
 
 // unpackPlugin reads a release asset, tar.gz or zip, with its top folder
-// name/ taken off: regular files only, none leaving the folder, none twice,
-// 256 MiB at most in all.
+// name/ taken off: regular files only, none leaving the folder, none twice
+// even by case, each a name Windows and macOS can hold, 256 MiB at most in
+// all.
 func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 	files := map[string]unpackedFile{}
 	total := 0
-	add := func(raw string, regular, exec bool, r io.Reader) error {
+	add := func(raw string, regular, exec bool, size int64, r io.Reader) error {
 		rel, ok := strings.CutPrefix(strings.TrimPrefix(raw, "./"), name+"/")
 		if !ok || rel == "" {
 			if strings.TrimSuffix(raw, "/") == name {
@@ -68,13 +70,19 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 			return pluginRefusal("%s leaves the folder", raw)
 		case files[clean].data != nil:
 			return pluginRefusal("%s is there twice", raw)
+		case slices.ContainsFunc(strings.Split(clean, "/"), func(part string) bool { return !portableName(part) }):
+			return pluginRefusal("%s is a name not every system can hold", raw)
 		}
-		body, err := io.ReadAll(io.LimitReader(r, maxPluginUnpacked+1))
+		tooBig := pluginRefusal("the archive unpacks to more than 256 MiB")
+		if size > int64(maxPluginUnpacked-total) {
+			return tooBig
+		}
+		body, err := io.ReadAll(io.LimitReader(r, int64(maxPluginUnpacked-total)+1))
 		if err != nil {
 			return pluginRefusal("the archive is cut")
 		}
 		if total += len(body); total > maxPluginUnpacked {
-			return pluginRefusal("the archive unpacks to more than 256 MiB")
+			return tooBig
 		}
 		files[clean] = unpackedFile{data: body, exec: exec}
 		return nil
@@ -88,7 +96,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 			if err != nil {
 				return nil, pluginRefusal("%s: %v", f.Name, err)
 			}
-			err = add(f.Name, f.Mode().IsRegular(), f.Mode()&0o111 != 0, rc)
+			err = add(f.Name, f.Mode().IsRegular(), f.Mode()&0o111 != 0, int64(min(f.UncompressedSize64, 1<<62)), rc)
 			_ = rc.Close()
 			if err != nil {
 				return nil, err
@@ -112,7 +120,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 		if h.Typeflag == tar.TypeDir || h.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
-		if err := add(h.Name, h.Typeflag == tar.TypeReg, h.Mode&0o111 != 0, tr); err != nil {
+		if err := add(h.Name, h.Typeflag == tar.TypeReg, h.Mode&0o111 != 0, h.Size, tr); err != nil {
 			return nil, err
 		}
 	}
@@ -122,14 +130,36 @@ func withManifest(files map[string]unpackedFile) (map[string]unpackedFile, error
 	if _, ok := files["plugin.toml"]; !ok {
 		return nil, pluginRefusal("the folder has no plugin.toml")
 	}
+	folded := map[string]string{}
+	for rel := range files {
+		if other, ok := folded[strings.ToLower(rel)]; ok {
+			return nil, pluginRefusal("%s and %s are one name to Windows and macOS", min(rel, other), max(rel, other))
+		}
+		folded[strings.ToLower(rel)] = rel
+	}
 	for rel := range files {
 		for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
-			if _, ok := files[dir]; ok {
-				return nil, pluginRefusal("%s is both a file and a folder", dir)
+			if other, ok := folded[strings.ToLower(dir)]; ok {
+				return nil, pluginRefusal("%s is both a file and a folder", other)
 			}
 		}
 	}
 	return files, nil
+}
+
+var windowsDevice = regexp.MustCompile(`(?i)^(con|nul|aux|prn|com[1-9]|lpt[1-9])$`)
+
+// portableName is a file name Windows and macOS keep as written: ASCII,
+// since they fold case and Unicode forms, none of the characters Windows
+// refuses, no dot or space at its end, and no device name, extension or not.
+func portableName(name string) bool {
+	for _, r := range name {
+		if r < ' ' || r > '~' || strings.ContainsRune(`<>:"|?*`, r) {
+			return false
+		}
+	}
+	return name != "" && !strings.HasSuffix(name, ".") && !strings.HasSuffix(name, " ") &&
+		!windowsDevice.MatchString(strings.SplitN(name, ".", 2)[0])
 }
 
 func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {

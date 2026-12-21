@@ -520,7 +520,7 @@ func buildSpec(baseURL string) map[string]any {
 					},
 					map[string]any{
 						"200": resp("Paginated image list", "#/components/schemas/PaginatedImages"),
-						"400": resp("after under another sort, or naming an image that is gone (bad_cursor)", "#/components/schemas/Error"),
+						"400": resp("after that is no image id, under another sort, or naming an image that is gone (bad_cursor)", "#/components/schemas/Error"),
 					}),
 			},
 			"/images/{id}": map[string]any{
@@ -539,7 +539,7 @@ func buildSpec(baseURL string) map[string]any {
 						"properties": map[string]any{
 							"source":               map[string]any{"type": "string", "description": "Operator-edited provenance label (<=200 chars). Empty clears."},
 							"url":                  map[string]any{"type": "string", "description": "Canonical web URL (<=2048 chars, http:// or https://). Empty clears."},
-							"collection":           map[string]any{"type": "string", "description": "Collection label (images.series). Empty clears."},
+							"collection":           map[string]any{"type": "string", "description": "Collection label (images.series), without a control character. Empty clears."},
 							"collection_order":     map[string]any{"type": "integer", "description": "1-based position within the collection. Requires a non-empty collection (incoming or already stored)."},
 							"is_favorited":         map[string]any{"type": "boolean"},
 							"is_inbox":             map[string]any{"type": "boolean", "description": "true = sits in the inbox (needs triage); false = curated."},
@@ -549,7 +549,7 @@ func buildSpec(baseURL string) map[string]any {
 					}),
 					map[string]any{
 						"200": resp("Updated image", "#/components/schemas/Image"),
-						"400": resp("Invalid request (bad url, order without a collection, or no editable fields supplied)", "#/components/schemas/Error"),
+						"400": resp("Invalid request (bad url, a control character in collection, order without a collection, or no editable fields supplied)", "#/components/schemas/Error"),
 						"404": resp("Not found", "#/components/schemas/Error"),
 						"500": resp("Database read failed", "#/components/schemas/Error"),
 						"409": resp("Relabel collides with another origin the image already carries", "#/components/schemas/Error"),
@@ -667,11 +667,11 @@ func buildSpec(baseURL string) map[string]any {
 						"404": resp("Image not found", "#/components/schemas/Error"),
 						"422": resp("A bad key or value, or a 33rd key for the plugin in the gallery (too_many_keys)", "#/components/schemas/Error"),
 					}),
-				"delete": op("Drop plugin data from an image", "deleteImageData",
+				"delete": op("Drop plugin data from an image, with the write scope", "deleteImageData",
 					[]map[string]any{pathParam("id", "Image ID"), pathParam("key", dataKeyDescription), galleryParam()},
 					map[string]any{
 						"204": map[string]any{"description": "The image holds no such value now"},
-						"403": resp("The token is no plugin's (no_plugin)", "#/components/schemas/Error"),
+						"403": resp("The token is no plugin's (no_plugin), or lacks the write scope (insufficient_scope)", "#/components/schemas/Error"),
 						"404": resp("Image not found", "#/components/schemas/Error"),
 						"422": resp("A bad key", "#/components/schemas/Error"),
 					}),
@@ -697,13 +697,14 @@ func buildSpec(baseURL string) map[string]any {
 				"post": opBody("Move or rename several images", "moveImages",
 					[]map[string]any{galleryParam()},
 					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
-						"ids":      idListSchema("Image ids, in the order {n} counts; one that cannot be moved is counted as failed"),
+						"ids":      idListSchema("Image ids, in the order {n} counts, an id given twice counted once; one that cannot be moved is counted as failed"),
 						"folder":   map[string]any{"type": "string", "description": "As on /images/{id}/move"},
 						"template": map[string]any{"type": "string", "description": "File name template; one without a token is numbered. One of folder and template is required"},
 					})),
 					map[string]any{
 						"202": resp("The move runs as one job", "#/components/schemas/JobStarted"),
 						"400": resp("No ids or over 1000, or neither folder nor template", "#/components/schemas/Error"),
+						"404": resp("An id names no image; nothing is moved", "#/components/schemas/Error"),
 						"409": resp("Another background job is running", "#/components/schemas/Error"),
 						"422": resp("A folder outside the gallery, or a template monbooru refuses", "#/components/schemas/Error"),
 					}),
@@ -1157,7 +1158,7 @@ func buildSpec(baseURL string) map[string]any {
 						"400": resp("No JSON body or app, or an invalid offer (invalid_request)", "#/components/schemas/Error"),
 						"403": resp("CORS: origin not allowed (forbidden)", "#/components/schemas/Error"),
 						"409": resp("A plugin contract newer than this monbooru's (contract_unsupported), the name of a contract 2 plugin monbooru runs (managed_plugin), or another plugin's name but for the case (name_taken)", "#/components/schemas/Error"),
-						"429": resp("Too many pending pairing requests (too_many_requests)", "#/components/schemas/Error"),
+						"429": resp("Too many pending pairing requests, 16 in all or 4 from this address (too_many_requests)", "#/components/schemas/Error"),
 					})),
 			},
 			"/pair/status": map[string]any{
@@ -1222,7 +1223,7 @@ func buildSpec(baseURL string) map[string]any {
 					map[string]any{
 						"200": resp("The name is already that one", "#/components/schemas/Collection"),
 						"202": resp("The rename runs as a job", "#/components/schemas/JobStarted"),
-						"400": resp("Empty or too long name", "#/components/schemas/Error"),
+						"400": resp("Empty or too long name, or one with a control character", "#/components/schemas/Error"),
 						"404": resp("Unknown collection", "#/components/schemas/Error"),
 						"409": resp("Another background job is running", "#/components/schemas/Error"),
 					}),
@@ -1239,7 +1240,7 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
 					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
 						"ids":      idListSchema("Image ids; an unknown one is skipped"),
-						"position": map[string]any{"type": "integer", "minimum": 1, "maximum": maxPosition, "description": "Where the first id goes, the others after it in the order given; a member already there moves. Omitted, a new member has no position and a present one keeps its own"},
+						"position": map[string]any{"type": "integer", "minimum": 1, "maximum": maxPosition, "description": "Where the first id goes, the others after it in the order given, an unknown id taking no place; a member already there moves, and the members from there on move down. Omitted, a new member has no position and a present one keeps its own"},
 					})),
 					map[string]any{
 						"200": resp("The collection, with its new count", "#/components/schemas/Collection"),
@@ -1281,19 +1282,20 @@ func buildSpec(baseURL string) map[string]any {
 			"/events": map[string]any{
 				"get": op("Read what happened in a gallery", "listEvents",
 					[]map[string]any{
-						requiredParam("gallery", "Gallery name"),
+						requiredParam("gallery", "Gallery name, also accepted as X-Monbooru-Gallery header"),
 						queryParam("after", "Cursor: the next of the last answer, or 0 (default) for the oldest event kept"),
 						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Events, ", ")),
 						queryParam("self", "1 includes the events this token caused; without it they are left out, a plugin's own from its earlier runs too"),
 						queryParam("log_id", "The log_id of the answer after comes from; another log now answers 410"),
-						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; 16 calls of a token may wait at once"),
+						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; a token may keep a call waiting per gallery and one more, 16 at least"),
 						queryParam("limit", "Events read per call (default 500, max 1000)"),
 					},
 					map[string]any{
-						"200": resp("The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin reads it or Settings -> Plugins keeps events for API clients, and kept 7 days", "#/components/schemas/Events"),
+						"200": resp("The events past the cursor, oldest first, none when the wait ended without one. A type is logged while an enabled plugin was approved to hear it, and every type is from the first read by a token that is no plugin's, this one's included, until a week after the last such read; an event is kept 7 days", "#/components/schemas/Events"),
 						"400": resp("No gallery, an unknown one (invalid_gallery), an unknown type or a bad number", "#/components/schemas/Error"),
-						"410": resp("Events past the cursor are gone, a type asked for was not logged all the time since, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest", "#/components/schemas/EventsGone"),
-						"429": resp("16 calls of this token wait already (too_many_waits)", "#/components/schemas/Error"),
+						"403": resp("A contract 2 plugin named a type its manifest was not approved for (event_not_approved)", "#/components/schemas/Error"),
+						"410": resp("Events past the cursor are gone, a type asked for is not logged or was not logged all the time since, log_id names another log, or the gallery closed during the wait (gone): rescan, then read on from oldest", "#/components/schemas/EventsGone"),
+						"429": resp("This token already has a call waiting per gallery and one more, or 16 (too_many_waits)", "#/components/schemas/Error"),
 					}),
 			},
 			"/galleries": map[string]any{
@@ -1522,7 +1524,7 @@ func buildSpec(baseURL string) map[string]any {
 			},
 			"/install/themes/{name}": map[string]any{
 				"put": op("Install a theme sent by monloader", "installTheme",
-					[]map[string]any{pathParam("name", "The theme's folder name, as the registry names it; light and dark are refused")},
+					[]map[string]any{pathParam("name", "The theme's folder name, as the registry names it; light and dark are refused, and so is a Windows device name or one ending in a dot")},
 					map[string]any{
 						"204": map[string]any{"description": "Written through a temporary folder; it is in the theme picker at once"},
 						"403": resp("Installs are off, or not monloader's paired token", "#/components/schemas/Error"),
@@ -1538,7 +1540,7 @@ func buildSpec(baseURL string) map[string]any {
 						"204": map[string]any{"description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled. What the folder held beyond the files of its last archive is kept. One whose plugin.toml is refused reads failing in GET /install, with the reason, and can be removed"},
 						"409": resp("running: the plugin runs; read_only: the plugins folder cannot be written", "#/components/schemas/Error"),
 						"413": resp("The archive is over 64 MiB", "#/components/schemas/Error"),
-						"422": resp("not_listed: no asset of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: the kept manifest is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked", "#/components/schemas/Error"),
+						"422": resp("not_listed: no asset of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: the kept manifest is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, letter case aside, a name both a file and a folder, a name Windows or macOS would not keep as written, no plugin.toml, or over 256 MiB unpacked", "#/components/schemas/Error"),
 					}),
 			},
 			"/install/plugins/{name}/remove": map[string]any{
@@ -1632,7 +1634,7 @@ func declareRequestErrors(paths map[string]any) {
 			scoped := false
 			for _, p := range params {
 				switch {
-				case p["name"] == "gallery":
+				case p["name"] == "gallery" && p["required"] == false:
 					scoped = true
 					reasons = append(reasons, "an unknown gallery (invalid_gallery)")
 				case p["in"] == "path" && slices.Contains([]string{"id", "impliedID", "n"}, p["name"].(string)):
@@ -2074,7 +2076,9 @@ var docsTemplate = template.Must(template.New("api-docs").Parse(`<!DOCTYPE html>
  a:hover { text-decoration:underline; }
  code { font-family:inherit; }
  table { border-collapse:collapse; width:100%; margin:6px 0 10px; font-size:13px; }
- th, td { border:1px solid #2a2a2a; padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+ th, td { border:1px solid #2a2a2a; padding:4px 8px; text-align:left; vertical-align:top; overflow-wrap:break-word; }
+ td.desc { overflow-wrap:anywhere; }
+ @media (max-width:600px) { th, td { padding:4px; } td:first-child, td:last-child { overflow-wrap:anywhere; } }
  th { color:#666; font-weight:normal; background:#111; }
  .muted { color:#666; font-size:12px; }
  .method { display:inline-block; padding:1px 6px; border:1px solid; font-weight:bold; margin-right:8px; font-size:12px; min-width:52px; text-align:center; }
@@ -2095,7 +2099,7 @@ var docsTemplate = template.Must(template.New("api-docs").Parse(`<!DOCTYPE html>
  <thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead>
  <tbody>
  {{range .}}
-  <tr><td><code>{{.Name}}</code></td><td>{{.Type}}{{if .Nullable}} · nullable{{end}}</td><td>{{.Description}}</td></tr>
+  <tr><td><code>{{.Name}}</code></td><td>{{.Type}}{{if .Nullable}} · nullable{{end}}</td><td class="desc">{{.Description}}</td></tr>
  {{end}}
  </tbody>
 </table>{{end}}
@@ -2116,7 +2120,7 @@ var docsTemplate = template.Must(template.New("api-docs").Parse(`<!DOCTYPE html>
    <thead><tr><th>Name</th><th>In</th><th>Required</th><th>Description</th></tr></thead>
    <tbody>
    {{range .Params}}
-    <tr><td><code>{{.Name}}</code></td><td>{{.In}}</td><td>{{if .Required}}yes{{else}}no{{end}}</td><td>{{.Description}}</td></tr>
+    <tr><td><code>{{.Name}}</code></td><td>{{.In}}</td><td>{{if .Required}}yes{{else}}no{{end}}</td><td class="desc">{{.Description}}</td></tr>
    {{end}}
    </tbody>
   </table>
@@ -2139,7 +2143,7 @@ var docsTemplate = template.Must(template.New("api-docs").Parse(`<!DOCTYPE html>
    <thead><tr><th>Status</th><th>Description</th><th>Schema</th></tr></thead>
    <tbody>
    {{range .Responses}}
-    <tr><td><code>{{.Status}}</code></td><td>{{.Description}}</td><td>{{if .Ref}}<a href="#schema-{{.RefAnchor}}"><code>{{.Ref}}</code></a>{{end}}</td></tr>
+    <tr><td><code>{{.Status}}</code></td><td class="desc">{{.Description}}</td><td>{{if .Ref}}<a href="#schema-{{.RefAnchor}}"><code>{{.Ref}}</code></a>{{end}}</td></tr>
    {{end}}
    </tbody>
   </table>

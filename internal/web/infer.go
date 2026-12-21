@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
@@ -61,7 +63,7 @@ func (s *Server) inferPost(w http.ResponseWriter, r *http.Request) {
 	}
 	var id string
 	if err == nil {
-		id, err = s.startInfer(tok.ID, plugins.Of(r), ask)
+		id, err = s.startInfer(r.Context(), tok.ID, plugins.Of(r), ask)
 	}
 	if err != nil {
 		writeInferError(w, err)
@@ -70,7 +72,7 @@ func (s *Server) inferPost(w http.ResponseWriter, r *http.Request) {
 	contract.WriteJSON(w, http.StatusAccepted, map[string]string{"job": id})
 }
 
-func (s *Server) startInfer(token, name string, ask inferAsk) (string, error) {
+func (s *Server) startInfer(ctx context.Context, token, name string, ask inferAsk) (string, error) {
 	p, _ := s.plugin(name)
 	if m, ok := p.Approved(); !ok || !slices.Contains(m.Models, ask.model) {
 		return "", &refusal{http.StatusForbidden, "model_not_approved", fmt.Sprintf("%s was not approved to run %q", name, ask.model)}
@@ -78,7 +80,15 @@ func (s *Server) startInfer(token, name string, ask inferAsk) (string, error) {
 	if s.signed.Withdraws("plugins", name) {
 		return "", &refusal{http.StatusConflict, "withdrawn", name + " is " + contract.ReasonWithdrawn}
 	}
-	m, err := tagger.CurrentPool().Upscaler(ask.model, p.Workers)
+	pool := tagger.CurrentPool()
+	m, err := pool.Upscaler(ask.model, p.Workers)
+	if u, ok := errors.AsType[*tagger.Unavailable](err); ok && u.Code == tagger.CodeNoModel {
+		// A model put on a worker since the last refresh is not known yet.
+		glance, cancel := context.WithTimeout(ctx, 2*time.Second)
+		pool.Glance(glance)
+		cancel()
+		m, err = pool.Upscaler(ask.model, p.Workers)
+	}
 	if err != nil {
 		return "", err
 	}

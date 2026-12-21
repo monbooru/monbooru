@@ -132,6 +132,20 @@ func TestAnInferAnswersTheUpscaledImage(t *testing.T) {
 	}
 }
 
+func TestAModelPutOnAWorkerSinceTheRefreshIsNotReadyRatherThanMissing(t *testing.T) {
+	srv, bearer := selfManaged(t, "upscale", upscaleManifest)
+	w := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
+	f := w.Fake()
+	f.Mu.Lock()
+	f.Info.Tasks = []string{worker.TaskTag, worker.TaskUpscale}
+	f.Mu.Unlock()
+	w.Refresh()
+	f.Mu.Lock()
+	f.Models = append(f.Models, worker.Model{Name: x4, Kind: worker.KindUpscaler, Scale: 4, Reason: "reading the weights"})
+	f.Mu.Unlock()
+	refusedWith(t, askInfer(srv, bearer, x4, imageOf(t, srv, "a.png", 4, 4)), http.StatusConflict, "not_ready")
+}
+
 func TestLineArtOnNothingIsUpscaledOnWhite(t *testing.T) {
 	srv, bearer, _ := inferServer(t)
 	art := image.NewNRGBA(image.Rect(0, 0, 3, 1))

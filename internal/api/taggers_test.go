@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 )
 
 func TestListTaggers_AConfiguredTaggerWithNoModelDoesNotApply(t *testing.T) {
@@ -24,6 +25,32 @@ func TestListTaggers_AConfiguredTaggerWithNoModelDoesNotApply(t *testing.T) {
 	mustDecode(t, w, &got)
 	if len(got) != 1 || got[0].Name != "gone" || !got[0].Enabled || got[0].Available || got[0].Applies || got[0].Reason == "" {
 		t.Errorf("taggers = %+v, want one enabled, unavailable row with a reason", got)
+	}
+}
+
+func TestListTaggers_KeepsTheOrderOfSettings(t *testing.T) {
+	env := newTestEnv(t)
+	env.cfg.Paths.ModelPath = t.TempDir()
+	env.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "mine"}}
+	w := taggertest.UsePool(t, map[string][]string{"animetimm-eva02": {"a"}, "pixai-v1": {"b"}, "wd-swinv2": {"c"}}, tagger.WorkerDef{Name: "NAS"})[0]
+	f := w.Fake()
+	f.Mu.Lock()
+	for _, name := range []string{"wd-swinv2", "animetimm-eva02", "pixai-v1"} {
+		f.Catalog = append(f.Catalog, worker.CatalogEntry{Name: name, Kind: worker.KindTagger})
+	}
+	f.Mu.Unlock()
+	w.Refresh()
+
+	rec := env.do("GET", "/api/v1/taggers")
+	mustCode(t, rec, http.StatusOK)
+	var got []taggerResponse
+	mustDecode(t, rec, &got)
+	var names []string
+	for _, row := range got {
+		names = append(names, row.Name)
+	}
+	if want := []string{"wd-swinv2", "animetimm-eva02", "pixai-v1", "mine"}; !slices.Equal(names, want) {
+		t.Errorf("taggers = %v, want %v", names, want)
 	}
 }
 

@@ -298,6 +298,12 @@ func TestEventsRoute_ReadsPastACursor(t *testing.T) {
 
 	readEvents(t, srv, one, "", http.StatusBadRequest)
 	readEvents(t, srv, one, "gallery=nope", http.StatusBadRequest)
+	byHeader := httptest.NewRequest("GET", "/api/v1/events", nil)
+	byHeader.Header.Set("Authorization", one)
+	byHeader.Header.Set("X-Monbooru-Gallery", "default")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, byHeader)
+	mustCode(t, w, http.StatusOK)
 	readEvents(t, srv, one, "gallery=default&types=image.nope", http.StatusBadRequest)
 	readEvents(t, srv, one, "gallery=default&after=x", http.StatusBadRequest)
 	if gone := readEvents(t, srv, one, "gallery=default&log_id=other", http.StatusGone); gone.LogID != start.LogID {
@@ -489,6 +495,37 @@ func TestAPluginsReadLogsNoOtherType(t *testing.T) {
 	readEvents(t, srv, "Bearer "+secret, "gallery=default", http.StatusOK)
 	if n := countRows(t, srv.db(), "event_types_on"); n != 0 || srv.cfgSnapshot().API.EventsRead != "" {
 		t.Errorf("a plugin's read turned %d types on, events_read %q", n, srv.cfgSnapshot().API.EventsRead)
+	}
+}
+
+func TestAPluginReadsTheTypesItWasApprovedForAlone(t *testing.T) {
+	srv := newTestServer(t)
+	if err := srv.withConfig(func(c *config.Config) error {
+		c.Plugins = []config.PluginConfig{{Name: "upscale", Contract: 2, Manifest: `{"contract":2,"grants":["read"],"events":["image.added"]}`}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tok, secret := apitoken.New("upscale (paired)", []string{config.ScopeRead})
+	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
+	old, oldSecret := apitoken.New("notes (paired)", []string{config.ScopeRead})
+	old.Paired = "notes"
+	setTokens(srv, []apitoken.Token{tok, old})
+	srv.syncEventTypes()
+	bearer := "Bearer " + secret
+
+	start := readEvents(t, srv, bearer, "gallery=default&limit=1", http.StatusOK)
+	w := send(srv, "GET", "/api/v1/events?gallery=default&types=image.added,image.tags", bearer, nil)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "event_not_approved") {
+		t.Errorf("a type it was not approved for = %d %s, want 403", w.Code, w.Body.String())
+	}
+	seedImage(t, srv, "a.png", 12, 10)
+	if p := readEvents(t, srv, bearer, fmt.Sprintf("gallery=default&types=image.added&after=%d", start.Newest), http.StatusOK); len(p.Events) != 1 {
+		t.Errorf("events = %+v, want the image added", p.Events)
+	}
+
+	for _, after := range []int64{0, start.Newest} {
+		readEvents(t, srv, "Bearer "+oldSecret, fmt.Sprintf("gallery=default&types=image.tags&after=%d", after), http.StatusGone)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -316,6 +317,16 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 	if q.After != 0 && (q.After < p.Oldest || q.After > p.Newest) {
 		p.Gap = true
 		return p, nil
+	}
+	if q.Types != nil {
+		var on int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM event_types_on WHERE type IN (`+in+`)`, typeArgs...).Scan(&on); err != nil {
+			return p, err
+		}
+		if on < len(slices.Compact(slices.Sorted(slices.Values(q.Types)))) {
+			p.Gap = true
+			return p, nil
+		}
 	}
 	where, args := "seq > ?", []any{q.After}
 	if q.Types != nil {

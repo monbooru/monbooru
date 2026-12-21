@@ -20,7 +20,7 @@ func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	list := tagger.DiscoverTaggers(h.cfg())
+	list := tagger.InSettingsOrder(tagger.DiscoverTaggers(h.cfg()))
 	out := make([]taggerResponse, 0, len(list))
 	for _, t := range list {
 		out = append(out, taggerResponse{
@@ -39,7 +39,7 @@ func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) listTaggerRules(w http.ResponseWriter, r *http.Request) {
 	cfg := h.cfg()
 	out := contract.TaggerRules{Rules: []contract.TaggerRule{}}
-	for _, t := range tagger.DiscoverTaggers(cfg) {
+	for _, t := range tagger.InSettingsOrder(tagger.DiscoverTaggers(cfg)) {
 		out.Rules = append(out.Rules, tagger.ShareableRules(t.Name, tagger.OverlayDispatchRules(cfg.Paths.DataPath, t.Name))...)
 	}
 	contract.WriteJSON(w, http.StatusOK, out)

@@ -723,7 +723,7 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 		homeName = curSeries
 		if body.Collection != nil {
 			c := strings.TrimSpace(*body.Collection)
-			if err := validateImageCollection(c); badRequest(w, err) {
+			if err := validateCollectionName(c); badRequest(w, err) {
 				return
 			}
 			homeName = c
@@ -1341,7 +1341,11 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 // over.
 func searchAfter(w http.ResponseWriter, g *library.Gallery, sq *search.Query, after string) bool {
 	id, err := strconv.ParseInt(after, 10, 64)
-	if err != nil || id <= 0 || !search.CursorPaging(*sq) {
+	if err != nil || id <= 0 {
+		contract.WriteError(w, http.StatusBadRequest, "bad_cursor", fmt.Sprintf("after takes an image id, which %q is not", after))
+		return false
+	}
+	if !search.CursorPaging(*sq) {
 		contract.WriteError(w, http.StatusBadRequest, "bad_cursor", "after takes an image id, under the sorts newest, filesize and, outside a collection, order")
 		return false
 	}
