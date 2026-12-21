@@ -39,7 +39,6 @@ type taggerRow struct {
 	Differs             bool
 	Installed           bool
 	Supported           bool
-	Recommended         bool
 	Gated               bool
 	HostCommand         string
 	// Lacking names the workers to install on that miss the model's files;

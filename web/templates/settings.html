@@ -648,7 +648,7 @@
     {{$themes := .Themes}}
     <div class="settings-sub" id="themes">
       <h4>Themes</h4>
-      {{template "webui/theme_cluster" (dict "Names" $themes.Names "Active" $themes.Active "PostURL" "/settings/plugins/theme" "Removable" $themes.Removable "RemoveURL" "/settings/plugins/theme/remove")}}
+      {{template "webui/theme_cluster" (dict "Names" $themes.Names "Active" $themes.Active "PostURL" "/settings/plugins/theme" "Removable" $themes.Removable "RemoveURL" "/settings/plugins/theme/remove" "Preview" "/settings/themes/")}}
       {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}
     </div>
   </section>
@@ -764,7 +764,7 @@
           {{range $r := $rows}}
           <tr>
             <td class="stack-head">
-              <strong>{{$r.Name}}</strong>{{if $r.Recommended}}<span class="tagger-rec" title="Recommended by the registry">recommended</span>{{end}}
+              <strong>{{$r.Name}}</strong>
               {{if and $r.Installed (not $r.Supported)}}<span class="status-badge status-off" title="Not in the catalog">not in catalog</span>{{end}}
               {{if or $r.Description $r.Size}}<div class="field-hint tagger-row-desc">{{$r.Description}}{{if $r.Size}}{{if $r.Description}} · {{end}}<span class="tagger-row-size">{{humanBytes $r.Size}}</span>{{end}}</div>{{end}}
             </td>

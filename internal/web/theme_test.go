@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	webFS "github.com/monbooru/monbooru/web"
 )
@@ -124,9 +123,9 @@ func TestBuiltinThemesDrawTheMascot(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"logo.png", "favicon.png", "mascot-lost.png"} {
-		want, _ := fs.ReadFile(registry.FS, registry.LightThemeDir+"/"+name)
+		want, _ := fs.ReadFile(webFS.FS, "static/light/"+name)
 		if rr := do(srv, "GET", "/static/light/"+name); len(want) == 0 || !bytes.Equal(rr.Body.Bytes(), want) {
-			t.Errorf("/static/light/%s is not the registry's %s", name, name)
+			t.Errorf("/static/light/%s is not the app's %s", name, name)
 		}
 	}
 }
@@ -187,7 +186,7 @@ func TestSeedThemesDirFillsInWhatTheCopyLacks(t *testing.T) {
 func TestSeedThemesDirMovesAnUntouchedCopyToTheAppsLightArt(t *testing.T) {
 	srv := newTestServer(t)
 	light := filepath.Join(srv.themesDir(), "light")
-	sheet, _ := fs.ReadFile(registry.FS, builtinLightDir+"/theme.css")
+	sheet, _ := fs.ReadFile(webFS.FS, builtinLightDir+"/theme.css")
 	oldLogo, oldIcon, edited := "previous logo", "previous icon", "the operator's logo"
 	record := func(logo string) {
 		mustWriteFile(t, filepath.Join(light, "logo.png"), []byte(logo), 0o644)
@@ -558,7 +557,7 @@ func TestThemeVarsAreTheSheetsContract(t *testing.T) {
 	for _, m := range regexp.MustCompile(`\('\w+',\s+'#([0-9a-f]{6})', 1\)`).FindAllStringSubmatch(string(schema), -1) {
 		builtin["--cat-"+m[1]] = true
 	}
-	light, err := fs.ReadFile(registry.FS, builtinLightDir+"/theme.css")
+	light, err := fs.ReadFile(webFS.FS, builtinLightDir+"/theme.css")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -687,6 +686,29 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 	for _, name := range []string{"aurora", "light", "dark"} {
 		if rr := post(name); rr.Header().Get("HX-Retarget") != "#action-flash" {
 			t.Errorf("removing %s was not refused: %d %q", name, rr.Code, rr.Body.String())
+		}
+	}
+}
+
+func TestSettingsShowsEachThemeInItsOwnPreview(t *testing.T) {
+	srv := newTestServer(t)
+	installThemes(t, srv, map[string]string{"mine/theme.css": ":root{--accent:#123456}", "mine/logo.png": "png"})
+	page := mustGetBody(t, srv, "/settings")
+	for _, name := range []string{"dark", "light", "mine"} {
+		wantIn(t, page, `<iframe src="/settings/themes/`+name+`/preview"`)
+	}
+	wantIn(t, page, `aria-label="Use theme mine"`)
+	preview := mustGetBody(t, srv, "/settings/themes/mine/preview")
+	wantIn(t, preview, `<link rel="stylesheet" href="theme.css">`)
+	wantIn(t, preview, `<img src="/settings/themes/mine/logo.png"`)
+	wantIn(t, mustGetBody(t, srv, "/settings/themes/mine/theme.css"), "--accent:#123456")
+	wantIn(t, mustGetBody(t, srv, "/settings/themes/light/theme.css"), "--bg")
+	if w := do(srv, "GET", "/settings/themes/dark/theme.css"); w.Code != http.StatusOK || w.Body.Len() != 0 {
+		t.Errorf("dark's sheet = %d %q, want an empty one", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"/settings/themes/gone/preview", "/settings/themes/mine/theme.json"} {
+		if w := do(srv, "GET", path); w.Code != http.StatusNotFound {
+			t.Errorf("%s = %d, want 404", path, w.Code)
 		}
 	}
 }

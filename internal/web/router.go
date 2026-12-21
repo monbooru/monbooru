@@ -95,7 +95,6 @@ type Server struct {
 	loginRL    *session.Backoff
 	tmpl       *template.Template
 	staticFS   fs.FS
-	lightFS    fs.FS
 	done       chan struct{}
 
 	desktop bool
@@ -164,10 +163,6 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	if err != nil {
 		return nil, err
 	}
-	lightFS, err := fs.Sub(registry.FS, builtinLightDir)
-	if err != nil {
-		return nil, err
-	}
 
 	s := &Server{
 		cfg:          cfg,
@@ -178,7 +173,6 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		loginRL:      session.NewBackoff(),
 		tmpl:         tmpl,
 		staticFS:     staticFS,
-		lightFS:      lightFS,
 		done:         make(chan struct{}),
 		desktop:      dk.Active,
 		folderOpener: desktop.OpenFolder,
@@ -408,7 +402,6 @@ func (s *Server) registerRoutes(rt *routes) {
 	// its context.
 	rt.free("GET /static/", http.StripPrefix("/static/", webui.StaticHandler(s.staticFS, assetVersion)).ServeHTTP)
 	rt.free("GET /static/shared/", http.StripPrefix("/static/shared/", webui.StaticHandler(webui.Static, assetVersion)).ServeHTTP)
-	rt.free("GET /static/light/", http.StripPrefix("/static/light/", webui.StaticHandler(s.lightFS, assetVersion)).ServeHTTP)
 	rt.free("GET /theme.css", s.themeCSS)
 	rt.free("GET /theme.logo", s.themes.ServeLogo)
 	rt.free("GET /theme.favicon", s.themes.ServeFavicon)
@@ -734,6 +727,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
 	rt.free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
 	rt.free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
+	rt.free("GET /settings/themes/{name}/{file}", s.themePreview)
 	rt.free("POST /settings/plugins/theme", s.settingsThemePost)
 	rt.free("POST /settings/plugins/theme/remove", s.settingsThemeRemovePost)
 	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
@@ -1207,7 +1201,7 @@ func (s *Server) galleries() []config.Gallery {
 	return slices.Clone(s.cfg.Galleries)
 }
 
-var assetVersion = webui.AssetVersion(webFS.FS, webui.Static, registry.FS)
+var assetVersion = webui.AssetVersion(webFS.FS, webui.Static)
 
 func (s *Server) monloaderLink() monloader.LinkConfig {
 	s.cfgMu.RLock()

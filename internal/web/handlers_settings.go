@@ -22,7 +22,6 @@ import (
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
@@ -125,7 +124,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		unsupportedRows = append(unsupportedRows, s.installedTaggerRow(t, totalGalleries, nil))
 	}
 	mlRegistry := s.monloaderRegistry()
-	taggerRows := pickedTaggers(append(supportedRows, unsupportedRows...), registry.Picks(registry.FS, "taggers"), mlRegistry != "")
+	taggerRows := shownTaggers(append(supportedRows, unsupportedRows...), mlRegistry != "")
 	unknown := r.URL.Query().Get("tagger")
 	if slices.ContainsFunc(taggerRows, func(row taggerRow) bool { return row.Installed && row.Name == unknown }) {
 		unknown = ""
@@ -179,27 +178,13 @@ func localProvidersOff() map[string]string {
 	return nil
 }
 
-// pickedTaggers marks the taggers the registry recommends. With monloader's
-// Registry to add one from, the rows are the installed taggers, then the
-// recommended ones not installed; without it every row stays, the
-// recommended first.
-func pickedTaggers(rows []taggerRow, picks []string, fromRegistry bool) []taggerRow {
-	var first, rest []taggerRow
-	for _, r := range rows {
-		r.Recommended = slices.Contains(picks, r.Name)
-		switch {
-		case fromRegistry && r.Installed:
-			first = append(first, r)
-		case fromRegistry && r.Recommended:
-			rest = append(rest, r)
-		case fromRegistry:
-		case r.Recommended:
-			first = append(first, r)
-		default:
-			rest = append(rest, r)
-		}
+// shownTaggers are the table's rows: with monloader's Registry to add one
+// from, the installed taggers alone; without it, every row.
+func shownTaggers(rows []taggerRow, fromRegistry bool) []taggerRow {
+	if !fromRegistry {
+		return rows
 	}
-	return append(first, rest...)
+	return slices.DeleteFunc(rows, func(r taggerRow) bool { return !r.Installed })
 }
 
 func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {

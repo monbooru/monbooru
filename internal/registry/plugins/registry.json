@@ -5,14 +5,16 @@
     "rules": []
   },
   "picks": {
-    "rules": [],
+    "rules": [
+      "ptr-to-danbooru"
+    ],
     "taggers": [
       "wd-swinv2"
     ],
     "themes": [],
     "plugins": [
-      "image-converter",
       "quality",
+      "simple-rotate-and-crop",
       "upscale"
     ],
     "apps": []

@@ -9,13 +9,12 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/shared/webui"
 	webFS "github.com/monbooru/monbooru/web"
 )
 
-const builtinLightDir = registry.LightThemeDir
+const builtinLightDir = "static/light"
 
 // themeVars are the custom properties a theme sets: the stable surface
 // the themes registry builds on, beside one --cat-<hex> per built-in
@@ -45,7 +44,7 @@ func (s *Server) themesDir() string { return s.configSubdir("themes") }
 
 // A deleted copy is not rebuilt.
 func (s *Server) seedThemesDir() {
-	logNotes(webui.SeedTheme(registry.FS, builtinLightDir, []string{"theme.css"}, s.themesDir(), "light"))
+	logNotes(webui.SeedTheme(webFS.FS, builtinLightDir, []string{"theme.css"}, s.themesDir(), "light"))
 }
 
 func logNotes(notes []webui.Note) {
@@ -65,7 +64,7 @@ func logNote(n webui.Note) {
 func (s *Server) newThemes() *webui.Themes {
 	return &webui.Themes{
 		Builtin: builtinThemes, Art: builtinArt, Faces: mascotFaces,
-		FS: registry.FS, Own: ownScheme, Version: assetVersion,
+		FS: webFS.FS, Own: ownScheme, Version: assetVersion,
 		Dir: s.themesDir, Name: s.themeName, Log: logNote,
 		// An archive gives every theme it unpacks one mtime.
 		Cache: func(w http.ResponseWriter, t webui.Theme, path, kind string) {
@@ -89,6 +88,24 @@ func (s *Server) themeCSS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.themes.ServeCSS(w, r)
+}
+
+// themePreviewBase is where Settings shows each installed theme, as
+// <name>/preview, with its <name>/theme.css and <name>/logo.png.
+const themePreviewBase = "/settings/themes/"
+
+func (s *Server) themePreview(w http.ResponseWriter, r *http.Request) {
+	name, file := r.PathValue("name"), r.PathValue("file")
+	if file != "preview" {
+		s.themes.ServeNamed(w, r, name, file)
+		return
+	}
+	t, found := webui.FindTheme(s.themes.List(), name)
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderTemplate(w, "theme_preview", map[string]any{"Name": t.Name, "Logo": s.themes.PreviewLogo(t, themePreviewBase)})
 }
 
 func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {

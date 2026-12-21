@@ -120,7 +120,7 @@ func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
 			srv.cfg.SetupDone = true
 			isolateDesktopApp(t, srv)
 		}
-		w := taggertest.Use(t, nil)
+		w := taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
 		w.Fake().Mu.Lock()
 		w.Fake().Catalog = []worker.CatalogEntry{{
 			Name: "wd-swinv2", Description: "Anime tagger",
@@ -228,7 +228,7 @@ func taggerOrder(body string) []string {
 	return names
 }
 
-func TestTheRecommendedTaggerIsMarkedWithOrWithoutMonloader(t *testing.T) {
+func TestTheTaggerTableListsTheInstalledOnesAloneWithMonloader(t *testing.T) {
 	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
 	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
@@ -243,13 +243,12 @@ func TestTheRecommendedTaggerIsMarkedWithOrWithoutMonloader(t *testing.T) {
 	w := httptest.NewServer(f)
 	t.Cleanup(w.Close)
 	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: w.URL, Token: "tok"})
-	const mark = `<strong>wd-swinv2</strong><span class="tagger-rec" title="Recommended by the registry">recommended</span>`
 
 	body := do(srv, "GET", "/settings").Body.String()
 	if got := taggerOrder(body); strings.Join(got, " ") != "wd-swinv2 animetimm-eva02 joytag" {
 		t.Errorf("without monloader the rows are %v", got)
 	}
-	wantIn(t, body, mark)
+	wantNotIn(t, body, "tagger-rec")
 	wantNotIn(t, body, "Get models in monloader")
 
 	pairPeer(srv, "monloader")
@@ -258,10 +257,9 @@ func TestTheRecommendedTaggerIsMarkedWithOrWithoutMonloader(t *testing.T) {
 	srv.cfg.Server.MonloaderURL = stub.URL
 	srv.ml.Refresh(context.Background())
 	body = do(srv, "GET", "/settings").Body.String()
-	if got := taggerOrder(body); strings.Join(got, " ") != "joytag wd-swinv2" {
+	if got := taggerOrder(body); strings.Join(got, " ") != "joytag" {
 		t.Errorf("with monloader the rows are %v", got)
 	}
-	wantIn(t, body, mark)
 	wantIn(t, body, `<a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get models in monloader's Registry ↗</a>`)
 	wantNotIn(t, body, "Get taggers in monloader")
 }
