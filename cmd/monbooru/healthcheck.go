@@ -21,7 +21,8 @@ func runHealthcheck(argv []string) {
 	_ = fs.Parse(argv)
 
 	url := "http://" + resolveHealthAddr(*configPath) + "/health"
-	client := &http.Client{Timeout: *timeout, Transport: &http.Transport{}}
+	client := &http.Client{Timeout: *timeout, Transport: &http.Transport{},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Get(url)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)

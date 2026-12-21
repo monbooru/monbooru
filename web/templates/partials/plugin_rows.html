@@ -29,7 +29,7 @@
     <td class="cell-action"><div class="worker-actions">
       {{if and .Installed (or .Enabled (not .Withdrawn))}}
       <form hx-post="/settings/plugins/{{.Name}}/{{if .Enabled}}stop{{else}}start{{end}}" hx-target="#plugin-rows" hx-swap="outerHTML"
-            {{if not .Enabled}}hx-confirm="Run {{.Command}}?" data-confirm-note="" data-confirm-ok="Enable"{{end}}>
+            {{if not .Enabled}}hx-confirm="Run {{.Command}}?" data-confirm-note="A plugin is a program: read its source and make sure you trust it before you run it." data-confirm-ok="Enable"{{end}}>
         <button type="submit" class="btn-sm">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
       </form>
       {{end}}

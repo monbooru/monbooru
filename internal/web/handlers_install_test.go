@@ -69,7 +69,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 	srv, tok := installServer(t, false)
 	w := send(srv, "GET", "/api/v1/install", tok.monloader, nil)
 	mustCode(t, w, http.StatusOK)
-	if strings.TrimSpace(w.Body.String()) != `{"allowed":false}` {
+	if strings.TrimSpace(w.Body.String()) != `{"allowed":false,"plugins":[],"signed":true}` {
 		t.Errorf("switch off: %s", w.Body.String())
 	}
 	tarball := themeTar(t, map[string]string{"theme.css": okThemeCSS})

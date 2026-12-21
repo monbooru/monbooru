@@ -6,11 +6,13 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
 func (p *Peers) MountProxy(r *http.Request, name string, target *url.URL, base, token, mount string) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
+		Transport: peer.Direct,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Path = strings.TrimPrefix(pr.In.URL.Path, mount)
 			pr.Out.URL.RawPath = strings.TrimPrefix(pr.In.URL.EscapedPath(), mount)

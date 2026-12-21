@@ -20,16 +20,28 @@ const (
 	ConnPaused   = webui.ConnPaused
 )
 
+// Direct carries every call to a peer or a worker. It takes no proxy from the
+// environment, which would be handed their tokens and the images.
+var Direct = direct()
+
+func direct() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	return t
+}
+
 // A backstop for callers with an unbounded context: it must stay above every
 // per-call deadline, or it cuts off a send the peer may still commit. A
 // redirect is not followed, since it could point at any host.
 var Client = &http.Client{
+	Transport:     Direct,
 	Timeout:       15 * time.Second,
 	CheckRedirect: noRedirect,
 }
 
 // SlowClient backs calls whose own deadline outlasts Client's backstop.
 var SlowClient = &http.Client{
+	Transport:     Direct,
 	Timeout:       5 * time.Minute,
 	CheckRedirect: noRedirect,
 }

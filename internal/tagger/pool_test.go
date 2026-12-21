@@ -1257,3 +1257,9 @@ func TestAFirstRefusalOfAWorkerNeverSeenIsLookedAtAgain(t *testing.T) {
 		t.Errorf("after two 401s: %+v, want it down", w)
 	}
 }
+
+func TestCallsToWorkersTakeNoProxyFromTheEnvironment(t *testing.T) {
+	if tr, ok := NewPool("").httpClient.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+		t.Error("the pool's client takes a proxy")
+	}
+}

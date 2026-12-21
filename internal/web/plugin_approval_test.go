@@ -92,6 +92,7 @@ func TestAnUpdateThatAsksForMoreWaitsForEnable(t *testing.T) {
 	_, more, _ := strings.Cut(text, `id="plugin-more"`)
 	more, all, _ := strings.Cut(more, `id="plugin-asks"`)
 	wantIn(t, text, "quality asks for more")
+	wantIn(t, text, "A plugin is a program: read its source and make sure you trust it before you run it.")
 	wantIn(t, more, "run models on your workers")
 	wantIn(t, more, "realesrgan-x4")
 	wantNotIn(t, more, "read the library")
@@ -477,4 +478,10 @@ func TestMonloaderStopsAPluginAsItsRowsDisableDoes(t *testing.T) {
 	w := send(srv, "POST", "/api/v1/install/plugins/nothere/stop", tokens.monloader, nil)
 	mustCode(t, w, http.StatusNotFound)
 	wantIn(t, w.Body.String(), `"code":"not_installed"`)
+}
+
+func TestEnablingAContract1PluginSaysItIsAProgram(t *testing.T) {
+	srv := pluginServer(t)
+	plugintest.Write(t, srv.pluginsDir(), "notes", "contract = 1\n")
+	wantIn(t, send(srv, "GET", "/settings", "", nil).Body.String(), `data-confirm-note="A plugin is a program: read its source and make sure you trust it before you run it."`)
 }

@@ -746,17 +746,17 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
 	rt.free("DELETE "+pluginMountPrefix+"{name}/", s.pluginMount)
 
-	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, true)))
-	rt.free("PUT /api/v1/install/manifest", s.notePeerAddress(s.installAuth(s.installManifestPut, false)))
-	rt.free("PUT /api/v1/install/themes/{name}", s.notePeerAddress(s.installAuth(s.installThemePut, false)))
-	rt.free("POST /api/v1/install/themes/{name}/remove", s.notePeerAddress(s.installAuth(s.installThemeRemove, false)))
-	rt.free("PUT /api/v1/install/plugins/{name}", s.notePeerAddress(s.installAuth(s.installPluginPut, false)))
-	rt.free("POST /api/v1/install/plugins/{name}/remove", s.notePeerAddress(s.installAuth(s.installPluginRemove, false)))
-	rt.free("POST /api/v1/install/plugins/{name}/stop", s.notePeerAddress(s.installAuth(s.installPluginStop, false)))
-	rt.free("PUT /api/v1/install/workers/{worker}/models/{model}/files/{file}", s.notePeerAddress(s.installAuth(s.installModelFile, false)))
-	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/registry", s.notePeerAddress(s.installAuth(s.installModelRegistry, false)))
-	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/check", s.notePeerAddress(s.installAuth(s.installModelCheck, false)))
-	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.notePeerAddress(s.installAuth(s.installModelRemove, false)))
+	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, s.installGetOff)))
+	rt.free("PUT /api/v1/install/manifest", s.notePeerAddress(s.installAuth(s.installManifestPut, s.installManifestPut)))
+	rt.free("PUT /api/v1/install/themes/{name}", s.notePeerAddress(s.installAuth(s.installThemePut, nil)))
+	rt.free("POST /api/v1/install/themes/{name}/remove", s.notePeerAddress(s.installAuth(s.installThemeRemove, nil)))
+	rt.free("PUT /api/v1/install/plugins/{name}", s.notePeerAddress(s.installAuth(s.installPluginPut, nil)))
+	rt.free("POST /api/v1/install/plugins/{name}/remove", s.notePeerAddress(s.installAuth(s.installPluginRemove, nil)))
+	rt.free("POST /api/v1/install/plugins/{name}/stop", s.notePeerAddress(s.installAuth(s.installPluginStop, nil)))
+	rt.free("PUT /api/v1/install/workers/{worker}/models/{model}/files/{file}", s.notePeerAddress(s.installAuth(s.installModelFile, nil)))
+	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/registry", s.notePeerAddress(s.installAuth(s.installModelRegistry, nil)))
+	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/check", s.notePeerAddress(s.installAuth(s.installModelCheck, nil)))
+	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.notePeerAddress(s.installAuth(s.installModelRemove, nil)))
 
 	// A mux of its own so the API subtree takes the read mode. The
 	// methods are spelled out: a bare "/api/v1/" conflicts with "GET /".

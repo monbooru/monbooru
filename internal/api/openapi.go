@@ -119,7 +119,7 @@ func buildSpec(baseURL string) map[string]any {
 					"providers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots monbooru asks the plugin for something through"},
 				}),
 				"InstallState": objectSchema([]string{"allowed"}, map[string]any{
-					"allowed":        map[string]any{"type": "boolean", "description": "false while installs are off on monloader's row; nothing else is sent then"},
+					"allowed":        map[string]any{"type": "boolean", "description": "false while installs are off on monloader's row; only signed and the plugins monloader installed are sent then"},
 					"version":        map[string]any{"type": "string"},
 					"platform":       map[string]any{"type": "string", "description": "GOOS_GOARCH, the key of a plugin's assets"},
 					"themes":         map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallTheme"}},
@@ -1515,7 +1515,7 @@ func buildSpec(baseURL string) map[string]any {
 					map[string]any{
 						"204": map[string]any{"description": "Body: {\"manifest\", \"signature\", \"files\"}, the manifest's bytes, their ed25519 signature and each registry file by its path, base64. Checked with the registry's key built into this release and kept, in memory and on disk, for the installs that follow: a plugin whose plugins/<name>.json lists the archive, a tagger whose files, or an upscaler whose plugin's file, go to the worker first. An installed plugin and a tagger the manifest withdraws are turned off, a plugin it withdraws runs no model, and a manifest newer than the one kept goes on, without files, to every worker online"},
 						"400": resp("invalid_request: not a bundle", "#/components/schemas/Error"),
-						"403": resp("Installs are off, or not monloader's paired token", "#/components/schemas/Error"),
+						"403": resp("Not monloader's paired token, or files sent while installs are off; the manifest alone is taken then, for what it withdraws", "#/components/schemas/Error"),
 						"409": resp("older_manifest: older than the newest manifest taken; stale_manifest: more than 7 days old", "#/components/schemas/Error"),
 						"413": resp("The bundle is over 4 MiB", "#/components/schemas/Error"),
 						"422": resp("bad_manifest: the signature, the format or a file's sha256 does not check", "#/components/schemas/Error"),

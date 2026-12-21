@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/manifest"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -217,4 +219,34 @@ func TestAWithdrawnSelfManagedPluginSaysSoOnItsRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantIn(t, row(), "Withdrawn by the registry.")
+}
+
+func TestAWithdrawalArrivesWithInstallsOff(t *testing.T) {
+	srv, tok := installServer(t, false)
+	_, priv := useTestKey(t, srv)
+	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
+	installPluginFolder(t, srv, "byhand", "command = \"./run.sh\"\n", "cat > /dev/null\n")
+	sum := strings.Repeat("a", 64)
+	if err := os.WriteFile(filepath.Join(srv.pluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv.cfgMu.Lock()
+	srv.cfg.Plugins = []config.PluginConfig{{Name: "simple-edit", Enabled: true}}
+	srv.cfgMu.Unlock()
+	srv.peers.StartManaged(srv.effectivePlugins())
+	defer srv.peers.Stop("simple-edit")
+	waitForManaged(t, srv, "simple-edit", "running")
+	if body := send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(); !strings.Contains(body, `"plugins":[{"name":"simple-edit","state":"running","sha256":"`+sum+`"}]`) {
+		t.Errorf("installs off: %s", body)
+	}
+
+	entry := map[string]string{"plugins/simple-edit.json": "{}"}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, entry)), http.StatusForbidden)
+	withdrawn := manifest.Withdrawn{Kind: "plugins", Name: "simple-edit"}
+	list := signedBundle(t, priv, signedAt, nil, withdrawn)
+	for _, bearer := range []string{tok.handMade, tok.plugin} {
+		mustCode(t, send(srv, "PUT", manifestPath, bearer, list), http.StatusForbidden)
+	}
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, list), http.StatusNoContent)
+	waitForManaged(t, srv, "simple-edit", "stopped")
 }

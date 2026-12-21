@@ -116,7 +116,7 @@ func call(ctx context.Context, name, method, target, token string, body any) (*h
 
 // streamClient has no limit on the whole of an answer: its caller has one on
 // the start, and the browser that reads the rest sets the pace.
-var streamClient = &http.Client{CheckRedirect: peer.Client.CheckRedirect}
+var streamClient = &http.Client{Transport: peer.Direct, CheckRedirect: peer.Client.CheckRedirect}
 
 func callWith(client *http.Client, ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
 	var sent io.Reader

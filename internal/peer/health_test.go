@@ -63,3 +63,11 @@ func TestHealthAPIMismatchAgainstThisSide(t *testing.T) {
 		}
 	}
 }
+
+func TestCallsToPeersTakeNoProxyFromTheEnvironment(t *testing.T) {
+	for name, c := range map[string]*http.Client{"Client": Client, "SlowClient": SlowClient} {
+		if tr, ok := c.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+			t.Errorf("%s takes a proxy", name)
+		}
+	}
+}

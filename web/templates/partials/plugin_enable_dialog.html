@@ -3,6 +3,7 @@
       hx-on::after-request="this.closest('dialog').close()">
   <p class="dlg-title">{{if .More}}{{.Name}} asks for more{{else}}Enable {{.Name}}{{end}}{{template "webui/dialog_x"}}</p>
   {{with .About}}<p class="field-hint">{{.}}</p>{{end}}
+  <p class="field-hint">A plugin is a program: read its source and make sure you trust it before you run it.</p>
   {{with .More}}<div id="plugin-more">{{template "partials/plugin_asks.html" .}}</div>
   <p class="field-hint">In all, with what you approved before:</p>{{end}}
   <div id="plugin-asks">{{template "partials/plugin_asks.html" .All}}</div>

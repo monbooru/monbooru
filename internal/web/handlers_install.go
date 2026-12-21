@@ -42,9 +42,9 @@ const maxThemeTar = 1 << 20
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 
-// installAuth admits monloader's paired token while the switch is on.
-// offRead answers that token's GET with {"allowed": false} while it is off.
-func (s *Server) installAuth(next http.HandlerFunc, offRead bool) http.HandlerFunc {
+// installAuth admits monloader's paired token while the switch is on, and to
+// off, when there is one, while it is not.
+func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.cfgSnapshot()
 		if !api.CORSOK(w, r, cfg) {
@@ -62,14 +62,18 @@ func (s *Server) installAuth(next http.HandlerFunc, offRead bool) http.HandlerFu
 		switch {
 		case tok == nil || tok.Paired != monloader.App:
 			contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "only the paired monloader installs")
-		case !cfg.Monloader.AllowInstall && offRead:
-			contract.WriteJSON(w, http.StatusOK, map[string]bool{"allowed": false})
+		case !cfg.Monloader.AllowInstall && off != nil:
+			off(w, r)
 		case !cfg.Monloader.AllowInstall:
-			contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "installs are off on monloader's row in Settings -> Plugins")
+			installsOff(w)
 		default:
 			next(w, r)
 		}
 	}
+}
+
+func installsOff(w http.ResponseWriter) {
+	contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "installs are off on monloader's row in Settings -> Plugins")
 }
 
 type installWorker struct {
@@ -100,6 +104,13 @@ func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
 	contract.WriteJSON(w, http.StatusOK, v)
 }
 
+// installGetOff lists the plugins monloader installed before the switch went
+// off, so it goes on passing the manifest that may withdraw them.
+func (s *Server) installGetOff(w http.ResponseWriter, _ *http.Request) {
+	byHand := func(p contract.InstallPlugin) bool { return p.SHA256 == "" }
+	contract.WriteJSON(w, http.StatusOK, map[string]any{"allowed": false, "signed": true, "plugins": slices.DeleteFunc(s.installPlugins(), byHand)})
+}
+
 const maxBundle = 4 << 20
 
 const staleManifest = "the registry's signed list is more than 7 days old"
@@ -114,6 +125,9 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
+		return
+	case len(b.Files) > 0 && !s.cfgSnapshot().Monloader.AllowInstall:
+		installsOff(w)
 		return
 	}
 	switch newer, err := s.signed.Accept(b); {
