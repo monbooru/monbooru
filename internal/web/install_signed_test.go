@@ -67,7 +67,6 @@ const manifestPath = "/api/v1/install/manifest"
 
 func TestAPluginOnlyTheSignedManifestListsInstallsDisabled(t *testing.T) {
 	srv, tok := installServer(t, true)
-	listing(t, nil)
 	pub, priv := useTestKey(t, srv)
 	archive := pluginTarGz(t, goodPlugin...)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusUnprocessableEntity)
@@ -115,7 +114,6 @@ func TestAManifestThatDoesNotCheckIsRefused(t *testing.T) {
 
 func TestAPluginTheSignedManifestDoesNotVouchForIsRefused(t *testing.T) {
 	srv, tok := installServer(t, true)
-	listing(t, nil)
 	_, priv := useTestKey(t, srv)
 	archive := pluginTarGz(t, goodPlugin...)
 	other := pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/extra", body: "x", mode: 0o644})...)
@@ -140,19 +138,8 @@ func TestAPluginTheSignedManifestDoesNotVouchForIsRefused(t *testing.T) {
 		}
 	}
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, at.Add(time.Minute), nil)), http.StatusNoContent)
-	listing(t, map[string][]byte{"simple-edit": archive})
+	listing(t, srv, map[string][]byte{"simple-edit": archive})
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-}
-
-func TestAWithdrawalWinsOverTheReleasesOwnList(t *testing.T) {
-	srv, tok := installServer(t, true)
-	archive := pluginTarGz(t, goodPlugin...)
-	listing(t, map[string][]byte{"simple-edit": archive})
-	_, priv := useTestKey(t, srv)
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "simple-edit"})), http.StatusNoContent)
-	if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"withdrawn"`) {
-		t.Errorf("a withdrawn plugin the release lists: %d %s", w.Code, w.Body.String())
-	}
 }
 
 func TestTheInstallStateSaysItTakesTheSignedManifest(t *testing.T) {
@@ -262,14 +249,13 @@ func TestAManifestMoreThanAWeekOldIsRefused(t *testing.T) {
 
 func TestAStaleKeptManifestNoLongerVouchesForAPlugin(t *testing.T) {
 	srv, tok := installServer(t, true)
-	listing(t, nil)
 	pub, priv := useTestKey(t, srv)
 	archive := pluginTarGz(t, goodPlugin...)
 	keepStale(t, srv, pub, priv, map[string]string{"plugins/simple-edit.json": pluginJSON(archive)})
 	if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"stale_manifest"`) {
 		t.Errorf("a plugin only a stale manifest lists: %d %s", w.Code, w.Body.String())
 	}
-	listing(t, map[string][]byte{"simple-edit": archive})
+	listing(t, srv, map[string][]byte{"simple-edit": archive})
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 }
 

@@ -766,6 +766,7 @@
             <td class="stack-head">
               <strong>{{$r.Name}}</strong>
               {{if and $r.Installed (not $r.Supported)}}<span class="status-badge status-off" title="Not in the catalog">not in catalog</span>{{end}}
+              {{if $r.Legacy}}<span class="status-badge status-warn tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Install it again from monloader's Registry.">legacy</span>{{end}}
               {{if or $r.Description $r.Size}}<div class="field-hint tagger-row-desc">{{$r.Description}}{{if $r.Size}}{{if $r.Description}} · {{end}}<span class="tagger-row-size">{{humanBytes $r.Size}}</span>{{end}}</div>{{end}}
             </td>
             <td data-label="Status">

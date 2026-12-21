@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -32,11 +31,6 @@ const (
 	maxPluginArchive  = 64 << 20
 	maxPluginUnpacked = 256 << 20
 )
-
-// listedPlugins is what this release lists for this platform.
-var listedPlugins = func() map[string]contract.PluginAsset {
-	return registry.Listed(registry.FS, runtime.GOOS+"_"+runtime.GOARCH)
-}
 
 type unpackedFile struct {
 	data []byte
@@ -144,18 +138,16 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a plugin can take", name))
 		return
 	}
-	listed, inRelease := listedPlugins()[name]
 	signed, unsigned := s.signed.Plugin(name, runtime.GOOS+"_"+runtime.GOARCH)
 	switch {
 	case errors.Is(unsigned, manifest.ErrWithdrawn):
 		contract.WriteError(w, http.StatusUnprocessableEntity, "withdrawn", "the registry withdrew "+name)
 		return
-	case inRelease:
 	case errors.Is(unsigned, manifest.ErrStale):
 		contract.WriteError(w, http.StatusUnprocessableEntity, "stale_manifest", staleManifest)
 		return
 	case unsigned != nil:
-		contract.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin this release or the registry's signed manifest lists for this platform")
+		contract.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin the registry's signed manifest lists for this platform")
 		return
 	}
 	if p, ok := s.effective(name); s.peers.State(name) == "running" && (!ok || !p.Contract2() || !p.Enabled) {
@@ -169,10 +161,8 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := sha256.Sum256(data)
 	got := hex.EncodeToString(sum[:])
-	byRelease := inRelease && got == listed.SHA256
-	byManifest := unsigned == nil && got == signed.SHA256 && int64(len(data)) == signed.Size
-	if !byRelease && !byManifest {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "hash_mismatch", "the archive is not the one this release or the registry's signed manifest lists")
+	if got != signed.SHA256 || int64(len(data)) != signed.Size {
+		contract.WriteError(w, http.StatusUnprocessableEntity, "hash_mismatch", "the archive is not the one the registry's signed manifest lists")
 		return
 	}
 	files, err := unpackPlugin(name, data)

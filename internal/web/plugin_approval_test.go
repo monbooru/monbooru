@@ -374,7 +374,7 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 	}
 	update := func(toml string) []byte {
 		archive := pluginTarGz(t, pluginEntry{name: "quality/", mode: 0o755}, pluginEntry{name: "quality/plugin.toml", body: toml, mode: 0o644})
-		listing(t, map[string][]byte{"quality": archive})
+		listing(t, srv, map[string][]byte{"quality": archive})
 		return archive
 	}
 

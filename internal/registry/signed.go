@@ -167,3 +167,15 @@ func (s *Signed) model(name string) map[string][]byte {
 	}
 	return files
 }
+
+// pluginAsset reads a registry plugins/<name>.json for one platform's asset.
+func pluginAsset(data []byte, platform string) (contract.PluginAsset, bool) {
+	var p struct {
+		Assets map[string]contract.PluginAsset `json:"assets"`
+	}
+	if json.Unmarshal(data, &p) != nil {
+		return contract.PluginAsset{}, false
+	}
+	a, ok := p.Assets[platform]
+	return a, ok && a.SHA256 != "" && a.Size > 0
+}

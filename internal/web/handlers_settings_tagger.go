@@ -37,6 +37,7 @@ type taggerRow struct {
 	ConfidenceThreshold float64
 	ConfigSummary       string
 	Differs             bool
+	Legacy              bool
 	Installed           bool
 	Supported           bool
 	Gated               bool
@@ -94,6 +95,7 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		ConfidenceThreshold: t.ConfidenceThreshold,
 		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
 		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
+		Legacy:              entry != nil && entry.Legacy,
 		Installed:           true,
 		DeleteLines:         lines,
 	}

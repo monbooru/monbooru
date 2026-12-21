@@ -263,3 +263,21 @@ func TestTheTaggerTableListsTheInstalledOnesAloneWithMonloader(t *testing.T) {
 	wantIn(t, body, `<a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get models in monloader's Registry ↗</a>`)
 	wantNotIn(t, body, "Get taggers in monloader")
 }
+
+func TestATaggerOnTheWorkersLegacyFilesIsMarked(t *testing.T) {
+	srv := newTestServer(t)
+	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.2.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+		Models:  []worker.Model{{Name: "joytag", Kind: worker.KindTagger, Digest: "a", Ready: true}, {Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "b", Ready: true}},
+		Catalog: []worker.CatalogEntry{{Name: "joytag", Legacy: true}, {Name: "wd-swinv2"}}}
+	w := httptest.NewServer(f)
+	t.Cleanup(w.Close)
+	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: w.URL, Token: "tok"})
+	body := do(srv, "GET", "/settings").Body.String()
+	if n := strings.Count(body, `class="status-badge status-warn tagger-legacy"`); n != 1 {
+		t.Fatalf("%d legacy marks, want joytag's alone", n)
+	}
+	_, row, _ := strings.Cut(body, "<strong>joytag</strong>")
+	if row, _, _ = strings.Cut(row, "</tr>"); !strings.Contains(row, "tagger-legacy") {
+		t.Errorf("the legacy mark is not on joytag's row")
+	}
+}

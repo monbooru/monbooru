@@ -87,20 +87,18 @@ type installWorker struct {
 }
 
 type installView struct {
-	Allowed       bool                            `json:"allowed"`
-	Version       string                          `json:"version"`
-	Platform      string                          `json:"platform"`
-	Themes        []contract.InstallTheme         `json:"themes"`
-	Plugins       []contract.InstallPlugin        `json:"plugins"`
-	ListedPlugins map[string]contract.PluginAsset `json:"listed_plugins"`
-	Signed        bool                            `json:"signed"`
-	Workers       []installWorker                 `json:"workers"`
+	Allowed  bool                     `json:"allowed"`
+	Version  string                   `json:"version"`
+	Platform string                   `json:"platform"`
+	Themes   []contract.InstallTheme  `json:"themes"`
+	Plugins  []contract.InstallPlugin `json:"plugins"`
+	Signed   bool                     `json:"signed"`
+	Workers  []installWorker          `json:"workers"`
 }
 
 func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
 	v := installView{Allowed: true, Version: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH,
-		Themes: s.installThemes(), Plugins: s.installPlugins(), ListedPlugins: map[string]contract.PluginAsset{}, Signed: true, Workers: s.installWorkers()}
-	maps.Copy(v.ListedPlugins, listedPlugins())
+		Themes: s.installThemes(), Plugins: s.installPlugins(), Signed: true, Workers: s.installWorkers()}
 	contract.WriteJSON(w, http.StatusOK, v)
 }
 

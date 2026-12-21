@@ -119,14 +119,13 @@ func buildSpec(baseURL string) map[string]any {
 					"providers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The slots monbooru asks the plugin for something through"},
 				}),
 				"InstallState": objectSchema([]string{"allowed"}, map[string]any{
-					"allowed":        map[string]any{"type": "boolean", "description": "false while installs are off on monloader's row; only signed and the plugins monloader installed are sent then"},
-					"version":        map[string]any{"type": "string"},
-					"platform":       map[string]any{"type": "string", "description": "GOOS_GOARCH, the key of a plugin's assets"},
-					"themes":         map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallTheme"}},
-					"plugins":        map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallPlugin"}},
-					"listed_plugins": map[string]any{"type": "object", "description": "The plugins this release lists for this platform, by name", "additionalProperties": map[string]any{"$ref": "#/components/schemas/PluginAsset"}},
-					"signed":         map[string]any{"type": "boolean", "description": "true: an install may also rest on the registry's signed manifest passed with PUT /install/manifest"},
-					"workers":        map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallWorker"}},
+					"allowed":  map[string]any{"type": "boolean", "description": "false while installs are off on monloader's row; only signed and the plugins monloader installed are sent then"},
+					"version":  map[string]any{"type": "string"},
+					"platform": map[string]any{"type": "string", "description": "GOOS_GOARCH, the key of a plugin's assets"},
+					"themes":   map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallTheme"}},
+					"plugins":  map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallPlugin"}},
+					"signed":   map[string]any{"type": "boolean", "description": "true: an install rests on the registry's signed manifest passed with PUT /install/manifest"},
+					"workers":  map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/InstallWorker"}},
 				}),
 				"InstallTheme": objectSchema(nil, map[string]any{
 					"name":    map[string]any{"type": "string"},
@@ -1505,7 +1504,7 @@ func buildSpec(baseURL string) map[string]any {
 				"get": op("Read what monloader may install here", "installState",
 					nil,
 					map[string]any{
-						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, listed_plugins and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
+						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, signed and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
 						"403": resp("Any token but monloader's paired one: install_not_allowed", "#/components/schemas/Error"),
 					}),
 			},
@@ -1533,13 +1532,13 @@ func buildSpec(baseURL string) map[string]any {
 					}),
 			},
 			"/install/plugins/{name}": map[string]any{
-				"put": op("Install a plugin this release or the signed manifest lists", "installPlugin",
+				"put": op("Install a plugin the signed manifest lists", "installPlugin",
 					[]map[string]any{pathParam("name", "The plugin's name, as the registry names it")},
 					map[string]any{
 						"204": map[string]any{"description": "Unpacked into the plugins folder through a temporary folder, the top folder taken off; not enabled. What the folder held beyond the files of its last archive is kept. One whose plugin.toml is refused reads failing in GET /install, with the reason, and can be removed"},
 						"409": resp("running: the plugin runs; read_only: the plugins folder cannot be written", "#/components/schemas/Error"),
 						"413": resp("The archive is over 64 MiB", "#/components/schemas/Error"),
-						"422": resp("not_listed: no asset of this release or of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: only the kept manifest lists it and it is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked", "#/components/schemas/Error"),
+						"422": resp("not_listed: no asset of the kept signed manifest for this platform; withdrawn: the manifest withdraws it; stale_manifest: the kept manifest is more than 7 days old; hash_mismatch: not the listed archive; bad_archive: a link, a path leaving the folder, a name twice, a name both a file and a folder, no plugin.toml, or over 256 MiB unpacked", "#/components/schemas/Error"),
 					}),
 			},
 			"/install/plugins/{name}/remove": map[string]any{

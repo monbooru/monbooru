@@ -87,7 +87,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 	w = send(srv, "GET", "/api/v1/install", tok.monloader, nil)
 	mustCode(t, w, http.StatusOK)
 	var v installView
-	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || !v.Allowed || v.Version == "" || !strings.Contains(v.Platform, "_") || len(v.Themes) < 2 || v.ListedPlugins == nil {
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || !v.Allowed || v.Version == "" || !strings.Contains(v.Platform, "_") || len(v.Themes) < 2 || !v.Signed {
 		t.Errorf("answer = %s (%v)", w.Body.String(), err)
 	}
 }

@@ -17,10 +17,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/shared/manifest"
 	"github.com/monbooru/monbooru/internal/shared/pairing"
 )
 
@@ -64,18 +65,20 @@ func pluginZip(t *testing.T, entries ...pluginEntry) []byte {
 	return buf.Bytes()
 }
 
-func listing(t *testing.T, archives map[string][]byte) {
+func listing(t *testing.T, srv *Server, archives map[string][]byte) {
 	t.Helper()
-	old := listedPlugins
-	listedPlugins = func() map[string]contract.PluginAsset {
-		out := map[string]contract.PluginAsset{}
-		for name, data := range archives {
-			sum := sha256.Sum256(data)
-			out[name] = contract.PluginAsset{URL: "https://github.com/x", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
-		}
-		return out
+	_, priv := useTestKey(t, srv)
+	files := map[string]string{}
+	for name, data := range archives {
+		files["plugins/"+name+".json"] = pluginJSON(data)
 	}
-	t.Cleanup(func() { listedPlugins = old })
+	var b manifest.Bundle
+	if err := json.Unmarshal(signedBundle(t, priv, time.Now().UTC().Truncate(time.Second), files), &b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.signed.Accept(b); err != nil {
+		t.Fatal(err)
+	}
 }
 
 var goodPlugin = []pluginEntry{
@@ -88,7 +91,7 @@ func TestAListedPluginIsUnpackedAndLeftDisabled(t *testing.T) {
 	for form, archive := range map[string][]byte{"tar.gz": pluginTarGz(t, goodPlugin...), "zip": pluginZip(t, goodPlugin[1:]...)} {
 		t.Run(form, func(t *testing.T) {
 			srv, tok := installServer(t, true)
-			listing(t, map[string][]byte{"simple-edit": archive})
+			listing(t, srv, map[string][]byte{"simple-edit": archive})
 			mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 			dir := filepath.Join(srv.pluginsDir(), "simple-edit")
 			if _, err := os.Stat(filepath.Join(dir, "plugin.toml")); err != nil {
@@ -112,7 +115,7 @@ func TestAListedPluginIsUnpackedAndLeftDisabled(t *testing.T) {
 func TestAPluginInstalledAgainLandsDisabled(t *testing.T) {
 	srv, tok := installServer(t, true)
 	archive := pluginTarGz(t, goodPlugin...)
-	listing(t, map[string][]byte{"simple-edit": archive})
+	listing(t, srv, map[string][]byte{"simple-edit": archive})
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 	_ = srv.setPluginEnabled("simple-edit", true)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
@@ -138,7 +141,7 @@ func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 	}
 	for _, body := range []string{"one", "two"} {
 		archive := pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/notes.txt", body: body, mode: 0o644})...)
-		listing(t, map[string][]byte{"simple-edit": archive})
+		listing(t, srv, map[string][]byte{"simple-edit": archive})
 		mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 		sum := sha256.Sum256(archive)
 		if got, want := of(), map[string]string{"by-hand": "", "simple-edit": hex.EncodeToString(sum[:])}; !maps.Equal(got, want) {
@@ -159,7 +162,7 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 		"a file and a folder": pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/a", body: "x", mode: 0o644},
 			pluginEntry{name: "simple-edit/a/b", body: "x", mode: 0o644})...),
 	}
-	listing(t, map[string][]byte{"simple-edit": good})
+	listing(t, srv, map[string][]byte{"simple-edit": good})
 	if w := send(srv, "PUT", "/api/v1/install/plugins/other", tok.monloader, unlisted); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "not_listed") {
 		t.Errorf("unlisted: %d %s", w.Code, w.Body.String())
 	}
@@ -167,7 +170,7 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 		t.Errorf("another archive: %d %s", w.Code, w.Body.String())
 	}
 	for name, archive := range bad {
-		listing(t, map[string][]byte{"simple-edit": archive})
+		listing(t, srv, map[string][]byte{"simple-edit": archive})
 		if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"bad_archive"`) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
@@ -178,11 +181,11 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/monbooru", tok.monloader, good), http.StatusUnprocessableEntity)
 }
 
-func TestTheAnswerListsTheReleasesPlugins(t *testing.T) {
+func TestTheAnswerListsNoPluginOfItsOwn(t *testing.T) {
 	srv, tok := installServer(t, true)
-	listing(t, map[string][]byte{"simple-edit": []byte("x")})
 	w := send(srv, "GET", "/api/v1/install", tok.monloader, nil)
-	wantIn(t, w.Body.String(), `"listed_plugins":{"simple-edit":{"url":"https://github.com/x","size":1,"sha256":"`)
+	wantIn(t, w.Body.String(), `"signed":true`)
+	wantNotIn(t, w.Body.String(), "listed_plugins")
 }
 
 func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
@@ -207,7 +210,7 @@ func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
 func TestAPluginItsManifestRefusesIsListedFailingAndRemoved(t *testing.T) {
 	srv, tok := installServer(t, true)
 	future := pluginTarGz(t, goodPlugin[0], pluginEntry{name: "simple-edit/plugin.toml", body: "command = \"./simple-edit\"\ncontract = 99\n", mode: 0o644}, goodPlugin[2])
-	listing(t, map[string][]byte{"simple-edit": future})
+	listing(t, srv, map[string][]byte{"simple-edit": future})
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, future), http.StatusNoContent)
 	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"plugins":[{"name":"simple-edit","state":"failing","reason":"it needs plugin contract 99, this monbooru speaks 2","sha256":"`)
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/simple-edit/remove", tok.monloader, nil), http.StatusNoContent)
@@ -219,7 +222,7 @@ func TestAPluginItsManifestRefusesIsListedFailingAndRemoved(t *testing.T) {
 func TestAPluginArchiveWithoutAManifestIsRefused(t *testing.T) {
 	srv, tok := installServer(t, true)
 	bare := pluginTarGz(t, goodPlugin[0], goodPlugin[2])
-	listing(t, map[string][]byte{"simple-edit": bare})
+	listing(t, srv, map[string][]byte{"simple-edit": bare})
 	if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, bare); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"bad_archive"`) || !strings.Contains(w.Body.String(), "plugin.toml") {
 		t.Errorf("no plugin.toml: %d %s", w.Code, w.Body.String())
 	}
@@ -351,7 +354,7 @@ func TestAnInstallKeepsWhatThePluginPutInItsFolder(t *testing.T) {
 func TestAnInstallOverAFolderPutByHandKeepsItsFiles(t *testing.T) {
 	srv, tok := installServer(t, true)
 	archive := pluginTarGz(t, goodPlugin...)
-	listing(t, map[string][]byte{"simple-edit": archive})
+	listing(t, srv, map[string][]byte{"simple-edit": archive})
 	dir := installPluginFolder(t, srv, "simple-edit", "command = \"./old\"\n", "")
 	mustWriteFile(t, filepath.Join(dir, "credentials.json"), []byte("{}"), 0o600)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
