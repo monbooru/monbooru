@@ -392,6 +392,7 @@ func (s *Server) Handler() http.Handler {
 	h = s.setupMiddleware(h)
 	h = s.sessions.Gate(h, sessionCookie, s.authEnabled, isOpenPath)
 	h = s.hostMiddleware(h)
+	h = sameOriginFrames(h)
 	h = loggingMiddleware(h)
 
 	return h

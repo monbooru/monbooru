@@ -47,7 +47,7 @@
       </div>
     </dialog>
 {{end}}
-{{define "new_token"}}<div hx-swap-oob="beforeend:#new-token"><p class="field-hint"><strong>{{.Name}}</strong></p>{{template "webui/token_created" .}}</div>{{end}}
+{{define "new_token"}}<div hx-swap-oob="beforeend:#new-token"><div data-token="{{.ID}}"><p class="field-hint"><strong>{{.Name}}</strong></p>{{template "webui/token_created" .}}</div></div>{{end}}
 {{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here.{{with .Registry}} Install it from <a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.{{end}}</div>{{end}}
 {{define "settings.html"}}
 {{template "layout_head" .}}
@@ -707,6 +707,11 @@
   if (location.hash === '#themes') {
     window.addEventListener('load', function() { document.getElementById('themes').scrollIntoView(); });
   }
+  if (location.hash === '#plugins-monloader') {
+    document.querySelector('#plugins-monloader .pl-more').open = true;
+    openPluginRows.push('monloader');
+    window.addEventListener('load', function() { document.getElementById('plugins-monloader').scrollIntoView(); });
+  }
   </script>
 
   <section id="workers" class="settings-section">
@@ -766,7 +771,7 @@
             <td class="stack-head">
               <strong>{{$r.Name}}</strong>
               {{if and $r.Installed (not $r.Supported)}}<span class="status-badge status-off" title="Not in the catalog">not in catalog</span>{{end}}
-              {{if $r.Legacy}}<span class="status-badge status-warn tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Install it again from monloader's Registry.">legacy</span>{{end}}
+              {{if $r.Legacy}}<span class="status-badge status-warn tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Update it from monloader's Registry.">legacy</span>{{end}}
               {{if or $r.Description $r.Size}}<div class="field-hint tagger-row-desc">{{$r.Description}}{{if $r.Size}}{{if $r.Description}} · {{end}}<span class="tagger-row-size">{{humanBytes $r.Size}}</span>{{end}}</div>{{end}}
             </td>
             <td data-label="Status">
@@ -1141,11 +1146,19 @@
           <button type="submit">Create token</button>
         </form>
         <div id="new-token"></div>
+        <script>
+        document.body.addEventListener('htmx:load', function(e) {
+          if (e.detail.elt.id !== 'auth-tokens') return;
+          document.querySelectorAll('#new-token [data-token]').forEach(function(shown) {
+            if (!document.getElementById('token-scopes-' + shown.dataset.token)) shown.remove();
+          });
+        });
+        </script>
       </div>
     </div>
     <div class="settings-sub" style="margin-top:16px">
       <h4>Danbooru compatible endpoint</h4>
-      <p class="field-hint">For apps such as LoliSnatcher or Boorusama. Add an address as a Danbooru site, login and API key can stay empty.</p>
+      <p class="field-hint">For apps such as LoliSnatcher or Boorusama. Turn a gallery on, then add its address as a Danbooru site; login and API key can stay empty.</p>
       {{template "partials/booru_endpoints.html" (dict "View" .BooruEndpoints)}}
     </div>
   </section>
@@ -1433,18 +1446,24 @@
   var drafts = [];
   var savedForm = null;
   function draftKey(form) { return form.id || form.getAttribute('hx-post'); }
+  function draftForms(root) {
+    var forms = Array.from(root.querySelectorAll('form'));
+    var outer = root.closest('form');
+    if (outer) forms.unshift(outer);
+    return forms;
+  }
   function holdDrafts(root) {
-    root.querySelectorAll('form').forEach(function(form) {
+    draftForms(root).forEach(function(form) {
       var key = draftKey(form);
       drafts = drafts.filter(function(d) { return d.key !== key; });
       if (form === savedForm || form.closest('dialog')) return;
-      Array.from(form.elements).filter(fieldChanged).forEach(function(el) {
+      Array.from(form.elements).filter(function(el) { return root.contains(el) && fieldChanged(el); }).forEach(function(el) {
         drafts.push({key: key, name: el.name, value: el.value, box: 'defaultChecked' in el && /checkbox|radio/.test(el.type), checked: el.checked});
       });
     });
   }
   function restoreDrafts(root) {
-    root.querySelectorAll('form').forEach(function(form) {
+    draftForms(root).forEach(function(form) {
       var key = draftKey(form);
       drafts.filter(function(d) { return d.key === key; }).forEach(function(d) {
         var el = Array.from(form.elements).find(function(el) { return el.name === d.name && (!d.box || el.value === d.value); });
@@ -1468,6 +1487,13 @@
     });
   }
   document.body.addEventListener('settings-changed', function(e) { refreshBlocks(e.detail.blocks); });
+  var jobFinishedAt = null;
+  document.body.addEventListener('htmx:afterSettle', function(e) {
+    if (!e.detail.elt || e.detail.elt.id !== 'job-status') return;
+    var at = e.detail.elt.dataset.finishedAt || '';
+    if (jobFinishedAt !== null && at && at !== jobFinishedAt) refreshBlocks(['schedule-status']);
+    jobFinishedAt = at;
+  });
   document.body.addEventListener('htmx:beforeSwap', function(e) {
     var elt = e.detail.requestConfig && e.detail.requestConfig.elt;
     savedForm = elt && elt.tagName === 'FORM' && !/flash-err/.test(e.detail.xhr.responseText) ? elt : null;

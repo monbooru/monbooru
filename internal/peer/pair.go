@@ -111,7 +111,7 @@ func Grant(c *config.Config, req Req, tok apitoken.Token) {
 		if c.EnvPinned("monloader.api_token") == "" {
 			c.Monloader.APIToken = req.PeerToken
 		}
-		c.Monloader.Paused = false
+		c.Monloader.Paused, c.Monloader.AllowInstall = false, false
 		return
 	}
 	p := c.FindPlugin(req.App)

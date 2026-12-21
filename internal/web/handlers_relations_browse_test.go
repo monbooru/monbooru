@@ -359,6 +359,17 @@ func TestAddRelationPost_ForcedUnknownTypeClearsNothing(t *testing.T) {
 	}
 }
 
+func TestAddRelationPost_AnUnknownImageIsNamed(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedImage(t, srv, "a.png", 10, 10)
+	w := postForm(t, srv, "/relations/add", url.Values{
+		"a": {strconv.FormatInt(id, 10)}, "b": {"999999"}, "type": {"duplicate"},
+	})
+	mustCode(t, w, http.StatusOK)
+	wantIn(t, w.Body.String(), "No image #999999 in this gallery.")
+	wantNotIn(t, w.Body.String(), "FOREIGN KEY")
+}
+
 func TestLayOutDerivatives_ColumnCentres(t *testing.T) {
 
 	g := layOutDerivatives([]int64{1, 2, 3, 4}, map[int64][]int64{2: {1}, 3: {1}, 4: {1}})

@@ -41,8 +41,17 @@
   #footer-left .footer-sep-strong { display: none; }
   .footer-gallery { margin-right: 5px; }
 }
+@media (max-width: 374px) { span.footer-gallery { display: none; } }
 
 @media (max-width: 1339px) { #peer-light .peer-light-long { display: none; } }
+/* The long forms go before the footer takes a second line. */
+@media (max-width: 1279px) {
+  .footer-rating-label, #footer-right > .footer-wide:has(> #footer-version, > #footer-shortcuts) { display: none; }
+}
+@media (max-width: 1023px) {
+  #footer-left .footer-wide, #footer-right > .footer-wide, #footer-right > .footer-peer-sep { display: none; }
+  #peer-light { font-size: 0; gap: 0; }
+}
 
 .footer-gallery { color: var(--link); }
 button.footer-gallery, button.footer-rating-link {
@@ -1311,6 +1320,7 @@ dialog select { max-width: 100%; }
 .annotation-box.ann-highlight .annotation-body { display: block; }
 .annotation-entry { cursor: help; display: flex; align-items: baseline; gap: 1ch; }
 .annotation-entry > :not(.meta-annotation-body) { flex: none; }
+.meta-table tr:has(> th) td:has(.annotation-entry) { flex: 1 1 auto; width: 0; min-width: 0; }
 .operator-annotation-list { margin-top: 8px; margin-left: 12px; }
 
 .detail-commentary {
@@ -2369,7 +2379,12 @@ dialog:focus-visible { outline: none; }
 
 .cat-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .cat-action-spacer { visibility: hidden; }
-@media (max-width: 600px) { .cat-action-spacer { display: none; } }
+@media (max-width: 600px) {
+  .cat-action-spacer, .cat-table .cat-hex { display: none; }
+  .cat-actions .btn-sm, .cat-row-name .field-hint { white-space: nowrap; }
+  .cat-row-name { overflow-wrap: anywhere; }
+  .cat-table tr > :last-child { width: 1%; }
+}
 
 .cat-order-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .cat-table .cat-grip { width: 1%; text-align: center; }

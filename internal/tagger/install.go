@@ -40,6 +40,21 @@ func (p *Pool) Reread(ctx context.Context, name string, limit time.Duration) {
 
 func ReadingWeights(m worker.Model) bool { return !m.Ready && m.Reason == reasonReading }
 
+func (p *Pool) workerModel(name, model string) (worker.Model, *poolWorker, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	w := p.find(name)
+	if w == nil {
+		return worker.Model{}, nil, fmt.Errorf("no worker %s", name)
+	}
+	all := slices.Concat(w.cache.Models, w.cache.Others)
+	i := slices.IndexFunc(all, func(m worker.Model) bool { return m.Name == model })
+	if i < 0 {
+		return worker.Model{}, nil, fmt.Errorf("%s does not hold %s", name, model)
+	}
+	return all[i], w, nil
+}
+
 func (p *Pool) find(name string) *poolWorker {
 	i := slices.IndexFunc(p.workers, func(w *poolWorker) bool { return w.def.Name == name })
 	if i < 0 {
@@ -77,21 +92,28 @@ func (p *Pool) Failing(name, model string) string {
 	return ""
 }
 
-// CheckModel runs picture through model on the named worker alone.
+// readingPoll is how often a check asks again whether a worker has read the
+// weights of the model it checks.
+var readingPoll = time.Second
+
+// CheckModel runs picture through model on the named worker alone, once the
+// worker has read its weights.
 func (p *Pool) CheckModel(ctx context.Context, name, model string, picture image.Image) error {
+	m, w, err := p.workerModel(name, model)
+	for err == nil && ReadingWeights(m) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(readingPoll):
+		}
+		p.Reread(ctx, name, readingPoll)
+		m, w, err = p.workerModel(name, model)
+	}
+	if err != nil {
+		return err
+	}
 	p.mu.Lock()
-	w := p.find(name)
-	if w == nil {
-		p.mu.Unlock()
-		return fmt.Errorf("no worker %s", name)
-	}
-	all := slices.Concat(w.cache.Models, w.cache.Others)
-	i := slices.IndexFunc(all, func(m worker.Model) bool { return m.Name == model })
-	if i < 0 {
-		p.mu.Unlock()
-		return fmt.Errorf("%s does not hold %s", name, model)
-	}
-	m, client := all[i], w.client
+	client := w.client
 	p.mu.Unlock()
 	if !m.Ready {
 		return errors.New(m.Reason)

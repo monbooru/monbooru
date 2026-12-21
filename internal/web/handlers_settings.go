@@ -757,7 +757,7 @@ func (s *Server) settingsTokenCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("HX-Trigger", "token-created")
 	writeInlineFlash(w, "ok", "Token "+name+" created.")
-	s.renderTemplate(w, "new_token", map[string]any{"Name": name, "Token": secret})
+	s.renderTemplate(w, "new_token", map[string]any{"ID": tok.ID, "Name": name, "Token": secret})
 	s.renderAuthTokensOOB(w, r)
 }
 

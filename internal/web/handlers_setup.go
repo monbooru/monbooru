@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/desktop"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -162,6 +163,13 @@ func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, f := range s.desktopHook().Apply(form.Menu, form.Autostart) {
 		logx.Warnf("setup: could not write %s", f)
+	}
+	if cx := s.get(s.defaultGallery()); cx != nil && !cx.Degraded {
+		if err := s.jobs.Start(models.JobTypeSync, cx.Name); err != nil {
+			logx.Warnf("setup: could not sync %s: %v", cx.Name, err)
+		} else {
+			s.goSync(cx)
+		}
 	}
 	logx.Infof("setup: done, reachable from %s", map[bool]string{true: "the network", false: "this computer"}[!desktop.IsLoopbackAddr(bind)])
 	http.Redirect(w, r, "/", http.StatusSeeOther)

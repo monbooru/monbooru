@@ -441,6 +441,13 @@ func (s *Server) addRelationPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	for _, id := range []int64{a, b} {
+		if !s.imageExists(id) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			flashStatus(w, http.StatusOK, fmt.Sprintf("No image #%d in this gallery.", id))
+			return
+		}
+	}
 	if r.FormValue("direction") == "ba" {
 		a, b = b, a
 	}

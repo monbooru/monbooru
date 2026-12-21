@@ -132,9 +132,14 @@ func (s *Server) monloaderRow() pluginRowView {
 	paused, allow := s.cfg.Monloader.Paused, s.cfg.Monloader.AllowInstall
 	s.cfgMu.RUnlock()
 	name, scopes := s.pairedTokenInfo(monloader.App)
-	summary := peerSummary(scopes, 0)
-	if allow {
-		summary = append(summary, "can install from the registry")
+	paired, offered := s.pairedWith(monloader.App), allow || s.monloaderHasRegistry()
+	summary := append([]string{"addresses"}, peerSummary(scopes, 0)...)
+	if paired && offered {
+		installs := "installs off"
+		if allow {
+			installs = "installs on"
+		}
+		summary = append(summary, installs)
 	}
 	return pluginRowView{
 		Name:           monloader.App,
@@ -144,7 +149,7 @@ func (s *Server) monloaderRow() pluginRowView {
 		TokenName:      name,
 		Scopes:         scopes,
 		Paused:         paused,
-		Paired:         s.pairedWith(monloader.App),
+		Paired:         paired,
 		Companion:      true,
 		APIURL:         apiURL,
 		WebURL:         webURL,
@@ -152,7 +157,7 @@ func (s *Server) monloaderRow() pluginRowView {
 		APIURLPinned:   apiPinned,
 		WebURLPinned:   webPinned,
 		AllowInstall:   allow,
-		InstallOffered: allow || s.monloaderHasRegistry(),
+		InstallOffered: offered,
 		Description:    "Downloads from boorus and other sites, and finds tags for your images.",
 		Summary:        summary,
 	}

@@ -12,7 +12,7 @@
 {{define "plugin_row_name"}}<td class="stack-head pl-name" rowspan="2">{{if and .Conn (or .Paired .V2)}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span> {{end}}<strong>{{.Name}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}</td>{{end}}
 {{define "plugin_row_summary"}}<summary>{{range $i, $s := .}}{{if $i}} · {{end}}<span class="pm-seg">{{$s}}</span>{{else}}details{{end}}</summary>{{end}}
 {{define "plugin_row_peer"}}
-  <tbody class="plugin-entry" data-plugin="{{.Name}}"><tr class="pl-head">
+  <tbody class="plugin-entry" data-plugin="{{.Name}}"{{if .Companion}} id="plugins-monloader"{{end}}><tr class="pl-head">
     {{template "plugin_row_name" .}}
     <td class="pl-status" rowspan="2">{{if .Companion}}<span class="status-badge status-ok">companion</span>
       {{else if .Refused}}<span class="status-badge status-warn">refused</span>

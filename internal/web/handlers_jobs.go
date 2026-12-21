@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 )
@@ -76,13 +77,7 @@ func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	// Resolved under the request's RLock; the gallery mutations refuse
 	// while a job runs, so cx stays open for the sync.
-	cx := s.active()
-	maxFileSizeMB := s.maxFileSizeMB()
-	go func() {
-		ctx := s.jobs.Context()
-		result, err := cx.Sync(ctx, maxFileSizeMB, s.ingestNaming(cx.Name), s.jobs.Update, s.jobs.NoteChange)
-		_ = s.jobs.Settle(ctx, err, "sync cancelled", result.Summary())
-	}()
+	s.goSync(s.active())
 
 	redirectTo := sameOriginReferer(r)
 	if isHTMXRequest(r) {
@@ -91,4 +86,13 @@ func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
+}
+
+func (s *Server) goSync(cx *library.Gallery) {
+	maxFileSizeMB := s.maxFileSizeMB()
+	go func() {
+		ctx := s.jobs.Context()
+		result, err := cx.Sync(ctx, maxFileSizeMB, s.ingestNaming(cx.Name), s.jobs.Update, s.jobs.NoteChange)
+		_ = s.jobs.Settle(ctx, err, "sync cancelled", result.Summary())
+	}()
 }

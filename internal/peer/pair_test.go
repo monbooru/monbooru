@@ -45,6 +45,18 @@ func TestGrantResumesAPausedLink(t *testing.T) {
 	}
 }
 
+func TestARepairTurnsMonloadersInstallsOff(t *testing.T) {
+	c := pairedConfig(contract.AppMonloader)
+	c.Monloader.AllowInstall = true
+	tok, _ := apitoken.New(contract.AppMonloader+" (paired)", config.AllScopes)
+	tok.Paired = contract.AppMonloader
+
+	Grant(c, Req{App: contract.AppMonloader, PeerToken: "another-secret"}, tok)
+	if c.Monloader.AllowInstall {
+		t.Error("the monloader of a re-pair may install as the one before it did")
+	}
+}
+
 func TestRevokeKeepsAPIURL(t *testing.T) {
 	c := pairedConfig(contract.AppMonloader)
 	c.Monloader.APIURL = "http://10.3.2.10:18081"

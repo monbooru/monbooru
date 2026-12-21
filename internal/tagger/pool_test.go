@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"image"
 	"io"
 	"log"
 	"net"
@@ -375,6 +376,32 @@ func TestACopyStillReadingItsWeightsLeavesAReadyOneInUse(t *testing.T) {
 	}
 	if _, err := tagOne(t, p, worker.PriorityBatch); err != nil || ready.n() != 1 {
 		t.Errorf("tag err=%v, gpu-box calls %d, want one call on gpu-box", err, ready.n())
+	}
+}
+
+func TestACheckWaitsForTheWorkerToReadTheWeights(t *testing.T) {
+	old := readingPoll
+	readingPoll = 20 * time.Millisecond
+	t.Cleanup(func() { readingPoll = old })
+	f := newFake(t, wd())
+	f.Models[0].Digest, f.Models[0].Ready, f.Models[0].Reason = "", false, reasonReading
+	p := usePool(t, "", WorkerDef{Name: "box", URL: serve(t, f), Token: "tok"})
+	time.AfterFunc(150*time.Millisecond, func() {
+		f.Mu.Lock()
+		f.Models[0].Digest, f.Models[0].Ready, f.Models[0].Reason = "d-wd", true, ""
+		f.Mu.Unlock()
+	})
+	if err := p.CheckModel(context.Background(), "box", "wd", image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Errorf("the check: %v", err)
+	}
+	f.Mu.Lock()
+	f.Models[0].Digest, f.Models[0].Ready, f.Models[0].Reason = "", false, reasonReading
+	f.Mu.Unlock()
+	p.Reread(context.Background(), "box", time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := p.CheckModel(ctx, "box", "wd", image.NewRGBA(image.Rect(0, 0, 8, 8))); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a check left while the weights are read: %v", err)
 	}
 }
 

@@ -648,8 +648,12 @@ func (s *Server) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	added := 0
-	var failures []string
+	var already, failures []string
 	for _, ct := range catTags {
+		if t, err := s.tagSvc().FindTag(ct.name, ct.catID); err == nil && t.ID == id && (t.Name != tags.NormalizeTagName(ct.name) || t.CategoryID != ct.catID) {
+			already = append(already, ct.name)
+			continue
+		}
 		if _, err := s.tagSvc().CreateAlias(ct.name, ct.catID, id); err != nil {
 			failures = append(failures, ct.name+": "+err.Error())
 			continue
@@ -658,7 +662,13 @@ func (s *Server) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case len(failures) == 0:
-		msg := strconv.Itoa(added) + " " + models.Plural(added, "alias", "aliases") + " created."
+		var msg string
+		if added > 0 || len(already) == 0 {
+			msg = strconv.Itoa(added) + " " + models.Plural(added, "alias", "aliases") + " created."
+		}
+		if len(already) > 0 {
+			msg = strings.TrimSpace(msg + " " + strings.Join(already, ", ") + " already " + models.Plural(len(already), "points", "point") + " here.")
+		}
 		if note := unknownCategoryNote(unknownCats); note != "" {
 			msg += " " + note + "."
 		}

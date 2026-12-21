@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"image/color"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/shared/logx"
@@ -122,6 +124,24 @@ func TestSetupRepointsTheGalleryAndClearsTheGate(t *testing.T) {
 	}
 	if srv.setupPending() {
 		t.Error("the gate should be down once the wizard is through")
+	}
+}
+
+func TestSetupIndexesTheFolderItIsGiven(t *testing.T) {
+	srv := newSetupServer(t)
+	dir := filepath.Join(t.TempDir(), "pics")
+	mustMkdirAll(t, dir, 0o755)
+	if err := os.WriteFile(filepath.Join(dir, "a.png"), tinyPNG(t, 8, 8, color.RGBA{R: 200, A: 255}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if w := callLocal(srv.setupPost, "POST", "/setup", "gallery_path="+url.QueryEscape(dir)+"&reach=local"); w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
+	}
+	if !srv.jobs.WaitIdle(30 * time.Second) {
+		t.Fatal("the sync did not end")
+	}
+	if n := countRows(t, srv.db(), "images"); n != 1 {
+		t.Errorf("images after setup = %d, want 1", n)
 	}
 }
 

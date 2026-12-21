@@ -53,6 +53,29 @@ func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
 	}
 }
 
+func TestMonloadersFoldNamesWhatItHoldsAndTheSwitch(t *testing.T) {
+	srv := newTestServer(t)
+	summary := func() string { return strings.Join(srv.monloaderRow().Summary, " · ") }
+	if got := summary(); got != "addresses" {
+		t.Errorf("unpaired: %q", got)
+	}
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), `data-plugin="monloader" id="plugins-monloader"`)
+	pairPeer(srv, "monloader")
+	if got := summary(); got != "addresses · may read, edit and delete from the library" {
+		t.Errorf("paired, no registry: %q", got)
+	}
+	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.ml.Refresh(context.Background())
+	if got := summary(); got != "addresses · may read, edit and delete from the library · installs off" {
+		t.Errorf("switch off: %q", got)
+	}
+	srv.cfg.Monloader.AllowInstall = true
+	if got := summary(); got != "addresses · may read, edit and delete from the library · installs on" {
+		t.Errorf("switch on: %q", got)
+	}
+}
+
 func TestSettingsLinksToMonloadersRegistryOnlyWhenItCanAnswer(t *testing.T) {
 	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
@@ -280,4 +303,5 @@ func TestATaggerOnTheWorkersLegacyFilesIsMarked(t *testing.T) {
 	if row, _, _ = strings.Cut(row, "</tr>"); !strings.Contains(row, "tagger-legacy") {
 		t.Errorf("the legacy mark is not on joytag's row")
 	}
+	wantIn(t, body, `title="Runs on monworker's legacy copy of its files, which a later monworker drops. Update it from monloader's Registry."`)
 }

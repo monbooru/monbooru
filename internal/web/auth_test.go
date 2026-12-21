@@ -642,7 +642,8 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	srv := newTestServer(t)
 	shareBooruGalleries(srv)
 	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
-	wantIn(t, body, "endpoint created")
+	wantIn(t, body, "endpoint created. Turn on the galleries to share.")
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Turn a gallery on, then add its address as a Danbooru site")
 	tok := srv.cfg.Auth.Tokens.ByClass(api.BooruClass)
 	if tok == nil || len(tok.Scopes) != 1 || !tok.HasScope(config.ScopeRead) {
 		t.Fatalf("the endpoint's token = %+v, want one locked to read", tok)
@@ -883,13 +884,26 @@ func TestNetworkBindRefusesOnlyAPublicName(t *testing.T) {
 	}
 }
 
+func TestEveryAnswerRefusesAFrameFromAnotherSite(t *testing.T) {
+	srv := newTestServer(t)
+	for _, path := range []string{"/settings", "/health", "/static/main.css", "/no-such-page"} {
+		w := do(srv, "GET", path)
+		if got := w.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
+			t.Errorf("%s: Content-Security-Policy = %q", path, got)
+		}
+		if got := w.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+			t.Errorf("%s: X-Frame-Options = %q", path, got)
+		}
+	}
+}
+
 func TestACreatedTokenResetsItsFormThroughAnEvent(t *testing.T) {
 	srv := newTestServer(t)
 	w := postHTMXForm(t, srv, "/settings/auth/tokens", url.Values{"name": {"ci"}})
 	if trig := w.Header().Get("HX-Trigger"); trig != "token-created" {
 		t.Errorf("HX-Trigger = %q, want token-created", trig)
 	}
-	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Token ci created.</div><div hx-swap-oob="beforeend:#new-token"><p class="field-hint"><strong>ci</strong></p>`)
+	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Token ci created.</div><div hx-swap-oob="beforeend:#new-token"><div data-token="`+srv.cfg.Auth.Tokens[len(srv.cfg.Auth.Tokens)-1].ID+`"><p class="field-hint"><strong>ci</strong></p>`)
 	wantIn(t, w.Body.String(), "Token generated")
 	wantNotIn(t, w.Body.String(), "<script")
 }

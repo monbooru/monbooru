@@ -236,6 +236,19 @@ func TestAddTagAliasPost_CreatesPointingAlias(t *testing.T) {
 	}
 }
 
+func TestAddingAnAliasThatAlreadyPointsHereCountsNone(t *testing.T) {
+	srv := newTestServer(t)
+	canon := mustTag(t, srv.tagSvc(), "blonde_hair", srv.active().GeneralCategoryID)
+	add := func(names string) string {
+		return postHTMXForm(t, srv, "/tags/"+strconv.FormatInt(canon.ID, 10)+"/aliases", url.Values{"name": {names}}).Header().Get("HX-Trigger")
+	}
+	wantIn(t, add("yellow_hair"), "1 alias created.")
+	flash := add("yellow_hair")
+	wantIn(t, flash, "yellow_hair already points here.")
+	wantNotIn(t, flash, "created")
+	wantIn(t, add("yellow_hair blond_hair"), "1 alias created. yellow_hair already points here.")
+}
+
 func TestAddImplicationPost_CycleRejected(t *testing.T) {
 	srv := newTestServer(t)
 	parent := mustTag(t, srv.tagSvc(), "p", srv.active().GeneralCategoryID)

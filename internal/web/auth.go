@@ -27,6 +27,14 @@ func (s *Server) hostMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func sameOriginFrames(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		next.ServeHTTP(w, r)
+	})
+}
+
 // The login page and the wizard load the theme files, browsers fetch the
 // manifest without credentials, and the single-instance check and the
 // container healthcheck read /health's body.
