@@ -230,6 +230,35 @@ func TestPairingCardSaysAReadOnlyOpenButtonActsWithTheSessionUnlessManaged(t *te
 	}
 }
 
+func TestPairingCardSaysAContract2OfferWithPagesAndNoWriteActsWithTheSession(t *testing.T) {
+	cases := []struct {
+		name     string
+		manifest string
+		want     bool
+	}{
+		{"read, open button", `{"contract":2,"grants":["read"],"slot":[{"id":"p","slot":"detail-actions","label":"look","mode":"open","path":"/look/{image_id}"}]}`, true},
+		{"read, nav page", `{"contract":2,"grants":["read"],"slot":[{"id":"n","slot":"nav","label":"Everything","path":"/all"}]}`, true},
+		{"read, panel", `{"contract":2,"grants":["read"],"slot":[{"id":"b","slot":"detail-panel","label":"score","path":"/score/{image_id}"}]}`, true},
+		{"write, open button", `{"contract":2,"grants":["read","write"],"slot":[{"id":"p","slot":"detail-actions","label":"look","mode":"open","path":"/look/{image_id}"}]}`, false},
+		{"read, relay only", `{"contract":2,"grants":["read"],"slot":[{"id":"r","slot":"detail-actions","label":"look","mode":"relay","path":"/look/{image_id}"}]}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newTestServer(t)
+			if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{config.ScopeRead}}, Manifest: tc.manifest}); !ok {
+				t.Fatal("pending request not queued")
+			}
+			card := httptest.NewRecorder()
+			srv.pluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
+			body := card.Body.String()
+			wantIn(t, body, "Asks for")
+			if got := strings.Contains(body, "can do anything you can do here"); got != tc.want {
+				t.Errorf("session line shown = %v, want %v:\n%s", got, tc.want, body)
+			}
+		})
+	}
+}
+
 func TestMonloaderLightPauseIsReversible(t *testing.T) {
 	srv := newTestServer(t)
 	tok, _ := apitoken.New("monloader (paired)", config.AllScopes)

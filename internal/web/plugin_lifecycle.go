@@ -20,6 +20,7 @@ import (
 
 var (
 	errAsksMore     = errors.New("it asks for more than you approved")
+	errNotApproved  = errors.New("it is not approved yet")
 	errAsksChanged  = errors.New("it asks for something else since you opened the dialog")
 	errNotInstalled = errors.New("it is no longer in the plugins folder")
 	errWithdrawn    = errors.New("it is " + contract.ReasonWithdrawn)
@@ -125,6 +126,9 @@ func (s *Server) runPlugin(e plugins.Effective) error {
 	}
 	s.peers.MarkDown(e.Name)
 	_ = s.setPluginEnabled(e.Name, false)
+	if _, ok := e.Approved(); !ok {
+		return errNotApproved
+	}
 	return fmt.Errorf("%w: %s", errAsksMore, plugins.Names(more))
 }
 

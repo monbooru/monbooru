@@ -159,7 +159,7 @@ type detailData struct {
 	PluginSlot     pluginSlotView
 	PluginSorts    []pluginSort
 	ViewerPlugins  pluginSlotView
-	ViewerVariants []plugins.Declared
+	ViewerVariants []viewerVariant
 	RewrittenBy    int64
 	// Set for a row marked missing whose file is still there: LeftOut says
 	// why the gallery leaves it out, empty when the next sync restores it.

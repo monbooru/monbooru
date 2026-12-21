@@ -22,7 +22,7 @@ func runPlugin(argv []string, stdout, stderr io.Writer) int {
 	}
 	text, ok := plugins.Check(argv[1])
 	fmt.Fprint(stdout, text)
-	if noConsole {
+	if _, err := os.Stat(filepath.Join(argv[1], "plugin.toml")); noConsole && err == nil {
 		if err := os.WriteFile(filepath.Join(argv[1], pluginCheckFile), []byte(text), 0o644); err != nil {
 			fmt.Fprintf(stderr, "%s not written: %v\n", pluginCheckFile, err)
 		}

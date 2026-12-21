@@ -581,6 +581,25 @@ func newRecorder(t *testing.T, got chan<- string) string {
 	return up.URL
 }
 
+func TestTheRowSaysWhyAPluginCannotStartOrKeepsCrashing(t *testing.T) {
+	srv := pluginServer(t)
+	installPluginFolder(t, srv, "nothing", "contract = 2\ncommand = \"./x\"\n", "")
+	installPluginFolder(t, srv, "crashy", "contract = 2\ncommand = \"./run.sh\"\n", "echo panic: deliberate crash\nexit 3\n")
+	installPluginFolder(t, srv, "oldone", "command = \"./run.sh\"\n", "echo bye\nexit 2\n")
+	enable(t, srv, "nothing")
+	enable(t, srv, "crashy")
+	mustCode(t, postForm(t, srv, "/settings/plugins/oldone/start", url.Values{}), http.StatusOK)
+	for _, name := range []string{"nothing", "crashy", "oldone"} {
+		waitForManaged(t, srv, name, "restarting (1)")
+	}
+	page := do(srv, "GET", "/settings").Body.String()
+	wantIn(t, page, `start: fork/exec `+filepath.Join(srv.pluginsDir(), "nothing", "x")+`: no such file or directory</div>`)
+	wantIn(t, page, `run: exit status 3: panic: deliberate crash</div>`)
+	wantIn(t, page, `run: exit status 2: bye</div>`)
+	disable(t, srv, "crashy")
+	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), "deliberate crash</div>")
+}
+
 func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	srv := pluginServer(t)
 	cx := srv.active()
@@ -620,6 +639,12 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != fmt.Sprintf("%s %d behind", cx.Name, added) {
 		t.Errorf("lag: %v, want the %d images added alone", got, added)
 	}
+	if late := rowOf(t, srv, "quality").V2.Late; late != nil {
+		t.Errorf("late before a minute: %v", late)
+	}
+	defer func(was time.Duration) { eventsLate = was }(eventsLate)
+	eventsLate = -time.Minute
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), fmt.Sprintf(`<div class="plugin-fault">behind on its events: %s %d</div>`, cx.Name, added))
 	read()
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {
 		t.Errorf("lag once read again: %v", got)

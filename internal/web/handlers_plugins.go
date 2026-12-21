@@ -53,6 +53,8 @@ type pluginRowView struct {
 	Description string
 	Summary     []string
 	V2          *contract2Row
+	// Exit is why its process ended, while it waits to start again.
+	Exit *plugins.Fault
 }
 
 func (s *Server) pluginRows() []pluginRowView {
@@ -74,6 +76,9 @@ func (s *Server) pluginRows() []pluginRowView {
 			Refused:   p.Refused,
 			Withdrawn: (p.Installed || s.pairedWith(p.Name)) && s.signed.Withdraws("plugins", p.Name),
 			V2:        s.contract2Row(p),
+		}
+		if f, ok := s.peers.Exit(p.Name); ok {
+			row.Exit = &f
 		}
 		if row.V2 != nil && (p.Dir != "" || row.V2.Live) {
 			row.Address = s.pluginBase(p.PluginConfig)
@@ -303,6 +308,7 @@ func (s *Server) pendingOffers() webui.PairRequests {
 			asks := plugins.ConsentFor(m)
 			offer.Asks, offer.About, out.Extra = &asks, m.Description, "Asks for"
 			offer.Left = left[req.App]
+			offer.SessionNote = plugins.AsksOf(m).Pages && !slices.Contains(m.Grants, plugin.GrantWrite) && !local
 		}
 		out.Rows = append(out.Rows, webui.PairRow{
 			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,

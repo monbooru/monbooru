@@ -9,10 +9,12 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/peer"
 )
 
 const (
@@ -38,7 +40,7 @@ type Variant struct {
 func CallVariant(ctx context.Context, name, target, token string) (Variant, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	timer := time.AfterFunc(VariantTimeout, func() { cancel(context.DeadlineExceeded) })
-	resp, err := callWith(streamClient, ctx, name, http.MethodGet, target, token, nil)
+	resp, err := sendWith(streamClient, ctx, http.MethodGet, target, token, nil)
 	if !timer.Stop() && err == nil {
 		_ = resp.Body.Close()
 		err = context.DeadlineExceeded
@@ -66,7 +68,10 @@ func CallVariant(ctx context.Context, name, target, token string) (Variant, erro
 		return Variant{Working: true, Progress: min(max(wire.Progress, 0), 1)}, nil
 	case http.StatusOK:
 	default:
-		done()
+		defer done()
+		if resp.StatusCode < 200 || resp.StatusCode > 299 {
+			return Variant{}, refusedCopy(name, resp)
+		}
 		return Variant{}, fmt.Errorf("%s answered %s", name, resp.Status)
 	}
 	kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -79,6 +84,34 @@ func CallVariant(ctx context.Context, name, target, token string) (Variant, erro
 		return Variant{}, fmt.Errorf("the copy is over %d MiB", maxVariant>>20)
 	}
 	return Variant{Body: &variantBody{Reader: io.LimitReader(resp.Body, maxVariant), done: done}, Type: kind, Length: resp.ContentLength}, nil
+}
+
+// VariantRefused is an answer with no copy that says why in a line of text.
+type VariantRefused struct {
+	Status error
+	Why    string
+}
+
+func (e VariantRefused) Error() string { return e.Status.Error() + ": " + e.Why }
+func (e VariantRefused) Unwrap() error { return e.Status }
+
+const refusalMax = 200
+
+func refusedCopy(name string, resp *http.Response) error {
+	status := peer.StatusError{Peer: name, Status: resp.Status}
+	if kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); kind != "text/plain" {
+		return status
+	}
+	text, _ := io.ReadAll(io.LimitReader(resp.Body, 4*refusalMax))
+	line, _, _ := strings.Cut(string(text), "\n")
+	line = strings.TrimSpace(strings.ToValidUTF8(line, ""))
+	if r := []rune(line); len(r) > refusalMax {
+		line = string(r[:refusalMax]) + "..."
+	}
+	if line == "" {
+		return status
+	}
+	return VariantRefused{Status: status, Why: line}
 }
 
 type variantBody struct {

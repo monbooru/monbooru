@@ -281,3 +281,36 @@ func TestASortOptionNamesItsPluginOnlyWhenTheLabelDoesNot(t *testing.T) {
 		wantIn(t, body, want)
 	}
 }
+
+func TestACopyAndAPageNameTheirPluginWhenAnotherSharesTheLabel(t *testing.T) {
+	srv := newTestServer(t)
+	seedImage(t, srv, "a.png", 8, 8)
+	both := `{"id":"gray","slot":"viewer-variant","label":"gray","path":"/gray"},{"id":"nav","slot":"nav","label":"Everything","path":"/"}`
+	addFakePlugin(t, srv, "allslots", both)
+	addFakePlugin(t, srv, "selfie", both)
+	addFakePlugin(t, srv, "quality", `{"id":"copy","slot":"viewer-variant","label":"4x","path":"/copy"},{"id":"nav","slot":"nav","label":"Quality","path":"/"}`)
+	page := do(srv, "GET", "/").Body.String()
+	for _, name := range []string{"allslots", "selfie"} {
+		wantIn(t, page, `class="reader-counter viewer-variant plugin-named" data-variant="`)
+		wantIn(t, page, `data-label="`+name+` gray" aria-pressed="false" hidden>`+name+` gray</button>`)
+		wantIn(t, page, `class="nav-plugin plugin-named" title="from `+name+`">`+name+` Everything</a>`)
+	}
+	wantIn(t, page, `data-label="4x" aria-pressed="false" hidden>4x</button>`)
+	wantIn(t, page, `class="nav-plugin" title="from quality">Quality</a>`)
+}
+
+func TestAFooterStatusKeepsItsPluginsNameApartFromItsText(t *testing.T) {
+	srv := newTestServer(t)
+	page := srv.renderHTML("footer_plugins", footerStates{List: []plugins.Status{{Plugin: "quality", Level: "ok", Text: "0 scored"}}})
+	wantIn(t, string(page), `<span class="footer-wide"><span class="ps-name">quality</span><span class="ps-text">: 0 scored</span></span>`)
+}
+
+func TestThePageOfAPluginThatIsOffSaysSo(t *testing.T) {
+	srv := newTestServer(t)
+	srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: "quality", Contract: 2, Manifest: `{"contract":2}`})
+	w := do(srv, "GET", "/plugins/quality/look")
+	if w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != "plugin quality is not available" {
+		t.Errorf("page = %d %q", w.Code, w.Body.String())
+	}
+	wantCode(t, do(srv, "GET", "/plugins/nosuchplugin/look"), http.StatusNotFound)
+}

@@ -740,7 +740,50 @@ func TestAWebAddressAPluginSaysIsALink(t *testing.T) {
 	if err := srv.peers.AddNotice("share", "<i>at</i> https://h/a", false); err != nil {
 		t.Fatal(err)
 	}
-	wantIn(t, do(srv, "GET", "/internal/job/status").Body.String(), "&lt;i&gt;at&lt;/i&gt; "+link("https://h/a"))
+	wantIn(t, do(srv, "GET", "/internal/job/status", [2]string{"Cookie", noticeCookieName + "=1"}).Body.String(), "&lt;i&gt;at&lt;/i&gt; "+link("https://h/a"))
+}
+
+func TestABrowserNewToNoticesGetsTheWarningsAloneThenEveryOne(t *testing.T) {
+	srv := newTestServer(t)
+	for _, n := range []struct {
+		text string
+		warn bool
+	}{{"scored 12 images", false}, {"no worker holds it", true}} {
+		if err := srv.peers.AddNotice("quality", n.text, n.warn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := do(srv, "GET", "/internal/job/status")
+	body := first.Body.String()
+	wantIn(t, body, `<div class="flash flash-warn plugin-notice"><span><strong>quality</strong> no worker holds it</span>`)
+	wantNotIn(t, body, "scored 12 images")
+	var cookie string
+	for _, c := range first.Result().Cookies() {
+		if c.Name == noticeCookieName {
+			cookie = c.Name + "=" + c.Value
+		}
+	}
+	if cookie == "" {
+		t.Fatal("no cookie remembers what this browser was shown")
+	}
+	wantNotIn(t, do(srv, "GET", "/internal/job/status", [2]string{"Cookie", cookie}).Body.String(), "plugin-notice")
+	if err := srv.peers.AddNotice("quality", "scored 3 more", false); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, do(srv, "GET", "/internal/job/status", [2]string{"Cookie", cookie}).Body.String(), `<div class="flash flash-info plugin-notice"><span><strong>quality</strong> scored 3 more</span>`)
+
+	empty := newTestServer(t)
+	quiet := do(empty, "GET", "/internal/job/status")
+	cookie = ""
+	for _, c := range quiet.Result().Cookies() {
+		if c.Name == noticeCookieName {
+			cookie = c.Name + "=" + c.Value
+		}
+	}
+	if err := empty.peers.AddNotice("quality", "scored 1 image", false); err != nil {
+		t.Fatal(err)
+	}
+	wantIn(t, do(empty, "GET", "/internal/job/status", [2]string{"Cookie", cookie}).Body.String(), "scored 1 image")
 }
 
 func managedScript(t *testing.T, body string) string {

@@ -206,3 +206,23 @@ func TestASecretIsHiddenInTheLog(t *testing.T) {
 		t.Errorf("the log holds the secret:\n%s", buf.String())
 	}
 }
+
+func TestExitSaysWhyTheProcessEndedWhileItWaitsToStartAgain(t *testing.T) {
+	s, _ := newTestSupervisor(t)
+	missing := t.TempDir() + "/x"
+	s.Start(Launch{Name: "nothing", Command: missing})
+	s.Start(Launch{Name: "crasher", Command: "/bin/sh", Args: []string{"-c", "echo panic: deliberate crash; exit 3"}})
+	waitForState(t, s, "nothing", "restarting (1)")
+	waitForState(t, s, "crasher", "restarting (1)")
+	if f, ok := s.Exit("nothing"); !ok || f.Call != "start" || !strings.Contains(f.Text, missing) {
+		t.Errorf("exit of a command that is not there = %+v, %v", f, ok)
+	}
+	if f, ok := s.Exit("crasher"); !ok || f.Call != "run" || f.Text != "exit status 3: panic: deliberate crash" {
+		t.Errorf("exit of a crash = %+v, %v", f, ok)
+	}
+	s.Stop("crasher")
+	if f, ok := s.Exit("crasher"); ok {
+		t.Errorf("exit once stopped = %+v", f)
+	}
+	s.Stop("nothing")
+}

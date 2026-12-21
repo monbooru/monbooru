@@ -19,8 +19,12 @@ func (s *Server) pluginMount(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	p, ok := s.plugin(name)
 	base := s.pluginBase(p)
-	if !ok || p.PeerToken == "" || base == "" {
+	if !ok {
 		s.renderNotFound(w, r)
+		return
+	}
+	if p.PeerToken == "" || base == "" {
+		http.Error(w, "plugin "+name+" is not available", http.StatusServiceUnavailable)
 		return
 	}
 	target, err := url.Parse(base)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"hash/fnv"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -122,12 +123,20 @@ func pluginText(w http.ResponseWriter, key, text string, limit int) (string, boo
 const noticeCookieName = "monbooru_notices"
 
 // newNotices are the notices this browser has not shown, which the cookie
-// then remembers.
+// then remembers. A browser new to them is spared the day's info ones.
 func (s *Server) newNotices(w http.ResponseWriter, r *http.Request) []plugins.Notice {
 	seen, _ := strconv.ParseInt(session.FromCookie(r, noticeCookieName), 10, 64)
 	list := s.peers.Notices(seen)
-	if len(list) > 0 {
-		session.SetCookie(w, r, noticeCookieName, strconv.FormatInt(list[len(list)-1].Seq, 10), 365*24*3600)
+	last := seen
+	if n := len(list); n > 0 {
+		last = list[n-1].Seq
+	}
+	if seen == 0 {
+		last = max(last, time.Now().UnixMicro())
+		list = slices.DeleteFunc(list, func(n plugins.Notice) bool { return !n.Warn })
+	}
+	if last != seen {
+		session.SetCookie(w, r, noticeCookieName, strconv.FormatInt(last, 10), 365*24*3600)
 	}
 	return list
 }

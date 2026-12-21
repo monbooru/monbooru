@@ -119,6 +119,18 @@ func call(ctx context.Context, name, method, target, token string, body any) (*h
 var streamClient = &http.Client{Transport: peer.Direct, CheckRedirect: peer.Client.CheckRedirect}
 
 func callWith(client *http.Client, ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
+	resp, err := sendWith(client, ctx, method, target, token, body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		_ = resp.Body.Close()
+		return nil, peer.StatusError{Peer: name, Status: resp.Status}
+	}
+	return resp, nil
+}
+
+func sendWith(client *http.Client, ctx context.Context, method, target, token string, body any) (*http.Response, error) {
 	var sent io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -138,13 +150,5 @@ func callWith(client *http.Client, ctx context.Context, name, method, target, to
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		_ = resp.Body.Close()
-		return nil, peer.StatusError{Peer: name, Status: resp.Status}
-	}
-	return resp, nil
+	return client.Do(req)
 }

@@ -10,6 +10,7 @@
 </div>
 {{end}}
 {{define "plugin_row_name"}}<td class="stack-head pl-name" rowspan="2">{{if and .Conn (or .Paired .V2)}}<span class="footer-dot footer-dot-{{.Conn}}" title="{{.Conn}}"></span> {{end}}<strong>{{.Name}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}</td>{{end}}
+{{define "plugin_row_fault"}}{{with .}}<div class="plugin-fault">failed {{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</div>{{end}}{{end}}
 {{define "plugin_row_summary"}}<summary>{{range $i, $s := .}}{{if $i}} · {{end}}<span class="pm-seg">{{$s}}</span>{{else}}details{{end}}</summary>{{end}}
 {{define "plugin_row_peer"}}
   <tbody class="plugin-entry" data-plugin="{{.Name}}"{{if .Companion}} id="plugins-monloader"{{end}}><tr class="pl-head">
@@ -22,6 +23,7 @@
       {{with .Description}}<div class="pl-desc">{{.}}</div>{{end}}
       {{with .Refused}}<div class="plugin-fault">{{.}}</div>{{end}}
       {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
+      {{template "plugin_row_fault" .Exit}}
       {{if .Awaiting}}<div class="field-hint">Approved. Waiting for {{.Name}} to finish.</div>
       {{else if and (not .Paired) .Companion}}<div class="field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>
       {{else if and (not .Paired) (not .Refused)}}<div class="field-hint">Not paired yet. Approve it above when it asks.</div>{{end}}
@@ -99,7 +101,9 @@
       {{range .V2.Unheld}}<div class="plugin-fault">{{if .Elsewhere}}{{.Name}} is on {{.Elsewhere}}, which this plugin does not use: pick it under workers below{{else}}runs {{.Name}}, on no worker{{with $.V2.Registry}}: install it from <a href="{{.}}?view=plugins" target="_blank" rel="noopener">monloader's Registry ↗</a>{{end}}{{end}}</div>{{end}}
       {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
       {{if .V2.NoHello}}<div class="plugin-fault">not started yet</div>{{end}}
-      {{with .V2.Fault}}<div class="plugin-fault">failed {{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</div>{{end}}
+      {{template "plugin_row_fault" .Exit}}
+      {{template "plugin_row_fault" .V2.Fault}}
+      {{with .V2.Late}}<div class="plugin-fault">behind on its events: {{range $i, $e := .}}{{if $i}}; {{end}}{{$e}}{{end}}</div>{{end}}
       {{if .Awaiting}}<div class="field-hint">Approved. Waiting for {{.Name}} to finish.</div>
       {{else if .V2.Lost}}<div class="field-hint">Approve it again when it asks.</div>{{end}}
       {{end}}

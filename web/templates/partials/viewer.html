@@ -37,7 +37,7 @@
     </span>
     {{with .ViewerVariants}}
     <span class="viewer-bar-group viewer-variants">
-      {{range .}}<button type="button" class="reader-counter viewer-variant" data-variant="{{.Action}}" data-plugin-name="{{.Plugin.Name}}" data-slot="{{.Slot.ID}}" data-label="{{.Slot.Label}}" aria-pressed="false" hidden>{{.Slot.Label}}</button>{{end}}
+      {{range .}}{{$label := .Slot.Label}}{{if .Named}}{{$label = printf "%s %s" .Plugin.Name .Slot.Label}}{{end}}<button type="button" class="reader-counter viewer-variant{{if .Named}} plugin-named{{end}}" data-variant="{{.Action}}" data-plugin-name="{{.Plugin.Name}}" data-slot="{{.Slot.ID}}" data-label="{{$label}}" aria-pressed="false" hidden>{{$label}}</button>{{end}}
     </span>
     {{end}}
     <span class="viewer-bar-group viewer-pos">

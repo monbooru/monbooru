@@ -345,12 +345,24 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 	return p, err
 }
 
-// EventsPast counts what the log holds of types past the cursor, a source's
-// own left out.
-func (db *DB) EventsPast(cursor int64, types []string, notFrom string) (n int, err error) {
+// EventsPast counts the events of types past the cursor, a source's own left
+// out, as a read folds them: a run of one image's tag rows, or of one
+// collection's members, is one. Oldest is when the first was logged.
+func (db *DB) EventsPast(cursor int64, types []string, notFrom string) (n int, oldest time.Time, err error) {
 	in, args := InPlaceholders(types)
-	err = db.Read.QueryRow(`SELECT COUNT(*) FROM events WHERE seq > ? AND source IS NOT ? AND type IN (`+in+`)`, append([]any{cursor, notFrom}, args...)...).Scan(&n)
-	return n, err
+	var at sql.NullInt64
+	err = db.Read.QueryRow(`SELECT COUNT(*), MIN(at) FROM (
+		SELECT at, type = LAG(type) OVER w AND source IS LAG(source) OVER w AND (
+			type = '`+plugin.EventImageTags+`' AND image_id = LAG(image_id) OVER w
+			OR type = '`+plugin.EventCollectionMembers+`' AND json_extract(data, '$.id') = LAG(json_extract(data, '$.id')) OVER w
+				AND json_extract(data, '$.removed') IS LAG(json_extract(data, '$.removed')) OVER w) AS folds
+		FROM events WHERE seq > ? AND source IS NOT ? AND type IN (`+in+`)
+		WINDOW w AS (ORDER BY seq))
+		WHERE folds IS NOT 1`, append([]any{cursor, notFrom}, args...)...).Scan(&n, &at)
+	if at.Valid {
+		oldest = time.Unix(at.Int64, 0)
+	}
+	return n, oldest, err
 }
 
 const eventTrimChunk = 10000

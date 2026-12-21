@@ -42,9 +42,22 @@ var chordMap = {
 function chordDigitTargets(node) {
   if (node === chordMap.e) return document.querySelectorAll('.btn-edit-collection');
   var viewing = document.querySelector('#viewer-dialog[open]');
-  if (viewing && node === chordMap.x) return document.querySelectorAll('#viewer-dialog .plugin-btn');
-  if (node === chordMap.x) return document.querySelectorAll('.plugin-btn:not(dialog *, details:not([open]) *, #plugin-batch-bar:not(.visible) *)');
+  if (viewing && node === chordMap.x) return document.querySelectorAll('#viewer-dialog .plugin-btn:not(:disabled)');
+  if (node === chordMap.x) return document.querySelectorAll('.plugin-btn:not(:disabled, dialog *, details:not([open]) *, #plugin-batch-bar:not(.visible) *)');
   return null;
+}
+
+// Each button x reaches shows its digit until the chord ends.
+function markChordDigits() {
+  var hint = document.querySelector('.chord-leader-hint');
+  var marked = Array.from(chordDigitTargets(chordMap.x)).slice(0, 9);
+  marked.forEach(function(b, i) { b.dataset.chordDigit = i + 1; });
+  var ended = new MutationObserver(function() {
+    if (hint && hint.isConnected) return;
+    ended.disconnect();
+    marked.forEach(function(b) { delete b.dataset.chordDigit; });
+  });
+  ended.observe(document.body, {childList: true, subtree: true});
 }
 
 // body is overflow:hidden and #content scrolls instead, so the window
@@ -1212,6 +1225,7 @@ var viewer = (function () {
         enterChord(chordMap.x, 'x');
         // The page under the dialog cannot show it.
         dlg.appendChild(document.querySelector('.chord-leader-hint'));
+        markChordDigits();
         return;
       }
       if (e.key === 'Escape') {
@@ -1523,6 +1537,7 @@ document.addEventListener('keydown', function(e) {
     if (chordDigitTargets(chordMap.x).length) {
       e.preventDefault();
       enterChord(chordMap.x, 'x');
+      markChordDigits();
       return;
     }
   }
@@ -3154,7 +3169,9 @@ document.body.addEventListener('htmx:afterSettle', function(e) {
   if (!el || el.id !== 'job-status') return;
   el.classList.toggle('job-whole', _jobWhole !== '' && (el.dataset.finishedAt || '-') === _jobWhole);
 
-  (el.dataset.ready || '').split(' ').forEach(function(name) { if (name) wakePlugin(name); });
+  var ready = (el.dataset.ready || '').split(' ').filter(Boolean);
+  ready.forEach(wakePlugin);
+  sleepPlugins(ready);
 
   var firstSettle = _firstJobStatusSettle;
   _firstJobStatusSettle = false;
@@ -3383,7 +3400,7 @@ if (pluginNotices) {
   new MutationObserver(function(changes) {
     changes.forEach(function(change) {
       change.addedNodes.forEach(function(n) {
-        if (n.nodeType === 1 && n.matches('.plugin-notice.flash-ok:not(:has(a))')) setTimeout(function() { n.remove(); }, 5000);
+        if (n.nodeType === 1 && n.matches('.plugin-notice.flash-info:not(:has(a))')) setTimeout(function() { n.remove(); }, 5000);
       });
     });
   }).observe(pluginNotices, {childList: true});
@@ -3408,6 +3425,17 @@ function wakePlugin(name) {
   });
   document.querySelectorAll('.plugin-panel-host:has(.plugin-off)').forEach(function(host) {
     if (host.dataset.plugin === name) window.htmx.trigger(host, 'redraw');
+  });
+}
+
+// A page drawn while the plugin worked, which has gone off since.
+function sleepPlugins(ready) {
+  document.querySelectorAll('.plugin-btn[data-plugin]:not(:disabled), .nav-plugin:not(.plugin-off)').forEach(function(el) {
+    var name = el.dataset.plugin;
+    if (ready.indexOf(name) !== -1) return;
+    if (el.matches('.nav-plugin')) el.classList.add('plugin-off');
+    else el.disabled = true;
+    el.title = name + ' is not available';
   });
 }
 

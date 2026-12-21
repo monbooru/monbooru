@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"os"
@@ -172,6 +173,26 @@ func TestABootStartsOnlyWhatWasApproved(t *testing.T) {
 
 	boot(config.PluginConfig{Name: "quality", Enabled: true, Contract: 2, Manifest: `{"contract":2,"grants":["read","write"]}`})
 	plugintest.WaitRun(t, dir, 1)
+}
+
+func TestAPluginAnOlderMonbooruLeftWithoutItsApprovalIsNotApprovedAndCanBeRemoved(t *testing.T) {
+	srv := newTestServerAt(t, false, func(c *config.Config) {
+		c.Plugins = []config.PluginConfig{{Name: "quality", Enabled: true}}
+	}, func(d string) string {
+		plugintest.Write(t, filepath.Join(d, "plugins"), "quality", readWrite, plugintest.Silent)
+		plugintest.Write(t, filepath.Join(d, "plugins"), "fresh", readWrite, plugintest.Silent)
+		return filepath.Join(d, "monbooru.toml")
+	})
+	e, _ := srv.effective("quality")
+	e.Enabled = true
+	if err := srv.runPlugin(e); !errors.Is(err, errNotApproved) {
+		t.Errorf("runPlugin = %v, want %v", err, errNotApproved)
+	}
+	for _, name := range []string{"quality", "fresh"} {
+		if row := rowOf(t, srv, name); row.V2 == nil || !row.V2.Removable {
+			t.Errorf("%s: Remove is not offered", name)
+		}
+	}
 }
 
 func TestTheRowFollowsThePluginToItsHello(t *testing.T) {

@@ -105,3 +105,25 @@ func TestEvents_AreWrittenOnlyForATypeTurnedOn(t *testing.T) {
 		}
 	}
 }
+
+func TestEventsPast_CountsTheEventsAsAReadFoldsThem(t *testing.T) {
+	d := eventDB(t, plugin.EventImageTags)
+	const add = `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`
+	mustExec(t, d.Write, add, 1, 901)
+	mustExec(t, d.Write, add, 1, 902)
+	mustExec(t, d.Write, add, 1, 903)
+	mustExec(t, d.WithEvents(EventContext{Source: "ci"}).Write, add, 2, 901)
+	mustExec(t, d.Write, add, 2, 902)
+	mustExec(t, d.Write, add, 2, 903)
+	mustExec(t, d.Write, `DELETE FROM image_tags WHERE image_id = 1 AND tag_id = 901`)
+	n, oldest, err := d.EventsPast(0, []string{plugin.EventImageTags}, "")
+	if err != nil || n != 4 || oldest.IsZero() {
+		t.Errorf("past = %d %v %v, want 4: one per run of an image's rows from one source", n, oldest, err)
+	}
+	if n, _, err := d.EventsPast(0, []string{plugin.EventImageTags}, "ci"); err != nil || n != 3 {
+		t.Errorf("past without ci's = %d %v, want 3", n, err)
+	}
+	if n, oldest, err := d.EventsPast(1<<40, []string{plugin.EventImageTags}, ""); err != nil || n != 0 || !oldest.IsZero() {
+		t.Errorf("past the end = %d %v %v", n, oldest, err)
+	}
+}

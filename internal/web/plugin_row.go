@@ -47,9 +47,11 @@ type contract2Row struct {
 	Fault    *plugins.Fault
 	Tail     []string
 	// Events is how far behind it is on each gallery's log it reads, shown
-	// while Behind.
+	// while Behind. Late are the galleries where it has left an event unread
+	// for over eventsLate.
 	Events []string
 	Behind bool
+	Late   []string
 }
 
 // unheldModel is a model none of a plugin's workers holds, Elsewhere naming
@@ -147,7 +149,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 		row.Tail = s.peers.Tail(e.Name)
 	}
 	if len(m.Events) > 0 {
-		row.Events, row.Behind = s.eventLag(e.Name, m.Events)
+		row.Events, row.Behind, row.Late = s.eventLag(e.Name, m.Events)
 	}
 	if shown {
 		asks := plugins.ConsentFor(m)
@@ -202,14 +204,17 @@ func libraryWords(grants []string) string {
 	}
 }
 
-func (s *Server) eventLag(name string, types []string) (lag []string, behind bool) {
+// A plugin that reads with a wait has an event within a second.
+var eventsLate = time.Minute
+
+func (s *Server) eventLag(name string, types []string) (lag []string, behind bool, late []string) {
 	cursors := s.peers.EventCursors(name)
 	for _, gallery := range slices.Sorted(maps.Keys(cursors)) {
 		cx := s.get(gallery)
 		if cx == nil {
 			continue
 		}
-		n, err := cx.DB.EventsPast(cursors[gallery], types, plugins.Source(name))
+		n, oldest, err := cx.DB.EventsPast(cursors[gallery], types, plugins.Source(name))
 		switch {
 		case err != nil:
 		case n == 0:
@@ -217,7 +222,10 @@ func (s *Server) eventLag(name string, types []string) (lag []string, behind boo
 		default:
 			lag = append(lag, fmt.Sprintf("%s %d behind", gallery, n))
 			behind = true
+			if time.Since(oldest) > eventsLate {
+				late = append(late, fmt.Sprintf("%s %d", gallery, n))
+			}
 		}
 	}
-	return lag, behind
+	return lag, behind, late
 }

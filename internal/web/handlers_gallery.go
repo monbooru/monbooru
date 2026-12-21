@@ -68,7 +68,7 @@ type galleryData struct {
 	PluginSlot        pluginSlotView
 	PluginSorts       []pluginSort
 	ViewerPlugins     pluginSlotView
-	ViewerVariants    []plugins.Declared
+	ViewerVariants    []viewerVariant
 	CountURL          string
 	// What the searches behind this listing took on the server; the
 	// deferred count adds its own.

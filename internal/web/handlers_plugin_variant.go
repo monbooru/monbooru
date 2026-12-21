@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
@@ -16,11 +17,39 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
+// viewerVariant is a copy a plugin offers in the viewer. Named is one whose
+// label another plugin's copy has too: its button names the plugin.
+type viewerVariant struct {
+	plugins.Declared
+	Named bool
+}
+
 // viewerVariants are the copies plugins offer in the viewer, by name: the
 // first one on is the one u flips.
-func (s *Server) viewerVariants() []plugins.Declared {
-	out := s.peers.Declared(s.cfgSnapshot(), plugin.SlotViewerVariant)
-	slices.SortStableFunc(out, func(a, b plugins.Declared) int { return strings.Compare(a.Plugin.Name, b.Plugin.Name) })
+func (s *Server) viewerVariants() []viewerVariant {
+	declared := s.peers.Declared(s.cfgSnapshot(), plugin.SlotViewerVariant)
+	slices.SortStableFunc(declared, func(a, b plugins.Declared) int { return strings.Compare(a.Plugin.Name, b.Plugin.Name) })
+	var out []viewerVariant
+	labels := make([]string, len(declared))
+	for i, d := range declared {
+		labels[i] = d.Slot.Label
+	}
+	for i, named := range sharedLabels(labels) {
+		out = append(out, viewerVariant{declared[i], named})
+	}
+	return out
+}
+
+// sharedLabels marks each label another one equals, letter case ignored.
+func sharedLabels(labels []string) []bool {
+	out := make([]bool, len(labels))
+	for i, a := range labels {
+		for j, b := range labels {
+			if i != j && strings.EqualFold(a, b) {
+				out[i] = true
+			}
+		}
+	}
 	return out
 }
 
@@ -92,7 +121,12 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		logx.Warnf("plugin %s: copy of image %d: %v", plan.name, plan.image, err)
-		http.Error(w, plan.name+" did not answer with a copy", http.StatusBadGateway)
+		msg := plan.name + " did not answer with a copy"
+		var refused plugins.VariantRefused
+		if errors.As(err, &refused) {
+			msg = plan.name + ": " + s.peers.Mask(plan.name, refused.Why)
+		}
+		http.Error(w, msg, http.StatusBadGateway)
 	case v.Working:
 		contract.WriteJSON(w, http.StatusAccepted, map[string]any{"progress": v.Progress})
 	case v.Body == nil:

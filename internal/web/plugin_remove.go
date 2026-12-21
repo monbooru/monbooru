@@ -23,11 +23,11 @@ import (
 	"github.com/monbooru/monbooru/internal/tagger"
 )
 
-// removable is a contract 2 plugin that Remove has something to take away
-// for: its block, or a folder the registry filled. One that runs is stopped
+// removable is a contract 2 plugin, by its block or its folder, an older
+// monbooru having dropped the block's contract. One that runs is stopped
 // first.
 func (s *Server) removable(e plugins.Effective) bool {
-	return e.Contract >= 2 || e.Folder >= 2 && e.FromRegistry()
+	return e.Contract >= 2 || e.Folder >= 2 && (e.Installed || e.FromRegistry())
 }
 
 func (s *Server) pluginRemoveDialog(w http.ResponseWriter, r *http.Request) {

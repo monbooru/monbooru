@@ -93,6 +93,7 @@ type managedPlugin struct {
 	runs        int
 	started     time.Time
 	tail        []string
+	exit        Fault
 	stop        chan struct{}
 }
 
@@ -120,7 +121,7 @@ func (s *Supervisor) Start(p Launch) bool {
 	m.command, m.args = p.Command, p.Args
 	m.dir, m.base, m.env = p.Dir, p.Base, env
 	m.secrets, m.live = p.Secrets, s.Secrets
-	m.stopped, m.restarts = false, 0
+	m.stopped, m.restarts, m.exit = false, 0, Fault{}
 	// Fresh even when a supervisor runs: it would read the closed old
 	// channel at its next backoff and quit with the plugin enabled, and a
 	// later Disable would close it twice.
@@ -185,7 +186,8 @@ func (s *Supervisor) supervise(m *managedPlugin) {
 		label := m.label
 		m.mu.Unlock()
 		started := time.Now()
-		if err := m.run(); err != nil {
+		err := m.run()
+		if err != nil {
 			logx.Errorf("%s: %v", label, err)
 			m.keep("[" + err.Error() + "]")
 		}
@@ -193,6 +195,7 @@ func (s *Supervisor) supervise(m *managedPlugin) {
 			return
 		}
 		m.mu.Lock()
+		m.exit = exitFault(err)
 		if time.Since(started) >= managedHealthyAfter {
 			m.restarts = 0
 		}
@@ -290,6 +293,37 @@ func (m *managedPlugin) run() error {
 	return err
 }
 
+// exitFault is why a process ended, as a failed call says it: the start that
+// failed, or the run with its exit status and last line.
+func exitFault(err error) Fault {
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+		return Fault{At: time.Now(), Call: "run", Text: "exited"}
+	case errors.As(err, &ee):
+		return Fault{At: time.Now(), Call: "run", Text: cutLine(err.Error())}
+	}
+	return Fault{At: time.Now(), Call: "start", Text: cutLine(err.Error())}
+}
+
+// Exit is why the process under name ended, while it waits to start again.
+func (s *Supervisor) Exit(name string) (Fault, bool) {
+	s.mu.Lock()
+	m := s.managed[name]
+	s.mu.Unlock()
+	if m == nil {
+		return Fault{}, false
+	}
+	m.mu.Lock()
+	f, waits := m.exit, !m.running && !m.stopped && m.supervising && m.restarts > 0
+	m.mu.Unlock()
+	if !waits || f.Call == "" {
+		return Fault{}, false
+	}
+	f.Text = s.Mask(name, f.Text)
+	return f, true
+}
+
 // The row shows the last lines a process printed, each cut to a length a
 // page can hold.
 const (
@@ -297,10 +331,15 @@ const (
 	tailWidth = 500
 )
 
-func (m *managedPlugin) keep(line string) {
+func cutLine(line string) string {
 	if r := []rune(line); len(r) > tailWidth {
-		line = string(r[:tailWidth]) + "..."
+		return string(r[:tailWidth]) + "..."
 	}
+	return line
+}
+
+func (m *managedPlugin) keep(line string) {
+	line = cutLine(line)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.tail = append(m.tail, line)

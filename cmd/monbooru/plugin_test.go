@@ -64,6 +64,14 @@ func TestPluginCheckWithoutAConsoleLeavesItsAnswer(t *testing.T) {
 			t.Errorf("plugin-check.txt = %q, %v\nprinted %q", kept, err, out.String())
 		}
 	}
+	empty := t.TempDir()
+	var none bytes.Buffer
+	if got := runPlugin([]string{"check", empty}, &none, &none); got != 1 {
+		t.Errorf("an empty folder exits %d", got)
+	}
+	if files, err := os.ReadDir(empty); err != nil || len(files) != 0 {
+		t.Errorf("a folder with no plugin.toml was written to: %v, %v", files, err)
+	}
 	var out, errs bytes.Buffer
 	if got := runPlugin([]string{"chek", "."}, &out, &errs); got != 2 || errs.Len() == 0 {
 		t.Errorf("an unknown command exits %d, says %q", got, errs.String())

@@ -86,6 +86,21 @@ func TestACopyThatIsNotOneIsRefused(t *testing.T) {
 	}
 }
 
+func TestACopyRefusedInAPluginsOwnWordsSaysThemMasked(t *testing.T) {
+	srv, f, id := variantServer(t)
+	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+		http.Error(w, "no worker holds realesrgan-x4 for peer-upscale: install it from monloader's Registry\nsecond line", http.StatusInternalServerError)
+		return true
+	}
+	w := do(srv, "GET", variantURL(id))
+	if want := "upscale: no worker holds realesrgan-x4 for ***: install it from monloader's Registry"; w.Code != http.StatusBadGateway || strings.TrimSpace(w.Body.String()) != want {
+		t.Errorf("answer = %d %q, want %q", w.Code, w.Body.String(), want)
+	}
+	if f, _ := srv.peers.Fault("upscale"); f.Text != "upscale returned 500 Internal Server Error: no worker holds realesrgan-x4 for ***: install it from monloader's Registry" {
+		t.Errorf("the row says %+v", f)
+	}
+}
+
 func TestACopyIsWaitedForFiveSeconds(t *testing.T) {
 	srv, f, id := variantServer(t)
 	f.answer = func(http.ResponseWriter, *http.Request) bool { time.Sleep(6 * time.Second); return false }
