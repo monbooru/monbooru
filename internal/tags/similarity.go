@@ -22,8 +22,7 @@ var categoryWeights = map[string]float64{
 }
 
 // Seeds is false past evidenceUsageCap, but the tag still scores, since
-// dropping it would inflate a truncated set's score. Field order and the
-// int32 id keep per-row padding down across the whole library.
+// dropping it would inflate a truncated set's score.
 type SimilarityTag struct {
 	Weight  float64
 	TagID   int32
@@ -96,39 +95,49 @@ func LoadSimilaritySeed(database *db.DB, imageID int64, visibleCount int) (Simil
 	return seed, rows.Err()
 }
 
+type CorpusTag uint32
+
+func (c CorpusTag) ID() int32     { return int32(c >> 1) }
+func (c CorpusTag) Implied() bool { return c&1 != 0 }
+func (c CorpusTag) Tag(weights []SimilarityTag) SimilarityTag {
+	t := weights[c.ID()]
+	t.Implied = c.Implied()
+	return t
+}
+
 type SimilarityCorpusImage struct {
 	ID   int64
 	CBZ  bool
-	Tags []SimilarityTag
+	Tags []CorpusTag
 	Norm float64
 }
 
-func LoadSimilarityCorpus(database *db.DB, minTagCount, visibleCount int) ([]SimilarityCorpusImage, error) {
+func LoadSimilarityCorpus(database *db.DB, minTagCount, visibleCount int) ([]SimilarityCorpusImage, []SimilarityTag, error) {
 	visible := int64(visibleCount)
 	if visible <= 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	// Weights and eligibility are read once; image_tags streams in key
 	// order rather than repeating the same lookups per row.
 	weights, countedRows, err := loadTagWeights(database, visible)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	eligible, err := loadScorableImages(database, minTagCount)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err := database.Read.Query(
 		`SELECT image_id, tag_id, is_implied FROM image_tags ORDER BY image_id, tag_id`)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	// One arena keeps the hot walk cache-friendly. Slices are cut only
 	// after the fill, since growth moves the arena; sizing it from the
 	// counted rows avoids growing at all.
 	var corpus []SimilarityCorpusImage
-	arena := make([]SimilarityTag, 0, countedRows)
+	arena := make([]CorpusTag, 0, countedRows)
 	starts := make([]int, 0, len(eligible))
 	var current int64 = -1
 	keep := false
@@ -136,7 +145,7 @@ func LoadSimilarityCorpus(database *db.DB, minTagCount, visibleCount int) ([]Sim
 		var imageID, tagID int64
 		var implied bool
 		if err := rows.Scan(&imageID, &tagID, &implied); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if imageID != current {
 			current = imageID
@@ -150,16 +159,19 @@ func LoadSimilarityCorpus(database *db.DB, minTagCount, visibleCount int) ([]Sim
 		if !keep {
 			continue
 		}
-		t, ok := weights[tagID]
-		if !ok || t.Weight <= 0 {
+		if tagID >= int64(len(weights)) || weights[tagID].Weight <= 0 {
 			continue
 		}
-		t.Implied = implied
-		arena = append(arena, t)
+		t := weights[tagID]
+		c := CorpusTag(tagID << 1)
+		if implied {
+			c |= 1
+		}
+		arena = append(arena, c)
 		corpus[len(corpus)-1].Norm += t.Weight
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for i := range corpus {
 		end := len(arena)
@@ -168,11 +180,11 @@ func LoadSimilarityCorpus(database *db.DB, minTagCount, visibleCount int) ([]Sim
 		}
 		corpus[i].Tags = arena[starts[i]:end:end]
 	}
-	return corpus, nil
+	return corpus, weights, nil
 }
 
 // usage_count counts visible carriers, so the total bounds the corpus arena.
-func loadTagWeights(database *db.DB, visible int64) (map[int64]SimilarityTag, int, error) {
+func loadTagWeights(database *db.DB, visible int64) ([]SimilarityTag, int, error) {
 	rows, err := database.Read.Query(
 		`SELECT t.id, t.usage_count, tc.name FROM tags t
 		   JOIN tag_categories tc ON tc.id = t.category_id
@@ -181,7 +193,7 @@ func loadTagWeights(database *db.DB, visible int64) (map[int64]SimilarityTag, in
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
-	weights := make(map[int64]SimilarityTag)
+	var weights []SimilarityTag
 	evidence := evidenceUsageCap(visible)
 	rowTotal := 0
 	for rows.Next() {
@@ -193,6 +205,9 @@ func loadTagWeights(database *db.DB, visible int64) (map[int64]SimilarityTag, in
 		w := tagWeight(visible, usage, category)
 		if w <= 0 {
 			continue
+		}
+		if n := int(tagID) + 1 - len(weights); n > 0 {
+			weights = append(weights, make([]SimilarityTag, n)...)
 		}
 		weights[tagID] = SimilarityTag{TagID: int32(tagID), Weight: w, Seeds: usage <= evidence}
 		rowTotal += int(usage)

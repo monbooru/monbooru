@@ -50,13 +50,13 @@ type tagPairCandidate struct {
 func findTagPairs(ctx context.Context, database *db.DB, visible int, threshold float64, progress FindPairsProgress) (added int, err error) {
 	// Counted tags never outnumber raw ones, so images under the floor
 	// are skipped at load.
-	corpus, err := tags.LoadSimilarityCorpus(database, tagPairMinShared, visible)
+	corpus, weights, err := tags.LoadSimilarityCorpus(database, tagPairMinShared, visible)
 	if err != nil {
 		return 0, fmt.Errorf("load tag-pair corpus: %w", err)
 	}
-	postings := buildPostings(corpus)
+	postings := buildPostings(corpus, weights)
 	matches := make([][]tagPairCandidate, len(corpus))
-	scan := newPairScan(len(corpus))
+	scan := newPairScan(len(corpus), weights)
 	for i := range corpus {
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
@@ -146,10 +146,10 @@ func (p *tagPostings) carriers(tagID int32) []int32 {
 
 // scorable counts what sharedWeight counts: an image under the floor can
 // never pair, on either side.
-func scorable(img *tags.SimilarityCorpusImage) bool {
+func scorable(img *tags.SimilarityCorpusImage, weights []tags.SimilarityTag) bool {
 	n := 0
-	for _, t := range img.Tags {
-		if t.Seeds && !t.Implied {
+	for _, c := range img.Tags {
+		if weights[c.ID()].Seeds && !c.Implied() {
 			n++
 			if n >= tagPairMinShared {
 				return true
@@ -159,14 +159,15 @@ func scorable(img *tags.SimilarityCorpusImage) bool {
 	return false
 }
 
-func buildPostings(corpus []tags.SimilarityCorpusImage) *tagPostings {
+func buildPostings(corpus []tags.SimilarityCorpusImage, weights []tags.SimilarityTag) *tagPostings {
 	var maxTag int32
 	total := 0
 	for i := range corpus {
-		if !scorable(&corpus[i]) {
+		if !scorable(&corpus[i], weights) {
 			continue
 		}
-		for _, t := range corpus[i].Tags {
+		for _, c := range corpus[i].Tags {
+			t := weights[c.ID()]
 			if !t.Seeds {
 				continue
 			}
@@ -178,10 +179,11 @@ func buildPostings(corpus []tags.SimilarityCorpusImage) *tagPostings {
 	}
 	p := &tagPostings{offsets: make([]int32, maxTag+2), entries: make([]int32, total)}
 	for i := range corpus {
-		if !scorable(&corpus[i]) {
+		if !scorable(&corpus[i], weights) {
 			continue
 		}
-		for _, t := range corpus[i].Tags {
+		for _, c := range corpus[i].Tags {
+			t := weights[c.ID()]
 			if t.Seeds {
 				p.offsets[t.TagID+1]++
 			}
@@ -193,10 +195,11 @@ func buildPostings(corpus []tags.SimilarityCorpusImage) *tagPostings {
 	fill := make([]int32, len(p.offsets))
 	copy(fill, p.offsets)
 	for i := range corpus {
-		if !scorable(&corpus[i]) {
+		if !scorable(&corpus[i], weights) {
 			continue
 		}
-		for _, t := range corpus[i].Tags {
+		for _, c := range corpus[i].Tags {
+			t := weights[c.ID()]
 			if t.Seeds {
 				p.entries[fill[t.TagID]] = int32(i)
 				fill[t.TagID]++
@@ -214,16 +217,17 @@ type pairScan struct {
 	cand    []int32
 	ordered []tags.SimilarityTag
 	stamp   int32
+	weights []tags.SimilarityTag
 }
 
-func newPairScan(n int) *pairScan {
-	return &pairScan{seen: make([]int32, n), partial: make([]float64, n)}
+func newPairScan(n int, weights []tags.SimilarityTag) *pairScan {
+	return &pairScan{seen: make([]int32, n), partial: make([]float64, n), weights: weights}
 }
 
 // Each pair is scored once, from its lower index, for both sides' top-K lists.
 func scorePairsFrom(corpus []tags.SimilarityCorpusImage, postings *tagPostings, i int, threshold float64, matches [][]tagPairCandidate, scan *pairScan) {
 	img := &corpus[i]
-	if !scorable(img) {
+	if !scorable(img, scan.weights) {
 		return
 	}
 	floor := sharedFloor(img, threshold)
@@ -260,7 +264,7 @@ func scorePairsFrom(corpus []tags.SimilarityCorpusImage, postings *tagPostings, 
 		if scan.partial[j]+outside < threshold*math.Sqrt(img.Norm*other.Norm) {
 			continue
 		}
-		shared, n := sharedWeight(img.Tags, other.Tags)
+		shared, n := sharedWeight(img.Tags, other.Tags, scan.weights)
 		if n < tagPairMinShared {
 			continue
 		}
@@ -283,7 +287,10 @@ func sharedFloor(img *tags.SimilarityCorpusImage, threshold float64) float64 {
 // walked. Non-seeding tags stay in the remaining mass: they can still be
 // shared.
 func prefixTags(img *tags.SimilarityCorpusImage, floor float64, scan *pairScan) (prefix []tags.SimilarityTag, outside float64) {
-	scan.ordered = append(scan.ordered[:0], img.Tags...)
+	scan.ordered = scan.ordered[:0]
+	for _, c := range img.Tags {
+		scan.ordered = append(scan.ordered, c.Tag(scan.weights))
+	}
 	ordered := scan.ordered
 	sort.Slice(ordered, func(a, b int) bool { return ordered[a].Weight > ordered[b].Weight })
 	remaining := img.Norm
@@ -304,18 +311,19 @@ func prefixTags(img *tags.SimilarityCorpusImage, floor float64, scan *pairScan) 
 // Both lists must be sorted by tag id. Popular and implied tags add
 // weight but not count, or one parent with thirty implications passes for
 // thirty agreements.
-func sharedWeight(a, b []tags.SimilarityTag) (float64, int) {
+func sharedWeight(a, b []tags.CorpusTag, weights []tags.SimilarityTag) (float64, int) {
 	var sum float64
 	n := 0
 	for i, j := 0, 0; i < len(a) && j < len(b); {
 		switch {
-		case a[i].TagID < b[j].TagID:
+		case a[i].ID() < b[j].ID():
 			i++
-		case a[i].TagID > b[j].TagID:
+		case a[i].ID() > b[j].ID():
 			j++
 		default:
-			sum += a[i].Weight
-			if a[i].Seeds && !a[i].Implied && !b[j].Implied {
+			t := &weights[a[i].ID()]
+			sum += t.Weight
+			if t.Seeds && !a[i].Implied() && !b[j].Implied() {
 				n++
 			}
 			i++
