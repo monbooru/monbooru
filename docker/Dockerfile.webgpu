@@ -1,5 +1,5 @@
 # monbooru and ffmpeg on the WebGPU monworker image.
-ARG MONWORKER_VERSION=1.1.0
+ARG MONWORKER_VERSION=1.1.1
 
 FROM golang:1.27.5-trixie AS build
 WORKDIR /src
