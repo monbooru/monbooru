@@ -37,7 +37,7 @@ Monbooru is fully functional as a standalone application. The app itself never t
 ### Tags
 
 - **Tag management**: merge duplicates, aliases, implications, custom categories, cleanup tools, global tags shared by every gallery; a page per tag with your note, links and a usage graph
-- **Tag provenance**: each tag remembers what applied it (you, an auto-tagger, a booru); view, map, search and remove tags by source, and reject a tag to keep it off every image
+- **Tag provenance**: each tag remembers what applied it (you, a tagger, a booru); view, map, search and remove tags by source, and reject a tag to keep it off every image
 - **Rating tags** (general / sensitive / questionable / explicit), with a SFW ceiling in the footer that hides anything rated above it
 - **Meta tags** set automatically from the file itself, under Danbooru's names: `highres`, `absurdres`, `animated`, `sound` and more
 - **Auto-tagging** with ONNX models (WD14 SwinV2, animetimm EVA02, JoyTag, Camie v2, PixAI, or any compatible model), on CPU or GPU, on this machine or on others through monworker; several models can run together, on videos and archive pages too
@@ -149,7 +149,7 @@ contribute back`"| loader
 It also handles reverse image lookups through boorus, IQDB and SauceNAO, and synchronizes tags, aliases and implications with the Hydrus Public Tag Repository. When a matched post has a better-quality file, you can replace your local copy with one click.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
 - **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru and the upscalers its plugins ask for, on the same machine or on another one.
-- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes and extra taggers shared by the community.
+- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes and taggers shared by the community.
 
 ## Contributing
 

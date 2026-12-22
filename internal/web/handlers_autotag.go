@@ -306,7 +306,7 @@ func withoutUnnamedOnDemand(only []string, selected []tagger.TaggerStatus) []tag
 func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	if !tagger.IsAvailable(cfg) {
-		flashStatus(w, http.StatusServiceUnavailable, "Auto-tagger not available: "+tagger.UnavailableReason(cfg)+".")
+		flashStatus(w, http.StatusServiceUnavailable, "Auto-tagging not available: "+tagger.UnavailableReason(cfg)+".")
 		return
 	}
 
@@ -345,7 +345,7 @@ func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 	s.spawnAutoTagJob(ids, selected, 0, only)
 
 	if isHTMXRequest(r) {
-		setFlashHeader(w, fmt.Sprintf("Auto-tagger started for %d image%s.", len(ids), plural(len(ids))), "ok", nil)
+		setFlashHeader(w, fmt.Sprintf("Auto-tagging started for %d image%s.", len(ids), plural(len(ids))), "ok", nil)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -356,7 +356,7 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	if !tagger.IsAvailable(cfg) {
 		reason := tagger.UnavailableReason(cfg)
-		hxErr(w, r, "Auto-tagger not available: "+reason+".", "auto-tagger not available: "+reason, http.StatusServiceUnavailable)
+		hxErr(w, r, "Auto-tagging not available: "+reason+".", "auto-tagging not available: "+reason, http.StatusServiceUnavailable)
 		return
 	}
 
@@ -390,7 +390,7 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 	s.spawnAutoTagJob([]int64{id}, selected, id, only)
 
 	if isHTMXRequest(r) {
-		setFlashHeader(w, "Auto-tagger started for this image.", "ok", nil)
+		setFlashHeader(w, "Auto-tagging started for this image.", "ok", nil)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}

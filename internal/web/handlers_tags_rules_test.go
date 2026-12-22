@@ -575,7 +575,7 @@ func TestTagRulesPanel_AMonloaderFromV2LinksToItsPages(t *testing.T) {
 }
 
 func TestTagRulesPanel_LinksThroughThePairedAddressAndARenamesSourceName(t *testing.T) {
-	stub := rulesStubAt(t, "v1.16.0", rulesAnswer)
+	stub := rulesStubAt(t, "v2.0.0", rulesAnswer)
 	srv := newTestServer(t)
 	tok := pairPeer(srv, "monloader")
 	tok.PeerURL = stub.URL + "/"

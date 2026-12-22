@@ -40,7 +40,7 @@ func TestAutotagTrigger_SearchScopeHasNoCap(t *testing.T) {
 	form := url.Values{"scope": {"search"}, "q": {""}}
 	w := postHTMXForm(t, srv, "/internal/autotag", form)
 	mustCode(t, w, http.StatusAccepted)
-	wantIn(t, w.Header().Get("HX-Trigger"), "Auto-tagger started for 50001 images.")
+	wantIn(t, w.Header().Get("HX-Trigger"), "Auto-tagging started for 50001 images.")
 	srv.jobs.Cancel()
 	awaitJobsDrain(t, srv)
 }

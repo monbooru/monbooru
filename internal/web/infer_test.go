@@ -413,7 +413,7 @@ func TestAPluginKeptToWorkersWithoutItsModelSaysSoOnItsRow(t *testing.T) {
 	body := mustGetBody(t, srv, "/settings")
 	wantIn(t, body, line)
 	wantNotIn(t, body, "on no worker")
-	wantNotIn(t, body, "install it from")
+	wantNotIn(t, body, "install it in")
 	ws[1].AddUpscaler(x4, 4)
 	wantNotIn(t, mustGetBody(t, srv, "/settings"), line)
 }

@@ -32,7 +32,7 @@
         </div>
         {{end}}
         {{if .ImageTaggers}}
-        <label><input type="radio" name="mode" value="tagger"> Tags from one auto-tagger</label>
+        <label><input type="radio" name="mode" value="tagger"> Tags from one tagger</label>
         <div class="field" style="margin: 4px 0 8px 22px">
           <select id="remove-tags-tagger" class="upload-wide-input">
             {{range .ImageTaggers}}<option value="{{.}}">{{.}}</option>{{end}}

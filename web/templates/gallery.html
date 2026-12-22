@@ -156,7 +156,7 @@
       </div>
       {{end}}
       {{if .EnabledTaggers}}
-      <label><input type="radio" name="mode" value="auto-specific"> Tags from one auto-tagger</label>
+      <label><input type="radio" name="mode" value="auto-specific"> Tags from one tagger</label>
       <div class="field" style="margin: 4px 0 8px 22px" id="batch-strip-tagger-row">
         <select name="tagger_name" id="batch-strip-tagger" class="upload-wide-input">
           {{range .EnabledTaggers}}<option value="{{.Name}}">{{.Name}}</option>{{end}}
@@ -166,7 +166,7 @@
       <label><input type="radio" name="mode" value="user"> All tags you added</label>
       {{if .SourceLabelCounts}}<label><input type="radio" name="mode" value="source-all"> All tags from sources</label>{{end}}
       {{if .SourceLabelCounts}}<label><input type="radio" name="mode" value="stale"> Stale tags (dropped by their source)</label>{{end}}
-      <label><input type="radio" name="mode" value="auto"> All auto-tagger tags</label>
+      <label><input type="radio" name="mode" value="auto"> All tags from taggers</label>
       <label><input type="radio" name="mode" value="all"> All tags</label>
     </div>
     <div id="batch-strip-flash"></div>
@@ -288,7 +288,7 @@
       <label><input type="checkbox" id="batch-lookup-unsourced" checked onchange="updateBatchLookupSummary()"> Only images with no source <span class="field-hint" id="batch-lookup-unsourced-count"></span></label>
     </div>
 
-    <label class="batch-lookup-op"><input type="radio" name="batch-lookup-mode" value="schedule" onchange="updateBatchLookupSummary()"> Nightly lookup <span class="field-hint">each night while they have no source</span></label>
+    <label class="batch-lookup-op"><input type="radio" name="batch-lookup-mode" value="schedule" onchange="updateBatchLookupSummary()"> Nightly lookup <span class="field-hint">while they have no source</span></label>
     <div class="batch-lookup-sub">
       <label><input type="radio" name="batch-lookup-schedule" value="1" checked> On</label>
       <label><input type="radio" name="batch-lookup-schedule" value="0"> Off</label>
@@ -593,7 +593,7 @@ function confirmBatchStrip() {
       var taggerEl = document.getElementById('batch-strip-tagger');
       var taggerName = taggerEl ? taggerEl.value : '';
       if (!taggerName) {
-        setFlashText(flash, 'err', 'Pick an auto-tagger.');
+        setFlashText(flash, 'err', 'Pick a tagger.');
         return;
       }
       params.push('tagger_name=' + encodeURIComponent(taggerName));

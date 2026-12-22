@@ -166,7 +166,7 @@ func (p *Pool) upscalers(name string, workers []string) (m worker.Model, paired,
 	return m, paired, rest, nil
 }
 
-const installFromRegistry = ": install it from monloader's Registry"
+const installFromRegistry = ": install it in monloader's Registry"
 
 func (p *Pool) noUpscaler(name string) *Unavailable {
 	old := ""

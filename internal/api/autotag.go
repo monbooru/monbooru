@@ -69,7 +69,7 @@ func canAutotag(cfg *config.Config, gallery, taggerName string) error {
 func (h *Handler) startAutotag(w http.ResponseWriter, g *library.Gallery, taggerName string, ids []int64) {
 	cfg := h.cfg()
 	if !tagger.IsAvailable(cfg) {
-		contract.WriteError(w, http.StatusServiceUnavailable, "tagger_unavailable", "auto-tagger not available: "+tagger.UnavailableReason(cfg))
+		contract.WriteError(w, http.StatusServiceUnavailable, "tagger_unavailable", "auto-tagging not available: "+tagger.UnavailableReason(cfg))
 		return
 	}
 	if badRequest(w, canAutotag(cfg, g.Name, taggerName)) {

@@ -298,7 +298,7 @@ func TestACallThatFailsSaysWhy(t *testing.T) {
 	f.Mu.Unlock()
 	fails(add(t, q, "a", 1), "worker NAS: no upscaler "+x4)
 	ws[0].Refresh()
-	fails(add(t, q, "a", 1), "no worker holds "+x4+": install it from monloader's Registry")
+	fails(add(t, q, "a", 1), "no worker holds "+x4+": install it in monloader's Registry")
 }
 
 func TestACallGoesToAnotherWorkerWhenTheFirstIsGone(t *testing.T) {

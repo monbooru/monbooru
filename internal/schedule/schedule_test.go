@@ -296,7 +296,7 @@ func TestStatusNamesWhatStoppedTheClock(t *testing.T) {
 		sync bool
 		want string
 	}{
-		{"never", config.ScheduleOff, true, "set to never"},
+		{"never", config.ScheduleOff, true, "the schedule is off"},
 		{"startup only", config.ScheduleOnStart, true, "runs at startup only"},
 		{"nothing ticked", config.ScheduleAtTime, false, "every action is off"},
 	} {

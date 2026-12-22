@@ -64,7 +64,7 @@ func TestMonloadersFoldNamesWhatItHoldsAndTheSwitch(t *testing.T) {
 	if got := summary(); got != "addresses · may read, edit and delete from the library" {
 		t.Errorf("paired, no registry: %q", got)
 	}
-	stub := rulesStubAt(t, "v1.16.0", `{"category_kept":true,"sites":[]}`)
+	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.ml.Refresh(context.Background())
 	if got := summary(); got != "addresses · may read, edit and delete from the library · installs off" {
@@ -194,7 +194,7 @@ func TestALinkToATaggerNotHereSaysToInstallIt(t *testing.T) {
 	srv.cfg.Server.MonloaderURL = stub.URL
 	srv.ml.Refresh(context.Background())
 	body = do(srv, "GET", "/settings?tagger=joytag&panel=mappings&q=smile").Body.String()
-	wantIn(t, body, flash+` Install it from <a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.`)
+	wantIn(t, body, flash+` Install it in <a href="`+stub.URL+`/registry?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.`)
 }
 
 func TestTheRegistryLinksGoWhileMonloaderIsDown(t *testing.T) {
@@ -326,7 +326,7 @@ func TestATaggerRowReadsEveryWorkersCopy(t *testing.T) {
 		tagger.WorkerDef{Name: "local", URL: held("v1.0.4", true, false, "WD14 SwinV2 (~470 MB)", 0).URL, Token: "tok"},
 		tagger.WorkerDef{Name: "gpu-box", URL: held("v1.2.0", true, true, "WD14 SwinV2 tagger", 1024).URL, Token: "tok"})
 	r := row()
-	wantIn(t, r, `tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Install it again from monloader's Registry.">legacy on gpu-box</span>`)
+	wantIn(t, r, `tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Update it from monloader's Registry.">legacy on gpu-box</span>`)
 	wantIn(t, r, "WD14 SwinV2 tagger · ")
 	wantIn(t, r, `<td data-label="Workers">local, gpu-box</td>`)
 

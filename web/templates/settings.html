@@ -48,7 +48,7 @@
     </dialog>
 {{end}}
 {{define "new_token"}}<div hx-swap-oob="beforeend:#new-token"><div data-token="{{.ID}}"><p class="field-hint"><strong>{{.Name}}</strong></p>{{template "webui/token_created" .}}</div></div>{{end}}
-{{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here.{{with .Registry}} Install it from <a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.{{end}}</div>{{end}}
+{{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here.{{with .Registry}} Install it in <a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.{{end}}</div>{{end}}
 {{define "model_workers"}}{{range $i, $l := .}}{{if $i}},<br>{{end}}{{range $j, $w := $l}}{{if $j}}, {{end}}{{$w.Worker}}{{with $w.Off}} <span class="status-badge status-warn" title="{{.}}">cannot run</span>{{end}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}{{end}}
 {{define "settings.html"}}
 {{template "layout_head" .}}

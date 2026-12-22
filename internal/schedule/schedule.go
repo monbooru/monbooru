@@ -781,7 +781,7 @@ func (s *Scheduler) Status() Status {
 	sched, galleries := s.host.View()
 	switch mode := sched.EffectiveMode(); {
 	case mode == config.ScheduleOff:
-		st.NextRunNote = "No next run scheduled (set to never)."
+		st.NextRunNote = "No next run scheduled (the schedule is off)."
 	case mode == config.ScheduleOnStart:
 		st.NextRunNote = "No next run scheduled (it runs at startup only)."
 	case !slices.ContainsFunc(sched.Actions(), sched.Enabled):

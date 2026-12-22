@@ -461,7 +461,7 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 	rows := []scheduleRow{
 		{Action: config.ActionSyncGallery, Label: "Sync gallery"},
 		{Action: config.ActionRemoveOrphans, Label: "Remove orphaned thumbnails"},
-		{Action: config.ActionRunAutoTaggers, Label: "Run enabled auto-taggers", Accent: "tagger-accent", Options: v.Autotag.Show},
+		{Action: config.ActionRunAutoTaggers, Label: "Run enabled taggers", Accent: "tagger-accent", Options: v.Autotag.Show},
 		{Action: config.ActionFindRelationPairs, Label: "Find relation pairs"},
 	}
 	if v.Lookups {

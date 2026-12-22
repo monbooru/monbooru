@@ -73,7 +73,7 @@ func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 }
 
 func installsOff(w http.ResponseWriter) {
-	contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "installs are off on monloader's row in Settings -> Plugins")
+	contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "installs are off on monloader's row in Settings > Plugins")
 }
 
 type installWorker struct {

@@ -40,7 +40,7 @@ func TestScheduleTableShowsOnceThereIsAChoice(t *testing.T) {
 	body := settings()
 	wantIn(t, body, `aria-label="Sync gallery: photos"`)
 
-	wantIn(t, body, `title="no enabled auto-tagger runs on this gallery"`)
+	wantIn(t, body, `title="no enabled tagger runs on this gallery"`)
 	if strings.Contains(body, `name="every_lookup_ptr"`) {
 		t.Error("the lookup columns drew while monloader is unpaired")
 	}
