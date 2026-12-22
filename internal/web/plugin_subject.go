@@ -11,8 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// pluginSubject reads what a plugin's surface is about off the request: the
-// images, tag, collection or pair its slot goes with. The caller holds the gallery lock.
+// The caller holds the gallery lock.
 func (s *Server) pluginSubject(r *http.Request, slot string) (plugins.Place, plugins.RelayScope, error) {
 	at := plugins.Place{Values: map[string]string{
 		plugin.VarGallery: s.activeGallery(),

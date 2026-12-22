@@ -18,8 +18,6 @@ import (
 
 var registryKey = manifest.Key
 
-// turnOffWithdrawn turns off each installed plugin and each tagger the kept
-// manifest withdraws, as their Disable does.
 func (s *Server) turnOffWithdrawn() {
 	for _, p := range s.effectivePlugins() {
 		if p.Installed && p.Enabled && s.signed.Withdraws("plugins", p.Name) {
@@ -69,8 +67,6 @@ func (s *Server) passManifest(ctx context.Context) {
 	wg.Wait()
 }
 
-// passKept gives the kept manifest to a worker that answered, unless it was
-// given it already.
 func (s *Server) passKept(name string) {
 	signed, at := s.signed.Kept()
 	if !at.IsZero() {
@@ -106,8 +102,6 @@ func (s *Server) passTo(ctx context.Context, name string, signed manifest.Signed
 	}
 }
 
-// passing marks the manifest signed at as given to the worker name, false
-// when it was given that one or a newer one already.
 func (s *Server) passing(name string, at time.Time) bool {
 	s.passMu.Lock()
 	defer s.passMu.Unlock()

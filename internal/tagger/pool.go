@@ -584,18 +584,19 @@ func (p *Pool) Workers() []WorkerView {
 }
 
 // heldModel is a model's first copy with a digest, or its first while none
-// has one, and the worker it is from: usable when a worker holding that copy
-// can run it now and its check has not failed, standing when one of those is
-// not on demand; failing is why a check of a copy that could otherwise run
-// failed.
+// has one.
 type heldModel struct {
-	model    worker.Model
-	labels   worker.Labels
-	from     string
-	usable   bool
+	model  worker.Model
+	labels worker.Labels
+	// The worker the copy is from.
+	from string
+	// A worker holding this copy can run it now and its check has not failed.
+	usable bool
+	// One of those is not on demand.
 	standing bool
-	failing  string
-	catalog  *worker.CatalogEntry
+	// Why a check of a copy that could otherwise run failed.
+	failing string
+	catalog *worker.CatalogEntry
 }
 
 // held lists every model a worker holds, in worker order. Caller holds
@@ -716,10 +717,8 @@ func versionKey(v string) []int {
 func (p *Pool) WorkerCatalog(name string) []worker.CatalogEntry {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for _, w := range p.workers {
-		if w.def.Name == name {
-			return slices.Clone(w.cache.Catalog)
-		}
+	if w := p.find(name); w != nil {
+		return slices.Clone(w.cache.Catalog)
 	}
 	return nil
 }

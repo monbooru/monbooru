@@ -17,15 +17,14 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// viewerVariant is a copy a plugin offers in the viewer. Named is one whose
-// label another plugin's copy has too: its button names the plugin.
+// Named: another plugin's copy has the same label, so the button names its
+// plugin.
 type viewerVariant struct {
 	plugins.Declared
 	Named bool
 }
 
-// viewerVariants are the copies plugins offer in the viewer, by name: the
-// first one on is the one u flips.
+// Sorted by plugin name: the first one on is the one the u key flips.
 func (s *Server) viewerVariants() []viewerVariant {
 	declared := s.peers.Declared(s.cfgSnapshot(), plugin.SlotViewerVariant)
 	slices.SortStableFunc(declared, func(a, b plugins.Declared) int { return strings.Compare(a.Plugin.Name, b.Plugin.Name) })
@@ -40,7 +39,6 @@ func (s *Server) viewerVariants() []viewerVariant {
 	return out
 }
 
-// sharedLabels marks each label another one equals, letter case ignored.
 func sharedLabels(labels []string) []bool {
 	out := make([]bool, len(labels))
 	for i, a := range labels {

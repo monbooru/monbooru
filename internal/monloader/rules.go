@@ -31,8 +31,8 @@ func (l *Link) TagRulesFor(ctx context.Context, names []contract.TagName) ([]con
 	return out.Results, err
 }
 
-// TaggerRules are the tagger rules of monloader's rule sets that are on,
-// in their order. ErrNoRules is a monloader older than v2.0.0.
+// TaggerRules are the tagger rules of monloader's rule sets that are on, in
+// their order; ErrNoRules when it does not have the call.
 func (l *Link) TaggerRules(ctx context.Context) ([]contract.TaggerRule, error) {
 	resp, err := l.client.Do(ctx, http.MethodGet, "/api/v1/rules/taggers", nil)
 	if err != nil {

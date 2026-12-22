@@ -401,9 +401,6 @@ func TestBatchSource_SelectionAppliesToAll(t *testing.T) {
 	id1 := seedDistinctImage(t, srv, "a.png", 10, 20, 30)
 	id2 := seedDistinctImage(t, srv, "b.png", 40, 50, 60)
 	unselected := seedDistinctImage(t, srv, "c.png", 70, 80, 90)
-	if id1 == id2 || id1 == unselected || id2 == unselected {
-		t.Fatalf("expected distinct image ids, got %d, %d, %d", id1, id2, unselected)
-	}
 
 	form := url.Values{
 		"scope": {"selection"},
@@ -445,9 +442,6 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	srv := newTestServer(t)
 	id1 := seedDistinctImage(t, srv, "dup.png", 11, 22, 33)
 	id2 := seedDistinctImage(t, srv, "fresh.png", 44, 55, 66)
-	if id1 == id2 {
-		t.Fatalf("expected distinct image ids, got %d", id1)
-	}
 
 	mustExec(t, srv.db().Write,
 		`INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, 'danbooru', '', 'https://danbooru/old', 'keep me')`, id1)

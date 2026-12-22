@@ -33,8 +33,8 @@ func tokenRevokeNotes() map[string]string {
 	}
 }
 
-// shownTokens reads a plugin's own token as one of a feature, not as a
-// pairing: there is no other side to pair again.
+// A plugin's own token has no far side to pair again, so it does not show as a
+// pairing.
 func shownTokens(list apitoken.List) apitoken.List {
 	out := slices.Clone(list)
 	for i := range out {

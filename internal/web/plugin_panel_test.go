@@ -36,10 +36,7 @@ func panelURL(id int64) string {
 func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
-	var sha string
-	if err := srv.db().Read.QueryRow(`SELECT sha256 FROM images WHERE id = ?`, id).Scan(&sha); err != nil {
-		t.Fatal(err)
-	}
+	sha := shaOf(t, srv.active(), id)
 	if _, err := srv.tagSvc().GetOrCreateTag("known_tag", 1); err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,6 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// Contract is the plugin contract this monbooru speaks.
 const Contract = plugin.Contract
 
 type Manifest plugin.Manifest

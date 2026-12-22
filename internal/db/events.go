@@ -285,9 +285,9 @@ type EventQuery struct {
 	Limit   int
 }
 
-// EventPage is one read of the log. Oldest is the cursor that reads all it
-// keeps, Newest the one past all of it, Next the one to read on from. Gap says that events past the
-// query's After are gone or were not logged, and then holds none.
+// EventPage is one read of the log: Oldest is the cursor that reads all it
+// keeps, Newest the one past it, Next the one to read on from. Gap, with no
+// events, says that some past the query's After are gone or were not logged.
 type EventPage struct {
 	LogID                string
 	Oldest, Next, Newest int64
@@ -367,7 +367,6 @@ func (db *DB) EventsPast(cursor int64, types []string, notFrom string) (n int, o
 
 const eventTrimChunk = 10000
 
-// TrimEvents drops what was logged before cutoff.
 func (db *DB) TrimEvents(ctx context.Context, cutoff time.Time) (dropped int64, err error) {
 	var first sql.NullInt64
 	if err := db.Read.QueryRowContext(ctx, `SELECT seq FROM events WHERE at >= ? ORDER BY seq LIMIT 1`, cutoff.Unix()).Scan(&first); err != nil && !errors.Is(err, sql.ErrNoRows) {

@@ -50,15 +50,15 @@ func reasonFrom(taggers []TaggerStatus) string {
 	return "no enabled tagger"
 }
 
-// Result is what a run left: the ids skipped, each worker's images (an image
-// counts for the worker that answered its first call, or for "a+b" when that
-// call was split between two), and, when a worker started for the job took
-// part, the time the operator pays; KeptSets is a run that took rule sets
-// monloader sent before it went away.
+// Result is what a run left.
 type Result struct {
-	Skipped  int
-	Tagged   map[string]int
-	Took     time.Duration
+	Skipped int
+	// By worker: an image counts for the one that answered its first call, or
+	// for "a+b" when that call was split between two.
+	Tagged map[string]int
+	// Set when a worker started for the job took part: that time is paid for.
+	Took time.Duration
+	// The run took rule sets monloader sent before it went away.
 	KeptSets bool
 }
 

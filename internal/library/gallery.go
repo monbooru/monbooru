@@ -73,7 +73,6 @@ type state struct {
 	closed  atomic.Bool
 }
 
-// withEvents is the same gallery with its writes marked by c.
 func (cx *Gallery) withEvents(c db.EventContext) *Gallery {
 	if cx.DB.Events() == c {
 		return cx
@@ -85,8 +84,8 @@ func (cx *Gallery) withEvents(c db.EventContext) *Gallery {
 	return &v
 }
 
-// As is the same gallery with its writes recorded as source's; "" is the
-// operator's and monbooru's own.
+// As is the same gallery with its writes recorded as source's; "" is for
+// those made in the UI and monbooru's own.
 func (cx *Gallery) As(source string) *Gallery { return cx.withEvents(db.EventContext{Source: source}) }
 
 // InTransfer is the same gallery while it sends an image to other, or

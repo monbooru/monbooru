@@ -93,7 +93,6 @@ func (p *Pool) HoldsUpscaler(name string, workers []string) bool {
 	return false
 }
 
-// UpscalerHolders names the workers that hold name.
 func (p *Pool) UpscalerHolders(name string) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -115,9 +114,8 @@ func upscalerOn(w *poolWorker, name string) (worker.Model, bool) {
 }
 
 // upscalers are the workers that can run name's first copy with a digest, or
-// its first while none has one: those that stand, the paired ones first, else
-// the ones on demand that workers names, which may be started. Caller holds
-// p.mu.
+// its first while none has one: the standing ones, paired first, else the
+// on-demand ones that workers names. Caller holds p.mu.
 func (p *Pool) upscalers(name string, workers []string) (m worker.Model, paired, rest []*poolWorker, err error) {
 	var holders []*poolWorker
 	named := false

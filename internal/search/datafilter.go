@@ -25,10 +25,9 @@ func dataCondition(val string) (plugin, key, cond string, quoted, ok bool) {
 	return plugin, key, cond, quoted, ok
 }
 
-// A number compares, as size: does, and with no operator but = finds the same
-// characters kept as a text too. Anything else is the whole text, case aside.
-// A value that is no PLUGIN.KEY reads as a tag of a category named
-// data, from a library that had one before the key was taken.
+// A number compares as size: does; bare or after = it also finds the same
+// characters kept as a text. Anything else is the whole text, case aside. A
+// value without a dot is a tag of a category a library already named data.
 func (b *whereBuilder) buildDataFilter(e FilterExpr) string {
 	plugin, key, cond, quoted, ok := dataCondition(e.Val)
 	if !ok {

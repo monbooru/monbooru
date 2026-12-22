@@ -26,7 +26,6 @@ func (v pluginSlotView) WithoutBox() pluginSlotView {
 	return slices.DeleteFunc(slices.Clone(v), func(p plugins.SlotPeer) bool { return len(p.Panels) > 0 || len(p.Buttons) == 0 })
 }
 
-// pluginSlots are the plugins with something to show on this page.
 func (s *Server) pluginSlots(r *http.Request, at plugins.Place, slots ...string) pluginSlotView {
 	values := map[string]string{plugin.VarGallery: s.activeGallery(), plugin.VarBackURL: s.pageURL(r)}
 	for k, v := range at.Values {

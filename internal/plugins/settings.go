@@ -8,7 +8,6 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// SettingsTimeout bounds the call that hands a plugin its settings.
 const SettingsTimeout = 5 * time.Second
 
 // Values are the settings a plugin works with: what was saved, else the
@@ -41,10 +40,9 @@ func emptySetting(s plugin.Setting) any {
 	return ""
 }
 
-// KeptSettings is saved without what the manifest no longer has or no longer
-// takes, so that a setting that comes back starts from its default. A text
-// that was a secret in the manifest approved before, or that it does not
-// know, is kept as a secret or not at all.
+// KeptSettings is saved without what the manifest no longer takes, so that a
+// setting that comes back starts from its default. A text that was a secret
+// under before, or that it does not know, is kept only as a secret.
 func KeptSettings(before, m plugin.Manifest, saved map[string]any) map[string]any {
 	out := map[string]any{}
 	for key, v := range saved {

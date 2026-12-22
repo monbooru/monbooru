@@ -13,7 +13,7 @@
 {{define "plugin_row_fault"}}{{with .}}<div class="plugin-fault">failed {{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</div>{{end}}{{end}}
 {{define "plugin_row_summary"}}<summary>{{range $i, $s := .}}{{if $i}} · {{end}}<span class="pm-seg">{{$s}}</span>{{else}}details{{end}}</summary>{{end}}
 {{define "plugin_row_peer"}}
-  <tbody class="plugin-entry" data-plugin="{{.Name}}"{{if .Companion}} id="plugins-monloader"{{end}}><tr class="pl-head">
+  <tbody data-plugin="{{.Name}}"{{if .Companion}} id="plugins-monloader"{{end}}><tr class="pl-head">
     {{template "plugin_row_name" .}}
     <td class="pl-status" rowspan="2">{{if .Companion}}<span class="status-badge status-ok">companion</span>
       {{else if .Refused}}<span class="status-badge status-warn">refused</span>
@@ -71,7 +71,7 @@
             <div class="pm-save">
               {{if and .Paired .InstallOffered}}
               <input type="hidden" name="install_drawn" value="1">
-              <label class="checkbox-inline"><input type="checkbox" name="allow_install" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> can install plugins, themes and models from the monbooru registry</label>
+              <label><input type="checkbox" name="allow_install" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> can install plugins, themes and models from the monbooru registry</label>
               {{end}}
               <button type="submit" class="btn-sm">Save</button>
             </div>
@@ -85,7 +85,7 @@
   </td></tr></tbody>
 {{end}}
 {{define "plugin_row_contract2"}}
-  <tbody class="plugin-entry" data-plugin="{{.Name}}"><tr class="pl-head">
+  <tbody data-plugin="{{.Name}}"><tr class="pl-head">
     {{template "plugin_row_name" .}}
     <td class="pl-status" rowspan="2">{{if .V2.Lost}}<span class="status-badge status-warn">approval lost</span>
       {{else if .V2.Gone}}<span class="status-badge status-off">gone</span>

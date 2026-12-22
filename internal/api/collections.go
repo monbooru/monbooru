@@ -123,7 +123,6 @@ func (h *Handler) collectionJob(w http.ResponseWriter, g *library.Gallery, name,
 	writeJob(w, started)
 }
 
-// maxBatchIDs bounds the ids one call writes without a job.
 const maxBatchIDs = 1000
 
 // maxPosition leaves room for a batch after it.

@@ -15,7 +15,7 @@
 {{range .}}
 <div class="field" data-setting="{{.Key}}">
   {{if eq .Type "bool"}}
-  <label class="checkbox-inline"><input type="checkbox" name="set_{{.Key}}" id="{{.ID}}" value="1"{{if .On}} checked{{end}}> {{.Label}}</label>
+  <label><input type="checkbox" name="set_{{.Key}}" id="{{.ID}}" value="1"{{if .On}} checked{{end}}> {{.Label}}</label>
   {{else}}
   <label for="{{.ID}}">{{.Label}}{{if .Required}} *{{end}}</label>
   {{if or (eq .Type "choice") (eq .Type "gallery")}}{{$value := .Value}}

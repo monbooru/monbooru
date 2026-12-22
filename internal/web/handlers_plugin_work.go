@@ -122,8 +122,7 @@ func pluginText(w http.ResponseWriter, key, text string, limit int) (string, boo
 
 const noticeCookieName = "monbooru_notices"
 
-// newNotices are the notices this browser has not shown, which the cookie
-// then remembers. A browser new to them is spared the day's info ones.
+// A browser without the cookie yet is spared the day's info notices.
 func (s *Server) newNotices(w http.ResponseWriter, r *http.Request) []plugins.Notice {
 	seen, _ := strconv.ParseInt(session.FromCookie(r, noticeCookieName), 10, 64)
 	list := s.peers.Notices(seen)

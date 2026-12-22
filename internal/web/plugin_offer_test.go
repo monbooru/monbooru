@@ -118,9 +118,7 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 		"buttons":[{"slot":"no such slot"}],"manifest":` + selfManifest + `}`
 	req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(body))
 	req.RemoteAddr = "127.0.0.1:1"
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	mustCode(t, w, http.StatusOK)
+	mustCode(t, serve(srv, req), http.StatusOK)
 
 	card := do(srv, "GET", "/internal/plugins/pairing").Body.String()
 	for _, want := range []string{"read the library; run models on your workers", ">m<", "images added", "&#34;Notes&#34;, page in the top menu; &#34;Notes of a tag&#34;, box on the tag page"} {
@@ -173,9 +171,7 @@ func TestAnOfferIsApprovedOnTheHealthItsPeerTokenOpens(t *testing.T) {
 		req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(
 			`{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"`+token+`","manifest":`+selfManifest+`}`))
 		req.RemoteAddr = "127.0.0.1:1"
-		w := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(w, req)
-		mustCode(t, w, http.StatusOK)
+		mustCode(t, serve(srv, req), http.StatusOK)
 		id := srv.pairs.ListPending()[0].ID
 		page := pairApprove(srv, id).Body.String()
 		offer, _ := srv.pairs.Get(id)

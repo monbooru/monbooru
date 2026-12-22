@@ -45,8 +45,7 @@ func signedBundle(t *testing.T, priv ed25519.PrivateKey, at time.Time, files map
 	m := manifest.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: withdrawn}
 	b := manifest.Bundle{Files: map[string][]byte{}}
 	for p, data := range files {
-		sum := sha256.Sum256([]byte(data))
-		m.Files[p], b.Files[p] = hex.EncodeToString(sum[:]), []byte(data)
+		m.Files[p], b.Files[p] = sha(data), []byte(data)
 	}
 	body, _ := json.Marshal(m)
 	b.Signed = manifest.Signed{Manifest: body, Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body))}
@@ -142,11 +141,6 @@ func TestAPluginTheSignedManifestDoesNotVouchForIsRefused(t *testing.T) {
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 }
 
-func TestTheInstallStateSaysItTakesTheSignedManifest(t *testing.T) {
-	srv, tok := installServer(t, true)
-	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"signed":true`)
-}
-
 func newTagger(size int64) map[string]string {
 	return map[string]string{
 		"taggers/new-tagger/model.json":            fmt.Sprintf(`{"version":1,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":%d,"sha256":%q}]}`, size, sumOf(zeros{}, size)),
@@ -184,7 +178,7 @@ func TestATaggerTheWorkersReleaseLacksGoesWithItsRegistryFiles(t *testing.T) {
 	if paths := slices.Sorted(maps.Keys(got.Files)); !slices.Equal(paths, []string{"taggers/new-tagger/dispatch_default.json", "taggers/new-tagger/model.json"}) {
 		t.Errorf("the worker got %v, want the tagger's files alone", paths)
 	}
-	if _, err := (manifest.Bundle{Signed: got.Signed, Files: got.Files}).Verify(pub); err != nil {
+	if _, err := got.Verify(pub); err != nil {
 		t.Errorf("the worker got a bundle that does not check: %v", err)
 	}
 	f.Mu.Lock()

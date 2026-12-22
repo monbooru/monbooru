@@ -189,8 +189,8 @@ func (e Effective) More() Asks {
 	return AsksOf(e.Launch.Manifest).Beyond(AsksOf(approved))
 }
 
-// Seen names what the operator reads before an Enable, so that a folder that
-// changed behind the dialog is not approved unread.
+// Seen names what was shown before an Enable, so that a folder that changed
+// behind the dialog is not approved unread.
 func (e Effective) Seen() string {
 	data, err := json.Marshal(e.Launch.Manifest)
 	if err != nil {
@@ -200,8 +200,8 @@ func (e Effective) Seen() string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// Approve keeps the folder's manifest as what the operator approved, and of
-// the plugin's settings and schedule ticks those the manifest still has.
+// Approve keeps the folder's manifest as the approved one, and of the
+// plugin's settings and schedule ticks those the manifest still has.
 func Approve(c *config.Config, e Effective) error {
 	data, err := json.Marshal(e.Launch.Manifest)
 	if err != nil {

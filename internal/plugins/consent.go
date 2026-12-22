@@ -10,14 +10,14 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// Consent is what the operator reads before a contract 2 plugin runs.
+// Consent is what is shown before a contract 2 plugin is enabled.
 type Consent struct {
 	May, Runs, Hears, Shows []string
 	// Places is Shows by where each slot shows.
 	Places []ShownAt
 }
 
-// Asks is what an operator approves, and what an update can widen.
+// Asks is what an Enable approves, and what an update can widen.
 type Asks struct {
 	plugin.Asks
 	Pages bool

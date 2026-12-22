@@ -669,7 +669,7 @@ var viewer = (function () {
     return { id: id, video: video, silent: silent.has(id), src: '/images/' + id + (video ? '/file' : '/view') };
   }
   function setMessage(text) { message.textContent = text; }
-  // Over whatever message the item has, which comes back.
+  // Shows text for a moment, then puts the item's own message back.
   function say(text) {
     var was = message.textContent;
     setMessage(text);

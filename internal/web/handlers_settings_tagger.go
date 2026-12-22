@@ -55,8 +55,6 @@ type taggerRow struct {
 
 func (r taggerRow) WorkerLines() [][]deleteLine { return workerLines(r.DeleteLines) }
 
-// LegacyMark is the legacy badge, which names its workers once another
-// worker holds the tagger too.
 func (r taggerRow) LegacyMark() string {
 	if len(r.DeleteLines) < 2 {
 		return "legacy"
@@ -64,13 +62,11 @@ func (r taggerRow) LegacyMark() string {
 	return "legacy on " + strings.Join(r.LegacyOn, ", ")
 }
 
-// workerLines are the workers that hold a model, two to a line.
 func workerLines(held []deleteLine) [][]deleteLine { return slices.Collect(slices.Chunk(held, 2)) }
 
-// deleteLine is a worker holding a tagger in its Delete dialog: Reason says
-// why it cannot delete there, empty when it can; Off why its copy cannot
-// run; Last is an enabled tagger's last working copy, whose delete turns the
-// tagger off; Sole is the only copy, whose delete drops the tagger's entry.
+// Reason is why the worker cannot delete it, Off why its copy cannot run.
+// Deleting the Last working copy turns the tagger off; deleting the Sole copy
+// drops its entry.
 type deleteLine struct {
 	Worker, URL, Dot, Reason, Off, Dir  string
 	Local, OnDemand, Asleep, Last, Sole bool
@@ -100,7 +96,6 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 	}
 }
 
-// legacyOn are the workers among lines whose catalog marks name legacy.
 func legacyOn(name string, lines []deleteLine) []string {
 	var out []string
 	for _, l := range lines {
@@ -158,7 +153,6 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 	return out
 }
 
-// keepsModels says why the worker cannot remove a model, empty when it can.
 func (s *Server) keepsModels(v tagger.WorkerView) string {
 	switch state := installWorkerState(v); {
 	case state == contract.WorkerPaused || state == contract.WorkerOffline:
@@ -178,10 +172,9 @@ func btoi(b bool) int {
 	return 0
 }
 
-// oldWorker is a monworker without the delete route: one that answered a
-// delete with 404 or 405 at the version it runs now, or whose catalog, as
-// before v1.1.0, gives no file a sha256. An asleep worker's catalog is the one
-// it gave when last up: the delete wakes it and finds out.
+// A monworker without the delete route answered one with 404 or 405 at this
+// version, or gives no catalog file a sha256. An asleep worker's catalog is the
+// one from when it was last up, so the delete wakes it and finds out.
 func (s *Server) oldWorker(v tagger.WorkerView, catalog []worker.CatalogEntry) bool {
 	if at, ok := s.noDelete.Load(v.Name); ok && at == v.Info.Version {
 		return true
@@ -218,8 +211,6 @@ func taggerDiffersFromStock(inst config.TaggerInstance, dataPath string, entry *
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// thresholdsDiffer is a tagger whose thresholds, tag caps or dropped
-// categories are not the catalog's.
 func thresholdsDiffer(inst config.TaggerInstance, entry *worker.CatalogEntry) bool {
 	seed := tagger.SeedTaggerInstance(inst.Name, inst.Enabled, entry)
 	return inst.ConfidenceThreshold != seed.ConfidenceThreshold ||
@@ -398,8 +389,7 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 	s.renderTemplate(w, "partials/tagger_config_dialog.html", data)
 }
 
-// taggerSetLines are your mappings as a rule set's tagger rules, one per
-// line as a set's file writes them.
+// One rule per line, as a rule set's file writes them.
 func taggerSetLines(name string, overlay []worker.Mapping) ([]exportLine, string) {
 	quote := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	var lines []exportLine
@@ -988,9 +978,7 @@ func (s *Server) reconcileTaggers() {
 	}
 }
 
-// settingsTaggerDeletePost removes the tagger from one worker, on this
-// machine by removing its folder under model_path, so it works with the
-// local worker off.
+// The local folder is removed here, so a delete works with the local worker off.
 func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request) {
 	name, ok := taggerNameAndForm(w, r)
 	if !ok {
@@ -1033,7 +1021,6 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 	writeActionFlash(w, "ok", msg)
 }
 
-// deleteRefused says why the model name stays on the worker on.
 func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, err error) {
 	var ir *refusal
 	var se *worker.StatusError
@@ -1047,7 +1034,7 @@ func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, 
 		msg = "A job is running; try again when it finishes."
 	case errors.As(err, &ir):
 		msg = "Could not delete " + name + ": " + ir.msg + "."
-	case errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == ""):
+	case lacksRoute(err):
 		s.noDelete.Store(on, version)
 		msg = on + " needs monworker v1.1.0 to delete a model."
 	case errors.As(err, &se) && se.Msg != "":

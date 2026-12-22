@@ -82,7 +82,6 @@ func (p *Pool) SetFailing(name, model, why string) {
 	w.failing[model] = why
 }
 
-// Failing is why the worker's copy of model last failed a check.
 func (p *Pool) Failing(name, model string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()

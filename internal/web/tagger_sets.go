@@ -38,9 +38,8 @@ type taggerSets struct {
 	asking chan struct{}
 }
 
-// taggerSetRules are the paired monloader's rule sets' rules for a tagger;
-// none while it is unpaired or older than v2.0.0. While it is paused or
-// does not answer, its last answer serves, kept across a restart.
+// While monloader is paused or does not answer, its last answer serves, kept
+// across a restart.
 func (s *Server) taggerSetRules(name string) []tagger.SetMapping {
 	rules, kept := s.taggerSets(false)
 	var out []tagger.SetMapping
@@ -52,17 +51,11 @@ func (s *Server) taggerSetRules(name string) []tagger.SetMapping {
 	return out
 }
 
-func (s *Server) taggerSetsAll() []contract.TaggerRule {
-	rules, _ := s.taggerSets(false)
-	return rules
-}
-
 func (s *Server) taggerSetsFile() string { return filepath.Join(s.dataPath(), "tagger-sets.json") }
 
-// taggerSets asks monloader again when fresh is set, and its answer serves
-// the next tag jobs too; kept is an answer from before monloader went away.
-// While a call is out, a caller with an answer in hand and no need of a fresh
-// one takes it rather than wait.
+// kept marks an answer from before monloader went away. While a call is out, a
+// caller with an answer in hand and no need of a fresh one takes it rather than
+// wait.
 func (s *Server) taggerSets(fresh bool) (rules []contract.TaggerRule, kept bool) {
 	if s.ml == nil || !s.pairedWith(monloader.App) {
 		return nil, false
@@ -122,8 +115,7 @@ func (t *taggerSets) answer() ([]contract.TaggerRule, bool) {
 	return t.rules, t.away && len(t.rules) > 0
 }
 
-// readTaggerSets takes the answer kept in file, once. Caller holds
-// s.tsets.mu.
+// Caller holds s.tsets.mu.
 func (s *Server) readTaggerSets(file string) {
 	if s.tsets.read {
 		return
@@ -144,7 +136,6 @@ func (s *Server) readTaggerSets(file string) {
 	s.tsets.rules = kept.Rules
 }
 
-// keepTaggerSets writes monloader's answer to file; none removes it.
 func keepTaggerSets(file string, rules []contract.TaggerRule) {
 	var err error
 	if len(rules) == 0 {
@@ -162,8 +153,6 @@ func keepTaggerSets(file string, rules []contract.TaggerRule) {
 	}
 }
 
-// forgetTaggerSets drops the kept answer, in memory and on disk, when
-// monloader's pairing ends or a re-pair replaces it.
 func (s *Server) forgetTaggerSets() {
 	file := s.taggerSetsFile()
 	s.tsets.mu.Lock()
@@ -176,7 +165,7 @@ func (s *Server) forgetTaggerSets() {
 // tagger rules the last time it was asked; a call that failed keeps the
 // answer before it.
 func (s *Server) taggerSetsAnswered() bool {
-	s.taggerSetsAll()
+	s.taggerSets(false)
 	s.tsets.mu.Lock()
 	defer s.tsets.mu.Unlock()
 	return s.tsets.answered

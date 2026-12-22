@@ -33,10 +33,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Galleries shadows the layout's list with the rows this page's table renders.
-// ExecutionProviders is not probed: the parent must not load ONNX Runtime on
-// a page render, so ProvidersOff is what the local worker last said cannot
-// load there, and a bad pick is refused at save time.
+// Galleries shadows the layout's list with this page's rows. ProvidersOff is
+// what the local worker last said cannot load there: the parent must not load
+// ONNX Runtime on a page render, and a bad pick is refused at save time.
 type settingsData struct {
 	baseData
 	Galleries          []galleryRow
@@ -61,14 +60,13 @@ type settingsData struct {
 	DesktopFolders     []string
 	Desktop            desktop.Integration
 	DesktopPower       webui.DesktopPower
-	// MLRegistry is monloader's Registry tab, when monloaderPages allows it.
-	MLRegistry       string
-	Flash            template.HTML
-	BooruEndpoints   booruEndpointsView
-	Tokens           apitoken.List
-	TokenRevokeNotes map[string]string
-	UploadFolder     webui.FolderPicker
-	DataFree         int64
+	MLRegistry         string
+	Flash              template.HTML
+	BooruEndpoints     booruEndpointsView
+	Tokens             apitoken.List
+	TokenRevokeNotes   map[string]string
+	UploadFolder       webui.FolderPicker
+	DataFree           int64
 }
 
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
@@ -178,8 +176,6 @@ func localProvidersOff() map[string]string {
 	return nil
 }
 
-// shownTaggers are the table's rows: with monloader's Registry to add one
-// from, the installed taggers alone; without it, every row.
 func shownTaggers(rows []taggerRow, fromRegistry bool) []taggerRow {
 	if !fromRegistry {
 		return rows
@@ -283,17 +279,9 @@ func schedulePluginsForm(r *http.Request, ticked []string, steps []plugins.Decla
 	return out
 }
 
-type scheduleStep struct {
-	plugins.Declared
-	On bool
-}
-
-func scheduleSteps(sched config.ScheduleConfig, steps []plugins.Declared) []scheduleStep {
-	out := make([]scheduleStep, len(steps))
-	for i, d := range steps {
-		out[i] = scheduleStep{Declared: d, On: sched.Enabled(d.Action())}
-	}
-	slices.SortFunc(out, func(a, b scheduleStep) int { return strings.Compare(a.Action(), b.Action()) })
+func scheduleSteps(steps []plugins.Declared) []plugins.Declared {
+	out := slices.Clone(steps)
+	slices.SortFunc(out, func(a, b plugins.Declared) int { return strings.Compare(a.Action(), b.Action()) })
 	return out
 }
 
@@ -404,18 +392,12 @@ func scheduleAutotagForm(r *http.Request) (func(*config.Config), string) {
 	}, ""
 }
 
-// scheduleTable is the Schedule's steps in run order, a row each, with a
-// column per gallery while there is more than one or a list is set.
 type scheduleTable struct {
 	Galleries []string
 	Rows      []scheduleRow
 	Autotag   scheduleAutotag
-	// Lookups is monloader paired: its two steps are drawn.
-	Lookups bool
-	// Steps are the plugins', which come and go with them while the page is
-	// open.
-	Steps []scheduleStep
-	OOB   bool
+	Lookups   bool
+	OOB       bool
 }
 
 func (v scheduleTable) Span() int {
@@ -426,12 +408,11 @@ func (v scheduleTable) Span() int {
 }
 
 type scheduleRow struct {
-	Action string
-	Label  string
-	Accent string
-	Plugin string
-	Hint   string
-	// Why is what keeps the step from running now, on its label.
+	Action     string
+	Label      string
+	Accent     string
+	Plugin     string
+	Hint       string
 	Why        string
 	On         bool
 	Every      bool // no list: every gallery, including ones added later
@@ -456,7 +437,6 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 	v := scheduleTable{
 		Autotag: scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
 		Lookups: s.pairedWith(monloader.App),
-		Steps:   scheduleSteps(sched, s.peers.Declared(cfg, plugin.SlotSchedule)),
 	}
 	rows := []scheduleRow{
 		{Action: config.ActionSyncGallery, Label: "Sync gallery"},
@@ -483,7 +463,7 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 		}
 		rows = append(rows, ptr, booru)
 	}
-	for _, d := range v.Steps {
+	for _, d := range scheduleSteps(s.peers.Declared(cfg, plugin.SlotSchedule)) {
 		row := scheduleRow{Action: d.Action(), Label: d.Slot.Label, Accent: "plugin-accent", Plugin: d.Plugin.Name, PluginStep: true}
 		if d.Why != "" {
 			row.Why = d.Plugin.Name + " is " + d.Why
@@ -929,9 +909,8 @@ func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Reque
 	s.renderAuthPasswordOOB(w, r)
 }
 
-// monloaderHasRegistry is a paired monloader with its Registry and Share
-// pages: v2.0.0 or later, or one that serves its sets' tagger rules, as a
-// dev build reports the last release's version.
+// A dev build reports the last release's version, so one that serves its sets'
+// tagger rules counts too.
 func (s *Server) monloaderHasRegistry() bool {
 	if !s.pairedWith(monloader.App) {
 		return false
@@ -939,8 +918,6 @@ func (s *Server) monloaderHasRegistry() bool {
 	return versionAtLeast(s.ml.Status().Version, 2, 0) || s.taggerSetsAnswered()
 }
 
-// monloaderPages is monloader's web address while it is connected and has its
-// Registry and Share pages; without a web URL, the address it paired from.
 func (s *Server) monloaderPages() string {
 	if !s.ml.Usable() {
 		return ""
@@ -959,8 +936,6 @@ func (s *Server) monloaderPages() string {
 	return web
 }
 
-// monloaderShare is monloader's Share page, where your mappings go out as a
-// rule set.
 func (s *Server) monloaderShare() string {
 	if web := s.monloaderPages(); web != "" {
 		return web + "/rules/share?from=monbooru"

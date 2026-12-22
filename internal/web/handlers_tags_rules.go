@@ -315,9 +315,6 @@ func (s *Server) tagRulesAnswers(ctx context.Context, tag *models.Tag, aliases [
 	return answers, "live"
 }
 
-// pages is whether monloader has its Rules and Sites pages: it names a set,
-// reports v2.0.0 or later, or serves its sets' tagger rules, as a dev build
-// reports the last release's version.
 func (s *Server) buildTagPath(tag *models.Tag, aliases []models.Tag, answers []contract.TagRules, state string, pages bool) tagPath {
 	colors := s.categoryColors()
 	catColor := func(cat string) string { return string(webui.CategoryColor(colors[cat])) }
@@ -1367,8 +1364,7 @@ func tagPathSVG(tag *models.Tag, p tagPath, avail float64) template.HTML {
 		c.w, h, c.w, html.EscapeString(tag.Name)) + b.String() + `</svg>`)
 }
 
-// mlWeb is where the lanes open monloader: its Rules and Sites pages, from
-// v2.0.0, or the Settings tabs of the ones before.
+// Without pages, the links open the Settings tabs an older monloader has.
 type mlWeb struct {
 	base  string
 	pages bool

@@ -165,8 +165,6 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 	return plan, true
 }
 
-// panelButton is the button, or the form with its fields, that a handle in one
-// of the plugin's boxes stands for.
 func (s *Server) panelButton(p config.PluginConfig, slotID, handle string) (config.PluginButton, plugin.Settings, bool) {
 	m, _ := p.Approved()
 	slot, ok := m.Slot(slotID)
@@ -212,8 +210,7 @@ func truncateRunes(s string, n int) string {
 
 var webAddress = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"]+`)
 
-// linkedText is a plugin's text as HTML, limit characters of it, each web
-// address in it a link. One the limit cuts is none: it would lead elsewhere.
+// An address the limit cuts gets no link: it would lead elsewhere.
 func linkedText(text string, limit int) string {
 	shown := truncateRunes(text, limit)
 	var b strings.Builder

@@ -11,8 +11,8 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// pluginNavEntry is a plugin's page in the top menu. Named is one whose label
-// another plugin's page has too: it names the plugin.
+// Named: another plugin's page has the same label, so the entry names its
+// plugin.
 type pluginNavEntry struct {
 	Plugin, Label, Href, Why string
 	Named                    bool
@@ -39,7 +39,6 @@ func (s *Server) pluginNav() []pluginNavEntry {
 	return out
 }
 
-// pluginPage frames a page of a plugin's own under monbooru's bar.
 func (s *Server) pluginPage(w http.ResponseWriter, r *http.Request) {
 	name, id := r.PathValue("name"), r.PathValue("slot")
 	declared := s.peers.Declared(s.cfgSnapshot(), plugin.SlotNav)

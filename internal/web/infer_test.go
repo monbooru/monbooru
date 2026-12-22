@@ -174,14 +174,11 @@ func TestInferIsForTheApprovedModelsOfAPluginWithTheGrant(t *testing.T) {
 	id := imageOf(t, srv, "a.png", 4, 4)
 	refusedWith(t, askInfer(srv, bearer, "other-x4", id), http.StatusForbidden, "model_not_approved")
 	refusedWith(t, askInfer(srv, "Bearer no", x4, id), http.StatusUnauthorized, "unauthorized")
-	_, hand := func() (apitoken.Token, string) {
-		made, secret := apitoken.New("made", config.AllScopes)
-		srv.cfgMu.Lock()
-		srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, made)
-		srv.cfgMu.Unlock()
-		return made, "Bearer " + secret
-	}()
-	refusedWith(t, askInfer(srv, hand, x4, id), http.StatusForbidden, "no_plugin")
+	made, secret := apitoken.New("made", config.AllScopes)
+	srv.cfgMu.Lock()
+	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, made)
+	srv.cfgMu.Unlock()
+	refusedWith(t, askInfer(srv, "Bearer "+secret, x4, id), http.StatusForbidden, "no_plugin")
 
 	srv, bearer = selfManaged(t, "quality", `{"contract":2,"grants":["read","write","delete"]}`)
 	refusedWith(t, askInfer(srv, bearer, x4, 1), http.StatusForbidden, "insufficient_scope")

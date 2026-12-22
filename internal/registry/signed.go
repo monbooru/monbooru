@@ -66,10 +66,9 @@ func listed(m manifest.Manifest, files map[string][]byte) map[string][]byte {
 	return out
 }
 
-// Accept takes a bundle once its signature and files check, it is at most
-// manifest.MaxAge old and it is not older than the newest manifest taken;
-// newer when it is newer than that one. The files kept before stay while
-// the new manifest lists them with their bytes.
+// Accept takes a bundle that checks, at most manifest.MaxAge old and no older
+// than the newest manifest taken; newer when it is newer than that one. A
+// file kept before stays while the new manifest lists it with its bytes.
 func (s *Signed) Accept(b manifest.Bundle) (newer bool, err error) {
 	m, err := b.Verify(s.key)
 	if err != nil {
@@ -110,7 +109,6 @@ func (s *Signed) Kept() (manifest.Signed, time.Time) {
 	return s.kept.Signed, s.m.At
 }
 
-// Withdraws reports whether the kept manifest withdraws kind/name.
 func (s *Signed) Withdraws(kind, name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

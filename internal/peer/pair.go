@@ -155,10 +155,9 @@ func Revoke(c *config.Config, app string) {
 	if p := c.FindPlugin(app); p != nil {
 		p.PeerToken, p.Version, p.Buttons = "", "", nil
 	}
-	// A block with the operator's own lines stays, since config.Save
-	// re-encodes the whole file from the struct. Enabled counts: dropping
-	// it would leave a running plugin whose row offers to enable it. So does
-	// contract 2: its tags, data and settings go from its row alone.
+	// A block with lines written by hand stays: config.Save re-encodes the
+	// whole file. So does an enabled one, whose plugin runs, and a contract
+	// 2 one: its tags, data and settings go from its row alone.
 	c.Plugins = slices.DeleteFunc(c.Plugins, func(p config.PluginConfig) bool {
 		return p.Name == app && p.APIURL == "" && !p.Enabled && p.Contract < 2
 	})

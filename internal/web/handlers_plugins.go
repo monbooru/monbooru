@@ -275,10 +275,8 @@ func (s *Server) pairNotice() webui.PairNotice {
 type pendingOffer struct {
 	peer.Req
 	SessionNote bool
-	// Asks is what the manifest of a contract 2 offer asks for, About what it
-	// says the plugin is.
-	Asks  *plugins.Consent
-	About string
+	Asks        *plugins.Consent
+	About       string
 	// Left is a name with the settings of a plugin that is gone.
 	Left bool
 }

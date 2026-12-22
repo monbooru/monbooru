@@ -28,4 +28,3 @@ test-race:
 coverage:
 	go test -timeout 30m -coverpkg=./... -coverprofile=coverage.out $(shell go list ./... | grep -v '/cmd/')
 	go tool cover -html=coverage.out -o coverage.html
-

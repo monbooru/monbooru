@@ -17,7 +17,6 @@ func resolveCeiling(r *http.Request, cx *library.Gallery) *Ceiling {
 	return library.NewCeiling(readRatingCookie(r), cx)
 }
 
-// forViewer carries the ceiling of the page to the plugin it is asked from.
 func forViewer(r *http.Request) *http.Request {
 	top := contract.RatingLevels[len(contract.RatingLevels)-1]
 	return r.WithContext(plugins.WithCeiling(r.Context(), cmp.Or(readRatingCookie(r), top)))

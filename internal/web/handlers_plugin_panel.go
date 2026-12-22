@@ -16,7 +16,6 @@ import (
 	"github.com/monbooru/monbooru/internal/shared/plugin"
 )
 
-// panelView is a plugin's box: what it holds, or Said in place of it.
 type panelView struct {
 	Plugin, Slot, ID, Label string
 	Said, Why               string
@@ -41,9 +40,8 @@ type panelGroup struct {
 
 type panelRow struct {
 	Label, Text, Percent string
-	// Link closes the row, after its text.
-	Link, Search string
-	TagLinks     []panelTag
+	Link, Search         string
+	TagLinks             []panelTag
 }
 
 type panelButton struct {
@@ -61,8 +59,7 @@ type panelPlan struct {
 	target, token string
 }
 
-// pluginPanel asks a plugin for one of its boxes, outside the gallery lock.
-// Whatever the plugin does, the answer is a box or nothing.
+// The plugin is called outside the gallery lock.
 func (s *Server) pluginPanel(w http.ResponseWriter, r *http.Request) {
 	if !ownPage(r) {
 		http.Error(w, "cross-origin request refused", http.StatusForbidden)
@@ -231,7 +228,6 @@ func (s *Server) drawPanel(r *http.Request, v *panelView, p *plugins.Panel) {
 	}
 }
 
-// visibleImages are those of ids the gallery holds under the viewer's ceiling.
 func (s *Server) visibleImages(r *http.Request, ids []int64) map[int64]bool {
 	out := map[int64]bool{}
 	in, args := db.InPlaceholders(ids)

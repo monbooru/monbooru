@@ -301,9 +301,9 @@ func exitFault(err error) Fault {
 	case err == nil:
 		return Fault{At: time.Now(), Call: "run", Text: "exited"}
 	case errors.As(err, &ee):
-		return Fault{At: time.Now(), Call: "run", Text: cutLine(err.Error())}
+		return Fault{At: time.Now(), Call: "run", Text: words(err.Error()).cut(tailWidth)}
 	}
-	return Fault{At: time.Now(), Call: "start", Text: cutLine(err.Error())}
+	return Fault{At: time.Now(), Call: "start", Text: words(err.Error()).cut(tailWidth)}
 }
 
 // Exit is why the process under name ended, while it waits to start again.
@@ -331,15 +331,8 @@ const (
 	tailWidth = 500
 )
 
-func cutLine(line string) string {
-	if r := []rune(line); len(r) > tailWidth {
-		return string(r[:tailWidth]) + "..."
-	}
-	return line
-}
-
 func (m *managedPlugin) keep(line string) {
-	line = cutLine(line)
+	line = words(line).cut(tailWidth)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.tail = append(m.tail, line)
@@ -362,7 +355,6 @@ func (s *Supervisor) Tail(name string) []string {
 	return slices.Clone(m.tail)
 }
 
-// Mask is text without the plugin's secrets.
 func (s *Supervisor) Mask(name, text string) string {
 	s.mu.Lock()
 	m := s.managed[name]

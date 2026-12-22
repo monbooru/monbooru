@@ -38,16 +38,12 @@ type unpackedFile struct {
 	exec bool
 }
 
-var errPlugin = errors.New("plugin")
-
 func pluginRefusal(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{errPlugin}, args...)...)
+	return fmt.Errorf(format, args...)
 }
 
-// unpackPlugin reads a release asset, tar.gz or zip, with its top folder
-// name/ taken off: regular files only, none leaving the folder, none twice
-// even by case, each a name Windows and macOS can hold, 256 MiB at most in
-// all.
+// Regular files only, none leaving name/, none twice even by case, each a name
+// Windows and macOS can hold, 256 MiB at most in all.
 func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 	files := map[string]unpackedFile{}
 	total := 0
@@ -197,7 +193,7 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	}
 	files, err := unpackPlugin(name, data)
 	if err != nil {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_archive", strings.TrimPrefix(err.Error(), "plugin: "))
+		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_archive", err.Error())
 		return
 	}
 	defer s.peers.Hold(name)()

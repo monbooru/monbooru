@@ -115,8 +115,7 @@ type Server struct {
 	ml    *monloader.Link
 	tsets taggerSets
 
-	// noDelete holds, by worker name, the version that answered a model's
-	// delete with 404 or 405: a monworker older than v1.1.0.
+	// noDelete is, by worker name, the version that has no delete route.
 	noDelete sync.Map
 
 	themes *webui.Themes
@@ -135,7 +134,6 @@ type Server struct {
 
 	downloads downloadList
 
-	// infers are the models plugins run on the workers.
 	infers      *infer.Queue
 	inferFrames sync.Mutex
 }

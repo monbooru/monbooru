@@ -23,9 +23,8 @@ import (
 	"github.com/monbooru/monbooru/internal/tagger"
 )
 
-// removable is a contract 2 plugin, by its block or its folder, an older
-// monbooru having dropped the block's contract. One that runs is stopped
-// first.
+// An older monbooru drops the contract from the block, so the folder's counts
+// too.
 func (s *Server) removable(e plugins.Effective) bool {
 	return e.Contract >= 2 || e.Folder >= 2 && (e.Installed || e.FromRegistry())
 }
@@ -89,15 +88,12 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 	s.pluginSettled(w, r, name, "removed", failed, err)
 }
 
-// heldModel is a model a plugin runs and a worker that holds it.
 type heldModel struct {
 	name   string
 	worker string
 	asleep bool
 }
 
-// pluginModels are the models a plugin was approved to run, then those its
-// folder declares.
 func pluginModels(e plugins.Effective) []string {
 	approved, _ := e.Approved()
 	return slices.Concat(approved.Models, e.Launch.Manifest.Models)
@@ -161,8 +157,6 @@ func inUse(err error) bool {
 	return errors.As(err, &ir) && ir.code == worker.CodeInUse || errors.As(err, &se) && se.Code == worker.CodeInUse
 }
 
-// removeModels takes the models off the workers, all it can: its error says
-// which stay and why.
 func (s *Server) removeModels(ctx context.Context, plugin string, models []heldModel) error {
 	var stay []string
 	silent := map[string]error{}
@@ -264,7 +258,6 @@ func (s *Server) startPluginWrites(lane *jobs.Reservation, name string, what plu
 	return nil
 }
 
-// removePluginWrites takes what the plugin wrote off every gallery.
 func (s *Server) removePluginWrites(ctx context.Context, name string, what pluginWrites) {
 	removed := 0
 	var failed error

@@ -44,9 +44,8 @@ func (r otherModelRow) WorkerLines() [][]deleteLine { return workerLines(r.Delet
 
 type workerRow struct {
 	Name, Version, URL, Provider, ModelsDir string
-	// OnGPU is a worker that runs on another provider than the CPU.
-	OnGPU                   bool
-	Local, Paused, Disabled bool
+	OnGPU                                   bool
+	Local, Paused, Disabled                 bool
 	// Manual is a worker added by address and token, which no pairing
 	// brought.
 	Manual bool
@@ -318,8 +317,6 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// workerModelRemovePost removes a model that is no tagger from a worker; a
-// tagger has its Delete.
 func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
 	if !parseFormOK(w, r) {
 		return
@@ -450,8 +447,7 @@ func (s *Server) installTargets(cfg *config.Config, d workersData) []installTarg
 	return out
 }
 
-// lackingTargets are, by model, the targets whose worker gives a command for
-// it, which it does while its folder misses files, and the first command.
+// A worker gives a command for a model only while its folder misses files.
 func lackingTargets(targets []installTarget) (map[string][]string, map[string]string) {
 	lacks, commands := map[string][]string{}, map[string]string{}
 	for _, t := range targets {

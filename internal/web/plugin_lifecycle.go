@@ -199,7 +199,7 @@ func (s *Server) revokePlugins(match func(name string) bool) {
 	}, true)
 }
 
-// enablePlugin approves what the operator read, seen, and runs the plugin.
+// seen is what the Enable dialog showed: asks that changed since are refused.
 func (s *Server) enablePlugin(name, seen string) error {
 	defer s.peers.Hold(name)()
 	e, ok := s.effective(name)
@@ -294,8 +294,6 @@ func (s *Server) pluginRestart(w http.ResponseWriter, r *http.Request) {
 	s.pluginSettled(w, r, name, "restarted", "could not restart", err)
 }
 
-// pluginSettled redraws what a change of a plugin's state shows in, and says
-// how it ended.
 func (s *Server) pluginSettled(w http.ResponseWriter, r *http.Request, name, done, failed string, err error) {
 	s.renderPluginRows(w, r, false)
 	s.renderAuthTokensOOB(w, r)

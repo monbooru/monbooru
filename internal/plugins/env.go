@@ -9,7 +9,7 @@ import (
 var keptEnv = []string{"PATH", "HOME", "USERPROFILE", "TMP", "TEMP", "TMPDIR", "LANG", "SystemRoot", "ComSpec"}
 
 // pluginEnv is what a plugin gets of monbooru's environment, which can hold
-// the operator's secrets. Never nil: that would be the whole of it.
+// secrets. Never nil: that would be the whole of it.
 func pluginEnv(environ []string) []string {
 	out := []string{}
 	for _, kv := range environ {

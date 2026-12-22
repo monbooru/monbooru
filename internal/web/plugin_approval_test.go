@@ -189,7 +189,7 @@ func TestAPluginAnOlderMonbooruLeftWithoutItsApprovalIsNotApprovedAndCanBeRemove
 		t.Errorf("runPlugin = %v, want %v", err, errNotApproved)
 	}
 	for _, name := range []string{"quality", "fresh"} {
-		if row := rowOf(t, srv, name); row.V2 == nil || !row.V2.Removable {
+		if row := rowOf(t, srv, name); !row.V2.Removable {
 			t.Errorf("%s: Remove is not offered", name)
 		}
 	}

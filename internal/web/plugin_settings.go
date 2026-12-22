@@ -162,7 +162,6 @@ func (s *Server) pluginSettingsPost(w http.ResponseWriter, r *http.Request) {
 	writeActionFlash(w, "ok", "Settings of "+name+" saved.")
 }
 
-// readSettings reads the form, or says which field it cannot take.
 func (s *Server) readSettings(r *http.Request, m plugin.Manifest, saved map[string]any) (map[string]any, error) {
 	out := map[string]any{}
 	for _, set := range m.Settings {
@@ -226,8 +225,6 @@ func (s *Server) readSettings(r *http.Request, m plugin.Manifest, saved map[stri
 
 var errNeeded = errors.New("it is needed")
 
-// settingsGallery is the gallery a plugin's settings are about, "" when none
-// of them names one.
 func settingsGallery(m plugin.Manifest, values map[string]any) string {
 	for _, set := range m.Settings {
 		if name, _ := values[set.Key].(string); set.Type == plugin.TypeGallery && name != "" {
@@ -265,7 +262,6 @@ func (s *Server) settingExists(set plugin.Setting, text, in string) error {
 	return nil
 }
 
-// heldIn looks in the named gallery, or in each when the plugin names none.
 func (s *Server) heldIn(name, what, text string, held func(*library.Gallery) bool) error {
 	if name == "" {
 		if slices.ContainsFunc(s.allContexts(), held) {

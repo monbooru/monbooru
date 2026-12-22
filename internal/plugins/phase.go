@@ -20,7 +20,6 @@ const (
 	phasePoll = 250 * time.Millisecond
 )
 
-// Action names a plugin's step in the schedule.
 func (d Declared) Action() string { return config.PluginAction(d.Plugin.Name, d.Slot.ID) }
 
 type phaseRequest struct {
@@ -53,10 +52,9 @@ func (p *Peers) phase(ctx context.Context, config func() *config.Config, action 
 	}
 }
 
-// RunPhase has a plugin do its step of the schedule on one gallery, and
-// returns when the task it answered with is over, at the slot's max, when the
-// plugin stops, or when ctx ends. The last three ask the plugin to stop.
-// progress is told how far the task is.
+// RunPhase has a plugin do its step on one gallery and returns when the task
+// it answered with is over. The slot's max, the plugin's end or ctx's also
+// end it, and then the plugin is asked to stop.
 func (p *Peers) RunPhase(ctx context.Context, config func() *config.Config, action, gallery, run string, progress func(Task)) error {
 	d, base := p.phase(ctx, config, action, progress)
 	name := d.Plugin.Name

@@ -105,9 +105,7 @@ func refusedCopy(name string, resp *http.Response) error {
 	text, _ := io.ReadAll(io.LimitReader(resp.Body, 4*refusalMax))
 	line, _, _ := strings.Cut(string(text), "\n")
 	line = strings.TrimSpace(strings.ToValidUTF8(line, ""))
-	if r := []rune(line); len(r) > refusalMax {
-		line = string(r[:refusalMax]) + "..."
-	}
+	line = words(line).cut(refusalMax)
 	if line == "" {
 		return status
 	}

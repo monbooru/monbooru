@@ -54,7 +54,6 @@ func frameOrientation(path, fileType string) int {
 }
 
 var (
-	// ErrNoPicture is a file that is no single picture.
 	ErrNoPicture = errors.New("a video or an archive is no single picture")
 	// ErrFrameTooLarge is a picture whose upscaled copy would pass what a
 	// worker makes.

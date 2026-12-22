@@ -8,10 +8,8 @@ import (
 )
 
 type plannedTagger struct {
-	input worker.Input
-	cands []CandidateLabel
-	// keptSets is a plan that took rule sets monloader sent before it went
-	// away.
+	input    worker.Input
+	cands    []CandidateLabel
 	keptSets bool
 }
 

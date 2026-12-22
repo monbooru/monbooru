@@ -42,8 +42,7 @@ const maxThemeTar = 1 << 20
 
 var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 
-// installAuth admits monloader's paired token while the switch is on, and to
-// off, when there is one, while it is not.
+// off answers while the installs switch is off; nil refuses.
 func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := s.cfgSnapshot()
@@ -60,7 +59,7 @@ func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		switch {
-		case tok == nil || tok.Paired != monloader.App:
+		case tok.Paired != monloader.App:
 			contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "only the paired monloader installs")
 		case !cfg.Monloader.AllowInstall && off != nil:
 			off(w, r)
@@ -236,14 +235,14 @@ func (s *Server) installWorkers() []installWorker {
 	out := []installWorker{}
 	for _, v := range pool.Workers() {
 		iw := installWorker{Name: v.Name, State: installWorkerState(v), Version: v.Info.Version, Writable: v.Info.ModelsWritable,
-			Catalog: pool.WorkerCatalog(v.Name), Models: []contract.InstallModel{}}
+			Catalog: pool.WorkerCatalog(v.Name)}
 		if v.Up {
 			iw.FreeBytes = v.Info.FreeBytes
 		}
 		if iw.Catalog == nil {
 			iw.Catalog = []worker.CatalogEntry{}
 		}
-		iw.Models = modelStates(slices.Concat(v.Models, v.Others), iw.Catalog, enabled, func(m string) string { return s.failing(v.Name, m) })
+		iw.Models = modelStates(slices.Concat(v.Models, v.Others), iw.Catalog, enabled, func(m string) string { return pool.Failing(v.Name, m) })
 		for i, m := range iw.Models {
 			if m.Kind == "" && m.Reason == "" && !m.Enabled && s.signed.Withdraws("taggers", m.Name) {
 				iw.Models[i].Reason = contract.ReasonWithdrawn
@@ -254,10 +253,7 @@ func (s *Server) installWorkers() []installWorker {
 	return out
 }
 
-// modelStates reads a worker's models: installed when ready or while its
-// worker reads the weights of a complete folder, partial when not and its
-// catalog still lists files missing for it, failing otherwise or when its
-// last check failed.
+// A catalog entry has a Command only while the model's folder misses files.
 func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled map[string]bool, failed func(string) string) []contract.InstallModel {
 	out := []contract.InstallModel{}
 	for _, m := range models {
@@ -284,13 +280,8 @@ func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled m
 	return out
 }
 
-// failing is why a check of (w, m) last failed, empty when none did.
-func (s *Server) failing(w, m string) string { return tagger.CurrentPool().Failing(w, m) }
-
-var errThemeTar = errors.New("theme")
-
 func themeRefusal(format string, args ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{errThemeTar}, args...)...)
+	return fmt.Errorf(format, args...)
 }
 
 func tarError(err error, why string) error {
@@ -301,9 +292,6 @@ func tarError(err error, why string) error {
 	return themeRefusal("%s", why)
 }
 
-// readThemeTar reads a theme folder sent as a tar: regular files only, each
-// one of a theme's file names once, theme.css passing the shared check and
-// each image a PNG.
 func readThemeTar(body io.Reader) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	tr := tar.NewReader(body)
@@ -364,7 +352,7 @@ func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 		contract.WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "a theme is 1 MiB at most")
 		return
 	case err != nil:
-		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_theme", strings.TrimPrefix(err.Error(), "theme: "))
+		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_theme", err.Error())
 		return
 	}
 	if err := writeFolder(s.themesDir(), name, files); err != nil {
@@ -385,8 +373,6 @@ func cssThemeClash(dir, name string) string {
 	return ""
 }
 
-// writeFolder puts files in dir/name with the record of what it wrote, a
-// reader never seeing half of it.
 func writeFolder(dir, name string, files map[string][]byte) error {
 	return fsx.ReplaceDir(filepath.Join(dir, name), func(tmp string) error {
 		for f, data := range files {
@@ -422,19 +408,14 @@ func (s *Server) installThemeRemove(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// installIdle ends a file's send once no byte moved for this long.
 var installIdle = 60 * time.Second
 
-// rereadLimit bounds the reading of a worker a call changed.
 const rereadLimit = 10 * time.Second
 
-// removeLimit bounds a worker's answer to a removal.
 var removeLimit = 15 * time.Second
 
-// installWake bounds the wait for an on-demand worker to come up.
 var installWake = 9 * time.Minute
 
-// refusal is an answer a step of a handler decides and its caller writes.
 type refusal struct {
 	status int
 	code   string
@@ -443,8 +424,6 @@ type refusal struct {
 
 func (e *refusal) Error() string { return e.msg }
 
-// writeInstallError writes a refusal as it is and a worker's answer through
-// workerAnswer.
 func writeInstallError(w http.ResponseWriter, name string, err error) {
 	var ir *refusal
 	if errors.As(err, &ir) {
@@ -454,8 +433,7 @@ func writeInstallError(w http.ResponseWriter, name string, err error) {
 	workerAnswer(w, name, err)
 }
 
-// installTarget reads W, M and F against monbooru's own list, W's catalog
-// and M's files, and gets W up, before anything reaches the worker.
+// Everything is checked before anything reaches the worker.
 func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool) (pool *tagger.Pool, wv tagger.WorkerView, ok bool) {
 	pool, wv, entry, err := findTarget(r.PathValue("worker"), r.PathValue("model"), file)
 	var ir *refusal
@@ -483,8 +461,8 @@ func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool
 	return pool, wv, true
 }
 
-// findTarget reads W against monbooru's own list and M against W's catalog,
-// or, without a file to send, against the models W lists too.
+// Without a file to send, a model the worker holds outside its catalog is found
+// too.
 func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
 	pool := tagger.CurrentPool()
 	i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == name })
@@ -505,9 +483,7 @@ func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView,
 	return pool, wv, entry, nil
 }
 
-// passModel sends a model's registry files, with the signed manifest, to
-// a worker, then reads the worker's catalog again; tooOld ends the refusal
-// of a worker without the route.
+// tooOld ends the refusal of a worker without the route.
 func passModel(ctx context.Context, wv tagger.WorkerView, model string, b manifest.Bundle, tooOld string) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
 	pool := tagger.CurrentPool()
 	if err := readyTarget(ctx, pool, wv); err != nil {
@@ -529,15 +505,13 @@ func passModel(ctx context.Context, wv tagger.WorkerView, model string, b manife
 	return findTarget(wv.Name, model, true)
 }
 
-// lacksRoute is a worker's answer to a route it does not have, as a
-// monworker before v1.1.0 answers its registry, file and removal routes.
+// An older monworker answers a route it does not have with a 405, or a 404
+// without a code.
 func lacksRoute(err error) bool {
 	var se *worker.StatusError
 	return errors.As(err, &se) && (se.Status == http.StatusMethodNotAllowed || se.Status == http.StatusNotFound && se.Code == "")
 }
 
-// readyTarget refuses a paused or offline worker and wakes an on-demand
-// one.
 func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) error {
 	switch installWorkerState(wv) {
 	case contract.WorkerPaused:
@@ -554,9 +528,6 @@ func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) e
 	return nil
 }
 
-// workerAnswer writes the worker's refusal as it is when it is one the
-// install routes name, else 502 worker_refused; an error that is no answer
-// goes to the log, the caller told the worker stopped answering.
 func workerAnswer(w http.ResponseWriter, name string, err error) {
 	var se *worker.StatusError
 	if errors.As(err, &se) {
@@ -701,7 +672,6 @@ func (s *Server) installModelCheck(w http.ResponseWriter, r *http.Request) {
 	contract.WriteJSON(w, http.StatusOK, contract.InstallCheck{OK: true})
 }
 
-// checkPicture is the built-in picture a check runs the model on.
 var checkPicture = sync.OnceValue(func() image.Image {
 	data, _ := fs.ReadFile(webFS.FS, "static/mascot-hello.png")
 	img, err := png.Decode(bytes.NewReader(data))
@@ -732,7 +702,6 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// deleteModel has the worker name remove model, and goes on when ctx ends.
 func deleteModel(ctx context.Context, pool *tagger.Pool, name, model string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), removeLimit)
 	defer cancel()
@@ -740,11 +709,9 @@ func deleteModel(ctx context.Context, pool *tagger.Pool, name, model string) err
 	return client.DeleteModel(ctx, model)
 }
 
-// removeModel removes model from the worker name through remove, holding
-// the job runner's reservation so no job sends it frames meanwhile. An
-// enabled tagger whose last working copy goes is turned off, and off says
-// so; its entry goes once no other worker holds it. A model of another kind
-// takes part in no job, but may run for a plugin.
+// The job runner's reservation keeps a job from sending the model frames
+// meanwhile. A model of another kind takes part in no job, but may run for a
+// plugin. off says an enabled tagger lost its last working copy.
 func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model string, remove func() error) (off bool, err error) {
 	if pool.Upscales(name, model) {
 		return false, &refusal{http.StatusConflict, worker.CodeInUse, name + " runs " + model + " for a plugin now"}

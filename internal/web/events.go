@@ -15,9 +15,6 @@ const (
 	eventsTrimEvery = 6 * time.Hour
 )
 
-// wantedEvents are the event types someone reads: every one while a client
-// that is no plugin reads the log, else what the plugins that are on were
-// approved to hear.
 func (s *Server) wantedEvents() []string {
 	if clientReads(s.cfgSnapshot().API.EventsRead, time.Now()) {
 		return plugin.Events
@@ -25,14 +22,13 @@ func (s *Server) wantedEvents() []string {
 	return plugins.Heard(s.cfgSnapshot())
 }
 
-// clientReads is a week after the day of the last read at the latest.
+// The day kept has no hour: 8 days leave a full week after any read of it.
 func clientReads(day string, now time.Time) bool {
 	read, err := time.ParseInLocation(time.DateOnly, day, time.Local)
 	return err == nil && now.Before(read.AddDate(0, 0, 8))
 }
 
-// clientReadsEvents keeps the day a client read the log, at most once a
-// day, and logs every type from then on. The caller holds no gallery lock.
+// The caller holds no gallery lock.
 func (s *Server) clientReadsEvents() {
 	today := time.Now().Format(time.DateOnly)
 	if s.cfgSnapshot().API.EventsRead == today {
@@ -47,8 +43,7 @@ func (s *Server) clientReadsEvents() {
 	s.syncEventTypes()
 }
 
-// syncEventTypes follows a change of wantedEvents. The caller holds no
-// gallery lock.
+// The caller holds no gallery lock.
 func (s *Server) syncEventTypes() {
 	s.eventsMu.Lock()
 	defer s.eventsMu.Unlock()

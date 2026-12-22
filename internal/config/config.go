@@ -126,8 +126,8 @@ type PluginConfig struct {
 	Paused    bool   `toml:"paused,omitempty"`
 	// Boot-start switch for a plugin found under the plugins folder.
 	Enabled bool `toml:"enabled,omitempty"`
-	// Contract and Manifest are what the operator approved for a contract 2
-	// plugin, the manifest as its JSON; a contract 1 block holds neither.
+	// Contract and Manifest are what was approved for a contract 2 plugin,
+	// the manifest as its JSON; a contract 1 block holds neither.
 	Contract int            `toml:"contract,omitzero"`
 	Manifest string         `toml:"manifest,omitempty"`
 	Buttons  []PluginButton `toml:"button,omitempty"`

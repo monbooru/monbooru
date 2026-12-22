@@ -99,8 +99,8 @@ button.footer-rating-link { color: var(--fg-dim); }
 }
 .job-type, .job-progress { flex: none; }
 .plugin-task .job-type { color: var(--plugin); }
-/* Cut like this, not by nowrap, the words ask for no more than a letter: the
-   task is never narrower than its name, its count and its cancel. */
+/* Clamped rather than nowrap, so the message asks for one letter at least
+   and the task keeps its name, count and cancel. */
 .plugin-task { min-width: min-content; }
 .plugin-task .job-msg, #job-status:has(.plugin-task):not(.job-whole) > :is(.job-msg, .job-done, .job-error) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; }
 #topbar:has(.plugin-task) { flex-wrap: wrap; }
@@ -2634,8 +2634,8 @@ body.reader-body {
 .viewer-volume span:nth-child(5) { height: 10px; }
 .viewer-volume span.on { background: var(--fg-dim); }
 .viewer-bar [data-viewer="mute"][aria-pressed="true"] + .viewer-volume span.on { background: var(--link); }
-/* Beside the other groups the plugins scroll rather than push one off screen;
-   three of them, one with three buttons or a narrow window give them a row. */
+/* The plugins scroll rather than push another group off screen. Three of
+   them, one with three buttons, or a narrow window: a row of their own. */
 .viewer-plugins { min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .viewer-bar:has(.plugin-inline:nth-child(3), .plugin-btn:nth-of-type(3)) > * { grid-row: 1; }
 .viewer-bar:has(.plugin-inline:nth-child(3), .plugin-btn:nth-of-type(3)) > .viewer-plugins { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; border-left: 0; padding: 0; }

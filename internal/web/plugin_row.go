@@ -15,13 +15,9 @@ import (
 	"github.com/monbooru/monbooru/internal/tagger"
 )
 
-// contract2Row is what the row of a contract 2 plugin shows beyond its name
-// and address.
 type contract2Row struct {
-	State, Why string
-	Asks       *plugins.Consent
-	// Description and Summary are the manifest's own line and what the
-	// folded lines say in a few words.
+	State, Why  string
+	Asks        *plugins.Consent
 	Description string
 	Summary     []string
 	Warnings    []string
@@ -31,21 +27,17 @@ type contract2Row struct {
 	// Lost is one whose approval went from the config file before that.
 	Gone, Lost, Removable bool
 	// Live is a process to stop, whatever its folder has become since.
-	Live bool
-	// NoHello is a process that runs for a while and has yet to say hello.
-	NoHello bool
-	// Settings is a plugin whose approved manifest has some.
+	Live     bool
+	NoHello  bool
 	Settings bool
 	// Infer is a plugin approved to run models, on any worker but one on
 	// demand while AnyWorker, else on the Workers ticked.
 	Infer, AnyWorker, OnDemand bool
 	Workers                    []scheduleChoice
-	// Unheld are the models it was approved to run that none of its workers
-	// holds, and Registry where to get them.
-	Unheld   []unheldModel
-	Registry string
-	Fault    *plugins.Fault
-	Tail     []string
+	Unheld                     []unheldModel
+	Registry                   string
+	Fault                      *plugins.Fault
+	Tail                       []string
 	// Events is how far behind it is on each gallery's log it reads, shown
 	// while Behind. Late are the galleries where it has left an event unread
 	// for over eventsLate.
@@ -88,8 +80,6 @@ func (c contract2Row) StateNote() string {
 	return c.Why
 }
 
-// contract2State is the state of a plugin monbooru runs on a token of its
-// own, and why when that needs a word.
 func (s *Server) contract2State(e plugins.Effective) (state, why string) {
 	switch run := s.peers.State(e.Name); {
 	case run == contract.InstallStopped:
@@ -181,8 +171,6 @@ func showsIn(n int) string {
 	return fmt.Sprintf("shows in %d %s", n, models.Plural(n, "place", "places"))
 }
 
-// libraryWords say in a few words what grants or scopes let a peer do to
-// the library.
 func libraryWords(grants []string) string {
 	var verbs []string
 	for _, g := range []struct{ grant, verb string }{{config.ScopeRead, "read"}, {config.ScopeWrite, "edit"}, {config.ScopeDelete, "delete"}} {
