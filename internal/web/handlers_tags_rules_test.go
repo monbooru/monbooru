@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -165,7 +166,7 @@ func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
 	srv.cfg.Monloader.APIURL = alone.URL
 	srv.cfg.Server.MonloaderURL = alone.URL
 	body = do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
-	for _, want := range []string{">gelbooru<", ">danbooru<", ">wm, wm_text<", ">wm_text<", "> → here<", "site=danbooru&amp;tab=mapping&amp;q=watermark"} {
+	for _, want := range []string{">gelbooru<", ">danbooru<", ">wm, wm_text<", ">wm_text<", "> → here<", "site=danbooru&amp;tab=mapping&amp;q=wm\""} {
 		wantIn(t, body, want)
 	}
 	for _, gone := range []string{">all sites<", "site=gelbooru", "site=ptr"} {
@@ -571,6 +572,22 @@ func TestTagRulesPanel_AMonloaderFromV2LinksToItsPages(t *testing.T) {
 			t.Errorf("%s %q: draws the Rules page heads = %v, want %v", c.version, c.taggerRules, got, c.pages)
 		}
 	}
+}
+
+func TestTagRulesPanel_LinksThroughThePairedAddressAndARenamesSourceName(t *testing.T) {
+	stub := rulesStubAt(t, "v1.16.0", rulesAnswer)
+	srv := newTestServer(t)
+	tok := pairPeer(srv, "monloader")
+	tok.PeerURL = stub.URL + "/"
+	setTokens(srv, []apitoken.Token{tok})
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	tag := mustTag(t, srv.active().TagSvc, "watermark", srv.active().GeneralCategoryID)
+	srv.ml.Refresh(context.Background())
+	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+	wantIn(t, body, `href="`+stub.URL+`/rules?q=watermark&amp;site=danbooru"`)
+	wantIn(t, body, `href="`+stub.URL+`/rules?q=wm_text&amp;site=e621"`)
+	wantNotIn(t, body, `/rules?q=watermark&amp;site=e621"`)
 }
 
 func TestVersionAtLeast(t *testing.T) {

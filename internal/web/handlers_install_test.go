@@ -272,3 +272,44 @@ func TestAThemeOverItsLimitIsTooLarge(t *testing.T) {
 		t.Errorf("a theme over 1 MiB: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T) {
+	srv, tok := installServer(t, true)
+	edited := func(name string) []string {
+		t.Helper()
+		var v installView
+		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		for _, th := range v.Themes {
+			if th.Name == name {
+				return th.Edited
+			}
+		}
+		t.Fatalf("no theme %s in %+v", name, v.Themes)
+		return nil
+	}
+	mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, map[string]string{"theme.css": okThemeCSS, "LICENSE": "x"})), http.StatusNoContent)
+	if got := edited("mine"); got != nil {
+		t.Errorf("as installed: %v, want nothing edited", got)
+	}
+	dir := filepath.Join(srv.themesDir(), "mine")
+	mustWriteFile(t, filepath.Join(dir, "theme.css"), []byte(":root { --bg: #ff0000; }\n"), 0o644)
+	mustWriteFile(t, filepath.Join(dir, "my-notes.txt"), []byte("mine"), 0o644)
+	if got := edited("mine"); !slices.Equal(got, []string{"my-notes.txt", "theme.css"}) {
+		t.Errorf("edited by hand: %v, want the two files", got)
+	}
+
+	hand := filepath.Join(srv.themesDir(), "sea_glass")
+	if err := os.MkdirAll(hand, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteFile(t, filepath.Join(hand, "theme.css"), []byte(okThemeCSS), 0o644)
+	if got := edited("sea_glass"); !slices.Equal(got, []string{"theme.css"}) {
+		t.Errorf("a folder made by hand: %v, want every file", got)
+	}
+	mustCode(t, send(srv, "PUT", "/api/v1/install/themes/sea_glass", tok.monloader, themeTar(t, map[string]string{"theme.css": okThemeCSS})), http.StatusNoContent)
+	if got := edited("sea_glass"); got != nil {
+		t.Errorf("once installed over: %v, want nothing edited", got)
+	}
+}

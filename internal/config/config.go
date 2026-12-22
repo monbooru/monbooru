@@ -792,8 +792,17 @@ func migrateTaggerProvider(cfg *Config) {
 			cfg.Tagger.ExecutionProvider = "cpu"
 		}
 	}
-	cfg.Tagger.ExecutionProvider = cmp.Or(replacedProviders[cfg.Tagger.ExecutionProvider].By, cfg.Tagger.ExecutionProvider)
+	cfg.Tagger.ExecutionProvider = replaceProvider(cfg.Tagger.ExecutionProvider)
 	cfg.Tagger.UseCUDA = false
+}
+
+func replaceProvider(name string) string {
+	r, ok := replacedProviders[name]
+	if !ok {
+		return name
+	}
+	logx.Warnf("config: execution provider %s is read as %s, which replaced it; %s needs ONNX Runtime's WebGPU plugin beside monworker, onnxruntime_providers_webgpu.dll and dxcompiler.dll on Windows", name, r.By, r.By)
+	return r.By
 }
 
 func Save(cfg *Config, path string) error {
@@ -974,7 +983,7 @@ func parseString(v string) (string, error) { return v, nil }
 func parseList(v string) ([]string, error) { return strings.Split(v, ","), nil }
 
 func parseProvider(v string) (string, error) {
-	v = cmp.Or(replacedProviders[v].By, v)
+	v = replaceProvider(v)
 	if !IsValidExecutionProvider(v) {
 		return "", fmt.Errorf("must be one of %v", ValidExecutionProviders)
 	}

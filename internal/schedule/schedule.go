@@ -670,7 +670,7 @@ func (s *Scheduler) autotag(r *jobs.Reservation, cx *library.Gallery) error {
 		if total.Skipped > 0 {
 			skipped = fmt.Sprintf(", %d skipped", total.Skipped)
 		}
-		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %d %s%s%s, %s.", cx.Name, n, models.Plural(n, "image", "images"), total.Workers(), skipped, time.Since(started).Round(time.Second)))
+		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %d %s%s%s, %s%s.", cx.Name, n, models.Plural(n, "image", "images"), total.Workers(), skipped, time.Since(started).Round(time.Second), total.KeptLine()))
 	}()
 	for _, g := range groups {
 		if r.Cancelled() {
@@ -687,6 +687,7 @@ func (s *Scheduler) autotag(r *jobs.Reservation, cx *library.Gallery) error {
 			total.Tagged[name] += n
 		}
 		total.Skipped += res.Skipped
+		total.KeptSets = total.KeptSets || res.KeptSets
 		finished, err := tagger.Settle(ctx, s.jobs, "["+cx.Name+"] ", "", len(g.ids), res, err)
 		if finished {
 			peak(fmt.Sprintf("scheduled %s %d %s", cx.Name, len(g.ids), models.Plural(len(g.ids), "image", "images")))

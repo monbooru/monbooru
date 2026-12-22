@@ -102,6 +102,14 @@ func (s *Signed) Accept(b manifest.Bundle) (newer bool, err error) {
 	return newer, nil
 }
 
+// Kept is the kept manifest and when the registry signed it, zero when
+// none is kept.
+func (s *Signed) Kept() (manifest.Signed, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kept.Signed, s.m.At
+}
+
 // Withdraws reports whether the kept manifest withdraws kind/name.
 func (s *Signed) Withdraws(kind, name string) bool {
 	s.mu.Lock()

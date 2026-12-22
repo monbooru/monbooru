@@ -22,7 +22,11 @@ type DispatchRule struct {
 // The rule sets' rules sit between the stock rules and the overlay. A rule
 // that fails to compile leaves the one under it for its source in place.
 func LoadDispatch(stock []worker.Mapping, dataPath, taggerName string, catIDs map[string]int64) *DispatchTable {
-	layers := slices.Concat(stock, setLayer(setMappings(taggerName)), OverlayDispatchRules(dataPath, taggerName))
+	return loadDispatch(stock, setMappings(taggerName), dataPath, taggerName, catIDs)
+}
+
+func loadDispatch(stock []worker.Mapping, sets []SetMapping, dataPath, taggerName string, catIDs map[string]int64) *DispatchTable {
+	layers := slices.Concat(stock, setLayer(sets), OverlayDispatchRules(dataPath, taggerName))
 	return &DispatchTable{rules: compileEntries(layers, catIDs)}
 }
 

@@ -322,7 +322,7 @@ func (s *Server) buildTagPath(tag *models.Tag, aliases []models.Tag, answers []c
 	colors := s.categoryColors()
 	catColor := func(cat string) string { return string(webui.CategoryColor(colors[cat])) }
 	p := tagPath{Monloader: state, GalleryName: s.activeGallery(), Category: tag.CategoryName, CatColor: catColor(tag.CategoryName), MLPages: pages}
-	web := mlWeb{base: s.monloaderWebBase(), pages: pages}
+	web := mlWeb{base: cmp.Or(s.monloaderWebBase(), s.monloaderPages()), pages: pages}
 
 	var own, spelled []pathLane
 	quiet := aliases
@@ -525,8 +525,10 @@ func siteLane(name, cat string, r contract.TagRule, web mlWeb, catColor func(str
 	case len(r.RenamedFrom)+len(r.RenamedFromGlobal) > 0:
 		names := slices.Concat(r.RenamedFrom, r.RenamedFromGlobal)
 		step1.Parts = []pathPart{part("tag rule: ", "fg"), colored(strings.Join(names, ", "), catColor(cat)), part(" → here", "dim")}
+		fromHref, fromAllHref, _, _ := web.links(r.Site, names[0])
+		step1.Href = fromHref
 		if len(r.RenamedFrom) == 0 {
-			step1.Href = rulesHref
+			step1.Href = fromAllHref
 		}
 	case len(r.MappedFrom) > 0:
 		step1.Parts = []pathPart{part("category map: "+strings.Join(r.MappedFrom, ", ")+" → ", "fg"), colored(cat, catColor(cat))}

@@ -40,7 +40,7 @@ type otherModelRow struct {
 	Lacking           bool
 }
 
-func (r otherModelRow) WorkerLines() []string { return workerLines(r.DeleteLines) }
+func (r otherModelRow) WorkerLines() [][]deleteLine { return workerLines(r.DeleteLines) }
 
 type workerRow struct {
 	Name, Version, URL, Provider, ModelsDir string

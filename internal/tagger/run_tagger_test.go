@@ -349,6 +349,41 @@ func TestAJobReadsAnOnDemandWorkersLabelsBeforeItPlans(t *testing.T) {
 	}
 }
 
+func TestAJobOnRuleSetsMonloaderSentBeforeItWentAwaySaysSo(t *testing.T) {
+	database := setupStoreResultsDB(t)
+	ids := insertPNGImages(t, database, 1)
+	useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("baozi")})
+	var kept bool
+	SetRuleSource(func(string) []SetMapping {
+		return []SetMapping{{Set: "mine", Mapping: worker.Mapping{Source: "baozi", Category: "general", Name: "steamed_bun"}, Kept: kept}}
+	})
+	t.Cleanup(func() { SetRuleSource(func(string) []SetMapping { return nil }) })
+	for _, k := range []bool{false, true} {
+		kept = k
+		res, err := runOn(t, database, ids, nil, "wd")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := autoTags(t, database); !slices.Equal(got, []string{"wd:steamed_bun"}) {
+			t.Errorf("kept %v: stored %v, want the set's name", k, got)
+		}
+		m := jobs.NewManager()
+		if err := m.Start("autotag"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SettleImage(context.Background(), m, ids[0], res, nil); err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("auto-tagged image #%d", ids[0])
+		if k {
+			want += ", with the rule sets monloader last sent"
+		}
+		if got := m.Get().Summary; got != want {
+			t.Errorf("kept %v: %q, want %q", k, got, want)
+		}
+	}
+}
+
 func TestATaggerWhoseEveryFrameIsRefusedKeepsItsTagsAndIsNotStamped(t *testing.T) {
 	database := setupStoreResultsDB(t)
 	ids := insertPNGImages(t, database, 1)

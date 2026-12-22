@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -100,6 +101,12 @@ func (w *localWorker) envFor(cfg *config.Config) []string {
 	return env
 }
 
+// A MONWORKER_ variable set for a standalone worker on this machine would
+// have the one monbooru runs offer itself to a monbooru.
+func inheritedEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(strings.ToUpper(kv), "MONWORKER_") })
+}
+
 func (w *localWorker) apply(sup *plugins.Supervisor, cfg *config.Config) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -129,7 +136,7 @@ func (w *localWorker) apply(sup *plugins.Supervisor, cfg *config.Config) bool {
 }
 
 func (w *localWorker) start(sup *plugins.Supervisor) {
-	sup.Start(plugins.Launch{Name: localWorkerName, Command: w.path, Dir: w.dir, Env: w.env, Label: "local worker"})
+	sup.Start(plugins.Launch{Name: localWorkerName, Command: w.path, Dir: w.dir, Base: inheritedEnv(), Env: w.env, Label: "local worker"})
 	// The pool's first look then finds it up rather than marking it down.
 	listening(w.addr, 3*time.Second)
 }

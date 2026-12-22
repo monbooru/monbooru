@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -141,6 +142,54 @@ func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt.Add(time.Minute), nil)), http.StatusNoContent)
 	if n := len(taken()); n != 2 {
 		t.Errorf("a newer manifest did not go on: %d", n)
+	}
+}
+
+func TestAWorkerThatMissedTheManifestGetsItOnceItAnswers(t *testing.T) {
+	srv, tok := installServer(t, true)
+	_, priv := useTestKey(t, srv)
+	workers := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"}, tagger.WorkerDef{Name: "rented", OnDemand: true}, tagger.WorkerDef{Name: "away"})
+	away := workers[2].Fake()
+	away.Mu.Lock()
+	away.Token = "another"
+	away.Mu.Unlock()
+	pool := tagger.CurrentPool()
+	pool.Refresh(context.Background())
+	counts := make([]func() int, len(workers))
+	for i, w := range workers {
+		f := w.Fake()
+		var n int
+		f.Mu.Lock()
+		f.Registry = func([]byte) error { n++; return nil }
+		f.Mu.Unlock()
+		counts[i] = func() int {
+			f.Mu.Lock()
+			defer f.Mu.Unlock()
+			return n
+		}
+	}
+	got := func() string { return fmt.Sprint(counts[0](), counts[1](), counts[2]()) }
+
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "taggers", Name: "gone"})), http.StatusNoContent)
+	if g := got(); g != "1 0 0" {
+		t.Fatalf("passes after the PUT: %s, want the online worker alone", g)
+	}
+	if err := pool.Wake(context.Background(), []string{"rented"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	away.Mu.Lock()
+	away.Token = "tok"
+	away.Mu.Unlock()
+	pool.Refresh(context.Background())
+	if g := got(); g != "1 1 1" {
+		t.Errorf("passes once the two answered: %s, want the manifest once each", g)
+	}
+	pool.Refresh(context.Background())
+	if err := pool.Wake(context.Background(), []string{"rented"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if g := got(); g != "1 1 1" {
+		t.Errorf("passes after another refresh and start: %s, want none again", g)
 	}
 }
 

@@ -13,6 +13,8 @@ import (
 type SetMapping struct {
 	Set string
 	worker.Mapping
+	// Kept is a rule of monloader's last answer, served while it is away.
+	Kept bool
 }
 
 var setRuleSource atomic.Pointer[func(tagger string) []SetMapping]

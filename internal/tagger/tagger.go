@@ -53,11 +53,13 @@ func reasonFrom(taggers []TaggerStatus) string {
 // Result is what a run left: the ids skipped, each worker's images (an image
 // counts for the worker that answered its first call, or for "a+b" when that
 // call was split between two), and, when a worker started for the job took
-// part, the time the operator pays.
+// part, the time the operator pays; KeptSets is a run that took rule sets
+// monloader sent before it went away.
 type Result struct {
-	Skipped int
-	Tagged  map[string]int
-	Took    time.Duration
+	Skipped  int
+	Tagged   map[string]int
+	Took     time.Duration
+	KeptSets bool
 }
 
 // Shares names each worker's images, most first, once more than one
@@ -324,7 +326,7 @@ feed:
 	close(queue)
 	wg.Wait()
 
-	res := Result{Skipped: int(skipped.Load()), Tagged: tagged}
+	res := Result{Skipped: int(skipped.Load()), Tagged: tagged, KeptSets: slices.ContainsFunc(plan, func(p plannedTagger) bool { return p.keptSets })}
 	if slices.ContainsFunc(only, pool.OnDemand) {
 		res.Took = time.Since(started)
 	}

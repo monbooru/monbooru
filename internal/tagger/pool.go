@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -13,8 +14,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
@@ -305,7 +308,11 @@ func (p *Pool) refresh(ctx context.Context, glance bool) {
 	p.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, w := range ws {
-		wg.Go(func() { _ = p.refreshOne(ctx, w, glance, 30*time.Second) })
+		wg.Go(func() {
+			if p.refreshOne(ctx, w, glance, 30*time.Second) == nil && !glance {
+				p.answered(w)
+			}
+		})
 	}
 	wg.Wait()
 }
@@ -365,6 +372,21 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 
 var seenSaveEvery = 10 * time.Minute
 
+var onAnswer atomic.Pointer[func(worker string)]
+
+// SetAnswered has f called each time a worker answers a read of what it
+// holds, a refresh's or a start's.
+func SetAnswered(f func(worker string)) { onAnswer.Store(&f) }
+
+func (p *Pool) answered(w *poolWorker) {
+	if f := onAnswer.Load(); f != nil {
+		p.mu.Lock()
+		name := w.def.Name
+		p.mu.Unlock()
+		(*f)(name)
+	}
+}
+
 func sameAnswer(a, b workerCache) bool {
 	a.Seen, b.Seen = time.Time{}, time.Time{}
 	return reflect.DeepEqual(a, b)
@@ -402,18 +424,26 @@ func (p *Pool) Wake(ctx context.Context, names []string, tick func(name string, 
 			}
 			return fmt.Errorf("worker %s did not start: %w", found[i], err)
 		}
+		p.answered(w)
 	}
 	return nil
 }
 
-func (p *Pool) wake(ctx context.Context, w *poolWorker, name string, tick func(string, time.Duration)) error {
-	set := func(on bool) {
+// A start the job's cancel cut short is no failure: the worker reads as it did
+// before it.
+func (p *Pool) wake(ctx context.Context, w *poolWorker, name string, tick func(string, time.Duration)) (err error) {
+	p.mu.Lock()
+	w.waking = true
+	checked, up, downSince := w.checked, w.up, w.downSince
+	p.mu.Unlock()
+	defer func() {
 		p.mu.Lock()
-		w.waking = on
+		w.waking = false
+		if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+			w.checked, w.up, w.downSince = checked, up, downSince
+		}
 		p.mu.Unlock()
-	}
-	set(true)
-	defer set(false)
+	}()
 	started := time.Now()
 	done := make(chan error, 1)
 	go func() {
@@ -634,20 +664,51 @@ func CallKey(name string) string {
 	return fmt.Sprintf("%d-%d-%d-%d", h.model.Input.Size, h.model.Input.Fill[0], h.model.Input.Fill[1], h.model.Input.Fill[2])
 }
 
-// Catalog is the taggers of every worker's catalog, by name, the first
-// worker's entry for a name the others repeat.
+// Catalog is the taggers of every worker's catalog, by name in worker order,
+// the newest worker's entry for a name several list: an older one describes
+// it as its own release did.
 func (p *Pool) Catalog() []worker.CatalogEntry {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []worker.CatalogEntry
+	var from []string
 	for _, w := range p.workers {
 		for _, e := range w.cache.Catalog {
-			if isTagger(e.Kind) && !slices.ContainsFunc(out, func(o worker.CatalogEntry) bool { return o.Name == e.Name }) {
-				out = append(out, e)
+			if !isTagger(e.Kind) {
+				continue
+			}
+			switch i := slices.IndexFunc(out, func(o worker.CatalogEntry) bool { return o.Name == e.Name }); {
+			case i < 0:
+				out, from = append(out, e), append(from, w.cache.Info.Version)
+			case newerVersion(w.cache.Info.Version, from[i]):
+				out[i], from[i] = e, w.cache.Info.Version
 			}
 		}
 	}
 	return out
+}
+
+// newerVersion compares two versions a worker reports, vMAJOR.MINOR.PATCH;
+// one that reads otherwise, a dev build's, is newer than any release.
+func newerVersion(a, b string) bool {
+	return slices.Compare(versionKey(a), versionKey(b)) > 0
+}
+
+func versionKey(v string) []int {
+	parts := strings.SplitN(strings.TrimPrefix(v, "v"), ".", 3)
+	if len(parts) != 3 {
+		return []int{math.MaxInt}
+	}
+	parts[2], _, _ = strings.Cut(parts[2], "-")
+	key := make([]int, 3)
+	for i, s := range parts {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return []int{math.MaxInt}
+		}
+		key[i] = n
+	}
+	return key
 }
 
 // WorkerCatalog is one worker's catalog as it last answered, models of every

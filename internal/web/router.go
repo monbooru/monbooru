@@ -124,6 +124,10 @@ type Server struct {
 	// signed is the registry's manifest monloader passed last, and the
 	// registry files with it.
 	signed *registry.Signed
+	// passed is, by worker name, when the registry signed the manifest the
+	// worker was last given.
+	passMu sync.Mutex
+	passed map[string]time.Time
 
 	peers *plugins.Peers
 
@@ -238,6 +242,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	go s.pool.Run(poolCtx, workerRefresh)
 	s.themes = s.newThemes()
 	s.signed = registry.OpenSigned(s.configSubdir("registry.json"), registryKey())
+	tagger.SetAnswered(s.passKept)
 	s.seedThemesDir()
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()

@@ -146,7 +146,7 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 		}
 		s.turnOffWithdrawn()
 		if newer {
-			s.passManifest(r.Context(), b.Signed)
+			s.passManifest(r.Context())
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -163,6 +163,7 @@ func (s *Server) installThemes() []contract.InstallTheme {
 				sum := sha256.Sum256(data)
 				it.SHA256 = hex.EncodeToString(sum[:])
 			}
+			it.Edited = webui.ThemeEdited(filepath.Join(s.themesDir(), t.Name))
 		}
 		out = append(out, it)
 	}
@@ -384,7 +385,8 @@ func cssThemeClash(dir, name string) string {
 	return ""
 }
 
-// writeFolder puts files in dir/name, a reader never seeing half of it.
+// writeFolder puts files in dir/name with the record of what it wrote, a
+// reader never seeing half of it.
 func writeFolder(dir, name string, files map[string][]byte) error {
 	return fsx.ReplaceDir(filepath.Join(dir, name), func(tmp string) error {
 		for f, data := range files {
@@ -395,7 +397,7 @@ func writeFolder(dir, name string, files map[string][]byte) error {
 				return err
 			}
 		}
-		return nil
+		return os.WriteFile(filepath.Join(tmp, webui.InstalledFile), webui.InstalledRecord(files), 0o644)
 	})
 }
 

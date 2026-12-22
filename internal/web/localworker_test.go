@@ -78,6 +78,31 @@ func TestTheLocalWorkerRunsAsTheConfigSays(t *testing.T) {
 	}
 }
 
+func TestTheLocalWorkerTakesNoMonworkerVariableFromMonbooru(t *testing.T) {
+	path, envFile := standIn(t)
+	sup := plugins.New(func() string { return "http://127.0.0.1:8455" }, make(chan struct{}))
+	t.Cleanup(sup.StopAll)
+	t.Setenv("MONWORKER_MONBOORU_URL", "http://10.0.2.2:50941")
+	t.Setenv("MONWORKER_ADVERTISE", "http://10.0.2.15:8457")
+	t.Setenv("MONWORKER_CACHE", "/elsewhere")
+	w := &localWorker{path: path, token: "secret", addr: "127.0.0.1:47002"}
+	cfg := &config.Config{}
+	cfg.Paths.ModelPath, cfg.Paths.DataPath = t.TempDir(), t.TempDir()
+	cfg.Tagger.LocalWorker, cfg.Tagger.ExecutionProvider = true, "cpu"
+	if !w.apply(sup, cfg) {
+		t.Fatal("the worker does not run")
+	}
+	env := waitEnv(t, envFile, "MONWORKER_TOKEN=secret")
+	for _, gone := range []string{"MONWORKER_MONBOORU_URL=", "MONWORKER_ADVERTISE=", "MONWORKER_CACHE=/elsewhere"} {
+		if strings.Contains(env, gone) {
+			t.Errorf("the worker's environment holds %s from monbooru's", gone)
+		}
+	}
+	if !strings.Contains(env, "MONWORKER_CACHE="+cfg.Paths.DataPath+"\n") || !strings.Contains(env, "PATH=") {
+		t.Errorf("the worker lost what monbooru gives it:\n%s", env)
+	}
+}
+
 func TestNoLocalWorkerWithoutTheBinary(t *testing.T) {
 	sup := plugins.New(func() string { return "" }, make(chan struct{}))
 	w := &localWorker{addr: "127.0.0.1:47001"}

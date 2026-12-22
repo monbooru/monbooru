@@ -132,6 +132,7 @@ func buildSpec(baseURL string) map[string]any {
 					"builtin": map[string]any{"type": "boolean"},
 					"active":  map[string]any{"type": "boolean"},
 					"sha256":  map[string]any{"type": "string", "description": "Of an installed theme's theme.css"},
+					"edited":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "The files of the theme's folder that its install did not write as they are, every file of one put there by hand: what an install over it loses"},
 				}),
 				"InstallPlugin": objectSchema(nil, map[string]any{
 					"name":   map[string]any{"type": "string"},

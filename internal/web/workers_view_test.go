@@ -411,8 +411,9 @@ func TestTheProvidersTheLocalWorkerCannotLoadAreGreyed(t *testing.T) {
 	wantIn(t, coreml, `class="provider-off" title="CoreML runs on macOS only"`)
 	wantIn(t, coreml, " disabled>")
 	cuda := radio(body, "cuda")
-	wantNotIn(t, cuda, "provider-off")
+	wantIn(t, cuda, `class="provider-off" title="needs libonnxruntime_providers_cuda.so beside libonnxruntime.so"`)
 	wantNotIn(t, cuda, "disabled")
 	wantIn(t, cuda, "checked")
+	wantIn(t, body, `<p class="flash flash-warn">The local worker cannot load CUDA: needs libonnxruntime_providers_cuda.so beside libonnxruntime.so.</p>`)
 	wantNotIn(t, radio(body, "webgpu"), "disabled")
 }

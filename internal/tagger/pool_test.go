@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1080,6 +1081,24 @@ func TestWakeGivesUpOnAWorkerThatRefusesTheToken(t *testing.T) {
 	}
 }
 
+func TestAStartTheJobCancelsLeavesTheWorkerAsleep(t *testing.T) {
+	prev := wakeEvery
+	wakeEvery = 5 * time.Millisecond
+	t.Cleanup(func() { wakeEvery = prev })
+	hang := serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	for _, url := range []string{hang, "http://127.0.0.1:1"} {
+		p := usePool(t, "", WorkerDef{Name: "rented", URL: url, Token: "tok", OnDemand: true})
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(50*time.Millisecond, cancel)
+		if err := p.Wake(ctx, []string{"rented"}, nil); err == nil {
+			t.Fatal("a start cut short reported no error")
+		}
+		if v := p.Workers()[0]; v.Checked || !v.DownSince.IsZero() || v.Waking {
+			t.Errorf("%s, after a cancelled start: %+v, want it as before, never checked", url, v)
+		}
+	}
+}
+
 func TestAWorkerThatDoesNotStartIsNamedWithoutItsAddress(t *testing.T) {
 	was := wakeLimit
 	wakeLimit = 0
@@ -1288,5 +1307,45 @@ func TestAFirstRefusalOfAWorkerNeverSeenIsLookedAtAgain(t *testing.T) {
 func TestCallsToWorkersTakeNoProxyFromTheEnvironment(t *testing.T) {
 	if tr, ok := NewPool("").httpClient.Transport.(*http.Transport); !ok || tr.Proxy != nil {
 		t.Error("the pool's client takes a proxy")
+	}
+}
+
+func TestTheCatalogTakesTheNewestWorkersEntryForATaggerTwoList(t *testing.T) {
+	entry := func(version, desc string) string {
+		f := newFake(t, wd())
+		f.Info.Version = version
+		f.Catalog = []worker.CatalogEntry{{Name: "wd", Description: desc}, {Name: version, Description: desc}}
+		return serve(t, f)
+	}
+	for _, tc := range []struct {
+		versions []string
+		want     string
+	}{
+		{[]string{"v1.0.4", "v1.2.0"}, "v1.2.0"},
+		{[]string{"v1.2.0", "v1.0.4"}, "v1.2.0 first"},
+		{[]string{"v1.10.0", "v1.9.3"}, "v1.10.0 first"},
+		{[]string{"v1.2.0", "dev"}, "dev"},
+		{[]string{"v1.2.0", "v1.2.0-rc1"}, "v1.2.0 first"},
+	} {
+		var defs []WorkerDef
+		for i, v := range tc.versions {
+			desc := v
+			if i == 0 {
+				desc += " first"
+			}
+			defs = append(defs, WorkerDef{Name: "w" + strconv.Itoa(i), URL: entry(v, desc), Token: "tok"})
+		}
+		p := usePool(t, "", defs...)
+		cat := p.Catalog()
+		var names []string
+		for _, e := range cat {
+			names = append(names, e.Name)
+		}
+		if want := slices.Concat([]string{"wd"}, tc.versions); !slices.Equal(names, want) {
+			t.Errorf("%v: names %v, want %v in worker order", tc.versions, names, want)
+		}
+		if got := cat[0].Description; got != tc.want {
+			t.Errorf("%v: wd described as %q, want %q", tc.versions, got, tc.want)
+		}
 	}
 }

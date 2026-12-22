@@ -18,7 +18,7 @@ func Settle(ctx context.Context, mgr *jobs.Manager, prefix, itemNoun string, tot
 		done = fmt.Sprintf("%sauto-tagged %d of %d %s%s, %d skipped", prefix, total-skipped, total, itemNoun, models.Plural(total, "image", "images"), skipped)
 	}
 	finished = ctx.Err() == nil && err == nil
-	return finished, settler(mgr, skipped)(ctx, err, fmt.Sprintf("%sauto-tagging cancelled after %d of %d %s", prefix, res.Total(), total, models.Plural(total, "image", "images")), done+res.shareLine()+res.took())
+	return finished, settler(mgr, skipped)(ctx, err, fmt.Sprintf("%sauto-tagging cancelled after %d of %d %s", prefix, res.Total(), total, models.Plural(total, "image", "images"))+res.KeptLine(), done+res.shareLine()+res.took()+res.KeptLine())
 }
 
 func SettleImage(ctx context.Context, mgr *jobs.Manager, id int64, res Result, err error) (finished bool, _ error) {
@@ -27,7 +27,16 @@ func SettleImage(ctx context.Context, mgr *jobs.Manager, id int64, res Result, e
 		done = fmt.Sprintf("auto-tagger skipped image #%d", id)
 	}
 	finished = ctx.Err() == nil && err == nil
-	return finished, settler(mgr, res.Skipped)(ctx, err, "auto-tagging cancelled", done+res.took())
+	return finished, settler(mgr, res.Skipped)(ctx, err, "auto-tagging cancelled"+res.KeptLine(), done+res.took()+res.KeptLine())
+}
+
+// KeptLine ends a job's line when the run took rule sets monloader sent
+// before it went away.
+func (r Result) KeptLine() string {
+	if !r.KeptSets {
+		return ""
+	}
+	return ", with the rule sets monloader last sent"
 }
 
 func settler(mgr *jobs.Manager, skipped int) func(context.Context, error, string, string) error {

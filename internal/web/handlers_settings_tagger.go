@@ -37,7 +37,7 @@ type taggerRow struct {
 	ConfidenceThreshold float64
 	ConfigSummary       string
 	Differs             bool
-	Legacy              bool
+	LegacyOn            []string
 	Installed           bool
 	Supported           bool
 	Gated               bool
@@ -53,27 +53,26 @@ type taggerRow struct {
 	DeleteLines []deleteLine
 }
 
-func (r taggerRow) WorkerLines() []string { return workerLines(r.DeleteLines) }
+func (r taggerRow) WorkerLines() [][]deleteLine { return workerLines(r.DeleteLines) }
 
-// workerLines are the workers that hold a model, two to a line.
-func workerLines(held []deleteLine) []string {
-	var out []string
-	for i := 0; i < len(held); i += 2 {
-		names := []string{held[i].Worker}
-		if i+1 < len(held) {
-			names = append(names, held[i+1].Worker)
-		}
-		out = append(out, strings.Join(names, ", "))
+// LegacyMark is the legacy badge, which names its workers once another
+// worker holds the tagger too.
+func (r taggerRow) LegacyMark() string {
+	if len(r.DeleteLines) < 2 {
+		return "legacy"
 	}
-	return out
+	return "legacy on " + strings.Join(r.LegacyOn, ", ")
 }
 
+// workerLines are the workers that hold a model, two to a line.
+func workerLines(held []deleteLine) [][]deleteLine { return slices.Collect(slices.Chunk(held, 2)) }
+
 // deleteLine is a worker holding a tagger in its Delete dialog: Reason says
-// why it cannot delete there, empty when it can; Last is an enabled
-// tagger's last working copy, whose delete turns the tagger off; Sole is
-// the only copy, whose delete drops the tagger's entry.
+// why it cannot delete there, empty when it can; Off why its copy cannot
+// run; Last is an enabled tagger's last working copy, whose delete turns the
+// tagger off; Sole is the only copy, whose delete drops the tagger's entry.
 type deleteLine struct {
-	Worker, URL, Dot, Reason, Dir       string
+	Worker, URL, Dot, Reason, Off, Dir  string
 	Local, OnDemand, Asleep, Last, Sole bool
 }
 
@@ -95,10 +94,21 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		ConfidenceThreshold: t.ConfidenceThreshold,
 		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
 		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
-		Legacy:              entry != nil && entry.Legacy,
+		LegacyOn:            legacyOn(t.Name, lines),
 		Installed:           true,
 		DeleteLines:         lines,
 	}
+}
+
+// legacyOn are the workers among lines whose catalog marks name legacy.
+func legacyOn(name string, lines []deleteLine) []string {
+	var out []string
+	for _, l := range lines {
+		if e := catalogEntry(tagger.CurrentPool().WorkerCatalog(l.Worker), name); e != nil && e.Legacy {
+			out = append(out, l.Worker)
+		}
+	}
+	return out
 }
 
 // deleteLines are the workers that hold name, with a line for this
@@ -118,7 +128,8 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 	var out []deleteLine
 	local := false
 	for _, v := range views {
-		holds := slices.ContainsFunc(v.Models, func(m worker.Model) bool { return m.Name == name })
+		i := slices.IndexFunc(v.Models, func(m worker.Model) bool { return m.Name == name })
+		holds := i >= 0
 		if v.Local && isDir(dir) {
 			holds, local = true, true
 		}
@@ -126,7 +137,10 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 			continue
 		}
 		dot, _ := workerState(v)
-		l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Dir: dir}
+		l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Dir: dir, Off: pool.Failing(v.Name, name)}
+		if i >= 0 && !v.Models[i].Ready && !tagger.ReadingWeights(v.Models[i]) {
+			l.Off = cmp.Or(v.Models[i].Reason, "not ready")
+		}
 		if !v.Local {
 			l.Reason = s.keepsModels(v)
 			l.Asleep = l.Reason == "" && installWorkerState(v) == contract.WorkerAsleep

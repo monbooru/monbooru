@@ -643,11 +643,18 @@ func TestExecutionProviderMigration(t *testing.T) {
 }
 
 func TestAReplacedExecutionProviderIsReadAsWebGPU(t *testing.T) {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	for _, old := range []string{"directml", "openvino"} {
 		path := writeConfig(t, baseTOML+"\n[tagger]\nexecution_provider = \""+old+"\"\n")
+		buf.Reset()
 		cfg := mustLoad(t, path)
 		if got := cfg.Tagger.ExecutionProvider; got != "webgpu" {
 			t.Errorf("%s in the file: provider = %q, want webgpu", old, got)
+		}
+		if n := strings.Count(buf.String(), "execution provider "+old+" is read as webgpu"); n != 1 {
+			t.Errorf("%s: the switch logged %d times, want once:\n%s", old, n, buf.String())
 		}
 		if err := Save(cfg, path); err != nil {
 			t.Fatal(err)

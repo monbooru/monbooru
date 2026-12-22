@@ -49,6 +49,7 @@
 {{end}}
 {{define "new_token"}}<div hx-swap-oob="beforeend:#new-token"><div data-token="{{.ID}}"><p class="field-hint"><strong>{{.Name}}</strong></p>{{template "webui/token_created" .}}</div></div>{{end}}
 {{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here.{{with .Registry}} Install it from <a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.{{end}}</div>{{end}}
+{{define "model_workers"}}{{range $i, $l := .}}{{if $i}},<br>{{end}}{{range $j, $w := $l}}{{if $j}}, {{end}}{{$w.Worker}}{{with $w.Off}} <span class="status-badge status-warn" title="{{.}}">cannot run</span>{{end}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}{{end}}
 {{define "settings.html"}}
 {{template "layout_head" .}}
 <div id="sidebar-inner">
@@ -730,8 +731,8 @@
             {{$pin := $cfg.EnvPinned "tagger.execution_provider"}}
             <div class="radio-grid">
               {{range .ExecutionProviders}}
-              {{$off := and (ne $cfg.Tagger.ExecutionProvider .Name) (index $.ProvidersOff .Name)}}
-              <label{{with $off}} class="provider-off" title="{{.}}"{{end}}><input type="radio" name="execution_provider" value="{{.Name}}"{{if eq $cfg.Tagger.ExecutionProvider .Name}} checked{{end}}{{if or $pin $off}} disabled{{end}}> {{.Label}}</label>
+              {{$off := index $.ProvidersOff .Name}}{{$cur := eq $cfg.Tagger.ExecutionProvider .Name}}
+              <label{{with $off}} class="provider-off" title="{{.}}"{{end}}><input type="radio" name="execution_provider" value="{{.Name}}"{{if $cur}} checked{{end}}{{if or $pin (and $off (not $cur))}} disabled{{end}}> {{.Label}}</label>
               {{end}}
             </div>
             <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Each provider needs its ONNX Runtime library on this machine.{{end}}</p>
@@ -740,6 +741,7 @@
           {{template "partials/range_field.html" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
           {{template "partials/range_field.html" dict "Name" "idle_release_after_minutes" "Label" "Unload the model after (minutes idle)" "Min" 0 "Max" 60 "Step" 1 "Value" $cfg.Tagger.IdleReleaseAfterMinutes "Ticks" (list 0 15 30 45 60) "Hint" "0 unloads it half a minute after each run."}}
         </div>
+        {{with index .ProvidersOff $cfg.Tagger.ExecutionProvider}}<p class="flash flash-warn">The local worker cannot load {{providerLabel $cfg.Tagger.ExecutionProvider}}: {{.}}.</p>{{end}}
         <div class="settings-actions"><button type="submit">Save</button></div>
       </div>
     </form>
@@ -771,7 +773,7 @@
             <td class="stack-head">
               <strong>{{$r.Name}}</strong>
               {{if and $r.Installed (not $r.Supported)}}<span class="status-badge status-off" title="Not in the catalog">not in catalog</span>{{end}}
-              {{if $r.Legacy}}<span class="status-badge status-warn tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Update it from monloader's Registry.">legacy</span>{{end}}
+              {{if $r.LegacyOn}}<span class="status-badge status-warn tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Update it from monloader's Registry.">{{$r.LegacyMark}}</span>{{end}}
               {{if or $r.Description $r.Size}}<div class="field-hint tagger-row-desc">{{$r.Description}}{{if $r.Size}}{{if $r.Description}} · {{end}}<span class="tagger-row-size">{{humanBytes $r.Size}}</span>{{end}}</div>{{end}}
             </td>
             <td data-label="Status">
@@ -781,7 +783,7 @@
               {{else if $r.Enabled}}<span class="status-badge status-enabled" title="Enabled">enabled</span>
               {{else}}<span class="status-badge status-off" title="Disabled">disabled</span>{{end}}
             </td>
-            <td data-label="Workers">{{range $i, $l := $r.WorkerLines}}{{if $i}},<br>{{end}}{{$l}}{{else}}<span class="status-dim">-</span>{{end}}</td>
+            <td data-label="Workers">{{template "model_workers" $r.WorkerLines}}</td>
             <td data-label="Configuration">
               {{if $r.Malformed}}
               <span class="field-hint">{{$r.Reason}}</span>
@@ -855,7 +857,7 @@
               {{else if .Ready}}<span class="status-badge status-enabled">installed</span>
               {{else}}<span class="status-badge status-warn" title="{{.Reason}}">unavailable</span>{{end}}
             </td>
-            <td data-label="Workers">{{range $i, $l := .WorkerLines}}{{if $i}},<br>{{end}}{{$l}}{{else}}<span class="status-dim">-</span>{{end}}</td>
+            <td data-label="Workers">{{template "model_workers" .WorkerLines}}</td>
             <td data-label="Used by">{{range $i, $p := .UsedBy}}{{if $i}}, {{end}}{{$p}}{{else}}<span class="status-dim">-</span>{{end}}</td>
             <td>
               <div class="tagger-actions">

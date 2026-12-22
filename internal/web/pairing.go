@@ -358,6 +358,9 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	} else {
 		s.win.forget(req.Paired())
 	}
+	if req.App == monloader.App {
+		s.forgetTaggerSets()
+	}
 	s.pluginsChanged()
 	logx.Infof("pairing: issued token to %s", req.Paired())
 	if req.Manifest != "" {
@@ -496,6 +499,9 @@ func (s *Server) removePairing(app string) error {
 		s.win.forget(app)
 		if name, ok := peer.WorkerLabel(app); ok {
 			tagger.CurrentPool().Forget(name)
+		}
+		if app == monloader.App {
+			s.forgetTaggerSets()
 		}
 	}
 	return err

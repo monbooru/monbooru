@@ -305,3 +305,39 @@ func TestATaggerOnTheWorkersLegacyFilesIsMarked(t *testing.T) {
 	}
 	wantIn(t, body, `title="Runs on monworker's legacy copy of its files, which a later monworker drops. Update it from monloader's Registry."`)
 }
+
+func TestATaggerRowReadsEveryWorkersCopy(t *testing.T) {
+	srv := newTestServer(t)
+	held := func(version string, ready bool, legacy bool, desc string, size int64) *httptest.Server {
+		m := worker.Model{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "b", Ready: ready}
+		if !ready {
+			m.Reason = "missing tags.csv"
+		}
+		f := &worker.Fake{Token: "tok", Info: worker.Info{Version: version, Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+			Models:  []worker.Model{m},
+			Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Legacy: legacy, Description: desc, Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size}}}}}
+		w := httptest.NewServer(f)
+		t.Cleanup(w.Close)
+		return w
+	}
+	row := func() string { return taggerRowHTML(t, do(srv, "GET", "/settings").Body.String(), "wd-swinv2") }
+
+	usePool(t,
+		tagger.WorkerDef{Name: "local", URL: held("v1.0.4", true, false, "WD14 SwinV2 (~470 MB)", 0).URL, Token: "tok"},
+		tagger.WorkerDef{Name: "gpu-box", URL: held("v1.2.0", true, true, "WD14 SwinV2 tagger", 1024).URL, Token: "tok"})
+	r := row()
+	wantIn(t, r, `tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Install it again from monloader's Registry.">legacy on gpu-box</span>`)
+	wantIn(t, r, "WD14 SwinV2 tagger · ")
+	wantIn(t, r, `<td data-label="Workers">local, gpu-box</td>`)
+
+	usePool(t,
+		tagger.WorkerDef{Name: "local", URL: held("v1.2.0", true, true, "WD14 SwinV2 tagger", 1024).URL, Token: "tok"},
+		tagger.WorkerDef{Name: "proxydev", URL: held("dev", false, false, "WD14 SwinV2, newest", 1024).URL, Token: "tok"})
+	r = row()
+	wantIn(t, r, ">legacy on local</span>")
+	wantIn(t, r, "WD14 SwinV2, newest · ")
+	wantIn(t, r, `<td data-label="Workers">local, proxydev <span class="status-badge status-warn" title="missing tags.csv">cannot run</span></td>`)
+
+	usePool(t, tagger.WorkerDef{Name: "local", URL: held("v1.2.0", true, true, "WD14 SwinV2 tagger", 1024).URL, Token: "tok"})
+	wantIn(t, row(), ">legacy</span>")
+}
