@@ -1000,6 +1000,31 @@
     htmx.process(editor);
   });
 
+  function toggleRuleImport(panel, open) {
+    var box = panel.querySelector('.tc-import');
+    box.hidden = !open;
+    panel.querySelector('.tc-import-open').setAttribute('aria-expanded', open);
+    if (!open) {
+      box.querySelector('textarea').value = '';
+      box.querySelector('.tc-import-file').value = '';
+    }
+  }
+  document.body.addEventListener('click', function(e) {
+    var btn = e.target.closest && e.target.closest('.tc-import-open, .tc-import-cancel');
+    if (!btn) return;
+    var panel = btn.closest('.tc-mappings');
+    toggleRuleImport(panel, btn.matches('.tc-import-open') && panel.querySelector('.tc-import').hidden);
+  });
+  document.body.addEventListener('change', function(e) {
+    if (!e.target.matches('.tc-import-file') || !e.target.files.length) return;
+    var text = e.target.closest('.tc-import').querySelector('textarea');
+    e.target.files[0].text().then(function(t) { text.value = t; });
+  });
+  document.body.addEventListener('tagger-rules-imported', function(e) {
+    var panel = e.target.closest('.tc-mappings');
+    if (panel) toggleRuleImport(panel, false);
+  });
+
   // ?tagger=X&panel=mappings&q=label opens X's dialog on that panel, the
   // search filled. Deferred to htmx's load: inline, the button is not yet wired.
   document.body.addEventListener('htmx:load', function onLoad(e) {

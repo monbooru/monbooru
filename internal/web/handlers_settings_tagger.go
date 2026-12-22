@@ -685,6 +685,10 @@ func (s *Server) settingsTaggerMappingPost(w http.ResponseWriter, r *http.Reques
 		writeInlineFlash(w, "err", errMsg)
 		return
 	}
+	s.writeMappingsChanged(w, r, name, "")
+}
+
+func (s *Server) writeMappingsChanged(w http.ResponseWriter, r *http.Request, name, msg string) {
 	inst, ok := s.resolveTaggerInstance(name)
 	if !ok {
 		w.Header().Set("HX-Retarget", "#flash-tagger-config-"+name)
@@ -692,6 +696,7 @@ func (s *Server) settingsTaggerMappingPost(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeFlashOOB(w, "flash-tagger-config-"+name, "", "")
+	writeFlashOOB(w, "flash-tagger-import-"+name, "", msg)
 	s.renderTaggerLabels(w, r, inst)
 	export, _ := taggerExport(s.dataPath(), inst)
 	export["OOB"], export["MLShare"] = true, s.monloaderShare()
@@ -699,6 +704,81 @@ func (s *Server) settingsTaggerMappingPost(w http.ResponseWriter, r *http.Reques
 	summary := taggerConfigSummary(inst, len(s.galleries()), len(tagger.OverlayDispatchRules(s.dataPath(), name)))
 	_, _ = fmt.Fprintf(w, `<span id="tagger-config-summary-%s" class="field-hint" hx-swap-oob="true">%s</span>`, name, html.EscapeString(summary))
 	s.renderTemplate(w, "tagger_reset_button", map[string]any{"Name": name, "Differs": taggerDiffersFromStock(inst, s.dataPath(), catalogEntryByName(inst.Name)), "OOB": true})
+}
+
+func (s *Server) settingsTaggerImportPost(w http.ResponseWriter, r *http.Request) {
+	name, ok := taggerNameAndForm(w, r)
+	if !ok {
+		return
+	}
+	msg, errMsg := s.importRuleSet(name, r.FormValue("rule_set"))
+	if errMsg != "" {
+		w.Header().Set("HX-Retarget", "#flash-tagger-import-"+name)
+		writeInlineFlash(w, "err", errMsg)
+		return
+	}
+	w.Header().Set("HX-Trigger-After-Swap", "tagger-rules-imported")
+	s.writeMappingsChanged(w, r, name, msg)
+}
+
+func (s *Server) importRuleSet(name, file string) (msg, errMsg string) {
+	rules, others, invalid, err := tagger.RuleSetFile([]byte(file), name)
+	if err != nil {
+		return "", "Not a rule set's file: " + err.Error() + "."
+	}
+	if len(rules)+invalid == 0 {
+		if len(others) == 0 {
+			return "", "This set has no tagger rules."
+		}
+		return "", "This set has no rules for " + name + ", only for " + strings.Join(others, ", ") + "."
+	}
+	catIDs, _ := s.categoryChoices()
+	added, yours, same := 0, 0, 0
+	stock := tagger.DefaultDispatchRules(name)
+	if err := tagger.UpdateDispatchOverlay(s.dataPath(), name, func(overlay map[string]worker.Mapping) error {
+		for _, m := range rules {
+			if _, ok := catIDs[m.Category]; m.Category != "" && !ok {
+				invalid++
+				continue
+			}
+			if m.Name != "" {
+				valid, err := tags.ValidateTagName(m.Name)
+				if err != nil {
+					invalid++
+					continue
+				}
+				m.Name = valid
+			}
+			if _, ok := overlay[m.Source]; ok {
+				yours++
+				continue
+			}
+			if slices.Contains(stock, m) {
+				same++
+				continue
+			}
+			overlay[m.Source] = m
+			added++
+		}
+		return nil
+	}); err != nil {
+		return "", "Could not save dispatch.json: " + err.Error()
+	}
+	logx.Infof("settings: tagger %q: %d rules imported", name, added)
+	msg = fmt.Sprintf("%d rule%s added.", added, plural(added))
+	for _, skip := range []struct {
+		n   int
+		why string
+	}{
+		{yours, "you already have a rule for the label"},
+		{same, "same as the default"},
+		{invalid, "not a rule a set can hold"},
+	} {
+		if skip.n > 0 {
+			msg += fmt.Sprintf(" %d skipped: %s.", skip.n, skip.why)
+		}
+	}
+	return msg, ""
 }
 
 func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) {

@@ -639,6 +639,7 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("POST /settings/tagger/{name}/config", s.settingsTaggerConfigPost)
 	rt.read("GET /settings/tagger/{name}/labels", s.settingsTaggerLabelsGet)
 	rt.read("POST /settings/tagger/{name}/mapping", s.settingsTaggerMappingPost)
+	rt.read("POST /settings/tagger/{name}/import", s.settingsTaggerImportPost)
 	rt.free("POST /settings/tagger/{name}/reset", s.settingsTaggerResetPost)
 
 	rt.read("POST /search/saved", s.createSavedSearch)

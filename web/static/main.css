@@ -1772,6 +1772,11 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
 .tagger-config-dialog:has(.tc-export:not([hidden])) .dialog-actions [type=submit] { display: none; }
 
 .tagger-config-dialog:has(.tc-mappings:not([hidden])) { width: min(1200px, 92vw); }
+.tc-head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.tagger-config-dialog .tc-head .field-hint { margin: 0; }
+.tc-import { margin-bottom: 12px; }
+.tc-import textarea { display: block; width: 100%; margin: 8px 0; resize: vertical; }
+.tc-import-actions { display: flex; gap: 6px; }
 .tc-search-row { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
 .tc-search-row input[type=search] { flex: 1; min-width: 0; }
 .tc-filters { display: flex; gap: 4px; white-space: nowrap; }

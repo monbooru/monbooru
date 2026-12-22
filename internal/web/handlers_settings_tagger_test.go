@@ -168,6 +168,42 @@ func TestSettingsTaggerMappingPost_RefreshesTheExportAndTheRow(t *testing.T) {
 	wantNotIn(t, oob(body, "tagger-reset-wd-swinv2"), "Reset")
 }
 
+func TestSettingsTaggerImportPost_AddsARuleSetToYours(t *testing.T) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"engrish", "monochrome", "1girl"}})
+	send := func(file string) string {
+		return postForm(t, srv, "/settings/tagger/wd-swinv2/import", url.Values{"rule_set": {file}}).Body.String()
+	}
+	postForm(t, srv, "/settings/tagger/wd-swinv2/mapping", url.Values{"rule_source": {"monochrome"}, "rule_category": {"meta"}})
+
+	body := send(`{"format": 1, "rules": [
+		{"tagger": "wd-swinv2", "label": "engrish", "category": "general", "rename": "Engrish Text"},
+		{"tagger": "wd-swinv2", "label": "1girl", "drop": true},
+		{"tagger": "wd-swinv2", "label": "monochrome", "category": "medium"},
+		{"tagger": "wd-swinv2", "label": "explicit", "category": "general"},
+		{"tagger": "wd-swinv2", "label": "solo"},
+		{"tagger": "wd-swinv2", "label": "bad", "category": "general", "rename": "a*b"},
+		{"tagger": "camie-v2", "label": "solo", "drop": true},
+		{"site": "danbooru", "tag": "solo", "drop": true}]}`)
+	wantIn(t, body, "2 rules added. 1 skipped: you already have a rule for the label. 3 skipped: not a rule a set can hold.")
+	want := []worker.Mapping{{Source: "1girl"}, {Source: "engrish", Category: "general", Name: "engrish_text"}, {Source: "monochrome", Category: "meta"}}
+	if got := tagger.OverlayDispatchRules(srv.dataPath(), "wd-swinv2"); !slices.Equal(got, want) {
+		t.Errorf("rules = %v, want %v", got, want)
+	}
+
+	for file, refusal := range map[string]string{
+		"{":                         "Not a rule set&#39;s file: parse failed",
+		`{"version": 1}`:            "Not a rule set&#39;s file: no rules in it.",
+		`{"rules": [{"tag": "a"}]}`: "This set has no tagger rules.",
+		`{"rules": [{"tagger": "joytag", "label": "a", "drop": true}]}`: "This set has no rules for wd-swinv2, only for joytag.",
+	} {
+		wantIn(t, send(file), refusal)
+	}
+	if got := tagger.OverlayDispatchRules(srv.dataPath(), "wd-swinv2"); !slices.Equal(got, want) {
+		t.Errorf("rules after the refusals = %v, want %v", got, want)
+	}
+}
+
 func TestTheConfigDialogOfAStockTaggerHasNothingToShare(t *testing.T) {
 	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", ConfidenceThreshold: 0.35})
 	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})

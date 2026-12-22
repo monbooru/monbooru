@@ -77,7 +77,19 @@
     </div>
   </div>
   <div class="dialog-panel tc-mappings" id="tc-mappings-{{.Name}}" hidden>
-    <p class="field-hint">{{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
+    <div class="tc-head"><p class="field-hint">{{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
+      <button type="button" class="btn-sm tc-import-open" aria-expanded="false">Import rules</button></div>
+    <div class="tc-import" hidden>
+      <p class="field-hint">Adds a rule set's rules for {{.Name}} to yours. A label you already have a rule for keeps it.</p>
+      <input type="file" class="tc-import-file" accept=".json" aria-label="Rule set file">
+      <textarea name="rule_set" rows="6" spellcheck="false" placeholder="or paste the file here" aria-label="Rule set"></textarea>
+      <span class="tc-import-actions">
+        <button type="button" class="btn-sm" hx-post="/settings/tagger/{{.Name}}/import"
+                hx-target="#tc-labels-{{.Name}}" hx-swap="innerHTML">Import</button>
+        <button type="button" class="btn-sm tc-import-cancel">Cancel</button>
+      </span>
+    </div>
+    <div id="flash-tagger-import-{{.Name}}"></div>
     <div class="tc-search-row" id="tc-search-row-{{.Name}}">
       <input type="search" name="q" placeholder="search labels"
              hx-get="/settings/tagger/{{.Name}}/labels"

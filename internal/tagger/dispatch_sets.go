@@ -1,6 +1,9 @@
 package tagger
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 
@@ -56,4 +59,39 @@ func ShareableRules(taggerName string, mappings []worker.Mapping) []contract.Tag
 		out = append(out, contract.TaggerRule{Tagger: taggerName, Label: m.Source, Category: m.Category, Name: m.Name})
 	}
 	return out
+}
+
+// RuleSetFile are the mappings a rule set's file holds for a tagger. others
+// names the taggers of its remaining rules, invalid counts the rules left out.
+func RuleSetFile(data []byte, taggerName string) (mappings []worker.Mapping, others []string, invalid int, err error) {
+	var doc struct {
+		Rules []struct {
+			Tagger   string `json:"tagger"`
+			Label    string `json:"label"`
+			Category string `json:"category"`
+			Rename   string `json:"rename"`
+			Drop     bool   `json:"drop"`
+		} `json:"rules"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, nil, 0, fmt.Errorf("parse failed: %w", err)
+	}
+	if len(doc.Rules) == 0 {
+		return nil, nil, 0, errors.New("no rules in it")
+	}
+	for _, r := range doc.Rules {
+		if r.Tagger != taggerName {
+			if r.Tagger != "" && !slices.Contains(others, r.Tagger) {
+				others = append(others, r.Tagger)
+			}
+			continue
+		}
+		m := worker.Mapping{Source: r.Label, Category: r.Category, Name: r.Rename}
+		if r.Label == "" || r.Drop != (r.Category == "") || r.Drop && r.Rename != "" || len(ShareableRules(taggerName, []worker.Mapping{m})) == 0 {
+			invalid++
+			continue
+		}
+		mappings = append(mappings, m)
+	}
+	return mappings, others, invalid, nil
 }
