@@ -40,6 +40,8 @@
 @media (max-width: 600px), (max-height: 500px) {
   #footer-left .footer-sep-strong { display: none; }
   .footer-gallery { margin-right: 5px; }
+  button.footer-gallery { flex: 1 1 0; min-width: 4ch; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  #footer:has(button.footer-gallery) #footer-right { padding-left: 3px; }
 }
 @media (max-width: 374px) { span.footer-gallery { display: none; } }
 
