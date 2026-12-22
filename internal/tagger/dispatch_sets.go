@@ -61,8 +61,6 @@ func ShareableRules(taggerName string, mappings []worker.Mapping) []contract.Tag
 	return out
 }
 
-// RuleSetFile are the mappings a rule set's file holds for a tagger. others
-// names the taggers of its remaining rules, invalid counts the rules left out.
 func RuleSetFile(data []byte, taggerName string) (mappings []worker.Mapping, others []string, invalid int, err error) {
 	var doc struct {
 		Rules []struct {
