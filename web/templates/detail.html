@@ -93,20 +93,17 @@
         </form>
         <form id="fav-form" hx-post="/images/{{.Image.ID}}/favorite"
               hx-target="#fav-btn" hx-swap="outerHTML"
-              style="display:inline">
-          <button type="submit" id="fav-btn" class="btn-fav{{if .Image.IsFavorited}} active{{end}}"
-                  title="{{if .Image.IsFavorited}}Unfavorite (f){{else}}Favorite (f){{end}}">
-            {{if .Image.IsFavorited}}♥&#xFE0E;{{else}}♡{{end}}
-          </button>
+              style="display:flex">
+          {{template "fav_btn" dict "On" .Image.IsFavorited "Burst" false}}
         </form>
         {{$playable := and (not .IsManga) (not .Image.IsMissing)}}
         {{if or .PrevID .NextID $playable}}
         <button type="button" id="viewer-btn" class="btn-sm btn-view" onclick="viewer.start(this)"
                 data-start="{{.Image.ID}}"{{if $playable}} data-playable="1"{{end}}{{if isVideo .Image.FileType}} data-video="1"{{end}}{{if .Silent}} data-silent="1"{{end}}{{if or .PrevID .NextID}} data-walk="1"{{end}} data-q="{{.BackQuery}}" data-sort="{{.BackSort}}" data-order="{{.BackOrder}}" data-seed="{{if .BackSeed}}{{.BackSeed}}{{end}}" data-next="{{if .NextID}}{{deref64 .NextID}}{{end}}" data-back="{{.BackQS}}"
-                title="View, and play the search from this image (v)">▶&#xFE0E;</button>
+                title="View, and play the search from this image (v)">{{template "icon-play"}}</button>
         {{end}}
-        {{if $playable}}<a href="/images/{{.Image.ID}}/file" id="detail-open" target="_blank" rel="noopener" class="btn-sm" title="Open in a new tab (o)">↗</a>{{end}}
-        <a href="/images/{{.Image.ID}}/file" download class="btn-sm" title="Download image">⤓</a>
+        {{if $playable}}<a href="/images/{{.Image.ID}}/file" id="detail-open" target="_blank" rel="noopener" class="btn-sm" title="Open in a new tab (o)">{{template "icon-open"}}</a>{{end}}
+        <a href="/images/{{.Image.ID}}/file" download class="btn-sm" title="Download image">{{template "icon-download"}}</a>
       </div>
     </div>
   </div>

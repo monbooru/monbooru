@@ -50,7 +50,7 @@ func (s *Server) viewPrefsPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag gallery.ImageFlag, onHTML, offHTML string, oob func(*http.Request, *library.Gallery) string) {
+func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag gallery.ImageFlag, button func(on bool), oob func(*http.Request, *library.Gallery) string) {
 	id, ok := pathInt64(w, r, "id")
 	if !ok {
 		return
@@ -66,31 +66,26 @@ func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag g
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if on {
-		_, _ = w.Write([]byte(onHTML))
-	} else {
-		_, _ = w.Write([]byte(offHTML))
-	}
+	button(on)
 	if oob != nil {
 		_, _ = w.Write([]byte(oob(r, cx)))
 	}
 }
 
-// FE0E pins the heart to text style; bare U+2665 turns into an oversized emoji.
 func (s *Server) toggleFavorite(w http.ResponseWriter, r *http.Request) {
-	s.toggleBoolColumn(w, r, gallery.FlagFavorited,
-		`<button type="submit" id="fav-btn" class="btn-fav active fav-burst" title="Unfavorite (f)">♥&#xFE0E;</button>`,
-		`<button type="submit" id="fav-btn" class="btn-fav" title="Favorite (f)">♡</button>`,
-		nil,
-	)
+	s.toggleBoolColumn(w, r, gallery.FlagFavorited, func(on bool) {
+		s.renderTemplate(w, "fav_btn", map[string]any{"On": on, "Burst": on})
+	}, nil)
 }
 
 func (s *Server) toggleInbox(w http.ResponseWriter, r *http.Request) {
-	s.toggleBoolColumn(w, r, gallery.FlagInbox,
-		`<button type="submit" id="inbox-btn" class="btn-inbox active" title="Archive (i)">Archive</button>`,
-		`<button type="submit" id="inbox-btn" class="btn-inbox" title="Send to inbox (i)">Back to inbox</button>`,
-		inboxNavOOB,
-	)
+	s.toggleBoolColumn(w, r, gallery.FlagInbox, func(on bool) {
+		button := `<button type="submit" id="inbox-btn" class="btn-inbox" title="Send to inbox (i)">Back to inbox</button>`
+		if on {
+			button = `<button type="submit" id="inbox-btn" class="btn-inbox active" title="Archive (i)">Archive</button>`
+		}
+		_, _ = w.Write([]byte(button))
+	}, inboxNavOOB)
 }
 
 // Only the count span is swapped: the link's classes depend on a search
