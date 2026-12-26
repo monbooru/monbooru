@@ -40,7 +40,7 @@ func TestAnInferTheViewerWaitsForPassesTheTagJob(t *testing.T) {
 	wantCode(t, do(srv, "GET", variantURL(seen)), http.StatusAccepted)
 
 	time.Sleep(time.Second)
-	if !srv.peers.Wanted("upscale", "default", seen) {
+	if !srv.Peers.Wanted("upscale", "default", seen) {
 		t.Error("the mark is gone between two requests of the viewer")
 	}
 	for deadline := time.Now().Add(5 * time.Second); upscales() == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {

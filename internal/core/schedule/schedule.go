@@ -32,9 +32,9 @@ const wakeSlack = 2 * time.Minute
 const catchUpRetry = time.Minute
 
 type Host interface {
-	// View is the schedule a pass reads, with the lookup phases off while
-	// monloader is unpaired and the steps of plugins that are off left out,
-	// and the configured gallery names.
+	// View is the schedule a pass reads, with the steps that cannot run left
+	// out (a phase whose peer is unpaired, a plugin that is off), and the
+	// configured gallery names.
 	View() (SchedulePlan, []string)
 	MaxFileSizeMB() int
 	Naming(name string) files.Naming

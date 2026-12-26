@@ -19,5 +19,5 @@ type Offer struct {
 }
 
 func Offered() Offer {
-	return Offer{Contract: Contract, Slots: Host().Slots(), Blocks: Blocks, Events: Host().Events, Providers: Providers}
+	return Offer{Contract: Contract, Slots: Host().SlotNames(), Blocks: Blocks, Events: Host().Events, Providers: Providers}
 }

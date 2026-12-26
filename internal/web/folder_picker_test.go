@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func TestFolderPickerOnTheUploadForm(t *testing.T) {
@@ -69,7 +71,7 @@ func TestFolderPickerInTheMoveDialogsAndSettings(t *testing.T) {
 
 func TestFolderPickerListsTheActiveGallery(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	seedImage(t, srv, filepath.Join(mkFolder(t, srv, "safe"), "a.png"), 8, 8)
 	seedImage(t, srv, filepath.Join(mkFolder(t, srv, "art/sky"), "b.png"), 9, 9)
 	hidden := seedImage(t, srv, filepath.Join(mkFolder(t, srv, "nsfw/sub"), "c.png"), 10, 10)
@@ -104,7 +106,7 @@ func TestFolderPickerListsTheActiveGallery(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			w := do(srv, "GET", folderPickerRoute+tc.path, tc.headers...)
+			w := do(srv, "GET", web.FolderPickerRoute+tc.path, tc.headers...)
 			mustCode(t, w, tc.code)
 			body := w.Body.String()
 			for _, s := range tc.want {

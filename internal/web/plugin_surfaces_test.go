@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/plugin"
@@ -86,16 +87,16 @@ func relayButton(id, slot, path string) string {
 func TestARelayCarriesTheScopeOfItsSlot(t *testing.T) {
 	srv := newTestServer(t)
 	a, b := seedImage(t, srv, "a.png", 8, 8), seedImage(t, srv, "b.png", 9, 9)
-	cat, _, _ := tags.CategoryIDByName(srv.db(), "character")
-	made, err := srv.tagSvc().GetOrCreateTag("hakurei_reimu", cat)
+	cat, _, _ := tags.CategoryIDByName(srv.Db(), "character")
+	made, err := srv.TagSvc().GetOrCreateTag("hakurei_reimu", cat)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tag := made.ID
-	if err := collections.AddCollectionMembership(srv.db(), a, "my set", nil); err != nil {
+	if err := collections.AddCollectionMembership(srv.Db(), a, "my set", nil); err != nil {
 		t.Fatal(err)
 	}
-	list, err := collections.ListCollections(srv.db(), "", "", 1, 0, item.RankCeiling{})
+	list, err := collections.ListCollections(srv.Db(), "", "", 1, 0, item.RankCeiling{})
 	if err != nil || len(list) != 1 {
 		t.Fatalf("collections = %+v, %v", list, err)
 	}
@@ -146,7 +147,7 @@ func TestAHandleOpensForItsOwnPluginAndSlotAlone(t *testing.T) {
 	f := addFakePlugin(t, srv, "quality", fmt.Sprintf(panel, "box")+","+fmt.Sprintf(panel, "other"))
 	addFakePlugin(t, srv, "upscale", fmt.Sprintf(panel, "box"))
 
-	handle := srv.peers.Seal("quality", "box", plugins.Action{Path: "/drop/7", Label: "drop"})
+	handle := srv.Peers.Seal("quality", "box", plugins.Action{Path: "/drop/7", Label: "drop"})
 	form := func(name, slot, handle string) string {
 		return fmt.Sprintf("plugin=%s&slot=%s&handle=%s&ids=%d", name, slot, handle, id)
 	}
@@ -260,12 +261,12 @@ func TestACallThePluginDropsLeavesItUp(t *testing.T) {
 	click := fmt.Sprintf("plugin=quality&button=now&ids=%d", id)
 	wantIn(t, relay(srv, click).Header().Get("HX-Trigger"), "did not answer")
 	wantCode(t, do(srv, "GET", "/plugins/quality/page"), http.StatusBadGateway)
-	if !srv.peers.Usable(srv.plugins()[0]) {
+	if !srv.Peers.Usable(srv.Plugins()[0]) {
 		t.Error("a dropped call marked the plugin down")
 	}
 	f.Close()
 	relay(srv, click)
-	if srv.peers.Usable(srv.plugins()[0]) {
+	if srv.Peers.Usable(srv.Plugins()[0]) {
 		t.Error("a refused connection left the plugin up")
 	}
 }
@@ -302,7 +303,7 @@ func TestACopyAndAPageNameTheirPluginWhenAnotherSharesTheLabel(t *testing.T) {
 
 func TestAFooterStatusKeepsItsPluginsNameApartFromItsText(t *testing.T) {
 	srv := newTestServer(t)
-	page := srv.RenderHTML("footer_plugins", footerStates{List: []plugins.Status{{Plugin: "quality", Level: "ok", Text: "0 scored"}}})
+	page := srv.RenderHTML("footer_plugins", web.FooterStates{List: []plugins.Status{{Plugin: "quality", Level: "ok", Text: "0 scored"}}})
 	wantIn(t, string(page), `<span class="footer-wide"><span class="ps-name">quality</span><span class="ps-text">: 0 scored</span></span>`)
 }
 

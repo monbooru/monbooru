@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -33,12 +34,6 @@ func (s *Server) pairCORS(w http.ResponseWriter, r *http.Request) bool {
 	return api.CORSOK(w, r, s.cfgSnapshot())
 }
 
-func (s *Server) pairedWith(app string) bool {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Auth.Tokens.Paired(app) != nil
-}
-
 func (s *Server) newAnswer() *link.Answer {
 	return &link.Answer{
 		Pairs:      link.NewStore(),
@@ -49,15 +44,22 @@ func (s *Server) newAnswer() *link.Answer {
 		CORS:       s.pairCORS,
 		Extra:      func() any { return &plugins.OfferPart{} },
 		Admit:      s.admitOffer,
-		Paired:     s.pairedWith,
-		Mint:       s.mintPairedToken,
-		Unpair:     s.unpairCaller,
-		Holder:     s.pairHolder,
+		Pairings:   pairings{s},
 		Moved:      s.repointPeer,
 		Checks:     true,
 		ShowsURL:   true,
 	}
 }
+
+type pairings struct{ s *Server }
+
+func (p pairings) Paired(key string) bool { return p.s.PairedWith(key) }
+
+func (p pairings) Mint(o link.Offer) (string, error) { return p.s.mintPairedToken(o) }
+
+func (p pairings) Unpair(r *http.Request) (string, error) { return p.s.unpairCaller(r) }
+
+func (p pairings) Holder(secret string) string { return p.s.pairHolder(secret) }
 
 func (s *Server) pairTarget(req link.Offer) string {
 	s.cfgMu.RLock()
@@ -94,7 +96,7 @@ func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairi
 			logx.Infof("pairing: refused %s from %s: %s", body.App, req.Source, f.Msg)
 			return link.Offer{}, f
 		}
-		if err := s.caseTwin(body.App); err != nil {
+		if err := s.CaseTwin(body.App); err != nil {
 			logx.Infof("pairing: refused %s from %s: %v", body.App, req.Source, err)
 			return link.Offer{}, &pairing.Refusal{Status: http.StatusConflict, Code: "name_taken", Msg: body.App + ": " + err.Error()}
 		}
@@ -108,7 +110,7 @@ func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairi
 		var msg string
 		if s.addedByAddress(req.Name()) {
 			msg = listedByAddress(req.Name())
-		} else if s.pairedWith(req.Paired()) {
+		} else if s.PairedWith(req.Paired()) {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			at, answers := s.pool.Answers(ctx, req.Name())
 			cancel()
@@ -124,26 +126,12 @@ func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairi
 	return req, nil
 }
 
-// readManifest takes the manifest as an object, or as the text of a
-// plugin.toml.
-func readManifest(sent json.RawMessage) (plugin.Manifest, plugin.Report) {
-	var text string
-	if json.Unmarshal(sent, &text) != nil {
-		return plugins.Host().ParseJSON(sent)
-	}
-	m, report := plugins.Host().Parse([]byte(text))
-	if m.Contract < 2 && report.Err() == nil {
-		report.Refused = append(report.Refused, "a manifest is sent with contract 2")
-	}
-	return m, report
-}
-
 // offeredManifest reads what a contract 2 offer asks for into req. A plugin
 // monbooru runs pairs through its folder alone: an offer under its name could
 // otherwise take its place, the name being the offer's own claim.
 func (s *Server) offeredManifest(req *link.Offer, contract int, sent json.RawMessage) *pairing.Refusal {
 	offers2 := contract >= 2 || sent != nil
-	for _, e := range s.effectivePlugins() {
+	for _, e := range s.EffectivePlugins() {
 		if strings.EqualFold(e.Name, req.App) && (e.Folder >= 2 || e.Folder == 1 && offers2) {
 			return &pairing.Refusal{Status: http.StatusConflict, Code: "managed_plugin",
 				Msg: fmt.Sprintf("monbooru runs %s from its plugins folder, with contract %d: Enable gives it its token", e.Name, e.Folder)}
@@ -161,7 +149,7 @@ func (s *Server) offeredManifest(req *link.Offer, contract int, sent json.RawMes
 	if reason, refused := plugins.ReserveName(req.App); refused {
 		return refuse(reason)
 	}
-	m, report := readManifest(sent)
+	m, report := web.ReadManifest(sent)
 	if err := report.Err(); err != nil {
 		return refuse(err.Error())
 	}
@@ -178,12 +166,6 @@ func (s *Server) offeredManifest(req *link.Offer, contract int, sent json.RawMes
 	return nil
 }
 
-func (s *Server) caseTwin(name string) error {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return plugins.CaseTwin(s.cfg, name)
-}
-
 func (s *Server) unpairCaller(r *http.Request) (string, error) {
 	paired, _ := s.pairedBy(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	if paired == "" {
@@ -195,7 +177,7 @@ func (s *Server) unpairCaller(r *http.Request) (string, error) {
 // A worker never calls monbooru but to pair, so at start it asks whether
 // its pairing still holds.
 func (s *Server) pairHolder(secret string) string {
-	s.endUnapproved()
+	s.EndUnapproved()
 	app, _ := s.pairedBy(secret)
 	return app
 }
@@ -257,7 +239,7 @@ func (s *Server) mintPairedToken(req link.Offer) (string, error) {
 	tok.PeerURL = req.Address()
 	folder := false
 	if !companionApp(req.App) {
-		e, _ := s.effective(req.App)
+		e, _ := s.Effective(req.App)
 		folder = e.Dir != ""
 	}
 	var refused bool
@@ -293,19 +275,19 @@ func (s *Server) mintPairedToken(req link.Offer) (string, error) {
 		return nil
 	}); err != nil {
 		if refused {
-			s.answer.Pairs.Remove(req.ID)
+			s.Answer.Pairs.Remove(req.ID)
 			logx.Infof("pairing: refused the claim of %s: %v", req.Paired(), err)
 		}
 		return "", err
 	}
-	s.answer.Minted(req)
+	s.Answer.Minted(req)
 	if req.App == monloader.App {
 		s.forgetTaggerSets()
 	}
-	s.pluginsChanged()
+	s.PluginsChanged()
 	logx.Infof("pairing: issued token to %s", req.Paired())
 	if manifest != "" {
-		go s.sendSettings(req.App)
+		go s.SendSettings(req.App)
 	}
 	return secret, nil
 }
@@ -315,9 +297,9 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	req, ok := s.answer.Pairs.Get(id)
+	req, ok := s.Answer.Pairs.Get(id)
 	if !ok {
-		s.RenderTemplate(w, "link/panel", s.pairViewData())
+		s.RenderTemplate(w, "link/panel", s.PairViewData())
 		return
 	}
 	// A peer monbooru cannot reach would pair dead, so approval waits
@@ -331,8 +313,8 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !companionApp(req.App) {
-		if err := s.caseTwin(req.App); err != nil {
-			s.RenderTemplate(w, "link/panel", s.pairViewData())
+		if err := s.CaseTwin(req.App); err != nil {
+			s.RenderTemplate(w, "link/panel", s.PairViewData())
 			shell.WriteActionFlash(w, "warn", req.App+": "+err.Error()+"; pairing not completed.")
 			return
 		}
@@ -344,7 +326,7 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 	if _, err := link.HealthOf(ctx, req.App, base, token); err != nil {
 		msg := "no api url to reach " + req.App + "; pairing not completed."
 		if link.IsStatusError(err) {
-			msg = s.peers.MaskError(req.App, err, token).Error() + " to GET /health at " + base + "; pairing not completed."
+			msg = s.Peers.MaskError(req.App, err, token).Error() + " to GET /health at " + base + "; pairing not completed."
 		} else if isWorker {
 			msg = req.Name() + " is unreachable at " + base + "; pairing not completed. Check that it is running and that this machine can reach it."
 		} else if base != "" {
@@ -354,27 +336,27 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 			s.workerPairDecided(w, "warn", msg)
 			return
 		}
-		s.RenderTemplate(w, "link/panel", s.pairViewData())
+		s.RenderTemplate(w, "link/panel", s.PairViewData())
 		shell.WriteActionFlash(w, "warn", msg)
 		return
 	}
-	s.answer.Pairs.SetState(id, pair.Approved)
+	s.Answer.Pairs.SetState(id, pair.Approved)
 	logx.Infof("pairing: approved request %s from %s", id, session.ClientIP(r))
 	if isWorker {
 		s.workerPairDecided(w, "ok", req.Name()+" approved.")
 		return
 	}
-	s.RenderTemplate(w, "link/panel", s.pairViewData())
+	s.RenderTemplate(w, "link/panel", s.PairViewData())
 	shell.WriteActionFlash(w, "ok", req.App+" approved.")
-	s.renderPluginRows(w, r, true)
+	s.RenderPluginRows(w, r, true)
 }
 
 func (s *Server) monloaderLightDisconnect(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	if s.pairedWith(monloader.App) {
-		if err := s.setPluginPaused(monloader.App, true); err != nil {
+	if s.PairedWith(monloader.App) {
+		if err := s.SetPluginPaused(monloader.App, true); err != nil {
 			shell.SetFlashHeader(w, "Could not save: "+err.Error(), "err", nil)
 			s.renderMonloaderLight(w, r, "", "")
 			return
@@ -388,7 +370,7 @@ func (s *Server) monloaderLightReconnect(w http.ResponseWriter, r *http.Request)
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	if err := s.setPluginPaused(monloader.App, false); err != nil {
+	if err := s.SetPluginPaused(monloader.App, false); err != nil {
 		shell.SetFlashHeader(w, "Could not save: "+err.Error(), "err", nil)
 		s.renderMonloaderLight(w, r, "", "")
 		return
@@ -436,8 +418,8 @@ func (s *Server) removePairing(app string) error {
 		return nil
 	})
 	if err == nil {
-		s.pluginsChanged()
-		s.answer.Window.Forget(app)
+		s.PluginsChanged()
+		s.Answer.Window.Forget(app)
 		if name, ok := peer.WorkerLabel(app); ok {
 			tagger.CurrentPool().Forget(name)
 		}

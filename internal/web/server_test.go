@@ -24,13 +24,14 @@ import (
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
@@ -50,7 +51,7 @@ func newTestServerWith(t *testing.T, degraded bool, mutate func(*config.Config))
 func newTestServerAt(t *testing.T, degraded bool, mutate func(*config.Config), configPath func(dir string) string) *Server {
 	t.Helper()
 	dir := t.TempDir()
-	t.Cleanup(func() { gallery.WaitPageThumbs(10 * time.Second) })
+	t.Cleanup(func() { picture.WaitPageThumbs(10 * time.Second) })
 	galleryDir := filepath.Join(dir, "gallery")
 	if degraded {
 		galleryDir = filepath.Join(dir, "nonexistent_gallery")
@@ -652,7 +653,7 @@ func TestGalleryPageAndFragmentBothVaryOnHXTarget(t *testing.T) {
 
 func TestGalleryFragmentMidSyncCountsWhatTheGridShows(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	for i := range 120 {
 		mustWriteFile(t, filepath.Join(cx.GalleryPath, fmt.Sprintf("s%03d.png", i)), makePNGBytes(t, 4+i%11, 4+i/11, uint8(i), 0, 0), 0o644)
 	}
@@ -731,9 +732,9 @@ func TestRouteStatuses(t *testing.T) {
 
 func TestJobStatusHandler_RunningMarkup(t *testing.T) {
 	srv := newTestServer(t)
-	mustStartJob(t, srv.jobs, "re-extract")
-	defer srv.jobs.Complete("done")
-	srv.jobs.Update(3, 10, "reading metadata")
+	mustStartJob(t, srv.Jobs, "re-extract")
+	defer srv.Jobs.Complete("done")
+	srv.Jobs.Update(3, 10, "reading metadata")
 
 	w := do(srv, "GET", "/internal/job/status")
 
@@ -752,8 +753,8 @@ func TestJobStatusHandler_RunningMarkup(t *testing.T) {
 func TestFooterCounts_SwapsTheThreeCellsOutOfBand(t *testing.T) {
 	srv := newTestServer(t)
 	seedImage(t, srv, "footer.png", 8, 8)
-	mustTag(t, srv.tagSvc(), "footer_probe", srv.active().GeneralCategoryID)
-	tagCount, _ := srv.active().TagCount()
+	mustTag(t, srv.TagSvc(), "footer_probe", srv.Active().GeneralCategoryID)
+	tagCount, _ := srv.Active().TagCount()
 
 	w := do(srv, "GET", "/internal/footer-counts", [2]string{"HX-Request", "true"})
 
@@ -770,15 +771,15 @@ func TestJobStatusHandler_RunningJobShowsItsLabel(t *testing.T) {
 		{"sync", `<span class="job-type">sync</span>`},
 	} {
 		srv := newTestServer(t)
-		mustStartJob(t, srv.jobs, tc.jobType)
+		mustStartJob(t, srv.Jobs, tc.jobType)
 		wantIn(t, do(srv, "GET", "/internal/job/status").Body.String(), tc.want)
-		srv.jobs.Complete("done")
+		srv.Jobs.Complete("done")
 	}
 }
 
 func TestJobStatusHandler_NoCancelForWatcher(t *testing.T) {
 	srv := newTestServer(t)
-	srv.jobs.SetWatcherMessage("added foo.png")
+	srv.Jobs.SetWatcherMessage("added foo.png")
 
 	w := do(srv, "GET", "/internal/job/status")
 
@@ -800,8 +801,8 @@ func TestJobStatusHandler_CancelTracksCancelTitles(t *testing.T) {
 	} {
 		t.Run(tc.jobType, func(t *testing.T) {
 			srv := newTestServer(t)
-			mustStartJob(t, srv.jobs, tc.jobType)
-			defer srv.jobs.Complete("done")
+			mustStartJob(t, srv.Jobs, tc.jobType)
+			defer srv.Jobs.Complete("done")
 
 			body := do(srv, "GET", "/internal/job/status").Body.String()
 
@@ -831,8 +832,8 @@ func TestDetailPage_BackPageReflectsCachedPositionWhenWarm(t *testing.T) {
 		ids[i] = int64(900_000 + i)
 	}
 	ids[12] = id
-	srv.active().Source().Cache.Drop()
-	srv.active().Source().Cache.Seed(q, ids)
+	srv.Active().Source().Cache.Drop()
+	srv.Active().Source().Cache.Seed(q, ids)
 
 	url := fmt.Sprintf(
 		"/images/%d?back_q=%s&back_sort=newest&back_order=desc&back_page=1",
@@ -848,16 +849,16 @@ func TestDetailPage_BackPageReflectsCachedPositionWhenWarm(t *testing.T) {
 
 func raiseRankPageBudget(t *testing.T) {
 	t.Helper()
-	old := rankPageBudget
-	rankPageBudget = time.Minute
-	t.Cleanup(func() { rankPageBudget = old })
+	old := web.RankPageBudget
+	web.RankPageBudget = time.Minute
+	t.Cleanup(func() { web.RankPageBudget = old })
 }
 
 func raiseHiddenIndicatorBudget(t *testing.T) {
 	t.Helper()
-	old := galleryHiddenIndicatorBudget
-	galleryHiddenIndicatorBudget = time.Minute
-	t.Cleanup(func() { galleryHiddenIndicatorBudget = old })
+	old := web.GalleryHiddenIndicatorBudget
+	web.GalleryHiddenIndicatorBudget = time.Minute
+	t.Cleanup(func() { web.GalleryHiddenIndicatorBudget = old })
 }
 
 func insertRankRows(t *testing.T, srv *Server, prefix string, n int) []int64 {
@@ -876,7 +877,7 @@ func TestDetailPage_BackPageRankQueryOnCacheMiss(t *testing.T) {
 
 	ids := insertRankRows(t, srv, "rank", 12)
 	target := ids[3]
-	srv.active().Source().Cache.Drop()
+	srv.Active().Source().Cache.Drop()
 
 	url := fmt.Sprintf(
 		"/images/%d?back_q=&back_sort=newest&back_order=desc&back_page=1",
@@ -896,7 +897,7 @@ func TestDetailPage_BackPageFollowsTheCarriedPosition(t *testing.T) {
 	srv.cfg.UI.PageSize = 5
 
 	ids := insertRankRows(t, srv, "carried", 12)
-	srv.active().Source().Cache.Drop()
+	srv.Active().Source().Cache.Drop()
 
 	target := ids[len(ids)-1-9]
 	w := do(srv, "GET", fmt.Sprintf(
@@ -918,8 +919,8 @@ func TestDetailPage_BackPageSkipsTheRankWhenTheCachedListExcludesTheImage(t *tes
 	target := ids[3]
 
 	q := search.Query{Cached: true, Sort: "newest", Order: "desc"}
-	srv.active().Source().Cache.Drop()
-	srv.active().Source().Cache.Seed(q, []int64{900_001, 900_002, 900_003})
+	srv.Active().Source().Cache.Drop()
+	srv.Active().Source().Cache.Seed(q, []int64{900_001, 900_002, 900_003})
 
 	url := fmt.Sprintf("/images/%d?back_q=&back_sort=newest&back_order=desc&back_page=1", target)
 	w := do(srv, "GET", url)
@@ -933,10 +934,10 @@ func TestDetailPage_BackPageFromSimilarityFanOnCacheMiss(t *testing.T) {
 	srv.cfg.UI.PageSize = 5
 
 	insert := func(name string) int64 { return insertBareImage(t, srv, "/tmp/"+name+".jpg", "jpg", "sim_sha_"+name) }
-	shared := mustTag(t, srv.tagSvc(), "plaid_scarf", srv.active().GeneralCategoryID)
+	shared := mustTag(t, srv.TagSvc(), "plaid_scarf", srv.Active().GeneralCategoryID)
 	attach := func(id int64) {
 		t.Helper()
-		if _, err := srv.tagSvc().AddTagsToOneImage(id, []int64{shared.ID}, ""); err != nil {
+		if _, err := srv.TagSvc().AddTagsToOneImage(id, []int64{shared.ID}, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -954,7 +955,7 @@ func TestDetailPage_BackPageFromSimilarityFanOnCacheMiss(t *testing.T) {
 	}
 
 	target := sharers[len(sharers)-1-5]
-	srv.active().Source().Cache.Drop()
+	srv.Active().Source().Cache.Drop()
 
 	url := fmt.Sprintf(
 		"/images/%d?back_q=similar%%3A%d&back_sort=similarity&back_order=desc&back_page=1",
@@ -965,7 +966,7 @@ func TestDetailPage_BackPageFromSimilarityFanOnCacheMiss(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "&page=2")
 	q := search.Query{Cached: true, Text: fmt.Sprintf("similar:%d", seedID), Sort: "similarity", Order: "desc"}
-	if last, ok := search.PageOf(srv.source(), q, sharers[0], 1); !ok || last != len(sharers) {
+	if last, ok := search.PageOf(srv.Source(), q, sharers[0], 1); !ok || last != len(sharers) {
 		t.Fatalf("ranked fan not left in the cache: the last sharer sits at %d (ok=%v), want %d", last, ok, len(sharers))
 	}
 }
@@ -998,7 +999,7 @@ func TestDetailPageContainsMetadata(t *testing.T) {
 func TestDetailPageShowsASeedPastInt64(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
-	mustExec(t, srv.db().Write, `INSERT INTO sd_metadata (image_id, prompt, negative_prompt, model, seed, sampler) VALUES (?, 'a cat', '', '', -1, 'euler')`, id)
+	mustExec(t, srv.Db().Write, `INSERT INTO sd_metadata (image_id, prompt, negative_prompt, model, seed, sampler) VALUES (?, 'a cat', '', '', -1, 'euler')`, id)
 	w := do(srv, "GET", fmt.Sprintf("/images/%d", id))
 	wantIn(t, w.Body.String(), `<td class="node-param-value">18446744073709551615</td>`)
 }
@@ -1006,8 +1007,8 @@ func TestDetailPageShowsASeedPastInt64(t *testing.T) {
 func TestDetailPageShowsGenerationDataWithNullTextColumns(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
-	mustExec(t, srv.db().Write, `INSERT INTO sd_metadata (image_id, prompt, steps) VALUES (?, 'a cat', 20)`, id)
-	mustExec(t, srv.db().Write, `INSERT INTO comfyui_metadata (image_id, seed, generation_hash) VALUES (?, 7, 'abc123')`, id)
+	mustExec(t, srv.Db().Write, `INSERT INTO sd_metadata (image_id, prompt, steps) VALUES (?, 'a cat', 20)`, id)
+	mustExec(t, srv.Db().Write, `INSERT INTO comfyui_metadata (image_id, seed, generation_hash) VALUES (?, 7, 'abc123')`, id)
 	body := do(srv, "GET", fmt.Sprintf("/images/%d", id)).Body.String()
 	wantIn(t, body, "<summary>Generation data (SD / Forge)</summary>")
 	wantIn(t, body, `<pre class="gen-text">a cat</pre>`)
@@ -1019,8 +1020,8 @@ func TestDetailPageShowsGenerationDataWithNullTextColumns(t *testing.T) {
 func TestDetailPageEscapesCommentaryAndNote(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
-	mustExec(t, srv.db().Write, `INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, 'danbooru', '1', 'https://d/1', ?)`, id, "<script>alert('x')</script>")
-	mustExec(t, srv.db().Write, `UPDATE images SET note = ? WHERE id = ?`, "<b>my note</b>", id)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, 'danbooru', '1', 'https://d/1', ?)`, id, "<script>alert('x')</script>")
+	mustExec(t, srv.Db().Write, `UPDATE images SET note = ? WHERE id = ?`, "<b>my note</b>", id)
 	w := do(srv, "GET", fmt.Sprintf("/images/%d", id))
 	body := w.Body.String()
 	wantNotIn(t, body, "<script>alert('x')</script>")
@@ -1032,8 +1033,8 @@ func TestDetailPageEscapesCommentaryAndNote(t *testing.T) {
 func TestDetailPageRendersAnnotationOverlay(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
-	mustExec(t, srv.db().Write, `UPDATE images SET width = 200, height = 100 WHERE id = ?`, id)
-	mustExec(t, srv.db().Write, `INSERT INTO image_annotations (image_id, site, post_id, x, y, w, h, body) VALUES (?, 'danbooru', '', 50, 25, 40, 20, ?)`, id, "<script>alert('n')</script>")
+	mustExec(t, srv.Db().Write, `UPDATE images SET width = 200, height = 100 WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_annotations (image_id, site, post_id, x, y, w, h, body) VALUES (?, 'danbooru', '', 50, 25, 40, 20, ?)`, id, "<script>alert('n')</script>")
 	w := do(srv, "GET", fmt.Sprintf("/images/%d", id))
 	body := w.Body.String()
 	if !strings.Contains(body, "annotation-overlay") || !strings.Contains(body, "annotation-box") {
@@ -1075,7 +1076,7 @@ func TestDegradedModeSyncBlocked(t *testing.T) {
 
 func TestDegradedModeDeleteRefused(t *testing.T) {
 	srv := newTestServerWith(t, true, nil)
-	id := insertBareImage(t, srv, filepath.Join(srv.active().GalleryPath, "a.jpg"), "jpg", "abc123")
+	id := insertBareImage(t, srv, filepath.Join(srv.Active().GalleryPath, "a.jpg"), "jpg", "abc123")
 
 	w := deleteWithCSRF(t, srv, fmt.Sprintf("/images/%d", id))
 	wantCode(t, w, http.StatusServiceUnavailable)
@@ -1085,18 +1086,18 @@ func TestDegradedModeDeleteRefused(t *testing.T) {
 		w = postForm(t, srv, route, url.Values{"ids": {fmt.Sprint(id)}, "q": {""}})
 		wantCode(t, w, http.StatusAccepted)
 		awaitJobsDrain(t, srv)
-		if st := srv.jobs.Get(); st == nil || !strings.Contains(st.Error, "gallery path is unreadable") {
+		if st := srv.Jobs.Get(); st == nil || !strings.Contains(st.Error, "gallery path is unreadable") {
 			t.Errorf("%s: job = %+v, want it failed on the unreadable gallery path", route, st)
 		}
 	}
-	if n := countRows(t, srv.db(), "images WHERE id = ?", id); n != 1 {
+	if n := countRows(t, srv.Db(), "images WHERE id = ?", id); n != 1 {
 		t.Errorf("the row went (n=%d)", n)
 	}
 }
 
 func TestMissingImageBannerShown(t *testing.T) {
 	srv := newTestServer(t)
-	id, _ := mustExec(t, srv.db().Write, `
+	id, _ := mustExec(t, srv.Db().Write, `
 		INSERT INTO images (canonical_path, file_type, file_size, sha256, is_missing, ingested_at)
 		VALUES ('/nonexistent/file.jpg', 'jpg', 1024, 'deadbeef', 1, datetime('now'))`).LastInsertId()
 
@@ -1110,7 +1111,7 @@ func TestMissingImageBannerShown(t *testing.T) {
 
 func TestMissingImageBannerTellsALeftOutFileFromAGoneOne(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	ingestAt := func(rel string, shade uint8) int64 {
 		path := filepath.Join(cx.GalleryPath, rel)
 		mustMkdirAll(t, filepath.Dir(path), 0o755)
@@ -1161,8 +1162,8 @@ func TestToggleInboxReturnsButtonAndInvalidatesCount(t *testing.T) {
 	srv := newTestServer(t)
 
 	id := insertTestImage(t, srv)
-	mustExec(t, srv.db().Write, ` INSERT INTO images (canonical_path, file_type, file_size, sha256, ingested_at) VALUES ('/tmp/test2.jpg', 'jpg', 1024, 'def456', datetime('now'))`)
-	cx := srv.active()
+	mustExec(t, srv.Db().Write, ` INSERT INTO images (canonical_path, file_type, file_size, sha256, ingested_at) VALUES ('/tmp/test2.jpg', 'jpg', 1024, 'def456', datetime('now'))`)
+	cx := srv.Active()
 
 	pre, ok := cx.InboxCount()
 	if !ok {
@@ -1200,7 +1201,7 @@ func TestDeleteImage(t *testing.T) {
 	w := deleteWithCSRF(t, srv, fmt.Sprintf("/images/%d", id))
 
 	wantCode(t, w, http.StatusOK)
-	count := countRows(t, srv.db(), "images WHERE id = ?", id)
+	count := countRows(t, srv.Db(), "images WHERE id = ?", id)
 	if count != 0 {
 		t.Error("image should be deleted from DB")
 	}
@@ -1223,7 +1224,7 @@ func insertTwoDistinctImages(t *testing.T, database *db.DB) (older, newer int64)
 
 func TestDeleteImage_RedirectsToNextInSearch(t *testing.T) {
 	srv := newTestServer(t)
-	older, newer := insertTwoDistinctImages(t, srv.db())
+	older, newer := insertTwoDistinctImages(t, srv.Db())
 
 	url := fmt.Sprintf("/images/%d?back_q=&back_sort=newest&back_order=desc", newer)
 	w := deleteWithCSRF(t, srv, url)
@@ -1241,7 +1242,7 @@ func TestDeleteImage_RedirectsToNextInSearch(t *testing.T) {
 
 func TestDeleteImage_WithARefGoesBackToItAndNotToTheNext(t *testing.T) {
 	srv := newTestServer(t)
-	older, newer := insertTwoDistinctImages(t, srv.db())
+	older, newer := insertTwoDistinctImages(t, srv.Db())
 	third := insertTestImage(t, srv)
 
 	w := deleteWithCSRF(t, srv, fmt.Sprintf("/images/%d?back_q=&back_sort=newest&back_order=desc&ref=%d", newer, third))
@@ -1297,7 +1298,7 @@ func TestSettingsGeneralPost(t *testing.T) {
 func TestSettingsGeneralPost_ReachesARunningWatcher(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Gallery.WatchEnabled = true })
 	srv.StartWatchers()
-	cx := srv.active()
+	cx := srv.Active()
 
 	w := postForm(t, srv, "/settings/general", url.Values{
 		"watch_enabled": {"on"}, "max_file_size_mb": {"100"}, "page_size": {"60"},
@@ -1343,7 +1344,7 @@ func TestSettingsPage_SlidersHoldAStoredValueOutsideTheirRange(t *testing.T) {
 
 func TestSettingsIgnorePost(t *testing.T) {
 	srv := newTestServer(t)
-	root := srv.get("default").GalleryPath
+	root := srv.Get("default").GalleryPath
 
 	w := postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\r\ndrafts/\r\n\r\n"}})
 	body := w.Body.String()
@@ -1353,7 +1354,7 @@ func TestSettingsIgnorePost(t *testing.T) {
 	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.cfg.Gallery.Ignore, want) {
 		t.Errorf("Ignore = %q, want %q", srv.cfg.Gallery.Ignore, want)
 	}
-	if !srv.get("default").Boundary().Excludes(filepath.Join(root, "a", "drafts", "x.png")) {
+	if !srv.Get("default").Boundary().Excludes(filepath.Join(root, "a", "drafts", "x.png")) {
 		t.Error("the saved list did not reach the gallery's boundary")
 	}
 
@@ -1382,7 +1383,7 @@ func TestSettingsIgnorePost(t *testing.T) {
 		path := filepath.Join(root, rel)
 		mustMkdirAll(t, filepath.Dir(path), 0o755)
 		mustWriteFile(t, path, makePNGBytes(t, 8, 8, uint8(40+i), 0, 0), 0o644)
-		mustIngest(t, srv.db(), root, srv.active().ThumbnailsPath, path, "")
+		mustIngest(t, srv.Db(), root, srv.Active().ThumbnailsPath, path, "")
 	}
 	w = postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\ndrafts\nlate"}})
 	wantIn(t, w.Body.String(), "Saved. The next sync leaves out 2 indexed images. Their tags are kept.")
@@ -1465,21 +1466,21 @@ func TestSettingsTaggerLabels_ComeFromTheWorker(t *testing.T) {
 func TestPruneMissingImages_KeepsARowWhoseFileIsStillOnDisk(t *testing.T) {
 	srv := newTestServer(t)
 	kept := seedImage(t, srv, "still_here.png", 10, 10)
-	mustExec(t, srv.db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, kept)
-	mustExec(t, srv.db().Write, ` INSERT INTO images (canonical_path, file_type, file_size, sha256, is_missing, ingested_at) VALUES ('/nonexistent/gone.jpg', 'jpg', 1024, 'gone_hash', 1, datetime('now'))`)
+	mustExec(t, srv.Db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, kept)
+	mustExec(t, srv.Db().Write, ` INSERT INTO images (canonical_path, file_type, file_size, sha256, is_missing, ingested_at) VALUES ('/nonexistent/gone.jpg', 'jpg', 1024, 'gone_hash', 1, datetime('now'))`)
 
 	w := postForm(t, srv, "/settings/maintenance/prune-missing", url.Values{})
 	wantCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "started")
 	awaitJobsDrain(t, srv)
 
-	if n := countRows(t, srv.db(), "images WHERE id = ?", kept); n != 1 {
+	if n := countRows(t, srv.Db(), "images WHERE id = ?", kept); n != 1 {
 		t.Error("a row whose file is still on disk was pruned")
 	}
-	if n := countRows(t, srv.db(), "images WHERE sha256 = 'gone_hash'"); n != 0 {
+	if n := countRows(t, srv.Db(), "images WHERE sha256 = 'gone_hash'"); n != 0 {
 		t.Error("the row whose file is gone survived")
 	}
-	if got := srv.jobs.Get().Summary; got != "Removed 1 missing image; kept 1 whose file is still on disk." {
+	if got := srv.Jobs.Get().Summary; got != "Removed 1 missing image; kept 1 whose file is still on disk." {
 		t.Errorf("summary = %q", got)
 	}
 }
@@ -1487,10 +1488,10 @@ func TestPruneMissingImages_KeepsARowWhoseFileIsStillOnDisk(t *testing.T) {
 func TestPruneMissingImages_RejectsConcurrentRun(t *testing.T) {
 	srv := newTestServer(t)
 
-	mustStartJob(t, srv.jobs, jobs.JobTypeVacuum)
-	defer srv.jobs.Complete("test cleanup")
+	mustStartJob(t, srv.Jobs, jobs.JobTypeVacuum)
+	defer srv.Jobs.Complete("test cleanup")
 
-	mustExec(t, srv.db().Write, ` INSERT INTO images (canonical_path, file_type, file_size, sha256, is_missing, ingested_at) VALUES ('/nonexistent/conflict.jpg', 'jpg', 1024, 'conflict_hash', 1, datetime('now'))`)
+	mustExec(t, srv.Db().Write, ` INSERT INTO images (canonical_path, file_type, file_size, sha256, is_missing, ingested_at) VALUES ('/nonexistent/conflict.jpg', 'jpg', 1024, 'conflict_hash', 1, datetime('now'))`)
 
 	w := postForm(t, srv, "/settings/maintenance/prune-missing", url.Values{})
 
@@ -1499,7 +1500,7 @@ func TestPruneMissingImages_RejectsConcurrentRun(t *testing.T) {
 
 func TestPruneOrphanedThumbnails_AsJob(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	orphan := filepath.Join(cx.ThumbnailsPath, "777777.jpg")
 	mustWriteFile(t, orphan, []byte("orphan"), 0o644)
@@ -1519,16 +1520,16 @@ func TestPruneOrphanedThumbnails_AsJob(t *testing.T) {
 func TestStalePageWriteLeavesTheActiveGalleryAlone(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	for _, name := range []string{"default", "stock"} {
-		cx := srv.get(name)
+		cx := srv.Get(name)
 		mustExec(t, cx.DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size, ingested_at) VALUES (1, ?, ?, 'png', 5, datetime('now'))`, name+"-sha", filepath.Join(cx.GalleryPath, name+".png"))
 	}
-	if err := srv.switchGallery("stock"); err != nil {
+	if err := srv.SwitchGallery("stock"); err != nil {
 		t.Fatal(err)
 	}
 	post := func(path, page string, form url.Values) *httptest.ResponseRecorder {
 		return postForm(t, srv, path, form, [2]string{"X-Monbooru-Gallery", page})
 	}
-	stock := srv.get("stock").DB
+	stock := srv.Get("stock").DB
 	var favorited, rows int
 
 	if w := post("/images/1/favorite", "default", url.Values{}); w.Code != http.StatusConflict {
@@ -1553,7 +1554,7 @@ func TestStalePageWriteLeavesTheActiveGalleryAlone(t *testing.T) {
 
 func TestStalePageSwapAsksForAReload(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	if err := srv.switchGallery("stock"); err != nil {
+	if err := srv.SwitchGallery("stock"); err != nil {
 		t.Fatal(err)
 	}
 	get := func(page string, htmx bool) *httptest.ResponseRecorder {
@@ -1582,7 +1583,7 @@ func newMultiGalleryServer(t *testing.T) *Server {
 	return newTestServerWith(t, false, func(c *config.Config) {
 		g2 := filepath.Join(filepath.Dir(c.Paths.DataPath), "g2")
 		mustMkdirAll(t, g2, 0o755)
-		c.Galleries = append(c.Galleries, config.Gallery{GalleryEntry: coregallery.GalleryEntry{
+		c.Galleries = append(c.Galleries, config.Gallery{GalleryEntry: gallery.GalleryEntry{
 			Name: "stock", GalleryPath: g2,
 			DBPath:         filepath.Join(c.Paths.DataPath, "stock", "monbooru.db"),
 			ThumbnailsPath: filepath.Join(c.Paths.DataPath, "stock", "thumbnails"),
@@ -1615,8 +1616,8 @@ func TestGallerySwitchChangesActive(t *testing.T) {
 	if got := w.Header().Get("HX-Redirect"); got != "/" {
 		t.Errorf("HX-Redirect = %q, want / (the old page belongs to the old gallery's namespace)", got)
 	}
-	if srv.activeGallery() != "stock" {
-		t.Errorf("active gallery = %q, want stock", srv.activeGallery())
+	if srv.ActiveGallery() != "stock" {
+		t.Errorf("active gallery = %q, want stock", srv.ActiveGallery())
 	}
 }
 
@@ -1630,15 +1631,15 @@ func TestGallerySwitcherHiddenWithSingleGallery(t *testing.T) {
 func TestGalleryAccessorsDoNotReenterContextLock(t *testing.T) {
 	srv := newTestServer(t)
 
-	srv.set.RLock()
-	defer srv.set.RUnlock()
+	srv.Set.RLock()
+	defer srv.Set.RUnlock()
 
 	waiting := make(chan struct{})
 	go func() {
 		close(waiting)
-		srv.set.Lock()
+		srv.Set.Lock()
 		//lint:ignore SA2001 only the queued acquisition matters
-		srv.set.Unlock() //nolint:staticcheck
+		srv.Set.Unlock() //nolint:staticcheck
 	}()
 	<-waiting
 	time.Sleep(50 * time.Millisecond)
@@ -1646,12 +1647,12 @@ func TestGalleryAccessorsDoNotReenterContextLock(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		srv.active()
-		srv.get("default")
-		srv.db()
-		srv.tagSvc()
-		srv.activeGallery()
-		srv.allContexts()
+		srv.Active()
+		srv.Get("default")
+		srv.Db()
+		srv.TagSvc()
+		srv.ActiveGallery()
+		srv.AllContexts()
 	}()
 	select {
 	case <-done:
@@ -1730,19 +1731,19 @@ func mustImport(t *testing.T, srv *Server, name, format string, upload io.Reader
 }
 
 func importNow(srv *Server, name, format string, upload io.Reader) error {
-	return runImport(srv, importRequest{name: name, format: format, upload: upload})
+	return runImport(srv, web.ImportRequest{Name: name, Format: format, Upload: upload})
 }
 
 func mergeNow(srv *Server, name, format string, upload io.Reader) error {
-	return runImport(srv, importRequest{name: name, format: format, merge: true, upload: upload})
+	return runImport(srv, web.ImportRequest{Name: name, Format: format, Merge: true, Upload: upload})
 }
 
-func runImport(srv *Server, req importRequest) error {
-	done, err := srv.startImport(req)
+func runImport(srv *Server, req web.ImportRequest) error {
+	done, err := srv.StartImport(req)
 	if err != nil {
 		return err
 	}
-	return (<-done).err
+	return (<-done).Err
 }
 
 func mustAddTag(t *testing.T, svc *tags.Service, imageID, tagID int64, isAuto bool, confidence *float64) {
@@ -1793,9 +1794,9 @@ func mustStartJob(t *testing.T, m *jobs.Manager, jobType string) {
 	}
 }
 
-func mustLoadNextPair(t *testing.T, cx *coregallery.Gallery, order, detector string, ceiling *Ceiling, pinA, pinB int64) (*sessionPairView, relations.QueueCounts) {
+func mustLoadNextPair(t *testing.T, cx *gallery.Gallery, order, detector string, ceiling *web.Ceiling, pinA, pinB int64) (*web.SessionPairView, relations.QueueCounts) {
 	t.Helper()
-	pair, counts, err := loadNextPair(cx, order, detector, ceiling, pinA, pinB)
+	pair, counts, err := web.LoadNextPair(cx, order, detector, ceiling, pinA, pinB)
 	if err != nil {
 		t.Fatalf("loadNextPair: %v", err)
 	}

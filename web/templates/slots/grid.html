@@ -207,7 +207,7 @@ function confirmBatchSource() {
     'Apply failed.');
 }{{end}}
 
-{{define "manga_pill"}}{{if eq .FileType "cbz"}}{{if .PageCount}}<span class="manga-pill">{{deref .PageCount}} pages</span>{{else}}<span class="manga-pill">manga</span>{{end}}{{end}}{{end}}
+{{define "slot/item_card_pill"}}{{if eq .FileType "cbz"}}{{if .PageCount}}<span class="manga-pill">{{deref .PageCount}} pages</span>{{else}}<span class="manga-pill">manga</span>{{end}}{{end}}{{end}}
 
 {{define "slot/item_card_hover"}}{{with .Item}}{{if or (isVideo .FileType) (eq .FileType "gif")}}data-hover="/thumbnails/{{$.ActiveGallery}}/{{.ID}}_hover.webp"{{end}}{{end}}{{end}}
 

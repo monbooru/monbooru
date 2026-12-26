@@ -74,7 +74,7 @@ func TestAPluginOnlyTheSignedManifestListsInstallsDisabled(t *testing.T) {
 	mustCode(t, send(srv, "PUT", manifestPath, tok.handMade, bundle), http.StatusForbidden)
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, bundle), http.StatusNoContent)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-	if p, ok := srv.effective("simple-edit"); !ok || !p.Installed || p.Enabled {
+	if p, ok := srv.Effective("simple-edit"); !ok || !p.Installed || p.Enabled {
 		t.Errorf("plugin = %+v, %v: installed and not enabled", p, ok)
 	}
 	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
@@ -133,7 +133,7 @@ func TestAPluginTheSignedManifestDoesNotVouchForIsRefused(t *testing.T) {
 		if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"`+tc.code+`"`) {
 			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body.String())
 		}
-		if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "simple-edit")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(srv.PluginsDir(), "simple-edit")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s left a folder", tc.name)
 		}
 	}

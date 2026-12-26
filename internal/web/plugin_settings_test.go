@@ -16,6 +16,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 const settingKeys = readWrite + `
@@ -75,7 +76,7 @@ func settingsForm(change ...string) url.Values {
 func settingsServer(t *testing.T, options ...string) (*Server, string) {
 	t.Helper()
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", settingKeys, options...)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", settingKeys, options...)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 	return srv, folder
@@ -111,7 +112,7 @@ func TestSettingsGoOutAfterTheHelloAndEachSave(t *testing.T) {
 	if got := sent(t, folder, 1); !reflect.DeepEqual(got, defaults) {
 		t.Errorf("after the hello = %v", got)
 	}
-	var reply helloAnswer
+	var reply web.HelloAnswer
 	mustUnmarshal(t, plugintest.Runs(folder)[0].Reply, &reply)
 	if !reflect.DeepEqual(reply.Settings, defaults) {
 		t.Errorf("the hello's answer = %v", reply.Settings)
@@ -147,14 +148,14 @@ func TestSettingsGoOutAfterTheHelloAndEachSave(t *testing.T) {
 func TestASettingIsRefusedByItsName(t *testing.T) {
 	srv, folder := settingsServer(t)
 	sent(t, folder, 1)
-	cx := srv.active()
+	cx := srv.Active()
 	mustMkdirAll(t, filepath.Join(cx.GalleryPath, "sub"), 0o755)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
 	id := seedImage(t, srv, "one.png", 4, 4)
 	if err := collections.AddCollectionMembership(cx.DB, id, "Pages", nil); err != nil {
 		t.Fatal(err)
 	}
-	name := srv.activeGallery()
+	name := srv.ActiveGallery()
 	for _, tc := range []struct {
 		change []string
 		want   string
@@ -181,9 +182,9 @@ func TestASettingIsRefusedByItsName(t *testing.T) {
 		{[]string{"set_pool", "Pages", "set_where", "second"}, "Pool: second has no collection"},
 		{[]string{"set_tags", strings.Repeat("tag ", 2000)}, "Tags: it takes a list of tags"},
 	} {
-		before, _ := srv.plugin("quality")
+		before, _ := srv.Plugin("quality")
 		got := save(t, srv, settingsForm(tc.change...))
-		after, _ := srv.plugin("quality")
+		after, _ := srv.Plugin("quality")
 		if tc.want == "" {
 			wantIn(t, got, "Settings of quality saved.")
 			continue
@@ -228,14 +229,14 @@ func TestAnIntFieldIsAsWideAsItsMax(t *testing.T) {
 	form := dialog(t, srv, "quality", "settings")
 	wantIn(t, form, `id="plugin-setting-below" value="1600" min="64" max="9000" class="int-field" style="--digits:4">`)
 	wantIn(t, form, `<input type="text" name="set_word" id="plugin-setting-word" value="abc">`)
-	if d := (settingField{}).Digits(); d != 10 {
+	if d := (web.SettingField{}).Digits(); d != 10 {
 		t.Errorf("an int with no max is %d digits wide", d)
 	}
 }
 
 func TestASecretNeverSavedKeepsItsDefault(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+`
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite+`
 [settings.key]
 type = "secret"
 label = "Key"
@@ -262,7 +263,7 @@ label = "Other"
 		if got := sent(t, folder, i+2); got["key"] != tc.key || got["other"] != "" {
 			t.Errorf("%v sent %v", tc.form, got)
 		}
-		if p, _ := srv.plugin("quality"); !reflect.DeepEqual(p.Settings, tc.saved) {
+		if p, _ := srv.Plugin("quality"); !reflect.DeepEqual(p.Settings, tc.saved) {
 			t.Errorf("%v saved %v, want %v", tc.form, p.Settings, tc.saved)
 		}
 	}
@@ -272,7 +273,7 @@ func TestAnUpdateKeepsTheSettingsItStillHas(t *testing.T) {
 	srv, folder := settingsServer(t)
 	save(t, srv, settingsForm("replace_key", "1", "set_key", "kept", "set_below", "5000"))
 	sent(t, folder, 2)
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+`
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite+`
 [settings.key]
 type = "secret"
 label = "Key"
@@ -288,11 +289,11 @@ default = "new"
 `)
 	mustCode(t, postForm(t, srv, "/settings/plugins/quality/restart", url.Values{}), http.StatusOK)
 	plugintest.WaitRun(t, folder, 2)
-	p, _ := srv.plugin("quality")
+	p, _ := srv.Plugin("quality")
 	if !reflect.DeepEqual(p.Settings, map[string]any{"key": "kept"}) {
 		t.Errorf("settings = %v", p.Settings)
 	}
-	var reply helloAnswer
+	var reply web.HelloAnswer
 	mustUnmarshal(t, plugintest.Runs(folder)[1].Reply, &reply)
 	if !reflect.DeepEqual(reply.Settings, map[string]any{"key": "kept", "below": 7.0, "fresh": "new"}) {
 		t.Errorf("values = %v", reply.Settings)
@@ -303,11 +304,11 @@ func TestAnUpdateThatMakesASecretATextDropsItsValue(t *testing.T) {
 	srv, folder := settingsServer(t)
 	save(t, srv, settingsForm("replace_key", "1", "set_key", "hunter2hunter2"))
 	sent(t, folder, 2)
-	plugintest.Write(t, srv.pluginsDir(), "quality", strings.Replace(settingKeys, `type = "secret"`, `type = "text"`, 1))
+	plugintest.Write(t, srv.PluginsDir(), "quality", strings.Replace(settingKeys, `type = "secret"`, `type = "text"`, 1))
 	mustCode(t, postForm(t, srv, "/settings/plugins/quality/restart", url.Values{}), http.StatusOK)
 	plugintest.WaitRun(t, folder, 2)
 	wantNotIn(t, dialog(t, srv, "quality", "settings"), "hunter2hunter2")
-	if p, _ := srv.plugin("quality"); p.Settings["key"] != nil || p.Settings["word"] != "word" {
+	if p, _ := srv.Plugin("quality"); p.Settings["key"] != nil || p.Settings["word"] != "word" {
 		t.Errorf("settings = %v", p.Settings)
 	}
 }
@@ -342,10 +343,10 @@ func TestAPluginThatDoesNotTakeItsSettingsSaysSoOnItsRow(t *testing.T) {
 
 func TestAPluginWithoutSettingsIsSentNone(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	run := plugintest.WaitRun(t, folder, 1)
-	srv.sendSettings("quality")
+	srv.SendSettings("quality")
 	if calls := plugintest.Calls(folder); len(calls) != 0 {
 		t.Errorf("calls = %+v", calls)
 	}

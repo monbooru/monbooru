@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/registry"
 )
@@ -25,7 +26,7 @@ func dialog(t *testing.T, srv *Server, name, what string) string {
 	return w.Body.String()
 }
 
-func rowOf(t *testing.T, srv *Server, name string) pluginRowView {
+func rowOf(t *testing.T, srv *Server, name string) web.PluginRowView {
 	t.Helper()
 	row, ok := pluginRowNamed(srv, name)
 	if !ok || row.V2 == nil {
@@ -45,7 +46,7 @@ func installState(srv *Server, name string) (state, reason string) {
 
 func TestEnableApprovesWhatItsDialogShowed(t *testing.T) {
 	srv := pluginServer(t)
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+"events = [\"image.added\"]\n[[slot]]\nid = \"page\"\nslot = \"nav\"\nlabel = \"Quality\"\npath = \"/\"\n")
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite+"events = [\"image.added\"]\n[[slot]]\nid = \"page\"\nslot = \"nav\"\nlabel = \"Quality\"\npath = \"/\"\n")
 	text := dialog(t, srv, "quality", "enable")
 	for _, want := range []string{"read the library; edit tags and fields, move and rename files", "images added", "&#34;Quality&#34;, page in the top menu"} {
 		wantIn(t, text, want)
@@ -56,16 +57,16 @@ func TestEnableApprovesWhatItsDialogShowed(t *testing.T) {
 
 	w := postForm(t, srv, "/settings/plugins/quality/start", url.Values{})
 	wantIn(t, w.Body.String(), "since you opened the dialog")
-	e, _ := srv.effective("quality")
+	e, _ := srv.Effective("quality")
 	seen := e.Seen()
-	plugintest.Write(t, srv.pluginsDir(), "quality", strings.Replace(readWrite, `"write"`, `"delete"`, 1))
+	plugintest.Write(t, srv.PluginsDir(), "quality", strings.Replace(readWrite, `"write"`, `"delete"`, 1))
 	postForm(t, srv, "/settings/plugins/quality/start", url.Values{"seen": {seen}})
-	if p, ok := srv.plugin("quality"); ok && (p.Enabled || p.Contract != 0) || srv.peers.State("quality") != "stopped" {
+	if p, ok := srv.Plugin("quality"); ok && (p.Enabled || p.Contract != 0) || srv.Peers.State("quality") != "stopped" {
 		t.Errorf("a folder that changed behind the dialog was approved: %+v", p)
 	}
 
 	enable(t, srv, "quality")
-	p, _ := srv.plugin("quality")
+	p, _ := srv.Plugin("quality")
 	m, ok := p.Approved()
 	if !ok || p.Contract != 2 || !p.Enabled || strings.Join(m.Grants, " ") != "read delete" {
 		t.Errorf("block = %+v", p)
@@ -74,18 +75,18 @@ func TestEnableApprovesWhatItsDialogShowed(t *testing.T) {
 
 func TestAnUpdateThatAsksForMoreWaitsForEnable(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 
-	plugintest.Write(t, srv.pluginsDir(), "quality", strings.Replace(readWrite, `"write"`, `"write", "infer"`, 1)+"models = [\"realesrgan-x4\"]\n")
+	plugintest.Write(t, srv.PluginsDir(), "quality", strings.Replace(readWrite, `"write"`, `"write", "infer"`, 1)+"models = [\"realesrgan-x4\"]\n")
 	if state, _ := installState(srv, "quality"); state != "running" {
 		t.Errorf("state of the running one = %s", state)
 	}
 	w := postForm(t, srv, "/settings/plugins/quality/restart", url.Values{})
 	wantIn(t, w.Body.String(), "asks for more: infer, realesrgan-x4")
-	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
-		t.Errorf("block = %+v, %s", p, srv.peers.State("quality"))
+	if p, _ := srv.Plugin("quality"); p.Enabled || srv.Peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
+		t.Errorf("block = %+v, %s", p, srv.Peers.State("quality"))
 	}
 	if state, reason := installState(srv, "quality"); state != "asks_more" || reason != "infer, realesrgan-x4" {
 		t.Errorf("install state = %s %q", state, reason)
@@ -113,14 +114,14 @@ func TestTheFirstPageOfItsOwnIsSomethingToApprove(t *testing.T) {
 	srv := pluginServer(t)
 	const button = "[[slot]]\nid = \"go\"\nslot = \"tag-actions\"\nlabel = \"Go\"\nmode = \"relay\"\npath = \"/go\"\n"
 	const box = "[[slot]]\nid = \"box\"\nslot = \"tag-panel\"\nlabel = \"Box\"\npath = \"/box\"\n"
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite+button)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button+box)
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite+button+box)
 	w := postForm(t, srv, "/settings/plugins/quality/restart", url.Values{})
 	wantIn(t, w.Body.String(), "asks for more: pages of its own")
-	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
+	if p, _ := srv.Plugin("quality"); p.Enabled || srv.Peers.State("quality") != "stopped" {
 		t.Errorf("block = %+v", p)
 	}
 	_, more, _ := strings.Cut(dialog(t, srv, "quality", "enable"), `id="plugin-more"`)
@@ -130,20 +131,20 @@ func TestTheFirstPageOfItsOwnIsSomethingToApprove(t *testing.T) {
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 2)
 
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+button+box+"[[slot]]\nid = \"page\"\nslot = \"nav\"\nlabel = \"Page\"\npath = \"/\"\n")
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite+button+box+"[[slot]]\nid = \"page\"\nslot = \"nav\"\nlabel = \"Page\"\npath = \"/\"\n")
 	mustCode(t, postForm(t, srv, "/settings/plugins/quality/restart", url.Values{}), http.StatusOK)
 	plugintest.WaitRun(t, folder, 3)
 }
 
 func TestAnUpdateThatAsksForLessAppliesAtOnce(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
-	plugintest.Write(t, srv.pluginsDir(), "quality", "contract = 2\nversion = \"0.2.0\"\n[[slot]]\nid = \"page\"\nslot = \"status\"\npath = \"/s\"\n")
+	plugintest.Write(t, srv.PluginsDir(), "quality", "contract = 2\nversion = \"0.2.0\"\n[[slot]]\nid = \"page\"\nslot = \"status\"\npath = \"/s\"\n")
 	mustCode(t, postForm(t, srv, "/settings/plugins/quality/restart", url.Values{}), http.StatusOK)
 	plugintest.WaitRun(t, folder, 2)
-	p, _ := srv.plugin("quality")
+	p, _ := srv.Plugin("quality")
 	m, _ := p.Approved()
 	if strings.Join(m.Grants, " ") != "read" || len(m.Slots) != 1 || strings.Join(ownToken(srv, "quality").Scopes, " ") != "read" {
 		t.Errorf("approved = %+v, token %+v", m, ownToken(srv, "quality"))
@@ -159,7 +160,7 @@ func TestABootStartsOnlyWhatWasApproved(t *testing.T) {
 		})
 	}
 	srv := boot(plugins.PluginConfig{Name: "quality", Enabled: true, Contract: 2, Manifest: `{"contract":2,"grants":["read"]}`})
-	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
+	if p, _ := srv.Plugin("quality"); p.Enabled || srv.Peers.State("quality") != "stopped" {
 		t.Errorf("an update that asks for more started at boot: %+v", p)
 	}
 	if row := rowOf(t, srv, "quality"); row.V2.StateNote() != "asks for more: write" {
@@ -167,7 +168,7 @@ func TestABootStartsOnlyWhatWasApproved(t *testing.T) {
 	}
 
 	srv = boot(plugins.PluginConfig{Name: "quality", Enabled: true})
-	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
+	if p, _ := srv.Plugin("quality"); p.Enabled || srv.Peers.State("quality") != "stopped" {
 		t.Errorf("a plugin nobody approved started at boot: %+v", p)
 	}
 
@@ -183,10 +184,10 @@ func TestAPluginAnOlderMonbooruLeftWithoutItsApprovalIsNotApprovedAndCanBeRemove
 		plugintest.Write(t, filepath.Join(d, "plugins"), "fresh", readWrite, plugintest.Silent)
 		return filepath.Join(d, "monbooru.toml")
 	})
-	e, _ := srv.effective("quality")
+	e, _ := srv.Effective("quality")
 	e.Enabled = true
-	if err := srv.runPlugin(e); !errors.Is(err, errNotApproved) {
-		t.Errorf("runPlugin = %v, want %v", err, errNotApproved)
+	if err := srv.RunPlugin(e); !errors.Is(err, web.ErrNotApproved) {
+		t.Errorf("runPlugin = %v, want %v", err, web.ErrNotApproved)
 	}
 	for _, name := range []string{"quality", "fresh"} {
 		if row := rowOf(t, srv, name); !row.V2.Removable {
@@ -197,7 +198,7 @@ func TestAPluginAnOlderMonbooruLeftWithoutItsApprovalIsNotApprovedAndCanBeRemove
 
 func TestTheRowFollowsThePluginToItsHello(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
 	run := plugintest.WaitRun(t, folder, 1)
 	if row := rowOf(t, srv, "quality"); row.V2.State != "starting" || row.Address != "" || row.Conn != "" || row.TokenName != "quality (plugin)" {
@@ -222,24 +223,24 @@ func TestTheRowFollowsThePluginToItsHello(t *testing.T) {
 
 func TestAWithdrawalEndsThePluginsToken(t *testing.T) {
 	srv, tokens := installServer(t, true)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
 	secret := plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
 	if galleriesAs(srv, secret) != http.StatusOK {
 		t.Fatal("the token does not open the API")
 	}
 	withdraw(t, srv, tokens, "plugins", "quality")
-	if galleriesAs(srv, secret) != http.StatusUnauthorized || srv.peers.State("quality") != "stopped" {
-		t.Errorf("token answers %d, plugin %s", galleriesAs(srv, secret), srv.peers.State("quality"))
+	if galleriesAs(srv, secret) != http.StatusUnauthorized || srv.Peers.State("quality") != "stopped" {
+		t.Errorf("token answers %d, plugin %s", galleriesAs(srv, secret), srv.Peers.State("quality"))
 	}
 	wantIn(t, enable(t, srv, "quality").Body.String(), "withdrawn by the registry")
-	if err := srv.enablePlugin("quality", ""); err == nil {
+	if err := srv.EnablePlugin("quality", ""); err == nil {
 		t.Error("Enable takes a withdrawn plugin")
 	}
-	if err := srv.restartPlugin("quality"); err == nil || srv.peers.State("quality") != "stopped" {
+	if err := srv.RestartPlugin("quality"); err == nil || srv.Peers.State("quality") != "stopped" {
 		t.Errorf("Restart runs a withdrawn plugin: %v", err)
 	}
-	p, _ := srv.plugin("quality")
+	p, _ := srv.Plugin("quality")
 	if _, ok := p.Approved(); !ok || p.Enabled {
 		t.Errorf("block = %+v, want it kept, off", p)
 	}
@@ -251,19 +252,19 @@ func TestAWithdrawalEndsThePluginsToken(t *testing.T) {
 
 func TestMonloadersRemoveLeavesTheRestToTheRow(t *testing.T) {
 	srv, tokens := installServer(t, true)
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
 	waitForManaged(t, srv, "quality", "running")
 	disable(t, srv, "quality")
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/quality/remove", tokens.monloader, nil), http.StatusNoContent)
-	if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "quality")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.PluginsDir(), "quality")); !os.IsNotExist(err) {
 		t.Errorf("the code folder stays: %v", err)
 	}
 	row := rowOf(t, srv, "quality")
 	if !row.V2.Gone || !row.V2.Removable || row.SelfManaged {
 		t.Errorf("row = %+v %+v", row, row.V2)
 	}
-	data, _ := srv.pluginDataDir("quality")
+	data, _ := srv.PluginDataDir("quality")
 	if _, err := os.Stat(data); err != nil {
 		t.Errorf("its data folder went: %v", err)
 	}
@@ -284,7 +285,7 @@ func removeAll(t *testing.T, srv *Server, name string, ticks ...string) string {
 	}
 	w := postForm(t, srv, "/settings/plugins/"+name+"/uninstall", form)
 	mustCode(t, w, http.StatusOK)
-	if !srv.jobs.WaitIdle(10 * time.Second) {
+	if !srv.Jobs.WaitIdle(10 * time.Second) {
 		t.Fatal("the removal job never ended")
 	}
 	return w.Body.String()
@@ -292,38 +293,38 @@ func removeAll(t *testing.T, srv *Server, name string, ticks ...string) string {
 
 func TestRemoveStopsARunningPluginFirst(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 	if !rowOf(t, srv, "quality").V2.Removable {
 		t.Error("Remove is not offered while it runs")
 	}
 	removeAll(t, srv, "quality", "settings")
-	if _, ok := srv.plugin("quality"); ok {
+	if _, ok := srv.Plugin("quality"); ok {
 		t.Error("the block stays")
 	}
-	if state := srv.peers.State("quality"); state != "stopped" || ownToken(srv, "quality") != nil {
+	if state := srv.Peers.State("quality"); state != "stopped" || ownToken(srv, "quality") != nil {
 		t.Errorf("state = %s, token %v", state, ownToken(srv, "quality"))
 	}
 }
 
 func TestRemoveTakesWhatIsTicked(t *testing.T) {
 	srv, tagged := serverWithPluginTags(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 	disable(t, srv, "quality")
 	wantNotIn(t, dialog(t, srv, "quality", "uninstall"), "is running")
 
-	data, _ := srv.pluginDataDir("quality")
+	data, _ := srv.PluginDataDir("quality")
 	if removeAll(t, srv, "quality"); tagged() != 6 {
 		t.Errorf("nothing ticked, and %d tags and values are left of 6", tagged())
 	}
-	if _, ok := srv.plugin("quality"); !ok {
+	if _, ok := srv.Plugin("quality"); !ok {
 		t.Fatal("nothing ticked, and the block went")
 	}
 
-	if err := srv.jobs.Start("tag"); err != nil {
+	if err := srv.Jobs.Start("tag"); err != nil {
 		t.Fatal(err)
 	}
 	form := url.Values{"tags": {"1"}, "folder": {"1"}, "settings": {"1"}}
@@ -331,7 +332,7 @@ func TestRemoveTakesWhatIsTicked(t *testing.T) {
 	if _, err := os.Stat(data); err != nil {
 		t.Errorf("a refused Remove took the data folder: %v", err)
 	}
-	srv.jobs.Complete("")
+	srv.Jobs.Complete("")
 
 	removeAll(t, srv, "quality", "tags", "data", "folder", "settings")
 	if n := tagged(); n != 0 {
@@ -340,7 +341,7 @@ func TestRemoveTakesWhatIsTicked(t *testing.T) {
 	if _, err := os.Stat(data); !os.IsNotExist(err) {
 		t.Errorf("the data folder is left: %v", err)
 	}
-	if _, ok := srv.plugin("quality"); ok {
+	if _, ok := srv.Plugin("quality"); ok {
 		t.Error("the block is left")
 	}
 	if _, err := os.Stat(filepath.Join(folder, "plugin.toml")); err != nil {
@@ -373,7 +374,7 @@ func TestRemoveEndsASelfManagedContract2Pairing(t *testing.T) {
 		t.Errorf("row = %+v %+v, want the pairing ended and the block left", row, row.V2)
 	}
 	removeAll(t, srv, "notes", "settings")
-	if _, ok := srv.plugin("notes"); ok {
+	if _, ok := srv.Plugin("notes"); ok {
 		t.Error("the block is left")
 	}
 }
@@ -386,7 +387,7 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Monloader.AllowInstall = true
 	srv.cfgMu.Unlock()
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 	manifest, err := os.ReadFile(filepath.Join(folder, "plugin.toml"))
@@ -403,7 +404,7 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 	if run := plugintest.WaitRun(t, folder, 2); run.Hello != http.StatusOK {
 		t.Errorf("hello after the update = %d", run.Hello)
 	}
-	if p, _ := srv.plugin("quality"); !p.Enabled {
+	if p, _ := srv.Plugin("quality"); !p.Enabled {
 		t.Errorf("block = %+v, want it still enabled", p)
 	}
 
@@ -416,8 +417,8 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 
 func TestAnInstallWaitsForWhatThePluginIsDoing(t *testing.T) {
 	srv, tokens := installServer(t, true)
-	release := srv.peers.Hold("quality")
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	release := srv.Peers.Hold("quality")
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	done := make(chan int, 1)
 	go func() {
 		done <- send(srv, "POST", "/api/v1/install/plugins/quality/remove", tokens.monloader, nil).Code
@@ -437,7 +438,7 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 	t.Helper()
 	srv := pluginServer(t)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
-	galleries := []*gallery.Gallery{srv.get(srv.activeGallery()), srv.get("second")}
+	galleries := []*gallery.Gallery{srv.Get(srv.ActiveGallery()), srv.Get("second")}
 	for _, cx := range galleries {
 		id, _, _ := seedMergeTarget(t, srv, cx.Name)
 		own, both := tagNamed(t, cx, "low_quality"), tagNamed(t, cx, "kept")
@@ -497,7 +498,7 @@ func TestAPluginWhoseFolderChangedUnderItCanBeStopped(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := pluginServer(t)
-			folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+			folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 			enable(t, srv, "quality")
 			run := plugintest.WaitRun(t, folder, 1)
 			if err := change(folder); err != nil {
@@ -511,7 +512,7 @@ func TestAPluginWhoseFolderChangedUnderItCanBeStopped(t *testing.T) {
 			wantIn(t, page, `hx-post="/settings/plugins/quality/stop"`)
 			wantNotIn(t, page, `hx-post="/settings/plugins/quality/pause"`)
 			disable(t, srv, "quality")
-			if galleriesAs(srv, run.Env["MONBOORU_TOKEN"]) != http.StatusUnauthorized || srv.peers.State("quality") != "stopped" {
+			if galleriesAs(srv, run.Env["MONBOORU_TOKEN"]) != http.StatusUnauthorized || srv.Peers.State("quality") != "stopped" {
 				t.Error("it runs on")
 			}
 			if row := rowOf(t, srv, "quality"); !row.V2.Removable {
@@ -523,12 +524,12 @@ func TestAPluginWhoseFolderChangedUnderItCanBeStopped(t *testing.T) {
 
 func TestMonloaderStopsAPluginAsItsRowsDisableDoes(t *testing.T) {
 	srv, tokens := installServer(t, true)
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
 	waitForManaged(t, srv, "quality", "running")
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/quality/stop", tokens.monloader, nil), http.StatusNoContent)
-	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
-		t.Errorf("block = %+v, %s", p, srv.peers.State("quality"))
+	if p, _ := srv.Plugin("quality"); p.Enabled || srv.Peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
+		t.Errorf("block = %+v, %s", p, srv.Peers.State("quality"))
 	}
 	if state, _ := installState(srv, "quality"); state != "installed" {
 		t.Errorf("install state = %s", state)
@@ -540,6 +541,6 @@ func TestMonloaderStopsAPluginAsItsRowsDisableDoes(t *testing.T) {
 
 func TestEnablingAContract1PluginSaysItIsAProgram(t *testing.T) {
 	srv := pluginServer(t)
-	plugintest.Write(t, srv.pluginsDir(), "notes", "contract = 1\n")
+	plugintest.Write(t, srv.PluginsDir(), "notes", "contract = 1\n")
 	wantIn(t, send(srv, "GET", "/settings", "", nil).Body.String(), `data-confirm-note="A plugin is a program: read its source and make sure you trust it before you run it."`)
 }

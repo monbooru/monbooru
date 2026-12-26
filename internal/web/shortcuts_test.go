@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/core/web"
 	webFS "github.com/monbooru/monbooru/web"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/app/shell"
@@ -73,11 +74,11 @@ func parseChordMap(t *testing.T, js string) *chordNode {
 }
 
 func TestShortcutOverlayKeysAreBound(t *testing.T) {
-	funcs := templateFuncs()
+	funcs := web.TemplateFuncs()
 	maps.Copy(funcs, appFuncs())
 	maps.Copy(funcs, webui.Funcs(assetVersion))
 	maps.Copy(funcs, link.Funcs)
-	tmpl, err := shell.ParseWith(funcs, []fs.FS{link.Templates}, webFS.FS, webFS.Patterns...)
+	tmpl, err := parseTemplates(funcs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,12 +120,14 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	scripts.Write(baseJS)
 	scripts.Write(shellJS)
 	scripts.Write(mainJS)
-	for _, glob := range webFS.Patterns {
-		files, _ := fs.Glob(webFS.FS, glob)
-		for _, f := range files {
-			b, _ := fs.ReadFile(webFS.FS, f)
-			for _, m := range regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`).FindAllStringSubmatch(string(b), -1) {
-				scripts.WriteString(m[1])
+	for _, layer := range []shell.Layer{web.Pages, webFS.Pages, webFS.Slots} {
+		for _, glob := range layer.Patterns {
+			files, _ := fs.Glob(layer.FS, glob)
+			for _, f := range files {
+				b, _ := fs.ReadFile(layer.FS, f)
+				for _, m := range regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`).FindAllStringSubmatch(string(b), -1) {
+					scripts.WriteString(m[1])
+				}
 			}
 		}
 	}

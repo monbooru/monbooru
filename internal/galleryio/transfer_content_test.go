@@ -16,8 +16,8 @@ import (
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/galleryext"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func TestTransferOneImage_CopiesFullRecord(t *testing.T) {
@@ -69,12 +69,12 @@ func TestTransferOneImage_CopiesFullRecord(t *testing.T) {
 		t.Errorf("note = %q, want mynote (copied)", note)
 	}
 
-	sources, _ := gallery.SourcesForImage(dst.DB, newID)
+	sources, _ := picture.SourcesForImage(dst.DB, newID)
 	if len(sources) != 1 || sources[0].Site != "danbooru" || sources[0].Commentary != "artist words" ||
 		sources[0].CommentaryTranslated != "translated words" || sources[0].Original != "original words" {
 		t.Errorf("sources = %+v, want one danbooru source with commentary, translation and original", sources)
 	}
-	anns, _ := gallery.AnnotationsForImage(dst.DB, newID)
+	anns, _ := picture.AnnotationsForImage(dst.DB, newID)
 	srcBox, manBox := 0, 0
 	for _, a := range anns {
 		if a.Manual {
@@ -187,12 +187,12 @@ func TestTransferOneImage_RemoveAfterAndShaDedup(t *testing.T) {
 		t.Error("tags were not merged into the existing target row")
 	}
 
-	sources, _ := gallery.SourcesForImage(dst.DB, preImg.ID)
+	sources, _ := picture.SourcesForImage(dst.DB, preImg.ID)
 	if len(sources) != 1 || sources[0].Site != "danbooru" || sources[0].Commentary != "artist words" ||
 		sources[0].CommentaryTranslated != "translated words" || sources[0].Original != "original words" {
 		t.Errorf("sources = %+v, want one danbooru source with commentary, translation and original", sources)
 	}
-	anns, _ := gallery.AnnotationsForImage(dst.DB, preImg.ID)
+	anns, _ := picture.AnnotationsForImage(dst.DB, preImg.ID)
 	srcBox, manBox := 0, 0
 	for _, a := range anns {
 		if a.Manual {
@@ -236,7 +236,7 @@ func TestTransferOneImage_MergeDoesNotDuplicateManualAnnotations(t *testing.T) {
 	if err := dst.DB.Read.QueryRow(`SELECT id FROM images WHERE sha256 = ?`, img.SHA256).Scan(&newID); err != nil {
 		t.Fatalf("image missing from target: %v", err)
 	}
-	anns, _ := gallery.AnnotationsForImage(dst.DB, newID)
+	anns, _ := picture.AnnotationsForImage(dst.DB, newID)
 	srcBox, manBox := 0, 0
 	for _, a := range anns {
 		if a.Manual {
@@ -674,19 +674,19 @@ func TestTransferOneImage_RefreshesTheTargetsSourceCounts(t *testing.T) {
 	src, dst := newGalleryPair(t)
 	body := makeUniquePNG(t, 77)
 	img := writeImage(t, src, "plain.png", body)
-	if err := gallery.AddSourceMembership(src.DB, img.ID, "danbooru", "1", "https://danbooru.donmai.us/posts/1"); err != nil {
+	if err := picture.AddSourceMembership(src.DB, img.ID, "danbooru", "1", "https://danbooru.donmai.us/posts/1"); err != nil {
 		t.Fatal(err)
 	}
 	writeImage(t, dst, "held.png", body)
 	target := libGallery(dst)
-	if before, err := library.SourceLabelCounts(target); err != nil || len(before) != 0 {
+	if before, err := galleryext.SourceLabelCounts(target); err != nil || len(before) != 0 {
 		t.Fatalf("target source counts before = %v (%v), want none", before, err)
 	}
 
 	if _, err := galleryio.TransferOneImage(libGallery(src), target, img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
-	after, err := library.SourceLabelCounts(target)
+	after, err := galleryext.SourceLabelCounts(target)
 	if err != nil || len(after) != 1 || after[0].Source != "danbooru" {
 		t.Errorf("target source counts after = %v (%v), want danbooru", after, err)
 	}

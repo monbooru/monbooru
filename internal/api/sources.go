@@ -7,9 +7,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/core/plugins"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/webui"
@@ -32,7 +32,7 @@ func (h *Handler) deleteSource(w http.ResponseWriter, r *http.Request) {
 		removed := 0
 		err := g.Edit(func(*db.DB) error {
 			var err error
-			removed, err = gallery.DropSource(ctx, g.Handle, source, func(n, total int, _ string) { h.Jobs.Update(n, total, "removing "+source+"…") })
+			removed, err = files.DropSource(ctx, g.Handle, source, func(n, total int, _ string) { h.Jobs.Update(n, total, "removing "+source+"…") })
 			return err
 		})
 		_ = h.Jobs.Settle(ctx, err, "removal of "+source+" cancelled",

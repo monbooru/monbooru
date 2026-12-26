@@ -321,7 +321,8 @@
               {{end}}
             </td></tr>{{end}}
 
-{{define "slot/item_meta_rows_end"}}            {{if and .IsManga .Image.PageCount}}
+{{define "slot/item_meta_rows_end"}}            {{if .Image.Origin}}<tr><th>Added via</th><td>{{addedViaLabel .Image.Origin}}</td></tr>{{end}}
+            {{if and .IsManga .Image.PageCount}}
             <tr><th>Pages</th><td>{{deref .Image.PageCount}}</td></tr>
             {{end}}
             {{if .Image.Ext.AutoTaggedAt}}
@@ -592,11 +593,11 @@
 </li>
 {{end}}
 
-{{define "slot/label_sources_item"}}        {{if .ImageTaggers}}
+{{define "slot/label_sources_item"}}        {{if .AutoSources}}
         <label><input type="radio" name="mode" value="tagger"> Tags from one tagger</label>
         <div class="field" style="margin: 4px 0 8px 22px">
           <select id="remove-tags-tagger" class="upload-wide-input">
-            {{range .ImageTaggers}}<option value="{{.}}">{{.}}</option>{{end}}
+            {{range .AutoSources}}<option value="{{.}}">{{.}}</option>{{end}}
           </select>
         </div>
         {{end}}{{end}}

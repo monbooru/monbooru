@@ -18,7 +18,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func TestExportGalleryLight_RoundTripsImages(t *testing.T) {
@@ -208,7 +208,7 @@ func TestApplyLightReplace_NoFiles_PreservesGalleryDir(t *testing.T) {
 
 func TestApplyLightReplace_ClearsTheMangaCache(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
-	page := filepath.Join(gallery.MangaCacheDir(cx.ThumbnailsPath), "1", "page_0001.jpg")
+	page := filepath.Join(picture.MangaCacheDir(cx.ThumbnailsPath), "1", "page_0001.jpg")
 	mustMkdirAll(t, filepath.Dir(page), 0o755)
 	mustWriteFile(t, page, []byte("old library's page"), 0o644)
 	if err := cx.DB.Close(); err != nil {
@@ -239,7 +239,7 @@ func TestApplyLightReplace_AFailureBeforeTheInstallKeepsTheLiveGallery(t *testin
 	if _, err := cx.DB.Write.Exec(`INSERT INTO tags (name, category_id, origin) VALUES ('kept', 1, 'user')`); err != nil {
 		t.Fatal(err)
 	}
-	oldThumb := gallery.ThumbnailPath(cx.ThumbnailsPath, 1)
+	oldThumb := picture.ThumbnailPath(cx.ThumbnailsPath, 1)
 	mustWriteFile(t, oldThumb, []byte("old thumbnail"), 0o644)
 	if err := cx.DB.Close(); err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func TestApplyLightReplace_InstallsTheThumbnailsItBuilt(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	body := makePNGBytes(t, 8, 8, 5, 6, 7)
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "kept.png"), body, 0o644)
-	stale := gallery.ThumbnailPath(cx.ThumbnailsPath, 99)
+	stale := picture.ThumbnailPath(cx.ThumbnailsPath, 99)
 	mustWriteFile(t, stale, []byte("old thumbnail"), 0o644)
 	if err := cx.DB.Close(); err != nil {
 		t.Fatal(err)
@@ -283,7 +283,7 @@ func TestApplyLightReplace_InstallsTheThumbnailsItBuilt(t *testing.T) {
 	if err := reopen(t, cx.DBPath).Read.QueryRow(`SELECT id FROM images WHERE canonical_path LIKE '%kept.png'`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(gallery.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
+	if _, err := os.Stat(picture.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
 		t.Errorf("the rebuilt image has no thumbnail: %v", err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {

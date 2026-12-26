@@ -14,7 +14,7 @@ func TestSettingsGalleryDefaultPost_PersistsTheKey(t *testing.T) {
 	if got := srv.cfgSnapshot().DefaultGallery; got != "default" {
 		t.Fatalf("test premise broken: default_gallery starts at %q", got)
 	}
-	wasActive := srv.set.ActiveName()
+	wasActive := srv.Set.ActiveName()
 
 	w := postForm(t, srv, "/settings/galleries/stock/default", url.Values{})
 	mustCode(t, w, http.StatusOK)
@@ -22,7 +22,7 @@ func TestSettingsGalleryDefaultPost_PersistsTheKey(t *testing.T) {
 	if got := srv.cfgSnapshot().DefaultGallery; got != "stock" {
 		t.Errorf("default_gallery = %q, want stock", got)
 	}
-	if got := srv.set.ActiveName(); got != wasActive {
+	if got := srv.Set.ActiveName(); got != wasActive {
 		t.Errorf("active gallery moved to %q; setting a default does not switch", got)
 	}
 

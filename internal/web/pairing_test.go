@@ -43,7 +43,7 @@ func TestPairingHandshake(t *testing.T) {
 		t.Fatalf("status before approval = %v, want pending", st)
 	}
 
-	if !srv.answer.Pairs.SetState(id, pair.Approved) {
+	if !srv.Answer.Pairs.SetState(id, pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 
@@ -54,7 +54,7 @@ func TestPairingHandshake(t *testing.T) {
 	if cacheControl != "no-store" {
 		t.Errorf("the token answer has Cache-Control %q, want no-store", cacheControl)
 	}
-	if !srv.pairedWith(monloader.App) {
+	if !srv.PairedWith(monloader.App) {
 		t.Error("no paired token after claim")
 	}
 	if srv.cfg.Monloader.APIToken != "ml-secret" {
@@ -77,11 +77,11 @@ func TestPairingHandshake(t *testing.T) {
 	if code != http.StatusOK || again["request_id"] == "" {
 		t.Fatalf("re-pair request: code=%d out=%v", code, again)
 	}
-	pending := srv.answer.Pairs.ListPending()
+	pending := srv.Answer.Pairs.ListPending()
 	if len(pending) != 1 || !pending[0].Repair {
 		t.Fatalf("pending = %+v, want one request marked as a re-pair", pending)
 	}
-	if !srv.answer.Pairs.SetState(again["request_id"], pair.Approved) {
+	if !srv.Answer.Pairs.SetState(again["request_id"], pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 	code, st = status(again["request_id"])
@@ -148,14 +148,14 @@ func TestPairingApproveAndRemove(t *testing.T) {
 	pairApprove(srv, id)
 
 	_, st := pairStatus(t, srv, id)
-	if len(st["token"]) != 32 || !srv.pairedWith(monloader.App) {
+	if len(st["token"]) != 32 || !srv.PairedWith(monloader.App) {
 		t.Fatalf("approve+claim failed: %v", st)
 	}
 
 	rmr := httptest.NewRecorder()
-	srv.pluginPairRemove(rmr, pluginRemoveRequest(monloader.App))
-	if srv.pairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
-		t.Errorf("remove did not tear down: paired=%v creds=%+v", srv.pairedWith(monloader.App), srv.cfg.Monloader)
+	srv.PluginPairRemove(rmr, pluginRemoveRequest(monloader.App))
+	if srv.PairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
+		t.Errorf("remove did not tear down: paired=%v creds=%+v", srv.PairedWith(monloader.App), srv.cfg.Monloader)
 	}
 	if !strings.Contains(rmr.Body.String(), `id="auth-tokens"`) || !strings.Contains(rmr.Body.String(), "hx-swap-oob") {
 		t.Errorf("remove should OOB-refresh the token list, got %q", rmr.Body.String())
@@ -184,7 +184,7 @@ func TestPairingCardShowsTheScopesTheTokenCarries(t *testing.T) {
 	id := out["request_id"]
 
 	card := httptest.NewRecorder()
-	srv.pluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
+	srv.PluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
 	wantIn(t, card.Body.String(), "<td data-label=\"Scopes\">read write</td>")
 	wantNotIn(t, card.Body.String(), "admin")
 
@@ -221,11 +221,11 @@ func TestPairingCardSaysAReadOnlyOpenButtonActsWithTheSessionUnlessManaged(t *te
 			if tc.managed {
 				installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "")
 			}
-			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", Source: tc.source, Scopes: tc.scopes}, Extra: plugins.OfferKept{Buttons: tc.buttons}}); !ok {
+			if _, ok := srv.Answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", Source: tc.source, Scopes: tc.scopes}, Extra: plugins.OfferKept{Buttons: tc.buttons}}); !ok {
 				t.Fatal("pending request not queued")
 			}
 			card := httptest.NewRecorder()
-			srv.pluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
+			srv.PluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
 			if got := strings.Contains(card.Body.String(), "can do anything you can do here"); got != tc.want {
 				t.Errorf("session line shown = %v, want %v:\n%s", got, tc.want, card.Body.String())
 			}
@@ -248,11 +248,11 @@ func TestPairingCardSaysAContract2OfferWithPagesAndNoWriteActsWithTheSession(t *
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{monwire.ScopeRead}}, Extra: plugins.OfferKept{Manifest: tc.manifest}}); !ok {
+			if _, ok := srv.Answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{monwire.ScopeRead}}, Extra: plugins.OfferKept{Manifest: tc.manifest}}); !ok {
 				t.Fatal("pending request not queued")
 			}
 			card := httptest.NewRecorder()
-			srv.pluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
+			srv.PluginPairingFragment(card, httptest.NewRequest("GET", "/internal/plugins/pairing", nil))
 			body := card.Body.String()
 			wantIn(t, body, "Asks for")
 			if got := strings.Contains(body, "can do anything you can do here"); got != tc.want {
@@ -272,8 +272,8 @@ func TestMonloaderLightPauseIsReversible(t *testing.T) {
 
 	pr := httptest.NewRecorder()
 	srv.monloaderLightDisconnect(pr, httptest.NewRequest("POST", "/internal/monloader/disconnect", nil))
-	if !srv.pairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "sek" {
-		t.Fatalf("pause dropped the pairing: paired=%v creds=%+v", srv.pairedWith(monloader.App), srv.cfg.Monloader)
+	if !srv.PairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "sek" {
+		t.Fatalf("pause dropped the pairing: paired=%v creds=%+v", srv.PairedWith(monloader.App), srv.cfg.Monloader)
 	}
 	if !srv.cfg.Monloader.Paused || srv.ml.Base() != "" {
 		t.Errorf("pause did not suspend connectivity: paused=%v base=%q", srv.cfg.Monloader.Paused, srv.ml.Base())
@@ -320,20 +320,20 @@ func TestPairingFragmentRefreshesRowsOnTransition(t *testing.T) {
 	pairPeer(srv, "monloader")
 
 	rr := httptest.NewRecorder()
-	srv.pluginPairingFragment(rr, httptest.NewRequest("GET", "/internal/plugins/pairing?paired=", nil))
+	srv.PluginPairingFragment(rr, httptest.NewRequest("GET", "/internal/plugins/pairing?paired=", nil))
 	body := rr.Body.String()
 	if !strings.Contains(body, `id="auth-tokens"`) || !strings.Contains(body, `id="plugin-rows"`) {
 		t.Errorf("transition should OOB-refresh the rows and the token list, got %q", body)
 	}
 
-	was := srv.pairedKey()
+	was := srv.PairedKey()
 	rr2 := httptest.NewRecorder()
-	srv.pluginPairingFragment(rr2, httptest.NewRequest("GET", "/internal/plugins/pairing?paired="+was, nil))
+	srv.PluginPairingFragment(rr2, httptest.NewRequest("GET", "/internal/plugins/pairing?paired="+was, nil))
 	wantNotIn(t, rr2.Body.String(), "hx-swap-oob")
 
 	pairPeer(srv, "monloader")
 	rr3 := httptest.NewRecorder()
-	srv.pluginPairingFragment(rr3, httptest.NewRequest("GET", "/internal/plugins/pairing?paired="+was, nil))
+	srv.PluginPairingFragment(rr3, httptest.NewRequest("GET", "/internal/plugins/pairing?paired="+was, nil))
 	if !strings.Contains(rr3.Body.String(), `id="auth-tokens"`) || !strings.Contains(rr3.Body.String(), `id="plugin-rows"`) {
 		t.Errorf("a re-pair should OOB-refresh the rows and the token list, got %q", rr3.Body.String())
 	}
@@ -352,7 +352,7 @@ func TestPairingPreservesConfiguredAPIURL(t *testing.T) {
 	pairApprove(srv, id)
 	pairStatus(t, srv, id)
 
-	if !srv.pairedWith(monloader.App) {
+	if !srv.PairedWith(monloader.App) {
 		t.Fatal("pairing did not complete")
 	}
 	if srv.cfg.Monloader.APIURL != peer.URL {
@@ -376,11 +376,11 @@ func TestPairingApproveBlockedWhenUnreachable(t *testing.T) {
 	arr := pairApprove(srv, id)
 	wantIn(t, arr.Body.String(), "unreachable")
 
-	if st, _ := srv.answer.Pairs.Get(id); st.State != pair.Pending {
+	if st, _ := srv.Answer.Pairs.Get(id); st.State != pair.Pending {
 		t.Errorf("request should stay pending, got %q", st.State)
 	}
 	pairStatus(t, srv, id)
-	if srv.pairedWith(monloader.App) {
+	if srv.PairedWith(monloader.App) {
 		t.Error("unreachable monloader must not become paired")
 	}
 }
@@ -398,12 +398,12 @@ func TestPairingRemoveNotifiesPeer(t *testing.T) {
 	srv.cfg.Monloader.APIToken = "peer-secret"
 
 	rmr := httptest.NewRecorder()
-	srv.pluginPairRemove(rmr, pluginRemoveRequest(monloader.App))
+	srv.PluginPairRemove(rmr, pluginRemoveRequest(monloader.App))
 
 	if gotPath != "/api/v1/pair/remove" || gotAuth != "Bearer peer-secret" {
 		t.Errorf("peer not notified: path=%q auth=%q", gotPath, gotAuth)
 	}
-	if srv.pairedWith(monloader.App) {
+	if srv.PairedWith(monloader.App) {
 		t.Error("local pairing not removed")
 	}
 	wantNotIn(t, rmr.Body.String(), "could not reach")
@@ -414,7 +414,7 @@ func TestPairedPeerAddressFollowsThePeer(t *testing.T) {
 	h := srv.Handler()
 
 	_, out := pairOffer(t, srv, `{"app":"monloader","url":"http://localhost:8081","requested_scopes":["read","write"],"peer_token":"sek"}`)
-	if !srv.answer.Pairs.SetState(out["request_id"], pair.Approved) {
+	if !srv.Answer.Pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 	_, st := pairStatus(t, srv, out["request_id"])
@@ -494,7 +494,7 @@ func TestJobStatusSwapsThePairNoticeOnlyWhenTheRequestsChange(t *testing.T) {
 	if code, _ := pairOffer(t, srv, `{"app":"monedit","url":"http://me:9","requested_scopes":["read"],"version":"0.4.0"}`); code != http.StatusOK {
 		t.Fatalf("offer = %d", code)
 	}
-	key := srv.pairNotice().Key()
+	key := srv.PairNotice().Key()
 	body := do(srv, "GET", "/internal/job/status").Body.String()
 	wantIn(t, body, `<a id="pair-notice" class="pair-notice" href="/settings#plugins" hx-swap-oob="true"`)
 	wantIn(t, body, "[! monedit wants to pair]")
@@ -517,15 +517,15 @@ func TestPageNavCarriesThePairNotice(t *testing.T) {
 func TestPairingCardPollSwapsTheNoticeOnlyOnAChange(t *testing.T) {
 	srv := newTestServer(t)
 	pairOffer(t, srv, `{"app":"monedit","url":"http://me:9","requested_scopes":["read"]}`)
-	key := srv.pairNotice().Key()
+	key := srv.PairNotice().Key()
 
 	rr := httptest.NewRecorder()
-	srv.pluginPairingFragment(rr, httptest.NewRequest("GET", "/internal/plugins/pairing?pair=", nil))
+	srv.PluginPairingFragment(rr, httptest.NewRequest("GET", "/internal/plugins/pairing?pair=", nil))
 	wantIn(t, rr.Body.String(), `<span id="settings-pair-count" class="nav-count" hx-swap-oob="true"> (1)</span>`)
 	wantIn(t, rr.Body.String(), `id="pair-notice"`)
 
 	same := httptest.NewRecorder()
-	srv.pluginPairingFragment(same, httptest.NewRequest("GET", "/internal/plugins/pairing?pair="+url.QueryEscape(key), nil))
+	srv.PluginPairingFragment(same, httptest.NewRequest("GET", "/internal/plugins/pairing?pair="+url.QueryEscape(key), nil))
 	wantNotIn(t, same.Body.String(), "hx-swap-oob")
 }
 
@@ -535,7 +535,7 @@ func TestDenyClearsThePairNoticeAtOnce(t *testing.T) {
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/settings/plugins/pair/"+out["request_id"]+"/deny", nil)
 	req.SetPathValue("id", out["request_id"])
-	srv.pluginPairDeny(rr, req)
+	srv.PluginPairDeny(rr, req)
 	wantIn(t, rr.Body.String(), `<a id="pair-notice" class="pair-notice" href="/settings#plugins" hx-swap-oob="true" hidden></a>`)
 	wantIn(t, rr.Body.String(), `<span id="settings-pair-count" class="nav-count" hx-swap-oob="true"></span>`)
 }

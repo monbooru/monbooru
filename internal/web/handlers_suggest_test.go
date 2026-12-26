@@ -16,11 +16,12 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func TestTagSuggest_TargetParam(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	for _, name := range []string{"sword", "shield"} {
 		if _, err := cx.TagSvc.GetOrCreateTag(name, 1); err != nil {
 			t.Fatalf("create tag %q: %v", name, err)
@@ -37,7 +38,7 @@ var tagFieldRe = regexp.MustCompile(`<input([^>]*)>\s*<div id="[^"]*" class="sug
 func TestTagsFieldsAskTheTagSuggestRoute(t *testing.T) {
 	srv := newTestServer(t)
 	image := seedImage(t, srv, "fields.png", 10, 10)
-	tag := mustTag(t, srv.tagSvc(), "field_tag", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.TagSvc(), "field_tag", srv.Active().GeneralCategoryID)
 	seen := map[string]bool{}
 	for _, page := range []string{"/", "/tags", "/images/" + strconv.FormatInt(image, 10), fmt.Sprintf("/tags/%d", tag.ID)} {
 		w := do(srv, "GET", page)
@@ -50,7 +51,7 @@ func TestTagsFieldsAskTheTagSuggestRoute(t *testing.T) {
 				t.Fatalf("%s: a tag field with no id: %s", page, m[1])
 			}
 			seen[id[1]] = true
-			if !strings.Contains(m[1], `hx-get="`+tagSuggestRoute+`"`) {
+			if !strings.Contains(m[1], `hx-get="`+web.TagSuggestRoute+`"`) {
 				t.Errorf("%s: %s asks elsewhere: %s", page, id[1], m[1])
 			}
 		}
@@ -65,7 +66,7 @@ func TestTagsFieldsAskTheTagSuggestRoute(t *testing.T) {
 
 func TestTagSuggest_AnEmptyWordListsNothing(t *testing.T) {
 	srv := newTestServer(t)
-	if _, err := srv.active().TagSvc.GetOrCreateTag("sword", 1); err != nil {
+	if _, err := srv.Active().TagSvc.GetOrCreateTag("sword", 1); err != nil {
 		t.Fatal(err)
 	}
 	for _, query := range []string{"tag=", "q=", "target=", ""} {
@@ -77,7 +78,7 @@ func TestTagSuggest_AnEmptyWordListsNothing(t *testing.T) {
 
 func TestTagSuggest_TheCreateDialogLeavesOutRatings(t *testing.T) {
 	srv := newTestServer(t)
-	if _, err := srv.active().TagSvc.GetOrCreateTag("questline", srv.active().GeneralCategoryID); err != nil {
+	if _, err := srv.Active().TagSvc.GetOrCreateTag("questline", srv.Active().GeneralCategoryID); err != nil {
 		t.Fatal(err)
 	}
 	body := do(srv, "GET", "/internal/tags/suggest?name=ques").Body.String()
@@ -89,7 +90,7 @@ func TestTagSuggest_TheCreateDialogLeavesOutRatings(t *testing.T) {
 
 func TestTagSuggest_CanonicalInputQualifiesAnAmbiguousGeneralName(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	speciesID := categoryIDByName(t, srv, "species")
 	for _, catID := range []int64{cx.GeneralCategoryID, speciesID} {
 		if _, err := cx.TagSvc.GetOrCreateTag("cat", catID); err != nil {
@@ -110,7 +111,7 @@ func TestTagSuggest_CanonicalInputQualifiesAnAmbiguousGeneralName(t *testing.T) 
 
 func TestSuggest_AnAliasRowWritesItsTag(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	id := insertTestImage(t, srv)
 	reimu := mustTag(t, cx.TagSvc, "hakurei_reimu", categoryIDByName(t, srv, "character"))
 	mustAddTag(t, cx.TagSvc, id, reimu.ID, false, nil)
@@ -146,7 +147,7 @@ func TestSuggest_AnAliasRowWritesItsTag(t *testing.T) {
 
 func TestSearchSuggest_AWordInAnORIsSuggestedByGlobalUsage(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	cat := mustTag(t, cx.TagSvc, "zcat", cx.GeneralCategoryID)
 	dog := mustTag(t, cx.TagSvc, "zdog", cx.GeneralCategoryID)
 	dot := mustTag(t, cx.TagSvc, "zdot", cx.GeneralCategoryID)
@@ -183,7 +184,7 @@ func TestSearchSuggest_AWordInAnORIsSuggestedByGlobalUsage(t *testing.T) {
 
 func TestSearchSuggest_ANameTheQueryWouldReadOtherwiseIsQuoted(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	id := insertTestImage(t, srv)
 	for _, tc := range []struct{ name, category string }{
 		{"zq_plain", "general"},
@@ -240,7 +241,7 @@ func TestSearchSuggest_ANameTheQueryWouldReadOtherwiseIsQuoted(t *testing.T) {
 
 func TestLabelSuggest_CaseBoundary(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	sites := []string{"Zoo_lions", "zebra_herd", "Foo_Bar", "fooBaz", "Az_one", "aZ_two", "\u00c9bauches_a", "\u00c9T\u00c9_b"}
 	for i, site := range sites {
 		p := filepath.Join(cx.GalleryPath, fmt.Sprintf("f%d.png", i))
@@ -282,7 +283,7 @@ func TestNameSuggestKeepsANonASCIICapital(t *testing.T) {
 func TestSystemSuggestKeepsTheCaseOfFreeTextValues(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
-	mustExec(t, srv.db().Write, `INSERT INTO sd_metadata (image_id, prompt, sampler) VALUES (?, 'a cat', 'DPM++ 2M')`, id)
+	mustExec(t, srv.Db().Write, `INSERT INTO sd_metadata (image_id, prompt, sampler) VALUES (?, 'a cat', 'DPM++ 2M')`, id)
 
 	for _, q := range []string{"sampler:D", "system:sampler:D", `system:sampler:"D`} {
 		w := do(srv, "GET", "/internal/search/suggest?q="+url.QueryEscape(q))
@@ -298,10 +299,10 @@ func TestTagSuggest_LogsAFailedRead(t *testing.T) {
 	out := log.Writer()
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(out) })
-	if err := srv.db().Close(); err != nil {
+	if err := srv.Db().Close(); err != nil {
 		t.Fatal(err)
 	}
-	do(srv, "GET", tagSuggestRoute+"?tag=artist:us")
+	do(srv, "GET", web.TagSuggestRoute+"?tag=artist:us")
 	if !strings.Contains(buf.String(), "tag suggest:") {
 		t.Errorf("the failed read left no line: %q", buf.String())
 	}

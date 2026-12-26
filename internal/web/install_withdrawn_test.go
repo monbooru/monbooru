@@ -31,8 +31,8 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
 	srv.cfgMu.Unlock()
-	srv.peers.StartManaged(srv.effectivePlugins())
-	defer srv.peers.Stop("simple-edit")
+	srv.Peers.StartManaged(srv.EffectivePlugins())
+	defer srv.Peers.Stop("simple-edit")
 	waitForManaged(t, srv, "simple-edit", "running")
 
 	withdrawn := registry.Withdrawn{Kind: "plugins", Name: "simple-edit"}
@@ -51,8 +51,8 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	w := postForm(t, srv, "/settings/plugins/simple-edit/start", url.Values{})
 	wantIn(t, w.Body.String(), "simple-edit is withdrawn by the registry")
 	time.Sleep(50 * time.Millisecond)
-	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled || srv.peers.State("simple-edit") != "stopped" {
-		t.Errorf("Enable on a withdrawn plugin: block %+v, state %s", p, srv.peers.State("simple-edit"))
+	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled || srv.Peers.State("simple-edit") != "stopped" {
+		t.Errorf("Enable on a withdrawn plugin: block %+v, state %s", p, srv.Peers.State("simple-edit"))
 	}
 
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt.Add(time.Minute), nil)), http.StatusNoContent)
@@ -239,9 +239,9 @@ func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
 		mustWriteFile(t, filepath.Join(dir, "registry.json"), kept, 0o644)
 		return filepath.Join(dir, "monbooru.toml")
 	})
-	defer srv.peers.Stop("simple-edit")
+	defer srv.Peers.Stop("simple-edit")
 	time.Sleep(100 * time.Millisecond)
-	if state := srv.peers.State("simple-edit"); state == "running" || state == "starting" {
+	if state := srv.Peers.State("simple-edit"); state == "running" || state == "starting" {
 		t.Errorf("a withdrawn plugin enabled by hand started: %s", state)
 	}
 	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
@@ -277,14 +277,14 @@ func TestAWithdrawalArrivesWithInstallsOff(t *testing.T) {
 	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	installPluginFolder(t, srv, "byhand", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	sum := strings.Repeat("a", 64)
-	if err := os.WriteFile(filepath.Join(srv.pluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(srv.PluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	srv.cfgMu.Lock()
 	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
 	srv.cfgMu.Unlock()
-	srv.peers.StartManaged(srv.effectivePlugins())
-	defer srv.peers.Stop("simple-edit")
+	srv.Peers.StartManaged(srv.EffectivePlugins())
+	defer srv.Peers.Stop("simple-edit")
 	waitForManaged(t, srv, "simple-edit", "running")
 	if body := send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(); !strings.Contains(body, `"plugins":[{"name":"simple-edit","state":"running","sha256":"`+sum+`"}]`) {
 		t.Errorf("installs off: %s", body)

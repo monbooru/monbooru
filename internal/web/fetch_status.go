@@ -49,7 +49,7 @@ func (s *Server) fetchStatusHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, _ := strconv.ParseInt(r.URL.Query().Get("n"), 10, 64)
-	e, ok := s.ml.Fetches.Load(s.activeGallery(), id)
+	e, ok := s.ml.Fetches.Load(s.ActiveGallery(), id)
 	if !ok {
 		// Nothing in flight: an empty body stops the poll and clears the slot.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -64,7 +64,7 @@ func (s *Server) fetchStatusHandler(w http.ResponseWriter, r *http.Request) {
 		writeFetchPending(w, id, n)
 	case monloader.StateOK:
 		// The flash survives HX-Refresh through the stash-and-show bridge.
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		msg := cmp.Or(e.Msg, "Fetched tags from the source.")
 		shell.SetFlashHeader(w, msg, "ok", nil)
 		w.Header().Set("HX-Refresh", "true")
@@ -72,16 +72,16 @@ func (s *Server) fetchStatusHandler(w http.ResponseWriter, r *http.Request) {
 	case monloader.StateHashNotFound:
 		// Common and expected, since an altered copy never matches, so it
 		// reads as a result, not an error.
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "warn", lookupMissBody(e.Msg, e.Hashes))
 	case monloader.StateCanceled:
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "warn", "monloader dropped this job before it ran; nothing was looked up.")
 	case monloader.StateAlreadyExists:
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "warn", alreadyExistsBody(e.Msg))
 	default:
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "err", html.EscapeString(fetchFailureMessage(e.State, e.Msg)))
 	}
 }

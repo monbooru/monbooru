@@ -42,7 +42,7 @@ func TestSidebarCollapseRendersFromCookie(t *testing.T) {
 
 func TestSidebarCollapsedSearchShipsPlaceholder(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	id := seedImage(t, srv, "one.png", 10, 10)
 	tag := mustTag(t, cx.TagSvc, "sidebartag", cx.GeneralCategoryID)
 	mustAddTag(t, cx.TagSvc, id, tag.ID, false, nil)

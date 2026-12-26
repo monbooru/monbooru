@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/shell"
 )
@@ -122,9 +123,9 @@ var wantFreeRoutes = []string{
 	"POST /settings/plugins/{name}/restart",
 	"POST /settings/plugins/{name}/uninstall",
 
-	"GET " + pluginMountPrefix + "{name}/",
-	"POST " + pluginMountPrefix + "{name}/",
-	"DELETE " + pluginMountPrefix + "{name}/",
+	"GET " + web.PluginMountPrefix + "{name}/",
+	"POST " + web.PluginMountPrefix + "{name}/",
+	"DELETE " + web.PluginMountPrefix + "{name}/",
 	"GET /images/{id}/ptr-contrib-dialog",
 	"GET /images/{id}/ptr-contrib-panel",
 	"GET /internal/monloader-status",
@@ -209,12 +210,12 @@ func TestGalleryFreeRoutesAnswerWhileASwitchWaits(t *testing.T) {
 		{"POST", "/settings/schedule", "time=02:00&mode=at_time"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			srv.set.RLock()
+			srv.Set.RLock()
 			locked := make(chan struct{})
 			go func() {
-				srv.set.Lock()
+				srv.Set.Lock()
 				close(locked)
-				srv.set.Unlock()
+				srv.Set.Unlock()
 			}()
 
 			time.Sleep(50 * time.Millisecond)
@@ -235,7 +236,7 @@ func TestGalleryFreeRoutesAnswerWhileASwitchWaits(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Errorf("%s waited behind the pending switch", tc.path)
 			}
-			srv.set.RUnlock()
+			srv.Set.RUnlock()
 			<-locked
 		})
 	}
@@ -256,19 +257,19 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 		t.Fatal("the export never started streaming")
 	}
 
-	if !srv.set.TryLock() {
+	if !srv.Set.TryLock() {
 		close(sw.release)
 		<-done
 		t.Fatal("the export holds the gallery lock while it streams")
 	}
-	srv.set.Unlock()
+	srv.Set.Unlock()
 	for _, tc := range []struct {
 		what string
 		call func() error
 	}{
-		{"remove", func() error { _, err := srv.removeGallery("stock", false); return err }},
-		{"rename", func() error { return srv.renameGallery("stock", "other") }},
-		{"repoint", func() error { return srv.repointGallery("stock", t.TempDir()) }},
+		{"remove", func() error { _, err := srv.RemoveGallery("stock", false); return err }},
+		{"rename", func() error { return srv.RenameGallery("stock", "other") }},
+		{"repoint", func() error { return srv.RepointGallery("stock", t.TempDir()) }},
 		{"import over", func() error { return importNow(srv, "stock", "json", strings.NewReader(upload)) }},
 	} {
 		if err := tc.call(); err == nil || !strings.Contains(err.Error(), "is being exported") {
@@ -278,7 +279,7 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 
 	close(sw.release)
 	<-done
-	if _, err := srv.removeGallery("stock", false); err != nil {
+	if _, err := srv.RemoveGallery("stock", false); err != nil {
 		t.Errorf("remove once the export ended: %v", err)
 	}
 }
@@ -334,8 +335,8 @@ func TestUploadsReadTheirBodyOutsideTheGalleryLock(t *testing.T) {
 		if _, err := part.Write([]byte("the first bytes")); err != nil {
 			t.Fatal(err)
 		}
-		if srv.set.TryLock() {
-			srv.set.Unlock()
+		if srv.Set.TryLock() {
+			srv.Set.Unlock()
 		} else {
 			t.Errorf("%s holds the gallery lock while its body streams", tc.path)
 		}
@@ -366,8 +367,8 @@ func TestImageBytesStreamWithoutTheGalleryLock(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("%s never started streaming", path)
 		}
-		if srv.set.TryLock() {
-			srv.set.Unlock()
+		if srv.Set.TryLock() {
+			srv.Set.Unlock()
 		} else {
 			t.Errorf("%s holds the gallery lock while it streams", path)
 		}

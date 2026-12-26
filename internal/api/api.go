@@ -42,9 +42,12 @@ type Handler struct {
 	eventWaits   map[string]int
 }
 
+// GalleryHeader names the gallery a call is for, beside ?gallery=.
+const GalleryHeader = "X-Monbooru-Gallery"
+
 func New(cfg func() *config.Config, jobManager *jobs.Manager, resolver api.ResolverFunc, version string) *Handler {
 	h := &Handler{cfg: cfg, version: version}
-	h.Library = api.NewLibrary(jobManager, resolver, "X-Monbooru-Gallery").WithQueued(h.queuedAutotags)
+	h.Library = api.NewLibrary(jobManager, resolver, GalleryHeader).WithQueued(h.queuedAutotags)
 	return h
 }
 
@@ -303,18 +306,7 @@ func requestOrigin(cfg *config.Config, r *http.Request) string {
 	if name != "localhost" && net.ParseIP(name) == nil {
 		return ""
 	}
-	return ReachedOrigin(cfg.Server.BaseURL, r)
-}
-
-// ReachedOrigin is the origin on the host the request reached. The scheme
-// comes from base_url, which a TLS-terminating proxy hides from the
-// listener.
-func ReachedOrigin(baseURL string, r *http.Request) string {
-	scheme := "http"
-	if strings.HasPrefix(baseURL, "https://") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
+	return api.ReachedOrigin(cfg.Server.BaseURL, r)
 }
 
 // Outside auth: a preflight never carries credentials.
@@ -325,7 +317,7 @@ func (h *Handler) preflight(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Header.Get("Origin") != "" {
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Monbooru-Gallery")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, "+GalleryHeader)
 		w.Header().Set("Access-Control-Max-Age", "600")
 	}
 	w.WriteHeader(http.StatusNoContent)

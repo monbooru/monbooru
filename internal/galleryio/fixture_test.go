@@ -14,14 +14,14 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/phash"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monbooru/internal/searchkeys"
 )
 
 func newGallery(t *testing.T, dir, name string) files.Handle {
@@ -145,23 +145,23 @@ func seedRichImage(t *testing.T, cx files.Handle) *item.Image {
 	if _, err := cx.TagSvc.AddTagsToImageFromTaggerConf(img.ID, []int64{srcTag.ID}, nil, false, "danbooru"); err != nil {
 		t.Fatalf("add source tag: %v", err)
 	}
-	if err := gallery.AddSourceMembership(cx.DB, img.ID, "danbooru", "123", "https://example.test/posts/123"); err != nil {
+	if err := picture.AddSourceMembership(cx.DB, img.ID, "danbooru", "123", "https://example.test/posts/123"); err != nil {
 		t.Fatalf("add source: %v", err)
 	}
-	if err := gallery.SetSourceCommentary(cx.DB, img.ID, "danbooru", "123", "artist words"); err != nil {
+	if err := picture.SetSourceCommentary(cx.DB, img.ID, "danbooru", "123", "artist words"); err != nil {
 		t.Fatalf("set commentary: %v", err)
 	}
-	if err := gallery.SetSourceCommentaryTranslated(cx.DB, img.ID, "danbooru", "123", "translated words"); err != nil {
+	if err := picture.SetSourceCommentaryTranslated(cx.DB, img.ID, "danbooru", "123", "translated words"); err != nil {
 		t.Fatalf("set translated commentary: %v", err)
 	}
-	if err := gallery.SetSourceOriginal(cx.DB, img.ID, "danbooru", "123", "original words"); err != nil {
+	if err := picture.SetSourceOriginal(cx.DB, img.ID, "danbooru", "123", "original words"); err != nil {
 		t.Fatalf("set original: %v", err)
 	}
-	if err := gallery.ReplaceSourceAnnotations(cx.DB, img.ID, "danbooru", "123",
+	if err := picture.ReplaceSourceAnnotations(cx.DB, img.ID, "danbooru", "123",
 		[]models.Annotation{{Site: "danbooru", PostID: "123", X: 1, Y: 2, W: 3, H: 4, Body: "a box"}}); err != nil {
 		t.Fatalf("annotations: %v", err)
 	}
-	if err := gallery.AddManualAnnotation(cx.DB, img.ID, 5, 6, 7, 8, "my box"); err != nil {
+	if err := picture.AddManualAnnotation(cx.DB, img.ID, 5, 6, 7, 8, "my box"); err != nil {
 		t.Fatalf("manual annotation: %v", err)
 	}
 	if _, err := cx.DB.Write.Exec(`UPDATE images SET note = 'mynote', is_favorited = 1, is_inbox = 0 WHERE id = ?`, img.ID); err != nil {
@@ -233,11 +233,11 @@ func mustExportArchive(t *testing.T, cx files.Handle, format string) *bytes.Buff
 
 var noQuiesce = galleryio.ReplaceRun{Quiesce: func() error { return nil }}
 
-func mergeUpload(ctx context.Context, cx *coregallery.Gallery, format string, upload io.Reader) (galleryio.MergeResult, error) {
+func mergeUpload(ctx context.Context, cx *gallery.Gallery, format string, upload io.Reader) (galleryio.MergeResult, error) {
 	return mergeUploadCapped(ctx, cx, format, upload, testMaxFileSizeMB)
 }
 
-func mergeUploadCapped(ctx context.Context, cx *coregallery.Gallery, format string, upload io.Reader, maxFileSizeMB int) (galleryio.MergeResult, error) {
+func mergeUploadCapped(ctx context.Context, cx *gallery.Gallery, format string, upload io.Reader, maxFileSizeMB int) (galleryio.MergeResult, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(cx.DBPath), "merge-*.upload")
 	if err != nil {
 		return galleryio.MergeResult{}, err
@@ -284,24 +284,24 @@ func mustMkdirAll(t *testing.T, path string, perm os.FileMode) {
 	}
 }
 
-func libGallery(h files.Handle) *coregallery.Gallery {
-	g, err := coregallery.New(h)
+func libGallery(h files.Handle) *gallery.Gallery {
+	g, err := gallery.New(h)
 	if err != nil {
 		panic(err)
 	}
 	return g
 }
 
-func builtTree(t *testing.T, g *coregallery.Gallery) *relations.BKTree {
+func builtTree(t *testing.T, g *gallery.Gallery) *phash.BKTree {
 	t.Helper()
-	tree := g.Source().Ext.(search.AppExt).Tree
+	tree := g.Source().Ext.(searchkeys.AppExt).Tree
 	if err := tree.EnsureBuilt(g.DB); err != nil {
 		t.Fatal(err)
 	}
 	return tree
 }
 
-func treeHoldsImage(t *testing.T, h files.Handle, tree *relations.BKTree, id int64) bool {
+func treeHoldsImage(t *testing.T, h files.Handle, tree *phash.BKTree, id int64) bool {
 	t.Helper()
 	var phash sql.NullInt64
 	if err := h.DB.Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&phash); err != nil || !phash.Valid {

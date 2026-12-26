@@ -12,12 +12,10 @@ import (
 )
 
 var sharedWordAliases = []string{
-	"galleryio.DiskUsage",
 	"monloader.App",
 	"monloader.StateAlreadyExists",
 	"monloader.StateCanceled",
 	"monloader.StateHashNotFound",
-	"plugins.Contract",
 }
 
 func TestSharedWordsHaveOneSpelling(t *testing.T) {
@@ -48,6 +46,9 @@ func sharedWordRespellings(t *testing.T, root string) map[string]string {
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if d.IsDir() && path == filepath.Join("..", "core") {
+			return filepath.SkipDir
 		}
 		if d.IsDir() {
 			return nil

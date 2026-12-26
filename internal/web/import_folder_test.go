@@ -16,7 +16,7 @@ func postServerImport(t *testing.T, srv *Server, path string, fields map[string]
 	fields["_csrf"] = srv.Sessions.CSRFToken("anon")
 	body, ct := buildMultipart(t, fields, "file", "", nil)
 	w := postMultipart(t, srv, path, body, ct)
-	if !srv.jobs.WaitIdle(30 * time.Second) {
+	if !srv.Jobs.WaitIdle(30 * time.Second) {
 		t.Fatal("the import did not end")
 	}
 	return w.Body.String()
@@ -27,7 +27,7 @@ func TestImportFolder_ReplacesAndMergesWithoutAnUpload(t *testing.T) {
 		t.Run(format, func(t *testing.T) {
 			srv := newMultiGalleryServer(t)
 			writeImportedImage(t, srv, "stock")
-			p := filepath.Join(srv.importDir(), "backup."+format)
+			p := filepath.Join(srv.ImportDir(), "backup."+format)
 			mustWriteFile(t, p, mustExport(t, srv, "stock", format).Bytes(), 0o644)
 			before, err := os.ReadFile(p)
 			if err != nil {
@@ -41,7 +41,7 @@ func TestImportFolder_ReplacesAndMergesWithoutAnUpload(t *testing.T) {
 			if after, err := os.ReadFile(p); err != nil || string(after) != string(before) {
 				t.Errorf("the import changed the file it read (%v)", err)
 			}
-			entries, err := os.ReadDir(srv.importDir())
+			entries, err := os.ReadDir(srv.ImportDir())
 			if err != nil || len(entries) != 1 {
 				t.Errorf("import folder holds %v (%v), want the file alone", entries, err)
 			}
@@ -52,7 +52,7 @@ func TestImportFolder_ReplacesAndMergesWithoutAnUpload(t *testing.T) {
 func TestImportFolder_AddsAGalleryFromIt(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	writeImportedImage(t, srv, "stock")
-	mustWriteFile(t, filepath.Join(srv.importDir(), "backup.zip"), mustExport(t, srv, "stock", "zip").Bytes(), 0o644)
+	mustWriteFile(t, filepath.Join(srv.ImportDir(), "backup.zip"), mustExport(t, srv, "stock", "zip").Bytes(), 0o644)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	mustMkdirAll(t, dir, 0o755)
 
@@ -65,7 +65,7 @@ func TestImportFolder_AddsAGalleryFromIt(t *testing.T) {
 
 func TestImportFolder_OffersOnlyItsOwnFiles(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	dir := srv.importDir()
+	dir := srv.ImportDir()
 	secret := filepath.Join(filepath.Dir(dir), "secret.zip")
 	mustWriteFile(t, secret, []byte("x"), 0o644)
 	mustWriteFile(t, filepath.Join(dir, "notes.txt"), []byte("x"), 0o644)
@@ -86,10 +86,10 @@ func TestImportFolder_OffersOnlyItsOwnFiles(t *testing.T) {
 
 func TestImportFolder_StaysOffAGalleryOfThatName(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	if err := srv.addGallery("import", t.TempDir()); err == nil || !strings.Contains(err.Error(), "import folder") {
+	if err := srv.AddGallery("import", t.TempDir()); err == nil || !strings.Contains(err.Error(), "import folder") {
 		t.Errorf("adding a gallery named import: err = %v, want it refused", err)
 	}
-	if err := srv.renameGallery("stock", "import"); err == nil {
+	if err := srv.RenameGallery("stock", "import"); err == nil {
 		t.Error("a gallery was renamed onto the import folder")
 	}
 
@@ -100,7 +100,7 @@ func TestImportFolder_StaysOffAGalleryOfThatName(t *testing.T) {
 			DBPath:         filepath.Join(c.Paths.DataPath, "import", "monbooru.db"),
 			ThumbnailsPath: filepath.Join(c.Paths.DataPath, "import", "thumbnails")}})
 	})
-	if dir := taken.importDir(); dir != "" {
+	if dir := taken.ImportDir(); dir != "" {
 		t.Errorf("import folder = %q beside a gallery named import, want none", dir)
 	}
 	if got := do(taken, "GET", "/internal/import-files").Body.String(); strings.Contains(got, "monbooru.db") {

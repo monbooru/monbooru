@@ -8,15 +8,15 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/loader"
 )
 
-func LookupMD5(ctx context.Context, cx *coregallery.Gallery, imageID int64, stored string) (string, error) {
+func LookupMD5(ctx context.Context, cx *gallery.Gallery, imageID int64, stored string) (string, error) {
 	if stored != "" {
 		return stored, nil
 	}
@@ -25,7 +25,7 @@ func LookupMD5(ctx context.Context, cx *coregallery.Gallery, imageID int64, stor
 
 const onlineLookupChunk = 100
 
-func (l *Link) runPTRLookupPhase(ctx context.Context, cx *coregallery.Gallery) (checked, matched int, err error) {
+func (l *Link) runPTRLookupPhase(ctx context.Context, cx *gallery.Gallery) (checked, matched int, err error) {
 	cursor, cerr := l.ptrIndexCursor(ctx)
 	if cerr != nil {
 		return 0, 0, cerr
@@ -74,13 +74,13 @@ func (l *Link) runPTRLookupPhase(ctx context.Context, cx *coregallery.Gallery) (
 	return checked, matched, nil
 }
 
-func applyPTRResults(cx *coregallery.Gallery, byHash map[string]int64, ans loader.PTRLookupResponse, cursor uint64) (matched, recorded int, err error) {
+func applyPTRResults(cx *gallery.Gallery, byHash map[string]int64, ans loader.PTRLookupResponse, cursor uint64) (matched, recorded int, err error) {
 	for sha, id := range byHash {
 		tags, hit := ans.Results[sha]
 		result := lookup.ResultMiss
 		if hit {
-			withheld := gallery.Withheld{Categories: ans.WithheldCategories, Tags: ans.WithheldTags[sha]}
-			if aerr := cx.Edit(func(d *db.DB) error { return gallery.ApplyPTRTags(d, cx.TagSvc, id, tags, withheld) }); aerr != nil {
+			withheld := picture.Withheld{Categories: ans.WithheldCategories, Tags: ans.WithheldTags[sha]}
+			if aerr := cx.Edit(func(d *db.DB) error { return picture.ApplyPTRTags(d, cx.TagSvc, id, tags, withheld) }); aerr != nil {
 				logx.Warnf("ptr apply for image %d: %v", id, aerr)
 				continue
 			}
@@ -101,7 +101,7 @@ func applyPTRResults(cx *coregallery.Gallery, byHash map[string]int64, ans loade
 	return matched, recorded, err
 }
 
-func dueLookupCount(cx *coregallery.Gallery, backend string) int {
+func dueLookupCount(cx *gallery.Gallery, backend string) int {
 	n, err := lookup.DueCount(cx.DB, backend, time.Now())
 	if err != nil {
 		logx.Warnf("lookup due count %q: %v", cx.Name, err)
@@ -120,7 +120,7 @@ type onlineLookupResult struct {
 
 // Reconciles first so the selection does not see rows stuck from a
 // previous run.
-func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *coregallery.Gallery) (onlineLookupResult, error) {
+func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *gallery.Gallery) (onlineLookupResult, error) {
 	var res onlineLookupResult
 	res.resolved, res.inconclusive = l.reconcileLookups(ctx, cx)
 	ids, err := lookup.DueIDs(cx.DB, loader.LookupBooru, time.Now())
@@ -162,7 +162,7 @@ func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *coregallery.Gallery
 	return res, nil
 }
 
-func (l *Link) LookupOnline(ctx context.Context, cx *coregallery.Gallery) ([]string, error) {
+func (l *Link) LookupOnline(ctx context.Context, cx *gallery.Gallery) ([]string, error) {
 	res, err := l.runOnlineLookupPhase(ctx, cx)
 	if err != nil && ctx.Err() == nil {
 		l.jobs.Fail(err.Error())
@@ -214,7 +214,7 @@ func ptrPhaseLine(checked, matched int, err error, cancelled bool) string {
 	return fmt.Sprintf("PTR lookup: %d checked, %d matched, %d no match.", checked, matched, checked-matched)
 }
 
-func (l *Link) LookupDue(ctx context.Context, cx *coregallery.Gallery, ptrOn, booruOn bool) {
+func (l *Link) LookupDue(ctx context.Context, cx *gallery.Gallery, ptrOn, booruOn bool) {
 	var parts []string
 	failed := false
 	if ptrOn {
@@ -245,7 +245,7 @@ func (l *Link) LookupDue(ctx context.Context, cx *coregallery.Gallery, ptrOn, bo
 	l.jobs.Complete(strings.Join(parts, " "))
 }
 
-func (l *Link) LookupPTR(ctx context.Context, cx *coregallery.Gallery) ([]string, error) {
+func (l *Link) LookupPTR(ctx context.Context, cx *gallery.Gallery) ([]string, error) {
 	checked, matched, err := l.runPTRLookupPhase(ctx, cx)
 	summary := "[" + cx.Name + "] " + ptrPhaseLine(checked, matched, err, ctx.Err() != nil)
 	switch {

@@ -20,8 +20,9 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/plugins"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/infer"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/shell"
@@ -47,14 +48,14 @@ type inferAsk struct {
 }
 
 func (s *Server) pluginInfer(next http.HandlerFunc) http.HandlerFunc {
-	return s.pluginAuth(func(w http.ResponseWriter, r *http.Request) {
-		p, _ := s.plugin(plugins.Of(r))
+	return s.PluginAuth(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := s.Plugin(plugins.Of(r))
 		if m, ok := p.Approved(); !ok || !slices.Contains(m.Grants, plugin.GrantInfer) {
 			httpx.WriteError(w, http.StatusForbidden, monwire.CodeInsufficientScope, p.Name+" was not approved with the infer grant")
 			return
 		}
 		next(w, r)
-	}, contract2Classes...)
+	}, web.Contract2Classes...)
 }
 
 func (s *Server) inferPost(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +80,7 @@ func (s *Server) inferPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startInfer(ctx context.Context, token, name string, ask inferAsk) (string, error) {
-	p, _ := s.plugin(name)
+	p, _ := s.Plugin(name)
 	if m, ok := p.Approved(); !ok || !slices.Contains(m.Models, ask.model) {
 		return "", &refusal{http.StatusForbidden, "model_not_approved", fmt.Sprintf("%s was not approved to run %q", name, ask.model)}
 	}
@@ -121,9 +122,9 @@ func (s *Server) startInfer(ctx context.Context, token, name string, ask inferAs
 }
 
 func (s *Server) inferImage(name string, id int64) (path, fileType string, err error) {
-	s.set.RLock()
-	defer s.set.RUnlock()
-	cx := s.get(name)
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	cx := s.Get(name)
 	if cx == nil {
 		return "", "", &refusal{http.StatusBadRequest, "invalid_gallery", "unknown gallery: " + name}
 	}
@@ -189,7 +190,7 @@ func (s *Server) readInfer(w http.ResponseWriter, r *http.Request) (ask inferAsk
 		return ask, errAnswered
 	}
 	ask.model, ask.image = body.Model, body.ImageID
-	ask.gallery = cmp.Or(strings.TrimSpace(r.URL.Query().Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery")), s.activeGallery())
+	ask.gallery = cmp.Or(strings.TrimSpace(r.URL.Query().Get("gallery")), strings.TrimSpace(r.Header.Get(s.O.GalleryHeader)), s.ActiveGallery())
 	if ask.model == "" || ask.image <= 0 {
 		return ask, badInfer("model and image_id are needed, or a multipart body with model and file")
 	}
@@ -227,7 +228,7 @@ func (s *Server) readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
 	if ask.model == "" || !ask.spooled {
 		return ask, badInfer("model and file are needed")
 	}
-	if ask.fileType, err = gallery.MagicFileType(ask.path); err != nil {
+	if ask.fileType, err = picture.MagicFileType(ask.path); err != nil {
 		return ask, &refusal{http.StatusUnsupportedMediaType, "unsupported_type", "the file is no picture monbooru reads"}
 	}
 	return ask, nil
@@ -326,7 +327,7 @@ func (s *Server) endInfers() {
 }
 
 func (s *Server) pluginWorkers(name string) []string {
-	p, _ := s.plugin(name)
+	p, _ := s.Plugin(name)
 	return p.Workers
 }
 
@@ -351,7 +352,7 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 	err := s.WithConfig(func(c *config.Config) error {
 		p := c.FindPlugin(name)
 		if p == nil {
-			return errNotInstalled
+			return web.ErrNotInstalled
 		}
 		p.Workers = nil
 		if m, _ := p.Approved(); slices.Contains(m.Grants, plugin.GrantInfer) {
@@ -360,11 +361,11 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		s.renderPluginRows(w, r, false)
+		s.RenderPluginRows(w, r, false)
 		shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("plugins: %s runs on %s, from %s", name, cmp.Or(strings.Join(named, ", "), "any worker"), session.ClientIP(r))
-	s.renderPluginRows(w, r, false)
+	s.RenderPluginRows(w, r, false)
 	shell.WriteActionFlash(w, "ok", "Saved.")
 }

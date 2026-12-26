@@ -230,7 +230,7 @@ func TestRemovingTheLastEnabledCopyTurnsTheTaggerOff(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
 	srv.cfgMu.Unlock()
-	res, err := srv.jobs.Reserve()
+	res, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}

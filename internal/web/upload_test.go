@@ -21,8 +21,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/phash"
+	"github.com/monbooru/monbooru/internal/searchkeys"
 )
 
 func makeUploadReq(t *testing.T, srv *Server, files map[string][]byte, folder string) *http.Request {
@@ -111,7 +111,7 @@ func TestUploadPost_TakesAVIFAndJPEGXL(t *testing.T) {
 		t.Fatalf("want both files added, got: %s", body)
 	}
 
-	got, err := db.QueryStrings(srv.db().Read, `SELECT file_type FROM images ORDER BY canonical_path`)
+	got, err := db.QueryStrings(srv.Db().Read, `SELECT file_type FROM images ORDER BY canonical_path`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestUploadPost_IngestsSinglePNG(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
 	wantIn(t, body, "1 added")
-	cx := srv.active()
+	cx := srv.Active()
 	if _, err := os.Stat(filepath.Join(cx.GalleryPath, "shot.png")); err != nil {
 		t.Errorf("uploaded file not on disk: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestUploadPost_IngestsIntoSubfolder(t *testing.T) {
 	}, "2026/april")
 
 	mustCode(t, w, http.StatusOK)
-	cx := srv.active()
+	cx := srv.Active()
 	want := filepath.Join(cx.GalleryPath, "2026", "april", "nested.png")
 	if _, err := os.Stat(want); err != nil {
 		t.Errorf("file not at %s: %v", want, err)
@@ -166,7 +166,7 @@ func TestUploadPost_DefaultUploadFolderWhenBlank(t *testing.T) {
 		"a.png": makePNGBytes(t, 12, 12, 10, 20, 30),
 	}, "")
 	mustCode(t, w, http.StatusOK)
-	cx := srv.active()
+	cx := srv.Active()
 	if _, err := os.Stat(filepath.Join(cx.GalleryPath, "incoming", "a.png")); err != nil {
 		t.Errorf("file not under the default folder: %v", err)
 	}
@@ -197,7 +197,7 @@ func TestUploadPost_DuplicateFilenameAutoSuffix(t *testing.T) {
 	}, "")
 	mustCode(t, w2, http.StatusOK)
 
-	cx := srv.active()
+	cx := srv.Active()
 	want := filepath.Join(cx.GalleryPath, "dup_1.png")
 	if _, err := os.Stat(want); err != nil {
 		t.Errorf("auto-suffixed file missing: %v", err)
@@ -211,7 +211,7 @@ func TestUploadPost_FoldsANameAFilesystemRefuses(t *testing.T) {
 	}, "")
 	mustCode(t, w, http.StatusOK)
 
-	if _, err := os.Stat(filepath.Join(srv.active().GalleryPath, "a_b_.png")); err != nil {
+	if _, err := os.Stat(filepath.Join(srv.Active().GalleryPath, "a_b_.png")); err != nil {
 		t.Errorf("folded name missing: %v", err)
 	}
 }
@@ -221,7 +221,7 @@ func TestUploadPost_SameShaReturnsDuplicate(t *testing.T) {
 	png := makePNGBytes(t, 8, 8, 1, 1, 1)
 	uploadFiles(t, srv, map[string][]byte{"x.png": png}, "")
 	var id int64
-	if err := srv.active().DB.Read.QueryRow(`SELECT id FROM images ORDER BY id LIMIT 1`).Scan(&id); err != nil {
+	if err := srv.Active().DB.Read.QueryRow(`SELECT id FROM images ORDER BY id LIMIT 1`).Scan(&id); err != nil {
 		t.Fatalf("look up ingested image: %v", err)
 	}
 
@@ -231,10 +231,10 @@ func TestUploadPost_SameShaReturnsDuplicate(t *testing.T) {
 	want := fmt.Sprintf(`<a href="/images/%d">#%d</a>`, id, id)
 	wantIn(t, body, want)
 
-	if _, err := os.Stat(filepath.Join(srv.active().GalleryPath, "y.png")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.Active().GalleryPath, "y.png")); !os.IsNotExist(err) {
 		t.Errorf("duplicate upload left its copy on disk (err=%v)", err)
 	}
-	paths := countRows(t, srv.active().DB, "image_paths WHERE image_id = ?", id)
+	paths := countRows(t, srv.Active().DB, "image_paths WHERE image_id = ?", id)
 	if paths != 1 {
 		t.Errorf("image_paths rows = %d, want 1 (canonical only)", paths)
 	}
@@ -247,7 +247,7 @@ func TestUploadPost_RestoringTheCanonicalFileKeepsIt(t *testing.T) {
 
 	var id int64
 	var canonPath string
-	if err := srv.active().DB.Read.QueryRow(`SELECT id, canonical_path FROM images ORDER BY id LIMIT 1`).Scan(&id, &canonPath); err != nil {
+	if err := srv.Active().DB.Read.QueryRow(`SELECT id, canonical_path FROM images ORDER BY id LIMIT 1`).Scan(&id, &canonPath); err != nil {
 		t.Fatalf("look up ingested image: %v", err)
 	}
 	if err := os.Remove(canonPath); err != nil {
@@ -259,7 +259,7 @@ func TestUploadPost_RestoringTheCanonicalFileKeepsIt(t *testing.T) {
 	if _, err := os.Stat(canonPath); err != nil {
 		t.Fatalf("the upload unlinked the file it restored: %v", err)
 	}
-	if paths := countRows(t, srv.active().DB, "image_paths WHERE image_id = ?", id); paths != 1 {
+	if paths := countRows(t, srv.Active().DB, "image_paths WHERE image_id = ?", id); paths != 1 {
 		t.Errorf("image_paths rows = %d, want 1 (canonical only)", paths)
 	}
 }
@@ -273,7 +273,7 @@ func TestUploadPost_RejectsAbsoluteFolder(t *testing.T) {
 	body := w.Body.String()
 	wantIn(t, body, "relative to the gallery root")
 
-	cx := srv.active()
+	cx := srv.Active()
 	count := countRows(t, cx.DB, "images")
 	if count != 0 {
 		t.Errorf("images table should be empty after rejected upload, got %d", count)
@@ -288,7 +288,7 @@ func TestUploadPost_RejectsTraversalFolder(t *testing.T) {
 
 	body := w.Body.String()
 	wantIn(t, body, "escapes the gallery root")
-	cx := srv.active()
+	cx := srv.Active()
 	if _, err := os.Stat(filepath.Join(filepath.Dir(cx.GalleryPath), "escape")); !os.IsNotExist(err) {
 		t.Error("traversal attempt should not have created the escape directory")
 	}
@@ -320,7 +320,7 @@ func TestUploadPost_UnsupportedTypeCountsAsError(t *testing.T) {
 		body := w.Body.String()
 		wantIn(t, body, "1 error: unsupported file type")
 
-		cx := srv.active()
+		cx := srv.Active()
 		if _, err := os.Stat(filepath.Join(cx.GalleryPath, name)); !os.IsNotExist(err) {
 			t.Errorf("unsupported-type file %s should be removed from disk", name)
 		}
@@ -391,7 +391,7 @@ func TestUpload_RefusesANameOnTheIgnoreList(t *testing.T) {
 	}, "")
 
 	wantIn(t, w.Body.String(), "0 added, 1 error: on the ignore list (._shot.png)")
-	if _, err := os.Stat(filepath.Join(srv.active().GalleryPath, "._shot.png")); err == nil {
+	if _, err := os.Stat(filepath.Join(srv.Active().GalleryPath, "._shot.png")); err == nil {
 		t.Error("a file named on the ignore list was written into the gallery")
 	}
 }
@@ -409,7 +409,7 @@ func TestUploadPost_EnforcesMaxFileSize(t *testing.T) {
 	body := w.Body.String()
 	wantIn(t, body, "flash-err")
 	wantIn(t, body, "0 added, 1 skipped over 1 MB (big.png)")
-	if _, err := os.Stat(filepath.Join(srv.active().GalleryPath, "big.png")); err == nil {
+	if _, err := os.Stat(filepath.Join(srv.Active().GalleryPath, "big.png")); err == nil {
 		t.Error("oversize file should not have been written to disk")
 	}
 }
@@ -433,20 +433,20 @@ func TestCSRFMiddleware_RejectsMultipartWithoutHeader(t *testing.T) {
 	wantCode(t, w, http.StatusForbidden)
 }
 
-func builtTree(t *testing.T, srv *Server) *relations.BKTree {
+func builtTree(t *testing.T, srv *Server) *phash.BKTree {
 	t.Helper()
-	cx := srv.active()
-	tree := cx.Source().Ext.(search.AppExt).Tree
+	cx := srv.Active()
+	tree := cx.Source().Ext.(searchkeys.AppExt).Tree
 	if err := tree.EnsureBuilt(cx.DB); err != nil {
 		t.Fatalf("build BK-tree: %v", err)
 	}
 	return tree
 }
 
-func treeHolds(t *testing.T, srv *Server, tree *relations.BKTree, id int64) bool {
+func treeHolds(t *testing.T, srv *Server, tree *phash.BKTree, id int64) bool {
 	t.Helper()
 	var phash sql.NullInt64
-	if err := srv.db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&phash); err != nil || !phash.Valid {
+	if err := srv.Db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&phash); err != nil || !phash.Valid {
 		t.Fatalf("phash of image %d: %v (set: %t)", id, err, phash.Valid)
 	}
 	ids, _ := tree.SearchWithinDistance(phash.Int64, 0)
@@ -462,7 +462,7 @@ func TestUploadPost_FeedsABuiltBKTree(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 
 	var id int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM images`).Scan(&id); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM images`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	if !treeHolds(t, srv, tree, id) {
@@ -484,9 +484,9 @@ func TestUploadLetsASwitchThroughAndCountsTheInboxItLandedIn(t *testing.T) {
 		close(uploaded)
 	}()
 
-	original := srv.get("default")
+	original := srv.Get("default")
 	landed := func(g string) int {
-		return countRows(t, srv.get(g).DB, "images")
+		return countRows(t, srv.Get(g).DB, "images")
 	}
 	for landed("default") == 0 {
 		select {
@@ -496,7 +496,7 @@ func TestUploadLetsASwitchThroughAndCountsTheInboxItLandedIn(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	if err := srv.switchGallery("stock"); err != nil {
+	if err := srv.SwitchGallery("stock"); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -508,7 +508,7 @@ func TestUploadLetsASwitchThroughAndCountsTheInboxItLandedIn(t *testing.T) {
 
 	wantIn(t, w.Body.String(), "50 added")
 	wantIn(t, w.Body.String(), `<span id="inbox-nav-count" hx-swap-oob="true"> (50)</span>`)
-	if srv.get("default") != original || landed("default") != 50 || landed("stock") != 0 {
+	if srv.Get("default") != original || landed("default") != 50 || landed("stock") != 0 {
 		t.Errorf("default holds %d, stock %d; want all 50 in the gallery the upload began in", landed("default"), landed("stock"))
 	}
 }
@@ -517,10 +517,10 @@ func TestUploadPost_ARefusedNameCreatesNoFolder(t *testing.T) {
 	srv := newTestServer(t)
 	uploadFiles(t, srv, map[string][]byte{"._x.png": makePNGBytes(t, 12, 12, 1, 2, 3)}, "newdir")
 
-	if _, err := os.Stat(filepath.Join(srv.active().GalleryPath, "newdir")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.Active().GalleryPath, "newdir")); !os.IsNotExist(err) {
 		t.Errorf("the refused upload left its folder behind: %v", err)
 	}
-	if n := countRows(t, srv.db(), "images"); n != 0 {
+	if n := countRows(t, srv.Db(), "images"); n != 0 {
 		t.Errorf("%d image(s) landed under an ignored name", n)
 	}
 }

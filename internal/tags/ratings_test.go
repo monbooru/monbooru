@@ -15,8 +15,8 @@ func TestRatingLevelsAgreeEverywhere(t *testing.T) {
 		t.Errorf("rating: offers %v, want %v", got, booru.RatingLevels)
 	}
 	for file, pattern := range map[string]string{
-		"../db/schema.sql":  `\('(\w+)',\s+\(SELECT id FROM tag_categories WHERE name = 'rating'\)\)`,
-		"../db/appsteps.go": `WHEN '(\w+)' THEN \d`,
+		"../appdb/schema.sql":  `\('(\w+)',\s+\(SELECT id FROM tag_categories WHERE name = 'rating'\)\)`,
+		"../appdb/appsteps.go": `WHEN '(\w+)' THEN \d`,
 	} {
 		src, err := os.ReadFile(file)
 		if err != nil {

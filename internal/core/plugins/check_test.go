@@ -108,7 +108,7 @@ func TestCheckLooksForTheCommandInTheFolder(t *testing.T) {
 }
 
 func TestEachSlotGrantAndEventHasItsWords(t *testing.T) {
-	for _, s := range Host().Slots() {
+	for _, s := range Host().SlotNames() {
 		if slotWords[s] == "" {
 			t.Errorf("slot %s has no words", s)
 		}

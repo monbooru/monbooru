@@ -239,19 +239,19 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, fmt.Sprintf("/tags/%d#tag-path", id), http.StatusSeeOther)
 		return
 	}
-	s.set.RLock()
-	cx := s.active()
-	if pageGalleryStale(w, r, s.activeGallery()) {
-		s.set.RUnlock()
+	s.Set.RLock()
+	cx := s.Active()
+	if s.PageGalleryStale(w, r, s.ActiveGallery()) {
+		s.Set.RUnlock()
 		return
 	}
-	tag, err := s.tagSvc().GetTag(id)
+	tag, err := s.TagSvc().GetTag(id)
 	var aliases []tags.Tag
 	if err == nil {
-		byCanon, _ := s.tagSvc().AliasesForTagIDs([]int64{tag.ID})
+		byCanon, _ := s.TagSvc().AliasesForTagIDs([]int64{tag.ID})
 		aliases = byCanon[tag.ID]
 	}
-	s.set.RUnlock()
+	s.Set.RUnlock()
 	if errors.Is(err, tags.ErrTagNotFound) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
@@ -266,10 +266,10 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 	}
 	answers, state := s.tagRulesAnswers(r.Context(), tag, aliases)
 	pages := state == "live" && (namesSets(answers) || versionAtLeast(s.ml.Status().Version, 2, 0) || s.taggerSetsAnswered())
-	s.set.RLock()
-	defer s.set.RUnlock()
-	if s.active() != cx {
-		w.Header().Set("X-Monbooru-Gallery", s.activeGallery())
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	if s.Active() != cx {
+		w.Header().Set(s.O.GalleryHeader, s.ActiveGallery())
 		http.Error(w, "The active gallery changed; reload the page.", http.StatusConflict)
 		return
 	}
@@ -289,7 +289,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 // is unpaired, paused, old, rejected, unreachable or live.
 func (s *Server) tagRulesAnswers(ctx context.Context, tag *tags.Tag, aliases []tags.Tag) ([]loader.TagRules, string) {
 	switch {
-	case !s.pairedWith(monloader.App):
+	case !s.PairedWith(monloader.App):
 		return nil, "unpaired"
 	case s.ml.Paused():
 		return nil, "paused"
@@ -316,9 +316,9 @@ func (s *Server) tagRulesAnswers(ctx context.Context, tag *tags.Tag, aliases []t
 }
 
 func (s *Server) buildTagPath(tag *tags.Tag, aliases []tags.Tag, answers []loader.TagRules, state string, pages bool) tagPath {
-	colors := s.categoryColors()
+	colors := s.CategoryColors()
 	catColor := func(cat string) string { return string(webui.CategoryColor(colors[cat])) }
-	p := tagPath{Monloader: state, GalleryName: s.activeGallery(), Category: tag.CategoryName, CatColor: catColor(tag.CategoryName), MLPages: pages}
+	p := tagPath{Monloader: state, GalleryName: s.ActiveGallery(), Category: tag.CategoryName, CatColor: catColor(tag.CategoryName), MLPages: pages}
 	web := mlWeb{base: cmp.Or(s.monloaderWebBase(), s.monloaderPages()), pages: pages}
 
 	var own, spelled []pathLane
@@ -385,7 +385,7 @@ func (s *Server) buildTagPath(tag *tags.Tag, aliases []tags.Tag, answers []loade
 		p.Gallery[1] = pathGallery{Title: "5 rejected",
 			Lines: []pathLine{{Parts: []pathPart{part("no  ", "fg"), part("[reject]", "link")}, Action: "btn-detail-delete"}}}
 	}
-	parents, _ := s.tagSvc().ImpliedBy(tag.ID)
+	parents, _ := s.TagSvc().ImpliedBy(tag.ID)
 	if n := len(parents); n > 0 {
 		adds, implies := "add", "imply"
 		if n == 1 {
@@ -394,7 +394,7 @@ func (s *Server) buildTagPath(tag *tags.Tag, aliases []tags.Tag, answers []loade
 		band := pathBand{Label: "through an implication", Count: fmt.Sprintf(" · %d tag%s that %s this one", n, webui.Plural(n, "", "s"), adds)}
 		for _, im := range parents[:min(n, maxImplicationLanes)] {
 			lane := pathLane{Kind: "implies", Name: im.ParentName, NameColor: catColor(im.ParentCategoryName), NameHref: fmt.Sprintf("/tags/%d", im.ParentID), LineNote: "no image yet"}
-			if parent, err := s.tagSvc().GetTag(im.ParentID); err == nil && parent.UsageCount > 0 {
+			if parent, err := s.TagSvc().GetTag(im.ParentID); err == nil && parent.UsageCount > 0 {
 				lane.LineNote = fmt.Sprintf("%d image%s", parent.UsageCount, webui.Plural(parent.UsageCount, "", "s"))
 			}
 			band.Lanes = append(band.Lanes, lane)
@@ -427,7 +427,7 @@ func (s *Server) buildTagPath(tag *tags.Tag, aliases []tags.Tag, answers []loade
 	if tag.UsageCount == 0 || tag.Rejected {
 		p.Image.State = "off"
 	}
-	if imps, err := s.tagSvc().ListImplications(tag.ID); err == nil && len(imps) > 0 {
+	if imps, err := s.TagSvc().ListImplications(tag.ID); err == nil && len(imps) > 0 {
 		var also []pathPart
 		for i, im := range imps {
 			if i > 0 {
@@ -655,11 +655,11 @@ func (s *Server) elsewhereLines(tag *tags.Tag, aliases []tags.Tag) []pathLine {
 	for _, a := range aliases {
 		names = append(names, a.Name)
 	}
-	found, err := s.tagSvc().NamedTags(names)
+	found, err := s.TagSvc().NamedTags(names)
 	if err != nil {
 		return nil
 	}
-	distinct, _ := s.tagSvc().DistinctPartners([]int64{tag.ID})
+	distinct, _ := s.TagSvc().DistinctPartners([]int64{tag.ID})
 	var lines []pathLine
 	for _, t := range found {
 		if t.ID == tag.ID || slices.ContainsFunc(distinct[tag.ID], func(d tags.DistinctPartner) bool { return d.ID == t.ID }) {
@@ -677,7 +677,7 @@ func (s *Server) elsewhereLines(tag *tags.Tag, aliases []tags.Tag) []pathLine {
 func (s *Server) taggerLanes(tag *tags.Tag, aliases []tags.Tag, catColor func(string) string) (own, spelled []pathLane) {
 	cfg := s.cfgSnapshot()
 	catIDs, _ := s.categoryChoices()
-	active := s.activeGallery()
+	active := s.ActiveGallery()
 	reaches := func(v tagger.LabelView, name, cat string) bool {
 		return v.TagName == name && (v.Muted || v.CatName == cat)
 	}

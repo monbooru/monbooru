@@ -502,6 +502,8 @@
         </div>
         {{end}}{{end}}
 
+{{define "slot/maintenance_rows_database"}}              {{template "maintenance_row" dict "Title" "Free memory" "Desc" "Release memory monbooru holds, and the local worker's model" "URL" "/settings/maintenance/free-memory" "Verb" "Free"}}{{end}}
+
 {{define "slot/schedule_info"}}{{$schedSt := .ScheduleStatus}}    {{if $schedSt.LookupInfo}}
     <p class="field-hint">
       {{range $schedSt.LookupInfo}}{{.}} {{end}}<a href="/?q=lookup:due">[see them]</a>

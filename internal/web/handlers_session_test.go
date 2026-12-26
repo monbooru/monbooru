@@ -10,8 +10,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
-	corerelations "github.com/monbooru/monbooru/internal/core/relations"
-	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/monbooru/internal/phash"
 )
 
 func addRatingTag(t *testing.T, database *db.DB, imageID int64, ratingName string) {
@@ -40,17 +41,17 @@ func queueRow(t *testing.T, database *db.DB, a, b int64, distance int) {
 
 func TestSessionLoadNextPair_RatingCeilingFiltersBothSides(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := insertTestImage(t, srv)
 	bID := insertBareImage(t, srv, "/tmp/explicit.jpg", "jpg", "sha_explicit")
 	cID := insertBareImage(t, srv, "/tmp/sensitive.jpg", "jpg", "sha_sensitive")
 
-	addRatingTag(t, srv.db(), bID, "explicit")
-	addRatingTag(t, srv.db(), cID, "sensitive")
+	addRatingTag(t, srv.Db(), bID, "explicit")
+	addRatingTag(t, srv.Db(), cID, "sensitive")
 
-	queueRow(t, srv.db(), a, cID, 3)
+	queueRow(t, srv.Db(), a, cID, 3)
 
-	queueRow(t, srv.db(), a, bID, 4)
+	queueRow(t, srv.Db(), a, bID, 4)
 
 	ceiling := gallery.NewCeiling("sensitive", cx)
 	excludeIDs := ceiling.ExcludedTagIDs()
@@ -85,7 +86,7 @@ func TestSessionLoadNextPair_RatingCeilingFiltersBothSides(t *testing.T) {
 	}
 }
 
-func pairHas(p *sessionPairView, x, y int64) bool {
+func pairHas(p *web.SessionPairView, x, y int64) bool {
 	if p == nil {
 		return false
 	}
@@ -94,13 +95,13 @@ func pairHas(p *sessionPairView, x, y int64) bool {
 
 func TestSessionLoadNextPair_PinsRequestedPair(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := insertRawImage(t, srv, "pin_a.png", "")
 	b := insertRawImage(t, srv, "pin_b.png", "")
 	c := insertRawImage(t, srv, "pin_c.png", "")
 
-	queueRow(t, srv.db(), a, c, 0)
-	queueRow(t, srv.db(), a, b, 5)
+	queueRow(t, srv.Db(), a, c, 0)
+	queueRow(t, srv.Db(), a, b, 5)
 	none := gallery.NewCeiling("", cx)
 
 	top, _ := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
@@ -121,13 +122,13 @@ func TestSessionLoadNextPair_PinsRequestedPair(t *testing.T) {
 
 func TestSessionLoadNextPair_SkippedLeaveTheWalk(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := insertRawImage(t, srv, "skip_a.png", "")
 	b := insertRawImage(t, srv, "skip_b.png", "")
 	c := insertRawImage(t, srv, "skip_c.png", "")
 
-	queueRow(t, srv.db(), a, b, 0)
-	queueRow(t, srv.db(), a, c, 5)
+	queueRow(t, srv.Db(), a, b, 0)
+	queueRow(t, srv.Db(), a, c, 5)
 	none := gallery.NewCeiling("", cx)
 
 	skip := func(x, y int64) {
@@ -136,7 +137,7 @@ func TestSessionLoadNextPair_SkippedLeaveTheWalk(t *testing.T) {
 		if hi < lo {
 			lo, hi = hi, lo
 		}
-		mustExec(t, srv.db().Write, `UPDATE potential_relation_pairs SET skipped_at = datetime('now') WHERE a_image_id = ? AND b_image_id = ?`, lo, hi)
+		mustExec(t, srv.Db().Write, `UPDATE potential_relation_pairs SET skipped_at = datetime('now') WHERE a_image_id = ? AND b_image_id = ?`, lo, hi)
 	}
 
 	skip(a, b)
@@ -167,7 +168,7 @@ func TestSessionPage_VideoPairExposesFileType(t *testing.T) {
 	srv := newTestServer(t)
 	aID := insertBareImage(t, srv, "/tmp/clip_a.mp4", "mp4", "sha_clip_a")
 	bID := insertBareImage(t, srv, "/tmp/clip_b.webm", "webm", "sha_clip_b")
-	queueRow(t, srv.db(), aID, bID, 3)
+	queueRow(t, srv.Db(), aID, bID, 3)
 
 	w := do(srv, "GET", "/relations/session")
 
@@ -189,7 +190,7 @@ func TestSessionPage_CellMediaSrc(t *testing.T) {
 
 	staticID := exec("/tmp/cell_static.png", "png", "sha_cell_static")
 	videoID := exec("/tmp/cell_video.mp4", "mp4", "sha_cell_video")
-	queueRow(t, srv.db(), staticID, videoID, 3)
+	queueRow(t, srv.Db(), staticID, videoID, 3)
 
 	body := mustGetBody(t, srv, "/relations/session")
 	if !strings.Contains(body, `<img src="/images/`+strconv.FormatInt(staticID, 10)+`/view"`) {
@@ -198,15 +199,15 @@ func TestSessionPage_CellMediaSrc(t *testing.T) {
 	if !strings.Contains(body, `<video class="session-cell-img" src="/images/`+strconv.FormatInt(videoID, 10)+`/file"`) {
 		t.Errorf("expected mp4-side <video> wired to /images/%d/file, body: %s", videoID, body)
 	}
-	wantNotIn(t, body, `src="/thumbnails/`+srv.activeGallery()+`/`+strconv.FormatInt(staticID, 10)+`.jpg" alt="image `+strconv.FormatInt(staticID, 10)+`" class="session-cell-img"`)
-	wantNotIn(t, body, `src="/thumbnails/`+srv.activeGallery()+`/`+strconv.FormatInt(videoID, 10)+`.jpg" alt="image `+strconv.FormatInt(videoID, 10)+`" class="session-cell-img"`)
+	wantNotIn(t, body, `src="/thumbnails/`+srv.ActiveGallery()+`/`+strconv.FormatInt(staticID, 10)+`.jpg" alt="image `+strconv.FormatInt(staticID, 10)+`" class="session-cell-img"`)
+	wantNotIn(t, body, `src="/thumbnails/`+srv.ActiveGallery()+`/`+strconv.FormatInt(videoID, 10)+`.jpg" alt="image `+strconv.FormatInt(videoID, 10)+`" class="session-cell-img"`)
 }
 
 func TestSessionPage_DecisionFormSwapsIntoTheFlashSlot(t *testing.T) {
 	srv := newTestServer(t)
 	a := insertBareImage(t, srv, "/tmp/flash_a.png", "png", "sha_flash_a")
 	b := insertBareImage(t, srv, "/tmp/flash_b.png", "png", "sha_flash_b")
-	queueRow(t, srv.db(), a, b, 3)
+	queueRow(t, srv.Db(), a, b, 3)
 
 	body := mustGetBody(t, srv, "/relations/session")
 	wantIn(t, body, `<div id="flash-relations" data-action-flash role="status"></div>`)
@@ -218,7 +219,7 @@ func TestSessionPage_OrderFormKeepsTheDetector(t *testing.T) {
 	srv.cfg.Relations.TagPairs = true
 	a := insertBareImage(t, srv, "/tmp/order_a.png", "png", "sha_order_a")
 	b := insertBareImage(t, srv, "/tmp/order_b.png", "png", "sha_order_b")
-	queueRow(t, srv.db(), a, b, 3)
+	queueRow(t, srv.Db(), a, b, 3)
 
 	body := mustGetBody(t, srv, "/relations/session?detector=tags")
 	wantIn(t, body, `<input type="hidden" name="detector" value="tags">
@@ -229,10 +230,10 @@ func TestSessionDecide_DuplicateSetsCleanupHeadersAndDropsQueue(t *testing.T) {
 	srv := newTestServer(t)
 	original := insertBareImage(t, srv, "/tmp/decide_o.png", "png", "sha_decide_o")
 	dup := insertBareImage(t, srv, "/tmp/decide_l.png", "png", "sha_decide_l")
-	tag := mustTag(t, srv.tagSvc(), "custom_tag", srv.active().GeneralCategoryID)
-	mustAddTag(t, srv.tagSvc(), dup, tag.ID, false, nil)
-	mustExec(t, srv.db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'site_b', '7', 'https://b.example/7')`, dup)
-	queueRow(t, srv.db(), original, dup, 3)
+	tag := mustTag(t, srv.TagSvc(), "custom_tag", srv.Active().GeneralCategoryID)
+	mustAddTag(t, srv.TagSvc(), dup, tag.ID, false, nil)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'site_b', '7', 'https://b.example/7')`, dup)
+	queueRow(t, srv.Db(), original, dup, 3)
 
 	w := postForm(t, srv, "/relations/session/decide", url.Values{
 		"a":    {strconv.FormatInt(min(original, dup), 10)},
@@ -250,10 +251,10 @@ func TestSessionDecide_DuplicateSetsCleanupHeadersAndDropsQueue(t *testing.T) {
 	if got := w.Header().Get("X-Relations-Duplicate-GroupID"); got == "" || got == "0" {
 		t.Errorf("X-Relations-Duplicate-GroupID = %q, want non-zero group ID", got)
 	}
-	if n := countRows(t, srv.db(), "potential_relation_pairs WHERE (a_image_id = ? AND b_image_id = ?) OR (a_image_id = ? AND b_image_id = ?)", original, dup, dup, original); n != 0 {
+	if n := countRows(t, srv.Db(), "potential_relation_pairs WHERE (a_image_id = ? AND b_image_id = ?) OR (a_image_id = ? AND b_image_id = ?)", original, dup, dup, original); n != 0 {
 		t.Errorf("pair still in queue, want removed")
 	}
-	if n := countRows(t, srv.db(), "images WHERE id = ?", dup); n != 1 {
+	if n := countRows(t, srv.Db(), "images WHERE id = ?", dup); n != 1 {
 		t.Errorf("dup image count = %d, want 1 (kept for client route)", n)
 	}
 }
@@ -262,7 +263,7 @@ func TestSessionDecide_RefusesALeftThatIsNeitherImage(t *testing.T) {
 	srv := newTestServer(t)
 	a := insertBareImage(t, srv, "/tmp/stale_a.png", "png", "sha_stale_a")
 	b := insertBareImage(t, srv, "/tmp/stale_b.png", "png", "sha_stale_b")
-	queueRow(t, srv.db(), a, b, 3)
+	queueRow(t, srv.Db(), a, b, 3)
 
 	for _, kind := range []string{"duplicate", "version", "derivative"} {
 		w := postForm(t, srv, "/relations/session/decide", url.Values{
@@ -274,11 +275,11 @@ func TestSessionDecide_RefusesALeftThatIsNeitherImage(t *testing.T) {
 		mustCode(t, w, http.StatusBadRequest)
 	}
 	for _, table := range []string{"dup_group_members", "version_edges", "derivative_edges"} {
-		if n := countRows(t, srv.db(), table); n != 0 {
+		if n := countRows(t, srv.Db(), table); n != 0 {
 			t.Errorf("%s holds %d rows after refused decisions, want 0", table, n)
 		}
 	}
-	if n := countRows(t, srv.db(), "potential_relation_pairs"); n != 1 {
+	if n := countRows(t, srv.Db(), "potential_relation_pairs"); n != 1 {
 		t.Errorf("queue holds %d pairs, want the one refused", n)
 	}
 }
@@ -290,16 +291,16 @@ func TestSessionPage_DuplicateCandidateAttributes(t *testing.T) {
 	other := insertBareImage(t, srv, "/tmp/cand_other.png", "png", "sha_cand_other")
 	right := insertBareImage(t, srv, "/tmp/cand_right.png", "png", "sha_cand_right")
 
-	if err := srv.active().RelationsSvc.AddDuplicate(root, left); err != nil {
+	if err := srv.Active().RelationsSvc.AddDuplicate(root, left); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.active().RelationsSvc.AddDuplicate(root, other); err != nil {
+	if err := srv.Active().RelationsSvc.AddDuplicate(root, other); err != nil {
 		t.Fatal(err)
 	}
-	tag := mustTag(t, srv.tagSvc(), "group_tag", srv.active().GeneralCategoryID)
-	mustAddTag(t, srv.tagSvc(), other, tag.ID, false, nil)
+	tag := mustTag(t, srv.TagSvc(), "group_tag", srv.Active().GeneralCategoryID)
+	mustAddTag(t, srv.TagSvc(), other, tag.ID, false, nil)
 
-	queueRow(t, srv.db(), left, right, 2)
+	queueRow(t, srv.Db(), left, right, 2)
 
 	body := mustGetBody(t, srv, "/relations/session?a="+strconv.FormatInt(left, 10)+"&b="+strconv.FormatInt(right, 10))
 	wantIn(t, body, `data-left-a-orig="`+strconv.FormatInt(root, 10)+`"`)
@@ -308,7 +309,7 @@ func TestSessionPage_DuplicateCandidateAttributes(t *testing.T) {
 
 func TestSessionPage_DuplicateGroupNoteNamesTheOriginalThatStays(t *testing.T) {
 	srv := newTestServer(t)
-	rel := srv.active().RelationsSvc
+	rel := srv.Active().RelationsSvc
 	img := func(name string) int64 {
 		return insertBareImage(t, srv, "/tmp/note_"+name+".png", "png", "sha_note_"+name)
 	}
@@ -340,7 +341,7 @@ func TestSessionPage_DuplicateGroupNoteNamesTheOriginalThatStays(t *testing.T) {
 		{"an original and a loose image", rootThree, lone, "", "", 0},
 	}
 	for _, c := range cases {
-		queueRow(t, srv.db(), c.a, c.b, 2)
+		queueRow(t, srv.Db(), c.a, c.b, 2)
 		body := mustGetBody(t, srv, "/relations/session?a="+strconv.FormatInt(c.a, 10)+"&b="+strconv.FormatInt(c.b, 10))
 		wantIn(t, body, `data-left-a-group="`+c.noteA+`"`)
 		wantIn(t, body, `data-left-b-group="`+c.noteB+`"`)
@@ -368,10 +369,10 @@ func TestSessionDecide_ConflictRefusesDecision(t *testing.T) {
 	srv := newTestServer(t)
 	a := insertBareImage(t, srv, "/tmp/conf_a.png", "png", "sha_conf_a")
 	b := insertBareImage(t, srv, "/tmp/conf_b.png", "png", "sha_conf_b")
-	if err := srv.active().RelationsSvc.AddAlternate(a, b); err != nil {
+	if err := srv.Active().RelationsSvc.AddAlternate(a, b); err != nil {
 		t.Fatal(err)
 	}
-	queueRow(t, srv.db(), a, b, 2)
+	queueRow(t, srv.Db(), a, b, 2)
 
 	w := postForm(t, srv, "/relations/session/decide", url.Values{
 		"a":    {strconv.FormatInt(min(a, b), 10)},
@@ -387,14 +388,14 @@ func TestMarkedWalkerDeleteOne_RefusesTheOriginal(t *testing.T) {
 	srv := newTestServer(t)
 	original := insertBareImage(t, srv, "/tmp/walker_o.png", "png", "sha_walker_o")
 	dup := insertBareImage(t, srv, "/tmp/walker_d.png", "png", "sha_walker_d")
-	if err := srv.active().RelationsSvc.AddDuplicate(original, dup); err != nil {
+	if err := srv.Active().RelationsSvc.AddDuplicate(original, dup); err != nil {
 		t.Fatal(err)
 	}
 
 	w := postForm(t, srv, "/relations/duplicates/marked/delete-one", url.Values{"image_id": {strconv.FormatInt(original, 10)}})
 	mustCode(t, w, http.StatusConflict)
 	wantIn(t, w.Body.String(), "original, so it was kept")
-	if n := countRows(t, srv.db(), "images WHERE id = ?", original); n != 1 {
+	if n := countRows(t, srv.Db(), "images WHERE id = ?", original); n != 1 {
 		t.Error("the original was deleted")
 	}
 }
@@ -404,11 +405,11 @@ func TestSessionPage_CellMediaArchiveKeepsThumbnail(t *testing.T) {
 	exec := func(path, ftype, sha string) int64 { return insertBareImage(t, srv, path, ftype, sha) }
 	zipA := exec("/tmp/cell_zip_a.cbz", "cbz", "sha_zip_a")
 	zipB := exec("/tmp/cell_zip_b.cbz", "cbz", "sha_zip_b")
-	queueRow(t, srv.db(), zipA, zipB, 4)
+	queueRow(t, srv.Db(), zipA, zipB, 4)
 
 	body := mustGetBody(t, srv, "/relations/session")
 	for _, id := range []int64{zipA, zipB} {
-		want := `src="/thumbnails/` + srv.activeGallery() + `/` + strconv.FormatInt(id, 10) + `.jpg"`
+		want := `src="/thumbnails/` + srv.ActiveGallery() + `/` + strconv.FormatInt(id, 10) + `.jpg"`
 		wantIn(t, body, want)
 	}
 }
@@ -417,8 +418,8 @@ func TestSessionPage_HiddenByCeilingPromptsRaise(t *testing.T) {
 	srv := newTestServer(t)
 	a := insertTestImage(t, srv)
 	overID := insertBareImage(t, srv, "/tmp/over.jpg", "jpg", "sha_over")
-	addRatingTag(t, srv.db(), overID, "explicit")
-	queueRow(t, srv.db(), a, overID, 5)
+	addRatingTag(t, srv.Db(), overID, "explicit")
+	queueRow(t, srv.Db(), a, overID, 5)
 
 	w := do(srv, "GET", "/relations/session", [2]string{"Cookie", "monbooru_rating_ceiling=sensitive"})
 
@@ -431,39 +432,39 @@ func TestSessionPage_HiddenByCeilingPromptsRaise(t *testing.T) {
 
 func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := insertTestImage(t, srv)
 	bID := insertBareImage(t, srv, "/tmp/album-b.jpg", "jpg", "sha_album_b")
 	for _, id := range []int64{a, bID} {
-		mustExec(t, srv.db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'Album')`, id)
+		mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'Album')`, id)
 	}
-	queueRow(t, srv.db(), a, bID, 2)
+	queueRow(t, srv.Db(), a, bID, 2)
 
 	none := gallery.NewCeiling("", cx)
 	pair, counts := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if pair != nil || counts.Open != 0 {
 		t.Fatalf("same-collection pair surfaced by default: pair=%v open=%d", pair, counts.Open)
 	}
-	if c := loadRelationsCounts(cx, none, "", RelationsView{}); c.QueueOpen != 0 {
+	if c := web.LoadRelationsCounts(cx, none, "", web.RelationsView{}); c.QueueOpen != 0 {
 		t.Fatalf("hub QueueOpen = %d, want 0 while the collection is opted out", c.QueueOpen)
 	}
 
-	mustExec(t, srv.db().Write, `INSERT INTO collection_find_relations (name) VALUES ('album')`)
-	pair, counts, err := loadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
+	mustExec(t, srv.Db().Write, `INSERT INTO collection_find_relations (name) VALUES ('album')`)
+	pair, counts, err := web.LoadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
 	if err != nil {
 		t.Fatalf("loadNextPair after opt-in: %v", err)
 	}
 	if !pairHas(pair, a, bID) || counts.Open != 1 {
 		t.Fatalf("opted-in pair missing: pair=%v open=%d", pair, counts.Open)
 	}
-	if c := loadRelationsCounts(cx, none, "", RelationsView{}); c.QueueOpen != 1 {
+	if c := web.LoadRelationsCounts(cx, none, "", web.RelationsView{}); c.QueueOpen != 1 {
 		t.Fatalf("hub QueueOpen = %d, want 1 after opt-in", c.QueueOpen)
 	}
 
 	for _, id := range []int64{a, bID} {
-		mustExec(t, srv.db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'Other')`, id)
+		mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'Other')`, id)
 	}
-	pair, counts, err = loadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
+	pair, counts, err = web.LoadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
 	if err != nil {
 		t.Fatalf("loadNextPair with mixed collections: %v", err)
 	}
@@ -483,15 +484,15 @@ func queueTagRow(t *testing.T, database *db.DB, a, b int64, distance int, source
 
 func TestSessionLoadNextPair_LeftSlotBySource(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	older := insertRawImage(t, srv, "left_older.png", "")
 	newer := insertRawImage(t, srv, "left_newer.png", "")
 
-	mustExec(t, srv.db().Write, `UPDATE images SET file_size = 100 WHERE id = ?`, older)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_size = 900 WHERE id = ?`, newer)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_size = 100 WHERE id = ?`, older)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_size = 900 WHERE id = ?`, newer)
 	none := gallery.NewCeiling("", cx)
 
-	queueTagRow(t, srv.db(), older, newer, 3, relations.SourcePhash, 0)
+	queueTagRow(t, srv.Db(), older, newer, 3, phash.SourcePhash, 0)
 	phashPair, _ := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if phashPair.LeftID != newer {
 		t.Fatalf("phash pair left = %d, want the bigger file %d", phashPair.LeftID, newer)
@@ -500,8 +501,8 @@ func TestSessionLoadNextPair_LeftSlotBySource(t *testing.T) {
 		t.Error("a phash row reported itself as tag-sourced")
 	}
 
-	mustExec(t, srv.db().Write, `DELETE FROM potential_relation_pairs`)
-	queueTagRow(t, srv.db(), older, newer, 18, corerelations.SourceTags, 0.91)
+	mustExec(t, srv.Db().Write, `DELETE FROM potential_relation_pairs`)
+	queueTagRow(t, srv.Db(), older, newer, 18, relations.SourceTags, 0.91)
 	tagPair, _ := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if tagPair.LeftID != older {
 		t.Fatalf("tag pair left = %d, want the older image %d", tagPair.LeftID, older)
@@ -516,15 +517,15 @@ func TestSessionLoadNextPair_LeftSlotBySource(t *testing.T) {
 
 func TestSessionLoadNextPair_DetectorScope(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := insertRawImage(t, srv, "det_a.png", "")
 	b := insertRawImage(t, srv, "det_b.png", "")
 	c := insertRawImage(t, srv, "det_c.png", "")
 	d := insertRawImage(t, srv, "det_d.png", "")
-	queueTagRow(t, srv.db(), a, b, 3, relations.SourcePhash, 0)
-	queueTagRow(t, srv.db(), a, c, 18, corerelations.SourceTags, 0.9)
-	queueTagRow(t, srv.db(), a, d, 4, corerelations.SourceBoth, 0.9)
-	queueTagRow(t, srv.db(), b, c, 0, corerelations.SourceReview, 0)
+	queueTagRow(t, srv.Db(), a, b, 3, phash.SourcePhash, 0)
+	queueTagRow(t, srv.Db(), a, c, 18, relations.SourceTags, 0.9)
+	queueTagRow(t, srv.Db(), a, d, 4, relations.SourceBoth, 0.9)
+	queueTagRow(t, srv.Db(), b, c, 0, relations.SourceReview, 0)
 	none := gallery.NewCeiling("", cx)
 
 	for _, tc := range []struct {
@@ -549,7 +550,7 @@ func TestSessionLoadNextPair_DetectorScope(t *testing.T) {
 
 func insertBareImage(t *testing.T, srv *Server, path, ftype, sha string) int64 {
 	t.Helper()
-	id, _ := mustExec(t, srv.db().Write,
+	id, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO images (canonical_path, file_type, file_size, sha256, ingested_at)
 		 VALUES (?, ?, 1024, ?, datetime('now'))`,
 		path, ftype, sha).LastInsertId()
@@ -560,14 +561,14 @@ func TestLoadCompareFacts_ReadsTheImageRows(t *testing.T) {
 	srv := newTestServer(t)
 	a := insertBareImage(t, srv, "/tmp/facts_a.PNG", "png", "sha_facts_a")
 	b := insertBareImage(t, srv, "/tmp/facts_b", "jpeg", "sha_facts_b")
-	mustExec(t, srv.db().Write, `UPDATE images SET width = 640, height = 480, file_size = 4096, ingested_at = '2026-03-04T12:00:00Z', series = 'saga' WHERE id = ?`, a)
+	mustExec(t, srv.Db().Write, `UPDATE images SET width = 640, height = 480, file_size = 4096, ingested_at = '2026-03-04T12:00:00Z', series = 'saga' WHERE id = ?`, a)
 
-	left, right, err := loadCompareFacts(srv.active(), a, b)
+	left, right, err := web.LoadCompareFacts(srv.Active(), a, b)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := relationCompareFacts{ImageID: a, ResolutionW: 640, ResolutionH: 480, FileSize: 4096, Path: "/tmp/facts_a.PNG",
-		AddedAt: humanISODate("2026-03-04T12:00:00Z"), Format: ".png", Collection: "saga"}
+	want := web.RelationCompareFacts{ImageID: a, ResolutionW: 640, ResolutionH: 480, FileSize: 4096, Path: "/tmp/facts_a.PNG",
+		AddedAt: web.HumanISODate("2026-03-04T12:00:00Z"), Format: ".png", Collection: "saga"}
 	if left.ImageID != want.ImageID || left.ResolutionW != want.ResolutionW || left.ResolutionH != want.ResolutionH ||
 		left.FileSize != want.FileSize || left.Path != want.Path || left.AddedAt != want.AddedAt || left.Format != want.Format || left.Collection != want.Collection ||
 		left.PageCount != want.PageCount {
@@ -584,10 +585,10 @@ func TestSessionPage_PageCountRowMarksTheLongerArchiveOnly(t *testing.T) {
 	short := insertBareImage(t, srv, "/tmp/pages_short.cbz", "cbz", "sha_pages_short")
 	long := insertBareImage(t, srv, "/tmp/pages_long.cbz", "cbz", "sha_pages_long")
 	still := insertBareImage(t, srv, "/tmp/pages_still.png", "png", "sha_pages_still")
-	mustExec(t, srv.db().Write, `UPDATE images SET page_count = 24 WHERE id = ?`, short)
-	mustExec(t, srv.db().Write, `UPDATE images SET page_count = 31 WHERE id = ?`, long)
-	queueRow(t, srv.db(), short, long, 3)
-	queueRow(t, srv.db(), short, still, 3)
+	mustExec(t, srv.Db().Write, `UPDATE images SET page_count = 24 WHERE id = ?`, short)
+	mustExec(t, srv.Db().Write, `UPDATE images SET page_count = 31 WHERE id = ?`, long)
+	queueRow(t, srv.Db(), short, long, 3)
+	queueRow(t, srv.Db(), short, still, 3)
 
 	pageRow := func(a, b int64) string {
 		body := mustGetBody(t, srv, "/relations/session?a="+strconv.FormatInt(a, 10)+"&b="+strconv.FormatInt(b, 10))
@@ -612,20 +613,20 @@ func TestLoadCompareFacts_CapsEachSidesUniqueTagsOnItsOwn(t *testing.T) {
 	srv := newTestServer(t)
 	a := insertBareImage(t, srv, "/tmp/delta_a.png", "png", "sha_delta_a")
 	b := insertBareImage(t, srv, "/tmp/delta_b.png", "png", "sha_delta_b")
-	general := srv.active().GeneralCategoryID
+	general := srv.Active().GeneralCategoryID
 	for _, side := range []struct {
 		prefix string
 		n      int
 		image  int64
 	}{{"aa_", 210, a}, {"zz_", 3, b}} {
-		mustExec(t, srv.db().Write, `
+		mustExec(t, srv.Db().Write, `
 			INSERT INTO tags (name, category_id)
 			WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
 			SELECT printf('%s%03d', ?, i), ? FROM n`, side.n, side.prefix, general)
-		mustExec(t, srv.db().Write, `INSERT INTO image_tags (image_id, tag_id) SELECT ?, id FROM tags WHERE name LIKE ? || '%'`, side.image, side.prefix)
+		mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id) SELECT ?, id FROM tags WHERE name LIKE ? || '%'`, side.image, side.prefix)
 	}
 
-	left, right, err := loadCompareFacts(srv.active(), a, b)
+	left, right, err := web.LoadCompareFacts(srv.Active(), a, b)
 	if err != nil {
 		t.Fatal(err)
 	}

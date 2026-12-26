@@ -49,7 +49,7 @@ type eventsCall struct {
 
 func readEventsCall(r *http.Request) (eventsCall, error) {
 	q := r.URL.Query()
-	c := eventsCall{gallery: cmp.Or(strings.TrimSpace(q.Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery"))), logID: q.Get("log_id")}
+	c := eventsCall{gallery: cmp.Or(strings.TrimSpace(q.Get("gallery")), strings.TrimSpace(r.Header.Get(GalleryHeader))), logID: q.Get("log_id")}
 	if c.gallery == "" {
 		return c, fmt.Errorf("gallery is required")
 	}

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/core/web"
 	webFS "github.com/monbooru/monbooru/web"
 	"github.com/monbooru/moncore/theme"
 	"github.com/monbooru/moncore/webui"
@@ -428,13 +429,6 @@ func TestThemeSwitchPersistsAndRefuses(t *testing.T) {
 }
 
 func TestThemeVarsAreTheSheetsContract(t *testing.T) {
-	read := func(path string) string {
-		b, err := fs.ReadFile(webFS.FS, path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
 	decls := func(css string) []string {
 		var out []string
 		for _, m := range regexp.MustCompile(`(--[a-z0-9-]+)\s*:`).FindAllStringSubmatch(css, -1) {
@@ -478,12 +472,18 @@ func TestThemeVarsAreTheSheetsContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	setters := string(script) + string(shared)
-	_ = fs.WalkDir(webFS.FS, "templates", func(path string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			setters += read(path)
+	for _, fsys := range []fs.FS{web.FS, webFS.FS} {
+		if err := fs.WalkDir(fsys, "templates", func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := fs.ReadFile(fsys, path)
+			setters += string(b)
+			return err
+		}); err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	})
+	}
 	for _, m := range regexp.MustCompile(`(--[a-z0-9-]+)['"]?\s*[:,]`).FindAllStringSubmatch(setters, -1) {
 		defined[m[1]] = true
 	}
@@ -498,7 +498,7 @@ func TestThemeVarsAreTheSheetsContract(t *testing.T) {
 		}
 	}
 
-	schema, err := os.ReadFile("../db/schema.sql")
+	schema, err := os.ReadFile("../appdb/schema.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -553,7 +553,7 @@ func TestEmptyGalleryStatesPickTheirFace(t *testing.T) {
 	b = body("/?q=inbox:true")
 	wantIn(t, b, `src="/static/mascot-sleep.png"`)
 	wantIn(t, b, "Inbox zero.")
-	srv.active().Degraded = true
+	srv.Active().Degraded = true
 	b = body("/")
 	wantIn(t, b, `src="/static/mascot-panic.png"`)
 	if strings.Contains(b, "empty-gallery-hint") {
@@ -563,11 +563,11 @@ func TestEmptyGalleryStatesPickTheirFace(t *testing.T) {
 
 func TestRunningJobShowsTheSparkleHead(t *testing.T) {
 	srv := newTestServer(t)
-	mustStartJob(t, srv.jobs, "sync")
+	mustStartJob(t, srv.Jobs, "sync")
 	b := do(srv, "GET", "/internal/job/status").Body.String()
 	wantIn(t, b, `src="/static/mascot-sparkle-head.png" alt="" class="job-mascot"`)
 	wantIn(t, b, `class="job-spin"`)
-	srv.jobs.Complete("3 added")
+	srv.Jobs.Complete("3 added")
 	b = do(srv, "GET", "/internal/job/status").Body.String()
 	wantIn(t, b, "✓ 3 added</span>")
 	if strings.Contains(b, "job-mascot") {
@@ -575,8 +575,8 @@ func TestRunningJobShowsTheSparkleHead(t *testing.T) {
 	}
 	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
 	srv.cfg.Server.Theme = "plain"
-	mustStartJob(t, srv.jobs, "sync")
-	defer srv.jobs.Complete("")
+	mustStartJob(t, srv.Jobs, "sync")
+	defer srv.Jobs.Complete("")
 	if b := do(srv, "GET", "/internal/job/status").Body.String(); strings.Contains(b, "job-mascot") {
 		t.Error("a theme without drawings shows the sparkle head")
 	}

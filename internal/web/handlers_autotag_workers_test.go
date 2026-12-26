@@ -72,7 +72,7 @@ func TestAJobOnTheTickedWorkersLeavesTheOthersAlone(t *testing.T) {
 			tagged[name] = n
 		}
 	}
-	if st, want := srv.jobs.Get(), "auto-tagged 4 images"+(tagger.Result{Tagged: tagged}).Shares(); st == nil || st.Summary != want {
+	if st, want := srv.Jobs.Get(), "auto-tagged 4 images"+(tagger.Result{Tagged: tagged}).Shares(); st == nil || st.Summary != want {
 		t.Errorf("job = %+v, want %q", st, want)
 	}
 }
@@ -155,7 +155,7 @@ func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
 	addr := tagger.CurrentPool().Workers()[0].URL
 	pending := workerOffer(t, srv, p, "rented")
 	approved := workerOffer(t, srv, p, "rented-too")
-	srv.answer.Pairs.SetState(approved, pair.Approved)
+	srv.Answer.Pairs.SetState(approved, pair.Approved)
 	other := workerOffer(t, srv, p, "laptop")
 	for _, name := range []string{"rented", "rented-too"} {
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {addr}, "token": {"tok"}})
@@ -164,11 +164,11 @@ func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
 		}
 	}
 	for _, id := range []string{pending, approved} {
-		if _, ok := srv.answer.Pairs.Get(id); ok {
+		if _, ok := srv.Answer.Pairs.Get(id); ok {
 			t.Errorf("request %s is still there", id)
 		}
 	}
-	if _, ok := srv.answer.Pairs.Get(other); !ok {
+	if _, ok := srv.Answer.Pairs.Get(other); !ok {
 		t.Error("the offer under another name was dropped")
 	}
 }
@@ -197,7 +197,7 @@ func TestAnOnDemandWorkerShowsAsleepAndIsOfferedUnticked(t *testing.T) {
 	w := postHTMXForm(t, srv, "/internal/autotag", url.Values{"scope": {"selection"}, "ids": {id}, "workers": {"rented"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if msg := srv.jobs.Get().Summary; !strings.Contains(msg, "(rented 1) in ") || !strings.HasSuffix(msg, " s") {
+	if msg := srv.Jobs.Get().Summary; !strings.Contains(msg, "(rented 1) in ") || !strings.HasSuffix(msg, " s") {
 		t.Errorf("the job on a started worker ended on %q, want its time", msg)
 	}
 }
@@ -235,7 +235,7 @@ func TestTheImagePageOffersWorkersOnceOneIsOnDemand(t *testing.T) {
 
 	mustCode(t, postHTMXForm(t, srv, page+"/autotag", url.Values{"workers": {"rented"}}), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if msg := srv.jobs.Get().Summary; !strings.HasPrefix(msg, "auto-tagged image #") || !strings.Contains(msg, " in ") {
+	if msg := srv.Jobs.Get().Summary; !strings.HasPrefix(msg, "auto-tagged image #") || !strings.Contains(msg, " in ") {
 		t.Errorf("the job on a started worker ended on %q, want its time", msg)
 	}
 }
@@ -267,7 +267,7 @@ func TestAnImageJobLeavesOutATaggerOnlyAnUntickedOnDemandWorkerHolds(t *testing.
 		mustCode(t, postHTMXForm(t, srv, post, c.form), c.code)
 		awaitJobsDrain(t, srv)
 		var got string
-		if err := srv.active().DB.Read.QueryRow(`SELECT COALESCE(group_concat(tagger_name), '') FROM (SELECT tagger_name FROM image_tagger_runs ORDER BY 1)`).Scan(&got); err != nil {
+		if err := srv.Active().DB.Read.QueryRow(`SELECT COALESCE(group_concat(tagger_name), '') FROM (SELECT tagger_name FROM image_tagger_runs ORDER BY 1)`).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
 		if got != c.read {

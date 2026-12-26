@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/jobs"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func transferRequest(target string, extra url.Values) *http.Request {
@@ -28,7 +28,7 @@ func transferRequest(target string, extra url.Values) *http.Request {
 
 func TestTransferTarget_Rejections(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	srv.get("stock").Degraded = true
+	srv.Get("stock").Degraded = true
 	cases := []struct{ name, target, wantMsg string }{
 		{"empty", "", "Pick a target gallery."},
 		{"same_gallery", "default", "must be a different gallery"},
@@ -38,7 +38,7 @@ func TestTransferTarget_Rejections(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			if _, _, ok := srv.transferTarget(w, transferRequest(tc.target, nil)); ok {
+			if _, _, ok := srv.TransferTarget(w, transferRequest(tc.target, nil)); ok {
 				t.Fatalf("target %q should be rejected", tc.target)
 			}
 			wantCode(t, w, http.StatusBadRequest)
@@ -50,7 +50,7 @@ func TestTransferTarget_Rejections(t *testing.T) {
 func TestTransferTarget_AcceptsLiveOtherGallery(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	w := httptest.NewRecorder()
-	dst, removeAfter, ok := srv.transferTarget(w, transferRequest("stock", url.Values{"remove_after": {"1"}}))
+	dst, removeAfter, ok := srv.TransferTarget(w, transferRequest("stock", url.Values{"remove_after": {"1"}}))
 	if !ok {
 		t.Fatalf("a live other gallery should be accepted: %s", w.Body.String())
 	}
@@ -64,32 +64,32 @@ func TestTransferTarget_AcceptsLiveOtherGallery(t *testing.T) {
 
 func TestRunBatchTransfer_IsolatesFailures(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	src, dst := srv.get("default"), srv.get("stock")
+	src, dst := srv.Get("default"), srv.Get("stock")
 	good := seedRichImage(t, src)
 
-	mustStartJob(t, srv.jobs, jobs.JobTypeTransfer)
+	mustStartJob(t, srv.Jobs, jobs.JobTypeTransfer)
 
-	srv.runBatchTransfer([]int64{good.ID, 999999}, dst, false)
+	srv.RunBatchTransfer([]int64{good.ID, 999999}, dst, false)
 
 	n := countRows(t, dst.DB, "images WHERE sha256 = ?", good.SHA256)
 	if n != 1 {
 		t.Errorf("good image landed %d times, want 1", n)
 	}
-	if s := srv.jobs.Get().Summary; !strings.Contains(s, "Transferred 1") || !strings.Contains(s, "1 failed") {
+	if s := srv.Jobs.Get().Summary; !strings.Contains(s, "Transferred 1") || !strings.Contains(s, "1 failed") {
 		t.Errorf("summary = %q, want one transferred and one failed", s)
 	}
 }
 
 func TestRunBatchTransfer_Cancellation(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	src, dst := srv.get("default"), srv.get("stock")
+	src, dst := srv.Get("default"), srv.Get("stock")
 	good := seedRichImage(t, src)
 
-	mustStartJob(t, srv.jobs, jobs.JobTypeTransfer)
-	srv.jobs.Cancel()
-	srv.runBatchTransfer([]int64{good.ID}, dst, false)
+	mustStartJob(t, srv.Jobs, jobs.JobTypeTransfer)
+	srv.Jobs.Cancel()
+	srv.RunBatchTransfer([]int64{good.ID}, dst, false)
 
-	if s := srv.jobs.Get().Summary; !strings.Contains(s, "cancelled") {
+	if s := srv.Jobs.Get().Summary; !strings.Contains(s, "cancelled") {
 		t.Errorf("summary = %q, want a cancelled report", s)
 	}
 	n := countRows(t, dst.DB, "images WHERE sha256 = ?", good.SHA256)
@@ -98,7 +98,7 @@ func TestRunBatchTransfer_Cancellation(t *testing.T) {
 	}
 }
 
-func seedRichImage(t *testing.T, cx *coregallery.Gallery) *item.Image {
+func seedRichImage(t *testing.T, cx *gallery.Gallery) *item.Image {
 	t.Helper()
 	p := filepath.Join(cx.GalleryPath, "sub", "seed.png")
 	mustMkdirAll(t, filepath.Dir(p), 0o755)
@@ -122,17 +122,17 @@ func seedRichImage(t *testing.T, cx *coregallery.Gallery) *item.Image {
 	if _, err := cx.TagSvc.AddTagsToImageFromTaggerConf(img.ID, []int64{srcTag.ID}, nil, false, "danbooru"); err != nil {
 		t.Fatalf("add source tag: %v", err)
 	}
-	if err := gallery.AddSourceMembership(cx.DB, img.ID, "danbooru", "123", "https://example.test/posts/123"); err != nil {
+	if err := picture.AddSourceMembership(cx.DB, img.ID, "danbooru", "123", "https://example.test/posts/123"); err != nil {
 		t.Fatalf("add source: %v", err)
 	}
-	if err := gallery.SetSourceCommentary(cx.DB, img.ID, "danbooru", "123", "artist words"); err != nil {
+	if err := picture.SetSourceCommentary(cx.DB, img.ID, "danbooru", "123", "artist words"); err != nil {
 		t.Fatalf("set commentary: %v", err)
 	}
-	if err := gallery.ReplaceSourceAnnotations(cx.DB, img.ID, "danbooru", "123",
+	if err := picture.ReplaceSourceAnnotations(cx.DB, img.ID, "danbooru", "123",
 		[]models.Annotation{{Site: "danbooru", PostID: "123", X: 1, Y: 2, W: 3, H: 4, Body: "a box"}}); err != nil {
 		t.Fatalf("annotations: %v", err)
 	}
-	if err := gallery.AddManualAnnotation(cx.DB, img.ID, 5, 6, 7, 8, "my box"); err != nil {
+	if err := picture.AddManualAnnotation(cx.DB, img.ID, 5, 6, 7, 8, "my box"); err != nil {
 		t.Fatalf("manual annotation: %v", err)
 	}
 	mustExec(t, cx.DB.Write, `UPDATE images SET note = 'mynote', is_favorited = 1, is_inbox = 0 WHERE id = ?`, img.ID)

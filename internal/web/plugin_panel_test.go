@@ -36,8 +36,8 @@ func panelURL(id int64) string {
 func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
-	sha := shaOf(t, srv.active(), id)
-	if _, err := srv.tagSvc().GetOrCreateTag("known_tag", 1); err != nil {
+	sha := shaOf(t, srv.Active(), id)
+	if _, err := srv.TagSvc().GetOrCreateTag("known_tag", 1); err != nil {
 		t.Fatal(err)
 	}
 	f := addFakePlugin(t, srv, "quality", boxSlot)
@@ -93,7 +93,7 @@ func TestAPanelThatFailsSaysSoOnThePageAndTheRow(t *testing.T) {
 	id := seedImage(t, srv, "a.png", 8, 8)
 	f := addFakePlugin(t, srv, "quality", boxSlot)
 	fault := func() string {
-		f, _ := srv.peers.Fault("quality")
+		f, _ := srv.Peers.Fault("quality")
 		return f.Call + ": " + f.Text
 	}
 
@@ -142,7 +142,7 @@ func TestAPanelRequestHoldsNoGalleryLock(t *testing.T) {
 	go func() { do(srv, "GET", panelURL(id)); close(done) }()
 	<-asked
 	locked := make(chan struct{})
-	go func() { srv.set.Lock(); srv.set.Unlock(); close(locked) }() //nolint:staticcheck // only whether it can be had
+	go func() { srv.Set.Lock(); srv.Set.Unlock(); close(locked) }() //nolint:staticcheck // only whether it can be had
 	select {
 	case <-locked:
 	case <-time.After(time.Second):
@@ -175,7 +175,7 @@ func TestAPanelIsAskedForByItsOwnPageAlone(t *testing.T) {
 func TestAPanelHidesImagesAboveTheViewersCeiling(t *testing.T) {
 	srv := newTestServer(t)
 	id, hidden := seedImage(t, srv, "a.png", 8, 8), seedImage(t, srv, "b.png", 9, 9)
-	mustExec(t, srv.db().Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, created_at)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, created_at)
 		SELECT ?, t.id, 0, datetime('now') FROM tags t JOIN tag_categories c ON c.id = t.category_id WHERE c.name = 'rating' AND t.name = 'explicit'`, hidden)
 	f := addFakePlugin(t, srv, "quality", boxSlot)
 	answerWith(f, http.StatusOK, `{"blocks":[{"images":[`+strconv.FormatInt(id, 10)+`,`+strconv.FormatInt(hidden, 10)+`]}]}`)

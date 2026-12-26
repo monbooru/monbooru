@@ -12,7 +12,7 @@ import (
 
 func TestRejectTagsPost_RejectsNamesAndTheListingShowsThem(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	mustTag(t, cx.TagSvc, "watermark", general)
 
@@ -39,7 +39,7 @@ func TestRejectTagsPost_RejectsNamesAndTheListingShowsThem(t *testing.T) {
 
 func TestRejectTagsPost_RefusesWhatCannotBeRejected(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	target := mustTag(t, cx.TagSvc, "target", general)
 	if _, err := cx.TagSvc.CreateAlias("spelling", general, target.ID); err != nil {
@@ -53,7 +53,7 @@ func TestRejectTagsPost_RefusesWhatCannotBeRejected(t *testing.T) {
 
 func TestRejectAndUnrejectTagPost(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	tag := mustTag(t, cx.TagSvc, "watermark", general)
 
@@ -81,7 +81,7 @@ func TestRejectAndUnrejectTagPost(t *testing.T) {
 
 func TestDeleteTagsSearchPost_WithRejectKeepsTheNamesOut(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	a := mustTag(t, cx.TagSvc, "aaa", general)
 	b := mustTag(t, cx.TagSvc, "bbb", general)
@@ -103,7 +103,7 @@ func TestDeleteTagsSearchPost_WithRejectKeepsTheNamesOut(t *testing.T) {
 
 func TestAddTagToImage_ARejectedNameIsRefusedWithAnUnrejectLink(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	rejected, err := cx.TagSvc.RejectTagName("watermark", cx.GeneralCategoryID)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +124,7 @@ func TestAddTagToImage_ARejectedNameIsRefusedWithAnUnrejectLink(t *testing.T) {
 
 func TestDeleteAndRejectRefusalsAnswerAFetchInPlainText(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	target := mustTag(t, cx.TagSvc, "target_tag", general)
 	alias, err := cx.TagSvc.CreateAlias("alias_tag", general, target.ID)

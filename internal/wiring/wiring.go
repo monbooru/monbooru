@@ -6,17 +6,16 @@ import (
 	"mime"
 	"sync"
 
-	corelibrary "github.com/monbooru/monbooru/internal/core/library"
+	"github.com/monbooru/monbooru/internal/appdb"
+	"github.com/monbooru/monbooru/internal/core/library"
 	"github.com/monbooru/monbooru/internal/core/plugins"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/galleryext"
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/galleryio/compatibility"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/searchkw"
+	"github.com/monbooru/monbooru/internal/phash"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monbooru/internal/searchkeys"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monwire"
@@ -27,18 +26,18 @@ import (
 var Monbooru = sync.OnceFunc(func() {
 	doc := galleryio.Document()
 	doc.Providers = compatibility.Providers()
-	corelibrary.Wire(corelibrary.App{
-		DB:         db.App(),
+	library.Wire(library.App{
+		DB:         appdb.App(),
 		FileTypes:  models.FileTypes,
-		Medium:     gallery.Medium(),
+		Medium:     picture.Medium(),
 		ImageRow:   models.PictureRow,
-		Extension:  library.NewExtension,
+		Extension:  galleryext.NewExtension,
 		Document:   doc,
-		KeyWords:   searchkw.Words,
-		KeyOrder:   searchkw.Order,
-		Keys:       search.Keys(),
+		KeyWords:   searchkeys.Words,
+		KeyOrder:   searchkeys.Order,
+		Keys:       searchkeys.Keys(),
 		AutoTagged: tags.StampAutoTaggedAt,
-		Relations:  relations.App(),
+		Relations:  phash.App(),
 	})
 	plugins.Wire(plugins.App{Host: plugin.Monbooru, Companion: companion})
 	mimeTypes()

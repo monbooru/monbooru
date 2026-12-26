@@ -25,7 +25,7 @@ import (
 
 const Name = "textapp"
 
-var Levels = []string{"everyone", "teen", "adult"}
+var Levels = []string{"kids", "older", "mature"}
 
 // Text is the medium's part of an item.
 type Text struct {
@@ -75,14 +75,14 @@ func afterSchema(b *db.Bootstrapper) {
 		('general', '#3d90e3', 1), ('rating', '#996666', 1), ('author', '#cc0000', 1)`)
 	b.Exec("seed the ratings", `INSERT OR IGNORE INTO tags (name, category_id)
 		SELECT v.name, (SELECT id FROM tag_categories WHERE name = 'rating')
-		FROM (SELECT 'everyone' AS name UNION ALL SELECT 'teen' UNION ALL SELECT 'adult') v`)
+		FROM (SELECT 'kids' AS name UNION ALL SELECT 'older' UNION ALL SELECT 'mature') v`)
 	b.EnsureColumn("images", "title", `ALTER TABLE images ADD COLUMN title TEXT NOT NULL DEFAULT ''`)
 	b.EnsureColumn("images", "author", `ALTER TABLE images ADD COLUMN author TEXT NOT NULL DEFAULT ''`)
 }
 
 func ratingRank(imageIDCol string) string {
 	return `COALESCE((
-				SELECT MAX(CASE t.name WHEN 'everyone' THEN 0 WHEN 'teen' THEN 1 WHEN 'adult' THEN 2 ELSE -1 END)
+				SELECT MAX(CASE t.name WHEN 'kids' THEN 0 WHEN 'older' THEN 1 WHEN 'mature' THEN 2 ELSE -1 END)
 				FROM image_tags it
 				JOIN tags t ON t.id = it.tag_id
 				JOIN tag_categories tc ON tc.id = t.category_id

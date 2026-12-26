@@ -7,7 +7,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
@@ -17,12 +17,12 @@ func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	cx := s.active()
+	cx := s.Active()
 	if cx == nil || cx.Degraded {
 		shell.FlashStatus(w, http.StatusServiceUnavailable, "Slideshow unavailable: gallery path is unreadable.")
 		return
 	}
-	ids, ok := s.resolveBatchScope(w, r, "slideshow", true)
+	ids, ok := s.ResolveBatchScope(w, r, "slideshow", true)
 	if !ok {
 		return
 	}
@@ -52,12 +52,12 @@ func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		play = append(play, id)
-		if gallery.IsVideoType(ft) {
+		if picture.IsVideoType(ft) {
 			videos = append(videos, id)
 		}
 	}
 	start = max(min(start, len(play)-1), 0)
-	silent, err := gallery.SilentVideos(cx.DB, videos)
+	silent, err := picture.SilentVideos(cx.DB, videos)
 	if err != nil {
 		logx.Errorf("slideshow: %v", err)
 		shell.FlashStatus(w, http.StatusInternalServerError, "Search error.")

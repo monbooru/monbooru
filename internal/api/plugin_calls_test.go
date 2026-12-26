@@ -152,7 +152,7 @@ func TestTheCallsToAPluginAreTheOnesTheCodeMakes(t *testing.T) {
 		}
 	}
 	for _, slot := range plugins.Providers {
-		if !slices.Contains(plugin.Monbooru.Slots(), slot) {
+		if !slices.Contains(plugin.Monbooru.SlotNames(), slot) {
 			t.Errorf("%s is no slot", slot)
 		}
 	}

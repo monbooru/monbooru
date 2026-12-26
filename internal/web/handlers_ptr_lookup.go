@@ -16,7 +16,7 @@ import (
 )
 
 func (s *Server) ptrLookupSearchPost(w http.ResponseWriter, r *http.Request) {
-	s.startTagScopeRun(w, r, func(ids []int64) { s.ml.PTRTagSweep(s.tagSvc(), ids, "") })
+	s.StartTagScopeRun(w, r, func(ids []int64) { s.ml.PTRTagSweep(s.TagSvc(), ids, "") })
 }
 
 func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +26,7 @@ func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
 	}
 	as := strings.TrimSpace(r.FormValue("as"))
 	if as != "" {
-		form, ok := s.tagSvc().NormalizeForm(as)
+		form, ok := s.TagSvc().NormalizeForm(as)
 		if !ok {
 			http.Error(w, "not a tag name", http.StatusBadRequest)
 			return
@@ -38,11 +38,11 @@ func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not a tag name", http.StatusBadRequest)
 		return
 	}
-	if !s.startJob(w, jobs.JobTypeTag) {
+	if !s.StartJob(w, jobs.JobTypeTag) {
 		return
 	}
-	svc := s.tagSvc()
-	s.goJobWork(jobs.JobTypeTag, func(context.Context) {
+	svc := s.TagSvc()
+	s.GoJobWork(jobs.JobTypeTag, func(context.Context) {
 		if merge {
 			s.ml.PTRMergeSweep(svc, id, as)
 		} else {
@@ -247,7 +247,7 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := map[string]any{"TagID": id, "TagName": tag.Name}
-	spelling, ok := s.tagSvc().NormalizeForm(r.URL.Query().Get("as"))
+	spelling, ok := s.TagSvc().NormalizeForm(r.URL.Query().Get("as"))
 	if !ok {
 		data["Err"] = "not a tag name"
 		s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
@@ -269,7 +269,7 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	data["TagForm"] = tagForm
-	found, err := monloader.LookupGroups(s.tagSvc, id, tagForm, spelling, info)
+	found, err := monloader.LookupGroups(s.TagSvc, id, tagForm, spelling, info)
 	if err != nil {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
@@ -300,7 +300,7 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	data["Ideal"] = info.Ideal
 	data["SpellingColor"] = color(spelling)
 	data["IdealColor"] = color(info.Ideal)
-	local := monloader.LookupLocalStatus(s.tagSvc, id, tagForm, spelling)
+	local := monloader.LookupLocalStatus(s.TagSvc, id, tagForm, spelling)
 	data["LocalStatus"], data["CanAlias"] = ptrLookupStatusText(local), local.Adds
 	data["Groups"] = groups
 	data["AliasAdds"] = aliasAdds

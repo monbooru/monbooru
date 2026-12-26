@@ -466,7 +466,7 @@ func TestRevokingAPluginTokenRemovesItsPairing(t *testing.T) {
 
 	body := revokeToken(srv, tok.ID)
 
-	if srv.pairedWith("relay") {
+	if srv.PairedWith("relay") {
 		t.Error("the token outlived its revoke")
 	}
 	if teardown != "Bearer sek" {
@@ -499,12 +499,12 @@ func TestRemovingAPairingTellsNoPeerWhenTheSaveFails(t *testing.T) {
 				body = revokeToken(srv, tok.ID)
 			} else {
 				w := httptest.NewRecorder()
-				srv.pluginPairRemove(w, pluginRemoveRequest(app))
+				srv.PluginPairRemove(w, pluginRemoveRequest(app))
 				body = w.Body.String()
 			}
 			stub.Close()
 
-			if !srv.pairedWith(app) {
+			if !srv.PairedWith(app) {
 				t.Errorf("%s %s: the pairing went with an unsaved change", route, app)
 			}
 			if told.Load() {
@@ -525,7 +525,7 @@ func TestRevokingAPeerWithNoPeerToken(t *testing.T) {
 
 	body := revokeToken(srv, tok.ID)
 
-	if srv.pairedWith("script") {
+	if srv.PairedWith("script") {
 		t.Errorf("the token outlived its revoke: %s", body)
 	}
 	wantIn(t, body, "script pairing removed")
@@ -540,7 +540,7 @@ func TestRevokingTheMonloaderTokenWarnsWhenUnreachable(t *testing.T) {
 
 	body := revokeToken(srv, tok.ID)
 
-	if srv.pairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
+	if srv.PairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
 		t.Errorf("the monloader pairing outlived its revoke: %+v", srv.cfg.Monloader)
 	}
 	wantIn(t, body, "could not reach monloader")

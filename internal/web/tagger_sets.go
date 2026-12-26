@@ -57,7 +57,7 @@ func (s *Server) taggerSetsFile() string { return filepath.Join(s.dataPath(), "t
 // caller with an answer in hand and no need of a fresh one takes it rather than
 // wait.
 func (s *Server) taggerSets(fresh bool) (rules []loader.TaggerRule, kept bool) {
-	if s.ml == nil || !s.pairedWith(monloader.App) {
+	if s.ml == nil || !s.PairedWith(monloader.App) {
 		return nil, false
 	}
 	file := s.taggerSetsFile()

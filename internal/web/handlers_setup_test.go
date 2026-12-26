@@ -155,7 +155,7 @@ func TestSetupRepointsTheGalleryAndClearsTheGate(t *testing.T) {
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 		t.Fatalf("status = %d location = %q: %s", w.Code, w.Header().Get("Location"), w.Body.String())
 	}
-	if got := srv.active().GalleryPath; got != dir {
+	if got := srv.Active().GalleryPath; got != dir {
 		t.Errorf("gallery path = %q, want %q", got, dir)
 	}
 	if srv.SetupPending() {
@@ -173,10 +173,10 @@ func TestSetupIndexesTheFolderItIsGiven(t *testing.T) {
 	if w := postSetup(srv, "gallery_path="+url.QueryEscape(dir)+"&reach=local"); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
-	if !srv.jobs.WaitIdle(30 * time.Second) {
+	if !srv.Jobs.WaitIdle(30 * time.Second) {
 		t.Fatal("the sync did not end")
 	}
-	if n := countRows(t, srv.db(), "images"); n != 1 {
+	if n := countRows(t, srv.Db(), "images"); n != 1 {
 		t.Errorf("images after setup = %d, want 1", n)
 	}
 }

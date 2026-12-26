@@ -22,8 +22,8 @@ import (
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/worker"
 )
@@ -123,7 +123,7 @@ func RunOn(ctx context.Context, h files.Handle, cfg *config.Config, ids []int64,
 		return Result{}, err
 	}
 	database := h.DB
-	mangaCacheDir := gallery.MangaCacheDir(h.ThumbnailsPath)
+	mangaCacheDir := picture.MangaCacheDir(h.ThumbnailsPath)
 
 	type catRow struct {
 		id   int64
@@ -532,23 +532,23 @@ func inferFrames(ctx context.Context, pool *Pool, only []string, priority string
 
 func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) ([]string, func()) {
 	switch {
-	case gallery.IsVideoType(fileType):
+	case picture.IsVideoType(fileType):
 		positions := []float64{0.10, 0.30, 0.50, 0.70, 0.90}
-		frames, _ := gallery.ExtractVideoFrames(canonPath, os.TempDir(), positions)
+		frames, _ := picture.ExtractVideoFrames(canonPath, os.TempDir(), positions)
 		cleanup := func() {
 			for _, p := range frames {
 				_ = os.Remove(p)
 			}
 		}
 		return frames, cleanup
-	case gallery.IsFFmpegStill(fileType):
-		frame, err := gallery.RenderStillFrame(canonPath, os.TempDir(), gallery.ViewMaxDim)
+	case picture.IsFFmpegStill(fileType):
+		frame, err := picture.RenderStillFrame(canonPath, os.TempDir(), picture.ViewMaxDim)
 		if err != nil {
 			return nil, func() {}
 		}
 		return []string{frame}, func() { _ = os.Remove(frame) }
 	case fileType == models.FileTypeCBZ:
-		archive, err := gallery.OpenManga(canonPath)
+		archive, err := picture.OpenManga(canonPath)
 		if err != nil {
 			logx.Warnf("tagger: open manga %q: %v", canonPath, err)
 			return nil, func() {}
@@ -568,13 +568,13 @@ func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) 
 		}
 		paths := make([]string, 0, pageCount)
 		for i := 1; i <= pageCount; i++ {
-			path, err := gallery.EnsureMangaPageInCache(tempDir, canonPath, imageID, i)
+			path, err := picture.EnsureMangaPageInCache(tempDir, canonPath, imageID, i)
 			if err != nil {
 				logx.Warnf("tagger: extract page %d of %q: %v", i, canonPath, err)
 				continue
 			}
-			if gallery.IsFFmpegStill(item.ExtFileType(path)) {
-				frame, err := gallery.RenderStillFrame(path, tempDir, gallery.ViewMaxDim)
+			if picture.IsFFmpegStill(item.ExtFileType(path)) {
+				frame, err := picture.RenderStillFrame(path, tempDir, picture.ViewMaxDim)
 				if err != nil {
 					logx.Warnf("tagger: render page %d of %q: %v", i, canonPath, err)
 					continue

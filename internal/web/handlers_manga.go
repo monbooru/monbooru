@@ -12,13 +12,14 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
 
 type readerData struct {
-	baseData
+	web.BaseData
 	Image       item.Image
 	Page        int
 	PageCount   int
@@ -29,12 +30,12 @@ type readerData struct {
 }
 
 type pagesGridData struct {
-	baseData
+	web.BaseData
 	Image        item.Image
 	Filename     string
 	PageCount    int
 	LastReadPage int
-	TagSidebar   tagSidebar
+	TagSidebar   web.TagSidebar
 	BackQuery    string
 	BackQS       template.URL
 	BackKVQS     template.URL
@@ -60,7 +61,7 @@ func (s *Server) loadMangaImage(w http.ResponseWriter, r *http.Request) (*item.I
 		s.NotFoundHandler(w, r)
 		return nil, false
 	}
-	img, err := loadImage(r.Context(), s.db(), id)
+	img, err := web.LoadImage(r.Context(), s.Db(), id)
 	if err != nil || img.FileType != models.FileTypeCBZ || img.PageCount == nil || *img.PageCount < 1 {
 		s.NotFoundHandler(w, r)
 		return nil, false
@@ -96,12 +97,12 @@ func (s *Server) readerHandler(w http.ResponseWriter, r *http.Request) {
 	if page < pageCount {
 		next = page + 1
 	}
-	back := parseBackContext(r)
+	back := web.ParseBackContext(r)
 	backToPages := r.URL.Query().Get("from") == "pages"
 	backQS, backKVQS := back.ReaderQS(backToPages)
 
 	data := readerData{
-		baseData:    s.base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Reader - "+s.AppName()),
+		BaseData:    s.Base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Reader - "+s.AppName()),
 		Image:       *img,
 		Page:        page,
 		PageCount:   pageCount,
@@ -119,10 +120,10 @@ func (s *Server) recordReaderPosition(img *item.Image, page, pageCount int) {
 	if page > 1 && page < pageCount {
 		next = page
 	}
-	if next == derefOr(img.LastReadPage) {
+	if next == web.DerefOr(img.LastReadPage) {
 		return
 	}
-	if err := item.SetReadPage(s.db(), img.ID, next); err != nil {
+	if err := item.SetReadPage(s.Db(), img.ID, next); err != nil {
 		logx.Warnf("record reader position for image %d: %v", img.ID, err)
 	}
 }
@@ -132,18 +133,18 @@ func (s *Server) pagesGridHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	back := parseBackContext(r)
+	back := web.ParseBackContext(r)
 	// false: the grid's back link goes to the detail page, not to itself.
 	backQS, backKVQS := back.ReaderQS(false)
-	_, imageTags, _ := s.tagSvc().GetImageTags(img.ID)
-	base := s.base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Pages - "+s.AppName())
+	_, imageTags, _ := s.TagSvc().GetImageTags(img.ID)
+	base := s.Base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Pages - "+s.AppName())
 	data := pagesGridData{
-		baseData:     base,
+		BaseData:     base,
 		Image:        *img,
 		Filename:     filepath.Base(img.CanonicalPath),
 		PageCount:    *img.PageCount,
 		LastReadPage: resumePage(img),
-		TagSidebar:   s.buildTagSidebar(img.ID, tagModePref.read(r), impliedModePref.read(r), imageTags),
+		TagSidebar:   s.BuildTagSidebar(img.ID, s.Pref(web.TagModePref).Read(r), s.Pref(web.ImpliedModePref).Read(r), imageTags),
 		BackQuery:    back.Q,
 		BackQS:       backQS,
 		BackKVQS:     backKVQS,
@@ -166,12 +167,12 @@ func (s *Server) extractMangaPage(w http.ResponseWriter, r *http.Request) {
 		logx.Warnf("extract page %d of image %d: %s: %v", n, img.ID, stage, err)
 		http.Error(w, "Could not extract this page.", http.StatusInternalServerError)
 	}
-	cx := s.active()
+	cx := s.Active()
 	if cx == nil {
 		fail("gallery", fmt.Errorf("no active gallery"))
 		return
 	}
-	writeDir, naming := s.receivedNaming(cx.Name)
+	writeDir, naming := s.ReceivedNaming(cx.Name)
 	destDir, err := cx.Boundary().ResolveSubdir(writeDir)
 	if err != nil {
 		fail("resolve folder", err)

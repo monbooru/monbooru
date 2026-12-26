@@ -88,11 +88,11 @@ func TestATextLibraryAddsTagsSearchesCollectsAndDeletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	teen, err := cx.TagSvc.GetOrCreateTag("teen", rating)
+	older, err := cx.TagSvc.GetOrCreateTag("older", rating)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cx.TagSvc.AddTagToImage(notes, teen.ID, false, nil); err != nil {
+	if err := cx.TagSvc.AddTagToImage(notes, older.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := collections.AddCollectionMembership(cx.DB, tale, "shelf", nil); err != nil {
@@ -107,7 +107,7 @@ func TestATextLibraryAddsTagsSearchesCollectsAndDeletes(t *testing.T) {
 		"fable":                 {tale},
 		"author:bob":            {notes},
 		"-fable author:alice":   nil,
-		"rating:teen":           {notes},
+		"rating:older":          {notes},
 		"collection:shelf":      {tale, notes},
 		"type:text mime:txt":    {tale, notes, byName["untitled.txt"].ID},
 		"folder:notes":          {notes},

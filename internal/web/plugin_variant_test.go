@@ -25,7 +25,7 @@ func variantServer(t *testing.T) (*Server, *fakePlugin, int64) {
 func TestACopyPassesOnItsBytesAndItsTypeAlone(t *testing.T) {
 	srv, f, id := variantServer(t)
 	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
-		if !srv.peers.Wanted("upscale", "default", id) {
+		if !srv.Peers.Wanted("upscale", "default", id) {
 			t.Error("the image is not marked while its copy is asked for")
 		}
 		w.Header().Set("Content-Type", "image/png; charset=binary")
@@ -42,7 +42,7 @@ func TestACopyPassesOnItsBytesAndItsTypeAlone(t *testing.T) {
 	if call := f.last(t); !strings.HasPrefix(call.Path, "/variant/default/") || len(call.Path) != len("/variant/default/")+64 || call.Auth != "Bearer peer-upscale" {
 		t.Errorf("the plugin saw %+v", call)
 	}
-	if !srv.peers.Wanted("upscale", "default", id) || srv.peers.Wanted("upscale", "default", id+1) || srv.peers.Wanted("quality", "default", id) {
+	if !srv.Peers.Wanted("upscale", "default", id) || srv.Peers.Wanted("upscale", "default", id+1) || srv.Peers.Wanted("quality", "default", id) {
 		t.Error("the mark does not stand for this plugin and image until the next request")
 	}
 
@@ -51,7 +51,7 @@ func TestACopyPassesOnItsBytesAndItsTypeAlone(t *testing.T) {
 	if call := f.last(t); call.Method != "DELETE" || !strings.HasPrefix(call.Path, "/variant/default/") {
 		t.Errorf("on leaving the plugin saw %+v", call)
 	}
-	if srv.peers.Wanted("upscale", "default", id) {
+	if srv.Peers.Wanted("upscale", "default", id) {
 		t.Error("the mark outlives the viewer's leaving")
 	}
 }
@@ -96,7 +96,7 @@ func TestACopyRefusedInAPluginsOwnWordsSaysThemMasked(t *testing.T) {
 	if want := "upscale: no worker holds realesrgan-x4 for ***: install it from monloader's Registry"; w.Code != http.StatusBadGateway || strings.TrimSpace(w.Body.String()) != want {
 		t.Errorf("answer = %d %q, want %q", w.Code, w.Body.String(), want)
 	}
-	if f, _ := srv.peers.Fault("upscale"); f.Text != "upscale returned 500 Internal Server Error: no worker holds realesrgan-x4 for ***: install it from monloader's Registry" {
+	if f, _ := srv.Peers.Fault("upscale"); f.Text != "upscale returned 500 Internal Server Error: no worker holds realesrgan-x4 for ***: install it from monloader's Registry" {
 		t.Errorf("the row says %+v", f)
 	}
 }
@@ -109,7 +109,7 @@ func TestACopyIsWaitedForFiveSeconds(t *testing.T) {
 	if took := time.Since(started); took < 4500*time.Millisecond || took > 5700*time.Millisecond {
 		t.Errorf("it waited %s", took)
 	}
-	if f, _ := srv.peers.Fault("upscale"); f.Text != "no answer in time" || f.Call != "copy copy" {
+	if f, _ := srv.Peers.Fault("upscale"); f.Text != "no answer in time" || f.Call != "copy copy" {
 		t.Errorf("the row says %+v", f)
 	}
 }
@@ -120,7 +120,7 @@ func TestACopyIsAskedForByItsOwnPageAlone(t *testing.T) {
 	wantCode(t, do(srv, "GET", strings.Replace(variantURL(id), "default", "other", 1)), http.StatusConflict)
 	wantCode(t, do(srv, "GET", strings.Replace(variantURL(id), "slot=copy", "slot=x", 1)), http.StatusNotFound)
 	wantCode(t, do(srv, "GET", variantURL(9999)), http.StatusNoContent)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_type = 'mp4' WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_type = 'mp4' WHERE id = ?`, id)
 	wantCode(t, do(srv, "GET", variantURL(id)), http.StatusNoContent)
 	if n := len(f.seen()); n != 0 {
 		t.Errorf("%d requests reached the plugin", n)

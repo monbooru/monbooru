@@ -21,7 +21,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monwire/worker"
 	"github.com/monbooru/monwire/worker/workertest"
 )
@@ -198,7 +198,7 @@ func TestRunOn_ExtractsOneArchivePerWorker(t *testing.T) {
 			ids = append(ids, id)
 		}
 		thumbs := t.TempDir()
-		rec := &callRecorder{pageDirs: filepath.Dir(gallery.MangaCacheDir(thumbs))}
+		rec := &callRecorder{pageDirs: filepath.Dir(picture.MangaCacheDir(thumbs))}
 		if err := runScope(t, database, ids, rec, parallel, map[string]int{"stub": 8}, thumbs); err != nil {
 			t.Fatalf("parallel %d: run: %v", parallel, err)
 		}

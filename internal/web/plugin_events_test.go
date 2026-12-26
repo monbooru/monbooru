@@ -20,7 +20,7 @@ const hearsAdded = "contract = 2\ngrants = [\"read\"]\nevents = [\"image.added\"
 
 func TestEventsRoute_ACursorFromBeforeADisableIsGone(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", hearsAdded)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", hearsAdded)
 	bearer := func(n int) string { return "Bearer " + plugintest.WaitRun(t, folder, n).Env["MONBOORU_TOKEN"] }
 	enable(t, srv, "quality")
 	cursor := func(after int64) string { return fmt.Sprintf("gallery=default&after=%d", after) }
@@ -49,9 +49,9 @@ func TestEventsRoute_NoTypesAreAPluginsOwnOrWhateverIsLogged(t *testing.T) {
 	tok, secret := apitoken.New("ci", config.AllScopes)
 	setTokens(srv, []apitoken.Token{tok})
 	made := "Bearer " + secret
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", hearsAdded)
-	deaf := plugintest.Write(t, srv.pluginsDir(), "deaf", readWrite)
-	other := plugintest.Write(t, srv.pluginsDir(), "other", "contract = 2\ngrants = [\"read\"]\nevents = [\"image.deleted\"]\n")
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", hearsAdded)
+	deaf := plugintest.Write(t, srv.PluginsDir(), "deaf", readWrite)
+	other := plugintest.Write(t, srv.PluginsDir(), "other", "contract = 2\ngrants = [\"read\"]\nevents = [\"image.deleted\"]\n")
 	enable(t, srv, "quality")
 	enable(t, srv, "deaf")
 	quality := "Bearer " + plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
@@ -94,7 +94,7 @@ func TestEventsRoute_ARestartOrARenameMakesNoGap(t *testing.T) {
 	query := func(gallery string) string {
 		return fmt.Sprintf("gallery=%s&log_id=%s&after=%d&types=image.added", gallery, cursor.LogID, cursor.Next)
 	}
-	if err := srv.renameGallery("second", "third"); err != nil {
+	if err := srv.RenameGallery("second", "third"); err != nil {
 		t.Fatal(err)
 	}
 	readEvents(t, srv, one, query("third"), http.StatusOK)
@@ -121,14 +121,14 @@ func TestEventTypesFollowPluginsTurnedOnTogether(t *testing.T) {
 		paused := round%2 == 1
 		var wg sync.WaitGroup
 		for i := range events {
-			wg.Go(func() { _ = srv.setPluginPaused(fmt.Sprintf("p%d", i), paused) })
+			wg.Go(func() { _ = srv.SetPluginPaused(fmt.Sprintf("p%d", i), paused) })
 		}
 		wg.Wait()
 		want := len(events)
 		if paused {
 			want = 0
 		}
-		if n := countRows(t, srv.db(), "event_types_on"); n != want {
+		if n := countRows(t, srv.Db(), "event_types_on"); n != want {
 			t.Fatalf("round %d: %d types on, want %d", round, n, want)
 		}
 	}

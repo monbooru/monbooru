@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func TestMarkedWalkerDeleteOne_MissingImage404s(t *testing.T) {
@@ -32,9 +34,9 @@ func TestSha256Walker_PagesALongList(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "canonical.png", 10, 10)
 
-	extra := duplicatesWalkerPageSize + 20
+	extra := web.DuplicatesWalkerPageSize + 20
 	for i := range extra {
-		mustExec(t, srv.db().Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, fmt.Sprintf("/copies/dup-%03d.png", i))
+		mustExec(t, srv.Db().Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, fmt.Sprintf("/copies/dup-%03d.png", i))
 	}
 
 	body := func(path string) string {
@@ -46,14 +48,14 @@ func TestSha256Walker_PagesALongList(t *testing.T) {
 	}
 
 	first := body("/relations/duplicates/sha256")
-	if got := strings.Count(first, `name="path_id"`); got != duplicatesWalkerPageSize {
-		t.Errorf("page 1 rendered %d rows, want %d", got, duplicatesWalkerPageSize)
+	if got := strings.Count(first, `name="path_id"`); got != web.DuplicatesWalkerPageSize {
+		t.Errorf("page 1 rendered %d rows, want %d", got, web.DuplicatesWalkerPageSize)
 	}
 	wantIn(t, first, "Page 1 / 2")
 
 	second := body("/relations/duplicates/sha256?page=2")
-	if got := strings.Count(second, `name="path_id"`); got != extra-duplicatesWalkerPageSize {
-		t.Errorf("page 2 rendered %d rows, want %d", got, extra-duplicatesWalkerPageSize)
+	if got := strings.Count(second, `name="path_id"`); got != extra-web.DuplicatesWalkerPageSize {
+		t.Errorf("page 2 rendered %d rows, want %d", got, extra-web.DuplicatesWalkerPageSize)
 	}
 
 	if clamped := body("/relations/duplicates/sha256?page=99"); !strings.Contains(clamped, "Page 2 / 2") {
@@ -63,14 +65,14 @@ func TestSha256Walker_PagesALongList(t *testing.T) {
 
 func seedAliasCopy(t *testing.T, srv *Server, id int64, name string) (int64, string) {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	path := filepath.Join(cx.GalleryPath, name)
 	original, err := os.ReadFile(canonicalPathOf(t, srv, id))
 	if err != nil {
 		t.Fatal(err)
 	}
 	mustWriteFile(t, path, original, 0o644)
-	pathID, _ := mustExec(t, srv.db().Write,
+	pathID, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, path).LastInsertId()
 	return pathID, path
 }
@@ -78,7 +80,7 @@ func seedAliasCopy(t *testing.T, srv *Server, id int64, name string) (int64, str
 func canonicalPathOf(t *testing.T, srv *Server, id int64) string {
 	t.Helper()
 	var p string
-	if err := srv.db().Read.QueryRow(`SELECT canonical_path FROM images WHERE id = ?`, id).Scan(&p); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT canonical_path FROM images WHERE id = ?`, id).Scan(&p); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -100,7 +102,7 @@ func TestSha256WalkerRemoveOne_DeletesTheDuplicateFile(t *testing.T) {
 	if _, err := os.Stat(canonical); err != nil {
 		t.Errorf("the canonical file went with the duplicate: %v", err)
 	}
-	rows := countRows(t, srv.db(), "image_paths WHERE id = ?", pathID)
+	rows := countRows(t, srv.Db(), "image_paths WHERE id = ?", pathID)
 	if rows != 0 {
 		t.Error("the alias row outlived its file")
 	}
@@ -110,12 +112,12 @@ func TestSha256WalkerRemoveOne_KeepsTheCanonicalEntryReachedThroughALink(t *test
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "keeper.png", 10, 10)
 	canonical := canonicalPathOf(t, srv, id)
-	cx := srv.active()
+	cx := srv.Active()
 	if err := os.Symlink(cx.GalleryPath, filepath.Join(cx.GalleryPath, "pictures")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 	aliasPath := filepath.Join(cx.GalleryPath, "pictures", filepath.Base(canonical))
-	pathID, _ := mustExec(t, srv.db().Write,
+	pathID, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, aliasPath).LastInsertId()
 
 	w := postForm(t, srv, "/relations/duplicates/sha256/remove-one",
@@ -125,7 +127,7 @@ func TestSha256WalkerRemoveOne_KeepsTheCanonicalEntryReachedThroughALink(t *test
 	if _, err := os.Stat(canonical); err != nil {
 		t.Errorf("removing the alias unlinked the canonical file: %v", err)
 	}
-	if rows := countRows(t, srv.db(), "image_paths WHERE id = ?", pathID); rows != 0 {
+	if rows := countRows(t, srv.Db(), "image_paths WHERE id = ?", pathID); rows != 0 {
 		t.Error("the phantom alias row survived")
 	}
 }
@@ -134,12 +136,12 @@ func TestSha256WalkerRemoveOne_RemovesAHardLinkedDuplicate(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "keeper.png", 10, 10)
 	canonical := canonicalPathOf(t, srv, id)
-	cx := srv.active()
+	cx := srv.Active()
 	aliasPath := filepath.Join(cx.GalleryPath, "hardlink.png")
 	if err := os.Link(canonical, aliasPath); err != nil {
 		t.Skipf("hard links unavailable: %v", err)
 	}
-	pathID, _ := mustExec(t, srv.db().Write,
+	pathID, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, aliasPath).LastInsertId()
 
 	w := postForm(t, srv, "/relations/duplicates/sha256/remove-one",
@@ -166,7 +168,7 @@ func TestPromoteCanonical_SwapsTheCanonicalPath(t *testing.T) {
 	if got := canonicalPathOf(t, srv, id); got != aliasPath {
 		t.Errorf("canonical_path = %q, want the promoted %q", got, aliasPath)
 	}
-	canonicalCount := countRows(t, srv.db(), "image_paths WHERE image_id = ? AND is_canonical = 1", id)
+	canonicalCount := countRows(t, srv.Db(), "image_paths WHERE image_id = ? AND is_canonical = 1", id)
 	if canonicalCount != 1 {
 		t.Errorf("%d canonical paths after the promotion, want exactly 1", canonicalCount)
 	}
@@ -180,7 +182,7 @@ func TestPromoteCanonical_SwapsTheCanonicalPath(t *testing.T) {
 func TestPromoteCanonical_FollowsTheFolderPath(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "flat.png", 10, 10)
-	cx := srv.active()
+	cx := srv.Active()
 	mustMkdirAll(t, filepath.Join(cx.GalleryPath, "nested"), 0o755)
 	_, aliasPath := seedAliasCopy(t, srv, id, filepath.Join("nested", "deep.png"))
 
@@ -191,7 +193,7 @@ func TestPromoteCanonical_FollowsTheFolderPath(t *testing.T) {
 		t.Errorf("canonical_path = %q, want %q", got, aliasPath)
 	}
 	var folder string
-	if err := srv.db().Read.QueryRow(`SELECT folder_path FROM images WHERE id = ?`, id).Scan(&folder); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT folder_path FROM images WHERE id = ?`, id).Scan(&folder); err != nil {
 		t.Fatal(err)
 	}
 	if folder != "nested" {
@@ -232,7 +234,7 @@ func TestDuplicateRemovalsKeepACopyOverwrittenSince(t *testing.T) {
 			if _, err := os.Stat(copyPath); err != nil {
 				t.Errorf("the file written over the copy was deleted: %v", err)
 			}
-			if n := countRows(t, srv.db(), "image_paths WHERE id = ?", pathID); n != 1 {
+			if n := countRows(t, srv.Db(), "image_paths WHERE id = ?", pathID); n != 1 {
 				t.Error("the kept copy lost its row")
 			}
 		})
@@ -253,7 +255,7 @@ func TestDuplicateRemovalsKeepTheOnlyCopyWhenTheCanonicalIsGone(t *testing.T) {
 			if _, err := os.Stat(copyPath); err != nil {
 				t.Errorf("the only copy left was deleted: %v", err)
 			}
-			if n := countRows(t, srv.db(), "image_paths WHERE id = ?", pathID); n != 1 {
+			if n := countRows(t, srv.Db(), "image_paths WHERE id = ?", pathID); n != 1 {
 				t.Error("the only copy left lost its row")
 			}
 		})
@@ -265,7 +267,7 @@ func TestDuplicateRemovalsLeaveACopyInAnotherGallerysFolder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
 			id := seedImage(t, srv, "keeper.png", 10, 10)
-			inner := filepath.Join(srv.active().GalleryPath, ".H")
+			inner := filepath.Join(srv.Active().GalleryPath, ".H")
 			mustMkdirAll(t, inner, 0o755)
 			pathID, copyPath := seedAliasCopy(t, srv, id, filepath.Join(".H", "copy.png"))
 			addRemovableGallery(t, srv, "H", inner)
@@ -274,7 +276,7 @@ func TestDuplicateRemovalsLeaveACopyInAnotherGallerysFolder(t *testing.T) {
 			if _, err := os.Stat(copyPath); err != nil {
 				t.Errorf("gallery H's file went with the alias: %v", err)
 			}
-			if n := countRows(t, srv.db(), "image_paths WHERE id = ?", pathID); n != 0 {
+			if n := countRows(t, srv.Db(), "image_paths WHERE id = ?", pathID); n != 0 {
 				t.Error("the alias row outlived the removal")
 			}
 		})
@@ -284,7 +286,7 @@ func TestDuplicateRemovalsLeaveACopyInAnotherGallerysFolder(t *testing.T) {
 func TestSha256WalkerAndRemoveAllLeaveOutACopyInAnotherGallerysFolder(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "keeper.png", 10, 10)
-	inner := filepath.Join(srv.active().GalleryPath, ".H")
+	inner := filepath.Join(srv.Active().GalleryPath, ".H")
 	mustMkdirAll(t, inner, 0o755)
 	seedAliasCopy(t, srv, id, filepath.Join(".H", "theirs.png"))
 	seedAliasCopy(t, srv, id, "ours.png")
@@ -300,7 +302,7 @@ func TestSha256WalkerAndRemoveAllLeaveOutACopyInAnotherGallerysFolder(t *testing
 
 	mustCode(t, postForm(t, srv, "/relations/file-duplicates/remove", url.Values{"all": {"true"}}), http.StatusOK)
 	awaitJobsDrain(t, srv)
-	st := srv.jobs.Get()
+	st := srv.Jobs.Get()
 	wantIn(t, st.Summary+st.Message, "Removed 1 duplicate path.")
 	if _, err := os.Stat(filepath.Join(inner, "theirs.png")); err != nil {
 		t.Errorf("gallery H's file went with the alias: %v", err)
@@ -317,7 +319,7 @@ func TestRemoveAllDuplicateFiles_CountsOnlyTheFilesItRemoved(t *testing.T) {
 	mustCode(t, postForm(t, srv, "/relations/file-duplicates/remove", url.Values{"all": {"true"}}), http.StatusOK)
 	awaitJobsDrain(t, srv)
 
-	st := srv.jobs.Get()
+	st := srv.Jobs.Get()
 	wantIn(t, st.Summary+st.Message, "Removed 1 duplicate path; kept 1 changed since indexing.")
 	if _, err := os.Stat(removed); !os.IsNotExist(err) {
 		t.Errorf("the true copy is still on disk (%v)", err)
@@ -394,21 +396,21 @@ func TestWalkerRowDelete_ReloadsThePageItCameFrom(t *testing.T) {
 
 func TestCopyTagsToOriginalPost_DropsTheUntaggedCount(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 11, 11)
 	if err := cx.RelationsSvc.AddDuplicate(a, b); err != nil {
 		t.Fatal(err)
 	}
 	var gid, original int64
-	if err := srv.db().Read.QueryRow(`SELECT id, original_image_id FROM dup_groups`).Scan(&gid, &original); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id, original_image_id FROM dup_groups`).Scan(&gid, &original); err != nil {
 		t.Fatal(err)
 	}
 	dup := a
 	if original == a {
 		dup = b
 	}
-	mustAddTag(t, srv.tagSvc(), dup, mustTag(t, srv.tagSvc(), "copied_tag", cx.GeneralCategoryID).ID, false, nil)
+	mustAddTag(t, srv.TagSvc(), dup, mustTag(t, srv.TagSvc(), "copied_tag", cx.GeneralCategoryID).ID, false, nil)
 	if got := galleryResultCount(t, srv, "tagged:false"); got != "1" {
 		t.Fatalf("tagged:false = %s before the copy, want the original", got)
 	}
@@ -428,7 +430,7 @@ func TestMarkedWalkerDeleteOne_RefusesAnImageInNoGroup(t *testing.T) {
 	w := postForm(t, srv, "/relations/duplicates/marked/delete-one", url.Values{"image_id": {strconv.FormatInt(id, 10)}})
 	mustCode(t, w, http.StatusNotFound)
 	wantIn(t, w.Body.String(), "is not a marked duplicate")
-	if n := countRows(t, srv.db(), "images WHERE id = ?", id); n != 1 {
+	if n := countRows(t, srv.Db(), "images WHERE id = ?", id); n != 1 {
 		t.Error("an image in no group was deleted")
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -440,10 +442,10 @@ func seedMarkedPair(t *testing.T, srv *Server, prefix string, size int) (origina
 	t.Helper()
 	a := seedImage(t, srv, prefix+"_a.png", size, size)
 	b := seedImage(t, srv, prefix+"_b.png", size+1, size+1)
-	if err := srv.active().RelationsSvc.AddDuplicate(a, b); err != nil {
+	if err := srv.Active().RelationsSvc.AddDuplicate(a, b); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT g.original_image_id FROM dup_group_members m JOIN dup_groups g ON g.id = m.group_id WHERE m.image_id = ?`, a,
 	).Scan(&original); err != nil {
 		t.Fatal(err)
@@ -459,7 +461,7 @@ var originalGoneWays = []struct {
 	lose func(t *testing.T, srv *Server, original int64)
 }{
 	{"flagged missing", func(t *testing.T, srv *Server, original int64) {
-		mustExec(t, srv.db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, original)
+		mustExec(t, srv.Db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, original)
 	}},
 	{"file gone", func(t *testing.T, srv *Server, original int64) {
 		if err := os.Remove(canonicalPathOf(t, srv, original)); err != nil {
@@ -479,7 +481,7 @@ func TestMarkedWalkerDeleteOne_RefusesWhenTheOriginalIsMissing(t *testing.T) {
 			w := postForm(t, srv, "/relations/duplicates/marked/delete-one", url.Values{"image_id": {strconv.FormatInt(dup, 10)}})
 			mustCode(t, w, http.StatusConflict)
 			wantIn(t, w.Body.String(), fmt.Sprintf("original #%d is missing, so it was kept.", original))
-			if n := countRows(t, srv.db(), "images WHERE id = ?", dup); n != 1 {
+			if n := countRows(t, srv.Db(), "images WHERE id = ?", dup); n != 1 {
 				t.Error("the member was deleted")
 			}
 			if _, err := os.Stat(dupPath); err != nil {
@@ -506,8 +508,8 @@ func TestMarkedWalker_MarksAMissingOriginalAndOffersNoDelete(t *testing.T) {
 func TestMarkedWalker_NoCopyTagsWhenOnlyImpliedRowsDiffer(t *testing.T) {
 	srv := newTestServer(t)
 	_, dup := seedMarkedPair(t, srv, "pair", 10)
-	implied := mustTag(t, srv.tagSvc(), "implied_only", srv.active().GeneralCategoryID)
-	mustExec(t, srv.db().Write, `INSERT INTO image_tags (image_id, tag_id, is_implied) VALUES (?, ?, 1)`, dup, implied.ID)
+	implied := mustTag(t, srv.TagSvc(), "implied_only", srv.Active().GeneralCategoryID)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id, is_implied) VALUES (?, ?, 1)`, dup, implied.ID)
 
 	w := do(srv, "GET", "/relations/duplicates/marked")
 	mustCode(t, w, http.StatusOK)
@@ -517,14 +519,14 @@ func TestMarkedWalker_NoCopyTagsWhenOnlyImpliedRowsDiffer(t *testing.T) {
 
 func TestCopyTagsPreview_ListsWhatTheCopyAdds(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	_, dup := seedMarkedPair(t, srv, "pair", 10)
-	mustAddTag(t, srv.tagSvc(), dup, mustTag(t, srv.tagSvc(), "copied_tag", cx.GeneralCategoryID).ID, false, nil)
-	implied := mustTag(t, srv.tagSvc(), "implied_only", cx.GeneralCategoryID)
-	mustExec(t, srv.db().Write, `INSERT INTO image_tags (image_id, tag_id, is_implied) VALUES (?, ?, 1)`, dup, implied.ID)
-	mustExec(t, srv.db().Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, dup, ratingTagIDWeb(t, cx.DB, "explicit"))
+	mustAddTag(t, srv.TagSvc(), dup, mustTag(t, srv.TagSvc(), "copied_tag", cx.GeneralCategoryID).ID, false, nil)
+	implied := mustTag(t, srv.TagSvc(), "implied_only", cx.GeneralCategoryID)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id, is_implied) VALUES (?, ?, 1)`, dup, implied.ID)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, dup, ratingTagIDWeb(t, cx.DB, "explicit"))
 	var gid int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM dup_groups`).Scan(&gid); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM dup_groups`).Scan(&gid); err != nil {
 		t.Fatal(err)
 	}
 
@@ -540,9 +542,9 @@ func TestCopyTagsPreview_ListsWhatTheCopyAdds(t *testing.T) {
 func TestCopySources_FromTheMarkedWalker(t *testing.T) {
 	srv := newTestServer(t)
 	_, dup := seedMarkedPair(t, srv, "pair", 10)
-	mustExec(t, srv.db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'site_b', '7', 'https://b.example/7')`, dup)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'site_b', '7', 'https://b.example/7')`, dup)
 	var gid int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM dup_groups`).Scan(&gid); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM dup_groups`).Scan(&gid); err != nil {
 		t.Fatal(err)
 	}
 	if got := galleryResultCount(t, srv, "source:site_b"); got != "1" {
@@ -576,15 +578,15 @@ func TestMarkedWalkerDeleteAll_KeepsAGroupWhoseOriginalIsMissing(t *testing.T) {
 			mustCode(t, postForm(t, srv, "/relations/duplicates/marked/delete-all", url.Values{}), http.StatusOK)
 			awaitJobsDrain(t, srv)
 
-			st := srv.jobs.Get()
+			st := srv.Jobs.Get()
 			wantIn(t, st.Summary+st.Message, "Removed 1 marked duplicate; kept 1 whose original is missing.")
-			if n := countRows(t, srv.db(), "images WHERE id = ?", keptDup); n != 1 {
+			if n := countRows(t, srv.Db(), "images WHERE id = ?", keptDup); n != 1 {
 				t.Error("the member whose original is missing was deleted")
 			}
 			if _, err := os.Stat(keptPath); err != nil {
 				t.Errorf("its file was removed: %v", err)
 			}
-			if n := countRows(t, srv.db(), "images WHERE id = ?", removedDup); n != 0 {
+			if n := countRows(t, srv.Db(), "images WHERE id = ?", removedDup); n != 0 {
 				t.Error("the member whose original is present was kept")
 			}
 		})
@@ -613,7 +615,7 @@ func TestMarkedWalkerDeletes_SayHowManyChangedFilesTheyKept(t *testing.T) {
 		{"delete-all", func(t *testing.T, srv *Server, _ int64) string {
 			mustCode(t, postForm(t, srv, "/relations/duplicates/marked/delete-all", url.Values{}), http.StatusOK)
 			awaitJobsDrain(t, srv)
-			st := srv.jobs.Get()
+			st := srv.Jobs.Get()
 			return st.Summary + st.Message
 		}},
 	} {

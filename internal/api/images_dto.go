@@ -11,17 +11,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/core/api"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/gallery"
 	booru "github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/moncore/markup"
 	"github.com/monbooru/monwire/loader"
 )
 
 const (
-	maxAnnotationBodyLen = gallery.MaxAnnotationBodyLen
+	maxAnnotationBodyLen = picture.MaxAnnotationBodyLen
 	maxAnnotations       = 500
 )
 
@@ -36,7 +36,7 @@ func validateImageURL(s string) error {
 	if utf8.RuneCountInString(s) > loader.MaxURL {
 		return fmt.Errorf("url must be %d characters or less", loader.MaxURL)
 	}
-	if !gallery.ValidExternalURL(s) {
+	if !picture.ValidExternalURL(s) {
 		return fmt.Errorf("url must start with http:// or https://")
 	}
 	return nil
@@ -89,8 +89,8 @@ type provenance struct {
 	translated string
 	original   string
 	notes      []models.Annotation
-	postFile   gallery.PostFile
-	withheld   gallery.Withheld
+	postFile   picture.PostFile
+	withheld   picture.Withheld
 }
 
 // The limits apply to what is stored, after a DText body has superseded
@@ -111,7 +111,7 @@ func (p provenanceJSON) read() (provenance, error) {
 		translated: commentaryFromInput(p.CommentaryTranslated, p.CommentaryTranslatedDText),
 		original:   strings.TrimSpace(p.Original),
 		postFile:   postFileFrom(p.PostWidth, p.PostHeight, p.PostSize, p.PostExt),
-		withheld:   gallery.Withheld{Categories: p.WithheldCategories, Tags: p.WithheldTags},
+		withheld:   picture.Withheld{Categories: p.WithheldCategories, Tags: p.WithheldTags},
 	}
 	v.notes = annotationsFromInput(p.Notes, v.url)
 	if err := validateImageSource(v.source); err != nil {
@@ -282,7 +282,7 @@ type imageTagJSON struct {
 	TaggerName *string  `json:"tagger_name"`
 }
 
-func makeImageResponse(g *coregallery.Gallery, img item.Image, tags []imageTagJSON, aliases []string) imageResponse {
+func makeImageResponse(g *gallery.Gallery, img item.Image, tags []imageTagJSON, aliases []string) imageResponse {
 	if tags == nil {
 		tags = []imageTagJSON{}
 	}

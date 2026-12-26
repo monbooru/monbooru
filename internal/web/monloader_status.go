@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) monloaderStatusHandler(w http.ResponseWriter, r *http.Request) {
-	if !s.pairedWith(monloader.App) {
+	if !s.PairedWith(monloader.App) {
 		s.RenderTemplate(w, "link/light", s.monloaderLight("", "", "", ""))
 		return
 	}
@@ -32,7 +32,7 @@ func (s *Server) monloaderStatusHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) monloaderLight(conn, version, mismatch, seen string) link.Light {
-	paired := s.pairedWith(monloader.App)
+	paired := s.PairedWith(monloader.App)
 	l := link.Light{
 		Peer: monloader.App, Conn: conn, Version: version, Mismatch: mismatch, Seen: seen,
 		StatusURL: "/internal/monloader-status",

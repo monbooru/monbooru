@@ -18,7 +18,7 @@ func stageDummyTagger(t *testing.T, labels ...string) *taggertest.Worker {
 
 func bulkSeedVisibleImages(t *testing.T, srv *Server, n int) {
 	t.Helper()
-	_, err := srv.db().Write.Exec(`
+	_, err := srv.Db().Write.Exec(`
 		WITH RECURSIVE seq(n) AS (
 			SELECT 1
 			UNION ALL
@@ -41,6 +41,6 @@ func TestAutotagTrigger_SearchScopeHasNoCap(t *testing.T) {
 	w := postHTMXForm(t, srv, "/internal/autotag", form)
 	mustCode(t, w, http.StatusAccepted)
 	wantIn(t, w.Header().Get("HX-Trigger"), "Auto-tagging started for 50001 images.")
-	srv.jobs.Cancel()
+	srv.Jobs.Cancel()
 	awaitJobsDrain(t, srv)
 }

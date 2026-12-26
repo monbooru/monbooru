@@ -178,22 +178,22 @@ func (s *Server) builtinTheme(name string) bool {
 func (s *Server) installPlugins() []install.Plugin {
 	out := []install.Plugin{}
 	waiting := map[string]bool{}
-	for _, req := range append(s.answer.Pairs.ListPending(), s.answer.Pairs.ListApproved()...) {
+	for _, req := range append(s.Answer.Pairs.ListPending(), s.Answer.Pairs.ListApproved()...) {
 		waiting[req.App] = true
 	}
-	for _, p := range s.effectivePlugins() {
+	for _, p := range s.EffectivePlugins() {
 		if !p.Installed && p.Refused == "" {
 			continue
 		}
 		ip := install.Plugin{Name: p.Name, State: install.Installed, SHA256: p.Archive()}
-		run := s.peers.State(p.Name)
+		run := s.Peers.State(p.Name)
 		switch {
 		case p.Refused != "":
 			ip.State, ip.Reason = install.Failing, p.Refused
 		case !p.Enabled && s.signed.Withdraws("plugins", p.Name):
 			ip.Reason = install.ReasonWithdrawn
 		case p.Contract2():
-			state, why := s.contract2State(p)
+			state, why := s.Contract2State(p)
 			if p.Enabled || state == install.AsksMore {
 				ip.State, ip.Reason = state, why
 			}
@@ -740,7 +740,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 		}
 	}
 	last := s.taggerEnabled()[model] && others == 0
-	res, err := s.jobs.Reserve()
+	res, err := s.Jobs.Reserve()
 	if err != nil {
 		return false, &refusal{http.StatusConflict, "job_running", "a job is running; try again when it finishes"}
 	}

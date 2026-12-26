@@ -10,13 +10,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func awaitJobsDrain(t *testing.T, srv *Server) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if !srv.jobs.IsRunning() {
+		if !srv.Jobs.IsRunning() {
 			return
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -26,7 +28,7 @@ func awaitJobsDrain(t *testing.T, srv *Server) {
 
 func seedRatedPair(t *testing.T, srv *Server) (safe, explicit int64) {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	safe = seedImage(t, srv, "safe.png", 10, 10)
 	explicit = seedImage(t, srv, "explicit.png", 11, 11)
 	mustAddTag(t, cx.TagSvc, safe, ratingTagIDWeb(t, cx.DB, "general"), false, nil)
@@ -48,8 +50,8 @@ func TestDeleteSearch_HonoursCeiling(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	safeAlive := countRows(t, srv.db(), "images WHERE id = ?", safe)
-	explicitAlive := countRows(t, srv.db(), "images WHERE id = ?", explicit)
+	safeAlive := countRows(t, srv.Db(), "images WHERE id = ?", safe)
+	explicitAlive := countRows(t, srv.Db(), "images WHERE id = ?", explicit)
 	if safeAlive != 0 {
 		t.Errorf("safe image %d should have been deleted; still present", safe)
 	}
@@ -69,7 +71,7 @@ func TestBatchTag_ScopeSearch_HonoursCeiling(t *testing.T) {
 	awaitJobsDrain(t, srv)
 
 	carriesMark := func(id int64) bool {
-		return countRows(t, srv.db(), "image_tags it JOIN tags t ON t.id = it.tag_id WHERE it.image_id = ? AND t.name = 'mark_under_ceiling'", id) == 1
+		return countRows(t, srv.Db(), "image_tags it JOIN tags t ON t.id = it.tag_id WHERE it.image_id = ? AND t.name = 'mark_under_ceiling'", id) == 1
 	}
 	if !carriesMark(safe) {
 		t.Errorf("safe image %d should have gained the mark", safe)
@@ -92,7 +94,7 @@ func TestBatchMove_ScopeSearch_HonoursCeiling(t *testing.T) {
 
 	folderOf := func(id int64) string {
 		var p string
-		_ = srv.db().Read.QueryRow(`SELECT folder_path FROM images WHERE id = ?`, id).Scan(&p)
+		_ = srv.Db().Read.QueryRow(`SELECT folder_path FROM images WHERE id = ?`, id).Scan(&p)
 		return p
 	}
 	if got := folderOf(safe); got != target {
@@ -105,7 +107,7 @@ func TestBatchMove_ScopeSearch_HonoursCeiling(t *testing.T) {
 
 func TestMarkedWalkerDeleteAll_HonoursCeiling(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	rel := cx.RelationsSvc
 
 	dim := 7
@@ -129,7 +131,7 @@ func TestMarkedWalkerDeleteAll_HonoursCeiling(t *testing.T) {
 	awaitJobsDrain(t, srv)
 
 	alive := func(id int64) int {
-		return countRows(t, srv.db(), "images WHERE id = ?", id)
+		return countRows(t, srv.Db(), "images WHERE id = ?", id)
 	}
 	if alive(safeDup) != 0 {
 		t.Errorf("safe duplicate %d should have been deleted", safeDup)
@@ -144,7 +146,7 @@ func TestMarkedWalkerDeleteAll_HonoursCeiling(t *testing.T) {
 
 func TestFileDuplicatesRemoveAll_HonoursCeiling(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	dim := 9
 	mkImg := func(name string) int64 {
@@ -158,7 +160,7 @@ func TestFileDuplicatesRemoveAll_HonoursCeiling(t *testing.T) {
 	addAlias := func(imgID int64, name string) int64 {
 		t.Helper()
 		fullPath := filepath.Join(cx.GalleryPath, name)
-		id, _ := mustExec(t, srv.db().Write,
+		id, _ := mustExec(t, srv.Db().Write,
 			`INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, imgID, fullPath).LastInsertId()
 		return id
 	}
@@ -170,7 +172,7 @@ func TestFileDuplicatesRemoveAll_HonoursCeiling(t *testing.T) {
 	awaitJobsDrain(t, srv)
 
 	pathAlive := func(id int64) int {
-		return countRows(t, srv.db(), "image_paths WHERE id = ?", id)
+		return countRows(t, srv.Db(), "image_paths WHERE id = ?", id)
 	}
 	if pathAlive(safeAlias) != 0 {
 		t.Errorf("safe alias %d should have been deleted", safeAlias)
@@ -182,7 +184,7 @@ func TestFileDuplicatesRemoveAll_HonoursCeiling(t *testing.T) {
 
 func TestSha256Walker_HonoursCeiling(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	safe := seedImage(t, srv, "safe.png", 9, 9)
 	explicit := seedImage(t, srv, "explicit.png", 10, 10)
@@ -191,7 +193,7 @@ func TestSha256Walker_HonoursCeiling(t *testing.T) {
 		id   int64
 		name string
 	}{{safe, "safe_alias.png"}, {explicit, "explicit_alias.png"}} {
-		mustExec(t, srv.db().Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, a.id, filepath.Join(cx.GalleryPath, a.name))
+		mustExec(t, srv.Db().Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, a.id, filepath.Join(cx.GalleryPath, a.name))
 	}
 
 	w := do(srv, "GET", "/relations/duplicates/sha256", [2]string{"Cookie", "monbooru_rating_ceiling=sensitive"})
@@ -206,7 +208,7 @@ func TestBatchInbox_ScopeSearch_HonoursCeiling(t *testing.T) {
 	safe, explicit := seedRatedPair(t, srv)
 	for _, id := range []int64{safe, explicit} {
 		var v int
-		_ = srv.db().Read.QueryRow(`SELECT is_inbox FROM images WHERE id = ?`, id).Scan(&v)
+		_ = srv.Db().Read.QueryRow(`SELECT is_inbox FROM images WHERE id = ?`, id).Scan(&v)
 		if v != 1 {
 			t.Fatalf("seedImage %d expected is_inbox=1, got %d", id, v)
 		}
@@ -217,13 +219,13 @@ func TestBatchInbox_ScopeSearch_HonoursCeiling(t *testing.T) {
 	})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if got := srv.jobs.Get().Summary; got != "Toggled inbox state for 1 image." {
+	if got := srv.Jobs.Get().Summary; got != "Toggled inbox state for 1 image." {
 		t.Errorf("summary = %q", got)
 	}
 
 	inboxOf := func(id int64) int {
 		var v int
-		_ = srv.db().Read.QueryRow(`SELECT is_inbox FROM images WHERE id = ?`, id).Scan(&v)
+		_ = srv.Db().Read.QueryRow(`SELECT is_inbox FROM images WHERE id = ?`, id).Scan(&v)
 		return v
 	}
 	if got := inboxOf(safe); got != 0 {
@@ -275,9 +277,9 @@ func TestSearchIDs_ListsTheMatchesUnderTheCeiling(t *testing.T) {
 func TestSearchIDs_StopsAtTheCapAndSaysSo(t *testing.T) {
 	srv := newTestServer(t)
 	seedRatedPair(t, srv)
-	old := searchIDsCap
-	searchIDsCap = 1
-	t.Cleanup(func() { searchIDsCap = old })
+	old := web.SearchIDsCap
+	web.SearchIDsCap = 1
+	t.Cleanup(func() { web.SearchIDsCap = old })
 
 	w := do(srv, "GET", "/internal/search/ids?q=")
 	var out struct {
@@ -293,7 +295,7 @@ func TestSearchIDs_StopsAtTheCapAndSaysSo(t *testing.T) {
 func TestSearchIDs_KeepsTheGivenIDsStillInTheListing(t *testing.T) {
 	srv := newTestServer(t)
 	safe, explicit := seedRatedPair(t, srv)
-	cx := srv.active()
+	cx := srv.Active()
 	plain := seedImage(t, srv, "plain.png", 12, 12)
 	cat, err := cx.TagSvc.GetOrCreateTag("cat", cx.GeneralCategoryID)
 	if err != nil {
@@ -337,9 +339,9 @@ func TestSearchIDs_KeepsTheGivenIDsStillInTheListing(t *testing.T) {
 		t.Errorf("q=cat: ids = %v, want none", got)
 	}
 
-	old := searchIDsCap
-	searchIDsCap = 1
-	t.Cleanup(func() { searchIDsCap = old })
+	old := web.SearchIDsCap
+	web.SearchIDsCap = 1
+	t.Cleanup(func() { web.SearchIDsCap = old })
 	got = ids("/internal/search/ids?q=&ids=" + list(safe, plain))
 	if want := []int64{safe, plain}; !slices.Equal(got, want) {
 		t.Errorf("under a cap of 1: ids = %v, want %v", got, want)

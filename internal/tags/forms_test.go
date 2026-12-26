@@ -11,7 +11,7 @@ import (
 )
 
 func TestTheSchemaSeedsTheBuiltinCategories(t *testing.T) {
-	schema, err := os.ReadFile(filepath.Join("..", "db", "schema.sql"))
+	schema, err := os.ReadFile(filepath.Join("..", "appdb", "schema.sql"))
 	if err != nil {
 		t.Fatal(err)
 	}

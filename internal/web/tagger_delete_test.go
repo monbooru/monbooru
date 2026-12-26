@@ -77,7 +77,7 @@ func TestTaggerDeleteOfTheLastWorkingCopyTurnsTheTaggerOff(t *testing.T) {
 	body := mustGetBody(t, srv, "/settings")
 	wantIn(t, body, "No other worker has a working copy, so wd-swinv2 is turned off.")
 
-	held, err := srv.jobs.Reserve()
+	held, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}

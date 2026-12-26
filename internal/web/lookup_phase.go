@@ -13,7 +13,7 @@ import (
 // Honours the ladder and the budget, so it cannot be leaned on to burn a
 // day's quota.
 func (s *Server) lookupDuePost(w http.ResponseWriter, r *http.Request) {
-	cx := s.active()
+	cx := s.Active()
 	if cx == nil {
 		shell.WriteInlineFlash(w, "err", "no active gallery")
 		return
@@ -35,7 +35,7 @@ func (s *Server) lookupDuePost(w http.ResponseWriter, r *http.Request) {
 		shell.WriteInlineFlash(w, "err", fmt.Sprintf("lookups are off for gallery %q in Settings > Schedule", cx.Name))
 		return
 	}
-	s.goJob(w, models.JobTypeLookup, "Lookup started.", func(ctx context.Context) {
+	s.GoJob(w, models.JobTypeLookup, "Lookup started.", func(ctx context.Context) {
 		s.ml.LookupDue(ctx, cx, ptrOn, booruOn)
 	})
 }

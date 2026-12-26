@@ -9,9 +9,9 @@ import (
 	"os"
 
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monwire/worker"
 	"golang.org/x/image/draw"
 )
@@ -25,7 +25,7 @@ func prepareFrame(path, fileType string, inputs []worker.Input) ([][]byte, error
 	}
 	defer func() { _ = f.Close() }()
 
-	img, err := gallery.DecodeImageWithCap(f)
+	img, err := picture.DecodeImageWithCap(f)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +38,7 @@ func prepareFrame(path, fileType string, inputs []worker.Input) ([][]byte, error
 	// Turned after the padding: the square is centred, so it turns the
 	// same, and the full-size frame is never copied.
 	for i, in := range inputs {
-		out[i] = rgb8(gallery.Orient(padAndResize(img, in.Size, in.Fill), o).(*image.RGBA))
+		out[i] = rgb8(picture.Orient(padAndResize(img, in.Size, in.Fill), o).(*image.RGBA))
 	}
 	return out, nil
 }
@@ -64,11 +64,11 @@ var (
 // UpscaleFrame writes the picture at path to dst as the PNG an upscaler
 // takes: turned upright, at its own size, its transparency flattened on fill.
 func UpscaleFrame(dst io.Writer, path, fileType string, scale int, fill [3]uint8) error {
-	if gallery.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
+	if picture.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
 		return ErrNoPicture
 	}
-	if gallery.IsFFmpegStill(fileType) {
-		frame, err := gallery.RenderStillFrame(path, os.TempDir(), 0)
+	if picture.IsFFmpegStill(fileType) {
+		frame, err := picture.RenderStillFrame(path, os.TempDir(), 0)
 		if err != nil {
 			return err
 		}
@@ -90,14 +90,14 @@ func UpscaleFrame(dst io.Writer, path, fileType string, scale int, fill [3]uint8
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	src, err := gallery.DecodeImageWithCap(f)
+	src, err := picture.DecodeImageWithCap(f)
 	if err != nil {
 		return err
 	}
 	b := src.Bounds()
 	flat := filled(b.Dx(), b.Dy(), fill)
 	draw.Draw(flat, flat.Bounds(), src, b.Min, draw.Over)
-	return encodeRGB(dst, gallery.Orient(flat, frameOrientation(path, fileType)))
+	return encodeRGB(dst, picture.Orient(flat, frameOrientation(path, fileType)))
 }
 
 // An image without transparency is written as 8-bit RGB.

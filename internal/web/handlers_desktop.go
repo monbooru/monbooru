@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"path/filepath"
 
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/tagger"
 )
 
@@ -38,7 +39,7 @@ func (s *Server) desktopFolder(kind string) (string, bool) {
 	case "models":
 		return modelPath, true
 	case "gallery":
-		if cx := s.active(); cx != nil {
+		if cx := s.Active(); cx != nil {
 			return cx.GalleryPath, false
 		}
 	}
@@ -46,9 +47,9 @@ func (s *Server) desktopFolder(kind string) (string, bool) {
 }
 
 func (s *Server) desktopJobWarning() string {
-	st := s.jobs.Get()
+	st := s.Jobs.Get()
 	if st == nil || !st.Running {
 		return ""
 	}
-	return runningJobName(st.JobType) + " is running and will not resume."
+	return web.RunningJobName(st.JobType) + " is running and will not resume."
 }

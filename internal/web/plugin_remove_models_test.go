@@ -74,8 +74,8 @@ func TestRemoveKeepsAModelAnotherPluginIsApprovedToRun(t *testing.T) {
 
 func TestRemoveKeepsAModelAnInstalledPluginDeclares(t *testing.T) {
 	srv, ws := upscaleOff(t, "")
-	plugintest.Write(t, srv.pluginsDir(), "again", "contract = 2\ngrants = [\"infer\"]\nmodels = [\"realesrgan-x4\"]\n")
-	srv.pluginsChanged()
+	plugintest.Write(t, srv.PluginsDir(), "again", "contract = 2\ngrants = [\"infer\"]\nmodels = [\"realesrgan-x4\"]\n")
+	srv.PluginsChanged()
 	wantNotIn(t, dialog(t, srv, "upscale", "uninstall"), "models on your workers")
 	removeAll(t, srv, "upscale", "models", "settings")
 	if d := append(deleted(ws[0]), deleted(ws[1])...); len(d) != 0 {
@@ -108,7 +108,7 @@ func TestRemoveSaysWhichModelsStay(t *testing.T) {
 	ws[1].Refresh()
 	body := removeAll(t, srv, "upscale", "models", "settings")
 	wantIn(t, body, "upscale was removed, but not its models everywhere: realesrgan-x4 stays on box (realesrgan-x4 is in use), realesrgan-x4 stays on attic (attic does not answer).")
-	if _, ok := srv.plugin("upscale"); ok {
+	if _, ok := srv.Plugin("upscale"); ok {
 		t.Error("the plugin stays")
 	}
 

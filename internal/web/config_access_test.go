@@ -27,7 +27,7 @@ func TestSettingsSaveRacesNoRender(t *testing.T) {
 			}
 			r := httptest.NewRequest("POST", "/settings/general", strings.NewReader(body))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			srv.settingsGeneralPost(httptest.NewRecorder(), r)
+			srv.SettingsGeneralPost(httptest.NewRecorder(), r)
 		}
 	})
 	wg.Go(func() {

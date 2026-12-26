@@ -29,18 +29,18 @@ import (
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/relations"
-	coresearch "github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/galleryext"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monbooru/internal/searchkeys"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
@@ -52,19 +52,19 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-func linkParentRelations(g *coregallery.Gallery, imageID int64, url, parentURL string) {
+func linkParentRelations(g *gallery.Gallery, imageID int64, url, parentURL string) {
 	if g.RelationsSvc == nil {
 		return
 	}
 	if parentURL != "" {
-		if parentID, ok := gallery.ImageIDBySourceURL(g.DB, parentURL); ok && parentID != imageID {
+		if parentID, ok := picture.ImageIDBySourceURL(g.DB, parentURL); ok && parentID != imageID {
 			linkFirstSource(g, parentID, imageID)
 		}
 	}
 	if url == "" {
 		return
 	}
-	children, err := gallery.ChildIDsByParentURL(g.DB, url)
+	children, err := picture.ChildIDsByParentURL(g.DB, url)
 	if err != nil {
 		logx.Warnf("api: child lookup for %q: %v", url, err)
 		return
@@ -79,7 +79,7 @@ func linkParentRelations(g *coregallery.Gallery, imageID int64, url, parentURL s
 
 // Only while the derivative names no source: a fetch must not stack its
 // claim on one the operator declared by hand.
-func linkFirstSource(g *coregallery.Gallery, source, derivative int64) {
+func linkFirstSource(g *gallery.Gallery, source, derivative int64) {
 	has, err := relations.HasDerivativeSource(g.DB, derivative)
 	if err != nil {
 		logx.Debugf("api: parent link %d -> %d skipped: %v", source, derivative, err)
@@ -145,11 +145,11 @@ func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
 				// A similarity-matched origin serves a different file by
 				// design and applies unverified. The flag may sit on the
 				// (site, "") row the merge below has not adopted yet.
-				if body.Similarity <= 0 && !gallery.SourceSimilarityMatched(g.DB, id, prov.source, prov.postID) &&
-					!gallery.SourceSimilarityMatched(g.DB, id, prov.source, "") {
+				if body.Similarity <= 0 && !picture.SourceSimilarityMatched(g.DB, id, prov.source, prov.postID) &&
+					!picture.SourceSimilarityMatched(g.DB, id, prov.source, "") {
 					// Recorded although the fetch is refused: the
 					// [upgrade] gate reads it.
-					if err := g.Edit(func(d *db.DB) error { return gallery.SetSourceMD5Match(d, id, prov.source, prov.postID, md5Verdict) }); err != nil {
+					if err := g.Edit(func(d *db.DB) error { return picture.SetSourceMD5Match(d, id, prov.source, prov.postID, md5Verdict) }); err != nil {
 						logx.Warnf("api enrich: record md5 verdict: %v", err)
 					}
 					h.recordFetch(g, id, "mismatch", "the source returned a different file (hash mismatch); no tags applied")
@@ -171,17 +171,17 @@ func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
 	linkParentRelations(g, id, prov.url, prov.parentURL)
 	failed := "recording the match score"
 	if err := g.Edit(func(d *db.DB) error {
-		if err := gallery.SetSourceSimilarity(d, id, prov.source, prov.postID, body.Similarity); err != nil {
+		if err := picture.SetSourceSimilarity(d, id, prov.source, prov.postID, body.Similarity); err != nil {
 			return err
 		}
 		// After the merge, which creates a first enrich's origin row.
 		if md5Verdict != "" {
 			failed = "recording the hash verdict"
-			if err := gallery.SetSourceMD5Match(d, id, prov.source, prov.postID, md5Verdict); err != nil {
+			if err := picture.SetSourceMD5Match(d, id, prov.source, prov.postID, md5Verdict); err != nil {
 				return err
 			}
 		}
-		step, err := gallery.ApplySourceProvenance(d, id, prov.source, prov.postID, prov.commentary, prov.translated, prov.original, prov.notes)
+		step, err := picture.ApplySourceProvenance(d, id, prov.source, prov.postID, prov.commentary, prov.translated, prov.original, prov.notes)
 		failed = "applying " + step
 		return err
 	}); err != nil {
@@ -194,17 +194,17 @@ func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, withWarnings(map[string]any{"merge": sum, "verified": verified}, tagWarnings))
 }
 
-func applySourceProvenance(g *coregallery.Gallery, id int64, p provenance) (string, error) {
+func applySourceProvenance(g *gallery.Gallery, id int64, p provenance) (string, error) {
 	var step string
 	err := g.Edit(func(d *db.DB) error {
 		var err error
-		step, err = gallery.ApplySourceProvenance(d, id, p.source, p.postID, p.commentary, p.translated, p.original, p.notes)
+		step, err = picture.ApplySourceProvenance(d, id, p.source, p.postID, p.commentary, p.translated, p.original, p.notes)
 		return err
 	})
 	return step, err
 }
 
-func fetchSummary(sum gallery.MergeSummary, tagsSent int) string {
+func fetchSummary(sum picture.MergeSummary, tagsSent int) string {
 	switch {
 	case tagsSent == 0 && sum.SourceAdded:
 		return "Recorded the source; no tags were fetched."
@@ -242,7 +242,7 @@ func (h *Handler) fetchStatusReport(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func recordLookupHit(g *coregallery.Gallery, imageID int64, source string) {
+func recordLookupHit(g *gallery.Gallery, imageID int64, source string) {
 	backend := loader.LookupBooru
 	if strings.EqualFold(strings.TrimSpace(source), loader.SourcePTR) {
 		backend = loader.LookupPTR
@@ -252,7 +252,7 @@ func recordLookupHit(g *coregallery.Gallery, imageID int64, source string) {
 	}
 }
 
-func recordLookupTerminal(g *coregallery.Gallery, imageID int64, kind, backend, state string) {
+func recordLookupTerminal(g *gallery.Gallery, imageID int64, kind, backend, state string) {
 	result, concluded := monloader.Outcome(state)
 	if !concluded || (kind != "" && kind != loader.KindLookup) {
 		return
@@ -293,7 +293,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 		api.ServerError(w, err)
 		return
 	}
-	if gallery.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
+	if picture.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
 		h.refuse(w, g, id, "this file type cannot be replaced", http.StatusConflict, send.CodeWrongType, "only image rows can have their file replaced")
 		return
 	}
@@ -366,7 +366,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 	newMD5 := hex.EncodeToString(md5H.Sum(nil))
 	upstreamMD5, rescued := newMD5, false
 
-	applyMeta := func() (gallery.MergeSummary, []string, bool) {
+	applyMeta := func() (picture.MergeSummary, []string, bool) {
 		sum, tagWarnings, err := h.mergeSource(g, id, prov.source, prov.postID, prov.url, claimedMD5, prov.parentURL, prov.postFile, tags, prov.withheld, via)
 		if err != nil {
 			h.refuse(w, g, id, "replace failed while applying tags", http.StatusInternalServerError, monwire.CodeInternal, err.Error())
@@ -380,9 +380,9 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 		if prov.source != "" {
 			if err := g.Edit(func(d *db.DB) error {
 				if rescued {
-					return gallery.MarkSourceRescued(d, id, prov.source, prov.postID, upstreamMD5)
+					return picture.MarkSourceRescued(d, id, prov.source, prov.postID, upstreamMD5)
 				}
-				return gallery.MarkSourceExact(d, id, prov.source, prov.postID, newMD5)
+				return picture.MarkSourceExact(d, id, prov.source, prov.postID, newMD5)
 			}); err != nil {
 				h.refuse(w, g, id, "replace failed while recording the source state", http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 				return sum, tagWarnings, false
@@ -435,17 +435,17 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 		h.refuse(w, g, id, "the source served an unsupported file type", http.StatusBadRequest, "unsupported_type", "unsupported or unrecognised file type")
 		return
 	}
-	if magic, err := gallery.MagicFileType(stagedPath); err == nil {
+	if magic, err := picture.MagicFileType(stagedPath); err == nil {
 		newType = magic
 	}
-	if gallery.IsVideoType(newType) || newType == models.FileTypeCBZ {
+	if picture.IsVideoType(newType) || newType == models.FileTypeCBZ {
 		discardStaged()
 		h.refuse(w, g, id, "the source serves a video or archive; only image files can replace an image", http.StatusConflict, send.CodeWrongType, "the replacement must be an image file")
 		return
 	}
-	if !gallery.IsFFmpegStill(newType) && !canDecodeImage(stagedPath) {
+	if !picture.IsFFmpegStill(newType) && !canDecodeImage(stagedPath) {
 		rescued = newType == models.FileTypeJPEG && jpegBytes(stagedPath) &&
-			gallery.NormalizeImage(stagedPath) == nil && canDecodeImage(stagedPath)
+			picture.NormalizeImage(stagedPath) == nil && canDecodeImage(stagedPath)
 		if !rescued {
 			discardStaged()
 			h.refuse(w, g, id, "the downloaded file does not decode as an image", http.StatusUnsupportedMediaType, "unsupported_type", "file does not decode as an image")
@@ -502,10 +502,10 @@ func dimsLabel(w, h *int) string {
 
 // The bytes decide what is checked, as they decide what ingest records.
 func decodableImage(path, fileType string) error {
-	if magic, err := gallery.MagicFileType(path); err == nil {
+	if magic, err := picture.MagicFileType(path); err == nil {
 		fileType = magic
 	}
-	if gallery.IsVideoType(fileType) || fileType == models.FileTypeCBZ || gallery.IsFFmpegStill(fileType) || canDecodeImage(path) {
+	if picture.IsVideoType(fileType) || fileType == models.FileTypeCBZ || picture.IsFFmpegStill(fileType) || canDecodeImage(path) {
 		return nil
 	}
 	return errors.New("file does not decode as an image")
@@ -524,7 +524,7 @@ func canDecodeImage(path string) bool {
 // ffmpeg decodes whatever it can read, so a file merely named .jpg must
 // not reach the rescue.
 func jpegBytes(path string) bool {
-	t, err := gallery.MagicFileType(path)
+	t, err := picture.MagicFileType(path)
 	return err == nil && t == models.FileTypeJPEG
 }
 
@@ -552,7 +552,7 @@ func rescueJPEG(dir string, src io.Reader) (*os.File, string, error) {
 	_, err = io.Copy(io.MultiWriter(staged, md5H), src)
 	_ = staged.Close()
 	if err == nil {
-		err = gallery.NormalizeImage(staged.Name())
+		err = picture.NormalizeImage(staged.Name())
 	}
 	if err == nil && !canDecodeImage(staged.Name()) {
 		err = errors.New("the rescued file does not decode")
@@ -567,7 +567,7 @@ func rescueJPEG(dir string, src io.Reader) (*os.File, string, error) {
 	return nil, "", err
 }
 
-func (h *Handler) buildImageResponse(g *coregallery.Gallery, imageID int64) (*imageResponse, error) {
+func (h *Handler) buildImageResponse(g *gallery.Gallery, imageID int64) (*imageResponse, error) {
 	img, err := item.ScanImageRow(g.DB.Read.QueryRow(
 		`SELECT `+item.ImageRowColumns()+` FROM images i WHERE i.id = ?`, imageID))
 	if err != nil {
@@ -600,7 +600,7 @@ func (h *Handler) buildImageResponse(g *coregallery.Gallery, imageID int64) (*im
 			resp.Collections = append(resp.Collections, collectionJSON{Name: c.Name, Order: c.Order})
 		}
 	}
-	if srcs, err := gallery.SourcesForImage(g.DB, imageID); err != nil {
+	if srcs, err := picture.SourcesForImage(g.DB, imageID); err != nil {
 		logx.Warnf("buildImageResponse sources: %v", err)
 	} else {
 		for _, s := range srcs {
@@ -608,7 +608,7 @@ func (h *Handler) buildImageResponse(g *coregallery.Gallery, imageID int64) (*im
 				CommentaryTranslated: s.CommentaryTranslated, Original: s.Original, Similarity: s.Similarity})
 		}
 	}
-	if anns, err := gallery.AnnotationsForImage(g.DB, imageID); err != nil {
+	if anns, err := picture.AnnotationsForImage(g.DB, imageID); err != nil {
 		logx.Warnf("buildImageResponse annotations: %v", err)
 	} else {
 		for _, a := range anns {
@@ -630,7 +630,7 @@ func (h *Handler) buildImageResponse(g *coregallery.Gallery, imageID int64) (*im
 
 // The stored next_due_at outlives the phase, the gallery list, the opt-in
 // and the pairing, so it is served only while a run will keep it.
-func addLookupState(g *coregallery.Gallery, scheduled []string, imageID int64, resp *imageResponse) {
+func addLookupState(g *gallery.Gallery, scheduled []string, imageID int64, resp *imageResponse) {
 	st, err := lookup.StandingOf(g.DB, imageID)
 	if err != nil {
 		logx.Warnf("buildImageResponse scheduled_lookup: %v", err)
@@ -763,8 +763,8 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 
 	// The relabel is the one write that can refuse, so it goes first.
 	if setSrc {
-		if err := g.Edit(func(d *db.DB) error { return gallery.SetPrimarySource(d, id, srcSite, srcURL) }); err != nil {
-			if errors.Is(err, gallery.ErrSourceIdentityExists) {
+		if err := g.Edit(func(d *db.DB) error { return picture.SetPrimarySource(d, id, srcSite, srcURL) }); err != nil {
+			if errors.Is(err, picture.ErrSourceIdentityExists) {
 				httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, err.Error())
 				return
 			}
@@ -781,7 +781,7 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 	}
 	for backend, want := range lookups {
 		if want != nil {
-			if err := library.SetScheduledLookup(g, []int64{id}, []string{backend}, *want); api.ServerError(w, err) {
+			if err := galleryext.SetScheduledLookup(g, []int64{id}, []string{backend}, *want); api.ServerError(w, err) {
 				return
 			}
 		}
@@ -823,8 +823,8 @@ func checkCreateProvenance(w http.ResponseWriter, in *createInput, p provenanceJ
 	return !api.BadRequest(w, validateCollection(in.collection, in.collectionOrder))
 }
 
-func postFileFrom(w, h int, size int64, ext string) gallery.PostFile {
-	return gallery.PostFile{
+func postFileFrom(w, h int, size int64, ext string) picture.PostFile {
+	return picture.PostFile{
 		Width:  max(w, 0),
 		Height: max(h, 0),
 		Size:   max(size, 0),
@@ -852,7 +852,7 @@ type createInput struct {
 	closeUpload     func()
 }
 
-func (h *Handler) parseCreateMultipart(w http.ResponseWriter, r *http.Request, g *coregallery.Gallery) (createInput, bool) {
+func (h *Handler) parseCreateMultipart(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) (createInput, bool) {
 	var in createInput
 	file, fh, err := r.FormFile(loader.FieldFile)
 	if err != nil {
@@ -930,7 +930,7 @@ func (h *Handler) parseCreateMultipart(w http.ResponseWriter, r *http.Request, g
 	return in, true
 }
 
-func (h *Handler) parseCreateJSON(w http.ResponseWriter, r *http.Request, g *coregallery.Gallery) (createInput, bool) {
+func (h *Handler) parseCreateJSON(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) (createInput, bool) {
 	var in createInput
 	var body struct {
 		provenanceJSON
@@ -1008,11 +1008,11 @@ func (h *Handler) parseCreateJSON(w http.ResponseWriter, r *http.Request, g *cor
 	return in, true
 }
 
-func markRescued(g *coregallery.Gallery, id int64, in createInput) error {
+func markRescued(g *gallery.Gallery, id int64, in createInput) error {
 	if in.rescuedMD5 == "" || in.source == "" {
 		return nil
 	}
-	return g.Edit(func(d *db.DB) error { return gallery.MarkSourceRescued(d, id, in.source, in.postID, in.rescuedMD5) })
+	return g.Edit(func(d *db.DB) error { return picture.MarkSourceRescued(d, id, in.source, in.postID, in.rescuedMD5) })
 }
 
 // saveFailure names the errno and never the path, which would show the
@@ -1051,7 +1051,7 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 	}
 	origin = cmp.Or(in.via, origin)
 	maxMB := h.cfg().Gallery.MaxFileSizeMB
-	spec := coregallery.LandSpec{
+	spec := gallery.LandSpec{
 		Origin: origin,
 		// MaxBytesReader covers only the multipart body; this also bounds a
 		// path reference.
@@ -1060,11 +1060,11 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		Naming:       in.naming,
 		NameReceived: map[string]string{"source": in.source, "post_id": in.postID},
 	}
-	var landed coregallery.LandResult
+	var landed gallery.LandResult
 	var knownID int64
 	var err error
 	if in.upload != nil {
-		landed, err = g.Land(r.Context(), in.destDir, in.uploadName, coregallery.FromReader(in.upload), spec)
+		landed, err = g.Land(r.Context(), in.destDir, in.uploadName, gallery.FromReader(in.upload), spec)
 	} else {
 		if err := g.DB.Read.QueryRow(`SELECT image_id FROM image_paths WHERE path = ?`, in.imgPath).Scan(&knownID); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			api.ServerError(w, err)
@@ -1077,17 +1077,17 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		coregallery.LogLandFailure("api createImage", err)
-		switch coregallery.LandStageOf(err) {
-		case coregallery.LandPlace:
+		gallery.LogLandFailure("api createImage", err)
+		switch gallery.LandStageOf(err) {
+		case gallery.LandPlace:
 			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, err.Error())
-		case coregallery.LandWrite:
+		case gallery.LandWrite:
 			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, saveFailure(err))
-		case coregallery.LandSize:
+		case gallery.LandSize:
 			httpx.WriteError(w, http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge, fmt.Sprintf("file exceeds max size (%d MB)", maxMB))
-		case coregallery.LandType:
+		case gallery.LandType:
 			httpx.WriteError(w, http.StatusBadRequest, "unsupported_type", "unsupported or unrecognised file type")
-		case coregallery.LandCheck:
+		case gallery.LandCheck:
 			httpx.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_type", "file does not decode as an image")
 		default:
 			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "failed to ingest the file")
@@ -1151,7 +1151,7 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := g.Edit(func(d *db.DB) error {
-		return gallery.ApplyCreateProvenance(d, img.ID, in.source, in.postID, in.url, in.md5, in.parentURL, in.collection, in.commentary, in.translated, in.original, in.postFile, in.collectionOrder)
+		return picture.ApplyCreateProvenance(d, img.ID, in.source, in.postID, in.url, in.md5, in.parentURL, in.collection, in.commentary, in.translated, in.original, in.postFile, in.collectionOrder)
 	}); err != nil {
 		logx.Warnf("api createImage provenance: %v", err)
 		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "failed to set provenance fields")
@@ -1165,7 +1165,7 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 	linkParentRelations(g, img.ID, in.url, in.parentURL)
 	if in.source != "" && len(in.notes) > 0 {
 		if err := g.Edit(func(d *db.DB) error {
-			return gallery.ReplaceSourceAnnotations(d, img.ID, in.source, in.postID, in.notes)
+			return picture.ReplaceSourceAnnotations(d, img.ID, in.source, in.postID, in.notes)
 		}); err != nil {
 			logx.Warnf("api createImage annotations: %v", err)
 		}
@@ -1235,7 +1235,7 @@ func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := g.DeleteImages(context.Background(), []int64{id}, coregallery.DeleteOptions{
+	res, err := g.DeleteImages(context.Background(), []int64{id}, gallery.DeleteOptions{
 		RemoveEmptyFolder: r.URL.Query().Get("delete_empty_folder") == "true",
 	}, nil)
 	if errors.Is(err, files.ErrRootUnreadable) {
@@ -1266,8 +1266,8 @@ func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) searchSource(g *coregallery.Gallery) coresearch.Source {
-	return search.WithLookups(g.Source(), h.cfg().LookupBackends(g.Name))
+func (h *Handler) searchSource(g *gallery.Gallery) search.Source {
+	return searchkeys.WithLookups(g.Source(), h.cfg().LookupBackends(g.Name))
 }
 
 func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
@@ -1278,19 +1278,19 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
 	sortStr := cmp.Or(q.Get("sort"), "newest")
-	orderStr := cmp.Or(q.Get("order"), coresearch.DefaultOrder(sortStr))
+	orderStr := cmp.Or(q.Get("order"), search.DefaultOrder(sortStr))
 
 	offset, limit := api.ParsePage(r, h.cfg().UI.PageSize, 200)
 	pageNum := offset/limit + 1
 
-	expr := coresearch.Parse(queryStr)
+	expr := search.Parse(queryStr)
 	var randomSeed int64
 	if seedStr := q.Get("seed"); seedStr != "" {
 		if s, err := strconv.ParseInt(seedStr, 10, 64); err == nil && s != 0 {
 			randomSeed = s
 		}
 	}
-	sq := coresearch.Query{
+	sq := search.Query{
 		Expr:       expr,
 		Sort:       sortStr,
 		Order:      orderStr,
@@ -1299,13 +1299,13 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 		RandomSeed: randomSeed,
 	}
 	if sortStr == "order" {
-		sq.OrderCollection = coresearch.PinnedCollectionName(expr)
+		sq.OrderCollection = search.PinnedCollectionName(expr)
 	}
 	if after := q.Get("after"); after != "" && !searchAfter(w, g, &sq, after) {
 		return
 	}
 
-	result, err := coresearch.Execute(r.Context(), h.searchSource(g), sq)
+	result, err := search.Execute(r.Context(), h.searchSource(g), sq)
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
@@ -1345,13 +1345,13 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 // searchAfter makes sq read the page past the image named after. An image
 // gone since would otherwise fall back to the first page, and a walk start
 // over.
-func searchAfter(w http.ResponseWriter, g *coregallery.Gallery, sq *coresearch.Query, after string) bool {
+func searchAfter(w http.ResponseWriter, g *gallery.Gallery, sq *search.Query, after string) bool {
 	id, err := strconv.ParseInt(after, 10, 64)
 	if err != nil || id <= 0 {
 		httpx.WriteError(w, http.StatusBadRequest, "bad_cursor", fmt.Sprintf("after takes an image id, which %q is not", after))
 		return false
 	}
-	if !coresearch.CursorPaging(*sq) {
+	if !search.CursorPaging(*sq) {
 		httpx.WriteError(w, http.StatusBadRequest, "bad_cursor", "after takes an image id, under the sorts newest, filesize and, outside a collection, order")
 		return false
 	}
@@ -1367,7 +1367,7 @@ func searchAfter(w http.ResponseWriter, g *coregallery.Gallery, sq *coresearch.Q
 	return true
 }
 
-func loadAliasesForImages(g *coregallery.Gallery, ids []int64) (map[int64][]string, error) {
+func loadAliasesForImages(g *gallery.Gallery, ids []int64) (map[int64][]string, error) {
 	out := make(map[int64][]string, len(ids))
 	if len(ids) == 0 {
 		return out, nil
@@ -1392,7 +1392,7 @@ func loadAliasesForImages(g *coregallery.Gallery, ids []int64) (map[int64][]stri
 	return out, nil
 }
 
-func loadTagsForImages(g *coregallery.Gallery, ids []int64) (map[int64][]imageTagJSON, error) {
+func loadTagsForImages(g *gallery.Gallery, ids []int64) (map[int64][]imageTagJSON, error) {
 	out := make(map[int64][]imageTagJSON, len(ids))
 	if len(ids) == 0 {
 		return out, nil
@@ -1420,7 +1420,7 @@ func loadTagsForImages(g *coregallery.Gallery, ids []int64) (map[int64][]imageTa
 	return out, nil
 }
 
-func loadTagSourcesForImage(g *coregallery.Gallery, imageID int64) (map[string][]string, error) {
+func loadTagSourcesForImage(g *gallery.Gallery, imageID int64) (map[string][]string, error) {
 	type sourceRow struct{ name, cat, source string }
 	rows, err := db.QueryAll(g.DB.Read, db.ScanRow(func(r *sourceRow) []any { return []any{&r.name, &r.cat, &r.source} }), `
 		SELECT t.name, tc.name, its.source
@@ -1534,12 +1534,12 @@ func (it tagItem) check() error {
 	return nil
 }
 
-func (h *Handler) applyTagItems(g *coregallery.Gallery, imgID int64, items []tagItem, via string) (warnings, rejected []string, err error) {
+func (h *Handler) applyTagItems(g *gallery.Gallery, imgID int64, items []tagItem, via string) (warnings, rejected []string, err error) {
 	via = cmp.Or(via, "api")
 	list := make([]tags.ScoredTag, 0, len(items))
 	names := map[int64]string{}
 	for _, it := range items {
-		ids, warns, dropped, err := gallery.ResolveTagNames(g.DB, g.TagSvc, []string{it.Name}, via)
+		ids, warns, dropped, err := picture.ResolveTagNames(g.DB, g.TagSvc, []string{it.Name}, via)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1559,7 +1559,7 @@ func (h *Handler) applyTagItems(g *coregallery.Gallery, imgID int64, items []tag
 	return warnings, rejected, nil
 }
 
-func (h *Handler) writeImageTagsResponse(w http.ResponseWriter, g *coregallery.Gallery, id int64, tagWarnings, rejected []string) {
+func (h *Handler) writeImageTagsResponse(w http.ResponseWriter, g *gallery.Gallery, id int64, tagWarnings, rejected []string) {
 	tags := loadImageTagsJSON(g, id)
 	if len(tagWarnings) > 0 || len(rejected) > 0 {
 		httpx.WriteJSON(w, http.StatusOK, withRejected(withWarnings(map[string]any{"tags": tags}, tagWarnings), rejected))
@@ -1570,7 +1570,7 @@ func (h *Handler) writeImageTagsResponse(w http.ResponseWriter, g *coregallery.G
 
 // Not the full image response: its provenance, collection and lookup
 // reads are freight here.
-func loadImageTagsJSON(g *coregallery.Gallery, imageID int64) []imageTagJSON {
+func loadImageTagsJSON(g *gallery.Gallery, imageID int64) []imageTagJSON {
 	byID, err := loadTagsForImages(g, []int64{imageID})
 	if err != nil {
 		logx.Warnf("image tags: %v", err)
@@ -1582,7 +1582,7 @@ func loadImageTagsJSON(g *coregallery.Gallery, imageID int64) []imageTagJSON {
 	return []imageTagJSON{}
 }
 
-func imageExists(g *coregallery.Gallery, id int64) (bool, error) {
+func imageExists(g *gallery.Gallery, id int64) (bool, error) {
 	var n int
 	err := g.DB.Read.QueryRow(`SELECT 1 FROM images WHERE id = ?`, id).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1591,10 +1591,10 @@ func imageExists(g *coregallery.Gallery, id int64) (bool, error) {
 	return err == nil, err
 }
 
-func (h *Handler) applyInitialTags(g *coregallery.Gallery, imgID int64, rawTags []string, via string) (added int, warnings, rejected []string, err error) {
+func (h *Handler) applyInitialTags(g *gallery.Gallery, imgID int64, rawTags []string, via string) (added int, warnings, rejected []string, err error) {
 	// Default "api" so API tags don't read as anonymous UI adds.
 	via = cmp.Or(via, "api")
-	tagIDs, warnings, rejected, err := gallery.ResolveTagNames(g.DB, g.TagSvc, rawTags, via)
+	tagIDs, warnings, rejected, err := picture.ResolveTagNames(g.DB, g.TagSvc, rawTags, via)
 	if err != nil || len(tagIDs) == 0 {
 		return 0, warnings, rejected, err
 	}
@@ -1612,8 +1612,8 @@ func (h *Handler) applyInitialTags(g *coregallery.Gallery, imgID int64, rawTags 
 
 // A source owns the tags it pushes; tags pushed without one, and a plugin's,
 // go on add-only under via.
-func (h *Handler) mergeSource(g *coregallery.Gallery, id int64, source, postID, url, md5, parentURL string, post gallery.PostFile, rawTags []string, withheld gallery.Withheld, via string) (gallery.MergeSummary, []string, error) {
-	var sum gallery.MergeSummary
+func (h *Handler) mergeSource(g *gallery.Gallery, id int64, source, postID, url, md5, parentURL string, post picture.PostFile, rawTags []string, withheld picture.Withheld, via string) (picture.MergeSummary, []string, error) {
+	var sum picture.MergeSummary
 	var warnings []string
 	bySource := rawTags
 	if source == "" || plugins.OwnedSource(via) {
@@ -1621,7 +1621,7 @@ func (h *Handler) mergeSource(g *coregallery.Gallery, id int64, source, postID, 
 	}
 	err := g.Edit(func(d *db.DB) error {
 		var err error
-		sum, warnings, err = gallery.MergeSource(d, g.TagSvc, id, source, postID, url, md5, parentURL, post, bySource, withheld)
+		sum, warnings, err = picture.MergeSource(d, g.TagSvc, id, source, postID, url, md5, parentURL, post, bySource, withheld)
 		return err
 	})
 	if err != nil || bySource != nil || len(rawTags) == 0 {
@@ -1670,7 +1670,7 @@ func (h *Handler) removeImageTags(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolveImageTagIDs skips a name the image does not carry.
-func (h *Handler) resolveImageTagIDs(w http.ResponseWriter, g *coregallery.Gallery, imageID int64, names []string) (ids []int64, ok bool) {
+func (h *Handler) resolveImageTagIDs(w http.ResponseWriter, g *gallery.Gallery, imageID int64, names []string) (ids []int64, ok bool) {
 	for _, name := range names {
 		id, err := h.resolveImageTagID(g, imageID, name)
 		if errors.Is(err, errTagAmbiguous) {
@@ -1691,7 +1691,7 @@ var errTagAmbiguous = errors.New("exists on this image in multiple categories; u
 
 // A category-qualified miss falls through to the literal name, so a
 // general tag named like "artist:foo" stays removable.
-func (h *Handler) resolveImageTagID(g *coregallery.Gallery, imageID int64, tagName string) (int64, error) {
+func (h *Handler) resolveImageTagID(g *gallery.Gallery, imageID int64, tagName string) (int64, error) {
 	tagName = strings.TrimSpace(tagName)
 	f, err := tags.SplitForm(g.DB, tagName)
 	if err != nil {

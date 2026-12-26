@@ -114,7 +114,7 @@ func (s *Server) workersView() workersData {
 		}
 		d.Rows = append(d.Rows, row)
 	}
-	for _, req := range s.answer.Pairs.ListPending() {
+	for _, req := range s.Answer.Pairs.ListPending() {
 		if req.App == monwire.AppMonworker {
 			d.Pending = append(d.Pending, req)
 		}
@@ -141,13 +141,13 @@ func (s *Server) otherModelRows() []otherModelRow {
 			r.DeleteLines = append(r.DeleteLines, l)
 		}
 	}
-	for _, p := range s.effectivePlugins() {
+	for _, p := range s.EffectivePlugins() {
 		models := pluginModels(p)
 		slices.Sort(models)
 		for _, name := range slices.Compact(models) {
 			r := rows[name]
 			if r == nil {
-				if p.Dir == "" && !s.pairedWith(p.Name) || pool.HoldsUpscaler(name, nil) {
+				if p.Dir == "" && !s.PairedWith(p.Name) || pool.HoldsUpscaler(name, nil) {
 					continue
 				}
 				r = &otherModelRow{Name: name}
@@ -306,7 +306,7 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 	}
 	s.renderWorkers(w, false)
 	s.RenderAuthTokensOOB(w, r)
-	panel := s.pairViewData()
+	panel := s.PairViewData()
 	panel.OOB = true
 	s.RenderTemplate(w, "link/panel", panel)
 	switch {
@@ -407,9 +407,9 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
-	for _, q := range append(s.answer.Pairs.ListPending(), s.answer.Pairs.ListApproved()...) {
+	for _, q := range append(s.Answer.Pairs.ListPending(), s.Answer.Pairs.ListApproved()...) {
 		if q.App == monwire.AppMonworker && q.Name() == def.Name {
-			s.answer.Pairs.Remove(q.ID)
+			s.Answer.Pairs.Remove(q.ID)
 		}
 	}
 	logx.Infof("settings: worker %s added at %s (monworker %s) from %s", def.Name, def.URL, info.Version, session.ClientIP(r))

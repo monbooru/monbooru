@@ -271,7 +271,7 @@ func (s *Server) settingsTaggerPost(w http.ResponseWriter, r *http.Request) {
 	next := s.cfgSnapshot()
 	_ = set(next)
 	if newProvider != s.executionProvider() || s.local.restartsOn(next) {
-		res, err := s.jobs.Reserve()
+		res, err := s.Jobs.Reserve()
 		if err != nil {
 			shell.WriteInlineFlash(w, "err", "A job is running; try again when it finishes.")
 			return
@@ -547,7 +547,7 @@ func (s *Server) settingsTaggerLabelsGet(w http.ResponseWriter, r *http.Request)
 func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst config.TaggerInstance) {
 	name := inst.Name
 	catIDs, _ := s.categoryChoices()
-	colors := s.categoryColors()
+	colors := s.CategoryColors()
 	views, err := tagger.BrowseLabels(s.dataPath(), name, catIDs)
 	custom := len(tagger.OverlayDispatchRules(s.dataPath(), name))
 	if err != nil {
@@ -613,7 +613,7 @@ func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst
 func (s *Server) categoryChoices() (map[string]int64, []string) {
 	ids := map[string]int64{}
 	var names []string
-	cats, err := s.tagSvc().ListCategories()
+	cats, err := s.TagSvc().ListCategories()
 	if err != nil {
 		return ids, names
 	}
@@ -668,7 +668,7 @@ func (s *Server) parseGalleriesForm(r *http.Request) []string {
 		return nil
 	}
 	galleries := []string{}
-	known := s.galleries()
+	known := s.Galleries()
 	for _, n := range r.Form["gallery_names"] {
 		n = strings.TrimSpace(n)
 		if n == "" || !slices.ContainsFunc(known, func(g gallery.GalleryEntry) bool { return g.Name == n }) {
@@ -705,7 +705,7 @@ func (s *Server) writeMappingsChanged(w http.ResponseWriter, r *http.Request, na
 	export, _ := taggerExport(s.dataPath(), inst)
 	export["OOB"], export["MLShare"] = true, s.monloaderShare()
 	s.RenderTemplate(w, "tagger_export_panel", export)
-	summary := taggerConfigSummary(inst, len(s.galleries()), len(tagger.OverlayDispatchRules(s.dataPath(), name)))
+	summary := taggerConfigSummary(inst, len(s.Galleries()), len(tagger.OverlayDispatchRules(s.dataPath(), name)))
 	_, _ = fmt.Fprintf(w, `<span id="tagger-config-summary-%s" class="field-hint" hx-swap-oob="true">%s</span>`, name, html.EscapeString(summary))
 	s.RenderTemplate(w, "tagger_reset_button", map[string]any{"Name": name, "Differs": taggerDiffersFromStock(inst, s.dataPath(), catalogEntryByName(inst.Name)), "OOB": true})
 }
@@ -915,7 +915,7 @@ func (s *Server) thresholdDialogData(inst config.TaggerInstance) (rows []thresho
 
 	emit, reachesAny := tagger.EmittedCategories(name)
 
-	colors := s.categoryColors()
+	colors := s.CategoryColors()
 
 	// Seeded as the tagger Reset seeds, so a category's Reset lands on
 	// the same values.
@@ -990,7 +990,7 @@ func taggerThresholdSummary(global float64, overrides map[string]float64, disabl
 }
 
 func (s *Server) galleryDialogData(inst config.TaggerInstance) (rows []taggerGalleryRow, allChecked bool) {
-	galleries := s.galleries()
+	galleries := s.Galleries()
 	allChecked = inst.Galleries == nil
 	for _, g := range galleries {
 		rows = append(rows, taggerGalleryRow{

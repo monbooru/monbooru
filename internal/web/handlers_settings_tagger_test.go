@@ -336,7 +336,7 @@ func TestSettingsTaggerDeletePost_DeletesAnEnabledTaggersLastCopy(t *testing.T) 
 func TestSettingsTaggerDeletePost_WaitsForARunningJob(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2"})
 	dir := installTagger(t, modelPath, "wd-swinv2")
-	held, err := srv.jobs.Reserve()
+	held, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,8 +364,8 @@ func TestSettingsTaggerPost_RestartsNoLocalWorkerUnderAJob(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(path)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Tagger.LocalWorker = true })
 	waitEnv(t, envFile, "MONWORKER_TOKEN=")
-	before := srv.peers.PID(localWorkerName)
-	held, err := srv.jobs.Reserve()
+	before := srv.Peers.PID(localWorkerName)
+	held, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestSettingsTaggerPost_RestartsNoLocalWorkerUnderAJob(t *testing.T) {
 	if got := srv.cfgSnapshot().Tagger.IdleReleaseAfterMinutes; got != cfg.Tagger.IdleReleaseAfterMinutes {
 		t.Errorf("idle minutes = %d under a running job, want %d kept", got, cfg.Tagger.IdleReleaseAfterMinutes)
 	}
-	if after := srv.peers.PID(localWorkerName); after != before {
+	if after := srv.Peers.PID(localWorkerName); after != before {
 		t.Errorf("the worker's pid is %d after, %d before: it restarted under a job", after, before)
 	}
 

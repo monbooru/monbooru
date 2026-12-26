@@ -1,218 +1,25 @@
 package web
 
 import (
-	"cmp"
-	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
-	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/core/jobs"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monbooru/internal/upgrade"
 	"github.com/monbooru/moncore/app/shell"
-	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/loader"
 )
 
-func (s *Library[C]) ratingCeilingPost(w http.ResponseWriter, r *http.Request) {
-	level := cmp.Or(r.URL.Query().Get("level"), r.FormValue("level"))
-	writeRatingCookie(w, r, level)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Library[C]) viewPrefsPost(w http.ResponseWriter, r *http.Request) {
-	if v := r.FormValue("page_size"); v != "" {
-		if v == "default" {
-			v = ""
-		} else if n, err := strconv.Atoi(v); err != nil || !slices.Contains(PageSizeOptions, n) {
-			http.Error(w, "unknown page size", http.StatusBadRequest)
-			return
-		}
-		setPrefCookie(w, r, pageSizeCookieName, v)
-	}
-	if v := r.FormValue("thumb"); v != "" {
-		if v != "s" && v != "m" && v != "l" {
-			http.Error(w, "unknown thumbnail size", http.StatusBadRequest)
-			return
-		}
-		setPrefCookie(w, r, thumbSizeCookieName, v)
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Library[C]) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag item.ImageFlag, button func(on bool), oob func(*http.Request, *coregallery.Gallery) string) {
-	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
-		return
-	}
-	cx := s.active()
-	on, err := cx.ToggleFlag(id, flag)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			shell.HXRefuse(w, r, http.StatusNotFound, "This image is gone; reload the page.")
-			return
-		}
-		shell.HXRefuse(w, r, http.StatusInternalServerError, err.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	button(on)
-	if oob != nil {
-		_, _ = w.Write([]byte(oob(r, cx)))
-	}
-}
-
-func (s *Library[C]) toggleFavorite(w http.ResponseWriter, r *http.Request) {
-	s.toggleBoolColumn(w, r, item.FlagFavorited, func(on bool) {
-		s.RenderTemplate(w, "fav_btn", map[string]any{"On": on, "Burst": on})
-	}, nil)
-}
-
-func (s *Library[C]) toggleInbox(w http.ResponseWriter, r *http.Request) {
-	s.toggleBoolColumn(w, r, item.FlagInbox, func(on bool) {
-		button := `<button type="submit" id="inbox-btn" class="btn-inbox" title="Send to inbox (i)">Back to inbox</button>`
-		if on {
-			button = `<button type="submit" id="inbox-btn" class="btn-inbox active" title="Archive (i)">Archive</button>`
-		}
-		_, _ = w.Write([]byte(button))
-	}, inboxNavOOB)
-}
-
-// Only the count span is swapped: the link's classes depend on a search
-// this POST doesn't carry.
-func inboxNavOOB(r *http.Request, cx *coregallery.Gallery) string {
-	n, err := cx.InboxCountUnder(resolveCeiling(r, cx))
-	if err != nil {
-		return ""
-	}
-	suffix := ""
-	if n > 0 {
-		suffix = fmt.Sprintf(" (%d)", n)
-	}
-	return fmt.Sprintf(`<span id="inbox-nav-count" hx-swap-oob="true">%s</span>`, suffix)
-}
-
-func (s *Library[C]) deleteImage(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
-		return
-	}
-
-	back := parseBackContext(r)
-
-	// Before the delete: the neighbours can't be found once this row is gone.
-	var prevID, nextID *int64
-	refID, sortStr, orderStr, walk := back.walk(r, id)
-	if walk {
-		prevID, nextID = s.findAdjacentImages(r.Context(), id, back.Q, sortStr, orderStr, back.Seed, resolveCeiling(r, s.active()))
-	}
-
-	res, err := s.active().DeleteImages(context.Background(), []int64{id}, coregallery.DeleteOptions{}, nil)
-	if errors.Is(err, files.ErrRootUnreadable) {
-		shell.FlashHeaderErr(w, http.StatusServiceUnavailable, "Delete unavailable: gallery path is unreadable.")
-		return
-	}
-	if err != nil {
-		logx.Errorf("delete image %d: %v", id, err)
-		shell.FlashHeaderErr(w, http.StatusInternalServerError, "Delete failed; check server log.")
-		return
-	}
-	if len(res.Deleted) == 0 {
-		shell.FlashHeaderErr(w, http.StatusNotFound, fmt.Sprintf("Image #%d is already gone.", id))
-		return
-	}
-
-	redirectURL := ""
-	switch {
-	case refID != nil:
-		redirectURL = back.DetailURL(*refID)
-	case nextID != nil:
-		redirectURL = back.DetailURL(*nextID)
-	case prevID != nil:
-		redirectURL = back.DetailURL(*prevID)
-	default:
-		redirectURL = back.GalleryURL()
-	}
-
-	flashText := fmt.Sprintf("Deleted image #%d%s.", id, keptChanged(res.Changed))
-	if shell.IsHTMXRequest(r) {
-		// A redirect would push a history entry that drops the ref chain; the
-		// client goes back instead, the fallback serving a tab with no history.
-		if refID != nil {
-			shell.SetFlashHeader(w, flashText, "ok", map[string]any{
-				"delete-go-back": map[string]any{"fallback": redirectURL},
-			})
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		shell.SetFlashHeader(w, flashText, "ok", nil)
-		w.Header().Set("HX-Redirect", redirectURL)
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
-}
-
-func (s *Library[C]) promoteCanonical(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
-		return
-	}
-	// Not shell.ExternalErr: the form is hx-swap="none", so htmx shows only the header.
-	requested := r.FormValue("path")
-	if requested == "" {
-		shell.HXRefuse(w, r, http.StatusBadRequest, "path required")
-		return
-	}
-
-	// Tracked aliases only: any other path lets serveImageFile serve that file.
-	var newCanonical string
-	err := s.db().Read.QueryRow(
-		`SELECT path FROM image_paths WHERE image_id = ? AND path = ?`,
-		id, requested,
-	).Scan(&newCanonical)
-	if errors.Is(err, sql.ErrNoRows) {
-		shell.HXRefuse(w, r, http.StatusBadRequest, "path is not an alias of this image")
-		return
-	}
-	if err != nil {
-		shell.HXRefuse(w, r, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if _, statErr := os.Stat(newCanonical); statErr != nil {
-		shell.HXRefuse(w, r, http.StatusBadRequest, "cannot set canonical: file is missing on disk")
-		return
-	}
-
-	if err := s.active().Edit(func(d *db.DB) error { return files.PromoteCanonicalByPath(d, s.boundary(), id, newCanonical) }); err != nil {
-		code := http.StatusInternalServerError
-		if errors.As(err, new(files.Exclusion)) {
-			code = http.StatusBadRequest
-		}
-		shell.HXRefuse(w, r, code, err.Error())
-		return
-	}
-	shell.HXDone(w, r, "Canonical path updated.", "", fmt.Sprintf("/images/%d", id))
-}
-
 const (
-	maxAnnotationBodyLen = gallery.MaxAnnotationBodyLen
-	maxImageNoteLen      = 10000
+	maxAnnotationBodyLen = picture.MaxAnnotationBodyLen
 )
 
 func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
@@ -235,7 +42,7 @@ func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
 			shell.ExternalErr(w, r, fmt.Sprintf("url too long (max %d chars)", loader.MaxURL), http.StatusBadRequest)
 			return
 		}
-		if !gallery.ValidExternalURL(url) {
+		if !picture.ValidExternalURL(url) {
 			shell.ExternalErr(w, r, "url must start with http:// or https://", http.StatusBadRequest)
 			return
 		}
@@ -249,38 +56,28 @@ func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
 	prevPost := strings.TrimSpace(r.FormValue("prev_post"))
 	// A url-only origin is keyed ("", ""); has_prev tells relabel from add.
 	hasPrev := r.FormValue("has_prev") == "1" || prevSite != "" || prevPost != ""
-	if !s.imageExists(id) {
+	if !s.ImageExists(id) {
 		shell.ExternalErr(w, r, "image not found", http.StatusNotFound)
 		return
 	}
-	if err := s.active().Edit(func(d *db.DB) error {
+	if err := s.Active().Edit(func(d *db.DB) error {
 		if hasPrev && (!strings.EqualFold(prevSite, site) || prevPost != postID) {
-			return gallery.RenameSourceMembership(d, id, prevSite, prevPost, site, postID, url)
+			return picture.RenameSourceMembership(d, id, prevSite, prevPost, site, postID, url)
 		}
-		return gallery.AddSourceMembership(d, id, site, postID, url)
+		return picture.AddSourceMembership(d, id, site, postID, url)
 	}); err != nil {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.imageEditDone(w, r, id, "Source updated.")
-}
-
-func (s *Library[C]) sourceMembershipAction(w http.ResponseWriter, r *http.Request, successMsg string, action func(d *db.DB, id int64, site, postID string) error) {
-	id, ok := shell.IDAndForm(w, r)
-	if !ok {
-		return
-	}
-	site := strings.TrimSpace(r.FormValue("site"))
-	postID := strings.TrimSpace(r.FormValue("post_id"))
-	s.applyImageEdit(w, r, id, successMsg, func(d *db.DB) error { return action(d, id, site, postID) })
+	s.ImageEditDone(w, r, id, "Source updated.")
 }
 
 func (s *Server) removeSource(w http.ResponseWriter, r *http.Request) {
-	s.sourceMembershipAction(w, r, "Source removed.", gallery.RemoveSourceMembership)
+	s.SourceMembershipAction(w, r, "Source removed.", picture.RemoveSourceMembership)
 }
 
 func (s *Server) makeSourcePrimary(w http.ResponseWriter, r *http.Request) {
-	s.sourceMembershipAction(w, r, "Primary source updated.", gallery.MakeSourcePrimary)
+	s.SourceMembershipAction(w, r, "Primary source updated.", picture.MakeSourcePrimary)
 }
 
 func (s *Server) keepLocalFile(w http.ResponseWriter, r *http.Request) {
@@ -289,8 +86,8 @@ func (s *Server) keepLocalFile(w http.ResponseWriter, r *http.Request) {
 	if kept {
 		msg = "Keeping the local file."
 	}
-	s.sourceMembershipAction(w, r, msg, func(d *db.DB, id int64, site, postID string) error {
-		return gallery.SetSourceUpgradeKept(d, id, site, postID, kept)
+	s.SourceMembershipAction(w, r, msg, func(d *db.DB, id int64, site, postID string) error {
+		return picture.SetSourceUpgradeKept(d, id, site, postID, kept)
 	})
 }
 
@@ -303,8 +100,8 @@ func (s *Server) fetchSource(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	galleryName := s.activeGallery()
-	if pageGalleryStale(w, r, galleryName) {
+	galleryName := s.ActiveGallery()
+	if s.PageGalleryStale(w, r, galleryName) {
 		return
 	}
 	s.ml.Fetches.Record(galleryName, id, monloader.StatePending, "")
@@ -317,7 +114,7 @@ func (s *Server) fetchSource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) lookupImage(w http.ResponseWriter, r *http.Request) {
-	id, cx, galleryName, ok := s.imageAndGallery(w, r)
+	id, cx, galleryName, ok := s.ImageAndGallery(w, r)
 	if !ok {
 		return
 	}
@@ -363,7 +160,7 @@ func (s *Server) lookupImage(w http.ResponseWriter, r *http.Request) {
 
 // Replacing bytes is the strongest fetch, so it never stacks on a pending one.
 func (s *Server) replaceImage(w http.ResponseWriter, r *http.Request) {
-	id, cx, galleryName, ok := s.imageAndGallery(w, r)
+	id, cx, galleryName, ok := s.ImageAndGallery(w, r)
 	if !ok {
 		return
 	}
@@ -394,74 +191,6 @@ func (s *Server) replaceImage(w http.ResponseWriter, r *http.Request) {
 	respondFetchPending(w, r, id)
 }
 
-// Free routes hold no lock across a peer call, so they snapshot the name.
-func (s *Library[C]) imageAndGallery(w http.ResponseWriter, r *http.Request) (int64, *coregallery.Gallery, string, bool) {
-	id, ok := shell.IDAndForm(w, r)
-	if !ok {
-		return 0, nil, "", false
-	}
-	cx := s.active()
-	if cx == nil {
-		shell.ExternalErr(w, r, "no active gallery", http.StatusServiceUnavailable)
-		return 0, nil, "", false
-	}
-	if pageGalleryStale(w, r, cx.Name) {
-		return 0, nil, "", false
-	}
-	return id, cx, cx.Name, true
-}
-
-func (s *Library[C]) imageEditDone(w http.ResponseWriter, r *http.Request, id int64, msg string) {
-	shell.HXDone(w, r, msg, "", "/images/"+strconv.FormatInt(id, 10))
-}
-
-func (s *Library[C]) applyImageEdit(w http.ResponseWriter, r *http.Request, id int64, msg string, edit func(*db.DB) error) {
-	if !s.imageExists(id) {
-		shell.ExternalErr(w, r, "image not found", http.StatusNotFound)
-		return
-	}
-	if err := s.active().Edit(edit); err != nil {
-		shell.ExternalErr(w, r, err.Error(), s.imageEditStatus(err))
-		return
-	}
-	s.imageEditDone(w, r, id, msg)
-}
-
-func (s *Library[C]) imageEditStatus(err error) int {
-	if s.o.EditStatus != nil {
-		if status := s.o.EditStatus(err); status != 0 {
-			return status
-		}
-	}
-	return http.StatusInternalServerError
-}
-
-func (s *Library[C]) imageExists(id int64) bool {
-	var one int
-	return s.db().Read.QueryRow(`SELECT 1 FROM images WHERE id = ?`, id).Scan(&one) == nil
-}
-
-func (s *Library[C]) setNote(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.IDAndForm(w, r)
-	if !ok {
-		return
-	}
-	note := strings.TrimSpace(r.FormValue("note"))
-	if utf8.RuneCountInString(note) > maxImageNoteLen {
-		shell.ExternalErr(w, r, fmt.Sprintf("note too long (max %d chars)", maxImageNoteLen), http.StatusBadRequest)
-		return
-	}
-	if err := item.SetNote(s.db(), id, note); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			shell.ExternalErr(w, r, "image not found", http.StatusNotFound)
-			return
-		}
-		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	shell.HXDone(w, r, "Note updated.", "", "/images/"+strconv.FormatInt(id, 10))
-}
-
 func (s *Server) setSourceText(w http.ResponseWriter, r *http.Request, field, label string, maxLen int, successMsg string, setter func(d *db.DB, id int64, site, postID, val string) error) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
@@ -477,37 +206,37 @@ func (s *Server) setSourceText(w http.ResponseWriter, r *http.Request, field, la
 		return
 	}
 	postID := strings.TrimSpace(r.FormValue("post_id"))
-	s.applyImageEdit(w, r, id, successMsg, func(d *db.DB) error { return setter(d, id, site, postID, val) })
+	s.ApplyImageEdit(w, r, id, successMsg, func(d *db.DB) error { return setter(d, id, site, postID, val) })
 }
 
 func (s *Server) setSourceCommentary(w http.ResponseWriter, r *http.Request) {
-	s.setSourceText(w, r, "commentary", "commentary", loader.MaxCommentary, "Commentary updated.", gallery.SetSourceCommentary)
+	s.setSourceText(w, r, "commentary", "commentary", loader.MaxCommentary, "Commentary updated.", picture.SetSourceCommentary)
 }
 
 func (s *Server) removeSourceCommentary(w http.ResponseWriter, r *http.Request) {
-	s.sourceMembershipAction(w, r, "Commentary removed.", func(d *db.DB, id int64, site, postID string) error {
-		return gallery.SetSourceCommentary(d, id, site, postID, "")
+	s.SourceMembershipAction(w, r, "Commentary removed.", func(d *db.DB, id int64, site, postID string) error {
+		return picture.SetSourceCommentary(d, id, site, postID, "")
 	})
 }
 
 func (s *Server) setSourceTranslation(w http.ResponseWriter, r *http.Request) {
-	s.setSourceText(w, r, "commentary_translated", "translation", loader.MaxCommentary, "Translation updated.", gallery.SetSourceCommentaryTranslated)
+	s.setSourceText(w, r, "commentary_translated", "translation", loader.MaxCommentary, "Translation updated.", picture.SetSourceCommentaryTranslated)
 }
 
 func (s *Server) removeSourceTranslation(w http.ResponseWriter, r *http.Request) {
-	s.sourceMembershipAction(w, r, "Translation removed.", func(d *db.DB, id int64, site, postID string) error {
-		return gallery.SetSourceCommentaryTranslated(d, id, site, postID, "")
+	s.SourceMembershipAction(w, r, "Translation removed.", func(d *db.DB, id int64, site, postID string) error {
+		return picture.SetSourceCommentaryTranslated(d, id, site, postID, "")
 	})
 }
 
 // Freeform, no URL check: a booru declares it as lines of URLs or plain text.
 func (s *Server) setSourceOriginal(w http.ResponseWriter, r *http.Request) {
-	s.setSourceText(w, r, "original", "original source", loader.MaxOriginal, "Original source updated.", gallery.SetSourceOriginal)
+	s.setSourceText(w, r, "original", "original source", loader.MaxOriginal, "Original source updated.", picture.SetSourceOriginal)
 }
 
 func (s *Server) removeSourceOriginal(w http.ResponseWriter, r *http.Request) {
-	s.sourceMembershipAction(w, r, "Original source removed.", func(d *db.DB, id int64, site, postID string) error {
-		return gallery.SetSourceOriginal(d, id, site, postID, "")
+	s.SourceMembershipAction(w, r, "Original source removed.", func(d *db.DB, id int64, site, postID string) error {
+		return picture.SetSourceOriginal(d, id, site, postID, "")
 	})
 }
 
@@ -517,7 +246,7 @@ func (s *Server) setAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var wImg, hImg sql.NullInt64
-	if err := s.db().Read.QueryRow(`SELECT width, height FROM images WHERE id = ?`, id).Scan(&wImg, &hImg); err != nil {
+	if err := s.Db().Read.QueryRow(`SELECT width, height FROM images WHERE id = ?`, id).Scan(&wImg, &hImg); err != nil {
 		shell.ExternalErr(w, r, "image not found", http.StatusNotFound)
 		return
 	}
@@ -552,16 +281,16 @@ func (s *Server) setAnnotation(w http.ResponseWriter, r *http.Request) {
 			shell.ExternalErr(w, r, "bad annotation id", http.StatusBadRequest)
 			return
 		}
-		if err := s.active().Edit(func(d *db.DB) error { return gallery.UpdateAnnotation(d, id, annID, x, y, bw, bh, body) }); err != nil {
-			shell.ExternalErr(w, r, err.Error(), s.imageEditStatus(err))
+		if err := s.Active().Edit(func(d *db.DB) error { return picture.UpdateAnnotation(d, id, annID, x, y, bw, bh, body) }); err != nil {
+			shell.ExternalErr(w, r, err.Error(), s.ImageEditStatus(err))
 			return
 		}
 		done = "Annotation updated."
-	} else if err := s.active().Edit(func(d *db.DB) error { return gallery.AddManualAnnotation(d, id, x, y, bw, bh, body) }); err != nil {
+	} else if err := s.Active().Edit(func(d *db.DB) error { return picture.AddManualAnnotation(d, id, x, y, bw, bh, body) }); err != nil {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.imageEditDone(w, r, id, done)
+	s.ImageEditDone(w, r, id, done)
 }
 
 func (s *Server) removeAnnotation(w http.ResponseWriter, r *http.Request) {
@@ -574,14 +303,7 @@ func (s *Server) removeAnnotation(w http.ResponseWriter, r *http.Request) {
 		shell.ExternalErr(w, r, "bad annotation id", http.StatusBadRequest)
 		return
 	}
-	s.applyImageEdit(w, r, id, "Annotation removed.", func(d *db.DB) error { return gallery.DeleteAnnotation(d, id, annID) })
-}
-
-func (s *Library[C]) previewMarkup(w http.ResponseWriter, r *http.Request) {
-	if _, ok := shell.IDAndForm(w, r); !ok {
-		return
-	}
-	s.RenderTemplate(w, "partials/markup_preview.html", s.renderMarkup(r.FormValue("body")))
+	s.ApplyImageEdit(w, r, id, "Annotation removed.", func(d *db.DB) error { return picture.DeleteAnnotation(d, id, annID) })
 }
 
 func annotationCoord(r *http.Request, field string) (int, bool) {
@@ -591,187 +313,3 @@ func annotationCoord(r *http.Request, field string) (int, bool) {
 	}
 	return n, true
 }
-
-func (s *Library[C]) setCollection(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.IDAndForm(w, r)
-	if !ok {
-		return
-	}
-	name, ok := shell.RequiredFormExternal(w, r, "collection", "collection label required")
-	if !ok {
-		return
-	}
-	if utf8.RuneCountInString(name) > loader.MaxCollection {
-		shell.ExternalErr(w, r, fmt.Sprintf("collection too long (max %d chars)", loader.MaxCollection), http.StatusBadRequest)
-		return
-	}
-	var order *int
-	if raw := strings.TrimSpace(r.FormValue("collection_order")); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil {
-			shell.ExternalErr(w, r, "order must be an integer or empty", http.StatusBadRequest)
-			return
-		}
-		if n < 1 {
-			shell.ExternalErr(w, r, "order must be 1 or higher", http.StatusBadRequest)
-			return
-		}
-		order = &n
-	}
-	prev := strings.TrimSpace(r.FormValue("prev"))
-	if err := s.active().Edit(func(d *db.DB) error {
-		if prev != "" && !strings.EqualFold(prev, name) {
-			return collections.RenameCollectionMembership(d, id, prev, name, order)
-		}
-		return collections.AddCollectionMembership(d, id, name, order)
-	}); err != nil {
-		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	s.imageEditDone(w, r, id, "Collection updated.")
-}
-
-func (s *Library[C]) removeCollection(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.IDAndForm(w, r)
-	if !ok {
-		return
-	}
-	name, ok := shell.RequiredFormExternal(w, r, "collection", "collection label required")
-	if !ok {
-		return
-	}
-	s.applyImageEdit(w, r, id, "Collection removed.", func(d *db.DB) error { return collections.RemoveCollectionMembership(d, id, name) })
-}
-
-func (s *Library[C]) deleteAlias(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
-		return
-	}
-	pathID, ok := shell.PathInt64(w, r, "pathID")
-	if !ok {
-		return
-	}
-
-	var isCanon int
-	if err := s.db().Read.QueryRow(
-		`SELECT is_canonical FROM image_paths WHERE id = ? AND image_id = ?`, pathID, id,
-	).Scan(&isCanon); err != nil {
-		shell.FlashHeaderErr(w, http.StatusNotFound, "That copy is no longer listed.")
-		return
-	}
-	if isCanon == 1 {
-		shell.FlashHeaderErr(w, http.StatusBadRequest, "The canonical path cannot be deleted.")
-		return
-	}
-
-	res, err := s.active().DeleteCopies(context.Background(), []int64{pathID}, nil)
-	if err != nil {
-		logx.Warnf("delete alias %d: %v", pathID, err)
-		shell.FlashHeaderErr(w, http.StatusInternalServerError, "Delete failed; check server log.")
-		return
-	}
-	if len(res.Kept) > 0 {
-		replyKeptCopy(w, r, res.Kept[0])
-		return
-	}
-
-	if shell.IsHTMXRequest(r) {
-		// Empty body for HTMX outerHTML swap - removes the row.
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(""))
-		return
-	}
-	http.Redirect(w, r, fmt.Sprintf("/images/%d", id), http.StatusSeeOther)
-}
-
-// A 204 under htmx swaps nothing, so the refused copy's row stays listed.
-func replyKeptCopy(w http.ResponseWriter, r *http.Request, k coregallery.KeptCopy) {
-	msg := fmt.Sprintf("Kept %s: %v.", k.Path, k.Reason)
-	if !shell.IsHTMXRequest(r) {
-		shell.FlashStatus(w, http.StatusConflict, msg)
-		return
-	}
-	shell.SetFlashHeader(w, msg, "err", nil)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// A move job even for one image: the watcher suppression hangs off it.
-func (s *Library[C]) singleImageMoveJob(w http.ResponseWriter, r *http.Request, op func(id int64) (summary string, answered bool, err error)) {
-	id, ok := shell.IDAndForm(w, r)
-	if !ok {
-		return
-	}
-	if !s.startJob(w, jobs.JobTypeMove) {
-		return
-	}
-	s.active().WaitIngests(s.jobs.Context())
-	summary, answered, err := op(id)
-	if err != nil {
-		s.jobs.Fail(err.Error())
-		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
-		return
-	}
-	s.jobs.Complete(summary)
-	if answered {
-		return
-	}
-	if shell.IsHTMXRequest(r) {
-		shell.SetFlashHeader(w, summary, "ok", nil)
-		w.Header().Set("HX-Redirect", fmt.Sprintf("/images/%d", id))
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	http.Redirect(w, r, fmt.Sprintf("/images/%d", id), http.StatusSeeOther)
-}
-
-// No folder field keeps the folder; an empty one means the gallery root.
-func (s *Library[C]) placeImage(w http.ResponseWriter, r *http.Request) {
-	if !shell.ParseFormOK(w, r) {
-		return
-	}
-	var rawFolder *string
-	if r.Form.Has("folder") {
-		v := r.FormValue("folder")
-		rawFolder = &v
-	}
-	inline := r.FormValue("inline") == "1"
-	p, parseErr := coregallery.ParsePlacement(rawFolder, r.FormValue("name"), false)
-
-	s.singleImageMoveJob(w, r, func(id int64) (string, bool, error) {
-		if parseErr != nil {
-			return "", false, parseErr
-		}
-		folder, name, err := s.active().Destination(r.Context(), p, 0, 1, id)
-		if err != nil {
-			return "", false, err
-		}
-		res, err := s.active().PlaceImage(id, folder, name)
-		if err != nil {
-			return "", false, err
-		}
-		newBase := filepath.Base(res.NewCanonicalPath)
-		// From the result: a plain move still submits the row's name.
-		_, _, past := placeVerbs(res.Moved, res.Renamed)
-		summary := fmt.Sprintf("%s image to %s.", titleCase(past), namePath(res.NewFolderPath, newBase))
-		if inline {
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			_, _ = w.Write([]byte(newBase))
-			return summary, true, nil
-		}
-		return summary, false, nil
-	})
-}
-
-func placeVerbs(folder, name bool) (verb, gerund, past string) {
-	switch {
-	case folder && name:
-		return "file", "filing", "moved and renamed"
-	case name:
-		return "rename", "renaming", "renamed"
-	default:
-		return "move", "moving", "moved"
-	}
-}
-
-func titleCase(s string) string { return strings.ToUpper(s[:1]) + s[1:] }

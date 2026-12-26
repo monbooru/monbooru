@@ -86,7 +86,7 @@ func (s *Server) booruEndpoints(r *http.Request) booruEndpointsView {
 		return booruEndpointsView{}
 	}
 	v := booruEndpointsView{Exists: true, TokenID: tok.ID}
-	origin := s.browserOrigin(r)
+	origin := s.BrowserOrigin(r)
 	for _, g := range c.Galleries {
 		v.Addresses = append(v.Addresses, booruAddress{Gallery: g.Name, URL: origin + api.BooruPath(g.Name, api.BooruKey(tok.TokenHash, g.Name)), On: g.Booru})
 	}

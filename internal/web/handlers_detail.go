@@ -11,11 +11,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	corecollections "github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/files"
@@ -23,9 +21,10 @@ import (
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/web"
 	meta "github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -33,9 +32,6 @@ import (
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/plugin"
 )
-
-// The render waits on Back's page; past this it keeps the page in the URL.
-var rankPageBudget = 150 * time.Millisecond
 
 type annotationView struct {
 	ID    int64
@@ -72,7 +68,7 @@ func buildOriginalLines(original string) []originalLine {
 		if line == "" {
 			continue
 		}
-		out = append(out, originalLine{Text: line, IsURL: gallery.ValidExternalURL(line)})
+		out = append(out, originalLine{Text: line, IsURL: picture.ValidExternalURL(line)})
 	}
 	return out
 }
@@ -110,7 +106,7 @@ func buildAnnotationEntries(anns []models.Annotation) []annotationEntry {
 }
 
 type detailData struct {
-	baseData
+	web.BaseData
 	Image             item.Image
 	Filename          string
 	ImageTags         []tags.ImageTag
@@ -120,6 +116,7 @@ type detailData struct {
 	GenericMeta       []models.SDParam
 	MangaMeta         *models.MangaMetadata
 	IsManga           bool
+	OpensInTab        bool
 	Silent            bool
 	MisnamedExt       string
 	ResumePage        int
@@ -151,20 +148,20 @@ type detailData struct {
 	AutotagWorkers []tagger.JobWorker
 	TaggersPresent bool
 	TaggerReason   string
-	ImageTaggers   []string
+	AutoSources    []string
 	ImageSources   []string
 	HasUserTags    bool
 	HasStaleTags   bool
-	TagSidebar     tagSidebar
+	TagSidebar     web.TagSidebar
 	Lookup         lookupView
 	PhashDistance  int
 	NoPreview      bool
 	PreviewNote    string
 	PreviewScaled  bool
 	PreviewMaxDim  int
-	PluginSlot     pluginSlotView
-	PluginSorts    []pluginSort
-	ViewerPlugins  pluginSlotView
+	PluginSlot     web.PluginSlotView
+	PluginSorts    []web.PluginSort
+	ViewerPlugins  web.PluginSlotView
 	ViewerVariants []viewerVariant
 	RewrittenBy    int64
 	// Set for a row marked missing whose file is still there: LeftOut says
@@ -181,14 +178,14 @@ type detailData struct {
 // External links go by sha because an image id can be reused after a delete.
 func (s *Server) imageByHashHandler(w http.ResponseWriter, r *http.Request) {
 	sha := r.PathValue("sha")
-	if d := s.db(); d != nil {
+	if d := s.Db(); d != nil {
 		if id, err := files.ImageIDBySHA(d.Read, sha); err == nil {
 			http.Redirect(w, r, "/images/"+strconv.FormatInt(id, 10), http.StatusFound)
 			return
 		}
 	}
 
-	for _, cx := range s.allContexts() {
+	for _, cx := range s.AllContexts() {
 		if cx.DB == nil {
 			continue
 		}
@@ -196,7 +193,7 @@ func (s *Server) imageByHashHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		if err := s.switchGallery(cx.Name); err != nil {
+		if err := s.SwitchGallery(cx.Name); err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}
@@ -215,7 +212,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	img, err := loadImage(ctx, s.db(), id)
+	img, err := web.LoadImage(ctx, s.Db(), id)
 	if errors.Is(err, sql.ErrNoRows) {
 		s.NotFoundHandler(w, r)
 		return
@@ -229,19 +226,19 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	back := parseBackContext(r)
+	back := web.ParseBackContext(r)
 	backQ, backPage, backSeed := back.Q, back.Page, back.Seed
 	backIdx := r.URL.Query().Get("back_idx")
 
 	// After a Similar-images click, back_q may not match: no prev/next.
-	ref, backSort, backOrder, wantAdjacent := back.walk(r, id)
+	ref, backSort, backOrder, wantAdjacent := back.Walk(r, id)
 	refURL := ""
 	refStrValid := ""
 	if ref != nil {
 		refURL = back.DetailURL(*ref)
 		refStrValid = strconv.FormatInt(*ref, 10)
 	}
-	ceiling := resolveCeiling(r, s.active())
+	ceiling := s.ResolveCeiling(r, s.Active())
 
 	// Back must land on the page holding this image, wherever prev/next walked.
 	// back_idx answers it free; each fallback is a query the render waits on.
@@ -249,7 +246,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	rankReady := make(chan struct{})
 	rankFired := false
 	var pending *search.Query
-	pageSize := s.pageSize(r)
+	pageSize := s.PageSize(r)
 	posPage, posIdx, havePos := 0, 0, false
 	if p, err := strconv.Atoi(backPage); err == nil && p > 0 && pageSize > 0 {
 		if i, err := strconv.Atoi(backIdx); err == nil && i >= 0 && i < pageSize {
@@ -260,8 +257,8 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		backPage = strconv.Itoa(posPage)
 	}
 	if wantAdjacent && pageSize > 0 && !havePos {
-		sq := adjacentSearchQuery(backQ, backSort, backOrder, backSeed, ceiling)
-		switch page, listed := search.PageOf(s.source(), sq, id, pageSize); {
+		sq := web.AdjacentSearchQuery(backQ, backSort, backOrder, backSeed, ceiling)
+		switch page, listed := search.PageOf(s.Source(), sq, id, pageSize); {
 		case listed:
 			// A miss here means back_q no longer matches; don't rank it.
 			if page > 0 {
@@ -275,15 +272,15 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 			rankFired = true
 			go func() {
 				defer close(rankReady)
-				ctx, cancel := context.WithTimeout(r.Context(), rankPageBudget)
+				ctx, cancel := context.WithTimeout(r.Context(), web.RankPageBudget)
 				defer cancel()
 				if arrived, err := strconv.Atoi(backPage); err == nil {
-					if page, ok := s.pageHoldingMatch(ctx, sq, id, arrived, pageSize); ok {
+					if page, ok := s.PageHoldingMatch(ctx, sq, id, arrived, pageSize); ok {
 						rankPage = strconv.Itoa(page)
 						return
 					}
 				}
-				rank, err := search.RankInQuery(ctx, s.source(), sq, id)
+				rank, err := search.RankInQuery(ctx, s.Source(), sq, id)
 				if err != nil || rank < 0 {
 					return
 				}
@@ -306,13 +303,13 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		collections []corecollections.Collection
 		sources     []models.ImageSource
 		annotations []models.Annotation
-		sidebar     tagSidebar
+		sidebar     web.TagSidebar
 		lookupState lookupView
 		silent      []int64
 		prevID      *int64
 		nextID      *int64
 	)
-	tagMode := tagModePref.read(r)
+	tagMode := s.Pref(web.TagModePref).Read(r)
 	isManga := img.FileType == models.FileTypeCBZ
 	misnamedExt := ""
 	if claimed := item.ExtFileType(img.CanonicalPath); claimed != "" && claimed != img.FileType {
@@ -320,30 +317,30 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		_, imageTags, _ = s.tagSvc().GetImageTags(id)
-		sidebar = s.buildTagSidebar(id, tagMode, impliedModePref.read(r), imageTags)
+		_, imageTags, _ = s.TagSvc().GetImageTags(id)
+		sidebar = s.BuildTagSidebar(id, tagMode, s.Pref(web.ImpliedModePref).Read(r), imageTags)
 	})
-	wg.Go(func() { sdMeta = loadSDMeta(ctx, s.db(), id) })
-	wg.Go(func() { comfyMeta = loadComfyMeta(ctx, s.db(), id) })
-	wg.Go(func() { imagePaths = loadImagePaths(ctx, s.db(), s.boundary(), id) })
-	wg.Go(func() { collections, _ = corecollections.CollectionsForImage(s.db(), id) })
-	wg.Go(func() { sources, _ = gallery.SourcesForImage(s.db(), id) })
-	wg.Go(func() { lookupState = s.lookupViewFor(s.active(), id) })
-	wg.Go(func() { annotations, _ = gallery.AnnotationsForImage(s.db(), id) })
+	wg.Go(func() { sdMeta = loadSDMeta(ctx, s.Db(), id) })
+	wg.Go(func() { comfyMeta = loadComfyMeta(ctx, s.Db(), id) })
+	wg.Go(func() { imagePaths = web.LoadImagePaths(ctx, s.Db(), s.Boundary(), id) })
+	wg.Go(func() { collections, _ = corecollections.CollectionsForImage(s.Db(), id) })
+	wg.Go(func() { sources, _ = picture.SourcesForImage(s.Db(), id) })
+	wg.Go(func() { lookupState = s.lookupViewFor(s.Active(), id) })
+	wg.Go(func() { annotations, _ = picture.AnnotationsForImage(s.Db(), id) })
 	wg.Go(func() {
 		if !isManga {
 			genericMeta = meta.ExtractGeneric(img.CanonicalPath, img.FileType)
 		}
 	})
 	if isManga {
-		wg.Go(func() { mangaMeta = loadMangaMeta(ctx, s.db(), id) })
+		wg.Go(func() { mangaMeta = loadMangaMeta(ctx, s.Db(), id) })
 	}
-	if gallery.IsVideoType(img.FileType) {
-		wg.Go(func() { silent, _ = gallery.SilentVideos(s.db(), []int64{id}) })
+	if picture.IsVideoType(img.FileType) {
+		wg.Go(func() { silent, _ = picture.SilentVideos(s.Db(), []int64{id}) })
 	}
 	if wantAdjacent {
 		wg.Go(func() {
-			prevID, nextID = s.findAdjacentImages(ctx, id, backQ, backSort, backOrder, backSeed, ceiling)
+			prevID, nextID = s.FindAdjacentImages(ctx, id, backQ, backSort, backOrder, backSeed, ceiling)
 		})
 	}
 	wg.Wait()
@@ -351,7 +348,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	if rankPage != "" {
 		backPage = rankPage
 	} else if pending != nil {
-		if page, _ := search.PageOf(s.source(), *pending, id, pageSize); page > 0 {
+		if page, _ := search.PageOf(s.Source(), *pending, id, pageSize); page > 0 {
 			backPage = strconv.Itoa(page)
 		}
 	}
@@ -375,10 +372,10 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		comfyNodes = meta.ParseComfyWorkflowNodes(comfyMeta.RawWorkflow)
 	}
 
-	enabledTaggers, taggersPresent, taggerReason := tagger.GalleryTaggers(s.cfgSnapshot(), s.activeGallery())
-	imageTaggers := distinctTaggerNames(imageTags, true)
-	imageSources := distinctTaggerNames(imageTags, false)
-	hasUserTags, hasStaleTags := userAndStaleTags(imageTags)
+	enabledTaggers, taggersPresent, taggerReason := tagger.GalleryTaggers(s.cfgSnapshot(), s.ActiveGallery())
+	autoSources := web.DistinctTaggerNames(imageTags, true)
+	imageSources := web.DistinctTaggerNames(imageTags, false)
+	hasUserTags, hasStaleTags := web.UserAndStaleTags(imageTags)
 
 	var manualAnnotations []models.Annotation
 	annBySource := map[[2]string][]models.Annotation{}
@@ -414,7 +411,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 			transDoc:          transDoc,
 		})
 	}
-	mkRes := s.resolveMarkup(mkRefs)
+	mkRes := s.ResolveMarkup(mkRefs)
 	for i := range annotationViews {
 		annotationViews[i].Body = annotationViews[i].doc.Render(mkRes)
 	}
@@ -424,15 +421,15 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	noPreview, previewNote := false, ""
-	if _, statErr := os.Stat(gallery.ThumbnailPath(s.thumbnailsPath(), img.ID)); statErr != nil {
+	if _, statErr := os.Stat(picture.ThumbnailPath(s.ThumbnailsPath(), img.ID)); statErr != nil {
 		noPreview = true
-		previewNote = gallery.PreviewRefusal(img.CanonicalPath, img.FileType)
+		previewNote = picture.PreviewRefusal(img.CanonicalPath, img.FileType)
 	}
 	var pxW, pxH int
 	if pic := models.PictureOf(*img); pic.Width != nil && pic.Height != nil {
 		pxW, pxH = *pic.Width, *pic.Height
 	}
-	previewScaled := !isManga && !gallery.IsVideoType(img.FileType) && gallery.NeedsViewRendition(pxW, pxH)
+	previewScaled := !isManga && !picture.IsVideoType(img.FileType) && picture.NeedsViewRendition(pxW, pxH)
 	boxW, boxH := pxW, pxH
 	placeholder := boxW > 0 && !noPreview
 
@@ -454,15 +451,15 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	if img.IsMissing {
 		if _, err := os.Stat(img.CanonicalPath); err == nil {
 			onDisk = true
-			if err := s.active().Boundary().Check(img.CanonicalPath); err != nil {
+			if err := s.Active().Boundary().Check(img.CanonicalPath); err != nil {
 				leftOut = err.Error()
 			}
 		}
 	}
 	data := detailData{
-		baseData:          s.base(r, "gallery", fmt.Sprintf("%s - %s", titleName, s.AppName())),
+		BaseData:          s.Base(r, "gallery", fmt.Sprintf("%s - %s", titleName, s.AppName())),
 		Image:             *img,
-		PlaceFolder:       s.folderPicker("place-image"),
+		PlaceFolder:       s.FolderPicker("place-image"),
 		Filename:          baseName,
 		ImageTags:         imageTags,
 		SDMeta:            sdMeta,
@@ -471,6 +468,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		GenericMeta:       genericMeta,
 		MangaMeta:         mangaMeta,
 		IsManga:           isManga,
+		OpensInTab:        !isManga,
 		Silent:            len(silent) > 0,
 		MisnamedExt:       misnamedExt,
 		MangaHint:         mangaHint,
@@ -481,7 +479,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		SourcePanels:      sourcePanels,
 		ManualAnnotations: buildAnnotationEntries(manualAnnotations),
 		NoteHTML:          noteDoc.Render(mkRes),
-		ExtraPaths:        extraImagePaths(imagePaths),
+		ExtraPaths:        web.ExtraImagePaths(imagePaths),
 		PrevID:            prevID,
 		NextID:            nextID,
 		RefURL:            refURL,
@@ -501,7 +499,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		AutotagWorkers:    imageAutotagWorkers(),
 		TaggersPresent:    taggersPresent,
 		TaggerReason:      taggerReason,
-		ImageTaggers:      imageTaggers,
+		AutoSources:       autoSources,
 		ImageSources:      imageSources,
 		HasUserTags:       hasUserTags,
 		HasStaleTags:      hasStaleTags,
@@ -511,16 +509,16 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		NoPreview:         noPreview,
 		PreviewNote:       previewNote,
 		PreviewScaled:     previewScaled,
-		PreviewMaxDim:     gallery.ViewMaxDim,
+		PreviewMaxDim:     picture.ViewMaxDim,
 		BoxW:              boxW,
 		BoxH:              boxH,
 		Placeholder:       placeholder,
-		RewrittenBy:       files.RewrittenBy(s.db().Read, img.ID),
+		RewrittenBy:       files.RewrittenBy(s.Db().Read, img.ID),
 		OnDisk:            onDisk,
 		LeftOut:           leftOut,
-		PluginSorts:       s.pluginSorts(backSort),
-		PluginSlot:        s.pluginSlots(r, imagePlace(id, img.SHA256, img.FileType), plugin.SlotDetailActions, plugin.SlotDetailPanel),
-		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
+		PluginSorts:       s.PluginSorts(backSort),
+		PluginSlot:        s.PluginSlots(r, web.ImagePlace(id, img.SHA256, img.FileType), plugin.SlotDetailActions, plugin.SlotDetailPanel),
+		ViewerPlugins:     s.PluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
 		ViewerVariants:    s.viewerVariants(),
 	}
 	s.RenderTemplate(w, "detail.html", data)
@@ -541,87 +539,14 @@ func (s *Server) relatedImagesHandler(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, dst, http.StatusSeeOther)
 		return
 	}
-	related, _ := s.tagSvc().RelatedImages(id, 6, resolveCeiling(r, s.active()).ExcludedTagIDs())
-	back := parseBackContext(r)
+	related, _ := s.TagSvc().RelatedImages(id, 6, s.ResolveCeiling(r, s.Active()).ExcludedTagIDs())
+	back := web.ParseBackContext(r)
 	s.RenderTemplate(w, "partials/related_images.html", map[string]any{
 		"Images":        related,
-		"ActiveGallery": s.activeGallery(),
+		"ActiveGallery": s.ActiveGallery(),
 		"SourceID":      id,
 		"BackKVQS":      back.QueryString("&"),
 	})
-}
-
-// A source row's tagger_name is its source label, so auto=false lists sources.
-func distinctTaggerNames(tags []tags.ImageTag, auto bool) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, t := range tags {
-		if t.IsAuto != auto || t.TaggerName == "" || seen[t.TaggerName] {
-			continue
-		}
-		seen[t.TaggerName] = true
-		out = append(out, t.TaggerName)
-	}
-	return out
-}
-
-// One prev/next step reaches at most a neighbour page, and a page-sized
-// read costs the same at any depth, where a rank COUNT grows with it.
-func (s *Library[C]) pageHoldingMatch(ctx context.Context, sq search.Query, id int64, arrived, pageSize int) (int, bool) {
-	if arrived < 1 || pageSize < 1 {
-		return 0, false
-	}
-	for _, page := range []int{arrived, arrived + 1, arrived - 1} {
-		if page < 1 || ctx.Err() != nil {
-			continue
-		}
-		probe := sq
-		probe.Page, probe.Limit = page, pageSize
-		probe.SkipCount, probe.Cached = true, false
-		res, err := search.Execute(ctx, s.source(), probe)
-		if err != nil {
-			return 0, false
-		}
-		if slices.ContainsFunc(res.Results, func(img item.Image) bool { return img.ID == id }) {
-			return page, true
-		}
-	}
-	return 0, false
-}
-
-func (s *Library[C]) findAdjacentImages(ctx context.Context, currentID int64, queryStr, sortStr, orderStr, seedStr string, ceiling *Ceiling) (prevID, nextID *int64) {
-	sq := adjacentSearchQuery(queryStr, sortStr, orderStr, seedStr, ceiling)
-	prevID, nextID, err := search.ExecuteAdjacent(ctx, s.source(), sq, currentID)
-	if err != nil {
-		logx.Warnf("findAdjacentImages: %v", err)
-	}
-	return
-}
-
-func adjacentSearchQuery(queryStr, sortStr, orderStr, seedStr string, ceiling *Ceiling) search.Query {
-	sq := viewQuery(search.Parse(queryStr), queryStr, sortStr, orderStr, ceiling)
-	if sortStr == "random" && seedStr != "" {
-		if seed, err := strconv.ParseInt(seedStr, 10, 64); err == nil {
-			sq.RandomSeed = seed
-		}
-	}
-	return sq
-}
-
-// The collection pin is read before the ceiling's terms join the expr.
-func viewQuery(expr search.Expr, text, sortStr, orderStr string, ceiling *Ceiling) search.Query {
-	sq := search.Query{
-		Expr:         ceiling.Apply(expr),
-		Sort:         sortStr,
-		Order:        orderStr,
-		Cached:       true,
-		Text:         text,
-		CeilingLevel: ceiling.Level(),
-	}
-	if sortStr == "order" {
-		sq.OrderCollection = search.PinnedCollectionName(expr)
-	}
-	return sq
 }
 
 // A file over the ingest cap is left to the backfill: too big to hash per view.
@@ -630,12 +555,12 @@ func (s *Server) md5CellGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cx := s.active()
+	cx := s.Active()
 	if cx == nil || cx.DB == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if maxMB := s.maxFileSizeMB(); maxMB > 0 {
+	if maxMB := s.MaxFileSizeMB(); maxMB > 0 {
 		var size int64
 		if err := cx.DB.Read.QueryRow(`SELECT file_size FROM images WHERE id = ?`, id).Scan(&size); err == nil &&
 			size > int64(maxMB)*1024*1024 {

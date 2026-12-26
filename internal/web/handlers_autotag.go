@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	corefiles "github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/desktop"
@@ -27,18 +28,18 @@ import (
 // A non-zero imageID settles the run as that one image's.
 func (s *Server) spawnAutoTagJob(ids []int64, selected []tagger.TaggerStatus, imageID int64, only []string) {
 	cfg := s.cfgSnapshot()
-	cx := s.active()
+	cx := s.Active()
 	peak := autotagMemoryMark()
 	go func() {
-		ctx := s.jobs.Context()
-		res, err := tagger.RunOn(ctx, cx.Handle, cfg, ids, selected, only, s.jobs)
+		ctx := s.Jobs.Context()
+		res, err := tagger.RunOn(ctx, cx.Handle, cfg, ids, selected, only, s.Jobs)
 		if imageID != 0 {
-			if finished, _ := tagger.SettleImage(ctx, s.jobs, imageID, res, err); finished {
+			if finished, _ := tagger.SettleImage(ctx, s.Jobs, imageID, res, err); finished {
 				peak(fmt.Sprintf("image #%d", imageID))
 			}
 			return
 		}
-		if finished, _ := tagger.Settle(ctx, s.jobs, "", "", len(ids), res, err); finished {
+		if finished, _ := tagger.Settle(ctx, s.Jobs, "", "", len(ids), res, err); finished {
 			peak(fmt.Sprintf("batch %d %s", len(ids), webui.Plural(len(ids), "image", "images")))
 		}
 	}()
@@ -60,13 +61,11 @@ func autotagMemoryMark() func(scope string) {
 	}
 }
 
-func uploadMaxBytes(maxFileSizeMB int) int64 { return int64(maxFileSizeMB) * 10 << 20 }
-
 func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	maxFileSizeMB := cfg.Gallery.MaxFileSizeMB
 	maxBytes := int64(maxFileSizeMB) * 1024 * 1024
-	if total := uploadMaxBytes(maxFileSizeMB); total > 0 {
+	if total := web.UploadMaxBytes(maxFileSizeMB); total > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, total+1<<20)
 	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
@@ -104,11 +103,11 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err != nil {
-			coregallery.LogLandFailure(fmt.Sprintf("upload %q", fh.Filename), err)
-			switch coregallery.LandStageOf(err) {
-			case coregallery.LandPlace:
+			gallery.LogLandFailure(fmt.Sprintf("upload %q", fh.Filename), err)
+			switch gallery.LandStageOf(err) {
+			case gallery.LandPlace:
 				ignored++
-			case coregallery.LandType:
+			case gallery.LandType:
 				unsupported++
 			default:
 				unsaved++
@@ -124,7 +123,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 		}
 		// Ingest only logs a failed thumbnail, so the missing file is the
 		// one signal.
-		if _, statErr := os.Stat(gallery.ThumbnailPath(cx.ThumbnailsPath, img.ID)); statErr != nil {
+		if _, statErr := os.Stat(picture.ThumbnailPath(cx.ThumbnailsPath, img.ID)); statErr != nil {
 			noPreview++
 		}
 		addedIDs = append(addedIDs, img.ID)
@@ -132,16 +131,16 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	inboxOOB := ""
-	s.set.RLock()
-	if s.set.Get(cx.Name) == cx {
+	s.Set.RLock()
+	if s.Set.Get(cx.Name) == cx {
 		if added > 0 {
 			if err := cx.StampUploadBatch(addedIDs, time.Now().UnixNano()); err != nil {
 				logx.Warnf("upload: stamp batch token: %v", err)
 			}
 		}
-		inboxOOB = inboxNavOOB(r, cx)
+		inboxOOB = s.InboxNavOOB(r, cx)
 	}
-	s.set.RUnlock()
+	s.Set.RUnlock()
 
 	// Assembled as HTML for the duplicate links: numbers are safe, and
 	// every operator or file supplied string must be escaped.
@@ -187,18 +186,18 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 
 // The body is read and parsed before the gallery lock, which a slow upload
 // would otherwise hold with every request queued behind a gallery switch.
-func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *config.Config) (cx *coregallery.Gallery, destDir string, naming corefiles.Naming, ok bool) {
-	s.set.RLock()
-	defer s.set.RUnlock()
-	if pageGalleryStale(w, r, s.activeGallery()) {
+func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *config.Config) (cx *gallery.Gallery, destDir string, naming files.Naming, ok bool) {
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	if s.PageGalleryStale(w, r, s.ActiveGallery()) {
 		return nil, "", naming, false
 	}
-	cx = s.active()
+	cx = s.Active()
 	if cx == nil || cx.Degraded {
 		shell.FlashStatus(w, http.StatusServiceUnavailable, "Upload unavailable: gallery path is unreadable.")
 		return nil, "", naming, false
 	}
-	folderInput, naming := corefiles.ReceivedNaming(cx.Name,
+	folderInput, naming := files.ReceivedNaming(cx.Name,
 		strings.TrimSpace(r.FormValue("folder")),
 		strings.TrimSpace(cfg.Gallery.DefaultUploadFolder),
 		strings.TrimSpace(cfg.Gallery.DefaultUploadName))
@@ -217,10 +216,10 @@ func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *confi
 // The read lock is held for one file, so a gallery switch waits for at
 // most one ingest; current is false once cx is no longer the member by its
 // name (removed, repointed or replaced).
-func (s *Server) landUploadFile(ctx context.Context, cx *coregallery.Gallery, destDir string, naming corefiles.Naming, fh *multipart.FileHeader) (landed coregallery.LandResult, current bool, err error) {
-	s.set.RLock()
-	defer s.set.RUnlock()
-	if s.set.Get(cx.Name) != cx {
+func (s *Server) landUploadFile(ctx context.Context, cx *gallery.Gallery, destDir string, naming files.Naming, fh *multipart.FileHeader) (landed gallery.LandResult, current bool, err error) {
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	if s.Set.Get(cx.Name) != cx {
 		return landed, false, nil
 	}
 	file, err := fh.Open()
@@ -228,8 +227,8 @@ func (s *Server) landUploadFile(ctx context.Context, cx *coregallery.Gallery, de
 		return landed, true, err
 	}
 	defer func() { _ = file.Close() }()
-	landed, err = cx.Land(ctx, destDir, corefiles.SanitizeReceivedName(fh.Filename), coregallery.FromReader(file),
-		coregallery.LandSpec{Origin: item.OriginUpload, Naming: naming, KeepOnFailure: true})
+	landed, err = cx.Land(ctx, destDir, files.SanitizeReceivedName(fh.Filename), gallery.FromReader(file),
+		gallery.LandSpec{Origin: item.OriginUpload, Naming: naming, KeepOnFailure: true})
 	return landed, true, err
 }
 
@@ -318,7 +317,7 @@ func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	taggerName := strings.TrimSpace(r.FormValue("tagger_name"))
 
-	selected, selErr := tagger.SelectForGallery(cfg, s.activeGallery(), taggerName)
+	selected, selErr := tagger.SelectForGallery(cfg, s.ActiveGallery(), taggerName)
 	if selErr != nil {
 		shell.FlashStatus(w, http.StatusBadRequest, selErr.Error())
 		return
@@ -330,7 +329,7 @@ func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ids, ok := s.resolveBatchScope(w, r, "autotag", false)
+	ids, ok := s.ResolveBatchScope(w, r, "autotag", false)
 	if !ok {
 		return
 	}
@@ -339,11 +338,11 @@ func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.jobs.Start(models.JobTypeAutotag); err != nil {
+	if err := s.Jobs.Start(models.JobTypeAutotag); err != nil {
 		shell.FlashStatus(w, http.StatusConflict, "A job is already running.")
 		return
 	}
-	s.jobs.Update(0, len(ids), "loading models…")
+	s.Jobs.Update(0, len(ids), "loading models…")
 
 	s.spawnAutoTagJob(ids, selected, 0, only)
 
@@ -369,7 +368,7 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 	}
 	taggerName := strings.TrimSpace(r.FormValue("tagger_name"))
 
-	selected, selErr := tagger.SelectForGallery(cfg, s.activeGallery(), taggerName)
+	selected, selErr := tagger.SelectForGallery(cfg, s.ActiveGallery(), taggerName)
 	if selErr != nil {
 		shell.ExternalErr(w, r, selErr.Error(), http.StatusBadRequest)
 		return
@@ -384,11 +383,11 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.jobs.Start(models.JobTypeAutotag); err != nil {
+	if err := s.Jobs.Start(models.JobTypeAutotag); err != nil {
 		shell.HXErr(w, r, "A job is already running.", "job already running", http.StatusConflict)
 		return
 	}
-	s.jobs.Update(0, 1, "loading models…")
+	s.Jobs.Update(0, 1, "loading models…")
 
 	s.spawnAutoTagJob([]int64{id}, selected, id, only)
 

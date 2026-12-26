@@ -11,6 +11,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -23,16 +24,16 @@ import (
 
 // monbooruHost is monbooru's part of the plugin pages: monloader and the
 // workers beside the plugins, the registry's list, the models a plugin runs.
-func (s *Server) monbooruHost() pluginHost {
-	return pluginHost{
-		Kinds: []peerKind{{
+func (s *Server) monbooruHost() *web.PluginHost[config.Config] {
+	return &web.PluginHost[config.Config]{
+		Kinds: []web.PeerKind[config.Config]{{
 			Owns: func(paired string) bool { return paired == monloader.App },
 			Row:  s.monloaderRow,
 			// The scheduled lookup phases gate on monloader's cached state and
 			// run with no page open to poll the light, so without this a
 			// monloader down once is skipped every night after.
 			Probe: func(ctx context.Context) {
-				if s.pairedWith(monloader.App) && !s.ml.Paused() {
+				if s.PairedWith(monloader.App) && !s.ml.Paused() {
 					s.ml.Refresh(ctx)
 				}
 			},
@@ -65,17 +66,19 @@ func (s *Server) monbooruHost() pluginHost {
 			}
 		},
 		Redrawn:  s.renderScheduleOOB,
+		CORS:     s.pairCORS,
 		PairHint: "Approves monloader and workers automatically.",
+		Version:  Version,
 	}
 }
 
-func (s *Server) inferWorkers(e plugins.Effective, models []string, row *contract2Row) {
+func (s *Server) inferWorkers(e plugins.Effective, models []string, row *web.Contract2Row) {
 	views := tagger.CurrentPool().Workers()
 	row.AnyWorker, row.Workers = len(e.Workers) == 0, workerChoices(views, e.Workers)
 	row.OnDemand = slices.ContainsFunc(views, func(w tagger.WorkerView) bool { return w.OnDemand })
 	for _, model := range models {
 		if !tagger.CurrentPool().HoldsUpscaler(model, e.Workers) {
-			row.Unheld = append(row.Unheld, unheldModel{Name: model, Elsewhere: strings.Join(tagger.CurrentPool().UpscalerHolders(model), ", ")})
+			row.Unheld = append(row.Unheld, web.UnheldModel{Name: model, Elsewhere: strings.Join(tagger.CurrentPool().UpscalerHolders(model), ", ")})
 		}
 	}
 	if len(row.Unheld) > 0 {
@@ -83,16 +86,16 @@ func (s *Server) inferWorkers(e plugins.Effective, models []string, row *contrac
 	}
 }
 
-func (s *Server) monloaderRow() pluginRowView {
+func (s *Server) monloaderRow() web.PluginRowView {
 	ml := s.ml.Status()
 	s.cfgMu.RLock()
 	apiURL, webURL := s.cfg.Monloader.APIURL, s.cfg.Server.MonloaderURL
 	apiPinned, webPinned := s.cfg.EnvPinned("monloader.api_url"), s.cfg.EnvPinned("server.monloader_url")
 	paused, allow := s.cfg.Monloader.Paused, s.cfg.Monloader.AllowInstall
 	s.cfgMu.RUnlock()
-	name, scopes := s.pairedTokenInfo(monloader.App)
-	paired, offered := s.pairedWith(monloader.App), allow || s.monloaderHasRegistry()
-	summary := append([]string{"addresses"}, peerSummary(scopes, 0)...)
+	name, scopes := s.PairedTokenInfo(monloader.App)
+	paired, offered := s.PairedWith(monloader.App), allow || s.monloaderHasRegistry()
+	summary := append([]string{"addresses"}, web.PeerSummary(scopes, 0)...)
 	if paired && offered {
 		installs := "installs off"
 		if allow {
@@ -100,11 +103,11 @@ func (s *Server) monloaderRow() pluginRowView {
 		}
 		summary = append(summary, installs)
 	}
-	return pluginRowView{
+	return web.PluginRowView{
 		Name:           monloader.App,
 		Version:        ml.Version,
 		Address:        s.ml.Base(),
-		Conn:           peerConn(paused, ml.Conn),
+		Conn:           web.PeerConn(paused, ml.Conn),
 		TokenName:      name,
 		Scopes:         scopes,
 		Paused:         paused,
@@ -142,7 +145,7 @@ func (s *Server) modelsOf(e plugins.Effective) []heldModel {
 			names = append(names, name)
 		}
 	}
-	for _, o := range s.effectivePlugins() {
+	for _, o := range s.EffectivePlugins() {
 		if o.Name != e.Name {
 			names = slices.DeleteFunc(names, func(name string) bool { return slices.Contains(pluginModels(o), name) })
 		}

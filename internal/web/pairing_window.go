@@ -23,20 +23,20 @@ func companionApp(app string) bool { return slices.Contains(companions, app) }
 // A new install is a database made at this start with nothing paired and
 // no password: a config that arrives with one gets no window of its own.
 func (s *Server) newInstall() bool {
-	for _, cx := range s.set.All() {
+	for _, cx := range s.Set.All() {
 		if !cx.DB.Created {
 			return false
 		}
 	}
-	return s.pairedKey() == "" && strings.TrimSpace(s.PasswordHash()) == ""
+	return s.PairedKey() == "" && strings.TrimSpace(s.PasswordHash()) == ""
 }
 
 func (s *Server) pairWindowPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	msg := s.answer.Toggle(r.Context(), r.FormValue("open") == "1", session.ClientIP(r))
-	s.RenderTemplate(w, "link/panel", s.pairViewData())
+	msg := s.Answer.Toggle(r.Context(), r.FormValue("open") == "1", session.ClientIP(r))
+	s.RenderTemplate(w, "link/panel", s.PairViewData())
 	shell.WriteActionFlash(w, "ok", msg)
 }
 
@@ -44,11 +44,11 @@ func (s *Server) pairWindowPost(w http.ResponseWriter, r *http.Request) {
 // pair without a click.
 func (s *Server) openWindowOnNewInstall() {
 	if s.newInstall() {
-		s.answer.Window.Open(link.WindowLength)
+		s.Answer.Window.Open(link.WindowLength)
 		logx.Infof("pairing: new install, accepting monloader and workers for %s", link.WindowLength)
 	}
 }
 
 func (s *Server) autoPairNotice() link.AutoNotice {
-	return s.answer.Window.AutoNotice("/settings#plugins", "/settings#workers")
+	return s.Answer.Window.AutoNotice("/settings#plugins", "/settings#workers")
 }

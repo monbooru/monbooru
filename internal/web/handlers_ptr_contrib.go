@@ -35,7 +35,7 @@ func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func(
 		ptrRefuse(w, refusal, http.StatusConflict)
 		return 0, nil, false
 	}
-	tag, ok := monloader.ContribTag(s.tagSvc, id)
+	tag, ok := monloader.ContribTag(s.TagSvc, id)
 	if !ok {
 		ptrRefuse(w, ptrMissText(refusal), http.StatusNotFound)
 		return 0, nil, false
@@ -54,7 +54,7 @@ func (s *Server) ptrImageTarget(w http.ResponseWriter, r *http.Request, open fun
 		ptrRefuse(w, refusal, http.StatusConflict)
 		return 0, "", false
 	}
-	sha, fileType, err := files.ImageSHAAndType(s.db().Read, id)
+	sha, fileType, err := files.ImageSHAAndType(s.Db().Read, id)
 	if err != nil || fileType == models.FileTypeCBZ {
 		ptrRefuse(w, ptrMissText(refusal), http.StatusNotFound)
 		return 0, "", false
@@ -70,9 +70,9 @@ func ptrMissText(refusal string) string {
 }
 
 func (s *Server) contribTagColor() func(string) string {
-	database := s.db()
+	database := s.Db()
 	colors := map[string]string{}
-	if cats, err := s.tagSvc().ListCategories(); err == nil {
+	if cats, err := s.TagSvc().ListCategories(); err == nil {
 		for _, c := range cats {
 			colors[c.Name] = c.Color
 		}
@@ -90,7 +90,7 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	preview, err := s.ml.ImageContribPreview(r.Context(), s.tagSvc, id, sha)
+	preview, err := s.ml.ImageContribPreview(r.Context(), s.TagSvc, id, sha)
 	if err != nil {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -114,7 +114,7 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	canContribute, contribHint := s.ml.ContribHint()
-	unattributed := s.ml.PTRUnattributed(r.Context(), s.tagSvc, id, preview)
+	unattributed := s.ml.PTRUnattributed(r.Context(), s.TagSvc, id, preview)
 	s.RenderTemplate(w, "partials/ptr_contrib_panel.html", map[string]any{
 		"ImageID":           id,
 		"NewCount":          len(newTags),
@@ -141,7 +141,7 @@ func (s *Server) ptrContribDialog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	preview, err := s.ml.ImageContribPreview(r.Context(), s.tagSvc, id, sha)
+	preview, err := s.ml.ImageContribPreview(r.Context(), s.TagSvc, id, sha)
 	if err != nil {
 		http.Error(w, "contributions unavailable", http.StatusConflict)
 		return
@@ -253,7 +253,7 @@ func (s *Server) tagPtrContribPanel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	diff, err := s.ml.TagContribPreview(r.Context(), s.tagSvc, id, tag)
+	diff, err := s.ml.TagContribPreview(r.Context(), s.TagSvc, id, tag)
 	if err != nil {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -295,7 +295,7 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	diff, err := s.ml.TagContribPreview(r.Context(), s.tagSvc, id, tag)
+	diff, err := s.ml.TagContribPreview(r.Context(), s.TagSvc, id, tag)
 	if err != nil {
 		http.Error(w, "contributions unavailable", http.StatusConflict)
 		return

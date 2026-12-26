@@ -52,7 +52,7 @@ func offerFrom(t *testing.T, srv *Server, remote, body string, headers ...[2]str
 	if rr.Code != http.StatusOK || out["status"] != "pending" {
 		t.Fatalf("offer answered %d %v, want 200 and pending as ever", rr.Code, out)
 	}
-	got, _ := srv.answer.Pairs.Get(out["request_id"])
+	got, _ := srv.Answer.Pairs.Get(out["request_id"])
 	return out["request_id"], got.State
 }
 
@@ -61,22 +61,22 @@ func TestPairWindowApprovesMonloaderAndAWorkerOnArrival(t *testing.T) {
 		t.Run(app, func(t *testing.T) {
 			p := healthPeer(t)
 			srv := newTestServer(t)
-			srv.answer.Window.Open(link.WindowLength)
+			srv.Answer.Window.Open(link.WindowLength)
 
 			id, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"`+app+`","url":"`+p.URL+`","requested_scopes":["read","write"],"peer_token":"sek","version":"1.15.0"}`)
 			if st != pair.Approved {
 				t.Fatalf("state = %q, want approved on arrival", st)
 			}
-			if len(srv.answer.Pairs.ListPending()) != 0 {
+			if len(srv.Answer.Pairs.ListPending()) != 0 {
 				t.Error("an approved offer still shows as a card")
 			}
-			if len(srv.answer.Window.List()) != 0 {
+			if len(srv.Answer.Window.List()) != 0 {
 				t.Error("the trace lists a pairing before its token was claimed")
 			}
-			if _, out := pairStatus(t, srv, id); len(out["token"]) != 32 || !srv.pairedWith(pairedKey(app)) {
+			if _, out := pairStatus(t, srv, id); len(out["token"]) != 32 || !srv.PairedWith(pairedKey(app)) {
 				t.Fatalf("claim = %v, want the token minted on the claim", out)
 			}
-			made := srv.answer.Window.List()
+			made := srv.Answer.Window.List()
 			if len(made) != 1 || made[0].App != pairedKey(app) || made[0].Source != "127.0.0.1" || made[0].Version != "1.15.0" {
 				t.Errorf("trace = %+v, want one %s pairing from 127.0.0.1", made, app)
 			}
@@ -91,8 +91,8 @@ func TestPairWindowLeavesOffersOnACard(t *testing.T) {
 		prepare           func(*Server)
 	}{
 		{name: "a plugin", app: "monedit", remote: "127.0.0.1:50000"},
-		{name: "the window closed", app: "monloader", remote: "127.0.0.1:50000", prepare: func(s *Server) { s.answer.Window.Close() }},
-		{name: "the window expired", app: "monloader", remote: "127.0.0.1:50000", prepare: func(s *Server) { s.answer.Window.Open(-time.Second) }},
+		{name: "the window closed", app: "monloader", remote: "127.0.0.1:50000", prepare: func(s *Server) { s.Answer.Window.Close() }},
+		{name: "the window expired", app: "monloader", remote: "127.0.0.1:50000", prepare: func(s *Server) { s.Answer.Window.Open(-time.Second) }},
 		{name: "a public source", app: "monloader", remote: "203.0.113.5:50000"},
 		{name: "a forwarded hop", app: "monloader", remote: "127.0.0.1:50000", headers: [][2]string{{"X-Forwarded-For", "192.168.1.9"}}},
 		{name: "a Forwarded header", app: "monloader", remote: "192.168.1.9:50000", headers: [][2]string{{"Forwarded", "for=192.168.1.9"}}},
@@ -103,7 +103,7 @@ func TestPairWindowLeavesOffersOnACard(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := healthPeer(t)
 			srv := newTestServer(t)
-			srv.answer.Window.Open(link.WindowLength)
+			srv.Answer.Window.Open(link.WindowLength)
 
 			srv.cfg.Monloader.APIURL = p.URL
 			srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "monedit", APIURL: p.URL})
@@ -120,7 +120,7 @@ func TestPairWindowLeavesOffersOnACard(t *testing.T) {
 
 func TestPairWindowWaitsForAClickWhenThePeerIsUnreachable(t *testing.T) {
 	srv := newTestServer(t)
-	srv.answer.Window.Open(link.WindowLength)
+	srv.Answer.Window.Open(link.WindowLength)
 	if _, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"http://127.0.0.1:1","peer_token":"sek"}`); st != pair.Pending {
 		t.Errorf("state = %q, want pending", st)
 	}
@@ -128,7 +128,7 @@ func TestPairWindowWaitsForAClickWhenThePeerIsUnreachable(t *testing.T) {
 
 func TestAnUnreachableWorkerIsLoggedUnderItsName(t *testing.T) {
 	srv := newTestServer(t)
-	srv.answer.Window.Open(link.WindowLength)
+	srv.Answer.Window.Open(link.WindowLength)
 	var buf bytes.Buffer
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
@@ -155,7 +155,7 @@ func TestPairWindowButtonOpensAndClosesIt(t *testing.T) {
 func TestPairedWithoutAClickIsListedWithRevoke(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	srv.answer.Window.Open(link.WindowLength)
+	srv.Answer.Window.Open(link.WindowLength)
 	id, _ := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"`+p.URL+`","requested_scopes":["read","write"],"peer_token":"sek","version":"1.15.0"}`)
 	pairStatus(t, srv, id)
 
@@ -167,9 +167,9 @@ func TestPairedWithoutAClickIsListedWithRevoke(t *testing.T) {
 	wantIn(t, page, ">Revoke</button>")
 
 	rr := httptest.NewRecorder()
-	srv.pluginPairRemove(rr, pluginRemoveRequest("monloader"))
-	if srv.pairedWith("monloader") || len(srv.answer.Window.List()) != 0 {
-		t.Fatalf("revoke left paired=%v trace=%+v", srv.pairedWith("monloader"), srv.answer.Window.List())
+	srv.PluginPairRemove(rr, pluginRemoveRequest("monloader"))
+	if srv.PairedWith("monloader") || len(srv.Answer.Window.List()) != 0 {
+		t.Fatalf("revoke left paired=%v trace=%+v", srv.PairedWith("monloader"), srv.Answer.Window.List())
 	}
 	wantIn(t, rr.Body.String(), `id="plugin-pairing" hx-get=`)
 	wantNotIn(t, rr.Body.String(), "Paired automatically")
@@ -178,26 +178,26 @@ func TestPairedWithoutAClickIsListedWithRevoke(t *testing.T) {
 func TestAClickedPairingLeavesTheTrace(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	srv.answer.Window.Open(link.WindowLength)
+	srv.Answer.Window.Open(link.WindowLength)
 	id, _ := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"`+p.URL+`","peer_token":"sek"}`)
 	pairStatus(t, srv, id)
 
-	srv.answer.Window.Close()
+	srv.Answer.Window.Close()
 	id, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"`+p.URL+`","peer_token":"sek2"}`)
 	if st != pair.Pending {
 		t.Fatalf("re-pair state = %q, want a card", st)
 	}
 	pairApprove(srv, id)
 	pairStatus(t, srv, id)
-	if len(srv.answer.Window.List()) != 0 {
-		t.Errorf("trace = %+v, want the clicked re-pair to replace it", srv.answer.Window.List())
+	if len(srv.Answer.Window.List()) != 0 {
+		t.Errorf("trace = %+v, want the clicked re-pair to replace it", srv.Answer.Window.List())
 	}
 }
 
 func TestNavSaysAppsPairedAutomaticallyUntilSettingsIsOpened(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	srv.answer.Window.Open(link.WindowLength)
+	srv.Answer.Window.Open(link.WindowLength)
 	wantIn(t, do(srv, "GET", "/").Body.String(), `<a id="auto-pair-notice" class="pair-notice" href="/settings#plugins" hidden></a>`)
 
 	id, _ := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"`+p.URL+`","peer_token":"sek"}`)
@@ -205,7 +205,7 @@ func TestNavSaysAppsPairedAutomaticallyUntilSettingsIsOpened(t *testing.T) {
 	poll := do(srv, "GET", "/internal/job/status").Body.String()
 	wantIn(t, poll, `<a id="auto-pair-notice" class="pair-notice" href="/settings#plugins" hx-swap-oob="true"`)
 	wantIn(t, poll, "[! monloader paired automatically]")
-	key := srv.pairNotice().Key() + srv.autoPairNotice().Key()
+	key := srv.PairNotice().Key() + srv.autoPairNotice().Key()
 	wantNotIn(t, do(srv, "GET", "/internal/job/status?pair="+url.QueryEscape(key)).Body.String(), `id="auto-pair-notice"`)
 
 	id, _ = offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monworker","url":"`+p.URL+`","peer_token":"w"}`)
@@ -221,7 +221,7 @@ func TestNavSaysAppsPairedAutomaticallyUntilSettingsIsOpened(t *testing.T) {
 func TestThePanelPollMarksTheAutomaticPairingsSeen(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	srv.answer.Window.Open(link.WindowLength)
+	srv.Answer.Window.Open(link.WindowLength)
 	id, _ := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"`+p.URL+`","peer_token":"sek"}`)
 	pairStatus(t, srv, id)
 	wantIn(t, do(srv, "GET", "/").Body.String(), "[! monloader paired automatically]")
@@ -254,7 +254,7 @@ func newInstallServer(t *testing.T, mutate func(*config.Config)) *Server {
 
 func windowOpen(srv *Server) bool {
 	var p link.Panel
-	srv.answer.Window.Fill(&p, func(link.Auto) link.Revoke { return link.Revoke{} })
+	srv.Answer.Window.Fill(&p, func(link.Auto) link.Revoke { return link.Revoke{} })
 	return p.WindowSecs > 0
 }
 
@@ -319,7 +319,7 @@ func TestDesktopApprovesAnOfferFromThisMachineAtAnyTime(t *testing.T) {
 			claim := httptest.NewRequest("GET", "/api/v1/pair/status?id="+id, nil)
 			claim.Host = "127.0.0.1:8455"
 			srv.Handler().ServeHTTP(httptest.NewRecorder(), claim)
-			if made := srv.answer.Window.List(); len(made) != 1 || made[0].App != pairedKey(tc.app) {
+			if made := srv.Answer.Window.List(); len(made) != 1 || made[0].App != pairedKey(tc.app) {
 				t.Errorf("trace = %+v, want the %s pairing listed", made, tc.app)
 			}
 		})
@@ -336,7 +336,7 @@ func pairedKey(app string) string {
 func TestAWorkerPairedAutomaticallyIsNamedAndLeadsToItsBlock(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	srv.answer.Window.Open(link.WindowLength)
+	srv.Answer.Window.Open(link.WindowLength)
 	id, _ := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monworker","label":"gpu-box","url":"`+p.URL+`","peer_token":"w"}`)
 	pairStatus(t, srv, id)
 	body := do(srv, "GET", "/").Body.String()
@@ -369,19 +369,19 @@ func TestOpeningTheWindowApprovesWhatAlreadyWaits(t *testing.T) {
 	postForm(t, srv, "/settings/plugins/pair/window", url.Values{"open": {"1"}})
 
 	for name, id := range waits {
-		if got, _ := srv.answer.Pairs.Get(id); got.State != pair.Pending {
+		if got, _ := srv.Answer.Pairs.Get(id); got.State != pair.Pending {
 			t.Errorf("%s: state = %q, want still pending on its card", name, got.State)
 		}
 	}
 	for app, id := range map[string]string{"monloader": monloader, "monworker:nas": worker} {
-		if got, _ := srv.answer.Pairs.Get(id); got.State != pair.Approved {
+		if got, _ := srv.Answer.Pairs.Get(id); got.State != pair.Approved {
 			t.Fatalf("%s: state = %q, want approved when the window opened", app, got.State)
 		}
-		if _, out := pairStatus(t, srv, id); len(out["token"]) != 32 || !srv.pairedWith(app) {
+		if _, out := pairStatus(t, srv, id); len(out["token"]) != 32 || !srv.PairedWith(app) {
 			t.Fatalf("%s: claim = %v, want its token", app, out)
 		}
 	}
-	if made := srv.answer.Window.List(); len(made) != 2 {
+	if made := srv.Answer.Window.List(); len(made) != 2 {
 		t.Errorf("trace = %+v, want monloader and nas listed as paired automatically", made)
 	}
 }

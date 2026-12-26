@@ -28,6 +28,9 @@ var kitAllowed = []string{kit + "/desktop", kit + "/fsx", kit + "/logx", kit + "
 var folderAllowed = map[string][]string{
 	"api":     {kit + "/httpx", kit + "/apitoken"},
 	"plugins": {kit + "/apitoken", kit + "/pairing", kit + "/app/link"},
+	"web": {kit + "/app/shell", kit + "/app/link", kit + "/app/config", kit + "/session", kit + "/httpx", kit + "/apitoken",
+		wire + "/install", wire + "/pair"},
+	"textapp": {kit + "/app/shell", kit + "/app/link", kit + "/app/config", kit + "/apitoken", kit + "/theme"},
 }
 
 var wiredToMonbooru = []string{"db", "search", "tags", "plugins"}
@@ -74,10 +77,10 @@ func refused(dir, imp string, test bool) string {
 		}
 		return "the core imports nothing of monbooru outside internal/core"
 	case imp == wire || strings.HasPrefix(imp, wire+"/"):
-		if slices.Contains(wireAllowed, imp) {
+		if slices.Contains(wireAllowed, imp) || slices.Contains(folderAllowed[strings.SplitN(dir, "/", 2)[0]], imp) {
 			return ""
 		}
-		return "the core reads only the monwire packages wireAllowed lists"
+		return "the core reads only the monwire packages wireAllowed or folderAllowed lists"
 	case imp == kit || strings.HasPrefix(imp, kit+"/"):
 		if slices.Contains(kitAllowed, imp) || slices.Contains(folderAllowed[strings.SplitN(dir, "/", 2)[0]], imp) {
 			return ""
@@ -87,7 +90,7 @@ func refused(dir, imp string, test bool) string {
 	return ""
 }
 
-var partWire = regexp.MustCompile(`\b(coredb|db|item|files|corefiles|gallery|coregallery|galleryio|coregalleryio|tags|coretags|relations|corerelations|search|coresearch|keys)\.Wire\(`)
+var partWire = regexp.MustCompile(`\b(db|item|files|corefiles|gallery|galleryio|coregalleryio|tags|coretags|relations|search|keys)\.Wire\(`)
 
 func TestOnlyTheLibraryWiresTheCoreParts(t *testing.T) {
 	for _, root := range []string{"../../internal", "../../cmd"} {

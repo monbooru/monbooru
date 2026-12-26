@@ -22,6 +22,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/moncore/apitoken"
@@ -54,7 +55,7 @@ func inferServer(t *testing.T) (*Server, string, *taggertest.Worker) {
 
 func imageOf(t *testing.T, srv *Server, name string, w, h int) int64 {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	path := filepath.Join(cx.GalleryPath, name)
 	mustWriteFile(t, path, tinyPNG(t, w, h, color.RGBA{uint8(w), uint8(h), 9, 255}), 0o644)
 	img, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, path, "")
@@ -266,7 +267,7 @@ func TestAnAsleepWorkerWakesForAPluginWhoseRowNamesIt(t *testing.T) {
 	wantIn(t, page, `Any worker <span class="field-hint">except on demand</span>`)
 	wantIn(t, page, `value="NAS" disabled> <span class="pm-worker">NAS</span> <span class="field-hint">2 at once, on demand</span>`)
 	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"named"}, "worker": {"NAS", "gone"}}), http.StatusOK)
-	if p, _ := srv.plugin("upscale"); !slices.Equal(p.Workers, []string{"NAS"}) {
+	if p, _ := srv.Plugin("upscale"); !slices.Equal(p.Workers, []string{"NAS"}) {
 		t.Errorf("workers = %v", p.Workers)
 	}
 	if at := waitInfer(t, srv, bearer, jobOf(t, askInfer(srv, bearer, x4, id))); at.Error != "" {
@@ -274,11 +275,11 @@ func TestAnAsleepWorkerWakesForAPluginWhoseRowNamesIt(t *testing.T) {
 	}
 	w := postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"named"}})
 	wantIn(t, w.Body.String(), "Tick a worker.")
-	if p, _ := srv.plugin("upscale"); !slices.Equal(p.Workers, []string{"NAS"}) || w.Header().Get("HX-Reswap") != "none" {
+	if p, _ := srv.Plugin("upscale"); !slices.Equal(p.Workers, []string{"NAS"}) || w.Header().Get("HX-Reswap") != "none" {
 		t.Errorf("none ticked: workers = %v, reswap %q", p.Workers, w.Header().Get("HX-Reswap"))
 	}
 	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"any"}, "worker": {"NAS"}}), http.StatusOK)
-	if p, _ := srv.plugin("upscale"); p.Workers != nil {
+	if p, _ := srv.Plugin("upscale"); p.Workers != nil {
 		t.Errorf("any worker = %v", p.Workers)
 	}
 	refusedWith(t, askInfer(srv, bearer, x4, id), http.StatusConflict, "worker_asleep")
@@ -286,7 +287,7 @@ func TestAnAsleepWorkerWakesForAPluginWhoseRowNamesIt(t *testing.T) {
 	srv, _ = selfManaged(t, "quality", `{"contract":2,"grants":["read"]}`)
 	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), "These workers")
 	postForm(t, srv, "/settings/plugins/quality/workers", url.Values{"mode": {"named"}, "worker": {"NAS"}})
-	if p, _ := srv.plugin("quality"); p.Workers != nil {
+	if p, _ := srv.Plugin("quality"); p.Workers != nil {
 		t.Error("named workers for a plugin without the grant")
 	}
 }
@@ -299,7 +300,7 @@ func TestWhatEndsAPluginEndsItsInfers(t *testing.T) {
 			w := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
 			w.AddUpscaler(x4, 4)
 			w.Hold(true)
-			folder := plugintest.Write(t, srv.pluginsDir(), "upscale", toml)
+			folder := plugintest.Write(t, srv.PluginsDir(), "upscale", toml)
 			mustCode(t, enable(t, srv, "upscale"), http.StatusOK)
 			bearer := "Bearer " + plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
 			id := imageOf(t, srv, "a.png", 4, 4)
@@ -385,7 +386,7 @@ func TestAPluginWhoseModelNoWorkerHoldsSaysSoOnItsRow(t *testing.T) {
 	srv, _ := selfManaged(t, "upscale", upscaleManifest)
 	w := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
 	const line = "runs realesrgan-x4, on no worker"
-	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []unheldModel{{Name: x4}}) {
+	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []web.UnheldModel{{Name: x4}}) {
 		t.Errorf("unheld = %v", row.V2.Unheld)
 	}
 	wantIn(t, mustGetBody(t, srv, "/settings"), line)
@@ -405,7 +406,7 @@ func TestAPluginKeptToWorkersWithoutItsModelSaysSoOnItsRow(t *testing.T) {
 	}
 	mustCode(t, postForm(t, srv, "/settings/plugins/upscale/workers", url.Values{"mode": {"named"}, "worker": {"GPU"}}), http.StatusOK)
 	const line = "realesrgan-x4 is on NAS, which this plugin does not use: pick it under workers below"
-	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []unheldModel{{Name: x4, Elsewhere: "NAS"}}) {
+	if row := rowOf(t, srv, "upscale"); !slices.Equal(row.V2.Unheld, []web.UnheldModel{{Name: x4, Elsewhere: "NAS"}}) {
 		t.Errorf("unheld on GPU = %v", row.V2.Unheld)
 	}
 	body := mustGetBody(t, srv, "/settings")

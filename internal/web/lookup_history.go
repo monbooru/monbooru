@@ -7,7 +7,8 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/monbooru/internal/galleryext"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -64,9 +65,9 @@ func (v lookupBackendView) Status() lookupStatus {
 	case v.Exhausted:
 		return lookupStatus{Text: "nothing found", Tone: "verdict"}
 	case v.LastResult == lookup.ResultHit:
-		return lookupStatus{Text: "matched " + localDay(v.LastAt), Tone: "hit"}
+		return lookupStatus{Text: "matched " + web.LocalDay(v.LastAt), Tone: "hit"}
 	case v.NextDueAt.After(time.Now()):
-		return lookupStatus{Text: "due " + localDay(v.NextDueAt)}
+		return lookupStatus{Text: "due " + web.LocalDay(v.NextDueAt)}
 	}
 	// Not "due tonight": a budget-bound run reaches it only once the
 	// backlog ahead of it clears.
@@ -118,11 +119,11 @@ func scheduledLookupBackend(r *http.Request) string {
 }
 
 func (s *Server) scheduledLookupPost(w http.ResponseWriter, r *http.Request) {
-	id, cx, _, ok := s.imageAndGallery(w, r)
+	id, cx, _, ok := s.ImageAndGallery(w, r)
 	if !ok {
 		return
 	}
-	if err := library.SetScheduledLookup(cx, []int64{id}, []string{scheduledLookupBackend(r)}, r.FormValue("on") == "1"); err != nil {
+	if err := galleryext.SetScheduledLookup(cx, []int64{id}, []string{scheduledLookupBackend(r)}, r.FormValue("on") == "1"); err != nil {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -130,7 +131,7 @@ func (s *Server) scheduledLookupPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) scheduledLookupResetPost(w http.ResponseWriter, r *http.Request) {
-	id, cx, _, ok := s.imageAndGallery(w, r)
+	id, cx, _, ok := s.ImageAndGallery(w, r)
 	if !ok {
 		return
 	}

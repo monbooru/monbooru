@@ -12,8 +12,8 @@ import (
 
 var (
 	// Runs outside the tag charset used before it was widened; names
-	// stored then were folded into it. Kept in step with monloader's
-	// mapping.LegacyFoldTag.
+	// stored then were folded into it. Kept in step with the same fold on
+	// the peer that sends tags.
 	legacyDisallowedChars = regexp.MustCompile(`[^a-z0-9_()!@#$.~+:?<>=^-]+`)
 	underscoreRuns        = regexp.MustCompile(`_+`)
 )

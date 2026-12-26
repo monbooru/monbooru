@@ -81,7 +81,7 @@ func TestTagRulesPanel_DrawsEveryLane(t *testing.T) {
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
 	srv.cfg.Server.MonloaderURL = stub.URL
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 	text := mustTag(t, cx.TagSvc, "text", cx.GeneralCategoryID)
 	if _, err := cx.TagSvc.AddImplication(tag.ID, text.ID); err != nil {
@@ -141,7 +141,7 @@ func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
 	srv.cfg.Server.MonloaderURL = stub.URL
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
@@ -178,7 +178,7 @@ var hxRules = [2]string{"HX-Request", "true"}
 
 func TestTagRulesPanel_RedirectsAPlainGetAndRefusesAStalePage(t *testing.T) {
 	srv := newTestServer(t)
-	tag := mustTag(t, srv.active().TagSvc, "plain_get", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.Active().TagSvc, "plain_get", srv.Active().GeneralCategoryID)
 	w := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID))
 	mustCode(t, w, http.StatusSeeOther)
 	if loc := w.Header().Get("Location"); loc != fmt.Sprintf("/tags/%d#tag-path", tag.ID) {
@@ -190,7 +190,7 @@ func TestTagRulesPanel_RedirectsAPlainGetAndRefusesAStalePage(t *testing.T) {
 
 func TestTagRulesPanel_UnpairedAndRejectedAndAlias(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 	alias, err := cx.TagSvc.CreateAlias("wm", cx.GeneralCategoryID, tag.ID)
 	if err != nil {
@@ -242,7 +242,7 @@ func TestTagRulesPanel_NamesAMonloaderTooOldForRules(t *testing.T) {
 	pairPeer(srv, "monloader")
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
-	tag := mustTag(t, srv.active().TagSvc, "old_peer", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.Active().TagSvc, "old_peer", srv.Active().GeneralCategoryID)
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 	wantIn(t, body, "monloader too old")
@@ -266,7 +266,7 @@ func TestTagRulesPanel_NamesWhyAPairedMonloaderDrawsNoSiteLanes(t *testing.T) {
 			pairPeer(srv, "monloader")
 			srv.cfg.Monloader.Paused = tc.paused
 			srv.ml.Cache.Store(monloader.Status{Conn: tc.conn})
-			tag := mustTag(t, srv.active().TagSvc, "solo", srv.active().GeneralCategoryID)
+			tag := mustTag(t, srv.Active().TagSvc, "solo", srv.Active().GeneralCategoryID)
 
 			body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 			wantIn(t, body, tc.badge)
@@ -306,7 +306,7 @@ func TestTagRulesPanel_DrawsTheAliasBand(t *testing.T) {
 	pairPeer(srv, "monloader")
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
-	cx := srv.active()
+	cx := srv.Active()
 	charID := galleryio.LookupCategoryID(cx.DB, "character")
 	tag := mustTag(t, cx.TagSvc, "hatsune_m", charID)
 	for _, a := range []string{"miku", "hatsune"} {
@@ -370,7 +370,7 @@ func TestTagRulesPanel_TaggerThresholdAndOffLanes(t *testing.T) {
 		config.TaggerInstance{Name: "delta", Enabled: true, ConfidenceThreshold: 0.35},
 	)
 	taggertest.Use(t, map[string][]string{"alpha": {"watermark"}, "beta": {"watermark"}, "gamma": {"watermark"}, "delta": {"other"}})
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
 	w := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules)
@@ -403,7 +403,7 @@ func TestTagRulesPanel_ATaggerRuleThatMovesTheLabelNamesTheCategory(t *testing.T
 	if err := tagger.SaveDispatchOverlay(srv.dataPath(), "beta", []worker.Mapping{{Source: "english_text", Category: "meta"}}); err != nil {
 		t.Fatal(err)
 	}
-	tag := mustTag(t, srv.active().TagSvc, "english_text", categoryIDByName(t, srv, "meta"))
+	tag := mustTag(t, srv.Active().TagSvc, "english_text", categoryIDByName(t, srv, "meta"))
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 	for _, lane := range []string{">alpha<", ">beta<"} {
@@ -497,7 +497,7 @@ func TestSpans_PinTheFittedLength(t *testing.T) {
 
 func TestTagRulesPanel_DrawsToThePageWidth(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
 	w := do(srv, "GET", fmt.Sprintf("/tags/%d/rules?w=1630", tag.ID), hxRules)
@@ -525,7 +525,7 @@ func TestTagRulesPanel_NamesTheSetBehindEachStep(t *testing.T) {
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
 	srv.cfg.Server.MonloaderURL = stub.URL
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
@@ -559,7 +559,7 @@ func TestTagRulesPanel_AMonloaderFromV2LinksToItsPages(t *testing.T) {
 		srv.cfg.Monloader.APIURL = stub.URL
 		srv.cfg.Monloader.APIToken = "tok"
 		srv.cfg.Server.MonloaderURL = stub.URL
-		tag := mustTag(t, srv.active().TagSvc, "watermark", srv.active().GeneralCategoryID)
+		tag := mustTag(t, srv.Active().TagSvc, "watermark", srv.Active().GeneralCategoryID)
 		srv.ml.Refresh(context.Background())
 		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 		if got := strings.Contains(body, `href="`+stub.URL+`/rules?q=watermark&amp;site=danbooru"`); got != c.pages {
@@ -582,7 +582,7 @@ func TestTagRulesPanel_LinksThroughThePairedAddressAndARenamesSourceName(t *test
 	setTokens(srv, []apitoken.Token{tok})
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
-	tag := mustTag(t, srv.active().TagSvc, "watermark", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.Active().TagSvc, "watermark", srv.Active().GeneralCategoryID)
 	srv.ml.Refresh(context.Background())
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 	wantIn(t, body, `href="`+stub.URL+`/rules?q=watermark&amp;site=danbooru"`)
@@ -614,7 +614,7 @@ func TestTagRulesPanel_ASetsRuleShowsTheSetWhole(t *testing.T) {
 		return nil
 	})
 	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
-	cx := srv.active()
+	cx := srv.Active()
 	for _, c := range []struct{ name, cat string }{{"watermark", "general"}, {"english_text", "copyright"}} {
 		tag := mustTag(t, cx.TagSvc, c.name, categoryIDByName(t, srv, c.cat))
 		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules?w=1150", tag.ID), hxRules).Body.String()

@@ -12,7 +12,7 @@
 </head>
 {{$detailHref := printf "/images/%d%s" .Image.ID .BackQS}}{{if .BackToPages}}{{$detailHref = printf "/images/%d/pages%s#page-%d" .Image.ID .BackQS .Page}}{{end}}
 {{$pagesHref := printf "/images/%d/pages%s#page-%d" .Image.ID .BackQS .Page}}
-<body class="reader-body" data-gallery="{{.ActiveGallery}}">
+<body class="reader-body" data-gallery="{{.ActiveGallery}}" data-gallery-header="{{.GalleryHeader}}">
   <main id="reader" data-image-id="{{.Image.ID}}" data-page="{{.Page}}" data-total="{{.PageCount}}" data-detail-url="{{$detailHref}}">
     <script>try { if (localStorage.getItem('monbooru_bar_hidden') === '1') document.getElementById('reader').classList.add('bar-hidden'); } catch (e) {}</script>
     {{template "webui/page_notice"}}

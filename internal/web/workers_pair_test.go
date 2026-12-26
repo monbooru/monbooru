@@ -34,7 +34,7 @@ func TestTwoWorkersPairUnderTheirNames(t *testing.T) {
 	for _, name := range []string{"gpu-box", "desktop"} {
 		ids[name] = workerOffer(t, srv, p, name)
 	}
-	if n := len(srv.answer.Pairs.ListPending()); n != 2 {
+	if n := len(srv.Answer.Pairs.ListPending()); n != 2 {
 		t.Fatalf("pending = %d, want both workers waiting", n)
 	}
 	for name, id := range ids {
@@ -113,7 +113,7 @@ func TestASecondWorkerUnderAPairedNameWaitsOnlyWhileTheFirstIsGone(t *testing.T)
 	if _, st := offerFrom(t, srv, "127.0.0.1:50001", second); st != pair.Pending {
 		t.Fatalf("second gpu-box once the first is gone: %q, want a pending re-pair", st)
 	}
-	if reqs := srv.answer.Pairs.ListPending(); len(reqs) != 1 || !reqs[0].Repair {
+	if reqs := srv.Answer.Pairs.ListPending(); len(reqs) != 1 || !reqs[0].Repair {
 		t.Errorf("pending = %+v, want one re-pair", reqs)
 	}
 }
@@ -181,7 +181,7 @@ func TestAnOfferUnderTheNameOfAWorkerAddedByAddressIsRefused(t *testing.T) {
 	mustCode(t, rr, http.StatusConflict)
 	wantIn(t, rr.Body.String(), `"code":"name_taken"`)
 	wantIn(t, rr.Body.String(), "a worker named rented is already listed, added by address; set MONWORKER_NAME to another name")
-	if n := len(srv.answer.Pairs.ListPending()); n != 0 {
+	if n := len(srv.Answer.Pairs.ListPending()); n != 0 {
 		t.Errorf("pending = %d, want the offer refused", n)
 	}
 	if ws := srv.cfgSnapshot().Workers; len(ws) != 1 || ws[0] != rented {
@@ -193,7 +193,7 @@ func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testin
 	p := healthPeer(t)
 	srv := newTestServer(t)
 	approved := workerOffer(t, srv, p, "rented")
-	srv.answer.Pairs.SetState(approved, pair.Approved)
+	srv.Answer.Pairs.SetState(approved, pair.Approved)
 	pending := workerOffer(t, srv, p, "rented-too")
 	rented := config.WorkerConfig{Name: "rented", URL: "https://pod.example", Token: "operator-secret", GatewayToken: "gw-key", Manual: true, OnDemand: true}
 	if err := srv.WithConfig(func(c *config.Config) error {
@@ -205,7 +205,7 @@ func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testin
 	w := pairApprove(srv, pending)
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "rented-too is already listed, added by address; pairing not completed.")
-	if req, _ := srv.answer.Pairs.Get(pending); req.State != pair.Pending {
+	if req, _ := srv.Answer.Pairs.Get(pending); req.State != pair.Pending {
 		t.Errorf("the refused approval left the request %q", req.State)
 	}
 	code, out := pairStatus(t, srv, approved)

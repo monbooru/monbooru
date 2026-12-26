@@ -236,7 +236,7 @@ func TestTheKeptSetRulesGoWithMonloadersPairing(t *testing.T) {
 		_, out := pairOffer(t, srv, `{"app":"monloader","url":"`+stub.URL+`","requested_scopes":["read","write"],"peer_token":"sek"}`)
 		pairApprove(srv, out["request_id"])
 		pairStatus(t, srv, out["request_id"])
-		if !srv.pairedWith(monloader.App) {
+		if !srv.PairedWith(monloader.App) {
 			t.Fatal("pairing did not complete")
 		}
 	}
@@ -246,6 +246,6 @@ func TestTheKeptSetRulesGoWithMonloadersPairing(t *testing.T) {
 	pair()
 	gone("a re-pair")
 	keep()
-	srv.pluginPairRemove(httptest.NewRecorder(), pluginRemoveRequest(monloader.App))
+	srv.PluginPairRemove(httptest.NewRecorder(), pluginRemoveRequest(monloader.App))
 	gone("an unpairing")
 }

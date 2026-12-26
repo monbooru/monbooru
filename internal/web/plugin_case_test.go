@@ -33,15 +33,15 @@ func TestANameThatIsAnothersButForTheCaseIsRefused(t *testing.T) {
 	}
 	mustCode(t, offerAs(srv, `{"app":"Notes","url":"http://p:1"}`), http.StatusOK)
 
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
-	plugintest.Write(t, srv.pluginsDir(), "notes", "contract = 1\n")
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
+	plugintest.Write(t, srv.PluginsDir(), "notes", "contract = 1\n")
 	for _, name := range []string{"quality", "notes"} {
 		wantIn(t, enable(t, srv, name).Body.String(), "but for the case")
-		if p, ok := srv.plugin(name); ok || srv.peers.State(name) != "stopped" {
+		if p, ok := srv.Plugin(name); ok || srv.Peers.State(name) != "stopped" {
 			t.Errorf("%s runs: %+v", name, p)
 		}
 	}
-	if p, _ := srv.plugin("Quality"); p.Contract != 2 {
+	if p, _ := srv.Plugin("Quality"); p.Contract != 2 {
 		t.Errorf("the block that was there = %+v", p)
 	}
 }
@@ -54,11 +54,11 @@ func TestOfTwoOffersWhoseNamesDifferByCaseOneIsApproved(t *testing.T) {
 		mustCode(t, offerAs(srv, `{"app":"`+name+`","url":"`+up.URL+`"}`), http.StatusOK)
 	}
 	var ids []string
-	for _, r := range srv.answer.Pairs.ListPending() {
+	for _, r := range srv.Answer.Pairs.ListPending() {
 		ids = append(ids, r.ID)
 	}
-	srv.answer.Pairs.SetState(ids[0], pair.Approved)
-	srv.answer.Pairs.SetState(ids[1], pair.Approved)
+	srv.Answer.Pairs.SetState(ids[0], pair.Approved)
+	srv.Answer.Pairs.SetState(ids[1], pair.Approved)
 	if code, st := pairStatus(t, srv, ids[0]); code != http.StatusOK || st["token"] == "" {
 		t.Fatalf("the first = %d %v", code, st)
 	}
@@ -66,7 +66,7 @@ func TestOfTwoOffersWhoseNamesDifferByCaseOneIsApproved(t *testing.T) {
 		t.Errorf("the second = %d %v", code, st)
 	}
 	wantIn(t, pairApprove(srv, ids[2]).Body.String(), "but for the case")
-	if len(srv.plugins()) != 1 {
-		t.Errorf("blocks = %+v", srv.plugins())
+	if len(srv.Plugins()) != 1 {
+		t.Errorf("blocks = %+v", srv.Plugins())
 	}
 }

@@ -10,10 +10,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
@@ -31,7 +31,7 @@ func (h *Handler) serveImageFile(w http.ResponseWriter, r *http.Request) {
 
 // The ...Of helpers set the headers and answer what they cannot serve, so
 // the caller only streams the path.
-func fileOf(w http.ResponseWriter, g *coregallery.Gallery, id int64) (string, bool) {
+func fileOf(w http.ResponseWriter, g *gallery.Gallery, id int64) (string, bool) {
 	canonPath, fileType, ok := containedCanonical(w, g, id)
 	if !ok || !fileAt(w, canonPath, fileType) {
 		return "", false
@@ -60,18 +60,18 @@ func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
 	if !ok || !canonicalOnDisk(w, canonPath) {
 		return
 	}
-	if gallery.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
+	if picture.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image is a video or an archive")
 		return
 	}
-	if !gallery.IsFFmpegStill(fileType) {
+	if !picture.IsFFmpegStill(fileType) {
 		if ct := item.MIMEForFileType(fileType); ct != "" {
 			w.Header().Set("Content-Type", ct)
 		}
 		http.ServeFile(w, r, canonPath)
 		return
 	}
-	frame, err := gallery.RenderStillFrame(canonPath, os.TempDir(), 0)
+	frame, err := picture.RenderStillFrame(canonPath, os.TempDir(), 0)
 	if api.ServerError(w, err) {
 		return
 	}
@@ -79,7 +79,7 @@ func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, frame)
 }
 
-func containedCanonical(w http.ResponseWriter, g *coregallery.Gallery, id int64) (canonPath, fileType string, ok bool) {
+func containedCanonical(w http.ResponseWriter, g *gallery.Gallery, id int64) (canonPath, fileType string, ok bool) {
 	err := g.DB.Read.QueryRow(
 		`SELECT canonical_path, file_type FROM images WHERE id = ?`, id,
 	).Scan(&canonPath, &fileType)
@@ -111,7 +111,7 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func thumbnailOf(w http.ResponseWriter, g *coregallery.Gallery, id int64) (string, bool) {
+func thumbnailOf(w http.ResponseWriter, g *gallery.Gallery, id int64) (string, bool) {
 	thumbPath := filepath.Join(g.ThumbnailsPath, strconv.FormatInt(id, 10)+".jpg")
 	if _, err := os.Stat(thumbPath); err != nil {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "thumbnail not found")
@@ -121,11 +121,11 @@ func thumbnailOf(w http.ResponseWriter, g *coregallery.Gallery, id int64) (strin
 }
 
 func (h *Handler) serveMangaPage(w http.ResponseWriter, r *http.Request) {
-	h.serveMangaPagePath(w, r, gallery.EnsureMangaPage)
+	h.serveMangaPagePath(w, r, picture.EnsureMangaPage)
 }
 
 func (h *Handler) serveMangaPageThumb(w http.ResponseWriter, r *http.Request) {
-	h.serveMangaPagePath(w, r, gallery.EnsureMangaPageThumb)
+	h.serveMangaPagePath(w, r, picture.EnsureMangaPageThumb)
 }
 
 func (h *Handler) serveMangaPagePath(

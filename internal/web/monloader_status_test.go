@@ -192,7 +192,7 @@ func TestBackgroundProbeRefreshesMonloader(t *testing.T) {
 
 	srv.ml.Cache.Store(monloader.Status{Conn: "down"})
 	srv.ml.Cache.Expire()
-	srv.refreshPluginProbes(t.Context())
+	srv.RefreshPluginProbes(t.Context())
 	if got := srv.ml.Cache.Seed().Conn; got != "ok" {
 		t.Errorf("background probe left the companion at %q, want ok", got)
 	}
@@ -203,7 +203,7 @@ func TestBackgroundProbeRefreshesMonloader(t *testing.T) {
 	srv.cfg.Monloader.Paused = true
 	srv.ml.Cache.Store(monloader.Status{Conn: "down"})
 	srv.ml.Cache.Expire()
-	srv.refreshPluginProbes(t.Context())
+	srv.RefreshPluginProbes(t.Context())
 	if got := srv.ml.Cache.Seed().Conn; got != "down" {
 		t.Errorf("a paused link was probed anyway: %q", got)
 	}
@@ -235,7 +235,7 @@ func TestMonloaderLightTriggersOnAChangeTheBackgroundProbeSaw(t *testing.T) {
 
 	status = `{"enabled":true,"state":"ready"}`
 	srv.ml.Cache.Expire()
-	srv.refreshPluginProbes(t.Context())
+	srv.RefreshPluginProbes(t.Context())
 	if !srv.ml.Cache.Seed().PTR {
 		t.Fatal("the background probe did not store the ready PTR")
 	}

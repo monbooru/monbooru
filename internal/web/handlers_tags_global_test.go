@@ -13,20 +13,21 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func twoGalleries(t *testing.T) (*Server, *gallery.Gallery, *gallery.Gallery) {
 	t.Helper()
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
-	return srv, srv.get(srv.activeGallery()), srv.get("second")
+	return srv, srv.Get(srv.ActiveGallery()), srv.Get("second")
 }
 
 func settleJobs(t *testing.T, srv *Server) {
 	t.Helper()
 	for range 3 {
 		time.Sleep(20 * time.Millisecond)
-		if !srv.jobs.WaitIdle(10 * time.Second) {
+		if !srv.Jobs.WaitIdle(10 * time.Second) {
 			t.Fatal("a job is still running")
 		}
 	}
@@ -124,11 +125,11 @@ func TestAnAddedGalleryStartsWithTheGlobalTags(t *testing.T) {
 	third := filepath.Join(t.TempDir(), "third")
 	mustMkdirAll(t, third, 0o755)
 	wantIn(t, postAddGallery(t, srv, "third", third), "Gallery third added and now active.")
-	if got := srv.activeGallery(); got != "third" {
+	if got := srv.ActiveGallery(); got != "third" {
 		t.Errorf("active gallery = %s, want third", got)
 	}
 	settleJobs(t, srv)
-	if !isGlobal(t, srv.get("third"), "animation") {
+	if !isGlobal(t, srv.Get("third"), "animation") {
 		t.Error("the added gallery did not take the global tag")
 	}
 
@@ -137,7 +138,7 @@ func TestAnAddedGalleryStartsWithTheGlobalTags(t *testing.T) {
 	body, ct := buildMultipart(t, map[string]string{"name": "fourth", "gallery_path": fourth}, "import_file", "export.json", export.Bytes())
 	wantIn(t, postMultipart(t, srv, "/settings/galleries", body, ct).Body.String(), "Gallery fourth added and imported.")
 	settleJobs(t, srv)
-	if !isGlobal(t, srv.get("fourth"), "animation") {
+	if !isGlobal(t, srv.Get("fourth"), "animation") {
 		t.Error("the gallery added with an import did not take the global tag")
 	}
 }
@@ -149,13 +150,13 @@ func TestAStartPullsIntoAGalleryWithNoGlobalTag(t *testing.T) {
 	settleJobs(t, srv)
 	third := filepath.Join(t.TempDir(), "third")
 	mustMkdirAll(t, third, 0o755)
-	if err := srv.set.Add("third", third); err != nil {
+	if err := srv.Set.Add("third", third); err != nil {
 		t.Fatal(err)
 	}
 
 	srv.StartWatchers()
 	settleJobs(t, srv)
-	if !isGlobal(t, srv.get("third"), "animation") {
+	if !isGlobal(t, srv.Get("third"), "animation") {
 		t.Error("the start did not pull the global tags into the gallery that had none")
 	}
 }
@@ -170,23 +171,23 @@ func TestAFailedPullWaitsForTheNextChange(t *testing.T) {
 	}
 	thirdPath := filepath.Join(t.TempDir(), "third")
 	mustMkdirAll(t, thirdPath, 0o755)
-	if err := srv.set.Add("third", thirdPath); err != nil {
+	if err := srv.Set.Add("third", thirdPath); err != nil {
 		t.Fatal(err)
 	}
-	third := srv.get("third")
+	third := srv.Get("third")
 	mustExec(t, third.DB.Write, `ALTER TABLE global_tag_applying RENAME TO applying_away`)
-	srv.queueGlobalPull("third")
+	srv.QueueGlobalPull("third")
 	settleJobs(t, srv)
-	if st := srv.jobs.Get(); st == nil || st.Error == "" {
+	if st := srv.Jobs.Get(); st == nil || st.Error == "" {
 		t.Fatalf("the pull did not fail: %+v", st)
 	}
 
-	base := srv.jobs.Finished()
+	base := srv.Jobs.Finished()
 	for range 2 {
 		postForm(t, srv, "/internal/job/dismiss", url.Values{})
 		settleJobs(t, srv)
 	}
-	if n := srv.jobs.Finished() - base; n != 0 {
+	if n := srv.Jobs.Finished() - base; n != 0 {
 		t.Errorf("%d jobs ran on writes that changed no global tag", n)
 	}
 
@@ -203,7 +204,7 @@ func TestAFailedPullWaitsForTheNextChange(t *testing.T) {
 
 func TestMakeGlobalNeedsASecondGallery(t *testing.T) {
 	srv := newTestServer(t)
-	id := tagNamed(t, srv.active(), "animation")
+	id := tagNamed(t, srv.Active(), "animation")
 	w := postForm(t, srv, "/tags/global", url.Values{"ids": {strconv.FormatInt(id, 10)}})
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("make global with one gallery = %d, want 400", w.Code)
@@ -254,7 +255,7 @@ func TestTheCheckSaysWhatEachGalleryGetsAndTheListingShowsTheMark(t *testing.T) 
 
 func TestTheTagsPagerKeepsTheScope(t *testing.T) {
 	srv, first, _ := twoGalleries(t)
-	for i := range tagListingPageSize + 1 {
+	for i := range web.TagListingPageSize + 1 {
 		tagNamed(t, first, "tag"+strconv.Itoa(i))
 	}
 	next := regexp.MustCompile(`href="([^"]*page=2)"`).FindStringSubmatch(mustGetBody(t, srv, "/tags?scope=local"))
@@ -268,7 +269,7 @@ func TestTheTagsPagerKeepsTheScope(t *testing.T) {
 
 func TestASingleGalleryShowsNoGlobalControls(t *testing.T) {
 	srv := newTestServer(t)
-	id := tagNamed(t, srv.active(), "animation")
+	id := tagNamed(t, srv.Active(), "animation")
 	for _, path := range []string{"/tags", "/tags/" + strconv.FormatInt(id, 10)} {
 		page := mustGetBody(t, srv, path)
 		for _, absent := range []string{`id="btn-batch-global"`, `id="btn-detail-global"`, `id="make-global-dialog"`, `>Scope<`} {
@@ -290,14 +291,14 @@ func TestARefusedTagIsNamedWithoutStartingAJobByItself(t *testing.T) {
 	}
 	postForm(t, srv, "/internal/job/dismiss", url.Values{})
 	settleJobs(t, srv)
-	if st := srv.jobs.Get(); st == nil || !strings.Contains(st.Summary, "1 left out: cat in second") {
+	if st := srv.Jobs.Get(); st == nil || !strings.Contains(st.Summary, "1 left out: cat in second") {
 		t.Fatalf("job = %+v, want the rename named as left out", st)
 	}
 
-	base := srv.jobs.Finished()
+	base := srv.Jobs.Finished()
 	postForm(t, srv, "/internal/job/dismiss", url.Values{})
 	settleJobs(t, srv)
-	if n := srv.jobs.Finished() - base; n != 0 {
+	if n := srv.Jobs.Finished() - base; n != 0 {
 		t.Errorf("%d jobs ran with only the refused record waiting", n)
 	}
 }

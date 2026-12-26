@@ -384,27 +384,27 @@ func TestJobWarningNamesTheRunningJob(t *testing.T) {
 	if got := srv.desktopJobWarning(); got != "" {
 		t.Errorf("warning = %q, want none on an idle server", got)
 	}
-	mustStartJob(t, srv.jobs, models.JobTypeRebuildThumbs)
+	mustStartJob(t, srv.Jobs, models.JobTypeRebuildThumbs)
 	if got, want := srv.desktopJobWarning(), "A thumbnail rebuild is running and will not resume."; got != want {
 		t.Errorf("warning = %q, want %q", got, want)
 	}
-	srv.jobs.Complete("")
+	srv.Jobs.Complete("")
 
-	mustStartJob(t, srv.jobs, "some-new-job")
+	mustStartJob(t, srv.Jobs, "some-new-job")
 	if got, want := srv.desktopJobWarning(), "A job is running and will not resume."; got != want {
 		t.Errorf("unmapped warning = %q, want %q", got, want)
 	}
-	srv.jobs.Complete("")
+	srv.Jobs.Complete("")
 }
 
 func TestClose_WaitsForTheRunningJob(t *testing.T) {
 	srv := newTestServer(t)
-	mustStartJob(t, srv.jobs, "test")
+	mustStartJob(t, srv.Jobs, "test")
 	ended := make(chan struct{})
 	go func() {
-		<-srv.jobs.Context().Done()
+		<-srv.Jobs.Context().Done()
 		time.Sleep(100 * time.Millisecond)
-		srv.jobs.Complete("cancelled")
+		srv.Jobs.Complete("cancelled")
 		close(ended)
 	}()
 	srv.Close()
@@ -412,14 +412,6 @@ func TestClose_WaitsForTheRunningJob(t *testing.T) {
 	case <-ended:
 	default:
 		t.Fatal("Close returned while the job's worker was still running")
-	}
-}
-
-func TestRunningJobNames_CoverEveryCancellableJob(t *testing.T) {
-	for jobType := range cancelTitles {
-		if _, ok := runningJobNames[jobType]; !ok {
-			t.Errorf("%q has no running-job name", jobType)
-		}
 	}
 }
 
@@ -471,8 +463,8 @@ func TestThePowerButtonsWarnOfAJobStartedAfterThePageRendered(t *testing.T) {
 	if body := get(); strings.Contains(body, "data-confirm-danger=") || !strings.Contains(body, `hx-trigger="every 5s [!confirmOpen()]"`) {
 		t.Errorf("idle fragment = %q, want a polled one with no warning", body)
 	}
-	mustStartJob(t, srv.jobs, "rebuild-thumbs")
-	defer srv.jobs.Complete("")
+	mustStartJob(t, srv.Jobs, "rebuild-thumbs")
+	defer srv.Jobs.Complete("")
 	if body := get(); !strings.Contains(body, "will not resume.") {
 		t.Errorf("fragment during a job = %q, want its warning", body)
 	}

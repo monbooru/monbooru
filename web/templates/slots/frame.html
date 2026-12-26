@@ -85,3 +85,7 @@
 {{define "slot/shortcuts_relations"}}          <li><kbd>C</kbd><span>Open compare slider</span></li>{{end}}
 
 {{define "slot/footer_hidden_oob"}}{{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" true}}{{end}}
+
+{{define "slot/nav_notices"}}
+      {{template "link/notice" .Extra.PairNotice}}
+      {{template "link/auto_notice" .Extra.AutoPairNotice}}{{end}}

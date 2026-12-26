@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/moncore/apitoken"
@@ -219,7 +220,7 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 		"PluginAsset":   reflect.TypeFor[install.PluginAsset](),
 		"InstallModel":  reflect.TypeFor[install.Model](),
 		"InstallCheck":  reflect.TypeFor[install.Result](),
-		"PluginHello":   reflect.TypeFor[helloAnswer](),
+		"PluginHello":   reflect.TypeFor[web.HelloAnswer](),
 	} {
 		var names []string
 		for _, f := range reflect.VisibleFields(typ) {

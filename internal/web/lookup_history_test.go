@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/loader"
@@ -29,7 +30,7 @@ func pairStubMonloader(t *testing.T, srv *Server, handler http.HandlerFunc) *htt
 
 func seedLookupImage(t *testing.T, srv *Server, id int64) {
 	t.Helper()
-	mustExec(t, srv.db().Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, '/g/a.png', 'png', 1)`, id, strings.Repeat("a", 63)+string(rune('0'+id)))
+	mustExec(t, srv.Db().Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, '/g/a.png', 'png', 1)`, id, strings.Repeat("a", 63)+string(rune('0'+id)))
 }
 
 func TestManualLookupRecordsHistory(t *testing.T) {
@@ -42,7 +43,7 @@ func TestManualLookupRecordsHistory(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNotFound)
 	})
-	cx := srv.active()
+	cx := srv.Active()
 	seedLookupImage(t, srv, 1)
 
 	form := strings.NewReader("id=1&backend=ptr")
@@ -88,8 +89,8 @@ func TestBackendStatusReadsWhatHappensNext(t *testing.T) {
 		{"never tried", on, lookupStatus{Text: "due now"}},
 		{"in flight", with(func(v *lookupBackendView) { v.QueuedAt = day }), lookupStatus{Text: "queued", Tone: "queued"}},
 		{"ladder spent", with(func(v *lookupBackendView) { v.Exhausted = true }), lookupStatus{Text: "nothing found", Tone: "verdict"}},
-		{"matched", with(func(v *lookupBackendView) { v.LastAt, v.LastResult = day, lookup.ResultHit }), lookupStatus{Text: "matched " + localDay(day), Tone: "hit"}},
-		{"waiting out a backoff", with(func(v *lookupBackendView) { v.NextDueAt = soon }), lookupStatus{Text: "due " + localDay(soon)}},
+		{"matched", with(func(v *lookupBackendView) { v.LastAt, v.LastResult = day, lookup.ResultHit }), lookupStatus{Text: "matched " + web.LocalDay(day), Tone: "hit"}},
+		{"waiting out a backoff", with(func(v *lookupBackendView) { v.NextDueAt = soon }), lookupStatus{Text: "due " + web.LocalDay(soon)}},
 		{"backoff elapsed", with(func(v *lookupBackendView) { v.NextDueAt = time.Now().Add(-time.Hour) }), lookupStatus{Text: "due now"}},
 	} {
 		if got := tc.view.Status(); got != tc.want {

@@ -32,17 +32,17 @@ func (s *Server) firstRun() shell.FirstRun[config.Config] {
 			f.(*setupData).Mascot = s.Themes.Mascots(s.Themes.Active())["hello"]
 		},
 		Before: func(f shell.SetupForm) string {
-			if err := s.repointGallery(s.defaultGallery(), f.(*setupData).GalleryPath); err != nil {
+			if err := s.RepointGallery(s.DefaultGallery(), f.(*setupData).GalleryPath); err != nil {
 				return err.Error()
 			}
 			return ""
 		},
 		Done: func(*http.Request, shell.SetupForm) string {
-			if cx := s.get(s.defaultGallery()); cx != nil && !cx.Degraded {
-				if err := s.jobs.Start(jobs.JobTypeSync, cx.Name); err != nil {
+			if cx := s.Get(s.DefaultGallery()); cx != nil && !cx.Degraded {
+				if err := s.Jobs.Start(jobs.JobTypeSync, cx.Name); err != nil {
 					logx.Warnf("setup: could not sync %s: %v", cx.Name, err)
 				} else {
-					s.goSync(cx)
+					s.GoSync(cx)
 				}
 			}
 			return ""

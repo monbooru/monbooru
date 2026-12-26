@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"html"
@@ -32,13 +31,14 @@ import (
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func TestMoveImage_RejectsAbsolutePath(t *testing.T) {
@@ -76,7 +76,7 @@ func TestMoveImage_HappyPath(t *testing.T) {
 	if w.Header().Get("HX-Redirect") == "" {
 		t.Error("HX move should set HX-Redirect")
 	}
-	cx := srv.active()
+	cx := srv.Active()
 	var canonPath, folderPath string
 	_ = cx.DB.Read.QueryRow(`SELECT canonical_path, folder_path FROM images WHERE id = ?`, id).Scan(&canonPath, &folderPath)
 	if folderPath != "archive/2026" {
@@ -93,7 +93,7 @@ func TestMoveImage_HappyPath(t *testing.T) {
 
 func TestPlaceImage_BothHalvesAndTheHalfLeftOut(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	pathOf := func(id int64) string {
 		return strings.TrimPrefix(canonicalPathOf(t, srv, id), cx.GalleryPath+string(filepath.Separator))
 	}
@@ -134,7 +134,7 @@ func TestPlaceImage_BothHalvesAndTheHalfLeftOut(t *testing.T) {
 
 func TestBatchPlace_ScopeSearchNumbersInViewOrder(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	ids := make([]int64, 4)
 	for i := range ids {
@@ -164,7 +164,7 @@ func TestBatchPlace_ScopeSearchNumbersInViewOrder(t *testing.T) {
 
 func TestBatchPlace_ScopeSearchNumbersInPinnedCollectionOrder(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	ids := make([]int64, 3)
 	for i := range ids {
@@ -201,13 +201,13 @@ func TestBatchPlaceCheck_CountsTheNamesTheRunWouldNumber(t *testing.T) {
 
 	mustCode(t, postForm(t, srv, "/internal/batch-place", form("{year}")), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "2 would be numbered, their names are already taken.") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "2 would be numbered, their names are already taken.") {
 		t.Errorf("summary = %q, want two collisions", got)
 	}
 
 	mustCode(t, postForm(t, srv, "/internal/batch-place", form("{name}")), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "no name is already taken") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "no name is already taken") {
 		t.Errorf("summary = %q, want a clean check", got)
 	}
 }
@@ -225,20 +225,20 @@ func TestBatchPlace_OneCollisionReadsInTheSingular(t *testing.T) {
 	}
 	mustCode(t, postForm(t, srv, "/internal/batch-place", check), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "1 would be numbered, its name is already taken.") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "1 would be numbered, its name is already taken.") {
 		t.Errorf("check summary = %q", got)
 	}
 
 	mustCode(t, postForm(t, srv, "/internal/batch-place", form), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "1 had a taken name and was numbered.") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "1 had a taken name and was numbered.") {
 		t.Errorf("run summary = %q", got)
 	}
 }
 
 func TestBatchPlace_CountsTheFoldersItEmptied(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	ids := []int64{
 		seedImage(t, srv, "one.png", 10, 10),
 		seedImage(t, srv, "two.png", 11, 11),
@@ -254,7 +254,7 @@ func TestBatchPlace_CountsTheFoldersItEmptied(t *testing.T) {
 	mustCode(t, postForm(t, srv, "/internal/batch-place", form), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "1 folder is now empty.") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "1 folder is now empty.") {
 		t.Errorf("summary = %q, want the emptied source counted", got)
 	}
 	if _, err := os.Stat(filepath.Join(cx.GalleryPath, "src")); err != nil {
@@ -299,7 +299,7 @@ func TestBatchPlaceCheck_CountsTakenNamesAndChangesNothing(t *testing.T) {
 	}
 
 	check("{gallery}")
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "2 would be numbered") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "2 would be numbered") {
 		t.Errorf("summary = %q, want it to count the two taken names", got)
 	}
 	for _, id := range ids {
@@ -312,7 +312,7 @@ func TestBatchPlaceCheck_CountsTakenNamesAndChangesNothing(t *testing.T) {
 	}
 
 	check("{id}")
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "no name is already taken") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "no name is already taken") {
 		t.Errorf("summary = %q, want the clean verdict", got)
 	}
 }
@@ -321,7 +321,7 @@ func TestImageByHashRedirectsToCurrentID(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "hash.png", 10, 10)
 	var sha string
-	if err := srv.active().DB.Read.QueryRow(`SELECT sha256 FROM images WHERE id = ?`, id).Scan(&sha); err != nil {
+	if err := srv.Active().DB.Read.QueryRow(`SELECT sha256 FROM images WHERE id = ?`, id).Scan(&sha); err != nil {
 		t.Fatalf("read sha: %v", err)
 	}
 
@@ -338,15 +338,15 @@ func TestImageByHashRedirectsToCurrentID(t *testing.T) {
 func TestImageByHashSwitchesToImageGallery(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 
-	if err := srv.switchGallery("stock"); err != nil {
+	if err := srv.SwitchGallery("stock"); err != nil {
 		t.Fatalf("switch to stock: %v", err)
 	}
 	id := seedImage(t, srv, "elsewhere.png", 10, 10)
 	var sha string
-	if err := srv.active().DB.Read.QueryRow(`SELECT sha256 FROM images WHERE id = ?`, id).Scan(&sha); err != nil {
+	if err := srv.Active().DB.Read.QueryRow(`SELECT sha256 FROM images WHERE id = ?`, id).Scan(&sha); err != nil {
 		t.Fatalf("read sha: %v", err)
 	}
-	if err := srv.switchGallery("default"); err != nil {
+	if err := srv.SwitchGallery("default"); err != nil {
 		t.Fatalf("switch to default: %v", err)
 	}
 
@@ -356,8 +356,8 @@ func TestImageByHashSwitchesToImageGallery(t *testing.T) {
 	if got := w.Header().Get("Location"); got != fmt.Sprintf("/images/%d", id) {
 		t.Errorf("Location = %q, want /images/%d", got, id)
 	}
-	if srv.activeGallery() != "stock" {
-		t.Errorf("active gallery = %q, want stock (view should switch to the image's gallery)", srv.activeGallery())
+	if srv.ActiveGallery() != "stock" {
+		t.Errorf("active gallery = %q, want stock (view should switch to the image's gallery)", srv.ActiveGallery())
 	}
 }
 
@@ -382,7 +382,7 @@ func TestMoveImage_FlashEscapesFolderName(t *testing.T) {
 func TestSourceSuggest_CaseInsensitivePrefix(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "src.png", 7, 7)
-	if _, err := srv.active().DB.Write.Exec(
+	if _, err := srv.Active().DB.Write.Exec(
 		`INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'Pixiv', '', '')`, id,
 	); err != nil {
 		t.Fatal(err)
@@ -400,7 +400,7 @@ func TestSourceSuggest_CaseInsensitivePrefix(t *testing.T) {
 
 func TestSidebarFolderLink_SinglePercentEncoded(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	mustMkdirAll(t, filepath.Join(cx.GalleryPath, "api-test"), 0o755)
 	seedImage(t, srv, "api-test/f.png", 8, 8)
 
@@ -421,7 +421,7 @@ func TestSidebarFolderLink_SinglePercentEncoded(t *testing.T) {
 
 func TestSidebarFolderLink_QuotesAFolderNameWithAQuote(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	mustMkdirAll(t, filepath.Join(cx.GalleryPath, `my "best" pics`), 0o755)
 	seedImage(t, srv, `my "best" pics/f.png`, 8, 8)
 	q := `folder:"my \"best\" pics"`
@@ -439,16 +439,16 @@ var folderTreeOpen = [2]string{"Cookie", "monbooru_folders=__tree__"}
 
 func mkFolder(t *testing.T, srv *Server, rel string) string {
 	t.Helper()
-	mustMkdirAll(t, filepath.Join(srv.active().GalleryPath, rel), 0o755)
+	mustMkdirAll(t, filepath.Join(srv.Active().GalleryPath, rel), 0o755)
 	return rel
 }
 
 func seedFolderRows(t *testing.T, srv *Server, n int) {
 	t.Helper()
-	mustExec(t, srv.db().Write, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?)
+	mustExec(t, srv.Db().Write, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?)
 		INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at)
 		SELECT 'sha-' || i, printf('f%03d/x.png', i), printf('f%03d', i), 'png', 5, datetime('now') FROM n`, n)
-	srv.active().InvalidateCaches()
+	srv.Active().InvalidateCaches()
 }
 
 func TestSidebarFolders_AClosedSectionSendsNoRows(t *testing.T) {
@@ -485,8 +485,8 @@ func TestFolderChildren_CapsALevelAndPagesTheRest(t *testing.T) {
 	seedFolderRows(t, srv, 502)
 
 	body := mustGetBody(t, srv, "/internal/folders/children?path=")
-	if n := strings.Count(body, `class="folder-link`); n != 1+folderLevelRows {
-		t.Errorf("first page has %d folder links, want the root and %d rows", n, folderLevelRows)
+	if n := strings.Count(body, `class="folder-link`); n != 1+web.FolderLevelRows {
+		t.Errorf("first page has %d folder links, want the root and %d rows", n, web.FolderLevelRows)
 	}
 	wantIn(t, body, `offset=500`)
 	wantIn(t, body, `title="2 more folders">[more]`)
@@ -518,10 +518,10 @@ func TestFolderChildren_KeepsTheSearchedFolderPastTheCap(t *testing.T) {
 
 func TestFolderChildren_KeepsTheSearchedFolderInAnotherCase(t *testing.T) {
 	srv := newTestServer(t)
-	mustExec(t, srv.db().Write, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < 502)
+	mustExec(t, srv.Db().Write, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < 502)
 		INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at)
 		SELECT 'sha-' || i, printf('F%03d/x.png', i), printf('F%03d', i), 'png', 5, datetime('now') FROM n`)
-	srv.active().InvalidateCaches()
+	srv.Active().InvalidateCaches()
 
 	body := mustGetBody(t, srv, "/internal/folders/children?path=&q="+url.QueryEscape("folder:f501"))
 	for _, want := range []string{`title="F501/"`, `title="1 more folder">[more]`} {
@@ -533,12 +533,12 @@ func TestFolderChildren_KeepsTheSearchedFolderInAnotherCase(t *testing.T) {
 
 func TestSidebarFolders_OpenTheSearchedPathBeforeTheOpenLevels(t *testing.T) {
 	srv := newTestServer(t)
-	mustExec(t, srv.db().Write, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < 4 * 501)
+	mustExec(t, srv.Db().Write, `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < 4 * 501)
 		INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at)
 		SELECT 'sha-' || i, printf('%s/c%03d/x.png', char(97 + i / 501), i % 501), printf('%s/c%03d', char(97 + i / 501), i % 501), 'png', 5, datetime('now') FROM n`)
-	mustExec(t, srv.db().Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at)
+	mustExec(t, srv.Db().Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at)
 		VALUES ('sha-zy', 'z/y/w/x.png', 'z/y/w', 'png', 5, datetime('now'))`)
-	srv.active().InvalidateCaches()
+	srv.Active().InvalidateCaches()
 
 	body := do(srv, "GET", "/internal/sidebar-browse?q="+url.QueryEscape("folder:z/y"), [2]string{"Cookie", "monbooru_folders=__tree__,a,b,c,d"}).Body.String()
 	for _, want := range []string{`title="y/">y/</a>`, `title="w/">w/</a>`} {
@@ -553,7 +553,7 @@ func TestSidebarFolders_OpenTheSearchedPathBeforeTheOpenLevels(t *testing.T) {
 
 func TestFolderChildren_LeavesOutWhatTheCeilingHides(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	seedImage(t, srv, filepath.Join(mkFolder(t, srv, "safe"), "a.png"), 8, 8)
 	hidden := seedImage(t, srv, filepath.Join(mkFolder(t, srv, "nsfw/sub"), "b.png"), 9, 9)
 	mustAddTag(t, cx.TagSvc, hidden, ratingTagIDWeb(t, cx.DB, "explicit"), false, nil)
@@ -572,6 +572,7 @@ func TestFolderChildren_LeavesOutWhatTheCeilingHides(t *testing.T) {
 }
 
 func TestFolderCookieKeys_ReadsWhatMainJSWrites(t *testing.T) {
+	srv := newTestServer(t)
 	for _, tc := range []struct {
 		value string
 		want  []string
@@ -586,8 +587,8 @@ func TestFolderCookieKeys_ReadsWhatMainJSWrites(t *testing.T) {
 		{"bad%zz,a", nil},
 	} {
 		r := httptest.NewRequest("GET", "/", nil)
-		r.AddCookie(&http.Cookie{Name: folderCookieName, Value: tc.value})
-		got := slices.Sorted(maps.Keys(folderCookieKeys(r)))
+		r.AddCookie(&http.Cookie{Name: "monbooru_folders", Value: tc.value})
+		got := slices.Sorted(maps.Keys(srv.FolderCookieKeys(r)))
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%q: got %q, want %q", tc.value, got, tc.want)
 		}
@@ -597,7 +598,7 @@ func TestFolderCookieKeys_ReadsWhatMainJSWrites(t *testing.T) {
 func TestDetailCollectionLink_SinglePercentEncoded(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "s.png", 9, 9)
-	mustSetHome(t, srv.db(), id, "touhou series", nil)
+	mustSetHome(t, srv.Db(), id, "touhou series", nil)
 
 	w := do(srv, "GET", fmt.Sprintf("/images/%d", id))
 	body := w.Body.String()
@@ -643,7 +644,7 @@ func seriesLinkSlice(t *testing.T, body string) string {
 
 func TestSearchSuggest_SystemCheatSheet(t *testing.T) {
 	srv := newTestServer(t)
-	if _, err := srv.tagSvc().CreateCategory("custom_pal", "#aabbcc"); err != nil {
+	if _, err := srv.TagSvc().CreateCategory("custom_pal", "#aabbcc"); err != nil {
 		t.Fatalf("seed custom category: %v", err)
 	}
 
@@ -755,7 +756,7 @@ func TestSearchSuggest_SystemCheatSheet(t *testing.T) {
 
 func TestSearchSuggest_System_Level2_Source(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	var imgID int64
 	if err := cx.DB.Write.QueryRow(
 		`INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('srcsug', '/g/srcsug.png', 'png', 10) RETURNING id`,
@@ -811,8 +812,8 @@ func TestSearchSuggest_System_Level2_RealCategoryDrillIn(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
 	charCatID := categoryIDByName(t, srv, "character")
-	tag := mustTag(t, srv.tagSvc(), "bocchi_the_rock", charCatID)
-	mustAddTag(t, srv.tagSvc(), id, tag.ID, false, nil)
+	tag := mustTag(t, srv.TagSvc(), "bocchi_the_rock", charCatID)
+	mustAddTag(t, srv.TagSvc(), id, tag.ID, false, nil)
 
 	w := do(srv, "GET", "/internal/search/suggest?q=system:character:")
 
@@ -836,7 +837,7 @@ func TestSavedSearch_RoundtripsSortAndSeed(t *testing.T) {
 	var got struct {
 		Sort, Order, Seed string
 	}
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT sort, sort_order, seed FROM saved_searches WHERE name='rand_42'`,
 	).Scan(&got.Sort, &got.Order, &got.Seed); err != nil {
 		t.Fatalf("saved search columns missing: %v", err)
@@ -860,13 +861,13 @@ func TestSavedSearch_CreateAndDelete(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 
 	var id int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM saved_searches WHERE name='my_cats'`).Scan(&id); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM saved_searches WHERE name='my_cats'`).Scan(&id); err != nil {
 		t.Fatalf("saved search not persisted: %v", err)
 	}
 
 	w2 := deleteCSRF(t, srv, fmt.Sprintf("/search/saved/%d", id))
 	wantCode(t, w2, http.StatusOK)
-	count := countRows(t, srv.db(), "saved_searches")
+	count := countRows(t, srv.Db(), "saved_searches")
 	if count != 0 {
 		t.Errorf("saved_searches should be empty after delete, got %d", count)
 	}
@@ -882,38 +883,38 @@ func TestCreateCategory_Post(t *testing.T) {
 		t.Errorf("HX-Redirect = %q, want /categories", loc)
 	}
 	var id int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM tag_categories WHERE name='mood'`).Scan(&id); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM tag_categories WHERE name='mood'`).Scan(&id); err != nil {
 		t.Fatalf("category not persisted: %v", err)
 	}
 }
 
 func TestJobDismissPost_ClearsDoneSummary(t *testing.T) {
 	srv := newTestServer(t)
-	mustStartJob(t, srv.jobs, "sync")
-	srv.jobs.Complete("done")
+	mustStartJob(t, srv.Jobs, "sync")
+	srv.Jobs.Complete("done")
 
 	w := postForm(t, srv, "/internal/job/dismiss", url.Values{})
 	wantCode(t, w, http.StatusNoContent)
-	if state := srv.jobs.Get(); state != nil {
+	if state := srv.Jobs.Get(); state != nil {
 		t.Errorf("state should be nil after dismiss, got %+v", state)
 	}
 }
 
 func TestJobCancelPost_CancelsRunning(t *testing.T) {
 	srv := newTestServer(t)
-	mustStartJob(t, srv.jobs, "delete")
-	ctx := srv.jobs.Context()
+	mustStartJob(t, srv.Jobs, "delete")
+	ctx := srv.Jobs.Context()
 	w := postForm(t, srv, "/internal/job/cancel", url.Values{})
 	wantCode(t, w, http.StatusNoContent)
 	if ctx.Err() == nil {
 		t.Error("Cancel should have fired the job's context")
 	}
-	srv.jobs.Complete("cancelled test")
+	srv.Jobs.Complete("cancelled test")
 }
 
 func TestReExtract_ReplacesExistingMetadata(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	id := seedImage(t, srv, "reext.png", 10, 10)
 	mustExec(t, cx.DB.Write, `INSERT INTO sd_metadata (image_id, prompt, raw_params, generation_hash) VALUES (?, 'stale_prompt', 'stale_params', 'stale_hash12')`, id)
@@ -936,7 +937,7 @@ func TestReExtract_ReplacesExistingMetadata(t *testing.T) {
 
 func TestReExtract_RewritesASeedTheHashLeavesOut(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	path := filepath.Join(cx.GalleryPath, "seeded.png")
 	var raw bytes.Buffer
 	if err := png.Encode(&raw, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
@@ -965,11 +966,11 @@ func TestReExtract_RewritesASeedTheHashLeavesOut(t *testing.T) {
 
 func TestReExtract_WithdrawsTheAIGeneratedTag(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	id := seedImage(t, srv, "reext-ai.png", 10, 10)
 	mustExec(t, cx.DB.Write, `UPDATE images SET source_type = 'a1111' WHERE id = ?`, id)
-	if err := gallery.ApplyMetaTags(cx.Handle, id); err != nil {
+	if err := picture.ApplyMetaTags(cx.Handle, id); err != nil {
 		t.Fatal(err)
 	}
 	if !imageHasTag(t, cx.DB, id, "ai-generated") {
@@ -994,7 +995,7 @@ func TestReExtract_LeavesAnUnchangedVideoAlone(t *testing.T) {
 		t.Skip("ffmpeg not available")
 	}
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	src := filepath.Join(cx.GalleryPath, "clip.mp4")
 	if out, err := exec.Command("ffmpeg", "-y", "-loglevel", "quiet",
 		"-f", "lavfi", "-i", "color=c=black:s=32x18:d=0.5:r=10",
@@ -1010,7 +1011,7 @@ func TestReExtract_LeavesAnUnchangedVideoAlone(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	awaitJobsDrain(t, srv)
 
-	if st := srv.jobs.Get(); st == nil || !strings.Contains(st.Summary, "(0 updated)") {
+	if st := srv.Jobs.Get(); st == nil || !strings.Contains(st.Summary, "(0 updated)") {
 		t.Errorf("re-extract summary = %+v, want the unchanged video not counted as updated", st)
 	}
 }
@@ -1020,7 +1021,7 @@ func TestReExtract_ReadsAVideosComfyUITags(t *testing.T) {
 		t.Skip("ffmpeg not available")
 	}
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	src := filepath.Join(cx.GalleryPath, "clip.webm")
 	if out, err := exec.Command("ffmpeg", "-y", "-loglevel", "quiet",
 		"-f", "lavfi", "-i", "color=c=black:s=32x18:d=0.5:r=10", "-c:v", "libvpx-vp9",
@@ -1073,7 +1074,7 @@ func TestReExtract_RereadsComicInfo(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := newTestServer(t)
-			cx := srv.active()
+			cx := srv.Active()
 			id := seedComicInfoManga(t, srv, "book.cbz")
 			mustExec(t, cx.DB.Write, damage, id)
 
@@ -1091,14 +1092,14 @@ func TestReExtract_LeavesAnUnchangedComicInfoAlone(t *testing.T) {
 	seedManga(t, srv, "bare.cbz", [][]byte{tinyPNG(t, 8, 8, color.RGBA{9, 2, 3, 255})})
 
 	reExtract(t, srv)
-	if st := srv.jobs.Get(); st == nil || !strings.Contains(st.Summary, "(0 updated)") {
+	if st := srv.Jobs.Get(); st == nil || !strings.Contains(st.Summary, "(0 updated)") {
 		t.Errorf("re-extract summary = %+v, want the unchanged archives not counted as updated", st)
 	}
 }
 
 func TestReExtract_KeepsComicInfoAnArchiveNoLongerOpensFor(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	id := seedComicInfoManga(t, srv, "book.cbz")
 	mustExec(t, cx.DB.Write, `UPDATE manga_metadata SET title = 'kept' WHERE image_id = ?`, id)
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "book.cbz"), []byte("not a zip"), 0o644)
@@ -1117,16 +1118,16 @@ func imageHasTag(t *testing.T, database *db.DB, imageID int64, name string) bool
 
 func TestGallerySwitch_RejectedWhileJobRunning(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	mustStartJob(t, srv.jobs, "sync")
-	defer srv.jobs.Complete("test")
+	mustStartJob(t, srv.Jobs, "sync")
+	defer srv.Jobs.Complete("test")
 
 	form := url.Values{"name": {"stock"}}
 	w := postForm(t, srv, "/internal/gallery/switch", form)
 
 	wantCode(t, w, http.StatusBadRequest)
 	wantIn(t, w.Body.String(), "job is running")
-	if srv.activeGallery() != "default" {
-		t.Errorf("the active gallery should not have changed, got %q", srv.activeGallery())
+	if srv.ActiveGallery() != "default" {
+		t.Errorf("the active gallery should not have changed, got %q", srv.ActiveGallery())
 	}
 }
 
@@ -1142,7 +1143,7 @@ func TestGallerySwitch_UnknownGalleryRejected(t *testing.T) {
 
 func imageTagCategory(t *testing.T, srv *Server, id int64, want string) string {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	var cat string
 	err := cx.DB.Read.QueryRow(
 		`SELECT tc.name FROM image_tags it
@@ -1178,9 +1179,9 @@ func TestAddTagToImage_PartialDup_SurfacesDupList(t *testing.T) {
 func TestAddTagToImage_FlashNamesTheStoredTagsOnce(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "stored_names.png", 10, 10)
-	genID := srv.active().GeneralCategoryID
-	cat := mustTag(t, srv.tagSvc(), "cat", genID)
-	mustCreateAlias(t, srv.tagSvc(), "kitty", genID, cat.ID)
+	genID := srv.Active().GeneralCategoryID
+	cat := mustTag(t, srv.TagSvc(), "cat", genID)
+	mustCreateAlias(t, srv.TagSvc(), "kitty", genID, cat.ID)
 	flash := regexp.MustCompile(`class="flash [^"]*"[^>]*>([^<]*)</div>`)
 	post := func(tag, want string) {
 		t.Helper()
@@ -1201,7 +1202,7 @@ func TestAddTagToImage_RefreshesTheGalleryCount(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "fresh_count.png", 10, 10)
 	seedImage(t, srv, "fresh_other.png", 12, 12)
-	mustTag(t, srv.tagSvc(), "fresh_tag", srv.active().GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "fresh_tag", srv.Active().GeneralCategoryID)
 	if got := galleryResultCount(t, srv, "-fresh_tag"); got != "2" {
 		t.Fatalf("-fresh_tag = %s before the add, want 2", got)
 	}
@@ -1349,7 +1350,7 @@ func TestCreateSavedSearch_RejectsDuplicateName(t *testing.T) {
 	w := post("girls", "blue_eyes")
 	wantIn(t, w.Body.String(), "flash-err")
 
-	cx := srv.active()
+	cx := srv.Active()
 	var stored string
 	if err := cx.DB.Read.QueryRow(`SELECT query FROM saved_searches WHERE name = 'girls'`).Scan(&stored); err != nil {
 		t.Fatal(err)
@@ -1361,7 +1362,7 @@ func TestCreateSavedSearch_RejectsDuplicateName(t *testing.T) {
 
 func TestRenameTag_HTMXCollisionSurfacesError(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	first, _ := cx.TagSvc.GetOrCreateTag("first", generalID)
 	mustTag(t, cx.TagSvc, "second", generalID)
@@ -1381,7 +1382,7 @@ func TestRenameTag_HTMXCollisionSurfacesError(t *testing.T) {
 
 func TestBatchTagAlias_RefusedRunFailsAndNamesTheReason(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	ratingGeneral := ratingTagIDWeb(t, cx.DB, "general")
 	plain := mustTag(t, cx.TagSvc, "general", cx.GeneralCategoryID)
@@ -1393,7 +1394,7 @@ func TestBatchTagAlias_RefusedRunFailsAndNamesTheReason(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	state := srv.jobs.Get()
+	state := srv.Jobs.Get()
 	if state.Error == "" {
 		t.Errorf("refused run completed with summary %q, want a failure", state.Summary)
 	}
@@ -1404,7 +1405,7 @@ func TestBatchTagAlias_RefusedRunFailsAndNamesTheReason(t *testing.T) {
 
 func TestMergeFolded_RefusedRunFailsAndNamesTheReason(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	ratingGeneral := ratingTagIDWeb(t, cx.DB, "general")
 	var wider int64
@@ -1419,7 +1420,7 @@ func TestMergeFolded_RefusedRunFailsAndNamesTheReason(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	state := srv.jobs.Get()
+	state := srv.Jobs.Get()
 	if state.Error == "" {
 		t.Errorf("refused run completed with summary %q, want a failure", state.Summary)
 	}
@@ -1430,7 +1431,7 @@ func TestMergeFolded_RefusedRunFailsAndNamesTheReason(t *testing.T) {
 
 func TestBatchTagAlias_PartialRunCompletesWithTheReason(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	canon := mustTag(t, cx.TagSvc, "canon", cx.GeneralCategoryID)
 	ok := mustTag(t, cx.TagSvc, "mergeable", cx.GeneralCategoryID)
@@ -1443,7 +1444,7 @@ func TestBatchTagAlias_PartialRunCompletesWithTheReason(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	state := srv.jobs.Get()
+	state := srv.Jobs.Get()
 	if state.Error != "" {
 		t.Fatalf("partial run failed with %q, want a completion", state.Error)
 	}
@@ -1455,7 +1456,7 @@ func TestBatchTagAlias_PartialRunCompletesWithTheReason(t *testing.T) {
 
 func TestTagDetailPage(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	parent, _ := cx.TagSvc.GetOrCreateTagFrom("detail_parent", general, "danbooru")
 	implied, _ := cx.TagSvc.GetOrCreateTag("detail_child", general)
@@ -1487,7 +1488,7 @@ func TestTagDetailPage(t *testing.T) {
 		t.Errorf("usage panel = %d, missing the applied-by table", w.Code)
 	}
 
-	explicitID := ratingTagIDWeb(t, srv.db(), "explicit")
+	explicitID := ratingTagIDWeb(t, srv.Db(), "explicit")
 	mustAddTag(t, cx.TagSvc, imgID, explicitID, false, nil)
 	ceilW := do(srv, "GET", fmt.Sprintf("/tags/%d", parent.ID), [2]string{"Cookie", "monbooru_rating_ceiling=sensitive"})
 	wantNotIn(t, ceilW.Body.String(), fmt.Sprintf("/images/%d", imgID))
@@ -1499,7 +1500,7 @@ func TestTagDetailPage(t *testing.T) {
 	}
 
 	var aliasID int64
-	_ = srv.db().Read.QueryRow(`SELECT id FROM tags WHERE name = 'detail_alias'`).Scan(&aliasID)
+	_ = srv.Db().Read.QueryRow(`SELECT id FROM tags WHERE name = 'detail_alias'`).Scan(&aliasID)
 	w = get(fmt.Sprintf("/tags/%d", aliasID))
 	aliasBody := w.Body.String()
 	if !strings.Contains(aliasBody, "Resolves to") || !strings.Contains(aliasBody, fmt.Sprintf("/tags/%d", parent.ID)) {
@@ -1525,7 +1526,7 @@ func TestTagDetailPage(t *testing.T) {
 
 func TestBatchTagAlias_SelectionMergesIntoCanonical(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	srcA, _ := cx.TagSvc.GetOrCreateTag("alias_src_a", generalID)
 	srcB, _ := cx.TagSvc.GetOrCreateTag("alias_src_b", generalID)
@@ -1537,7 +1538,7 @@ func TestBatchTagAlias_SelectionMergesIntoCanonical(t *testing.T) {
 	})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if st := srv.jobs.Get(); st == nil || st.Summary != "aliased 2 tags to general:alias_dst" {
+	if st := srv.Jobs.Get(); st == nil || st.Summary != "aliased 2 tags to general:alias_dst" {
 		t.Errorf("summary = %+v, want the two aliased and nothing skipped", st)
 	}
 
@@ -1566,7 +1567,7 @@ func batchAliasTo(t *testing.T, srv *Server, srcID int64, canonical string) *htt
 
 func wantAliasOf(t *testing.T, srv *Server, srcID, canonID int64) {
 	t.Helper()
-	full, err := srv.active().TagSvc.GetTag(srcID)
+	full, err := srv.Active().TagSvc.GetTag(srcID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1577,7 +1578,7 @@ func wantAliasOf(t *testing.T, srv *Server, srcID, canonID int64) {
 
 func TestBatchTagAlias_TypedNameIsNormalisedAndFollowsAliases(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	miku := mustTag(t, cx.TagSvc, "hatsune_miku", categoryIDByName(t, srv, "character"))
 	mustCreateAlias(t, cx.TagSvc, "miku", cx.GeneralCategoryID, miku.ID)
 	typed := mustTag(t, cx.TagSvc, "typed_src", cx.GeneralCategoryID)
@@ -1585,7 +1586,7 @@ func TestBatchTagAlias_TypedNameIsNormalisedAndFollowsAliases(t *testing.T) {
 
 	mustCode(t, batchAliasTo(t, srv, typed.ID, "Hatsune_Miku"), http.StatusAccepted)
 	wantAliasOf(t, srv, typed.ID, miku.ID)
-	if state := srv.jobs.Get(); !strings.Contains(state.Summary, "aliased 1 tag to character:hatsune_miku") {
+	if state := srv.Jobs.Get(); !strings.Contains(state.Summary, "aliased 1 tag to character:hatsune_miku") {
 		t.Errorf("summary = %q, want it to name the target", state.Summary)
 	}
 	mustCode(t, batchAliasTo(t, srv, viaAlias.ID, "miku"), http.StatusAccepted)
@@ -1597,7 +1598,7 @@ func TestBatchTagAlias_TypedNameIsNormalisedAndFollowsAliases(t *testing.T) {
 
 func TestBatchTagAlias_DigitsAreANameAndHashIsAnID(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	year := mustTag(t, cx.TagSvc, "2019", categoryIDByName(t, srv, "year"))
 	byName := mustTag(t, cx.TagSvc, "digits_src", cx.GeneralCategoryID)
 	byID := mustTag(t, cx.TagSvc, "hash_src", cx.GeneralCategoryID)
@@ -1611,7 +1612,7 @@ func TestBatchTagAlias_DigitsAreANameAndHashIsAnID(t *testing.T) {
 
 func TestBatchTagAlias_AFailedIDReadIsNotATagNotFound(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	src := mustTag(t, cx.TagSvc, "read_fail_src", cx.GeneralCategoryID)
 	target := mustTag(t, cx.TagSvc, "read_fail_target", cx.GeneralCategoryID)
 	if err := cx.DB.Read.Close(); err != nil {
@@ -1628,7 +1629,7 @@ func TestBatchTagAlias_AFailedIDReadIsNotATagNotFound(t *testing.T) {
 
 func TestBatchTagAlias_AmbiguousBareNameIsRefusedWithItsChoices(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	mustTag(t, cx.TagSvc, "cat", cx.GeneralCategoryID)
 	mustTag(t, cx.TagSvc, "cat", categoryIDByName(t, srv, "species"))
 	src := mustTag(t, cx.TagSvc, "ambiguous_src", cx.GeneralCategoryID)
@@ -1643,7 +1644,7 @@ func TestBatchTagAlias_AmbiguousBareNameIsRefusedWithItsChoices(t *testing.T) {
 
 func TestBatchTagScope_FilterDefaultsToPlainTags(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	metaID := categoryIDByName(t, srv, "meta")
 	plain, _ := cx.TagSvc.GetOrCreateTag("scopeplain", generalID)
@@ -1691,20 +1692,20 @@ func TestBatchTagHandlers_RejectBadInput(t *testing.T) {
 			t.Errorf("%s: got %d, want 400 (%s)", tc.name, w.Code, w.Body.String())
 		}
 	}
-	if srv.jobs.IsRunning() {
+	if srv.Jobs.IsRunning() {
 		t.Error("a rejected batch should not have claimed the job slot")
 	}
 }
 
 func TestBatchTagHandlers_EmptySelectionIsNoOp(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	keeper, _ := cx.TagSvc.GetOrCreateTag("empty_scope_keeper", generalID)
 
 	w := postForm(t, srv, "/tags/delete-search", url.Values{"ids": {""}})
 	mustCode(t, w, http.StatusAccepted)
-	if srv.jobs.IsRunning() {
+	if srv.Jobs.IsRunning() {
 		t.Error("an empty selection should not have claimed the job slot")
 	}
 	if _, err := cx.TagSvc.GetTag(keeper.ID); err != nil {
@@ -1719,7 +1720,7 @@ func patchCategory(t *testing.T, srv *Server, id int64, form url.Values) *httpte
 
 func TestChangeTagCategory_OffersOrKeepsTheOldSpellingAsAnAlias(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	character := categoryIDByName(t, srv, "character")
 	offered := mustTag(t, cx.TagSvc, "mr_smith", cx.GeneralCategoryID)
 	kept := mustTag(t, cx.TagSvc, "ms_smith", cx.GeneralCategoryID)
@@ -1728,26 +1729,26 @@ func TestChangeTagCategory_OffersOrKeepsTheOldSpellingAsAnAlias(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), fmt.Sprintf(`hx-post="/tags/%d/aliases?name=general%%3Amr_smith"`, offered.ID))
 	wantIn(t, w.Body.String(), "Keep general:mr_smith as an alias")
-	if n := countRows(t, srv.db(), "tags WHERE is_alias = 1"); n != 0 {
+	if n := countRows(t, srv.Db(), "tags WHERE is_alias = 1"); n != 0 {
 		t.Errorf("a plain move kept %d aliases, want 0 until asked", n)
 	}
 	w = postHTMXForm(t, srv, fmt.Sprintf("/tags/%d/aliases?name=general%%3Amr_smith", offered.ID), url.Values{})
 	mustCode(t, w, http.StatusNoContent)
-	if n := countRows(t, srv.db(), "tags WHERE name = 'mr_smith' AND category_id = ? AND canonical_tag_id = ?", cx.GeneralCategoryID, offered.ID); n != 1 {
+	if n := countRows(t, srv.Db(), "tags WHERE name = 'mr_smith' AND category_id = ? AND canonical_tag_id = ?", cx.GeneralCategoryID, offered.ID); n != 1 {
 		t.Errorf("general:mr_smith aliases = %d, want 1", n)
 	}
 
 	w = patchCategory(t, srv, kept.ID, url.Values{"category_id": {strconv.FormatInt(character, 10)}, "keep_alias": {"1"}})
 	mustCode(t, w, http.StatusOK)
 	wantNotIn(t, w.Body.String(), "as an alias")
-	if n := countRows(t, srv.db(), "tags WHERE name = 'ms_smith' AND category_id = ? AND canonical_tag_id = ?", cx.GeneralCategoryID, kept.ID); n != 1 {
+	if n := countRows(t, srv.Db(), "tags WHERE name = 'ms_smith' AND category_id = ? AND canonical_tag_id = ?", cx.GeneralCategoryID, kept.ID); n != 1 {
 		t.Errorf("general:ms_smith aliases = %d, want 1", n)
 	}
 }
 
 func TestBatchTagCategory_KeepsTheOldSpellingsAsAliases(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	character := categoryIDByName(t, srv, "character")
 	a := mustTag(t, cx.TagSvc, "keep_a", cx.GeneralCategoryID)
 	b := mustTag(t, cx.TagSvc, "keep_b", cx.GeneralCategoryID)
@@ -1758,17 +1759,17 @@ func TestBatchTagCategory_KeepsTheOldSpellingsAsAliases(t *testing.T) {
 	})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if n := countRows(t, srv.db(), "tags WHERE category_id = ? AND is_alias = 0 AND name IN ('keep_a', 'keep_b')", character); n != 2 {
+	if n := countRows(t, srv.Db(), "tags WHERE category_id = ? AND is_alias = 0 AND name IN ('keep_a', 'keep_b')", character); n != 2 {
 		t.Errorf("moved tags = %d, want 2", n)
 	}
-	if n := countRows(t, srv.db(), "tags WHERE category_id = ? AND is_alias = 1 AND name IN ('keep_a', 'keep_b')", cx.GeneralCategoryID); n != 2 {
+	if n := countRows(t, srv.Db(), "tags WHERE category_id = ? AND is_alias = 1 AND name IN ('keep_a', 'keep_b')", cx.GeneralCategoryID); n != 2 {
 		t.Errorf("kept aliases = %d, want 2", n)
 	}
 }
 
 func TestBatchTagCategory_MergeOnCollision(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	metaID := categoryIDByName(t, srv, "meta")
 	mover, _ := cx.TagSvc.GetOrCreateTag("collide", generalID)
@@ -1806,7 +1807,7 @@ func TestBatchTagCategory_MergeOnCollision(t *testing.T) {
 
 func TestBatchTagImply_AddAndRemove(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	parent, _ := cx.TagSvc.GetOrCreateTag("imply_parent", generalID)
 	target, _ := cx.TagSvc.GetOrCreateTag("imply_target", generalID)
@@ -1820,7 +1821,7 @@ func TestBatchTagImply_AddAndRemove(t *testing.T) {
 	})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if implied := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ? AND is_implied = 1", imgID, target.ID); implied != 1 {
+	if implied := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ? AND is_implied = 1", imgID, target.ID); implied != 1 {
 		t.Fatalf("implied row after batch add = %d, want 1", implied)
 	}
 
@@ -1831,17 +1832,17 @@ func TestBatchTagImply_AddAndRemove(t *testing.T) {
 	})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if implied := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ?", imgID, target.ID); implied != 0 {
+	if implied := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ?", imgID, target.ID); implied != 0 {
 		t.Errorf("implied row after batch remove = %d, want 0", implied)
 	}
-	if edges := countRows(t, srv.db(), "tag_implications WHERE parent_tag_id = ?", parent.ID); edges != 0 {
+	if edges := countRows(t, srv.Db(), "tag_implications WHERE parent_tag_id = ?", parent.ID); edges != 0 {
 		t.Errorf("edges after batch remove = %d, want 0", edges)
 	}
 }
 
 func TestBatchTagImply_DeclaresAndRemovesSeveralTargets(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	parentA := mustTag(t, cx.TagSvc, "multi_parent_a", cx.GeneralCategoryID)
 	parentB := mustTag(t, cx.TagSvc, "multi_parent_b", cx.GeneralCategoryID)
 	known := mustTag(t, cx.TagSvc, "multi_known", cx.GeneralCategoryID)
@@ -1854,7 +1855,7 @@ func TestBatchTagImply_DeclaresAndRemovesSeveralTargets(t *testing.T) {
 	w := postForm(t, srv, "/tags/batch-imply", url.Values{"ids": {scope}, "mode": {"add"}, "target": {"multi_known #999999 multi_fresh"}})
 	mustCode(t, w, http.StatusBadRequest)
 	wantIn(t, w.Body.String(), "#999999: Tag not found")
-	if n := countRows(t, srv.db(), "tags WHERE name = 'multi_fresh'"); n != 0 {
+	if n := countRows(t, srv.Db(), "tags WHERE name = 'multi_fresh'"); n != 0 {
 		t.Errorf("a refused run created multi_fresh (%d rows)", n)
 	}
 
@@ -1865,37 +1866,37 @@ func TestBatchTagImply_DeclaresAndRemovesSeveralTargets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := countRows(t, srv.db(), "tags WHERE name = 'multi_known_multi_fresh'"); n != 0 {
+	if n := countRows(t, srv.Db(), "tags WHERE name = 'multi_known_multi_fresh'"); n != 0 {
 		t.Errorf("the two names were folded into one tag")
 	}
 	for _, img := range []int64{imgA, imgB} {
-		if n := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id IN (?, ?) AND is_implied = 1", img, known.ID, fresh.ID); n != 2 {
+		if n := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id IN (?, ?) AND is_implied = 1", img, known.ID, fresh.ID); n != 2 {
 			t.Errorf("image %d implied rows = %d, want 2", img, n)
 		}
 	}
-	wantIn(t, srv.jobs.Get().Summary, "declared 4 implications of general:multi_known, general:multi_fresh")
+	wantIn(t, srv.Jobs.Get().Summary, "declared 4 implications of general:multi_known, general:multi_fresh")
 
 	w = postForm(t, srv, "/tags/batch-imply", url.Values{"ids": {scope}, "mode": {"remove"}, "target": {"multi_known multi_fresh"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if n := countRows(t, srv.db(), "image_tags WHERE tag_id IN (?, ?)", known.ID, fresh.ID); n != 0 {
+	if n := countRows(t, srv.Db(), "image_tags WHERE tag_id IN (?, ?)", known.ID, fresh.ID); n != 0 {
 		t.Errorf("implied rows after remove = %d, want 0", n)
 	}
-	if n := countRows(t, srv.db(), "tag_implications WHERE parent_tag_id IN (?, ?)", parentA.ID, parentB.ID); n != 0 {
+	if n := countRows(t, srv.Db(), "tag_implications WHERE parent_tag_id IN (?, ?)", parentA.ID, parentB.ID); n != 0 {
 		t.Errorf("edges after remove = %d, want 0", n)
 	}
 }
 
 func TestBatchTagImply_CountsThePartialRefusalsPastTheCap(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	open := mustTag(t, cx.TagSvc, "cap_open", cx.GeneralCategoryID)
 	shut := mustTag(t, cx.TagSvc, "cap_shut", cx.GeneralCategoryID)
 	var parents []string
 	for i := range 5 {
 		parents = append(parents, strconv.FormatInt(mustTag(t, cx.TagSvc, fmt.Sprintf("cap_parent_%d", i), cx.GeneralCategoryID).ID, 10))
 	}
-	if _, err := srv.db().Write.Exec(fmt.Sprintf(`CREATE TRIGGER cap_refuse BEFORE INSERT ON tag_implications
+	if _, err := srv.Db().Write.Exec(fmt.Sprintf(`CREATE TRIGGER cap_refuse BEFORE INSERT ON tag_implications
 		WHEN NEW.implied_tag_id = %d BEGIN SELECT RAISE(ABORT, 'refused for ' || NEW.parent_tag_id); END`, shut.ID)); err != nil {
 		t.Fatal(err)
 	}
@@ -1903,15 +1904,15 @@ func TestBatchTagImply_CountsThePartialRefusalsPastTheCap(t *testing.T) {
 	w := postForm(t, srv, "/tags/batch-imply", url.Values{"ids": {strings.Join(parents, ",")}, "mode": {"add"}, "target": {"cap_open cap_shut"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if n := countRows(t, srv.db(), "tag_implications WHERE implied_tag_id = ?", open.ID); n != 5 {
+	if n := countRows(t, srv.Db(), "tag_implications WHERE implied_tag_id = ?", open.ID); n != 5 {
 		t.Fatalf("edges onto cap_open = %d, want 5", n)
 	}
-	wantIn(t, srv.jobs.Get().Summary, "; and 2 more")
+	wantIn(t, srv.Jobs.Get().Summary, "; and 2 more")
 }
 
 func TestRenameTag_ACollisionOffersTheMergeOrTheAliasDrop(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	mover := mustTag(t, cx.TagSvc, "mr._smith", cx.GeneralCategoryID)
 	holder := mustTag(t, cx.TagSvc, "mr_smith", cx.GeneralCategoryID)
 	mustCreateAlias(t, cx.TagSvc, "agent_smith", cx.GeneralCategoryID, holder.ID)
@@ -1932,7 +1933,7 @@ func TestRenameTag_ACollisionOffersTheMergeOrTheAliasDrop(t *testing.T) {
 		t.Fatal(err)
 	}
 	var kept int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM tags WHERE name = 'mr._smith' AND canonical_tag_id = ?`, mover.ID).Scan(&kept); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM tags WHERE name = 'mr._smith' AND canonical_tag_id = ?`, mover.ID).Scan(&kept); err != nil {
 		t.Fatal(err)
 	}
 	body = rename(mover.ID, "mr._smith")
@@ -1942,7 +1943,7 @@ func TestRenameTag_ACollisionOffersTheMergeOrTheAliasDrop(t *testing.T) {
 
 func TestBatchTagClean_PreviewsThenRenamesAndMerges(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	g := cx.GeneralCategoryID
 	dva := mustTag(t, cx.TagSvc, "d.va", g)
 	mover := mustTag(t, cx.TagSvc, "mr._smith", g)
@@ -1962,23 +1963,23 @@ func TestBatchTagClean_PreviewsThenRenamesAndMerges(t *testing.T) {
 	wantIn(t, body, "mr_smith, merging into general:mr_smith")
 	wantIn(t, body, "ab, merging into general:ab")
 	wantIn(t, body, "skipped: ")
-	if n := countRows(t, srv.db(), "tags WHERE name IN ('dva', 'ab')"); n != 0 {
+	if n := countRows(t, srv.Db(), "tags WHERE name IN ('dva', 'ab')"); n != 0 {
 		t.Errorf("the preview renamed %d tags", n)
 	}
 
 	w = postForm(t, srv, "/tags/batch-clean", url.Values{"ids": {scope}, "chars": {".,^"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	wantIn(t, srv.jobs.Get().Summary, "renamed 2 tags, merged 2, skipped 2")
+	wantIn(t, srv.Jobs.Get().Summary, "renamed 2 tags, merged 2, skipped 2")
 	for _, c := range []struct {
 		name  string
 		canon int64
 	}{{"d.va", dva.ID}, {"mr._smith", holder.ID}, {"a.b", dot.ID}, {"a,b", dot.ID}} {
-		if n := countRows(t, srv.db(), "tags WHERE name = ? AND is_alias = 1 AND canonical_tag_id = ?", c.name, c.canon); n != 1 {
+		if n := countRows(t, srv.Db(), "tags WHERE name = ? AND is_alias = 1 AND canonical_tag_id = ?", c.name, c.canon); n != 1 {
 			t.Errorf("%s: alias of %d rows = %d, want 1", c.name, c.canon, n)
 		}
 	}
-	if n := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ?", img, holder.ID); n != 1 {
+	if n := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ?", img, holder.ID); n != 1 {
 		t.Errorf("the merged tag's image did not move onto mr_smith")
 	}
 	if got, _ := cx.TagSvc.GetTag(dva.ID); got.Name != "dva" {
@@ -1988,7 +1989,7 @@ func TestBatchTagClean_PreviewsThenRenamesAndMerges(t *testing.T) {
 
 func TestRenameTag_HTMXSuccessRefreshes(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	tag, _ := cx.TagSvc.GetOrCreateTag("renameme", generalID)
 
@@ -2007,7 +2008,7 @@ func TestRenameTag_HTMXSuccessRefreshes(t *testing.T) {
 
 func TestCreateTagPost_CreatesEachNameAndRefreshesTheListing(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	canon := mustTag(t, cx.TagSvc, "crimson_moon", cx.GeneralCategoryID)
 	mustCreateAlias(t, cx.TagSvc, "blood_moon", cx.GeneralCategoryID, canon.ID)
 	general := strconv.FormatInt(cx.GeneralCategoryID, 10)
@@ -2040,7 +2041,7 @@ func TestCreateTagPost_CreatesEachNameAndRefreshesTheListing(t *testing.T) {
 
 func TestCreateAliasPost_FlashesTheStoredName(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	mustTag(t, cx.TagSvc, "full_moon", cx.GeneralCategoryID)
 	general := strconv.FormatInt(cx.GeneralCategoryID, 10)
 
@@ -2054,7 +2055,7 @@ func TestCreateAliasPost_FlashesTheStoredName(t *testing.T) {
 
 func TestCreateTagPost_ARealCategoryPrefixWinsOverTheSelect(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := strconv.FormatInt(cx.GeneralCategoryID, 10)
 	character := categoryIDByName(t, srv, "character")
 
@@ -2064,7 +2065,7 @@ func TestCreateTagPost_ARealCategoryPrefixWinsOverTheSelect(t *testing.T) {
 	if _, err := cx.TagSvc.FindTag("soandso", character); err != nil {
 		t.Errorf("character:soandso: %v", err)
 	}
-	if got := countRows(t, srv.db(), "tags WHERE name LIKE '%:soandso'"); got != 0 {
+	if got := countRows(t, srv.Db(), "tags WHERE name LIKE '%:soandso'"); got != 0 {
 		t.Errorf("rows = %d, want 0", got)
 	}
 
@@ -2081,24 +2082,24 @@ func TestCreateTagPost_ARealCategoryPrefixWinsOverTheSelect(t *testing.T) {
 
 func TestCreateAliasPost_ARealCategoryPrefixFilesTheAlias(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	mustTag(t, cx.TagSvc, "new_moon", cx.GeneralCategoryID)
 	general := strconv.FormatInt(cx.GeneralCategoryID, 10)
 	character := categoryIDByName(t, srv, "character")
 
 	w := postHTMXForm(t, srv, "/tags/aliases", url.Values{"name": {"character:luna"}, "category_id": {general}, "canonical_id": {"new_moon"}})
 	wantCode(t, w, http.StatusNoContent)
-	if got := countRows(t, srv.db(), "tags WHERE name = 'luna' AND category_id = ? AND is_alias = 1", character); got != 1 {
+	if got := countRows(t, srv.Db(), "tags WHERE name = 'luna' AND category_id = ? AND is_alias = 1", character); got != 1 {
 		t.Errorf("rows = %d, want 1", got)
 	}
-	if got := countRows(t, srv.db(), "tags WHERE name LIKE '%:luna'"); got != 0 {
+	if got := countRows(t, srv.Db(), "tags WHERE name LIKE '%:luna'"); got != 0 {
 		t.Errorf("rows = %d, want 0", got)
 	}
 }
 
 func TestRenameTag_ARealCategoryPrefixMovesTheTag(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	character := categoryIDByName(t, srv, "character")
 	moved := mustTag(t, cx.TagSvc, "mr_smith", cx.GeneralCategoryID)
 	kept := mustTag(t, cx.TagSvc, "ms_smith", cx.GeneralCategoryID)
@@ -2106,16 +2107,16 @@ func TestRenameTag_ARealCategoryPrefixMovesTheTag(t *testing.T) {
 	w := postHTMXForm(t, srv, fmt.Sprintf("/tags/%d/rename", moved.ID), url.Values{"name": {"character:agent_smith"}})
 	wantCode(t, w, http.StatusNoContent)
 	wantIn(t, w.Header().Get("HX-Trigger"), "Renamed to character:agent_smith.")
-	if got := countRows(t, srv.db(), "tags WHERE id = ? AND name = 'agent_smith' AND category_id = ?", moved.ID, character); got != 1 {
+	if got := countRows(t, srv.Db(), "tags WHERE id = ? AND name = 'agent_smith' AND category_id = ?", moved.ID, character); got != 1 {
 		t.Errorf("rows = %d, want 1", got)
 	}
 
 	w = postHTMXForm(t, srv, fmt.Sprintf("/tags/%d/rename", kept.ID), url.Values{"name": {"character:ms_smith"}, "keep_alias": {"1"}})
 	wantCode(t, w, http.StatusNoContent)
-	if got := countRows(t, srv.db(), "tags WHERE id = ? AND category_id = ?", kept.ID, character); got != 1 {
+	if got := countRows(t, srv.Db(), "tags WHERE id = ? AND category_id = ?", kept.ID, character); got != 1 {
 		t.Errorf("rows = %d, want 1", got)
 	}
-	if got := countRows(t, srv.db(), "tags WHERE name = 'ms_smith' AND category_id = ? AND canonical_tag_id = ?", cx.GeneralCategoryID, kept.ID); got != 1 {
+	if got := countRows(t, srv.Db(), "tags WHERE name = 'ms_smith' AND category_id = ? AND canonical_tag_id = ?", cx.GeneralCategoryID, kept.ID); got != 1 {
 		t.Errorf("rows = %d, want 1", got)
 	}
 
@@ -2174,7 +2175,7 @@ func TestUpdateExternal_HTMXSuccessRefreshes(t *testing.T) {
 		t.Errorf("HX-Refresh = %q, want true", w.Header().Get("HX-Refresh"))
 	}
 	var stored string
-	_ = srv.active().DB.Read.QueryRow(`SELECT url FROM images WHERE id = ?`, id).Scan(&stored)
+	_ = srv.Active().DB.Read.QueryRow(`SELECT url FROM images WHERE id = ?`, id).Scan(&stored)
 	if stored != "https://example.com/art" {
 		t.Errorf("images.url = %q, want https://example.com/art", stored)
 	}
@@ -2193,7 +2194,7 @@ func TestVacuumDBPost_RunsToCompletion(t *testing.T) {
 	wantIn(t, w.Body.String(), "Vacuum started")
 
 	awaitJobsDrain(t, srv)
-	state := srv.jobs.Get()
+	state := srv.Jobs.Get()
 	if state == nil {
 		t.Fatal("expected job state after vacuum drain")
 	}
@@ -2208,13 +2209,13 @@ func TestDeleteSearch_BulkDeleteReconcilesUsage(t *testing.T) {
 	for i := 0; i < n; i++ {
 		ids = append(ids, seedImage(t, srv, fmt.Sprintf("bd%d.png", i), 4+i, 4+i))
 	}
-	general := srv.active().GeneralCategoryID
-	sharedID, _ := mustExec(t, srv.db().Write,
+	general := srv.Active().GeneralCategoryID
+	sharedID, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO tags (name, category_id, usage_count) VALUES (?, ?, 0)`, "shared", general).LastInsertId()
 	for _, id := range ids {
-		mustAddTag(t, srv.tagSvc(), id, sharedID, false, nil)
+		mustAddTag(t, srv.TagSvc(), id, sharedID, false, nil)
 	}
-	untouchedID, _ := mustExec(t, srv.db().Write,
+	untouchedID, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO tags (name, category_id, usage_count) VALUES (?, ?, 99)`, "untouched", general).LastInsertId()
 
 	form := url.Values{"q": {""}}
@@ -2223,13 +2224,13 @@ func TestDeleteSearch_BulkDeleteReconcilesUsage(t *testing.T) {
 
 	awaitJobsDrain(t, srv)
 
-	imgCount := countRows(t, srv.db(), "images")
+	imgCount := countRows(t, srv.Db(), "images")
 	if imgCount != 0 {
 		t.Errorf("images count after bulk delete = %d, want 0", imgCount)
 	}
 	var sharedUsage, untouchedUsage int
-	_ = srv.db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, sharedID).Scan(&sharedUsage)
-	_ = srv.db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, untouchedID).Scan(&untouchedUsage)
+	_ = srv.Db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, sharedID).Scan(&sharedUsage)
+	_ = srv.Db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, untouchedID).Scan(&untouchedUsage)
 	if sharedUsage != 0 {
 		t.Errorf("shared tag usage_count = %d after wiping every carrier, want 0", sharedUsage)
 	}
@@ -2249,9 +2250,9 @@ func TestRemoveUserTagsFromImageHandler_DropsManualOnly(t *testing.T) {
 	w := deleteCSRF(t, srv, fmt.Sprintf("/images/%d/user-tags", id))
 	mustCode(t, w, http.StatusOK)
 
-	manualLeft := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND is_auto = 0 AND (tagger_name IS NULL OR tagger_name = '')", id)
-	sourceLeft := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND is_auto = 0 AND tagger_name = 'danbooru'", id)
-	autoLeft := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND is_auto = 1", id)
+	manualLeft := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND is_auto = 0 AND (tagger_name IS NULL OR tagger_name = '')", id)
+	sourceLeft := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND is_auto = 0 AND tagger_name = 'danbooru'", id)
+	autoLeft := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND is_auto = 1", id)
 	if manualLeft != 0 {
 		t.Errorf("manual user-tags should be 0 after delete, got %d", manualLeft)
 	}
@@ -2262,9 +2263,9 @@ func TestRemoveUserTagsFromImageHandler_DropsManualOnly(t *testing.T) {
 		t.Errorf("auto-tags should remain 1 (left alone), got %d", autoLeft)
 	}
 	var manualUsage, sourceUsage, autoUsage int
-	_ = srv.db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, manualID).Scan(&manualUsage)
-	_ = srv.db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, sourceID).Scan(&sourceUsage)
-	_ = srv.db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, autoID).Scan(&autoUsage)
+	_ = srv.Db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, manualID).Scan(&manualUsage)
+	_ = srv.Db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, sourceID).Scan(&sourceUsage)
+	_ = srv.Db().Read.QueryRow(`SELECT usage_count FROM tags WHERE id = ?`, autoID).Scan(&autoUsage)
 	if manualUsage != 0 {
 		t.Errorf("manual_a usage_count = %d after user-tags delete, want 0", manualUsage)
 	}
@@ -2286,8 +2287,8 @@ func TestRemoveAutoTagsFromImageHandler_RespectsTaggerFilter(t *testing.T) {
 	w := deleteCSRF(t, srv, fmt.Sprintf("/images/%d/auto-tags?taggers=tagger-A", id))
 	mustCode(t, w, http.StatusOK)
 
-	leftA := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, aID)
-	leftB := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, bID)
+	leftA := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, aID)
+	leftB := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, bID)
 	if leftA != 0 {
 		t.Errorf("tagger-A row should be removed, got %d", leftA)
 	}
@@ -2298,15 +2299,15 @@ func TestRemoveAutoTagsFromImageHandler_RespectsTaggerFilter(t *testing.T) {
 
 func insertProvenanceTag(t *testing.T, srv *Server, id int64, name string, isAuto int, tagger any) int64 {
 	t.Helper()
-	general := srv.active().GeneralCategoryID
-	tagID, _ := mustExec(t, srv.db().Write, `INSERT INTO tags (name, category_id, usage_count) VALUES (?, ?, 1)`, name, general).LastInsertId()
-	mustExec(t, srv.db().Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, tagger_name) VALUES (?, ?, ?, ?)`, id, tagID, isAuto, tagger)
+	general := srv.Active().GeneralCategoryID
+	tagID, _ := mustExec(t, srv.Db().Write, `INSERT INTO tags (name, category_id, usage_count) VALUES (?, ?, 1)`, name, general).LastInsertId()
+	mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, tagger_name) VALUES (?, ?, ?, ?)`, id, tagID, isAuto, tagger)
 	return tagID
 }
 
 func imageTagCount(t *testing.T, srv *Server, id, tagID int64) int {
 	t.Helper()
-	return countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, tagID)
+	return countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, tagID)
 }
 
 func TestRemoveSourceTagsFromImageHandler(t *testing.T) {
@@ -2393,7 +2394,7 @@ func TestRemoveSourceTagsFromImageHandler_StaleFilter(t *testing.T) {
 	id := seedImage(t, srv, "stf.png", 10, 10)
 	current := insertProvenanceTag(t, srv, id, "still_listed", 0, "danbooru")
 	dropped := insertProvenanceTag(t, srv, id, "dropped", 0, "danbooru")
-	mustExec(t, srv.db().Write, `UPDATE image_tags SET stale = 1 WHERE image_id = ? AND tag_id = ?`, id, dropped)
+	mustExec(t, srv.Db().Write, `UPDATE image_tags SET stale = 1 WHERE image_id = ? AND tag_id = ?`, id, dropped)
 
 	w := deleteCSRF(t, srv, fmt.Sprintf("/images/%d/source-tags?sources=danbooru&stale=1", id))
 	mustCode(t, w, http.StatusOK)
@@ -2446,11 +2447,11 @@ func TestBatchStrip_SourceModes(t *testing.T) {
 func TestBatchStrip_SweepsOrphanedImplied(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "bso.png", 10, 10)
-	cat := srv.active().GeneralCategoryID
-	child := mustTag(t, srv.tagSvc(), "bso_child", cat)
-	parent := mustTag(t, srv.tagSvc(), "bso_parent", cat)
-	mustAddImply(t, srv.tagSvc(), parent.ID, child.ID)
-	mustAddTag(t, srv.tagSvc(), id, parent.ID, false, nil)
+	cat := srv.Active().GeneralCategoryID
+	child := mustTag(t, srv.TagSvc(), "bso_child", cat)
+	parent := mustTag(t, srv.TagSvc(), "bso_parent", cat)
+	mustAddImply(t, srv.TagSvc(), parent.ID, child.ID)
+	mustAddTag(t, srv.TagSvc(), id, parent.ID, false, nil)
 	if imageTagCount(t, srv, id, child.ID) != 1 {
 		t.Fatal("fan-out should have landed the implied row")
 	}
@@ -2465,7 +2466,7 @@ func TestBatchStrip_SweepsOrphanedImplied(t *testing.T) {
 	if imageTagCount(t, srv, id, child.ID) != 0 {
 		t.Error("the implied row lost its only parent and should be gone")
 	}
-	got, err := srv.tagSvc().GetTag(child.ID)
+	got, err := srv.TagSvc().GetTag(child.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2486,7 +2487,7 @@ func TestBatchStrip_SummaryReportsRowChanges(t *testing.T) {
 			t.Fatalf("batch-strip %s: %d %s", mode, w.Code, w.Body.String())
 		}
 		awaitJobsDrain(t, srv)
-		state := srv.jobs.Get()
+		state := srv.Jobs.Get()
 		if state == nil {
 			t.Fatalf("batch-strip %s left no job state", mode)
 		}
@@ -2505,7 +2506,7 @@ func TestBatchTag_SummaryNamesReplacedRatings(t *testing.T) {
 	srv := newTestServer(t)
 	rated := seedImage(t, srv, "brr_rated.png", 10, 10)
 	unrated := seedImage(t, srv, "brr_unrated.png", 11, 11)
-	addRatingTag(t, srv.db(), rated, "explicit")
+	addRatingTag(t, srv.Db(), rated, "explicit")
 
 	batchAdd := func(tag string, ids ...int64) string {
 		t.Helper()
@@ -2518,7 +2519,7 @@ func TestBatchTag_SummaryNamesReplacedRatings(t *testing.T) {
 		w := postForm(t, srv, "/internal/batch-tag", form)
 		mustCode(t, w, http.StatusAccepted)
 		awaitJobsDrain(t, srv)
-		return srv.jobs.Get().Summary
+		return srv.Jobs.Get().Summary
 	}
 
 	if msg := batchAdd("brr_plain", rated, unrated); strings.Contains(msg, "Replaced the rating") {
@@ -2541,7 +2542,7 @@ func TestBatchTag_SummaryNamesTheRefusedTokens(t *testing.T) {
 		})
 		mustCode(t, w, http.StatusAccepted)
 		awaitJobsDrain(t, srv)
-		return srv.jobs.Get()
+		return srv.Jobs.Get()
 	}
 
 	st := batchAdd(`brt_ok star*tag`)
@@ -2557,7 +2558,7 @@ func TestBatchTag_SummaryNamesTheRefusedTokens(t *testing.T) {
 
 func TestRunBatchTag_RemoveCountsOnlyTheImagesThatChanged(t *testing.T) {
 	srv := newTestServer(t)
-	mustTag(t, srv.tagSvc(), "water", srv.active().GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "water", srv.Active().GeneralCategoryID)
 	var ids []string
 	for i, name := range []string{"dry_a.png", "dry_b.png", "dry_c.png"} {
 		ids = append(ids, strconv.FormatInt(seedImage(t, srv, name, 10+i, 10), 10))
@@ -2569,20 +2570,20 @@ func TestRunBatchTag_RemoveCountsOnlyTheImagesThatChanged(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	wantIn(t, srv.jobs.Get().Summary, "Untagged 0 of 3 images (0 row changes).")
+	wantIn(t, srv.Jobs.Get().Summary, "Untagged 0 of 3 images (0 row changes).")
 }
 
 func TestRunBatchTag_RemoveNamesTheTokensThatMatchedNothing(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "strip_one.png", 10, 10)
-	cats, err := tags.CategoryIDsByName(srv.db().Read)
+	cats, err := tags.CategoryIDsByName(srv.Db().Read)
 	if err != nil {
 		t.Fatal(err)
 	}
-	present := mustTag(t, srv.tagSvc(), "strip_demo", srv.active().GeneralCategoryID)
-	character := mustTag(t, srv.tagSvc(), "hakurei_reimu", cats["character"])
-	mustAddTag(t, srv.tagSvc(), id, present.ID, false, nil)
-	mustAddTag(t, srv.tagSvc(), id, character.ID, false, nil)
+	present := mustTag(t, srv.TagSvc(), "strip_demo", srv.Active().GeneralCategoryID)
+	character := mustTag(t, srv.TagSvc(), "hakurei_reimu", cats["character"])
+	mustAddTag(t, srv.TagSvc(), id, present.ID, false, nil)
+	mustAddTag(t, srv.TagSvc(), id, character.ID, false, nil)
 
 	w := postForm(t, srv, "/internal/batch-tag", url.Values{
 		"scope": {"selection"}, "op": {"remove"},
@@ -2592,11 +2593,11 @@ func TestRunBatchTag_RemoveNamesTheTokensThatMatchedNothing(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	st := srv.jobs.Get()
+	st := srv.Jobs.Get()
 	wantIn(t, st.Summary, "Untagged 1 of 1 image ")
 	wantIn(t, st.Summary, "general:hakurei_reimu")
 	wantIn(t, st.Summary, "totally_made_up")
-	if n := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, character.ID); n != 1 {
+	if n := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, character.ID); n != 1 {
 		t.Errorf("the character tag is gone (%d rows), so the test is not measuring the unmatched token", n)
 	}
 }
@@ -2610,7 +2611,7 @@ func TestServeImageFile_RejectsTraversal(t *testing.T) {
 
 	outside := filepath.Join(t.TempDir(), "evil.txt")
 	mustWriteFile(t, outside, []byte("leaked"), 0o644)
-	if _, err := srv.active().DB.Write.Exec(
+	if _, err := srv.Active().DB.Write.Exec(
 		`UPDATE images SET canonical_path = ? WHERE id = ?`, outside, id,
 	); err != nil {
 		t.Fatal(err)
@@ -2709,7 +2710,7 @@ func TestServeImageView_NegotiatesAVIFAndJPEGXL(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			cx := srv.active()
+			cx := srv.Active()
 			src := filepath.Join(cx.GalleryPath, tc.name)
 			generateStill(t, src, 64, 48)
 			img, _, err := files.Ingest(cx.Handle, src, "")
@@ -2751,7 +2752,7 @@ func TestServeImageView_FFmpegStillPastTheCeiling(t *testing.T) {
 	for _, name := range []string{"wide.avif", "wide.jxl"} {
 		t.Run(name, func(t *testing.T) {
 			srv := newTestServer(t)
-			cx := srv.active()
+			cx := srv.Active()
 			src := filepath.Join(cx.GalleryPath, name)
 			generateStill(t, src, 4100, 64)
 			img, _, err := files.Ingest(cx.Handle, src, "")
@@ -2764,8 +2765,8 @@ func TestServeImageView_FFmpegStillPastTheCeiling(t *testing.T) {
 			if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
 				t.Fatalf("Content-Type = %q, want image/jpeg", ct)
 			}
-			if cfg, err := jpeg.DecodeConfig(w.Body); err != nil || cfg.Width != gallery.ViewMaxDim {
-				t.Errorf("rendition width = %d (%v), want %d", cfg.Width, err, gallery.ViewMaxDim)
+			if cfg, err := jpeg.DecodeConfig(w.Body); err != nil || cfg.Width != picture.ViewMaxDim {
+				t.Errorf("rendition width = %d (%v), want %d", cfg.Width, err, picture.ViewMaxDim)
 			}
 		})
 	}
@@ -2787,7 +2788,7 @@ func TestServeThumbnail_InvalidatesOnIDReuse(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "first.png", 8, 8)
 
-	thumbURL := fmt.Sprintf("/thumbnails/%s/%d.jpg", srv.activeGallery(), id)
+	thumbURL := fmt.Sprintf("/thumbnails/%s/%d.jpg", srv.ActiveGallery(), id)
 
 	w := do(srv, "GET", thumbURL)
 	mustCode(t, w, http.StatusOK)
@@ -2799,14 +2800,14 @@ func TestServeThumbnail_InvalidatesOnIDReuse(t *testing.T) {
 		t.Fatal("ETag missing on initial thumbnail serve")
 	}
 
-	cx := srv.active()
-	firstThumbPath := gallery.ThumbnailPath(cx.ThumbnailsPath, id)
+	cx := srv.Active()
+	firstThumbPath := picture.ThumbnailPath(cx.ThumbnailsPath, id)
 	firstInfo, err := os.Stat(firstThumbPath)
 	if err != nil {
 		t.Fatalf("stat first thumbnail: %v", err)
 	}
 
-	if _, err := cx.DeleteImages(context.Background(), []int64{id}, coregallery.DeleteOptions{}, nil); err != nil {
+	if _, err := cx.DeleteImages(context.Background(), []int64{id}, gallery.DeleteOptions{}, nil); err != nil {
 		t.Fatalf("DeleteImages: %v", err)
 	}
 	newID := seedImage(t, srv, "second.png", 12, 12)
@@ -2815,7 +2816,7 @@ func TestServeThumbnail_InvalidatesOnIDReuse(t *testing.T) {
 			"the only image was deleted so the re-ingest must reuse the id", newID, id)
 	}
 
-	newThumbPath := gallery.ThumbnailPath(cx.ThumbnailsPath, newID)
+	newThumbPath := picture.ThumbnailPath(cx.ThumbnailsPath, newID)
 	forcedMtime := firstInfo.ModTime().Add(2 * time.Second)
 	if err := os.Chtimes(newThumbPath, forcedMtime, forcedMtime); err != nil {
 		t.Fatalf("chtimes new thumbnail: %v", err)
@@ -2871,13 +2872,13 @@ func TestSetSource_RenameLeavesCollectionAndKeepsURL(t *testing.T) {
 
 	postSetSourceForm(t, srv, id, url.Values{"site": {"danbooru"}, "url": {"https://example.com/art"}})
 	seedOrder := 3
-	mustSetHome(t, srv.active().DB, id, "my set", &seedOrder)
+	mustSetHome(t, srv.Active().DB, id, "my set", &seedOrder)
 
 	postSetSourceForm(t, srv, id, url.Values{"site": {"updated"}, "url": {"https://example.com/art"}, "prev_site": {"danbooru"}})
 
 	var src, urlVal, collection string
 	var order sql.NullInt64
-	if err := srv.active().DB.Read.QueryRow(
+	if err := srv.Active().DB.Read.QueryRow(
 		`SELECT source, url, series, series_order FROM images WHERE id = ?`, id,
 	).Scan(&src, &urlVal, &collection, &order); err != nil {
 		t.Fatal(err)
@@ -2906,7 +2907,7 @@ func postSetSourceForm(t *testing.T, srv *Server, id int64, form url.Values) {
 
 func imageSourceRows(t *testing.T, srv *Server, id int64) []string {
 	t.Helper()
-	rows, err := srv.active().DB.Read.Query(
+	rows, err := srv.Active().DB.Read.Query(
 		`SELECT site, post_id, url FROM image_sources WHERE image_id = ? ORDER BY rowid`, id)
 	if err != nil {
 		t.Fatal(err)
@@ -2966,7 +2967,7 @@ func TestSetCollection_RejectsEmptyLabel(t *testing.T) {
 
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "collection label required")
-	if cols, _ := collections.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
+	if cols, _ := collections.CollectionsForImage(srv.Active().DB, id); len(cols) != 0 {
 		t.Errorf("no membership should be created, got %#v", cols)
 	}
 }
@@ -2976,7 +2977,7 @@ func TestRemoveCollection_ClearsHome(t *testing.T) {
 	id := seedImage(t, srv, "ext_clear.png", 10, 10)
 
 	order := 5
-	mustSetHome(t, srv.active().DB, id, "My Set", &order)
+	mustSetHome(t, srv.Active().DB, id, "My Set", &order)
 
 	clr := url.Values{"collection": {"My Set"}}
 	w := postForm(t, srv, fmt.Sprintf("/images/%d/collections/remove", id), clr)
@@ -2986,7 +2987,7 @@ func TestRemoveCollection_ClearsHome(t *testing.T) {
 
 	var collection string
 	var ord sql.NullInt64
-	if err := srv.active().DB.Read.QueryRow(
+	if err := srv.Active().DB.Read.QueryRow(
 		`SELECT series, series_order FROM images WHERE id = ?`, id,
 	).Scan(&collection, &ord); err != nil {
 		t.Fatal(err)
@@ -2997,7 +2998,7 @@ func TestRemoveCollection_ClearsHome(t *testing.T) {
 	if ord.Valid {
 		t.Errorf("collection_order = %d (valid=true), want NULL", ord.Int64)
 	}
-	if cols, _ := collections.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
+	if cols, _ := collections.CollectionsForImage(srv.Active().DB, id); len(cols) != 0 {
 		t.Errorf("memberships = %#v, want none", cols)
 	}
 }
@@ -3016,7 +3017,7 @@ func TestSetCollection_RejectsZeroOrNegativeOrder(t *testing.T) {
 			t.Errorf("collection_order=%q body missing validation message: %s", raw, w.Body.String())
 		}
 	}
-	if cols, _ := collections.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
+	if cols, _ := collections.CollectionsForImage(srv.Active().DB, id); len(cols) != 0 {
 		t.Errorf("no membership should be created, got %#v", cols)
 	}
 }
@@ -3076,9 +3077,9 @@ func TestAddTagToImage_CategoryPrefixOnlyRejected(t *testing.T) {
 
 func TestDeleteAlias_FlashesConfirmation(t *testing.T) {
 	srv := newTestServer(t)
-	genID := srv.active().GeneralCategoryID
-	canon := mustTag(t, srv.tagSvc(), "blonde_hair", genID)
-	alias, err := srv.tagSvc().CreateAlias("blond_hair", genID, canon.ID)
+	genID := srv.Active().GeneralCategoryID
+	canon := mustTag(t, srv.TagSvc(), "blonde_hair", genID)
+	alias, err := srv.TagSvc().CreateAlias("blond_hair", genID, canon.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3095,7 +3096,7 @@ func TestDeleteAlias_FlashesConfirmation(t *testing.T) {
 		t.Errorf("alias delete should flash a confirmation, HX-Trigger = %q", trig)
 	}
 
-	plain := mustTag(t, srv.tagSvc(), "standalone_tag", genID)
+	plain := mustTag(t, srv.TagSvc(), "standalone_tag", genID)
 	if trig := del(plain.ID); strings.Contains(trig, "action-flash") {
 		t.Errorf("plain tag delete should not flash, HX-Trigger = %q", trig)
 	}
@@ -3103,7 +3104,7 @@ func TestDeleteAlias_FlashesConfirmation(t *testing.T) {
 
 func TestTagsPage_AliasRowExposesCategorySelect(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	canon, _ := cx.TagSvc.GetOrCreateTag("alias_canon", generalID)
 	src, _ := cx.TagSvc.GetOrCreateTag("alias_src", generalID)
@@ -3153,9 +3154,9 @@ func TestTagsPage_ClampsPastTheEndPage(t *testing.T) {
 
 func TestTagsPage_PaginationKeepsAPlusAndAmpersandFilter(t *testing.T) {
 	srv := newTestServer(t)
-	genID := srv.active().GeneralCategoryID
+	genID := srv.Active().GeneralCategoryID
 	for i := range 101 {
-		mustTag(t, srv.tagSvc(), fmt.Sprintf("c++&q_%03d", i), genID)
+		mustTag(t, srv.TagSvc(), fmt.Sprintf("c++&q_%03d", i), genID)
 	}
 
 	w := do(srv, "GET", "/tags?q="+url.QueryEscape("c++&q"))
@@ -3186,7 +3187,7 @@ func nextPageLink(t *testing.T, body string) *url.URL {
 
 func TestTagsPage_LiveSearchAnswersTheListingOnly(t *testing.T) {
 	srv := newTestServer(t)
-	mustTag(t, srv.tagSvc(), "live_needle", srv.active().GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "live_needle", srv.Active().GeneralCategoryID)
 	get := func(trigger string) string {
 		req := httptest.NewRequest("GET", "/tags?q=live_need&show_zero=1", nil)
 		req.Header.Set("HX-Request", "true")
@@ -3211,7 +3212,7 @@ func TestTagsPage_LiveSearchAnswersTheListingOnly(t *testing.T) {
 
 func TestTagsPage_DiagnosticFiltersShowOnlyWithSomethingToList(t *testing.T) {
 	srv := newTestServer(t)
-	mustTag(t, srv.tagSvc(), "lone_tag", srv.active().GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "lone_tag", srv.Active().GeneralCategoryID)
 
 	body := do(srv, "GET", "/tags?show_zero=1").Body.String()
 	for _, label := range []string{">Stale</span>", ">Conflicts</span>", ">Old spellings</span>"} {
@@ -3278,7 +3279,7 @@ func TestTagsPage_RatingRowOmitsImmutableActions(t *testing.T) {
 func TestDetailPage_DuplicateFilePathsHeaderReadsDuplicates(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "dup.png", 10, 10)
-	cx := srv.active()
+	cx := srv.Active()
 
 	dupPath := filepath.Join(cx.GalleryPath, "dup-alt.png")
 	mustWriteFile(t, dupPath, []byte("dup"), 0o644)
@@ -3295,7 +3296,7 @@ func TestDetailPage_DuplicateFilePathsHeaderReadsDuplicates(t *testing.T) {
 func TestDuplicatesPanel_HidesGoneFileAlias(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "live.png", 10, 10)
-	cx := srv.active()
+	cx := srv.Active()
 	ghost := filepath.Join(cx.GalleryPath, "moved-away.png")
 	mustExec(t, cx.DB.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, ghost)
 
@@ -3309,7 +3310,7 @@ func TestDuplicatesPanel_HidesGoneFileAlias(t *testing.T) {
 func TestDuplicatesPanel_HidesACopyInAnotherGallerysFolder(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "live.png", 10, 10)
-	inner := filepath.Join(srv.active().GalleryPath, ".H")
+	inner := filepath.Join(srv.Active().GalleryPath, ".H")
 	mustMkdirAll(t, inner, 0o755)
 	seedAliasCopy(t, srv, id, filepath.Join(".H", "theirs.png"))
 	seedAliasCopy(t, srv, id, "ours.png")
@@ -3329,7 +3330,7 @@ func TestDuplicatesPanel_HidesACopyInAnotherGallerysFolder(t *testing.T) {
 func TestPromoteCanonical_RefusesMissingFile(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "real.png", 10, 10)
-	cx := srv.active()
+	cx := srv.Active()
 	ghost := filepath.Join(cx.GalleryPath, "ghost.png")
 	mustExec(t, cx.DB.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, ghost)
 
@@ -3364,7 +3365,7 @@ func TestPromoteCanonical_RefusesAnUntrackedPath(t *testing.T) {
 
 func TestResetSkippedPost(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	ids := make([]int64, 8)
 	for i := range ids {
 
@@ -3414,7 +3415,7 @@ func TestTagMutationsEmitTagsChanged(t *testing.T) {
 
 func TestBatchTagCategory_SkipsSameCategoryNoOps(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalID := cx.GeneralCategoryID
 	metaID := categoryIDByName(t, srv, "meta")
 	inGeneral, _ := cx.TagSvc.GetOrCreateTag("split_here", generalID)
@@ -3428,7 +3429,7 @@ func TestBatchTagCategory_SkipsSameCategoryNoOps(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	state := srv.jobs.Get()
+	state := srv.Jobs.Get()
 	if state == nil {
 		t.Fatal("no job state after the run")
 	}
@@ -3436,19 +3437,9 @@ func TestBatchTagCategory_SkipsSameCategoryNoOps(t *testing.T) {
 	wantNotIn(t, state.Summary, "moved 2")
 }
 
-func TestSkipReasons_MarksATruncatedList(t *testing.T) {
-	var r skipReasons
-	for _, msg := range []string{"one", "two", "three", "four", "five"} {
-		r.add(errors.New(msg))
-	}
-	if got, want := r.String(), "one; two; three; and 2 more"; got != want {
-		t.Errorf("String() = %q, want %q", got, want)
-	}
-}
-
 func TestBatchTagAliasAndImply_CreateNothingWhenRefusedOrEmpty(t *testing.T) {
 	srv := newTestServer(t)
-	src := mustTag(t, srv.tagSvc(), "batch_source", srv.active().GeneralCategoryID)
+	src := mustTag(t, srv.TagSvc(), "batch_source", srv.Active().GeneralCategoryID)
 	ids := strconv.FormatInt(src.ID, 10)
 	posts := func(ids, alias, target string) []struct {
 		path string
@@ -3463,33 +3454,33 @@ func TestBatchTagAliasAndImply_CreateNothingWhenRefusedOrEmpty(t *testing.T) {
 		}
 	}
 
-	mustStartJob(t, srv.jobs, jobs.JobTypeDelete)
+	mustStartJob(t, srv.Jobs, jobs.JobTypeDelete)
 	for _, p := range posts(ids, "busy_canon", "busy_target") {
 		mustCode(t, postForm(t, srv, p.path, p.form), http.StatusConflict)
 	}
-	srv.jobs.Complete("done")
+	srv.Jobs.Complete("done")
 	for _, p := range posts("", "empty_canon", "empty_target") {
 		mustCode(t, postForm(t, srv, p.path, p.form), http.StatusAccepted)
 	}
-	if srv.jobs.IsRunning() {
+	if srv.Jobs.IsRunning() {
 		t.Error("an empty selection claimed the job lane")
 	}
 	for _, name := range []string{"busy_canon", "busy_target", "empty_canon", "empty_target"} {
-		if n := countRows(t, srv.db(), "tags WHERE name = ?", name); n != 0 {
+		if n := countRows(t, srv.Db(), "tags WHERE name = ?", name); n != 0 {
 			t.Errorf("%s rows = %d, want none", name, n)
 		}
 	}
 
 	mustCode(t, postForm(t, srv, "/tags/batch-imply", url.Values{"ids": {ids}, "mode": {"add"}, "target": {"fresh_target"}}), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if n := countRows(t, srv.db(), "tag_implications ti JOIN tags t ON t.id = ti.implied_tag_id WHERE t.name = 'fresh_target'"); n != 1 {
+	if n := countRows(t, srv.Db(), "tag_implications ti JOIN tags t ON t.id = ti.implied_tag_id WHERE t.name = 'fresh_target'"); n != 1 {
 		t.Errorf("edges to the new target = %d, want 1", n)
 	}
 }
 
 func TestCreateAliasPost_ARefusedAliasCreatesNothing(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	carried := mustTag(t, cx.TagSvc, "carried_name", cx.GeneralCategoryID)
 	mustAddTag(t, cx.TagSvc, seedImage(t, srv, "carried.png", 8, 8), carried.ID, false, nil)
 	general := strconv.FormatInt(cx.GeneralCategoryID, 10)
@@ -3498,7 +3489,7 @@ func TestCreateAliasPost_ARefusedAliasCreatesNothing(t *testing.T) {
 		w := postForm(t, srv, "/tags/aliases", url.Values{"name": {name}, "category_id": {general}, "canonical_id": {"new_canon"}})
 		mustCode(t, w, http.StatusBadRequest)
 	}
-	if n := countRows(t, srv.db(), "tags WHERE name = 'new_canon'"); n != 0 {
+	if n := countRows(t, srv.Db(), "tags WHERE name = 'new_canon'"); n != 0 {
 		t.Fatalf("new_canon rows = %d after refused aliases, want none", n)
 	}
 
@@ -3506,14 +3497,14 @@ func TestCreateAliasPost_ARefusedAliasCreatesNothing(t *testing.T) {
 	if w.Code >= 400 {
 		t.Fatalf("accepted alias answered %d: %s", w.Code, w.Body.String())
 	}
-	if n := countRows(t, srv.db(), "tags a JOIN tags c ON c.id = a.canonical_tag_id WHERE a.name = 'fresh_alias' AND c.name = 'new_canon'"); n != 1 {
+	if n := countRows(t, srv.Db(), "tags a JOIN tags c ON c.id = a.canonical_tag_id WHERE a.name = 'fresh_alias' AND c.name = 'new_canon'"); n != 1 {
 		t.Errorf("fresh_alias -> new_canon rows = %d, want 1", n)
 	}
 }
 
 func TestBatchTagImply_ReDeclaringReAppliesTheEdge(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	parent := mustTag(t, cx.TagSvc, "reimply_parent", cx.GeneralCategoryID)
 	target := mustTag(t, cx.TagSvc, "reimply_target", cx.GeneralCategoryID)
 	imgID := seedImage(t, srv, "reimply.png", 8, 8)
@@ -3528,17 +3519,17 @@ func TestBatchTagImply_ReDeclaringReAppliesTheEdge(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	if n := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ? AND is_implied = 1", imgID, target.ID); n != 1 {
+	if n := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ? AND is_implied = 1", imgID, target.ID); n != 1 {
 		t.Errorf("implied rows after re-declaring = %d, want 1", n)
 	}
-	if got := srv.jobs.Get().Summary; !strings.Contains(got, "re-applied 1") {
+	if got := srv.Jobs.Get().Summary; !strings.Contains(got, "re-applied 1") {
 		t.Errorf("summary = %q, want it to count the re-applied edge", got)
 	}
 }
 
 func TestRunBatchTag_RemoveResolvesAnAliasAndTheCase(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	canon := mustTag(t, cx.TagSvc, "blue_sky", cx.GeneralCategoryID)
 	mustCreateAlias(t, cx.TagSvc, "azure_sky", cx.GeneralCategoryID, canon.ID)
 
@@ -3553,9 +3544,9 @@ func TestRunBatchTag_RemoveResolvesAnAliasAndTheCase(t *testing.T) {
 		mustCode(t, w, http.StatusAccepted)
 		awaitJobsDrain(t, srv)
 
-		if n := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, canon.ID); n != 0 {
+		if n := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ?", id, canon.ID); n != 0 {
 			t.Errorf("%s: blue_sky still on the image", token)
 		}
-		wantIn(t, srv.jobs.Get().Summary, "(1 row change)")
+		wantIn(t, srv.Jobs.Get().Summary, "(1 row change)")
 	}
 }

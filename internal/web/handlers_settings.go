@@ -17,13 +17,13 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/core/files"
-	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/plugins"
-	coreschedule "github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/monbooru/internal/daily"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/app/shell"
@@ -37,14 +37,14 @@ import (
 // what the local worker last said cannot load there: the parent must not load
 // ONNX Runtime on a page render, and a bad pick is refused at save time.
 type settingsData struct {
-	baseData
+	web.BaseData
 	Settings           shell.Settings
-	Galleries          []galleryRow
+	Galleries          []web.GalleryRow
 	Config             *config.Config
 	Taggers            []tagger.TaggerStatus
 	TaggerRows         []taggerRow
 	OtherModels        []otherModelRow
-	ScheduleStatus     schedule.Status
+	ScheduleStatus     daily.Status
 	Schedule           scheduleTable
 	Stats              statsData
 	ExecutionProviders []struct{ Name, Label string }
@@ -55,7 +55,7 @@ type settingsData struct {
 	CPUCount           int
 	ScheduleModes      []scheduleModeRow
 	PluginPairing      link.Panel
-	PluginRows         []pluginRowView
+	PluginRows         []web.PluginRowView
 	MLRegistry         string
 	Flash              template.HTML
 	BooruEndpoints     booruEndpointsView
@@ -66,9 +66,9 @@ type settingsData struct {
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	// The page carries the Plugins section, whose table lists what the
 	// notice announces.
-	s.answer.Window.MarkSeen()
-	base := s.base(r, "settings", "Settings - "+s.AppName())
-	panel := s.pairViewData()
+	s.Answer.Window.MarkSeen()
+	base := s.Base(r, "settings", "Settings - "+s.AppName())
+	panel := s.PairViewData()
 	panel.Notice = nil
 	// The install dialog says to reload this page once the files are in.
 	glance, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -83,7 +83,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		taggerByName[t.Name] = t
 	}
 	var supportedRows, unsupportedRows []taggerRow
-	totalGalleries := len(s.galleries())
+	totalGalleries := len(s.Galleries())
 	workers := s.workersView()
 	targets := s.installTargets(cfg, workers)
 	lacks, commands := lackingTargets(targets)
@@ -126,7 +126,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		flash = s.RenderHTML("tagger_unknown_flash", map[string]string{"Name": unknown, "Registry": mlRegistry})
 	}
 	s.RenderTemplate(w, "shell/settings", settingsData{
-		baseData: base,
+		BaseData: base,
 		Settings: s.SettingsPage(r,
 			shell.Section{ID: "general", Title: "General", Template: "settings/general"},
 			shell.Section{ID: "galleries", Title: "Galleries", Template: "settings/galleries"},
@@ -139,7 +139,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 			shell.Section{ID: "schedule", Title: "Schedule", Template: "settings/schedule"},
 			shell.Section{ID: "stats", Title: "Stats", Template: "settings/stats"},
 		),
-		Galleries:          s.galleryRowsWithSnapshot(s.activeGallery(), base.VisibleCount, base.TagCount),
+		Galleries:          s.GalleryRowsWithSnapshot(s.ActiveGallery(), base.VisibleCount, base.TagCount),
 		Config:             cfg,
 		Taggers:            taggers,
 		TaggerRows:         taggerRows,
@@ -156,11 +156,11 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		CPUCount:           runtime.NumCPU(),
 		ScheduleModes:      scheduleModeRows(),
 		PluginPairing:      panel,
-		PluginRows:         s.pluginRows(),
+		PluginRows:         s.PluginRows(),
 		MLRegistry:         mlRegistry,
 		Flash:              flash,
 		BooruEndpoints:     s.booruEndpoints(r),
-		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
+		UploadFolder:       s.FolderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
 	})
 }
 
@@ -187,13 +187,13 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeVal := cmp.Or(strings.TrimSpace(r.FormValue("time")), "01:00")
-	if err := coreschedule.ValidateScheduleTime(timeVal); err != nil {
+	if err := schedule.ValidateScheduleTime(timeVal); err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	mode := strings.TrimSpace(r.FormValue("mode"))
-	if !coreschedule.IsValidScheduleMode(mode) {
-		mode = coreschedule.ScheduleAtTime
+	if !schedule.IsValidScheduleMode(mode) {
+		mode = schedule.ScheduleAtTime
 	}
 	autotag, refusal := scheduleAutotagForm(r)
 	if refusal != "" {
@@ -213,15 +213,15 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 			c.Schedule.LookupPTR = r.FormValue("lookup_ptr") == "on"
 			c.Schedule.LookupBooru = r.FormValue("lookup_booru") == "on"
 		}
-		c.Schedule.Plugins = schedulePluginsForm(r, c.Schedule.Plugins, s.peers.Declared(c, plugin.SlotSchedule))
-		c.Schedule.Galleries = scheduleGalleriesForm(r, c.Schedule.Galleries, c.Entries(), s.peers.Declared(c, plugin.SlotSchedule))
+		c.Schedule.Plugins = schedulePluginsForm(r, c.Schedule.Plugins, s.Peers.Declared(c, plugin.SlotSchedule))
+		c.Schedule.Galleries = scheduleGalleriesForm(r, c.Schedule.Galleries, c.Entries(), s.Peers.Declared(c, plugin.SlotSchedule))
 		autotag(c)
 		return nil
 	}); err != nil {
 		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
-	s.sched.RequestReload()
+	s.Sched.RequestReload()
 	logx.Infof("settings: schedule updated (time=%s mode=%s)", timeVal, mode)
 	shell.WriteInlineFlash(w, "ok", "Saved.")
 	s.RenderTemplate(w, "partials/schedule_status.html", map[string]any{
@@ -232,7 +232,7 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 
 // Only the columns the table drew are read: a box never on the page was
 // not unticked.
-func scheduleGalleriesForm(r *http.Request, lists map[string][]string, galleries []coregallery.GalleryEntry, steps []plugins.Declared) map[string][]string {
+func scheduleGalleriesForm(r *http.Request, lists map[string][]string, galleries []gallery.GalleryEntry, steps []plugins.Declared) map[string][]string {
 	out := maps.Clone(lists)
 	names := galleryNames(galleries)
 	for _, action := range r.Form["scope_action"] {
@@ -288,18 +288,12 @@ type scheduleAutotag struct {
 	Show        bool
 	ShowTaggers bool
 	EveryTagger bool
-	Taggers     []scheduleChoice
+	Taggers     []web.ScheduleChoice
 	ShowWorkers bool
 	AnyWorker   bool
 	OnDemand    bool
-	Workers     []scheduleChoice
+	Workers     []web.ScheduleChoice
 	MaxImages   int
-}
-
-type scheduleChoice struct {
-	Name string
-	Hint string
-	On   bool
 }
 
 // Each group shows once there are two to choose from or a worker is on
@@ -309,7 +303,7 @@ func scheduleAutotagView(cfg *config.Config, taggers []tagger.TaggerStatus, work
 	v := scheduleAutotag{EveryTagger: len(o.Taggers) == 0, AnyWorker: len(o.Workers) == 0, MaxImages: o.MaxImages}
 	for _, t := range taggers {
 		if t.Enabled {
-			v.Taggers = append(v.Taggers, scheduleChoice{Name: t.Name, On: slices.Contains(o.Taggers, t.Name)})
+			v.Taggers = append(v.Taggers, web.ScheduleChoice{Name: t.Name, On: slices.Contains(o.Taggers, t.Name)})
 		}
 	}
 	v.Workers = workerChoices(workers, o.Workers)
@@ -320,8 +314,8 @@ func scheduleAutotagView(cfg *config.Config, taggers []tagger.TaggerStatus, work
 	return v
 }
 
-func workerChoices(workers []tagger.WorkerView, on []string) []scheduleChoice {
-	var out []scheduleChoice
+func workerChoices(workers []tagger.WorkerView, on []string) []web.ScheduleChoice {
+	var out []web.ScheduleChoice
 	for _, w := range workers {
 		hint := fmt.Sprintf("%d at once", max(1, w.Info.Slots))
 		if w.Info.Provider != "" {
@@ -337,7 +331,7 @@ func workerChoices(workers []tagger.WorkerView, on []string) []scheduleChoice {
 		case !w.Up:
 			hint += ", offline"
 		}
-		out = append(out, scheduleChoice{Name: w.Name, Hint: hint, On: slices.Contains(on, w.Name)})
+		out = append(out, web.ScheduleChoice{Name: w.Name, Hint: hint, On: slices.Contains(on, w.Name)})
 	}
 	return out
 }
@@ -435,13 +429,13 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 	sched := cfg.Schedule
 	v := scheduleTable{
 		Autotag: scheduleAutotagView(cfg, taggers, tagger.CurrentPool().Workers()),
-		Lookups: s.pairedWith(monloader.App),
+		Lookups: s.PairedWith(monloader.App),
 	}
 	rows := []scheduleRow{
-		{Action: coreschedule.ActionSyncGallery, Label: "Sync gallery"},
-		{Action: coreschedule.ActionRemoveOrphans, Label: "Remove orphaned thumbnails"},
+		{Action: schedule.ActionSyncGallery, Label: "Sync gallery"},
+		{Action: schedule.ActionRemoveOrphans, Label: "Remove orphaned thumbnails"},
 		{Action: config.ActionRunAutoTaggers, Label: "Run enabled taggers", Accent: "tagger-accent", Options: v.Autotag.Show},
-		{Action: coreschedule.ActionFindRelationPairs, Label: "Find relation pairs"},
+		{Action: schedule.ActionFindRelationPairs, Label: "Find relation pairs"},
 	}
 	if v.Lookups {
 		ptr, booru := scheduleRow{Action: config.ActionLookupPTR, Label: "Look up in the Public Tag Repository", Accent: "peer-accent", Hint: unsourcedOnly},
@@ -462,7 +456,7 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 		}
 		rows = append(rows, ptr, booru)
 	}
-	for _, d := range scheduleSteps(s.peers.Declared(cfg, plugin.SlotSchedule)) {
+	for _, d := range scheduleSteps(s.Peers.Declared(cfg, plugin.SlotSchedule)) {
 		row := scheduleRow{Action: d.Action(), Label: d.Slot.Label, Accent: "plugin-accent", Plugin: d.Plugin.Name, PluginStep: true}
 		if d.Why != "" {
 			row.Why = d.Plugin.Name + " is " + d.Why
@@ -492,7 +486,7 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 	return v
 }
 
-func galleryNames(galleries []coregallery.GalleryEntry) []string {
+func galleryNames(galleries []gallery.GalleryEntry) []string {
 	names := make([]string, len(galleries))
 	for i, g := range galleries {
 		names[i] = g.Name
@@ -507,11 +501,11 @@ func (s *Server) settingsScheduleRunPost(w http.ResponseWriter, r *http.Request)
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	if s.jobs.IsRunning() {
+	if s.Jobs.IsRunning() {
 		shell.WriteInlineFlash(w, "err", "A job is already running.")
 		return
 	}
-	go s.sched.RunNow()
+	go s.Sched.RunNow()
 	shell.WriteInlineFlash(w, "ok", "Started.")
 }
 
@@ -522,104 +516,11 @@ type scheduleModeRow struct {
 
 func scheduleModeRows() []scheduleModeRow {
 	return []scheduleModeRow{
-		{coreschedule.ScheduleAtTime, "Every day at this time"},
-		{coreschedule.ScheduleAtTimeCatchup, "Every day at this time, and later if that run was missed"},
-		{coreschedule.ScheduleOnStart, "At startup only, at most once a day"},
-		{coreschedule.ScheduleOff, "Never"},
+		{schedule.ScheduleAtTime, "Every day at this time"},
+		{schedule.ScheduleAtTimeCatchup, "Every day at this time, and later if that run was missed"},
+		{schedule.ScheduleOnStart, "At startup only, at most once a day"},
+		{schedule.ScheduleOff, "Never"},
 	}
-}
-
-func (s *Library[C]) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
-	if !shell.ParseFormOK(w, r) {
-		return
-	}
-	uploadFolder := strings.TrimSpace(r.FormValue("default_upload_folder"))
-	folderTmpl, err := files.ParseNameTemplate(uploadFolder, files.ScopeUploadFolder)
-	if err != nil {
-		shell.WriteInlineFlash(w, "err", err.Error())
-		return
-	}
-	// A tokened folder resolves per image, so only a literal one can be
-	// checked here.
-	if !folderTmpl.HasTokens() {
-		if _, err := s.boundary().ResolveSubdir(uploadFolder); err != nil {
-			shell.WriteInlineFlash(w, "err", err.Error())
-			return
-		}
-	}
-	uploadName := strings.TrimSpace(r.FormValue("default_upload_name"))
-	if _, err := files.ParseNameTemplate(uploadName, files.ScopeUploadName); err != nil {
-		shell.WriteInlineFlash(w, "err", err.Error())
-		return
-	}
-	saved := func() {}
-	if err := s.WithConfig(func(c *C) error {
-		sec := s.o.Sections(c)
-		if s.EnvPinned("gallery.watch_enabled") == "" {
-			sec.Gallery.WatchEnabled = r.FormValue("watch_enabled") == "on"
-		}
-		if n, err := strconv.Atoi(r.FormValue("max_file_size_mb")); err == nil && n >= 0 && s.EnvPinned("gallery.max_file_size_mb") == "" {
-			sec.Gallery.MaxFileSizeMB = n
-		}
-		sec.Gallery.DefaultUploadFolder = uploadFolder
-		sec.Gallery.DefaultUploadName = uploadName
-		sec.Gallery.RenameOnIngest = r.FormValue("rename_on_ingest") == "on"
-		if s.o.General != nil {
-			saved = s.o.General(c, r)
-		}
-		if n, err := strconv.Atoi(r.FormValue("page_size")); err == nil && n > 0 {
-			sec.UI.PageSize = min(n, coregallery.MaxPageSize)
-		}
-		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
-			sec.UI.ThumbnailFit = fit
-		}
-		return nil
-	}); err != nil {
-		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	saved()
-	logx.Infof("settings: general updated")
-	shell.WriteInlineFlash(w, "ok", "Saved.")
-}
-
-func (s *Library[C]) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
-	if !shell.ParseFormOK(w, r) {
-		return
-	}
-	ignore, err := coregallery.NormalizeIgnore(strings.Split(r.FormValue("ignore"), "\n"))
-	if err != nil {
-		shell.WriteInlineFlash(w, "err", err.Error()+".")
-		return
-	}
-	uploadFolder := s.conf().Gallery.DefaultUploadFolder
-	if tmpl, err := files.ParseNameTemplate(uploadFolder, files.ScopeUploadFolder); err == nil && !tmpl.HasTokens() {
-		if _, err := s.set.Draw(ignore)[s.activeGallery()].ResolveSubdir(uploadFolder); err != nil {
-			shell.WriteInlineFlash(w, "err", "Received files go to a folder this list leaves out: "+err.Error()+".")
-			return
-		}
-	}
-	var changed bool
-	if err := s.WithConfig(func(c *C) error {
-		g := s.o.Sections(c).Gallery
-		changed = !slices.Equal(g.Ignore, ignore)
-		g.Ignore = ignore
-		return nil
-	}); err != nil {
-		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	msg := "Saved."
-	if changed {
-		s.set.Redraw()
-		if n := s.set.LeftOutBy(ignore); n > 0 {
-			msg = fmt.Sprintf("Saved. The next sync leaves out %d indexed %s. Their tags are kept.",
-				n, webui.Plural(n, "image", "images"))
-		}
-	}
-	logx.Infof("settings: ignore list updated")
-	shell.WriteInlineFlash(w, "ok", msg)
-	s.RenderTemplate(w, "partials/ignore_list.html", map[string]any{"Ignore": ignore, "OOB": true})
 }
 
 func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
@@ -633,7 +534,7 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	drawn, allow := r.FormValue("install_drawn") != "", r.FormValue("allow_install") == "on"
-	if drawn && allow && !s.pairedWith(monloader.App) {
+	if drawn && allow && !s.PairedWith(monloader.App) {
 		shell.WriteInlineFlash(w, "err", "monloader is not paired.")
 		return
 	}
@@ -657,7 +558,7 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 		logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
 	}
 	shell.WriteInlineFlash(w, "ok", "Saved.")
-	s.renderPluginRows(w, r, true)
+	s.RenderPluginRows(w, r, true)
 }
 
 func httpURLOrBlank(s string) bool {
@@ -673,8 +574,8 @@ var tokenRevoked = map[string]string{api.BooruClass: "Danbooru compatible endpoi
 // revokePeerToken answers the revoke of a token a pairing holds.
 func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id string) bool {
 	if app := s.TokenPeer(id); app != "" {
-		own := s.ownsToken(app)
-		saveErr, notifyErr := s.removePeerPairing(r, app)
+		own := s.OwnsToken(app)
+		saveErr, notifyErr := s.RemovePeerPairing(r, app)
 		if saveErr != nil {
 			shell.WriteInlineFlash(w, "err", "Could not save: "+saveErr.Error())
 			return true
@@ -697,7 +598,7 @@ func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id stri
 			shell.WriteInlineFlash(w, "warn", "Revoked here, but could not reach "+name+" - remove the pairing there too.")
 		}
 		s.RenderAuthTokensOOB(w, r)
-		s.renderPluginRows(w, r, true)
+		s.RenderPluginRows(w, r, true)
 		return true
 	}
 	return false
@@ -706,7 +607,7 @@ func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id stri
 // A dev build reports the last release's version, so one that serves its sets'
 // tagger rules counts too.
 func (s *Server) monloaderHasRegistry() bool {
-	if !s.pairedWith(monloader.App) {
+	if !s.PairedWith(monloader.App) {
 		return false
 	}
 	return versionAtLeast(s.ml.Status().Version, 2, 0) || s.taggerSetsAnswered()

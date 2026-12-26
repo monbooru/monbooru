@@ -10,7 +10,7 @@ import (
 
 func seedMergeTarget(t *testing.T, srv *Server, gallery string) (int64, string, string) {
 	t.Helper()
-	cx := srv.get(gallery)
+	cx := srv.Get(gallery)
 	if cx == nil {
 		t.Fatalf("gallery %q missing", gallery)
 	}
@@ -25,6 +25,6 @@ func seedMergeTarget(t *testing.T, srv *Server, gallery string) (int64, string, 
 }
 
 func galleryIngest(srv *Server, name, path string) (*item.Image, bool, error) {
-	cx := srv.get(name)
+	cx := srv.Get(name)
 	return files.Ingest(cx.Handle, path, item.OriginIngest)
 }

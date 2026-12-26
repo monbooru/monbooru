@@ -139,3 +139,14 @@ func ParsePage(r *http.Request, defaultLimit, maxLimit int) (offset, limit int) 
 	page, limit := httpx.PageParams(q.Get("page"), cmp.Or(q.Get("limit"), q.Get("page_size")), min(defaultLimit, maxLimit), maxLimit)
 	return (page - 1) * limit, limit
 }
+
+// ReachedOrigin is the origin on the host the request reached. The scheme
+// comes from base_url, which a TLS-terminating proxy hides from the
+// listener.
+func ReachedOrigin(baseURL string, r *http.Request) string {
+	scheme := "http"
+	if strings.HasPrefix(baseURL, "https://") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}

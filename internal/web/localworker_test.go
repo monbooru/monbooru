@@ -145,12 +145,12 @@ func TestFreeMemoryRestartsTheLocalWorker(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(path)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Tagger.LocalWorker = true })
 	waitEnv(t, envFile, "MONWORKER_TOKEN=")
-	before := srv.peers.PID(localWorkerName)
+	before := srv.Peers.PID(localWorkerName)
 
 	if w := postForm(t, srv, "/settings/maintenance/free-memory", url.Values{}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "flash-ok") {
 		t.Fatalf("free memory: %d %s", w.Code, w.Body)
 	}
-	if after := srv.peers.PID(localWorkerName); after == 0 || after == before {
+	if after := srv.Peers.PID(localWorkerName); after == 0 || after == before {
 		t.Errorf("the worker's pid is %d after, %d before: it did not restart", after, before)
 	}
 }
@@ -163,7 +163,7 @@ func TestFreeMemoryStartsNoWorkerWhileItIsOff(t *testing.T) {
 	if w := postForm(t, srv, "/settings/maintenance/free-memory", url.Values{}); w.Code != http.StatusOK {
 		t.Fatalf("free memory: %d %s", w.Code, w.Body)
 	}
-	if state := srv.peers.State(localWorkerName); state != "stopped" {
+	if state := srv.Peers.State(localWorkerName); state != "stopped" {
 		t.Errorf("the worker is %s after a free memory with local_worker off", state)
 	}
 }
