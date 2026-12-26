@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -224,7 +225,7 @@ func TestAWithdrawnTaggerReadsWithdrawnWhenItCannotRun(t *testing.T) {
 func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	was := registryKey
-	registryKey = func() ed25519.PublicKey { return pub }
+	registryKey = base64.StdEncoding.EncodeToString(pub)
 	t.Cleanup(func() { registryKey = was })
 	srv := newTestServerAt(t, false, func(c *config.Config) {
 		c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}

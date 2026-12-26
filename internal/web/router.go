@@ -186,7 +186,7 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 		stopPool()
 	}()
 	go s.pool.Run(poolCtx, workerRefresh)
-	s.signed = registry.OpenSigned(s.ConfigSubdir("registry.json"), registryKey())
+	s.signed = registry.OpenSigned(s.ConfigSubdir("registry.json"), signingKey())
 	tagger.SetAnswered(s.passKept)
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()

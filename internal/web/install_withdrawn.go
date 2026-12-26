@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -16,7 +17,17 @@ import (
 	"github.com/monbooru/monwire/worker"
 )
 
-var registryKey = registry.Key
+// registryKey checks what monloader passes of the registry's signed
+// manifest; a string, so a build can name another key.
+var registryKey = registry.PublicKey
+
+func signingKey() ed25519.PublicKey {
+	key, err := registry.ParseKey(registryKey)
+	if err != nil {
+		logx.Warnf("registry: the signing key: %v", err)
+	}
+	return key
+}
 
 func (s *Server) turnOffWithdrawn() {
 	for _, p := range s.effectivePlugins() {
