@@ -11,7 +11,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type SyncResult struct {
@@ -175,7 +176,7 @@ func Sync(ctx context.Context, h Handle, maxFileSizeMB int, naming Naming, progr
 	}
 
 	if adopting && !naming.Empty() && len(ingested) > 0 {
-		logx.Infof("sync: first sync of this library, %d %s left where they are", len(ingested), models.Plural(len(ingested), "file", "files"))
+		logx.Infof("sync: first sync of this library, %d %s left where they are", len(ingested), webui.Plural(len(ingested), "file", "files"))
 	} else {
 		nameIngested(ctx, database, bound, naming, ingested, foundPaths)
 	}

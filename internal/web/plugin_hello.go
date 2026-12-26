@@ -16,11 +16,12 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // pluginAuth admits a current token of the given classes, whatever its
@@ -34,11 +35,11 @@ func (s *Server) pluginAuth(next http.HandlerFunc, classes ...string) http.Handl
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		tok := cfg.Auth.Tokens.ByHash(apitoken.Hash(secret))
 		if !ok || tok == nil {
-			contract.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
+			httpx.WriteError(w, http.StatusUnauthorized, monwire.CodeUnauthorized, "missing or invalid bearer token")
 			return
 		}
 		if !slices.Contains(classes, tok.Class) {
-			contract.WriteError(w, http.StatusForbidden, "no_plugin", "only the token of a contract 2 plugin opens this")
+			httpx.WriteError(w, http.StatusForbidden, "no_plugin", "only the token of a contract 2 plugin opens this")
 			return
 		}
 		next(w, plugins.WithToken(r, tok))
@@ -62,7 +63,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 		PeerToken string `json:"peer_token"`
 		Version   string `json:"version"`
 	}
-	if !contract.DecodeJSON(w, r, &body, 1<<16) {
+	if !httpx.DecodeJSON(w, r, &body, 1<<16) {
 		return
 	}
 	base, err := helloBase(body.Base, session.ClientIP(r))
@@ -74,11 +75,11 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 		err = fmt.Errorf("version is %d characters at most", config.MaxPluginVersion)
 	}
 	if err != nil {
-		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, err.Error())
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, err.Error())
 		return
 	}
 	taken := func() {
-		contract.WriteError(w, http.StatusConflict, "already_running", name+" already answers at the address it gave")
+		httpx.WriteError(w, http.StatusConflict, "already_running", name+" already answers at the address it gave")
 	}
 	if tok.PeerURL != "" && s.peers.Hello(name) {
 		ctx, cancel := context.WithTimeout(r.Context(), helloProbe)
@@ -112,10 +113,10 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 		taken()
 		return
 	case errors.Is(err, errNoPluginToken):
-		contract.WriteError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
+		httpx.WriteError(w, http.StatusUnauthorized, monwire.CodeUnauthorized, "missing or invalid bearer token")
 		return
 	case err != nil:
-		contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
 		return
 	}
 	s.peers.SaidHello(name)
@@ -125,7 +126,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	go s.askStatuses(name)
 	go s.checkPlugin(name)
 	w.Header().Set("Cache-Control", "no-store")
-	contract.WriteJSON(w, http.StatusOK, helloAnswer{Offer: plugins.Offered(), Settings: settings})
+	httpx.WriteJSON(w, http.StatusOK, helloAnswer{Offer: plugins.Offered(), Settings: settings})
 }
 
 var errNoPluginToken = errors.New("the token was revoked")

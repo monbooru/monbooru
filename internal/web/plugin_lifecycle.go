@@ -12,10 +12,10 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire/install"
 )
 
 var (
@@ -23,7 +23,7 @@ var (
 	errNotApproved  = errors.New("it is not approved yet")
 	errAsksChanged  = errors.New("it asks for something else since you opened the dialog")
 	errNotInstalled = errors.New("it is no longer in the plugins folder")
-	errWithdrawn    = errors.New("it is " + contract.ReasonWithdrawn)
+	errWithdrawn    = errors.New("it is " + install.ReasonWithdrawn)
 )
 
 // pluginsChanged runs once a config write may have moved what plugins.Heard

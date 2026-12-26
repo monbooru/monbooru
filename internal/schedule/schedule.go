@@ -22,9 +22,10 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 // Long enough that a cold start does not compete with the operator's
@@ -506,7 +507,7 @@ func (s *Scheduler) findRelationPairs(r *jobs.Reservation, cx *library.Gallery) 
 	added, err := cx.FindPairs(ctx, opts, s.jobs.Update)
 	return s.jobs.Settle(ctx, err,
 		fmt.Sprintf("[%s] find-pairs cancelled (%d added)", cx.Name, added),
-		fmt.Sprintf("[%s] find-pairs added %d %s.", cx.Name, added, models.Plural(added, "candidate", "candidates")))
+		fmt.Sprintf("[%s] find-pairs added %d %s.", cx.Name, added, webui.Plural(added, "candidate", "candidates")))
 }
 
 func (s *Scheduler) sync(r *jobs.Reservation, cx *library.Gallery) error {
@@ -534,12 +535,12 @@ func (s *Scheduler) removeOrphans(r *jobs.Reservation, cx *library.Gallery) erro
 	})
 	s.jobs.Finish(err, ctx.Err() != nil,
 		fmt.Sprintf("[%s] orphan sweep cancelled (%d/%d scanned, %d removed)", cx.Name, processed, total, removed),
-		fmt.Sprintf("[%s] removed %d orphaned %s", cx.Name, removed, models.Plural(removed, "thumbnail", "thumbnails")))
+		fmt.Sprintf("[%s] removed %d orphaned %s", cx.Name, removed, webui.Plural(removed, "thumbnail", "thumbnails")))
 	if err != nil {
 		logx.Warnf("scheduler orphans %q: %v", cx.Name, err)
 		return err
 	}
-	logx.Infof("scheduler: [%s] removed %d orphaned %s", cx.Name, removed, models.Plural(removed, "thumbnail", "thumbnails"))
+	logx.Infof("scheduler: [%s] removed %d orphaned %s", cx.Name, removed, webui.Plural(removed, "thumbnail", "thumbnails"))
 	return nil
 }
 
@@ -634,10 +635,10 @@ func (s *Scheduler) autotag(r *jobs.Reservation, cx *library.Gallery) error {
 		return true
 	})
 	if len(onDemand) > 0 {
-		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %s left out, only an on-demand worker holds %s.", cx.Name, strings.Join(onDemand, ", "), models.Plural(len(onDemand), "it", "them")))
+		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %s left out, only an on-demand worker holds %s.", cx.Name, strings.Join(onDemand, ", "), webui.Plural(len(onDemand), "it", "them")))
 	}
 	if len(left) > 0 {
-		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %s left out, no ticked worker holds %s.", cx.Name, strings.Join(left, ", "), models.Plural(len(left), "it", "them")))
+		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %s left out, no ticked worker holds %s.", cx.Name, strings.Join(left, ", "), webui.Plural(len(left), "it", "them")))
 	}
 	if len(enabled) == 0 {
 		return nil
@@ -670,7 +671,7 @@ func (s *Scheduler) autotag(r *jobs.Reservation, cx *library.Gallery) error {
 		if total.Skipped > 0 {
 			skipped = fmt.Sprintf(", %d skipped", total.Skipped)
 		}
-		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %d %s%s%s, %s%s.", cx.Name, n, models.Plural(n, "image", "images"), total.Workers(), skipped, time.Since(started).Round(time.Second), total.KeptLine()))
+		s.recordAutotag(fmt.Sprintf("[%s] Auto-tag: %d %s%s%s, %s%s.", cx.Name, n, webui.Plural(n, "image", "images"), total.Workers(), skipped, time.Since(started).Round(time.Second), total.KeptLine()))
 	}()
 	for _, g := range groups {
 		if r.Cancelled() {
@@ -690,7 +691,7 @@ func (s *Scheduler) autotag(r *jobs.Reservation, cx *library.Gallery) error {
 		total.KeptSets = total.KeptSets || res.KeptSets
 		finished, err := tagger.Settle(ctx, s.jobs, "["+cx.Name+"] ", "", len(g.ids), res, err)
 		if finished {
-			peak(fmt.Sprintf("scheduled %s %d %s", cx.Name, len(g.ids), models.Plural(len(g.ids), "image", "images")))
+			peak(fmt.Sprintf("scheduled %s %d %s", cx.Name, len(g.ids), webui.Plural(len(g.ids), "image", "images")))
 		}
 		if err != nil {
 			logx.Warnf("scheduler autotag %q: %v", cx.Name, err)

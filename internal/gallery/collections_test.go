@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
 )
 
 func newCollectionsTestDB(t *testing.T) *db.DB {
@@ -70,7 +70,7 @@ func ratingTagID(t *testing.T, database *db.DB, name string) int64 {
 	return id
 }
 
-var questionableCeiling = RankCeiling{Rank: contract.RatingRank("questionable"), Active: true}
+var questionableCeiling = RankCeiling{Rank: booru.RatingRank("questionable"), Active: true}
 
 func seedCollectionsFixture(t *testing.T, database *db.DB) {
 	t.Helper()

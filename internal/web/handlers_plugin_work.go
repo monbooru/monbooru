@@ -11,8 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
 )
 
 func (s *Server) pluginTaskAdd(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +21,7 @@ func (s *Server) pluginTaskAdd(w http.ResponseWriter, r *http.Request) {
 		Label string `json:"label"`
 		Total int    `json:"total"`
 	}
-	if !contract.DecodeJSON(w, r, &body, 1<<16) {
+	if !httpx.DecodeJSON(w, r, &body, 1<<16) {
 		return
 	}
 	label, ok := pluginText(w, "label", body.Label, plugins.MaxTaskLabel)
@@ -28,19 +29,19 @@ func (s *Server) pluginTaskAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Total < 0 {
-		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, "total is 0 or more")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "total is 0 or more")
 		return
 	}
 	t, err := s.peers.AddTask(plugins.Of(r), label, body.Total)
 	if err != nil {
-		contract.WriteError(w, http.StatusConflict, "too_many_tasks", err.Error())
+		httpx.WriteError(w, http.StatusConflict, "too_many_tasks", err.Error())
 		return
 	}
-	contract.WriteJSON(w, http.StatusCreated, map[string]any{"id": t.ID})
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"id": t.ID})
 }
 
 func (s *Server) pluginTaskEdit(w http.ResponseWriter, r *http.Request) {
-	id, ok := contract.PathInt64(w, r, "id")
+	id, ok := httpx.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -48,11 +49,11 @@ func (s *Server) pluginTaskEdit(w http.ResponseWriter, r *http.Request) {
 		Done    *int    `json:"done"`
 		Message *string `json:"message"`
 	}
-	if !contract.DecodeJSON(w, r, &body, 1<<16) {
+	if !httpx.DecodeJSON(w, r, &body, 1<<16) {
 		return
 	}
 	if body.Done != nil && *body.Done < 0 || body.Message != nil && utf8.RuneCountInString(*body.Message) > plugins.MaxTaskMessage {
-		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, "done is 0 or more, message is 120 characters at most")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "done is 0 or more, message is 120 characters at most")
 		return
 	}
 	t, err := s.peers.EditTask(plugins.Of(r), id, func(t *plugins.Task) {
@@ -64,19 +65,19 @@ func (s *Server) pluginTaskEdit(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 	if err != nil {
-		contract.WriteError(w, http.StatusNotFound, "not_found", err.Error())
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, err.Error())
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"cancel": t.Cancel})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"cancel": t.Cancel})
 }
 
 func (s *Server) pluginTaskEnd(w http.ResponseWriter, r *http.Request) {
-	id, ok := contract.PathInt64(w, r, "id")
+	id, ok := httpx.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	if err := s.peers.EndTask(plugins.Of(r), id); err != nil {
-		contract.WriteError(w, http.StatusNotFound, "not_found", err.Error())
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -93,7 +94,7 @@ func (s *Server) pluginNoticeAdd(w http.ResponseWriter, r *http.Request) {
 		Text  string `json:"text"`
 		Level string `json:"level"`
 	}
-	if !contract.DecodeJSON(w, r, &body, 1<<16) {
+	if !httpx.DecodeJSON(w, r, &body, 1<<16) {
 		return
 	}
 	text, ok := pluginText(w, "text", body.Text, plugins.MaxNotice)
@@ -101,11 +102,11 @@ func (s *Server) pluginNoticeAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Level != "" && body.Level != "info" && body.Level != "warn" {
-		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, "level is info or warn")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "level is info or warn")
 		return
 	}
 	if err := s.peers.AddNotice(plugins.Of(r), text, body.Level == "warn"); err != nil {
-		contract.WriteError(w, http.StatusTooManyRequests, "too_many_notices", err.Error())
+		httpx.WriteError(w, http.StatusTooManyRequests, "too_many_notices", err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -114,7 +115,7 @@ func (s *Server) pluginNoticeAdd(w http.ResponseWriter, r *http.Request) {
 func pluginText(w http.ResponseWriter, key, text string, limit int) (string, bool) {
 	text = strings.TrimSpace(text)
 	if n := utf8.RuneCountInString(text); n == 0 || n > limit {
-		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, key+" must be 1-"+strconv.Itoa(limit)+" characters")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, key+" must be 1-"+strconv.Itoa(limit)+" characters")
 		return "", false
 	}
 	return text, true

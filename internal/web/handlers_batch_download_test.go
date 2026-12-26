@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/webui"
 )
 
 func idCSV(ids ...int64) string {

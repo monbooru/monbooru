@@ -19,9 +19,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/plugin"
 )
 
 type Launch struct {

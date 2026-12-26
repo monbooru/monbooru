@@ -5,7 +5,8 @@ import (
 	"net/url"
 
 	"github.com/monbooru/monbooru/internal/api"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
 )
 
 const sessionCookie = "monbooru_session"
@@ -19,7 +20,7 @@ func (s *Server) hostMiddleware(next http.Handler) http.Handler {
 		s.cfgMu.RLock()
 		bind, base := s.cfg.Server.BindAddress, s.cfg.Server.BaseURL
 		s.cfgMu.RUnlock()
-		if desktop.ForeignHost(r, bind, base) {
+		if session.ForeignHost(r, bind, base) {
 			http.Error(w, "monbooru does not answer to this host name: set server.base_url to it (MONBOORU_SERVER_BASE_URL)", http.StatusMisdirectedRequest)
 			return
 		}
@@ -40,7 +41,7 @@ func sameOriginFrames(next http.Handler) http.Handler {
 // container healthcheck read /health's body.
 func isPublicPath(path string) bool {
 	switch path {
-	case "/login", "/health", "/manifest.json", "/theme.css", "/theme.logo", "/theme.favicon":
+	case "/login", monwire.PathHealth, "/manifest.json", "/theme.css", "/theme.logo", "/theme.favicon":
 		return true
 	}
 	return false

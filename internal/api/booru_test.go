@@ -16,7 +16,8 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
 func TestBooruKey(t *testing.T) {
@@ -33,10 +34,10 @@ func TestBooruKey(t *testing.T) {
 }
 
 func TestBooruToken(t *testing.T) {
-	endpoint := apitoken.Token{ID: "endpoint", TokenHash: apitoken.Hash("secret_a"), Scopes: []string{config.ScopeRead}, Class: BooruClass}
-	reader := apitoken.Token{ID: "reader", TokenHash: apitoken.Hash("secret_b"), Scopes: []string{config.ScopeRead}}
+	endpoint := apitoken.Token{ID: "endpoint", TokenHash: apitoken.Hash("secret_a"), Scopes: []string{monwire.ScopeRead}, Class: BooruClass}
+	reader := apitoken.Token{ID: "reader", TokenHash: apitoken.Hash("secret_b"), Scopes: []string{monwire.ScopeRead}}
 	readless := endpoint
-	readless.Scopes = []string{config.ScopeWrite}
+	readless.Scopes = []string{monwire.ScopeWrite}
 	cases := []struct {
 		name   string
 		tokens apitoken.List
@@ -288,12 +289,12 @@ func TestBooruAuth(t *testing.T) {
 		t.Errorf("no endpoint: %d, want 401", w.Code)
 	}
 	env.cfg.Auth.Tokens[0].Class = BooruClass
-	env.cfg.Auth.Tokens[0].Scopes = []string{config.ScopeWrite}
+	env.cfg.Auth.Tokens[0].Scopes = []string{monwire.ScopeWrite}
 	if w := env.do("GET", base+"/posts.json"); w.Code != http.StatusUnauthorized {
 		t.Errorf("a token without read: %d, want 401", w.Code)
 	}
 
-	env.cfg.Auth.Tokens[0].Scopes = []string{config.ScopeRead}
+	env.cfg.Auth.Tokens[0].Scopes = []string{monwire.ScopeRead}
 	env.cfg.FindGallery(gallery).Booru = false
 	unknown := env.do("GET", BooruPath("no_such", BooruKey(apitoken.Hash(testAPIToken), "no_such"))+"/posts.json").Body.String()
 	for _, path := range []string{"/posts.json", "/thumb/1.jpg"} {

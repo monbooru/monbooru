@@ -9,8 +9,8 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/session"
 )
 
 // Image ids are per gallery, so a write from a page rendered for another

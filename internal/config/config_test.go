@@ -10,8 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 const baseTOML = `
@@ -415,14 +416,14 @@ func TestLookupBackendsNeedThePairingAndThePhase(t *testing.T) {
 	if cfg.MonloaderPaired() {
 		t.Error("another app's pairing reads as monloader's")
 	}
-	cfg.Auth.Tokens = append(cfg.Auth.Tokens, apitoken.Token{Name: "monloader", Paired: contract.AppMonloader})
+	cfg.Auth.Tokens = append(cfg.Auth.Tokens, apitoken.Token{Name: "monloader", Paired: monwire.AppMonloader})
 	if !cfg.MonloaderPaired() {
 		t.Fatal("monloader's pairing is not seen")
 	}
-	if got, want := cfg.LookupBackends("anime"), []string{contract.LookupPTR, contract.LookupBooru}; !slices.Equal(got, want) {
+	if got, want := cfg.LookupBackends("anime"), []string{loader.LookupPTR, loader.LookupBooru}; !slices.Equal(got, want) {
 		t.Errorf("anime: %v, want %v", got, want)
 	}
-	if got, want := cfg.LookupBackends("photos"), []string{contract.LookupPTR}; !slices.Equal(got, want) {
+	if got, want := cfg.LookupBackends("photos"), []string{loader.LookupPTR}; !slices.Equal(got, want) {
 		t.Errorf("photos, off the booru list: %v, want %v", got, want)
 	}
 	cfg.Schedule.LookupPTR = false

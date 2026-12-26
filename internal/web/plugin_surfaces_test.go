@@ -16,9 +16,9 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/plugin"
 )
 
 type pluginCall struct {

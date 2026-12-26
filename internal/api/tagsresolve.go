@@ -8,8 +8,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/tagname"
 )
 
 const maxResolveNames = 500
@@ -32,11 +34,11 @@ func (h *Handler) resolveTags(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Names []string `json:"names"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if len(body.Names) == 0 || len(body.Names) > maxResolveNames {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "names takes 1 to 500 entries")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "names takes 1 to 500 entries")
 		return
 	}
 	results := make([]resolvedTag, 0, len(body.Names))
@@ -72,7 +74,7 @@ func (h *Handler) resolveTags(w http.ResponseWriter, r *http.Request) {
 			if serverError(w, err) {
 				return
 			}
-			res.Status, res.ResolvesTo = "alias", contract.TagForm(canonical.CategoryName, canonical.Name)
+			res.Status, res.ResolvesTo = "alias", tagname.Form(canonical.CategoryName, canonical.Name)
 		default:
 			res.Status = "exists"
 		}
@@ -99,8 +101,8 @@ func (h *Handler) resolveTags(w http.ResponseWriter, r *http.Request) {
 		}
 		slices.SortFunc(names, func(a, b *models.Tag) int { return cmp.Compare(a.Name, b.Name) })
 		for _, t := range names {
-			results[i].Implies = append(results[i].Implies, contract.TagForm(t.CategoryName, t.Name))
+			results[i].Implies = append(results[i].Implies, tagname.Form(t.CategoryName, t.Name))
 		}
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"results": results})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": results})
 }

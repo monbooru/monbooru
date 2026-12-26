@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 func newSetupServer(t *testing.T) *Server {

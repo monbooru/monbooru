@@ -7,8 +7,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // The caller holds the gallery lock.
@@ -33,7 +33,7 @@ func (s *Server) pluginSubject(r *http.Request, slot string) (plugins.Place, plu
 			return at, scope, errors.New("no such tag")
 		}
 		scope.Tag = &plugins.TagScope{ID: tag.ID, Name: tag.Name, Category: tag.CategoryName}
-		at.Values[plugin.VarTag] = contract.TagForm(tag.CategoryName, tag.Name)
+		at.Values[plugin.VarTag] = tagname.Form(tag.CategoryName, tag.Name)
 	case plugin.SlotCollectionActions:
 		c, err := gallery.CollectionByID(d, number("collection"))
 		if err != nil {

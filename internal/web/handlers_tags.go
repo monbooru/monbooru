@@ -15,8 +15,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type tagsPageData struct {
@@ -664,10 +665,10 @@ func (s *Server) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
 	case len(failures) == 0:
 		var msg string
 		if added > 0 || len(already) == 0 {
-			msg = strconv.Itoa(added) + " " + models.Plural(added, "alias", "aliases") + " created."
+			msg = strconv.Itoa(added) + " " + webui.Plural(added, "alias", "aliases") + " created."
 		}
 		if len(already) > 0 {
-			msg = strings.TrimSpace(msg + " " + strings.Join(already, ", ") + " already " + models.Plural(len(already), "points", "point") + " here.")
+			msg = strings.TrimSpace(msg + " " + strings.Join(already, ", ") + " already " + webui.Plural(len(already), "points", "point") + " here.")
 		}
 		if note := unknownCategoryNote(unknownCats); note != "" {
 			msg += " " + note + "."
@@ -702,7 +703,7 @@ func (s *Server) removeTagAliasesDelete(w http.ResponseWriter, r *http.Request) 
 		}
 		removed++
 	}
-	setFlashHeader(w, strconv.Itoa(removed)+" "+models.Plural(removed, "alias", "aliases")+" removed.", "ok",
+	setFlashHeader(w, strconv.Itoa(removed)+" "+webui.Plural(removed, "alias", "aliases")+" removed.", "ok",
 		map[string]any{"tag-relations-changed": ""})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -747,7 +748,7 @@ func (s *Server) runDeleteTagsByIDs(ids []int64) {
 		return true, nil
 	})
 
-	summary := skippedSuffix(fmt.Sprintf("deleted %d tag%s", deleted, plural(deleted)), skipped)
+	summary := skippedSuffix(fmt.Sprintf("deleted %d tag%s", deleted, webui.Plural(deleted, "", "s")), skipped)
 	s.finishTagScopeJob(deleted, reasons, cancelled, "delete tags", summary)
 }
 

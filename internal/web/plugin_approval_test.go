@@ -14,8 +14,8 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/registry"
 )
 
 func dialog(t *testing.T, srv *Server, name, what string) string {
@@ -37,7 +37,7 @@ func rowOf(t *testing.T, srv *Server, name string) pluginRowView {
 func installState(srv *Server, name string) (state, reason string) {
 	for _, p := range srv.installPlugins() {
 		if p.Name == name {
-			return p.State, p.Reason
+			return string(p.State), p.Reason
 		}
 	}
 	return "", ""
@@ -485,7 +485,7 @@ func rowsIn(t *testing.T, cx *library.Gallery, query string, args ...any) int {
 func withdraw(t *testing.T, srv *Server, tokens installTokens, kind, name string) {
 	t.Helper()
 	_, priv := useTestKey(t, srv)
-	mustCode(t, send(srv, "PUT", manifestPath, tokens.monloader, signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: kind, Name: name})), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tokens.monloader, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: kind, Name: name})), http.StatusNoContent)
 }
 
 func TestAPluginWhoseFolderChangedUnderItCanBeStopped(t *testing.T) {

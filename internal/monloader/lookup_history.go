@@ -7,7 +7,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 // Comfortably past a real backlog, so a busy queue is never mistaken for

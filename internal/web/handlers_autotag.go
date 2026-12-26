@@ -15,10 +15,10 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 // A non-zero imageID settles the run as that one image's.
@@ -36,7 +36,7 @@ func (s *Server) spawnAutoTagJob(ids []int64, selected []tagger.TaggerStatus, im
 			return
 		}
 		if finished, _ := tagger.Settle(ctx, s.jobs, "", "", len(ids), res, err); finished {
-			peak(fmt.Sprintf("batch %d %s", len(ids), models.Plural(len(ids), "image", "images")))
+			peak(fmt.Sprintf("batch %d %s", len(ids), webui.Plural(len(ids), "image", "images")))
 		}
 	}()
 }
@@ -80,7 +80,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	for _, fh := range files {
 		totalBytes += fh.Size
 	}
-	logx.Infof("upload: ingesting %d %s (%s)", len(files), models.Plural(len(files), "file", "files"), webui.HumanBytes(totalBytes))
+	logx.Infof("upload: ingesting %d %s (%s)", len(files), webui.Plural(len(files), "file", "files"), webui.HumanBytes(totalBytes))
 
 	var addedIDs []int64
 	var dupeIDs []int64
@@ -145,7 +145,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	var msg strings.Builder
 	fmt.Fprintf(&msg, "%d added", added)
 	if dupes > 0 {
-		fmt.Fprintf(&msg, ", %d duplicate%s", dupes, plural(dupes))
+		fmt.Fprintf(&msg, ", %d duplicate%s", dupes, webui.Plural(dupes, "", "s"))
 		if len(dupeIDs) > 0 {
 			msg.WriteString(" (")
 			for i, id := range dupeIDs {
@@ -165,7 +165,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	}
 	failed := unsupported + ignored + unsaved
 	if failed > 0 {
-		fmt.Fprintf(&msg, ", %d error%s: %s", failed, plural(failed), uploadErrorReasons(unsupported, ignored, unsaved, refused))
+		fmt.Fprintf(&msg, ", %d error%s: %s", failed, webui.Plural(failed, "", "s"), uploadErrorReasons(unsupported, ignored, unsaved, refused))
 	}
 	if abandoned > 0 {
 		fmt.Fprintf(&msg, ", %d not saved: the gallery changed during the upload", abandoned)
@@ -246,7 +246,7 @@ func uploadErrorReasons(unsupported, ignored, unsaved int, refused []string) str
 		n             int
 		bare, counted string
 	}{
-		{unsupported, "unsupported file type", "%d unsupported file type" + plural(unsupported)},
+		{unsupported, "unsupported file type", "%d unsupported file type" + webui.Plural(unsupported, "", "s")},
 		{ignored, "on the ignore list", "%d on the ignore list"},
 		{unsaved, "could not be saved", "%d could not be saved"},
 	} {
@@ -345,7 +345,7 @@ func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 	s.spawnAutoTagJob(ids, selected, 0, only)
 
 	if isHTMXRequest(r) {
-		setFlashHeader(w, fmt.Sprintf("Auto-tagging started for %d image%s.", len(ids), plural(len(ids))), "ok", nil)
+		setFlashHeader(w, fmt.Sprintf("Auto-tagging started for %d image%s.", len(ids), webui.Plural(len(ids), "", "s")), "ok", nil)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}

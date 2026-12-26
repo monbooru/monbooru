@@ -11,8 +11,10 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
 )
 
 // t must carry its category name and color, which GetTag fills and
@@ -41,7 +43,7 @@ func resolveCategoryID(w http.ResponseWriter, g *library.Gallery, name string) (
 		return 0, false
 	}
 	if !found {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "unknown category: "+name)
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "unknown category: "+name)
 		return 0, false
 	}
 	return id, true
@@ -53,7 +55,7 @@ func splitTypedName(w http.ResponseWriter, g *library.Gallery, name string, catI
 	case serverError(w, err):
 		return "", 0, false
 	case f.CategoryID != 0 && strings.TrimSpace(f.Name) == "":
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "name is empty after its category prefix")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "name is empty after its category prefix")
 		return "", 0, false
 	case f.CategoryID != 0:
 		return f.Name, f.CategoryID, true
@@ -70,7 +72,7 @@ type sentinelStatus struct {
 func writeSentinelError(w http.ResponseWriter, err error, table []sentinelStatus) bool {
 	for _, e := range table {
 		if errors.Is(err, e.err) {
-			contract.WriteError(w, e.status, e.code, err.Error())
+			httpx.WriteError(w, e.status, e.code, err.Error())
 			return true
 		}
 	}
@@ -81,33 +83,33 @@ func writeTagError(w http.ResponseWriter, err error) {
 	var coll *tags.ErrCategoryCollision
 	var taken *tags.ErrAliasExists
 	if errors.As(err, &taken) {
-		contract.WriteError(w, http.StatusConflict, "conflict", "this name is already an alias of "+taken.Canonical+"; repoint it with POST /api/v1/tags/merge")
+		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, "this name is already an alias of "+taken.Canonical+"; repoint it with POST /api/v1/tags/merge")
 		return
 	}
 	if errors.As(err, &coll) {
-		contract.WriteError(w, http.StatusConflict, "conflict", err.Error())
+		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, err.Error())
 		return
 	}
 	if !writeSentinelError(w, err, []sentinelStatus{
-		{tags.ErrTagNotFound, http.StatusNotFound, "not_found"},
-		{tags.ErrImplicationNotFound, http.StatusNotFound, "not_found"},
-		{tags.ErrCategoryNotFound, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrTagNameTaken, http.StatusConflict, "conflict"},
-		{tags.ErrTagGlobal, http.StatusConflict, "conflict"},
+		{tags.ErrTagNotFound, http.StatusNotFound, monwire.CodeNotFound},
+		{tags.ErrImplicationNotFound, http.StatusNotFound, monwire.CodeNotFound},
+		{tags.ErrCategoryNotFound, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrTagNameTaken, http.StatusConflict, monwire.CodeConflict},
+		{tags.ErrTagGlobal, http.StatusConflict, monwire.CodeConflict},
 		{tags.ErrTagRejected, http.StatusConflict, "rejected"},
 		{tags.ErrAliasToRejected, http.StatusConflict, "rejected"},
-		{tags.ErrAliasNameInUse, http.StatusConflict, "conflict"},
-		{tags.ErrImplicationCycle, http.StatusConflict, "conflict"},
-		{tags.ErrInvalidTagName, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrNonCanonicalRating, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrRatingTagImmutable, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrRatingCategoryClosed, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrAliasToAlias, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrAliasToItself, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrMergeIntoSelf, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrMergeIntoAlias, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrImplicationSelf, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrImplicationAlias, http.StatusBadRequest, "invalid_request"},
+		{tags.ErrAliasNameInUse, http.StatusConflict, monwire.CodeConflict},
+		{tags.ErrImplicationCycle, http.StatusConflict, monwire.CodeConflict},
+		{tags.ErrInvalidTagName, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrNonCanonicalRating, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrRatingTagImmutable, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrRatingCategoryClosed, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrAliasToAlias, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrAliasToItself, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrMergeIntoSelf, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrMergeIntoAlias, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrImplicationSelf, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrImplicationAlias, http.StatusBadRequest, monwire.CodeInvalidRequest},
 	}) {
 		serverError(w, err)
 	}
@@ -122,11 +124,11 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		Category string `json:"category"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if strings.TrimSpace(body.Name) == "" {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "name is required")
 		return
 	}
 	catID, ok := resolveCategoryID(w, g, body.Category)
@@ -152,7 +154,7 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request) {
 	if serverError(w, err) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusCreated, toTagResponse(full))
+	httpx.WriteJSON(w, http.StatusCreated, toTagResponse(full))
 }
 
 func (h *Handler) patchTag(w http.ResponseWriter, r *http.Request) {
@@ -164,11 +166,11 @@ func (h *Handler) patchTag(w http.ResponseWriter, r *http.Request) {
 		Name     *string `json:"name"`
 		Category *string `json:"category"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if body.Name == nil && body.Category == nil {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "name or category is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "name or category is required")
 		return
 	}
 	var catID int64
@@ -201,7 +203,7 @@ func (h *Handler) patchTag(w http.ResponseWriter, r *http.Request) {
 		writeTagError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, toTagResponse(full))
+	httpx.WriteJSON(w, http.StatusOK, toTagResponse(full))
 }
 
 func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request) {
@@ -226,15 +228,15 @@ func (h *Handler) createAlias(w http.ResponseWriter, r *http.Request) {
 		Category    string `json:"category"`
 		CanonicalID int64  `json:"canonical_id"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if strings.TrimSpace(body.Name) == "" {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "name is required")
 		return
 	}
 	if body.CanonicalID == 0 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "canonical_id is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "canonical_id is required")
 		return
 	}
 	catID, ok := resolveCategoryID(w, g, body.Category)
@@ -250,7 +252,7 @@ func (h *Handler) createAlias(w http.ResponseWriter, r *http.Request) {
 		writeTagError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusCreated, toTagResponse(alias))
+	httpx.WriteJSON(w, http.StatusCreated, toTagResponse(alias))
 }
 
 func (h *Handler) mergeTags(w http.ResponseWriter, r *http.Request) {
@@ -262,11 +264,11 @@ func (h *Handler) mergeTags(w http.ResponseWriter, r *http.Request) {
 		AliasID     int64 `json:"alias_id"`
 		CanonicalID int64 `json:"canonical_id"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if body.AliasID == 0 || body.CanonicalID == 0 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "alias_id and canonical_id are required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "alias_id and canonical_id are required")
 		return
 	}
 	if err := g.TagSvc.MergeTags(body.AliasID, body.CanonicalID); err != nil {
@@ -278,7 +280,7 @@ func (h *Handler) mergeTags(w http.ResponseWriter, r *http.Request) {
 		writeTagError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, toTagResponse(canon))
+	httpx.WriteJSON(w, http.StatusOK, toTagResponse(canon))
 }
 
 type implicationJSON struct {
@@ -310,7 +312,7 @@ func (h *Handler) listImplications(w http.ResponseWriter, r *http.Request) {
 			ImpliedCategory: im.ImpliedCategoryName,
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) addImplication(w http.ResponseWriter, r *http.Request) {
@@ -321,11 +323,11 @@ func (h *Handler) addImplication(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ImpliedID int64 `json:"implied_id"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if body.ImpliedID == 0 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "implied_id is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "implied_id is required")
 		return
 	}
 	propagate := r.URL.Query().Get("propagate") == "true"
@@ -346,7 +348,7 @@ func (h *Handler) addImplication(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		go h.propagateImplication(g, parentID, body.ImpliedID, false)
-		contract.WriteJSON(w, http.StatusAccepted, map[string]any{"created": isNew, "job": "implication job started"})
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"created": isNew, "job": "implication job started"})
 		return
 	}
 	if isNew {
@@ -361,7 +363,7 @@ func (h *Handler) removeImplication(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	impliedID, ok := contract.PathInt64(w, r, "impliedID")
+	impliedID, ok := httpx.PathInt64(w, r, "impliedID")
 	if !ok {
 		return
 	}
@@ -382,7 +384,7 @@ func (h *Handler) removeImplication(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		go h.propagateImplication(g, parentID, impliedID, true)
-		contract.WriteJSON(w, http.StatusAccepted, map[string]any{"job": "implication job started"})
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"job": "implication job started"})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -393,7 +395,7 @@ func (h *Handler) removeImplication(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) reserveImplicationJob(w http.ResponseWriter) *jobs.Reservation {
 	res, err := h.jobs.Reserve()
 	if err != nil {
-		contract.WriteError(w, http.StatusConflict, "conflict", "a job is already running")
+		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, "a job is already running")
 		return nil
 	}
 	return res
@@ -401,7 +403,7 @@ func (h *Handler) reserveImplicationJob(w http.ResponseWriter) *jobs.Reservation
 
 func startImplicationJob(w http.ResponseWriter, res *jobs.Reservation, g *library.Gallery) bool {
 	if err := res.Start(models.JobTypeTag, g.Name); err != nil {
-		contract.WriteError(w, http.StatusConflict, "conflict", "a job is already running")
+		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, "a job is already running")
 		return false
 	}
 	return true
@@ -428,5 +430,5 @@ func (h *Handler) propagateImplication(g *library.Gallery, parentID, impliedID i
 	n := len(p.Walked)
 	h.jobs.Finish(err, p.Cancelled,
 		fmt.Sprintf("%s cancelled (%d/%d)", verb, n, p.Total),
-		fmt.Sprintf(done, n, models.Plural(n, "image", "images")))
+		fmt.Sprintf(done, n, webui.Plural(n, "image", "images")))
 }

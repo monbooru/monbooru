@@ -14,7 +14,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 type ptrStubHandler struct {
@@ -31,7 +31,7 @@ func (p *ptrStubHandler) handle(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"enabled":true,"state":"ready","progress":{"update_index":` +
 			strconv.FormatUint(p.index, 10) + `}}`))
 	case "/api/v1/ptr/lookup":
-		var req contract.PTRLookupRequest
+		var req loader.PTRLookupRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		batch := make([]string, len(req.Images))
 		results := map[string][]string{}
@@ -44,7 +44,7 @@ func (p *ptrStubHandler) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		p.batches = append(p.batches, batch)
 		p.scheduled = append(p.scheduled, req.Scheduled)
-		out, _ := json.Marshal(contract.PTRLookupResponse{Index: p.index, Results: results})
+		out, _ := json.Marshal(loader.PTRLookupResponse{Index: p.index, Results: results})
 		_, _ = w.Write(out)
 	default:
 		w.WriteHeader(http.StatusNotFound)

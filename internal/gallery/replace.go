@@ -14,7 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 // ApplyReplacedFile commits the row before the staged file renames into

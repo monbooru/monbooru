@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
 func TestPeerCallbackURL(t *testing.T) {
@@ -36,34 +36,34 @@ func pairedConfig(app string) *config.Config {
 func TestGrantResumesAPausedLink(t *testing.T) {
 	c := &config.Config{}
 	c.Monloader.Paused = true
-	tok, _ := apitoken.New(contract.AppMonloader+" (paired)", config.AllScopes)
-	tok.Paired = contract.AppMonloader
+	tok, _ := apitoken.New(monwire.AppMonloader+" (paired)", config.AllScopes)
+	tok.Paired = monwire.AppMonloader
 
-	Grant(c, Req{App: contract.AppMonloader, PeerToken: "peer-secret"}, tok)
+	Grant(c, Req{App: monwire.AppMonloader, PeerToken: "peer-secret"}, tok)
 	if c.Monloader.Paused {
 		t.Error("a fresh pairing left the monloader link paused")
 	}
 }
 
 func TestARepairTurnsMonloadersInstallsOff(t *testing.T) {
-	c := pairedConfig(contract.AppMonloader)
+	c := pairedConfig(monwire.AppMonloader)
 	c.Monloader.AllowInstall = true
-	tok, _ := apitoken.New(contract.AppMonloader+" (paired)", config.AllScopes)
-	tok.Paired = contract.AppMonloader
+	tok, _ := apitoken.New(monwire.AppMonloader+" (paired)", config.AllScopes)
+	tok.Paired = monwire.AppMonloader
 
-	Grant(c, Req{App: contract.AppMonloader, PeerToken: "another-secret"}, tok)
+	Grant(c, Req{App: monwire.AppMonloader, PeerToken: "another-secret"}, tok)
 	if c.Monloader.AllowInstall {
 		t.Error("the monloader of a re-pair may install as the one before it did")
 	}
 }
 
 func TestRevokeKeepsAPIURL(t *testing.T) {
-	c := pairedConfig(contract.AppMonloader)
+	c := pairedConfig(monwire.AppMonloader)
 	c.Monloader.APIURL = "http://10.3.2.10:18081"
 	c.Monloader.APIToken = "peer-secret"
 
-	Revoke(c, contract.AppMonloader)
-	if c.Auth.Tokens.Paired(contract.AppMonloader) != nil || c.Monloader.APIToken != "" {
+	Revoke(c, monwire.AppMonloader)
+	if c.Auth.Tokens.Paired(monwire.AppMonloader) != nil || c.Monloader.APIToken != "" {
 		t.Error("remove should drop the pairing token and credential")
 	}
 	if c.Monloader.APIURL != "http://10.3.2.10:18081" {

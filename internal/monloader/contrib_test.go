@@ -4,17 +4,17 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestReadContribReceiptTalliesAndLabelsEachItem(t *testing.T) {
-	items := []contract.ContribItem{
+	items := []loader.ContribItem{
 		{Kind: "mapping_add", Tag: "a"},
 		{Kind: "mapping_petition", Tag: "b"},
 		{Kind: "sibling", Bad: "x", Good: "y"},
 		{Kind: "parent", Child: "c", Parent: "d"},
 	}
-	results := []contract.ContribResult{{Result: "staged"}, {Result: "staged"}, {Result: "refused", Note: "dup"}, {Result: "staged"}}
+	results := []loader.ContribResult{{Result: "staged"}, {Result: "staged"}, {Result: "refused", Note: "dup"}, {Result: "staged"}}
 	got, ok := ReadContribReceipt(items, results)
 	want := ContribReceipt{
 		Sent: 3, Refused: 1,
@@ -32,7 +32,7 @@ func TestReadContribReceiptTalliesAndLabelsEachItem(t *testing.T) {
 
 func TestPairItemsDecodesTheRowValues(t *testing.T) {
 	got := PairItems([]string{"sibling a b", "parent c d", "malformed"}, "suggest", "why")
-	want := []contract.ContribItem{
+	want := []loader.ContribItem{
 		{Kind: "sibling", Bad: "a", Good: "b", Reason: "why"},
 		{Kind: "parent", Child: "c", Parent: "d", Reason: "why"},
 	}
@@ -40,7 +40,7 @@ func TestPairItemsDecodesTheRowValues(t *testing.T) {
 		t.Errorf("suggest items = %v, want %v", got, want)
 	}
 	got = PairItems([]string{"parent c d"}, "petition", "gone")
-	if want := []contract.ContribItem{{Kind: "parent_petition", Child: "c", Parent: "d", Reason: "gone"}}; !reflect.DeepEqual(got, want) {
+	if want := []loader.ContribItem{{Kind: "parent_petition", Child: "c", Parent: "d", Reason: "gone"}}; !reflect.DeepEqual(got, want) {
 		t.Errorf("petition items = %v, want %v", got, want)
 	}
 	if got := PairItems([]string{"sibling a b"}, "other", ""); got != nil {

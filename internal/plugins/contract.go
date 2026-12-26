@@ -1,8 +1,6 @@
 package plugins
 
-import (
-	"github.com/monbooru/monbooru/internal/shared/plugin"
-)
+import "github.com/monbooru/monwire/plugin"
 
 // Blocks are the block types a panel may hold.
 var Blocks = []string{"button", "form", "images", "link", "meter", "notice", "pair", "table", "tags", "text"}

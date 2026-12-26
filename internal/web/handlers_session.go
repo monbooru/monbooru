@@ -16,9 +16,9 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/plugin"
 )
 
 var validOrderModes = map[string]bool{

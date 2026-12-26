@@ -9,8 +9,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // Place is what the page a slot is drawn on is about: the values its paths

@@ -23,10 +23,12 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/searchkw"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
+	wirebooru "github.com/monbooru/monwire/booru"
 )
 
 // The booru layer answers like a read-only Danbooru server, so booru client
@@ -62,7 +64,7 @@ const BooruClass = "danbooru"
 // there is no endpoint. Its read is locked on, but a config edited by hand
 // can take it away.
 func BooruToken(auth config.AuthConfig) *apitoken.Token {
-	if t := auth.Tokens.ByClass(BooruClass); t != nil && t.HasScope(config.ScopeRead) {
+	if t := auth.Tokens.ByClass(BooruClass); t != nil && t.HasScope(monwire.ScopeRead) {
 		return t
 	}
 	return nil
@@ -159,7 +161,7 @@ func (h *Handler) booru(next booruHandler) http.HandlerFunc {
 func (h *Handler) booruGallery(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
 	cfg := h.cfg()
 	if !booruKeyValid(cfg.Auth, r.PathValue("gallery"), r.PathValue("key")) {
-		contract.WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid key")
+		httpx.WriteError(w, http.StatusUnauthorized, monwire.CodeUnauthorized, "invalid key")
 		return nil, false
 	}
 	name := r.PathValue("gallery")
@@ -168,7 +170,7 @@ func (h *Handler) booruGallery(w http.ResponseWriter, r *http.Request) (*library
 		ok = false
 	}
 	if !ok {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "unknown gallery")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "unknown gallery")
 		return nil, false
 	}
 	return g, true
@@ -211,7 +213,7 @@ func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 			stem, _, _ := strings.Cut(r.PathValue("name"), ".")
 			var err error
 			if id, err = strconv.ParseInt(stem, 10, 64); err != nil || id <= 0 {
-				contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+				httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 				return booruMedia{}, false
 			}
 			return plan(w, g, id)
@@ -231,7 +233,7 @@ func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 				if err == nil {
 					_ = os.Remove(built)
 				}
-				contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+				httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 				return
 			case err != nil:
 				// As the web UI does, a rendition that fails falls back to the file.
@@ -244,7 +246,7 @@ func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 				w.Header().Set("Content-Type", "image/jpeg")
 			}
 		}
-		SetGalleryScopedCache(w, g.Name, kind+"-"+strconv.FormatInt(id, 10), path)
+		httpx.SetFileETag(w, g.Name+"-"+kind+"-"+strconv.FormatInt(id, 10), path)
 		http.ServeFile(w, r, path)
 	}
 }
@@ -278,7 +280,7 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.
 	if pageSize == "" && bq.limit > 0 {
 		pageSize = strconv.Itoa(bq.limit)
 	}
-	page, limit := contract.PageParams(pageNum, pageSize, booruPageLimit, booruMaxLimit)
+	page, limit := httpx.PageParams(pageNum, pageSize, booruPageLimit, booruMaxLimit)
 	sq := search.Query{
 		Expr: search.Parse(bq.text), Sort: bq.sort, Order: bq.order, Page: page, Limit: limit, SkipCount: true,
 	}
@@ -308,7 +310,7 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.
 	if serverError(w, err) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, posts)
+	httpx.WriteJSON(w, http.StatusOK, posts)
 }
 
 // The apps page a random search with page=, so the draw is seeded by the
@@ -351,7 +353,7 @@ func (h *Handler) booruPost(w http.ResponseWriter, r *http.Request, g *library.G
 	}
 	id, err := strconv.ParseInt(name, 10, 64)
 	if err != nil || id <= 0 {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "post not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "post not found")
 		return
 	}
 	h.booruOne(w, r, g, search.FilterExpr{Key: "id", Val: strconv.FormatInt(id, 10)}, "newest", !isJSON)
@@ -375,11 +377,11 @@ func (h *Handler) booruOne(w http.ResponseWriter, r *http.Request, g *library.Ga
 	}
 	switch {
 	case len(posts) > 0:
-		contract.WriteJSON(w, http.StatusOK, posts[0])
+		httpx.WriteJSON(w, http.StatusOK, posts[0])
 	case emptyIfNone:
-		contract.WriteJSON(w, http.StatusOK, map[string]any{})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{})
 	default:
-		contract.WriteError(w, http.StatusNotFound, "not_found", "post not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "post not found")
 	}
 }
 
@@ -392,7 +394,7 @@ func (h *Handler) booruCount(w http.ResponseWriter, r *http.Request, g *library.
 	if serverError(w, err) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"counts": map[string]int{"posts": n}})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"counts": map[string]int{"posts": n}})
 }
 
 // Danbooru's category numbers. monbooru's other categories read as general,
@@ -614,7 +616,7 @@ func booruPostOf(base string, img models.Image, imageTags []imageTagJSON, noted 
 	for _, t := range imageTags {
 		if t.Category == "rating" {
 			// The highest rating wins, as monbooru's own rating: filter reads it.
-			rating = max(rating, contract.RatingRank(t.Name))
+			rating = max(rating, wirebooru.RatingRank(t.Name))
 		}
 	}
 	byCategory := map[int][]string{}
@@ -627,7 +629,7 @@ func booruPostOf(base string, img models.Image, imageTags []imageTagJSON, noted 
 	// monbooru's ratings are Danbooru's spelled out, so the first letter is
 	// Danbooru's.
 	if rating >= 0 {
-		p.Rating = contract.RatingLevels[rating][:1]
+		p.Rating = wirebooru.RatingLevels[rating][:1]
 	}
 	slices.Sort(all)
 	p.TagString, p.TagCount = strings.Join(all, " "), len(all)
@@ -673,7 +675,7 @@ func booruSampleOf(w http.ResponseWriter, g *library.Gallery, id int64) (booruMe
 	if fileType == models.FileTypeCBZ {
 		page, err := gallery.EnsureMangaPage(g.ThumbnailsPath, canonPath, id, 1)
 		if err != nil {
-			contract.WriteError(w, http.StatusNotFound, "not_found", "page not found")
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "page not found")
 			return booruMedia{}, false
 		}
 		return booruMedia{path: page}, true
@@ -728,10 +730,10 @@ func booruAutocomplete(w http.ResponseWriter, r *http.Request, g *library.Galler
 	out := []booruAutocompleteJSON{}
 	term := strings.Trim(q.Get("search[query]"), "*")
 	if term == "" {
-		contract.WriteJSON(w, http.StatusOK, out)
+		httpx.WriteJSON(w, http.StatusOK, out)
 		return
 	}
-	_, limit := contract.PageParams("", q.Get("limit"), booruSuggest, booruMaxLimit)
+	_, limit := httpx.PageParams("", q.Get("limit"), booruSuggest, booruMaxLimit)
 	found, err := g.TagSvc.SuggestTags(term, "", limit)
 	if serverError(w, err) {
 		return
@@ -742,7 +744,7 @@ func booruAutocomplete(w http.ResponseWriter, r *http.Request, g *library.Galler
 			Category: booruCategories[t.CategoryName], PostCount: t.UsageCount,
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 type booruTagJSON struct {
@@ -786,7 +788,7 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 		// Ratings are left out in the query, so a page stays full.
 		var rating int64
 		rating, _, err = tags.CategoryIDByName(g.DB, "rating")
-		page, limit := contract.PageParams(q.Get("page"), q.Get("limit"), booruPageLimit, booruMaxLimit)
+		page, limit := httpx.PageParams(q.Get("page"), q.Get("limit"), booruPageLimit, booruMaxLimit)
 		if err == nil {
 			found, _, err = g.TagSvc.ListTags(tags.TagFilter{
 				Prefix: pattern, Type: "tag", Sort: booruTagSort(order), PageIndex: page - 1, Limit: limit,
@@ -804,7 +806,7 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 			Words: strings.Split(t.Name, "_"),
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // Danbooru's tag orders: count is the most used first, name A to Z, and
@@ -851,7 +853,7 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.
 	out := []booruNoteJSON{}
 	id, err := strconv.ParseInt(r.URL.Query().Get("search[post_id]"), 10, 64)
 	if err != nil || id <= 0 {
-		contract.WriteJSON(w, http.StatusOK, out)
+		httpx.WriteJSON(w, http.StatusOK, out)
 		return
 	}
 	result, err := search.Execute(r.Context(), h.searchSource(g), search.Query{
@@ -864,7 +866,7 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.
 		return
 	}
 	if len(result.Results) == 0 {
-		contract.WriteJSON(w, http.StatusOK, out)
+		httpx.WriteJSON(w, http.StatusOK, out)
 		return
 	}
 	notes, err := gallery.AnnotationsForImage(g.DB, id)
@@ -876,7 +878,7 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.
 			ID: n.ID, X: n.X, Y: n.Y, Width: n.W, Height: n.H, IsActive: true, PostID: id, Body: n.Body, Version: 1,
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // Every other Danbooru route answers empty, a list or the object a single
@@ -885,14 +887,14 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.
 func booruEmpty(w http.ResponseWriter, r *http.Request, _ *library.Gallery) {
 	route, ok := strings.CutSuffix(r.PathValue("rest"), ".json")
 	if !ok {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "not found")
 		return
 	}
 	if booruObjectRoute(route) {
-		contract.WriteJSON(w, http.StatusOK, map[string]any{})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, []any{})
+	httpx.WriteJSON(w, http.StatusOK, []any{})
 }
 
 func booruObjectRoute(route string) bool {
@@ -1102,7 +1104,7 @@ func booruPool(name string, vocab booruVocabulary) string {
 
 // Danbooru reads a rating by its first letter, so rating:safe is s.
 func booruRating(v string) string {
-	for _, r := range contract.RatingLevels {
+	for _, r := range wirebooru.RatingLevels {
 		if v != "" && strings.EqualFold(v[:1], r[:1]) {
 			return r
 		}

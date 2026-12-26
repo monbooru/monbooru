@@ -5,8 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire/loader"
 )
 
 type tagResponse struct {
@@ -59,7 +60,7 @@ func (h *Handler) getTag(w http.ResponseWriter, r *http.Request) {
 	for _, p := range partners[id] {
 		distinct = append(distinct, distinctRef{ID: p.ID, Category: p.Category})
 	}
-	contract.WriteJSON(w, http.StatusOK, tagDetailResponse{tagResponse: toTagResponse(t), Note: note.Body, Links: note.Links, DistinctFrom: distinct})
+	httpx.WriteJSON(w, http.StatusOK, tagDetailResponse{tagResponse: toTagResponse(t), Note: note.Body, Links: note.Links, DistinctFrom: distinct})
 }
 
 func (h *Handler) suggestTags(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +69,8 @@ func (h *Handler) suggestTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	_, limit := contract.PageParams("", q.Get("limit"), contract.TagSuggestLimit, contract.TagSuggestMax)
-	out := []contract.TagSuggestion{}
+	_, limit := httpx.PageParams("", q.Get("limit"), loader.TagSuggestLimit, loader.TagSuggestMax)
+	out := []loader.TagSuggestion{}
 	if typed := strings.TrimSpace(q.Get("q")); typed != "" {
 		found, category, err := g.TagSvc.SuggestTyped(typed, limit)
 		if serverError(w, err) {
@@ -77,10 +78,10 @@ func (h *Handler) suggestTags(w http.ResponseWriter, r *http.Request) {
 		}
 		tags.QualifySuggestions(found, category, nil)
 		for _, t := range found {
-			out = append(out, contract.TagSuggestion{Name: t.Name, Category: t.CategoryName, Color: t.CategoryColor, UsageCount: t.UsageCount, Alias: t.ViaAlias})
+			out = append(out, loader.TagSuggestion{Name: t.Name, Category: t.CategoryName, Color: t.CategoryColor, UsageCount: t.UsageCount, Alias: t.ViaAlias})
 		}
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
 }
 
 func (h *Handler) listTags(w http.ResponseWriter, r *http.Request) {

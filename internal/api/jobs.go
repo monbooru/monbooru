@@ -6,7 +6,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
 )
 
 type jobResponse struct {
@@ -48,12 +49,12 @@ func (h *Handler) currentJob(w http.ResponseWriter, _ *http.Request) {
 			Galleries:  append([]string{}, st.Galleries...),
 		}
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) startJob(w http.ResponseWriter, g *library.Gallery, jobType string) bool {
 	if err := h.jobs.Start(jobType, g.Name); err != nil {
-		contract.WriteError(w, http.StatusConflict, "conflict", "a job is already running")
+		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, "a job is already running")
 		return false
 	}
 	return true
@@ -69,5 +70,5 @@ func (h *Handler) goJob(g *library.Gallery, work func(ctx context.Context)) {
 }
 
 func writeJob(w http.ResponseWriter, text string) {
-	contract.WriteJSON(w, http.StatusAccepted, map[string]any{"job": text})
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"job": text})
 }

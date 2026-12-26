@@ -17,7 +17,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	meta "github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/session"
 )
 
 func setFlashHeader(w http.ResponseWriter, text, kind string, extras map[string]any) {

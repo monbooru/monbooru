@@ -21,8 +21,9 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
 )
 
 type relatedTile struct {
@@ -845,7 +846,7 @@ func (s *Server) copyToOriginal(w http.ResponseWriter, r *http.Request, noun str
 		writeRelationError(w, err)
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Copied %d %s%s to the original.", added, noun, plural(added)))
+	writeInlineFlash(w, "ok", fmt.Sprintf("Copied %d %s%s to the original.", added, noun, webui.Plural(added, "", "s")))
 }
 
 func (s *Server) copySourcesToOriginalPreview(w http.ResponseWriter, r *http.Request) {

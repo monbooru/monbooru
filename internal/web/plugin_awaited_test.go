@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestAnInferTheViewerWaitsForPassesTheTagJob(t *testing.T) {

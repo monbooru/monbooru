@@ -17,11 +17,11 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 func rulesStub(t *testing.T, body string) *httptest.Server {
@@ -354,7 +354,7 @@ func TestTheSkipNoteIsMonloadersCondition(t *testing.T) {
 		{"watermark rating:explicit", nil, "cond", "watermark rating:explicit"},
 		{"watermark", nil, "stop", "global list: post skipped"},
 	} {
-		r := contract.TagRule{Site: "danbooru", Kind: "booru", Rule: contract.RuleNone, Blacklist: contract.ListGlobal, BlacklistLine: c.line, BlacklistCondition: c.condition, Kept: true}
+		r := loader.TagRule{Site: "danbooru", Kind: "booru", Rule: loader.RuleNone, Blacklist: loader.ListGlobal, BlacklistLine: c.line, BlacklistCondition: c.condition, Kept: true}
 		step := siteLane("watermark", "general", r, mlWeb{}, func(string) string { return "" }).Steps[1]
 		if step.State != c.state || step.Note != c.note {
 			t.Errorf("%q with condition %v = %s %q, want %s %q", c.line, c.condition, step.State, step.Note, c.state, c.note)

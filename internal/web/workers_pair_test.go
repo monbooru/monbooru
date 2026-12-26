@@ -12,15 +12,16 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func workerOffer(t *testing.T, srv *Server, p *httptest.Server, name string) string {
 	t.Helper()
 	u, _ := url.Parse(p.URL)
 	id, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monworker","label":"`+name+`","url":"http://localhost:`+u.Port()+`","requested_scopes":["read","write"],"peer_token":"tok-`+name+`","version":"v1.0.0"}`)
-	if st != pairing.Pending {
+	if st != pair.Pending {
 		t.Fatalf("%s: state = %q, want pending", name, st)
 	}
 	return id
@@ -87,7 +88,7 @@ func TestAWorkersTokenOpensNoRouteButItsOwnRemoval(t *testing.T) {
 }
 
 func TestASecondWorkerUnderAPairedNameWaitsOnlyWhileTheFirstIsGone(t *testing.T) {
-	f := &worker.Fake{Token: "tok-gpu-box", Info: worker.Info{Slots: 1}}
+	f := &workertest.Fake{Token: "tok-gpu-box", Info: worker.Info{Slots: 1}}
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/health" {
 			f.ServeHTTP(w, r)
@@ -109,7 +110,7 @@ func TestASecondWorkerUnderAPairedNameWaitsOnlyWhileTheFirstIsGone(t *testing.T)
 	}
 
 	first.Close()
-	if _, st := offerFrom(t, srv, "127.0.0.1:50001", second); st != pairing.Pending {
+	if _, st := offerFrom(t, srv, "127.0.0.1:50001", second); st != pair.Pending {
 		t.Fatalf("second gpu-box once the first is gone: %q, want a pending re-pair", st)
 	}
 	if reqs := srv.pairs.ListPending(); len(reqs) != 1 || !reqs[0].Repair {
@@ -192,7 +193,7 @@ func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testin
 	p := healthPeer(t)
 	srv := newTestServer(t)
 	approved := workerOffer(t, srv, p, "rented")
-	srv.pairs.SetState(approved, pairing.Approved)
+	srv.pairs.SetState(approved, pair.Approved)
 	pending := workerOffer(t, srv, p, "rented-too")
 	rented := config.WorkerConfig{Name: "rented", URL: "https://pod.example", Token: "operator-secret", GatewayToken: "gw-key", Manual: true, OnDemand: true}
 	if err := srv.withConfig(func(c *config.Config) error {
@@ -204,7 +205,7 @@ func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testin
 	w := pairApprove(srv, pending)
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "rented-too is already listed, added by address; pairing not completed.")
-	if req, _ := srv.pairs.Get(pending); req.State != pairing.Pending {
+	if req, _ := srv.pairs.Get(pending); req.State != pair.Pending {
 		t.Errorf("the refused approval left the request %q", req.State)
 	}
 	code, out := pairStatus(t, srv, approved)

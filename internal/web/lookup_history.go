@@ -8,8 +8,8 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 type lookupView struct {
@@ -93,8 +93,8 @@ func (s *Server) lookupViewFor(cx *library.Gallery, imageID int64) lookupView {
 		backend, label, action string
 		optedIn                bool
 	}{
-		{contract.LookupPTR, "PTR", config.ActionLookupPTR, st.PTR},
-		{contract.LookupBooru, "boorus", config.ActionLookupBooru, st.Booru},
+		{loader.LookupPTR, "PTR", config.ActionLookupPTR, st.PTR},
+		{loader.LookupBooru, "boorus", config.ActionLookupBooru, st.Booru},
 	} {
 		r := rows[b.backend]
 		on := sched.Enabled(b.action)
@@ -109,10 +109,10 @@ func (s *Server) lookupViewFor(cx *library.Gallery, imageID int64) lookupView {
 }
 
 func scheduledLookupBackend(r *http.Request) string {
-	if r.FormValue("backend") == contract.LookupPTR {
-		return contract.LookupPTR
+	if r.FormValue("backend") == loader.LookupPTR {
+		return loader.LookupPTR
 	}
-	return contract.LookupBooru
+	return loader.LookupBooru
 }
 
 func (s *Server) scheduledLookupPost(w http.ResponseWriter, r *http.Request) {

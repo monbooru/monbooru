@@ -15,7 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 const (
@@ -30,14 +30,14 @@ func validateMaxLen(field, s string, max int) error {
 	return nil
 }
 
-func validateImageSource(s string) error { return validateMaxLen("source", s, contract.MaxSourceLabel) }
+func validateImageSource(s string) error { return validateMaxLen("source", s, loader.MaxSourceLabel) }
 
 func validateImageURL(s string) error {
 	if s == "" {
 		return nil
 	}
-	if utf8.RuneCountInString(s) > contract.MaxURL {
-		return fmt.Errorf("url must be %d characters or less", contract.MaxURL)
+	if utf8.RuneCountInString(s) > loader.MaxURL {
+		return fmt.Errorf("url must be %d characters or less", loader.MaxURL)
 	}
 	if !gallery.ValidExternalURL(s) {
 		return fmt.Errorf("url must start with http:// or https://")
@@ -46,7 +46,7 @@ func validateImageURL(s string) error {
 }
 
 func validateImageCollection(s string) error {
-	return validateMaxLen("collection", s, contract.MaxCollection)
+	return validateMaxLen("collection", s, loader.MaxCollection)
 }
 
 // validateCollectionName is for a name the caller picks; a push keeps a
@@ -59,33 +59,33 @@ func validateCollectionName(s string) error {
 }
 
 type provenanceJSON struct {
-	contract.PostFields
+	loader.PostFields
 }
 
 func provenanceFromForm(r *http.Request) provenanceJSON {
-	p := provenanceJSON{contract.PostFields{
-		Source:                    r.FormValue(contract.FieldSource),
-		PostID:                    r.FormValue(contract.FieldPostID),
-		URL:                       r.FormValue(contract.FieldURL),
-		ParentURL:                 r.FormValue(contract.FieldParentURL),
-		Commentary:                r.FormValue(contract.FieldCommentary),
-		CommentaryTranslated:      r.FormValue(contract.FieldCommentaryTranslated),
-		CommentaryDText:           r.FormValue(contract.FieldCommentaryDText),
-		CommentaryTranslatedDText: r.FormValue(contract.FieldCommentaryTranslatedDText),
-		Original:                  r.FormValue(contract.FieldOriginal),
-		PostWidth:                 atoiOrZero(r.FormValue(contract.FieldPostWidth)),
-		PostHeight:                atoiOrZero(r.FormValue(contract.FieldPostHeight)),
-		PostSize:                  int64(atoiOrZero(r.FormValue(contract.FieldPostSize))),
-		PostExt:                   r.FormValue(contract.FieldPostExt),
+	p := provenanceJSON{loader.PostFields{
+		Source:                    r.FormValue(loader.FieldSource),
+		PostID:                    r.FormValue(loader.FieldPostID),
+		URL:                       r.FormValue(loader.FieldURL),
+		ParentURL:                 r.FormValue(loader.FieldParentURL),
+		Commentary:                r.FormValue(loader.FieldCommentary),
+		CommentaryTranslated:      r.FormValue(loader.FieldCommentaryTranslated),
+		CommentaryDText:           r.FormValue(loader.FieldCommentaryDText),
+		CommentaryTranslatedDText: r.FormValue(loader.FieldCommentaryTranslatedDText),
+		Original:                  r.FormValue(loader.FieldOriginal),
+		PostWidth:                 atoiOrZero(r.FormValue(loader.FieldPostWidth)),
+		PostHeight:                atoiOrZero(r.FormValue(loader.FieldPostHeight)),
+		PostSize:                  int64(atoiOrZero(r.FormValue(loader.FieldPostSize))),
+		PostExt:                   r.FormValue(loader.FieldPostExt),
 	}}
-	if raw := r.FormValue(contract.FieldNotes); strings.TrimSpace(raw) != "" {
+	if raw := r.FormValue(loader.FieldNotes); strings.TrimSpace(raw) != "" {
 		if err := json.Unmarshal([]byte(raw), &p.Notes); err != nil {
 			p.Notes = nil
 		}
 	}
 	for field, list := range map[string]*[]string{
-		contract.FieldWithheldCategories: &p.WithheldCategories,
-		contract.FieldWithheldTags:       &p.WithheldTags,
+		loader.FieldWithheldCategories: &p.WithheldCategories,
+		loader.FieldWithheldTags:       &p.WithheldTags,
 	} {
 		if raw := r.FormValue(field); raw != "" {
 			if err := json.Unmarshal([]byte(raw), list); err != nil {
@@ -112,10 +112,10 @@ type provenance struct {
 // The limits apply to what is stored, after a DText body has superseded
 // the plain one.
 func (p provenanceJSON) read() (provenance, error) {
-	if err := validateMaxLen("commentary_dtext", p.CommentaryDText, contract.MaxDText); err != nil {
+	if err := validateMaxLen("commentary_dtext", p.CommentaryDText, loader.MaxDText); err != nil {
 		return provenance{}, err
 	}
-	if err := validateMaxLen("commentary_translated_dtext", p.CommentaryTranslatedDText, contract.MaxDText); err != nil {
+	if err := validateMaxLen("commentary_translated_dtext", p.CommentaryTranslatedDText, loader.MaxDText); err != nil {
 		return provenance{}, err
 	}
 	v := provenance{
@@ -133,7 +133,7 @@ func (p provenanceJSON) read() (provenance, error) {
 	if err := validateImageSource(v.source); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("post_id", v.postID, contract.MaxPostID); err != nil {
+	if err := validateMaxLen("post_id", v.postID, loader.MaxPostID); err != nil {
 		return v, err
 	}
 	if err := validateImageURL(v.url); err != nil {
@@ -142,16 +142,16 @@ func (p provenanceJSON) read() (provenance, error) {
 	if err := validateImageURL(v.parentURL); err != nil {
 		return v, fmt.Errorf("parent_url: %v", err)
 	}
-	if err := validateMaxLen("commentary", v.commentary, contract.MaxCommentary); err != nil {
+	if err := validateMaxLen("commentary", v.commentary, loader.MaxCommentary); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("commentary_translated", v.translated, contract.MaxCommentary); err != nil {
+	if err := validateMaxLen("commentary_translated", v.translated, loader.MaxCommentary); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("original", v.original, contract.MaxOriginal); err != nil {
+	if err := validateMaxLen("original", v.original, loader.MaxOriginal); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("post_ext", v.postFile.Ext, contract.MaxPostExt); err != nil {
+	if err := validateMaxLen("post_ext", v.postFile.Ext, loader.MaxPostExt); err != nil {
 		return v, err
 	}
 	return v, nil
@@ -265,10 +265,10 @@ func commentaryFromInput(plain, dtext string) string {
 	}
 	body := markup.FromDText(dtext)
 	// Converting can grow a body, so the cap applies to what is stored.
-	return firstRunes(body, contract.MaxCommentary)
+	return firstRunes(body, loader.MaxCommentary)
 }
 
-func annotationsFromInput(in []contract.NoteBox, postURL string) []models.Annotation {
+func annotationsFromInput(in []loader.NoteBox, postURL string) []models.Annotation {
 	if len(in) > maxAnnotations {
 		in = in[:maxAnnotations]
 	}

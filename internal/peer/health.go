@@ -8,8 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
 )
 
 // The connection a probe leaves a peer in; "" is a cold cache.
@@ -22,13 +23,7 @@ const (
 
 // Direct carries every call to a peer or a worker. It takes no proxy from the
 // environment, which would be handed their tokens and the images.
-var Direct = direct()
-
-func direct() *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = nil
-	return t
-}
+var Direct = pairing.DirectTransport()
 
 // A backstop for callers with an unbounded context: it must stay above every
 // per-call deadline, or it cuts off a send the peer may still commit. A
@@ -36,17 +31,15 @@ func direct() *http.Transport {
 var Client = &http.Client{
 	Transport:     Direct,
 	Timeout:       15 * time.Second,
-	CheckRedirect: noRedirect,
+	CheckRedirect: pairing.NoRedirect,
 }
 
 // SlowClient backs calls whose own deadline outlasts Client's backstop.
 var SlowClient = &http.Client{
 	Transport:     Direct,
 	Timeout:       5 * time.Minute,
-	CheckRedirect: noRedirect,
+	CheckRedirect: pairing.NoRedirect,
 }
-
-func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 // A refused request, not a sign the peer is down, so a batch skips the
 // row. It carries the peer's name: a plugin's refusal must not read as
@@ -73,16 +66,16 @@ const (
 	MinPeerAPI = 1
 )
 
-func Health(ctx context.Context, base string) (contract.Health, bool) {
+func Health(ctx context.Context, base string) (monwire.Health, bool) {
 	h, err := HealthOf(ctx, "", base, "")
 	return h, err == nil
 }
 
 // HealthOf sends token when there is one, and says why app's health is none.
 // A 200 with any body passes; every field is optional.
-func HealthOf(ctx context.Context, app, base, token string) (contract.Health, error) {
-	var h contract.Health
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/health", nil)
+func HealthOf(ctx context.Context, app, base, token string) (monwire.Health, error) {
+	var h monwire.Health
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+monwire.PathHealth, nil)
 	if err != nil {
 		return h, err
 	}
@@ -120,19 +113,9 @@ func NotifyTeardown(app, baseURL, token string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), TeardownTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/pair/remove", nil)
-	if err != nil {
-		return err
+	err := pairing.Client{Base: base, HTTP: Client}.Remove(ctx, token)
+	if se, ok := errors.AsType[*pairing.StatusError](err); ok {
+		return StatusError{Peer: app, Status: se.Line}
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := Client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	// Any 2xx: the teardown is idempotent, so a 204 has done what was asked.
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return StatusError{Peer: app, Status: resp.Status}
-	}
-	return nil
+	return err
 }

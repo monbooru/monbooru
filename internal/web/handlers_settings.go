@@ -18,18 +18,19 @@ import (
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/schedule"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/plugin"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -55,7 +56,7 @@ type settingsData struct {
 	ScheduleModes      []scheduleModeRow
 	PluginPairing      map[string]any
 	PluginRows         []pluginRowView
-	Themes             webui.ThemeCluster
+	Themes             theme.Cluster
 	DesktopProfile     bool
 	DesktopFolders     []string
 	Desktop            desktop.Integration
@@ -614,7 +615,7 @@ func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
 		s.set.Redraw()
 		if n := s.set.LeftOutBy(ignore); n > 0 {
 			msg = fmt.Sprintf("Saved. The next sync leaves out %d indexed %s. Their tags are kept.",
-				n, models.Plural(n, "image", "images"))
+				n, webui.Plural(n, "image", "images"))
 		}
 	}
 	logx.Infof("settings: ignore list updated")
@@ -833,9 +834,9 @@ func (s *Server) settingsTokenPrivilegesGet(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	descs := map[string]string{
-		config.ScopeRead:   "read - all GET endpoints",
-		config.ScopeWrite:  "write - create and modify",
-		config.ScopeDelete: "delete - destructive actions",
+		monwire.ScopeRead:   "read - all GET endpoints",
+		monwire.ScopeWrite:  "write - create and modify",
+		monwire.ScopeDelete: "delete - destructive actions",
 	}
 	s.renderTemplate(w, "webui/token_privileges_dialog", map[string]any{
 		"ID":        id,

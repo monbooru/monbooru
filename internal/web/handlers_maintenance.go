@@ -20,9 +20,9 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) pruneMissingImagesPost(w http.ResponseWriter, r *http.Request) {
@@ -45,9 +45,9 @@ func (s *Server) pruneMissingImagesPost(w http.ResponseWriter, r *http.Request) 
 			s.jobs.Update(done, total, "pruning…")
 		})
 		removed := len(res.Deleted)
-		summary := fmt.Sprintf("Removed %d missing image%s.", removed, plural(removed))
+		summary := fmt.Sprintf("Removed %d missing image%s.", removed, webui.Plural(removed, "", "s"))
 		if res.Kept > 0 {
-			summary = fmt.Sprintf("Removed %d missing image%s; kept %d whose file is still on disk.", removed, plural(removed), res.Kept)
+			summary = fmt.Sprintf("Removed %d missing image%s; kept %d whose file is still on disk.", removed, webui.Plural(removed, "", "s"), res.Kept)
 		}
 		total := len(missing) - res.Kept
 		s.jobs.Finish(err, res.Cancelled, fmt.Sprintf("prune cancelled (%d/%d removed)", removed, total), summary)
@@ -66,7 +66,7 @@ func (s *Server) pruneOrphanedThumbnailsPost(w http.ResponseWriter, r *http.Requ
 		})
 		s.jobs.Finish(err, ctx.Err() != nil,
 			fmt.Sprintf("orphan sweep cancelled (%d/%d scanned, %d removed)", processed, total, removed),
-			fmt.Sprintf("Removed %d orphaned thumbnail%s.", removed, plural(removed)))
+			fmt.Sprintf("Removed %d orphaned thumbnail%s.", removed, webui.Plural(removed, "", "s")))
 	})
 }
 
@@ -115,13 +115,13 @@ func (s *Server) emptyFoldersRemovePost(w http.ResponseWriter, r *http.Request) 
 	}
 	s.active().WaitIngests(s.jobs.Context())
 	removed := gallery.RemoveEmptyDirs(s.boundary(), paths)
-	s.jobs.Complete(fmt.Sprintf("Removed %d empty folder%s.", removed, plural(removed)))
+	s.jobs.Complete(fmt.Sprintf("Removed %d empty folder%s.", removed, webui.Plural(removed, "", "s")))
 	kept := ""
 	if n := len(paths) - removed; n > 0 {
 		kept = fmt.Sprintf(", %d no longer empty", n)
 	}
 	writeFlashOOB(w, "flash-empty-folders", "", "")
-	writeInlineFlash(w, "ok", fmt.Sprintf("Removed %d empty folder%s%s.", removed, plural(removed), kept))
+	writeInlineFlash(w, "ok", fmt.Sprintf("Removed %d empty folder%s%s.", removed, webui.Plural(removed, "", "s"), kept))
 }
 
 func (s *Server) recalcTagsPost(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +130,7 @@ func (s *Server) recalcTagsPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "err", fmt.Sprintf("Recalc partially completed (%d updated): %s", updated, err.Error()))
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Recalculated %d tag count%s.", updated, plural(int(updated))))
+	writeInlineFlash(w, "ok", fmt.Sprintf("Recalculated %d tag count%s.", updated, webui.Plural(int(updated), "", "s")))
 }
 
 func (s *Server) unusedTagsGet(w http.ResponseWriter, r *http.Request) {
@@ -162,7 +162,7 @@ func (s *Server) unusedTagsPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "ok", "No unused tags to delete.")
 		return
 	}
-	s.goJob(w, models.JobTypeTag, fmt.Sprintf("Deleting %d unused tag%s.", len(ids), plural(len(ids))), func(context.Context) {
+	s.goJob(w, models.JobTypeTag, fmt.Sprintf("Deleting %d unused tag%s.", len(ids), webui.Plural(len(ids), "", "s")), func(context.Context) {
 		s.runDeleteTagsByIDs(ids)
 	})
 }
@@ -197,7 +197,7 @@ func (s *Server) resetTagsPost(w http.ResponseWriter, r *http.Request) {
 		writeInlineFlash(w, "ok", "No tags to reset.")
 		return
 	}
-	s.goJob(w, models.JobTypeTag, fmt.Sprintf("Resetting the tags: deleting %d tag%s.", len(ids), plural(len(ids))), func(context.Context) {
+	s.goJob(w, models.JobTypeTag, fmt.Sprintf("Resetting the tags: deleting %d tag%s.", len(ids), webui.Plural(len(ids), "", "s")), func(context.Context) {
 		for _, id := range ratingAliases {
 			if err := s.tagSvc().DeleteTag(id); err != nil {
 				logx.Warnf("delete tag %d: %v", id, err)
@@ -227,10 +227,10 @@ func (s *Server) tagCategoryConflictsPost(w http.ResponseWriter, r *http.Request
 	if settled > 0 {
 		word := "more"
 		if n == 0 {
-			word = models.Plural(settled, "tag", "tags")
+			word = webui.Plural(settled, "tag", "tags")
 		}
 		more = fmt.Sprintf(` <strong>%d</strong> %s %s <a href="/tags?conflicts=distinct">marked distinct</a> and not counted.`,
-			settled, word, models.Plural(settled, "is", "are"))
+			settled, word, webui.Plural(settled, "is", "are"))
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if n == 0 {
@@ -239,14 +239,7 @@ func (s *Server) tagCategoryConflictsPost(w http.ResponseWriter, r *http.Request
 	}
 	_, _ = fmt.Fprintf(w,
 		`<div class="flash flash-ok"><strong>%d</strong> tag%s share a name across categories - <a href="/tags?conflicts=1">review them on the Tags page</a>.%s</div>`,
-		n, plural(n), more)
-}
-
-func plural(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
+		n, webui.Plural(n, "", "s"), more)
 }
 
 func (s *Server) findFoldedDuplicatesPost(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +252,7 @@ func (s *Server) findFoldedDuplicatesPost(w http.ResponseWriter, r *http.Request
 			s.jobs.Fail(err.Error())
 			return
 		}
-		s.jobs.Complete(fmt.Sprintf("Found %d folded duplicate%s.", n, plural(n)))
+		s.jobs.Complete(fmt.Sprintf("Found %d folded duplicate%s.", n, webui.Plural(n, "", "s")))
 	})
 }
 
@@ -331,9 +324,9 @@ func copiesSummary(res library.CopiesResult) string {
 		kept = append(kept, fmt.Sprintf("%d that could not be removed", failed))
 	}
 	if len(kept) == 0 {
-		return fmt.Sprintf("Removed %d duplicate path%s.", res.Removed, plural(res.Removed))
+		return fmt.Sprintf("Removed %d duplicate path%s.", res.Removed, webui.Plural(res.Removed, "", "s"))
 	}
-	return fmt.Sprintf("Removed %d duplicate path%s; kept %s.", res.Removed, plural(res.Removed), strings.Join(kept, ", "))
+	return fmt.Sprintf("Removed %d duplicate path%s; kept %s.", res.Removed, webui.Plural(res.Removed, "", "s"), strings.Join(kept, ", "))
 }
 
 func (s *Server) rebuildThumbnailsPost(w http.ResponseWriter, r *http.Request) {
@@ -366,7 +359,7 @@ func (s *Server) startRebuildThumbsJob(cx *library.Gallery) error {
 		case ctx.Err() != nil:
 			s.jobs.Complete(fmt.Sprintf("[%s] rebuild cancelled (%d/%d rebuilt%s)", cx.Name, done.rebuilt, done.total, done.failedNote()))
 		default:
-			s.jobs.Complete(fmt.Sprintf("[%s] rebuilt %d thumbnail%s%s.", cx.Name, done.rebuilt, plural(done.rebuilt), done.failedNote()))
+			s.jobs.Complete(fmt.Sprintf("[%s] rebuilt %d thumbnail%s%s.", cx.Name, done.rebuilt, webui.Plural(done.rebuilt, "", "s"), done.failedNote()))
 		}
 	}()
 	return nil
@@ -507,7 +500,7 @@ func (s *Server) turnUpgradedThumbs() {
 				turned++
 			}
 		}
-		summary := fmt.Sprintf("Turned %d %s by %s EXIF orientation", turned, models.Plural(turned, "thumbnail", "thumbnails"), models.Plural(turned, "its", "their"))
+		summary := fmt.Sprintf("Turned %d %s by %s EXIF orientation", turned, webui.Plural(turned, "thumbnail", "thumbnails"), webui.Plural(turned, "its", "their"))
 		if failed > 0 {
 			summary += fmt.Sprintf(", %d failed", failed)
 		}
@@ -532,7 +525,7 @@ func (s *Server) computeHashesPost(w http.ResponseWriter, r *http.Request) {
 		})
 		_ = s.jobs.Settle(ctx, err, fmt.Sprintf("hashes cancelled (%d phash, %d md5)", phashUpdated, sumUpdated),
 			fmt.Sprintf("Computed %d perceptual %s of %d and %d md5 digest%s of %d.",
-				phashUpdated, models.Plural(phashUpdated, "hash", "hashes"), phashed, sumUpdated, plural(sumUpdated), summed))
+				phashUpdated, webui.Plural(phashUpdated, "hash", "hashes"), phashed, sumUpdated, webui.Plural(sumUpdated, "", "s"), summed))
 	})
 }
 
@@ -543,7 +536,7 @@ func (s *Server) generateMetaTagsPost(w http.ResponseWriter, r *http.Request) {
 			s.jobs.Update(p, total, cmp.Or(msg, "Meta tags…"))
 		})
 		_ = s.jobs.Settle(ctx, err, fmt.Sprintf("meta tags cancelled (%d processed, %d updated)", processed, updated),
-			fmt.Sprintf("Derived meta tags for %d image%s; %d changed.", processed, plural(processed), updated))
+			fmt.Sprintf("Derived meta tags for %d image%s; %d changed.", processed, webui.Plural(processed, "", "s"), updated))
 	})
 }
 
@@ -559,7 +552,7 @@ func (s *Server) indexWorkflowsPost(w http.ResponseWriter, r *http.Request) {
 			return err
 		})
 		_ = s.jobs.Settle(ctx, err, fmt.Sprintf("workflow index cancelled (%d indexed)", indexed),
-			fmt.Sprintf("Indexed %d ComfyUI workflow%s.", indexed, plural(indexed)))
+			fmt.Sprintf("Indexed %d ComfyUI workflow%s.", indexed, webui.Plural(indexed, "", "s")))
 	})
 }
 
@@ -569,8 +562,8 @@ func (s *Server) removeMetaTagsPost(w http.ResponseWriter, r *http.Request) {
 		processed, removed, err := gallery.RemoveMetaTags(ctx, active.Handle, func(p, total int, msg string) {
 			s.jobs.Update(p, total, cmp.Or(msg, "Meta tags…"))
 		})
-		_ = s.jobs.Settle(ctx, err, fmt.Sprintf("removal cancelled (%d image%s, %d tag%s removed)", processed, plural(processed), removed, plural(removed)),
-			fmt.Sprintf("Removed %d generated tag%s from %d image%s.", removed, plural(removed), processed, plural(processed)))
+		_ = s.jobs.Settle(ctx, err, fmt.Sprintf("removal cancelled (%d image%s, %d tag%s removed)", processed, webui.Plural(processed, "", "s"), removed, webui.Plural(removed, "", "s")),
+			fmt.Sprintf("Removed %d generated tag%s from %d image%s.", removed, webui.Plural(removed, "", "s"), processed, webui.Plural(processed, "", "s")))
 	})
 }
 
@@ -734,6 +727,6 @@ func (s *Server) reExtractMetadataPost(w http.ResponseWriter, r *http.Request) {
 				logx.Debugf("re-extract meta tags %d: %v", img.ID, err)
 			}
 		}
-		s.jobs.Complete(fmt.Sprintf("Re-extracted metadata for %d image%s (%d updated).", processed, plural(processed), updated))
+		s.jobs.Complete(fmt.Sprintf("Re-extracted metadata for %d image%s (%d updated).", processed, webui.Plural(processed, "", "s"), updated))
 	})
 }

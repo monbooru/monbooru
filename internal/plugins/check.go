@@ -11,8 +11,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
-
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // Check reads a plugin's folder as discovery does and says what this

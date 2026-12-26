@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
 )
 
 func freePeers() *Peers { return NewPeers(func() string { return "" }, make(chan struct{})) }

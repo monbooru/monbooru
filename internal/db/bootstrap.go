@@ -2,12 +2,11 @@ package db
 
 import (
 	"database/sql"
+	_ "embed"
 	"fmt"
 	"time"
 
-	_ "embed"
-
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 // Bootstrap runs every step on every boot, so each must be idempotent.

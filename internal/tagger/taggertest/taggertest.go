@@ -10,14 +10,15 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 // Worker is a fake monworker holding one tagger per name, each taking
 // 8 px frames, which scores every one of its labels 0.9 on each frame.
 type Worker struct {
-	fake *worker.Fake
+	fake *workertest.Fake
 	// stop releases the blocked calls when the test ends, ahead of the
 	// server's close, which waits for them.
 	stop    chan struct{}
@@ -56,7 +57,7 @@ func UsePool(t testing.TB, taggers map[string][]string, defs ...tagger.WorkerDef
 }
 
 func newWorker(t testing.TB, taggers map[string][]string) *Worker {
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Name: "fake", Slots: 2}, Labels: map[string]worker.Labels{}}
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Name: "fake", Slots: 2}, Labels: map[string]worker.Labels{}}
 	for name, labels := range taggers {
 		etag := fmt.Sprintf("%q", t.Name()+"/"+name+fmt.Sprint(labels))
 		f.Models = append(f.Models, worker.Model{
@@ -140,7 +141,7 @@ func (w *Worker) Calls() int {
 
 // Fake is the worker behind w, for a test to change what it holds under
 // its Mu; Refresh then makes the pool read it again.
-func (w *Worker) Fake() *worker.Fake { return w.fake }
+func (w *Worker) Fake() *workertest.Fake { return w.fake }
 
 func (w *Worker) Refresh() {
 	p := tagger.CurrentPool()
@@ -160,10 +161,10 @@ func (w *Worker) AddUpscaler(name string, scale int) {
 
 // Upscales is each upscale the worker took and still has, its request and
 // progress.
-func (w *Worker) Upscales() []worker.FakeUpscale {
+func (w *Worker) Upscales() []workertest.FakeUpscale {
 	w.fake.Mu.Lock()
 	defer w.fake.Mu.Unlock()
-	out := make([]worker.FakeUpscale, len(w.fake.Upscales))
+	out := make([]workertest.FakeUpscale, len(w.fake.Upscales))
 	for i, u := range w.fake.Upscales {
 		out[i] = *u
 	}

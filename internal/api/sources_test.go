@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
 )
 
 func TestDeleteSource_TakesOffWhatItAloneHeld(t *testing.T) {

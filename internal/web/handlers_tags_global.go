@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/globaltags"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/webui"
 )
 
 type globalTagState struct {
@@ -178,12 +179,12 @@ func (s *Server) makeTagsGlobalPost(w http.ResponseWriter, r *http.Request) {
 		rep, skipped, err := globaltags.MakeGlobal(ctx, sides, from, ids, merge)
 		summary := ""
 		if rep != nil {
-			summary = fmt.Sprintf("Made %d tag%s global", len(rep.Global), plural(len(rep.Global)))
+			summary = fmt.Sprintf("Made %d tag%s global", len(rep.Global), webui.Plural(len(rep.Global), "", "s"))
 			if n := len(rep.ComesAlong); n > 0 {
 				summary += fmt.Sprintf(", %d of them implied", n)
 			}
 			if n := localTags(rep.Local); n > 0 {
-				summary += fmt.Sprintf("; %d %s local", n, models.Plural(n, "stays", "stay"))
+				summary += fmt.Sprintf("; %d %s local", n, webui.Plural(n, "stays", "stay"))
 			}
 			summary += "." + skippedGlobal(skipped)
 		}
@@ -253,7 +254,7 @@ func globalCounts(c globaltags.Counts) string {
 	var parts []string
 	add := func(n int, one, many string) {
 		if n > 0 {
-			parts = append(parts, strconv.Itoa(n)+" "+models.Plural(n, one, many))
+			parts = append(parts, strconv.Itoa(n)+" "+webui.Plural(n, one, many))
 		}
 	}
 	add(c.Tags, "tag", "tags")
@@ -265,7 +266,7 @@ func globalCounts(c globaltags.Counts) string {
 		if out != "" {
 			out += ", and "
 		}
-		out += strconv.Itoa(c.Merged) + " " + models.Plural(c.Merged, "tag", "tags") + " merged"
+		out += strconv.Itoa(c.Merged) + " " + webui.Plural(c.Merged, "tag", "tags") + " merged"
 	}
 	return out
 }

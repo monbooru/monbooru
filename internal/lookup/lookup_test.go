@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestNextDueWalksTheLadder(t *testing.T) {
@@ -15,13 +15,13 @@ func TestNextDueWalksTheLadder(t *testing.T) {
 		want     time.Duration
 		ok       bool
 	}{
-		{contract.LookupPTR, 1, week, true},
-		{contract.LookupPTR, 2, 2 * week, true},
-		{contract.LookupPTR, 3, 4 * week, true},
-		{contract.LookupPTR, 9, 4 * week, true},
-		{contract.LookupBooru, 1, week, true},
-		{contract.LookupBooru, 2, 2 * week, true},
-		{contract.LookupBooru, 5, 16 * week, true},
+		{loader.LookupPTR, 1, week, true},
+		{loader.LookupPTR, 2, 2 * week, true},
+		{loader.LookupPTR, 3, 4 * week, true},
+		{loader.LookupPTR, 9, 4 * week, true},
+		{loader.LookupBooru, 1, week, true},
+		{loader.LookupBooru, 2, 2 * week, true},
+		{loader.LookupBooru, 5, 16 * week, true},
 	} {
 		got, ok := NextDue(now, tc.backend, tc.attempts)
 		if ok != tc.ok {
@@ -36,7 +36,7 @@ func TestNextDueWalksTheLadder(t *testing.T) {
 
 func TestBooruLadderGivesUp(t *testing.T) {
 	now := time.Now()
-	if _, ok := NextDue(now, contract.LookupBooru, BooruMaxAttempts); ok {
+	if _, ok := NextDue(now, loader.LookupBooru, BooruMaxAttempts); ok {
 		t.Errorf("the online ladder should stop at %d misses", BooruMaxAttempts)
 	}
 	var total time.Duration
@@ -52,7 +52,7 @@ func TestDueClausePTRGatesOnTheCursor(t *testing.T) {
 	PTRCursor.Store(0)
 	t.Cleanup(func() { PTRCursor.Store(0) })
 
-	cold, args := DueClause(contract.LookupPTR, time.Now())
+	cold, args := DueClause(loader.LookupPTR, time.Now())
 	if len(args) != 2 {
 		t.Errorf("cold-cursor args = %v, want just the backend and the time gate", args)
 	}
@@ -61,7 +61,7 @@ func TestDueClausePTRGatesOnTheCursor(t *testing.T) {
 	}
 
 	PTRCursor.Store(4812)
-	warm, args := DueClause(contract.LookupPTR, time.Now())
+	warm, args := DueClause(loader.LookupPTR, time.Now())
 	if len(args) != 3 || args[2] != int64(4812) {
 		t.Errorf("warm-cursor args = %v, want the cursor bound last", args)
 	}
@@ -69,7 +69,7 @@ func TestDueClausePTRGatesOnTheCursor(t *testing.T) {
 		t.Error("a known cursor should add the index gate to the clause")
 	}
 
-	if _, args := DueClause(contract.LookupBooru, time.Now()); len(args) != 2 {
+	if _, args := DueClause(loader.LookupBooru, time.Now()); len(args) != 2 {
 		t.Errorf("booru args = %v, want no cursor gate", args)
 	}
 }

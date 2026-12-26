@@ -13,9 +13,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
 )
 
 // Deeper chains render at this level: the column is too narrow for more.

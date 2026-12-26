@@ -18,7 +18,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestBatchDelete_TakesASelectionPastTheFormParameterCap(t *testing.T) {
@@ -292,8 +292,8 @@ func TestBatchLookup_PTRFirstThenOnline(t *testing.T) {
 		t.Errorf("summary = %q, want %q", summary, want)
 	}
 	rows, _ := lookup.ForImage(srv.active().DB, 2)
-	if rows[contract.LookupBooru].QueuedAt.IsZero() {
-		t.Errorf("image 2 booru row = %+v, want the enqueue recorded in flight", rows[contract.LookupBooru])
+	if rows[loader.LookupBooru].QueuedAt.IsZero() {
+		t.Errorf("image 2 booru row = %+v, want the enqueue recorded in flight", rows[loader.LookupBooru])
 	}
 }
 

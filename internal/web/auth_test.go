@@ -13,7 +13,8 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -565,7 +566,7 @@ func TestPairedTokenPrivilegesLocked(t *testing.T) {
 	srv := newTestServer(t)
 	tok := pairPeer(srv, "monloader")
 
-	form := url.Values{"scope": {config.ScopeRead}}
+	form := url.Values{"scope": {monwire.ScopeRead}}
 	req := httptest.NewRequest("POST", "/settings/auth/tokens/"+tok.ID+"/privileges", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.SetPathValue("id", tok.ID)
@@ -583,7 +584,7 @@ func wantBooruURL(srv *Server, tok apitoken.Token) string {
 }
 
 func newBooruEndpointToken() apitoken.Token {
-	tok, _ := apitoken.New(booruTokenName, []string{config.ScopeRead})
+	tok, _ := apitoken.New(booruTokenName, []string{monwire.ScopeRead})
 	tok.Class = api.BooruClass
 	return tok
 }
@@ -645,7 +646,7 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	wantIn(t, body, "endpoint created. Turn on the galleries to share.")
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Turn a gallery on, then add its address as a Danbooru site")
 	tok := srv.cfg.Auth.Tokens.ByClass(api.BooruClass)
-	if tok == nil || len(tok.Scopes) != 1 || !tok.HasScope(config.ScopeRead) {
+	if tok == nil || len(tok.Scopes) != 1 || !tok.HasScope(monwire.ScopeRead) {
 		t.Fatalf("the endpoint's token = %+v, want one locked to read", tok)
 	}
 
@@ -666,7 +667,7 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 func TestRemovingTheBooruEndpointRevokesItsToken(t *testing.T) {
 	srv := newTestServer(t)
 	tok := newBooruEndpointToken()
-	reader, _ := apitoken.New("reader", []string{config.ScopeRead})
+	reader, _ := apitoken.New("reader", []string{monwire.ScopeRead})
 	setTokens(srv, []apitoken.Token{reader, tok})
 	shareBooruGalleries(srv)
 	block := httptest.NewRecorder()
@@ -696,7 +697,7 @@ func TestBooruEndpointTokenPrivilegesLocked(t *testing.T) {
 	srv.settingsTokenPrivilegesGet(w, req)
 	wantIn(t, w.Body.String(), "Managed by the Danbooru compatible endpoint.")
 
-	body := setTokenScopes(t, srv, tok.ID, config.ScopeRead, config.ScopeWrite)
+	body := setTokenScopes(t, srv, tok.ID, monwire.ScopeRead, monwire.ScopeWrite)
 	wantIn(t, body, "managed by the Danbooru compatible endpoint")
 	if got := srv.cfg.Auth.Tokens.ByID(tok.ID).Scopes; len(got) != 1 {
 		t.Errorf("scopes = %v, want read only", got)

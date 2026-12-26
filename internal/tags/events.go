@@ -4,7 +4,7 @@ import (
 	"database/sql"
 
 	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // quiet is s for an operation on a tag, which logs itself once in place of

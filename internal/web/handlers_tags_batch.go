@@ -10,8 +10,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 // Capped at three: the job summary is one line and the only place they show.
@@ -165,7 +166,7 @@ func (s *Server) runBatchTagCategory(ids []int64, catID int64, merge, keep bool)
 		return true, nil
 	})
 
-	summary := fmt.Sprintf("moved %d tag%s", changed-mergedCount, plural(changed-mergedCount))
+	summary := fmt.Sprintf("moved %d tag%s", changed-mergedCount, webui.Plural(changed-mergedCount, "", "s"))
 	if mergedCount > 0 {
 		summary += fmt.Sprintf(", merged %d", mergedCount)
 	}
@@ -201,7 +202,7 @@ func (s *Server) runBatchTagAlias(ids []int64, canonID int64) {
 		return true, nil
 	})
 
-	summary := skippedSuffix(fmt.Sprintf("aliased %d tag%s to %s", aliased, plural(aliased), s.qualifiedTagName(canonID)), skipped)
+	summary := skippedSuffix(fmt.Sprintf("aliased %d tag%s to %s", aliased, webui.Plural(aliased, "", "s"), s.qualifiedTagName(canonID)), skipped)
 	s.finishTagScopeJob(aliased, reasons, cancelled, "alias", summary)
 }
 
@@ -220,7 +221,7 @@ func (s *Server) runMergeFolded(ids []int64) {
 	for _, e := range res.Refused {
 		reasons.add(e)
 	}
-	summary := skippedSuffix(fmt.Sprintf("merged %d folded tag%s", res.Merged, plural(res.Merged)), res.Skipped)
+	summary := skippedSuffix(fmt.Sprintf("merged %d folded tag%s", res.Merged, webui.Plural(res.Merged, "", "s")), res.Skipped)
 	s.finishTagScopeJob(res.Merged, reasons, res.Cancelled, "folded merge", summary)
 }
 
@@ -351,7 +352,7 @@ func (s *Server) runBatchTagImply(ids, targetIDs []int64, remove bool) {
 	if remove {
 		noun = "removed"
 	}
-	summary := fmt.Sprintf("%s %d implication%s of %s", noun, edges-reapplied, plural(edges-reapplied), strings.Join(names, ", "))
+	summary := fmt.Sprintf("%s %d implication%s of %s", noun, edges-reapplied, webui.Plural(edges-reapplied, "", "s"), strings.Join(names, ", "))
 	if reapplied > 0 {
 		summary += fmt.Sprintf(", re-applied %d", reapplied)
 	}
@@ -529,7 +530,7 @@ func (s *Server) runBatchTagClean(ids []int64, chars string) {
 		}
 		return true, nil
 	})
-	summary := fmt.Sprintf("renamed %d tag%s, merged %d", renamed, plural(renamed), merged)
+	summary := fmt.Sprintf("renamed %d tag%s, merged %d", renamed, webui.Plural(renamed, "", "s"), merged)
 	s.finishTagScopeJob(changed, reasons, cancelled, "name cleanup", skippedSuffix(summary, skipped))
 }
 
@@ -552,7 +553,7 @@ func (s *Server) batchTagDistinctPost(w http.ResponseWriter, r *http.Request) {
 			flashHeaderErr(w, http.StatusBadRequest, "None of the selected tags is marked distinct.")
 			return
 		}
-		hxDone(w, r, fmt.Sprintf("Unmarked %d distinct pair%s.", n, plural(n)), "", "/tags")
+		hxDone(w, r, fmt.Sprintf("Unmarked %d distinct pair%s.", n, webui.Plural(n, "", "s")), "", "/tags")
 		return
 	}
 	marked, skipped, err := s.tagSvc().MarkDistinct(ids)
@@ -568,9 +569,9 @@ func (s *Server) batchTagDistinctPost(w http.ResponseWriter, r *http.Request) {
 		flashHeaderErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	msg := fmt.Sprintf("Marked %d pair%s distinct.", marked, plural(marked))
+	msg := fmt.Sprintf("Marked %d pair%s distinct.", marked, webui.Plural(marked, "", "s"))
 	if skipped > 0 {
-		msg += fmt.Sprintf(" Skipped %d tag%s with no same-name tag selected.", skipped, plural(skipped))
+		msg += fmt.Sprintf(" Skipped %d tag%s with no same-name tag selected.", skipped, webui.Plural(skipped, "", "s"))
 	}
 	hxDone(w, r, msg, "", "/tags")
 }

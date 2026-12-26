@@ -18,8 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
 )
 
 func seedHash(b []byte) string {
@@ -191,7 +192,7 @@ func TestSeedThemesDirMovesAnUntouchedCopyToTheAppsLightArt(t *testing.T) {
 	record := func(logo string) {
 		mustWriteFile(t, filepath.Join(light, "logo.png"), []byte(logo), 0o644)
 		mustWriteFile(t, filepath.Join(light, "favicon.png"), []byte(oldIcon), 0o644)
-		mustWriteFile(t, filepath.Join(light, webui.SeedFile), []byte(seedHash(sheet)+"  theme.css\n"+seedHash([]byte(oldIcon))+"  favicon.png\n"+seedHash([]byte(oldLogo))+"  logo.png\n"), 0o644)
+		mustWriteFile(t, filepath.Join(light, theme.SeedFile), []byte(seedHash(sheet)+"  theme.css\n"+seedHash([]byte(oldIcon))+"  favicon.png\n"+seedHash([]byte(oldLogo))+"  logo.png\n"), 0o644)
 	}
 	srv.cfg.Server.Theme = "light"
 
@@ -660,7 +661,7 @@ func TestTheStylesheetReadsNoThemeVariableAsAURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lines := webui.ThemeVarsAsURL(string(css)); len(lines) != 0 {
+	if lines := theme.VarsAsURL(string(css)); len(lines) != 0 {
 		t.Errorf("main.css reads a theme variable where a browser fetches or prints it, lines %v", lines)
 	}
 }

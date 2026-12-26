@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // The launch line stays off PluginConfig and out of monbooru.toml, so a
@@ -44,13 +44,13 @@ func EnsureDir(dir string) {
 // has one is kept: only discovery and Enable ask.
 func ReserveName(name string) (string, bool) {
 	lower := strings.ToLower(name)
-	if lower == contract.AppMonloader {
+	if lower == monwire.AppMonloader {
 		return "the name belongs to the companion", true
 	}
 	if err := config.ValidatePluginName(name); err != nil {
 		return err.Error(), true
 	}
-	if contract.ReservedPluginName(lower) {
+	if plugin.ReservedName(lower) {
 		return fmt.Sprintf("plugin name %q is one of monbooru's own tag sources", name), true
 	}
 	return "", false

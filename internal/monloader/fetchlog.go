@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 type FetchEntry struct {
@@ -88,8 +88,8 @@ func (f *FetchLog) Clear(gallery string, id int64) {
 // SplitTrail parts a lookup trail into the PTR's entries and the online
 // backends', each in trail order.
 func SplitTrail(trail string) (ptr, online []string) {
-	for _, entry := range strings.Split(trail, contract.TrailSeparator) {
-		if strings.HasPrefix(entry, contract.TrailPTR+":") {
+	for _, entry := range strings.Split(trail, loader.TrailSeparator) {
+		if strings.HasPrefix(entry, loader.TrailPTR+":") {
 			ptr = append(ptr, entry)
 		} else {
 			online = append(online, entry)
@@ -99,8 +99,8 @@ func SplitTrail(trail string) (ptr, online []string) {
 }
 
 func SimilarityRan(trail string) bool {
-	return slices.ContainsFunc(strings.Split(trail, contract.TrailSeparator), func(entry string) bool {
+	return slices.ContainsFunc(strings.Split(trail, loader.TrailSeparator), func(entry string) bool {
 		name, reason, ok := strings.Cut(entry, ": ")
-		return ok && (name == contract.TrailIQDB || name == contract.TrailSauceNAO) && !strings.HasPrefix(reason, contract.TrailSkipped)
+		return ok && (name == loader.TrailIQDB || name == loader.TrailSauceNAO) && !strings.HasPrefix(reason, loader.TrailSkipped)
 	})
 }

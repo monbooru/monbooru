@@ -12,7 +12,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestPromoteCanonical_MissingFileFlashesForHTMX(t *testing.T) {
@@ -130,7 +130,7 @@ func TestTextLimitsCountCharactersNotBytes(t *testing.T) {
 		extra       url.Values
 	}{
 		{"/note", "note", maxImageNoteLen, nil},
-		{"/commentary/set", "commentary", contract.MaxCommentary, url.Values{"site": {"danbooru"}}},
+		{"/commentary/set", "commentary", loader.MaxCommentary, url.Values{"site": {"danbooru"}}},
 		{"/annotations/set", "body", maxAnnotationBodyLen, url.Values{"x": {"1"}, "y": {"1"}, "w": {"5"}, "h": {"5"}}},
 	} {
 		post := func(n int) *httptest.ResponseRecorder {
@@ -162,31 +162,31 @@ func TestLabelLimitsCountCharactersNotBytes(t *testing.T) {
 		max  int
 		post func(n int) *httptest.ResponseRecorder
 	}{
-		{"source label", contract.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
+		{"source label", loader.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/sources/set", url.Values{"site": {kanji(n)}})
 		}},
-		{"source url", contract.MaxURL, func(n int) *httptest.ResponseRecorder {
+		{"source url", loader.MaxURL, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/sources/set", url.Values{"url": {prefix + kanji(n-len(prefix))}})
 		}},
-		{"source post id", contract.MaxPostID, func(n int) *httptest.ResponseRecorder {
+		{"source post id", loader.MaxPostID, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/sources/set", url.Values{"site": {"danbooru"}, "post_id": {kanji(n)}})
 		}},
-		{"collection", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"collection", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/collections/set", url.Values{"collection": {kanji(n)}})
 		}},
-		{"batch collection", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"batch collection", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/internal/batch-collection", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "collection": {kanji(n)}})
 		}},
-		{"batch source label", contract.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
+		{"batch source label", loader.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/internal/batch-source", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "site": {kanji(n)}})
 		}},
-		{"batch source url", contract.MaxURL, func(n int) *httptest.ResponseRecorder {
+		{"batch source url", loader.MaxURL, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/internal/batch-source", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "url": {prefix + kanji(n-len(prefix))}})
 		}},
-		{"collection rename", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"collection rename", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/collections/rename", url.Values{"prev": {"Old"}, "name": {kanji(n)}})
 		}},
-		{"generate collection", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"generate collection", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/images/"+strconv.FormatInt(manga, 10)+"/generate-collection", url.Values{"collection": {kanji(n)}})
 		}},
 	} {

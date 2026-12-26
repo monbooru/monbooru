@@ -10,7 +10,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestFieldWrites_DropTheCachedSearches(t *testing.T) {
@@ -21,7 +21,7 @@ func TestFieldWrites_DropTheCachedSearches(t *testing.T) {
 		"ToggleFlag":         func() error { _, err := cx.ToggleFlag(id, gallery.FlagFavorited); return err },
 		"ToggleFlags":        func() error { return cx.ToggleFlags([]int64{id}, gallery.FlagInbox) },
 		"SetFlag":            func() error { return cx.SetFlag([]int64{id}, gallery.FlagFavorited, true) },
-		"SetScheduledLookup": func() error { return cx.SetScheduledLookup([]int64{id}, []string{contract.LookupPTR}, false) },
+		"SetScheduledLookup": func() error { return cx.SetScheduledLookup([]int64{id}, []string{loader.LookupPTR}, false) },
 		"SetDimensions":      func() error { return cx.SetDimensions(context.Background(), id, 4, 3) },
 	} {
 		cx.cache.Seed(q, []int64{id})

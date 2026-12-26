@@ -433,10 +433,3 @@ func ScanImageRow(row RowScanner) (Image, error) {
 	img.IngestedAt, _ = time.Parse(time.RFC3339, ingestedAt)
 	return img, nil
 }
-
-func Plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}

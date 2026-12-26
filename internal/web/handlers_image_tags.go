@@ -14,8 +14,9 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type catTag struct {
@@ -359,9 +360,9 @@ func droppedSourceMsg(source string, covered, removed int) string {
 	case removed == covered:
 		return removedTagsMsg(removed)
 	case removed == 0:
-		return fmt.Sprintf("dropped %s from %d tag%s", source, covered, plural(covered))
+		return fmt.Sprintf("dropped %s from %d tag%s", source, covered, webui.Plural(covered, "", "s"))
 	default:
-		return fmt.Sprintf("dropped %s from %d tag%s, %d removed", source, covered, plural(covered), removed)
+		return fmt.Sprintf("dropped %s from %d tag%s, %d removed", source, covered, webui.Plural(covered, "", "s"), removed)
 	}
 }
 
@@ -387,7 +388,7 @@ func removedTagsMsg(removed int) string {
 	if removed == 0 {
 		return ""
 	}
-	return fmt.Sprintf("removed %d tag%s", removed, plural(removed))
+	return fmt.Sprintf("removed %d tag%s", removed, webui.Plural(removed, "", "s"))
 }
 
 func (s *Server) removeImageTagsHandler(w http.ResponseWriter, r *http.Request, remove func(int64) (int, error)) {

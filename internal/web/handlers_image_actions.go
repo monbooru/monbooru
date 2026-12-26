@@ -19,9 +19,9 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/upgrade"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 func (s *Server) ratingCeilingPost(w http.ResponseWriter, r *http.Request) {
@@ -221,13 +221,13 @@ func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
 		externalErr(w, r, "source label or url required", http.StatusBadRequest)
 		return
 	}
-	if utf8.RuneCountInString(site) > contract.MaxSourceLabel {
-		externalErr(w, r, fmt.Sprintf("source too long (max %d chars)", contract.MaxSourceLabel), http.StatusBadRequest)
+	if utf8.RuneCountInString(site) > loader.MaxSourceLabel {
+		externalErr(w, r, fmt.Sprintf("source too long (max %d chars)", loader.MaxSourceLabel), http.StatusBadRequest)
 		return
 	}
 	if url != "" {
-		if utf8.RuneCountInString(url) > contract.MaxURL {
-			externalErr(w, r, fmt.Sprintf("url too long (max %d chars)", contract.MaxURL), http.StatusBadRequest)
+		if utf8.RuneCountInString(url) > loader.MaxURL {
+			externalErr(w, r, fmt.Sprintf("url too long (max %d chars)", loader.MaxURL), http.StatusBadRequest)
 			return
 		}
 		if !gallery.ValidExternalURL(url) {
@@ -236,8 +236,8 @@ func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	postID := strings.TrimSpace(r.FormValue("post_id"))
-	if utf8.RuneCountInString(postID) > contract.MaxPostID {
-		externalErr(w, r, fmt.Sprintf("post id too long (max %d chars)", contract.MaxPostID), http.StatusBadRequest)
+	if utf8.RuneCountInString(postID) > loader.MaxPostID {
+		externalErr(w, r, fmt.Sprintf("post id too long (max %d chars)", loader.MaxPostID), http.StatusBadRequest)
 		return
 	}
 	prevSite := strings.TrimSpace(r.FormValue("prev_site"))
@@ -317,7 +317,7 @@ func (s *Server) lookupImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	backend := r.FormValue("backend")
-	if backend != contract.LookupAll && backend != contract.LookupPTR && backend != contract.LookupBooru {
+	if backend != loader.LookupAll && backend != loader.LookupPTR && backend != loader.LookupBooru {
 		externalErr(w, r, "unknown lookup backend", http.StatusBadRequest)
 		return
 	}
@@ -477,7 +477,7 @@ func (s *Server) setSourceText(w http.ResponseWriter, r *http.Request, field, la
 }
 
 func (s *Server) setSourceCommentary(w http.ResponseWriter, r *http.Request) {
-	s.setSourceText(w, r, "commentary", "commentary", contract.MaxCommentary, "Commentary updated.", gallery.SetSourceCommentary)
+	s.setSourceText(w, r, "commentary", "commentary", loader.MaxCommentary, "Commentary updated.", gallery.SetSourceCommentary)
 }
 
 func (s *Server) removeSourceCommentary(w http.ResponseWriter, r *http.Request) {
@@ -487,7 +487,7 @@ func (s *Server) removeSourceCommentary(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) setSourceTranslation(w http.ResponseWriter, r *http.Request) {
-	s.setSourceText(w, r, "commentary_translated", "translation", contract.MaxCommentary, "Translation updated.", gallery.SetSourceCommentaryTranslated)
+	s.setSourceText(w, r, "commentary_translated", "translation", loader.MaxCommentary, "Translation updated.", gallery.SetSourceCommentaryTranslated)
 }
 
 func (s *Server) removeSourceTranslation(w http.ResponseWriter, r *http.Request) {
@@ -498,7 +498,7 @@ func (s *Server) removeSourceTranslation(w http.ResponseWriter, r *http.Request)
 
 // Freeform, no URL check: a booru declares it as lines of URLs or plain text.
 func (s *Server) setSourceOriginal(w http.ResponseWriter, r *http.Request) {
-	s.setSourceText(w, r, "original", "original source", contract.MaxOriginal, "Original source updated.", gallery.SetSourceOriginal)
+	s.setSourceText(w, r, "original", "original source", loader.MaxOriginal, "Original source updated.", gallery.SetSourceOriginal)
 }
 
 func (s *Server) removeSourceOriginal(w http.ResponseWriter, r *http.Request) {
@@ -597,8 +597,8 @@ func (s *Server) setCollection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if utf8.RuneCountInString(name) > contract.MaxCollection {
-		externalErr(w, r, fmt.Sprintf("collection too long (max %d chars)", contract.MaxCollection), http.StatusBadRequest)
+	if utf8.RuneCountInString(name) > loader.MaxCollection {
+		externalErr(w, r, fmt.Sprintf("collection too long (max %d chars)", loader.MaxCollection), http.StatusBadRequest)
 		return
 	}
 	var order *int

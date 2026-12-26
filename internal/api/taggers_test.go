@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestListTaggers_AConfiguredTaggerWithNoModelDoesNotApply(t *testing.T) {
@@ -122,9 +123,9 @@ func TestTaggerRulesServeTheMappingsASetMayHold(t *testing.T) {
 
 	w := env.do("GET", "/api/v1/tagger/rules")
 	mustCode(t, w, http.StatusOK)
-	var got contract.TaggerRules
+	var got loader.TaggerRules
 	mustDecode(t, w, &got)
-	want := []contract.TaggerRule{
+	want := []loader.TaggerRule{
 		{Tagger: "wd-swinv2", Label: "jacket", Category: "general", Name: "jacket_set"},
 		{Tagger: "wd-swinv2", Label: "monochrome", Category: "meta"},
 		{Tagger: "wd-swinv2", Label: "simple_background"},
@@ -145,8 +146,8 @@ func TestTaggerRulesAreAnEmptyListWithoutMappings(t *testing.T) {
 }
 
 func TestTaggerRulesTakeAReadToken(t *testing.T) {
-	wantCode(t, scopedRequest(t, []string{config.ScopeRead}, "GET", "/api/v1/tagger/rules", ""), http.StatusOK)
-	w := scopedRequest(t, []string{config.ScopeWrite}, "GET", "/api/v1/tagger/rules", "")
+	wantCode(t, scopedRequest(t, []string{monwire.ScopeRead}, "GET", "/api/v1/tagger/rules", ""), http.StatusOK)
+	w := scopedRequest(t, []string{monwire.ScopeWrite}, "GET", "/api/v1/tagger/rules", "")
 	wantCode(t, w, http.StatusForbidden)
 	wantIn(t, w.Body.String(), "insufficient_scope")
 	req := httptest.NewRequest("GET", "/api/v1/tagger/rules", nil)

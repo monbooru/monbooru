@@ -10,9 +10,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
@@ -254,7 +255,7 @@ func taggerOrder(body string) []string {
 func TestTheTaggerTableListsTheInstalledOnesAloneWithMonloader(t *testing.T) {
 	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
 		Models: []worker.Model{{Name: "joytag", Kind: worker.KindTagger, Digest: "a", Ready: true}}}
 	for _, name := range []string{"wd-swinv2", "animetimm-eva02", "joytag"} {
 		e := worker.CatalogEntry{Name: name, Description: name + " tagger"}
@@ -289,7 +290,7 @@ func TestTheTaggerTableListsTheInstalledOnesAloneWithMonloader(t *testing.T) {
 
 func TestATaggerOnTheWorkersLegacyFilesIsMarked(t *testing.T) {
 	srv := newTestServer(t)
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.2.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: "v1.2.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
 		Models:  []worker.Model{{Name: "joytag", Kind: worker.KindTagger, Digest: "a", Ready: true}, {Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "b", Ready: true}},
 		Catalog: []worker.CatalogEntry{{Name: "joytag", Legacy: true}, {Name: "wd-swinv2"}}}
 	w := httptest.NewServer(f)
@@ -313,7 +314,7 @@ func TestATaggerRowReadsEveryWorkersCopy(t *testing.T) {
 		if !ready {
 			m.Reason = "missing tags.csv"
 		}
-		f := &worker.Fake{Token: "tok", Info: worker.Info{Version: version, Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+		f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: version, Provider: "cpu", Slots: 1, ModelsDir: "/models"},
 			Models:  []worker.Model{m},
 			Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Legacy: legacy, Description: desc, Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size}}}}}
 		w := httptest.NewServer(f)

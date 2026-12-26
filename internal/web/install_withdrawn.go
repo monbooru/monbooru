@@ -9,14 +9,14 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
 )
 
-var registryKey = manifest.Key
+var registryKey = registry.Key
 
 func (s *Server) turnOffWithdrawn() {
 	for _, p := range s.effectivePlugins() {
@@ -58,7 +58,7 @@ func (s *Server) passManifest(ctx context.Context) {
 	signed, at := s.signed.Kept()
 	var wg sync.WaitGroup
 	for _, v := range tagger.CurrentPool().Workers() {
-		if state := installWorkerState(v); state != contract.WorkerOnline {
+		if state := installWorkerState(v); state != install.WorkerOnline {
 			logx.Infof("install: the registry's manifest waits for %s, %s", v.Name, state)
 			continue
 		}
@@ -74,12 +74,12 @@ func (s *Server) passKept(name string) {
 	}
 }
 
-func (s *Server) passTo(ctx context.Context, name string, signed manifest.Signed, at time.Time) {
+func (s *Server) passTo(ctx context.Context, name string, signed registry.Signed, at time.Time) {
 	client, ok := tagger.CurrentPool().InstallClient(name)
 	if !ok || !s.passing(name, at) {
 		return
 	}
-	data, err := json.Marshal(manifest.Bundle{Signed: signed, Files: map[string][]byte{}})
+	data, err := json.Marshal(registry.Bundle{Signed: signed, Files: map[string][]byte{}})
 	if err != nil {
 		logx.Warnf("install: %v", err)
 		return

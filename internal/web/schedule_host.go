@@ -7,7 +7,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 type schedHost struct{ s *Server }

@@ -10,17 +10,17 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
 )
 
 // The bind address is no condition: Restart must survive the wizard's network
 // choice. Callers 404 to hide it.
 func (s *Server) desktopLocal(r *http.Request) bool {
-	return s.desktop && desktop.LocalRequest(r)
+	return s.desktop && session.LocalRequest(r)
 }
 
 const maxBrowseEntries = 500

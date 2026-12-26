@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 // InstallClient calls the named worker with no overall time limit: a model

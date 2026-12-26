@@ -8,10 +8,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
 )
 
 // The name the endpoint's token shows in API Tokens.
@@ -90,10 +90,10 @@ func (s *Server) booruEndpoints(r *http.Request) booruEndpointsView {
 		v.Addresses = append(v.Addresses, booruAddress{Gallery: g.Name, URL: origin + api.BooruPath(g.Name, api.BooruKey(tok.TokenHash, g.Name)), On: g.Booru})
 	}
 	switch {
-	case desktop.IsLoopbackAddr(c.Server.BindAddress):
+	case session.IsLoopbackAddr(c.Server.BindAddress):
 		v.Unreachable = "monbooru only answers this computer, so a phone cannot reach these addresses. " +
 			"Set server.bind_address to 0.0.0.0 with its port (MONBOORU_SERVER_BIND_ADDRESS) and restart."
-	case desktop.IsLoopbackAddr(r.Host):
+	case session.IsLoopbackAddr(r.Host):
 		v.Unreachable = "These addresses use localhost, which a phone cannot reach. " +
 			"Open Settings from this computer's network address to get ones that work."
 	}
@@ -125,7 +125,7 @@ var errBooruEndpointExists = errors.New("the Danbooru compatible endpoint alread
 // The endpoint makes a token of its own, locked to read. Its secret is
 // never shown: only the key derived from its hash is used.
 func (s *Server) settingsBooruEndpointCreate(w http.ResponseWriter, r *http.Request) {
-	tok, _ := apitoken.New(booruTokenName, []string{config.ScopeRead})
+	tok, _ := apitoken.New(booruTokenName, []string{monwire.ScopeRead})
 	tok.Class = api.BooruClass
 	err := s.withConfig(func(c *config.Config) error {
 		if c.Auth.Tokens.ByClass(api.BooruClass) != nil {

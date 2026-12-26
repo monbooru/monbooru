@@ -6,13 +6,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 // Backends lists the history rows a lookup on monloader's backend covers.
 func Backends(name string) []string {
-	if name == contract.LookupAll {
-		return []string{contract.LookupPTR, contract.LookupBooru}
+	if name == loader.LookupAll {
+		return []string{loader.LookupPTR, loader.LookupBooru}
 	}
 	return []string{name}
 }
@@ -41,7 +41,7 @@ var PTRCursor atomic.Uint64
 
 func NextDue(now time.Time, backend string, attempts int) (time.Time, bool) {
 	ladder := PTRLadder
-	if backend == contract.LookupBooru {
+	if backend == loader.LookupBooru {
 		if attempts >= BooruMaxAttempts {
 			return time.Time{}, false
 		}

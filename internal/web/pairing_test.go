@@ -10,11 +10,13 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
 )
 
 func TestPairingHandshake(t *testing.T) {
@@ -40,7 +42,7 @@ func TestPairingHandshake(t *testing.T) {
 		t.Fatalf("status before approval = %v, want pending", st)
 	}
 
-	if !srv.pairs.SetState(id, pairing.Approved) {
+	if !srv.pairs.SetState(id, pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 
@@ -62,7 +64,7 @@ func TestPairingHandshake(t *testing.T) {
 		t.Errorf("api base not derived from request source: %q", got)
 	}
 	tok := srv.cfg.Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
-	if tok == nil || !tok.HasScope(config.ScopeWrite) || tok.HasScope(config.ScopeDelete) {
+	if tok == nil || !tok.HasScope(monwire.ScopeWrite) || tok.HasScope(monwire.ScopeDelete) {
 		t.Errorf("issued token scopes wrong: %+v", tok)
 	}
 
@@ -78,7 +80,7 @@ func TestPairingHandshake(t *testing.T) {
 	if len(pending) != 1 || !pending[0].Repair {
 		t.Fatalf("pending = %+v, want one request marked as a re-pair", pending)
 	}
-	if !srv.pairs.SetState(again["request_id"], pairing.Approved) {
+	if !srv.pairs.SetState(again["request_id"], pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 	code, st = status(again["request_id"])
@@ -188,7 +190,7 @@ func TestPairingCardShowsTheScopesTheTokenCarries(t *testing.T) {
 	pairApprove(srv, id)
 	pairStatus(t, srv, id)
 	tok := srv.cfg.Auth.Tokens.Paired("monedit")
-	if tok == nil || !slices.Equal(tok.Scopes, []string{config.ScopeRead, config.ScopeWrite}) {
+	if tok == nil || !slices.Equal(tok.Scopes, []string{monwire.ScopeRead, monwire.ScopeWrite}) {
 		t.Errorf("paired token = %+v, want read and write, as the card showed", tok)
 	}
 }
@@ -204,13 +206,13 @@ func TestPairingCardSaysAReadOnlyOpenButtonActsWithTheSessionUnlessManaged(t *te
 		source  string
 		want    bool
 	}{
-		{"read only, open button", []string{config.ScopeRead}, []config.PluginButton{relay, open}, false, "192.168.1.20", true},
-		{"read and delete, open button", []string{config.ScopeRead, config.ScopeDelete}, []config.PluginButton{open}, false, "192.168.1.20", true},
-		{"write, open button", []string{config.ScopeRead, config.ScopeWrite}, []config.PluginButton{open}, false, "192.168.1.20", false},
-		{"read only, relay only", []string{config.ScopeRead}, []config.PluginButton{relay}, false, "192.168.1.20", false},
-		{"managed plugin from this host, open button", []string{config.ScopeRead}, []config.PluginButton{open}, true, "127.0.0.1", false},
-		{"a managed plugin's name from another host, open button", []string{config.ScopeRead}, []config.PluginButton{open}, true, "192.168.1.20", true},
-		{"self-managed from this host, open button", []string{config.ScopeRead}, []config.PluginButton{open}, false, "127.0.0.1", true},
+		{"read only, open button", []string{monwire.ScopeRead}, []config.PluginButton{relay, open}, false, "192.168.1.20", true},
+		{"read and delete, open button", []string{monwire.ScopeRead, monwire.ScopeDelete}, []config.PluginButton{open}, false, "192.168.1.20", true},
+		{"write, open button", []string{monwire.ScopeRead, monwire.ScopeWrite}, []config.PluginButton{open}, false, "192.168.1.20", false},
+		{"read only, relay only", []string{monwire.ScopeRead}, []config.PluginButton{relay}, false, "192.168.1.20", false},
+		{"managed plugin from this host, open button", []string{monwire.ScopeRead}, []config.PluginButton{open}, true, "127.0.0.1", false},
+		{"a managed plugin's name from another host, open button", []string{monwire.ScopeRead}, []config.PluginButton{open}, true, "192.168.1.20", true},
+		{"self-managed from this host, open button", []string{monwire.ScopeRead}, []config.PluginButton{open}, false, "127.0.0.1", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -245,7 +247,7 @@ func TestPairingCardSaysAContract2OfferWithPagesAndNoWriteActsWithTheSession(t *
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{config.ScopeRead}}, Manifest: tc.manifest}); !ok {
+			if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{monwire.ScopeRead}}, Manifest: tc.manifest}); !ok {
 				t.Fatal("pending request not queued")
 			}
 			card := httptest.NewRecorder()
@@ -373,7 +375,7 @@ func TestPairingApproveBlockedWhenUnreachable(t *testing.T) {
 	arr := pairApprove(srv, id)
 	wantIn(t, arr.Body.String(), "unreachable")
 
-	if st, _ := srv.pairs.Get(id); st.State != pairing.Pending {
+	if st, _ := srv.pairs.Get(id); st.State != pair.Pending {
 		t.Errorf("request should stay pending, got %q", st.State)
 	}
 	pairStatus(t, srv, id)
@@ -411,7 +413,7 @@ func TestPairedPeerAddressFollowsThePeer(t *testing.T) {
 	h := srv.Handler()
 
 	_, out := pairOffer(t, srv, `{"app":"monloader","url":"http://localhost:8081","requested_scopes":["read","write"],"peer_token":"sek"}`)
-	if !srv.pairs.SetState(out["request_id"], pairing.Approved) {
+	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 	_, st := pairStatus(t, srv, out["request_id"])

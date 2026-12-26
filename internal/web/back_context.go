@@ -9,7 +9,7 @@ import (
 	"strconv"
 
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/session"
 )
 
 type backContext struct {

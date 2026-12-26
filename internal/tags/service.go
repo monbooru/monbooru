@@ -11,8 +11,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/searchkw"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/booru"
 )
 
 var (
@@ -73,7 +73,7 @@ func SafeCategoryColor(s string) string {
 // "name:" prefix.
 var reservedCategoryList = append(append([]string{}, searchkw.Keywords...), "system")
 
-func IsCanonicalRating(name string) bool { return contract.RatingRank(name) >= 0 }
+func IsCanonicalRating(name string) bool { return booru.RatingRank(name) >= 0 }
 
 func isReservedCategoryName(name string) bool { return slices.Contains(reservedCategoryList, name) }
 

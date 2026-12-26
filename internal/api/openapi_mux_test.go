@@ -20,7 +20,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 var metaEndpoints = []string{"GET /docs", "GET /openapi.json", "OPTIONS /"}
@@ -364,7 +364,7 @@ func TestOpenAPIEnrichBodyDeclaresEveryDecodedField(t *testing.T) {
 			}
 		}
 	}
-	walk(reflect.TypeFor[contract.EnrichRequest]())
+	walk(reflect.TypeFor[loader.EnrichRequest]())
 }
 
 func TestOpenAPIRootInfoDeclaresEveryField(t *testing.T) {

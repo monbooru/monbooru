@@ -13,7 +13,7 @@ import (
 	"sync"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 // Python's json writes NaN and Infinity, which encoding/json refuses;

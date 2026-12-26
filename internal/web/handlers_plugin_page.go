@@ -8,7 +8,7 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // Named: another plugin's page has the same label, so the entry names its

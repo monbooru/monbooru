@@ -17,10 +17,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/registry"
 )
 
 func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
@@ -34,7 +34,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	defer srv.peers.Stop("simple-edit")
 	waitForManaged(t, srv, "simple-edit", "running")
 
-	withdrawn := manifest.Withdrawn{Kind: "plugins", Name: "simple-edit"}
+	withdrawn := registry.Withdrawn{Kind: "plugins", Name: "simple-edit"}
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, withdrawn)), http.StatusNoContent)
 	waitForManaged(t, srv, "simple-edit", "stopped")
 	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
@@ -73,7 +73,7 @@ func TestAWithdrawnTaggerIsTurnedOff(t *testing.T) {
 	srv.cfgMu.Unlock()
 	_, priv := useTestKey(t, srv)
 
-	bundle := signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "taggers", Name: "fresh"}, manifest.Withdrawn{Kind: "taggers", Name: "other"})
+	bundle := signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}, registry.Withdrawn{Kind: "taggers", Name: "other"})
 	mustCode(t, send(srv, "PUT", manifestPath, "Bearer "+secret, bundle), http.StatusNoContent)
 	if taggerEnabled(srv, "fresh") {
 		t.Error("a withdrawn tagger stays enabled")
@@ -107,11 +107,11 @@ func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
 		t.Fatalf("workers: %s", states)
 	}
 	pub, priv := useTestKey(t, srv)
-	var got []manifest.Bundle
+	var got []registry.Bundle
 	f := workers[0].Fake()
 	f.Mu.Lock()
 	f.Registry = func(body []byte) error {
-		var b manifest.Bundle
+		var b registry.Bundle
 		if err := json.Unmarshal(body, &b); err != nil {
 			return err
 		}
@@ -119,19 +119,19 @@ func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
 		return nil
 	}
 	f.Mu.Unlock()
-	taken := func() []manifest.Bundle {
+	taken := func() []registry.Bundle {
 		f.Mu.Lock()
 		defer f.Mu.Unlock()
 		return slices.Clone(got)
 	}
 
-	withdrawn := manifest.Withdrawn{Kind: "taggers", Name: "new-tagger"}
+	withdrawn := registry.Withdrawn{Kind: "taggers", Name: "new-tagger"}
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024), withdrawn)), http.StatusNoContent)
 	b := taken()
 	if len(b) != 1 || len(b[0].Files) != 0 {
 		t.Fatalf("the worker got %+v, want the manifest once without files", b)
 	}
-	m, err := manifest.Verify(pub, b[0].Signed)
+	m, err := registry.Verify(pub, b[0].Signed)
 	if err != nil || !m.IsWithdrawn("taggers", "new-tagger") {
 		t.Errorf("the manifest passed on: %+v, %v", m, err)
 	}
@@ -170,7 +170,7 @@ func TestAWorkerThatMissedTheManifestGetsItOnceItAnswers(t *testing.T) {
 	}
 	got := func() string { return fmt.Sprint(counts[0](), counts[1](), counts[2]()) }
 
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "taggers", Name: "gone"})), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "gone"})), http.StatusNoContent)
 	if g := got(); g != "1 0 0" {
 		t.Fatalf("passes after the PUT: %s, want the online worker alone", g)
 	}
@@ -196,7 +196,7 @@ func TestAWorkerThatMissedTheManifestGetsItOnceItAnswers(t *testing.T) {
 func installWorkers(srv *Server) string {
 	var out []string
 	for _, w := range srv.installWorkers() {
-		out = append(out, w.Name+" "+w.State)
+		out = append(out, w.Name+" "+string(w.State))
 	}
 	return strings.Join(out, ", ")
 }
@@ -210,8 +210,8 @@ func TestAWithdrawnTaggerReadsWithdrawnWhenItCannotRun(t *testing.T) {
 	f.Mu.Unlock()
 	w.Refresh()
 	_, priv := useTestKey(t, srv)
-	var b manifest.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "taggers", Name: "fresh"}), &b); err != nil {
+	var b registry.Bundle
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}), &b); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.signed.Accept(b); err != nil {
@@ -234,7 +234,7 @@ func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
 		mustMkdirAll(t, plugin, 0o755)
 		mustWriteFile(t, filepath.Join(plugin, "plugin.toml"), []byte("command = \"./run.sh\"\n"), 0o644)
 		mustWriteFile(t, filepath.Join(plugin, "run.sh"), []byte("#!/bin/sh\ncat > /dev/null\n"), 0o755)
-		kept := signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "simple-edit"}, manifest.Withdrawn{Kind: "taggers", Name: "fresh"})
+		kept := signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "simple-edit"}, registry.Withdrawn{Kind: "taggers", Name: "fresh"})
 		mustWriteFile(t, filepath.Join(dir, "registry.json"), kept, 0o644)
 		return filepath.Join(dir, "monbooru.toml")
 	})
@@ -260,8 +260,8 @@ func TestAWithdrawnSelfManagedPluginSaysSoOnItsRow(t *testing.T) {
 		return row
 	}
 	wantNotIn(t, row(), "withdrawn")
-	var b manifest.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
+	var b registry.Bundle
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.signed.Accept(b); err != nil {
@@ -291,7 +291,7 @@ func TestAWithdrawalArrivesWithInstallsOff(t *testing.T) {
 
 	entry := map[string]string{"plugins/simple-edit.json": "{}"}
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, entry)), http.StatusForbidden)
-	withdrawn := manifest.Withdrawn{Kind: "plugins", Name: "simple-edit"}
+	withdrawn := registry.Withdrawn{Kind: "plugins", Name: "simple-edit"}
 	list := signedBundle(t, priv, signedAt, nil, withdrawn)
 	for _, bearer := range []string{tok.handMade, tok.plugin} {
 		mustCode(t, send(srv, "PUT", manifestPath, bearer, list), http.StatusForbidden)

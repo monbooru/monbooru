@@ -3,7 +3,7 @@ package relations
 import (
 	"database/sql"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 const DefaultSessionOrder = "smallest_distance_first"

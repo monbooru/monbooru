@@ -164,6 +164,8 @@ flowchart TD
 
 Two branches. `dev` is where the work happens: one commit per change, the pull requests merged in, and the Go tests. `main` holds one snapshot per release. So check that a pull request targets `dev`.
 
+The code the apps share lives in two Go modules: [monwire](https://github.com/monbooru/monwire), the words two programs say to each other, and [moncore](https://github.com/monbooru/moncore), what an app is built on. A change that needs one of them and an app is two pull requests; that module's CONTRIBUTING says how.
+
 See [project board](https://github.com/orgs/monbooru/projects/4) for the roadmap.
 
 References:

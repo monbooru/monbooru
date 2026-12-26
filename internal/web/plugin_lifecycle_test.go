@@ -24,10 +24,10 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const readWrite = "contract = 2\nversion = \"0.1.0\"\ngrants = [\"read\", \"write\"]\n"
@@ -71,7 +71,7 @@ func galleriesAs(srv *Server, secret string) int {
 
 func refusedWith(t *testing.T, w *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
-	var e contract.Error
+	var e monwire.Error
 	if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || w.Code != status || e.Code != code {
 		t.Errorf("answer = %d %s, want %d %s", w.Code, w.Body.String(), status, code)
 	}
@@ -325,7 +325,7 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 
 		mustCode(t, offerAs(srv, `{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"mine","manifest":`+selfManifest+`}`), http.StatusOK)
 		id := srv.pairs.ListPending()[0].ID
-		srv.pairs.SetState(id, pairing.Approved)
+		srv.pairs.SetState(id, pair.Approved)
 		pairStatus(t, srv, id)
 		if row := rowOf(t, srv, "notes"); row.V2.Lost || !row.SelfManaged || row.TokenName == "" {
 			t.Errorf("paired again: row = %+v %+v", row, row.V2)
@@ -354,7 +354,7 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 
 	const here = "127.0.0.1:40000"
 	for _, base := range []string{"", "http://192.168.1.9:7301", "http://example.com:7301", "http://127.0.0.1.example.com", "ftp://127.0.0.1:1", "http://u:p@127.0.0.1:1", "http://127.0.0.1:1/?x=1"} {
-		refusedWith(t, hello(srv, secret, base, here), http.StatusBadRequest, contract.CodeInvalidRequest)
+		refusedWith(t, hello(srv, secret, base, here), http.StatusBadRequest, monwire.CodeInvalidRequest)
 	}
 	refusedWith(t, hello(srv, "nonsense", "http://127.0.0.1:1", here), http.StatusUnauthorized, "unauthorized")
 

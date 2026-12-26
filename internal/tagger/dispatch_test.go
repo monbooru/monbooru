@@ -3,7 +3,7 @@ package tagger
 import (
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 var canonicalCatIDs = map[string]int64{

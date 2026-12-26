@@ -9,8 +9,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	internalweb "github.com/monbooru/monbooru/internal/web"
+	"github.com/monbooru/moncore/apitoken"
 )
 
 func TestDrainAnswersWhoWaitsForEvents(t *testing.T) {

@@ -20,8 +20,9 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func setupStoreResultsDB(t *testing.T) *db.DB {
@@ -39,7 +40,7 @@ func setupStoreResultsDB(t *testing.T) *db.DB {
 }
 
 type callRecorder struct {
-	fake     *worker.Fake
+	fake     *workertest.Fake
 	mu       sync.Mutex
 	failOn   int
 	calls    int

@@ -6,11 +6,11 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func copyableSourceRule(originalColOrPlaceholder string) string {
-	return `lower(s.site) != '` + contract.SourcePTR + `'
+	return `lower(s.site) != '` + loader.SourcePTR + `'
 	  AND NOT EXISTS (SELECT 1 FROM image_sources o
 	                  WHERE o.image_id = ` + originalColOrPlaceholder + ` AND o.site = s.site AND o.post_id = s.post_id)
 	  AND (s.url = '' OR NOT EXISTS (SELECT 1 FROM image_sources o

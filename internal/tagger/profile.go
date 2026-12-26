@@ -6,8 +6,8 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/worker"
 )
 
 const profileSchemaVersion = 1

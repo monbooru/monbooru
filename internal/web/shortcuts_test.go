@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/webui"
 )
 
 type chordNode struct {

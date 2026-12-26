@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
+	"github.com/monbooru/moncore/desktop"
 )
 
 // A paused block answers "", so every outbound call short-circuits.

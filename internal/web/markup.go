@@ -8,7 +8,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/markup"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/webui"
 )
 
 // One batched read per kind, not one per reference: a page of labelled

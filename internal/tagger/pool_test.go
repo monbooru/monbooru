@@ -23,9 +23,10 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func tagOne(t *testing.T, p *Pool, priority string) (worker.TagResponse, error) {
@@ -35,7 +36,7 @@ func tagOne(t *testing.T, p *Pool, priority string) (worker.TagResponse, error) 
 }
 
 type counting struct {
-	f     *worker.Fake
+	f     *workertest.Fake
 	mu    sync.Mutex
 	calls int
 	gate  chan struct{}
@@ -86,7 +87,7 @@ func TestATransportFailureGoesToAnotherWorker(t *testing.T) {
 }
 
 type resetting struct {
-	f     *worker.Fake
+	f     *workertest.Fake
 	fail  int
 	calls atomic.Int32
 }
@@ -842,14 +843,14 @@ func TestLoadCountsTheFreeSlotsOfTheRunningJobsWorkersOnly(t *testing.T) {
 func TestAFarWorkerThatListsPNGGetsItsFramesCompressed(t *testing.T) {
 	lists, plain := newFake(t, wd()), newFake(t, wd())
 	lists.Info.Formats = []string{worker.FormatRGB8, worker.FormatPNG}
-	lastFormat := func(f *worker.Fake) string {
+	lastFormat := func(f *workertest.Fake) string {
 		f.Mu.Lock()
 		defer f.Mu.Unlock()
 		return f.Calls[len(f.Calls)-1].Frames.Format
 	}
 	for _, tc := range []struct {
 		name string
-		f    *worker.Fake
+		f    *workertest.Fake
 		far  bool
 		want string
 	}{
@@ -942,7 +943,7 @@ func TestAWorkersRedirectIsNotFollowed(t *testing.T) {
 }
 
 type asleep struct {
-	f    *worker.Fake
+	f    *workertest.Fake
 	mu   sync.Mutex
 	hits int
 	wake int

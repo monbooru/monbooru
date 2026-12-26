@@ -13,8 +13,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 )
 
 // maxNameBytes leaves room under the usual 255-byte filename limit for an

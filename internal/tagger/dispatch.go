@@ -3,8 +3,8 @@ package tagger
 import (
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 type DispatchTable struct {

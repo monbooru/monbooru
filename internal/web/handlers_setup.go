@@ -8,29 +8,30 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
 )
 
 type setupData struct {
-	BooruName string
+	AppName   string
 	CSRFToken string
 	// The rest of what partials/head.html reads.
-	Title        string
-	BooruFavicon string
-	Theme        bool
-	ColorScheme  string
-	Mascot       string
-	Err          string
-	GalleryPath  string
-	LAN          bool
-	Menu         bool
-	Autostart    bool
-	Port         string
-	BindPinned   string
-	Integration  desktop.Integration
+	Title       string
+	AppFavicon  string
+	Theme       bool
+	ColorScheme string
+	Mascot      string
+	Err         string
+	GalleryPath string
+	LAN         bool
+	Menu        bool
+	Autostart   bool
+	Port        string
+	BindPinned  string
+	Integration desktop.Integration
 }
 
 func (s *Server) setupPending() bool {
@@ -56,7 +57,7 @@ func (s *Server) setupMiddleware(next http.Handler) http.Handler {
 		// An API client would take the wizard's HTML 200 for an answer,
 		// so it gets a JSON refusal.
 		if strings.HasPrefix(r.URL.Path, "/api/") {
-			contract.WriteError(w, http.StatusConflict, contract.CodeSetupRequired, "monbooru has not been set up yet")
+			httpx.WriteError(w, http.StatusConflict, monwire.CodeSetupRequired, "monbooru has not been set up yet")
 			return
 		}
 		http.Redirect(w, r, "/setup", http.StatusSeeOther)
@@ -65,7 +66,7 @@ func (s *Server) setupMiddleware(next http.Handler) http.Handler {
 
 func setupExempt(path string) bool {
 	switch path {
-	case "/health", "/setup", "/internal/browse":
+	case monwire.PathHealth, "/setup", "/internal/browse":
 		return true
 	}
 	if strings.HasPrefix(path, "/theme.mascot/") {
@@ -90,7 +91,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	s.cfgMu.RUnlock()
 	s.renderSetup(w, r, setupData{
 		GalleryPath: galleryPath,
-		LAN:         !desktop.IsLoopbackAddr(bind),
+		LAN:         !session.IsLoopbackAddr(bind),
 		Menu:        true,
 		Autostart:   true,
 	})
@@ -102,13 +103,13 @@ func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, d setupData
 	s.cfgMu.RUnlock()
 	_, port, err := net.SplitHostPort(bind)
 	if err != nil {
-		port = contract.PortMonbooru
+		port = monwire.PortMonbooru
 	}
-	d.BooruName = s.booruName()
-	d.Title = d.BooruName + " setup"
+	d.AppName = s.booruName()
+	d.Title = d.AppName + " setup"
 	d.CSRFToken = s.sessions.CSRFToken(session.FromContext(r.Context()))
 	theme := s.themes.Active()
-	d.BooruFavicon = s.themes.FaviconURL(theme)
+	d.AppFavicon = s.themes.FaviconURL(theme)
 	d.Theme = theme.Path != ""
 	d.ColorScheme = s.themes.Scheme(theme)
 	d.Mascot = s.themes.Mascots(theme)["hello"]
@@ -171,6 +172,6 @@ func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
 			s.goSync(cx)
 		}
 	}
-	logx.Infof("setup: done, reachable from %s", map[bool]string{true: "the network", false: "this computer"}[!desktop.IsLoopbackAddr(bind)])
+	logx.Infof("setup: done, reachable from %s", map[bool]string{true: "the network", false: "this computer"}[!session.IsLoopbackAddr(bind)])
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

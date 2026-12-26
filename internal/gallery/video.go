@@ -15,7 +15,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
+	"github.com/monbooru/moncore/desktop"
 )
 
 var (

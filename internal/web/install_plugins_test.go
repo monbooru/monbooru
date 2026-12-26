@@ -22,8 +22,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/monwire/registry"
 )
 
 type pluginEntry struct {
@@ -75,7 +75,7 @@ func listing(t *testing.T, srv *Server, archives map[string][]byte) {
 	for name, data := range archives {
 		files["plugins/"+name+".json"] = pluginJSON(data)
 	}
-	var b manifest.Bundle
+	var b registry.Bundle
 	if err := json.Unmarshal(signedBundle(t, priv, time.Now().UTC().Truncate(time.Second), files), &b); err != nil {
 		t.Fatal(err)
 	}

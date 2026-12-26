@@ -6,7 +6,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // pluginCalls are the calls monbooru makes to a contract 2 plugin, on the base
@@ -166,7 +167,7 @@ func pluginCalls() map[string]any {
 			"responses": map[string]any{"2XX": nothing("Passed on to the browser, without its cookies. A redirect to the plugin's own address lands on its mount")},
 		},
 		"removed": map[string]any{
-			"summary": "The pairing was removed, for a plugin that runs on its own", "method": "POST", "path": "/api/v1/pair/remove", "timeout": peer.TeardownTimeout.String(),
+			"summary": "The pairing was removed, for a plugin that runs on its own", "method": "POST", "path": pair.PathRemove, "timeout": peer.TeardownTimeout.String(),
 			"request":   body(nil, map[string]any{}),
 			"responses": map[string]any{"2XX": nothing("Its token opens nothing any more")},
 		},

@@ -16,11 +16,12 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/worker"
 )
 
 // An older monbooru drops the contract from the block, so the folder's counts
@@ -117,7 +118,7 @@ func (s *Server) modelsOf(e plugins.Effective) []heldModel {
 	for _, name := range names {
 		for _, v := range tagger.CurrentPool().Workers() {
 			if slices.ContainsFunc(v.Others, func(m worker.Model) bool { return m.Name == name && m.Kind == worker.KindUpscaler }) {
-				out = append(out, heldModel{name, v.Name, installWorkerState(v) == contract.WorkerAsleep})
+				out = append(out, heldModel{name, v.Name, installWorkerState(v) == install.WorkerAsleep})
 			}
 		}
 	}
@@ -278,7 +279,7 @@ func (s *Server) removePluginWrites(ctx context.Context, name string, what plugi
 		}))
 	}
 	_ = s.jobs.Settle(ctx, failed, "removal of "+name+" cancelled",
-		fmt.Sprintf("Removed %s: %d tag%s taken off.", name, removed, plural(removed)))
+		fmt.Sprintf("Removed %s: %d tag%s taken off.", name, removed, webui.Plural(removed, "", "s")))
 }
 
 func dropPluginData(d *db.DB, name string) error {

@@ -18,9 +18,11 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
 )
 
 func (s *Server) resolveBatchScope(w http.ResponseWriter, r *http.Request, errLabel string, viewOrder bool) ([]int64, bool) {
@@ -91,7 +93,7 @@ func (s *Server) runBulkDelete(ids []int64) {
 		s.jobs.Update(done, total, "deleting…")
 	})
 	deleted := len(res.Deleted)
-	summary := fmt.Sprintf("Deleted %d image%s%s.", deleted, plural(deleted), keptChanged(res.Changed))
+	summary := fmt.Sprintf("Deleted %d image%s%s.", deleted, webui.Plural(deleted, "", "s"), keptChanged(res.Changed))
 	s.jobs.Finish(err, res.Cancelled, fmt.Sprintf("delete cancelled (%d/%d deleted)", deleted, total), summary)
 }
 
@@ -100,7 +102,7 @@ func keptChanged(n int) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("; kept %d file%s changed since indexing", n, plural(n))
+	return fmt.Sprintf("; kept %d file%s changed since indexing", n, webui.Plural(n, "", "s"))
 }
 
 func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
@@ -176,9 +178,9 @@ func (s *Server) runBatchPlace(ids []int64, p library.Placement) {
 	// Named from what the run did: the folder field opens on {folder}, so
 	// most renames move nothing.
 	past := tally.past()
-	summary := fmt.Sprintf("%s %d image%s.", titleCase(past), done, plural(done))
+	summary := fmt.Sprintf("%s %d image%s.", titleCase(past), done, webui.Plural(done, "", "s"))
 	if failed > 0 {
-		summary = fmt.Sprintf("%s %d image%s, %d failed.", titleCase(past), done, plural(done), failed)
+		summary = fmt.Sprintf("%s %d image%s, %d failed.", titleCase(past), done, webui.Plural(done, "", "s"), failed)
 	}
 	summary += tally.tail()
 	s.jobs.Finish(nil, cancelled, fmt.Sprintf("%s cancelled (%d/%d %s)", verb, done, total, past), summary)
@@ -219,10 +221,10 @@ func (t *placeTally) past() string {
 func (t *placeTally) tail() string {
 	var tail string
 	if t.suffixed > 0 {
-		tail += fmt.Sprintf(" %d had a taken name and %s numbered.", t.suffixed, models.Plural(t.suffixed, "was", "were"))
+		tail += fmt.Sprintf(" %d had a taken name and %s numbered.", t.suffixed, webui.Plural(t.suffixed, "was", "were"))
 	}
 	if n := countEmptiedDirs(t.sources); n > 0 {
-		tail += fmt.Sprintf(" %d %s now empty.", n, models.Plural(n, "folder is", "folders are"))
+		tail += fmt.Sprintf(" %d %s now empty.", n, webui.Plural(n, "folder is", "folders are"))
 	}
 	return tail
 }
@@ -256,9 +258,9 @@ func (s *Server) runBatchPlaceCheck(ids []int64, p library.Placement) {
 		return nil
 	})
 
-	summary := fmt.Sprintf("Checked %d image%s: no name is already taken.", done, plural(done))
+	summary := fmt.Sprintf("Checked %d image%s: no name is already taken.", done, webui.Plural(done, "", "s"))
 	if collisions > 0 {
-		summary = fmt.Sprintf("Checked %d image%s: %d would be numbered, %s already taken.", done, plural(done), collisions, models.Plural(collisions, "its name is", "their names are"))
+		summary = fmt.Sprintf("Checked %d image%s: %d would be numbered, %s already taken.", done, webui.Plural(done, "", "s"), collisions, webui.Plural(collisions, "its name is", "their names are"))
 	}
 	if failed > 0 {
 		summary += fmt.Sprintf(" %d could not be checked.", failed)
@@ -342,7 +344,7 @@ func (s *Server) runBatchTag(ids []int64, op string, catTags []catTag, note stri
 	}
 	res, err := batch(s.jobs.Context(), ids, tagIDs, progress)
 
-	done := fmt.Sprintf("%s %d of %d image%s (%d row change%s).", summary, res.Touched, res.Processed, plural(res.Processed), res.Changed, plural(res.Changed))
+	done := fmt.Sprintf("%s %d of %d image%s (%d row change%s).", summary, res.Touched, res.Processed, webui.Plural(res.Processed, "", "s"), res.Changed, webui.Plural(res.Changed, "", "s"))
 	if note != "" {
 		done += " " + note + "."
 	}
@@ -353,10 +355,10 @@ func (s *Server) runBatchTag(ids []int64, op string, catTags []catTag, note stri
 		done += " " + note + "."
 	}
 	if res.Replaced > 0 {
-		done += fmt.Sprintf(" Replaced the rating on %d image%s.", res.Replaced, plural(res.Replaced))
+		done += fmt.Sprintf(" Replaced the rating on %d image%s.", res.Replaced, webui.Plural(res.Replaced, "", "s"))
 	}
 	if res.Kept > 0 {
-		done += fmt.Sprintf(" Kept %d row%s another tag on the image implies.", res.Kept, plural(res.Kept))
+		done += fmt.Sprintf(" Kept %d row%s another tag on the image implies.", res.Kept, webui.Plural(res.Kept, "", "s"))
 	}
 	s.jobs.Finish(err, res.Cancelled, fmt.Sprintf("%s cancelled (%d/%d processed)", label, res.Processed, total), done)
 }
@@ -416,9 +418,9 @@ func (s *Server) runBatchStrip(ids []int64, mode, filterName string) {
 	res, err := s.tagSvc().StripTags(s.jobs.Context(), ids, tags.StripSpec{Mode: mode, Name: filterName}, func(done, total int) {
 		s.jobs.Update(done, total, label+"…")
 	})
-	done := fmt.Sprintf("%s %d of %d image%s (%d row change%s).", summary, res.Touched, res.Processed, plural(res.Processed), res.Removed, plural(res.Removed))
+	done := fmt.Sprintf("%s %d of %d image%s (%d row change%s).", summary, res.Touched, res.Processed, webui.Plural(res.Processed, "", "s"), res.Removed, webui.Plural(res.Removed, "", "s"))
 	if res.Kept > 0 {
-		done += fmt.Sprintf(" Kept %d row%s another tag on the image implies.", res.Kept, plural(res.Kept))
+		done += fmt.Sprintf(" Kept %d row%s another tag on the image implies.", res.Kept, webui.Plural(res.Kept, "", "s"))
 	}
 	s.jobs.Finish(err, res.Cancelled, fmt.Sprintf("%s cancelled (%d/%d processed)", label, res.Processed, total), done)
 }
@@ -455,7 +457,7 @@ func (s *Server) runBulkToggle(ids []int64, flag gallery.ImageFlag, progressNoun
 	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, chunkSize, "toggling "+progressNoun, func(chunk []int64) error {
 		return cx.ToggleFlags(chunk, flag)
 	})
-	s.jobs.Finish(err, cancelled, fmt.Sprintf("%s cancelled (%d/%d toggled)", cancelNoun, processed, total), fmt.Sprintf("%s for %d image%s.", successNoun, processed, plural(processed)))
+	s.jobs.Finish(err, cancelled, fmt.Sprintf("%s cancelled (%d/%d toggled)", cancelNoun, processed, total), fmt.Sprintf("%s for %d image%s.", successNoun, processed, webui.Plural(processed, "", "s")))
 }
 
 func (s *Server) batchCollection(w http.ResponseWriter, r *http.Request) {
@@ -466,7 +468,7 @@ func (s *Server) batchCollection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if utf8.RuneCountInString(collectionVal) > contract.MaxCollection {
+	if utf8.RuneCountInString(collectionVal) > loader.MaxCollection {
 		flashStatus(w, http.StatusBadRequest, "Collection label too long.")
 		return
 	}
@@ -499,9 +501,9 @@ func (s *Server) runBatchCollection(ids []int64, label, mode string) {
 			return gallery.AddCollectionToImages(d, chunk, label)
 		})
 	})
-	done := fmt.Sprintf("Added %d image%s to collection.", processed, plural(processed))
+	done := fmt.Sprintf("Added %d image%s to collection.", processed, webui.Plural(processed, "", "s"))
 	if remove {
-		done = fmt.Sprintf("Removed %d image%s from collection.", processed, plural(processed))
+		done = fmt.Sprintf("Removed %d image%s from collection.", processed, webui.Plural(processed, "", "s"))
 	}
 	s.jobs.Finish(err, cancelled, fmt.Sprintf("collection cancelled (%d/%d processed)", processed, total), done)
 }
@@ -516,13 +518,13 @@ func (s *Server) batchSource(w http.ResponseWriter, r *http.Request) {
 		flashStatus(w, http.StatusBadRequest, "source label or url required")
 		return
 	}
-	if utf8.RuneCountInString(site) > contract.MaxSourceLabel {
-		flashStatus(w, http.StatusBadRequest, fmt.Sprintf("source too long (max %d chars)", contract.MaxSourceLabel))
+	if utf8.RuneCountInString(site) > loader.MaxSourceLabel {
+		flashStatus(w, http.StatusBadRequest, fmt.Sprintf("source too long (max %d chars)", loader.MaxSourceLabel))
 		return
 	}
 	if url != "" {
-		if utf8.RuneCountInString(url) > contract.MaxURL {
-			flashStatus(w, http.StatusBadRequest, fmt.Sprintf("url too long (max %d chars)", contract.MaxURL))
+		if utf8.RuneCountInString(url) > loader.MaxURL {
+			flashStatus(w, http.StatusBadRequest, fmt.Sprintf("url too long (max %d chars)", loader.MaxURL))
 			return
 		}
 		if !gallery.ValidExternalURL(url) {
@@ -557,9 +559,9 @@ func (s *Server) runBatchSource(ids []int64, site, url string) {
 
 	var done string
 	if totalSkipped > 0 {
-		done = fmt.Sprintf("Added the source to %d of %d image%s (%d already had it).", totalAdded, processed, plural(processed), totalSkipped)
+		done = fmt.Sprintf("Added the source to %d of %d image%s (%d already had it).", totalAdded, processed, webui.Plural(processed, "", "s"), totalSkipped)
 	} else {
-		done = fmt.Sprintf("Added the source to %d image%s.", totalAdded, plural(totalAdded))
+		done = fmt.Sprintf("Added the source to %d image%s.", totalAdded, webui.Plural(totalAdded, "", "s"))
 	}
 	s.jobs.Finish(err, cancelled, fmt.Sprintf("source cancelled (%d/%d processed)", processed, total), done)
 }
@@ -613,7 +615,7 @@ func (s *Server) batchLookupCount(w http.ResponseWriter, r *http.Request) {
 			sourced++
 		}
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]int{"total": len(ids), "sourced": sourced, "unsourced": len(ids) - sourced})
+	httpx.WriteJSON(w, http.StatusOK, map[string]int{"total": len(ids), "sourced": sourced, "unsourced": len(ids) - sourced})
 }
 
 func (s *Server) runBatchLookup(opts monloader.BatchLookupOpts, on bool, ids []int64) {
@@ -632,12 +634,12 @@ func (s *Server) runBatchLookup(opts monloader.BatchLookupOpts, on bool, ids []i
 
 func (s *Server) runBatchSchedule(ctx context.Context, cx *library.Gallery, on bool, ids []int64) {
 	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, 500, "setting scheduled lookup", func(chunk []int64) error {
-		return cx.SetScheduledLookup(chunk, []string{contract.LookupBooru, contract.LookupPTR}, on)
+		return cx.SetScheduledLookup(chunk, []string{loader.LookupBooru, loader.LookupPTR}, on)
 	})
 	onOff := "off"
 	if on {
 		onOff = "on"
 	}
 	s.jobs.Finish(err, cancelled, fmt.Sprintf("Scheduled lookup cancelled (%d/%d set)", processed, len(ids)),
-		fmt.Sprintf("Scheduled lookup turned %s for %d image%s.", onOff, processed, plural(processed)))
+		fmt.Sprintf("Scheduled lookup turned %s for %d image%s.", onOff, processed, webui.Plural(processed, "", "s")))
 }

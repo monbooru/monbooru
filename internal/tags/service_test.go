@@ -12,7 +12,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
 )
 
 func edgesTouching(t *testing.T, database *db.DB, tagID int64) int {
@@ -2345,8 +2345,8 @@ func TestMergeTags_IntoRatingNeverLowersAnImage(t *testing.T) {
 	if err := database.Read.QueryRow(`SELECT rating_rank FROM images WHERE id = ?`, imageID).Scan(&rank); err != nil {
 		t.Fatalf("read rating_rank: %v", err)
 	}
-	if rank != contract.RatingRank("explicit") {
-		t.Errorf("rating_rank = %d, want %d", rank, contract.RatingRank("explicit"))
+	if rank != booru.RatingRank("explicit") {
+		t.Errorf("rating_rank = %d, want %d", rank, booru.RatingRank("explicit"))
 	}
 }
 
@@ -2415,7 +2415,7 @@ func TestRatingLock_ImportedNonCanonicalRowIsRepairable(t *testing.T) {
 		t.Errorf("imported rating row survived delete: err = %v, want ErrTagNotFound", err)
 	}
 
-	for _, name := range contract.RatingLevels {
+	for _, name := range booru.RatingLevels {
 		id := ratingTagIDByName(t, database, name)
 		if err := svc.RenameTag(id, name+"_x"); err != ErrRatingTagImmutable {
 			t.Errorf("rename %s: err = %v, want ErrRatingTagImmutable", name, err)

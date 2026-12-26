@@ -42,15 +42,19 @@ import (
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/pair"
 )
 
 func groupOrdered[T, G any](items []T, skip func(T) bool, key func(T) string, newGroup func(T) *G, add func(*G, T)) []G {
@@ -118,7 +122,7 @@ type Server struct {
 	// noDelete is, by worker name, the version that has no delete route.
 	noDelete sync.Map
 
-	themes *webui.Themes
+	themes *theme.Set
 
 	// signed is the registry's manifest monloader passed last, and the
 	// registry files with it.
@@ -156,6 +160,9 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	tmpl, err := template.New("").Funcs(funcs).ParseFS(webFS.FS, "templates/*.html", "templates/partials/*.html")
 	if err == nil {
 		tmpl, err = tmpl.ParseFS(webui.Templates, "*.html")
+	}
+	if err == nil {
+		tmpl, err = tmpl.ParseFS(theme.Templates, "*.html")
 	}
 	if err != nil {
 		return nil, err
@@ -417,16 +424,16 @@ func (s *Server) registerRoutes(rt *routes) {
 		http.Redirect(w, r, s.themes.FaviconURL(s.themes.Active()), http.StatusFound)
 	})
 
-	rt.free("GET /health", func(w http.ResponseWriter, r *http.Request) {
+	rt.free("GET "+monwire.PathHealth, func(w http.ResponseWriter, r *http.Request) {
 		// Not refused over its Origin: the browser blocks a cross-origin
 		// read itself, and a monitor sending one still gets an answer.
 		api.SetCORS(w, r, s.cfgSnapshot())
 		// A second launch reads "app" to tell this instance from another
 		// program on the port.
-		contract.WriteJSON(w, http.StatusOK, struct {
-			contract.Health
+		httpx.WriteJSON(w, http.StatusOK, struct {
+			monwire.Health
 			Plugins plugins.Offer `json:"plugins"`
-		}{contract.Health{App: contract.AppMonbooru, Status: "ok", Version: Version,
+		}{monwire.Health{App: monwire.AppMonbooru, Status: "ok", Version: Version,
 			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI}, plugins.Offered()})
 	})
 
@@ -702,10 +709,10 @@ func (s *Server) registerRoutes(rt *routes) {
 	rt.free("GET /settings/galleries/{name}/export", s.settingsGalleryExport)
 	rt.write("POST /settings/galleries/{name}/import", s.settingsGalleryImport)
 
-	rt.free("POST /api/v1/pair/request", s.pairRequest)
-	rt.free("GET /api/v1/pair/status", s.pairStatus)
-	rt.free("POST /api/v1/pair/remove", s.pairTeardown)
-	rt.free("POST /api/v1/pair/check", s.pairCheck)
+	rt.free("POST "+pair.PathRequest, s.pairRequest)
+	rt.free("GET "+pair.PathStatus, s.pairStatus)
+	rt.free("POST "+pair.PathRemove, s.pairTeardown)
+	rt.free("POST "+pair.PathCheck, s.pairCheck)
 	rt.free("POST /api/v1/plugin/hello", s.pluginAuth(s.pluginHello, apitoken.ClassPlugin))
 	rt.free("GET /api/v1/plugin/settings", s.pluginAuth(s.pluginSettings, contract2Classes...))
 	rt.free("POST /api/v1/tasks", s.pluginAuth(s.pluginTaskAdd, contract2Classes...))
@@ -799,8 +806,8 @@ func (s *Server) apiResolver(name string) (*library.Gallery, bool) {
 
 func isNoisyPath(path string) bool {
 	switch path {
-	case "/internal/job/status", "/internal/monloader-status", "/health",
-		"/internal/workers", "/internal/tagger-stats", "/api/v1/pair/status":
+	case "/internal/job/status", "/internal/monloader-status", monwire.PathHealth,
+		"/internal/workers", "/internal/tagger-stats", pair.PathStatus:
 		return true
 	}
 	return strings.HasPrefix(path, "/api/v1/infer/") || strings.HasPrefix(path, "/internal/plugins/") || strings.HasPrefix(path, "/static/") ||
@@ -863,8 +870,8 @@ type ratingLevel struct {
 }
 
 var ratingFooterLevels = func() []ratingLevel {
-	levels := make([]ratingLevel, len(contract.RatingLevels))
-	for i, name := range contract.RatingLevels {
+	levels := make([]ratingLevel, len(booru.RatingLevels))
+	for i, name := range booru.RatingLevels {
 		levels[i] = ratingLevel{Value: name, Label: name}
 	}
 	levels[0].Label = "sfw"
@@ -886,9 +893,9 @@ type baseData struct {
 	// Server-rendered so a navigation does not flash the column before
 	// main.js runs.
 	SidebarCollapsed    bool
-	BooruName           string
+	AppName             string
 	BooruLogo           string
-	BooruFavicon        string
+	AppFavicon          string
 	Mascot              map[string]string
 	ActiveGallery       string
 	Galleries           []config.Gallery
@@ -986,9 +993,9 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 		Theme:               theme.Path != "",
 		ColorScheme:         s.themes.Scheme(theme),
 		SidebarCollapsed:    sidebarCollapsed(r),
-		BooruName:           s.booruName(),
+		AppName:             s.booruName(),
 		BooruLogo:           s.themes.LogoURL(theme),
-		BooruFavicon:        s.themes.FaviconURL(theme),
+		AppFavicon:          s.themes.FaviconURL(theme),
 		Mascot:              s.themes.Mascots(theme),
 		MonloaderPaired:     paired,
 		MonloaderUsable:     monloaderUsable,
@@ -1061,7 +1068,7 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) {
 	}
 	// SQLite reuses the highest id once its row is deleted, so a
 	// thumbnail URL can come back with new bytes.
-	api.SetGalleryScopedCache(w, r.PathValue("gallery"), file, fullPath)
+	httpx.SetFileETag(w, r.PathValue("gallery")+"-"+file, fullPath)
 	http.ServeFile(w, r, fullPath)
 }
 
@@ -1311,7 +1318,7 @@ func (s *Server) planMangaPage(
 	}
 	// The archive's mtime, not the page's: every hit touches the page to keep
 	// it cached, which would make each ETag new.
-	api.SetGalleryScopedCache(w, s.activeGallery(), fmt.Sprintf("%s-%d%s", idStr, n, cacheSuffix), canonPath)
+	httpx.SetFileETag(w, s.activeGallery()+"-"+fmt.Sprintf("%s-%d%s", idStr, n, cacheSuffix), canonPath)
 	return page, true
 }
 
@@ -1362,13 +1369,13 @@ func (s *Server) planImageBytes(w http.ResponseWriter, r *http.Request, scaled b
 			case err != nil:
 				logx.Warnf("view rendition for image %s: %v", idStr, err)
 			default:
-				api.SetGalleryScopedCache(w, s.activeGallery(), idStr+"-view", rendition)
+				httpx.SetFileETag(w, s.activeGallery()+"-"+idStr+"-view", rendition)
 				w.Header().Set("Content-Type", "image/jpeg")
 				return rendition, true
 			}
 		}
 	}
-	api.SetGalleryScopedCache(w, s.activeGallery(), idStr, canonPath)
+	httpx.SetFileETag(w, s.activeGallery()+"-"+idStr, canonPath)
 	if ct := gallery.MIMEForFileType(fileType); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}

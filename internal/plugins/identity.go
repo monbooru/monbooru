@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
 type tokenKey struct{}
@@ -39,7 +39,7 @@ func isPlugin(t apitoken.Token) bool {
 		return true
 	}
 	_, worker := peer.WorkerLabel(t.Paired)
-	return t.Class == "" && t.Paired != contract.AppMonloader && !worker
+	return t.Class == "" && t.Paired != monwire.AppMonloader && !worker
 }
 
 // EventSource is the name the event log gives the writes made with t.

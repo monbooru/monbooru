@@ -9,7 +9,8 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
 func scopedRequest(t *testing.T, scopes []string, method, target, body string) *httptest.ResponseRecorder {
@@ -36,12 +37,12 @@ func TestBearerAuthEnforcesEachScopeArm(t *testing.T) {
 		body   string
 		want   int
 	}{
-		{"read token reads", []string{config.ScopeRead}, "GET", "/api/v1/tags", "", http.StatusOK},
-		{"read token cannot write", []string{config.ScopeRead}, "POST", "/api/v1/tags", `{"name":"nope"}`, http.StatusForbidden},
-		{"read token cannot patch", []string{config.ScopeRead}, "PATCH", "/api/v1/tags/1", `{"name":"nope"}`, http.StatusForbidden},
-		{"read token cannot delete", []string{config.ScopeRead}, "DELETE", "/api/v1/tags/1", "", http.StatusForbidden},
-		{"write token writes", []string{config.ScopeRead, config.ScopeWrite}, "POST", "/api/v1/tags", `{"name":"yes"}`, http.StatusCreated},
-		{"write token cannot delete", []string{config.ScopeRead, config.ScopeWrite}, "DELETE", "/api/v1/tags/1", "", http.StatusForbidden},
+		{"read token reads", []string{monwire.ScopeRead}, "GET", "/api/v1/tags", "", http.StatusOK},
+		{"read token cannot write", []string{monwire.ScopeRead}, "POST", "/api/v1/tags", `{"name":"nope"}`, http.StatusForbidden},
+		{"read token cannot patch", []string{monwire.ScopeRead}, "PATCH", "/api/v1/tags/1", `{"name":"nope"}`, http.StatusForbidden},
+		{"read token cannot delete", []string{monwire.ScopeRead}, "DELETE", "/api/v1/tags/1", "", http.StatusForbidden},
+		{"write token writes", []string{monwire.ScopeRead, monwire.ScopeWrite}, "POST", "/api/v1/tags", `{"name":"yes"}`, http.StatusCreated},
+		{"write token cannot delete", []string{monwire.ScopeRead, monwire.ScopeWrite}, "DELETE", "/api/v1/tags/1", "", http.StatusForbidden},
 	} {
 		w := scopedRequest(t, tc.scopes, tc.method, tc.target, tc.body)
 		wantCode(t, w, tc.want)
@@ -54,8 +55,8 @@ func TestBearerAuthEnforcesEachScopeArm(t *testing.T) {
 func TestAuthHandsTheHandlerItsToken(t *testing.T) {
 	h := newBareHandler(t, nil, func(cfg *config.Config, _ *library.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{
-			{ID: "own", Name: "own", TokenHash: apitoken.Hash("own-token"), Scopes: []string{config.ScopeRead}},
-			{ID: "peer", Name: "simple-edit (paired)", TokenHash: apitoken.Hash("peer-token"), Scopes: []string{config.ScopeRead}, Paired: "simple-edit"},
+			{ID: "own", Name: "own", TokenHash: apitoken.Hash("own-token"), Scopes: []string{monwire.ScopeRead}},
+			{ID: "peer", Name: "simple-edit (paired)", TokenHash: apitoken.Hash("peer-token"), Scopes: []string{monwire.ScopeRead}, Paired: "simple-edit"},
 		}
 	})
 	for secret, want := range map[string]string{"own-token": "own|", "peer-token": "peer|simple-edit"} {

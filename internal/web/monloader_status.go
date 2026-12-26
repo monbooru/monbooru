@@ -7,7 +7,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) monloaderStatusHandler(w http.ResponseWriter, r *http.Request) {

@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/webui"
 )
 
 // applyDestinationScan bounds the rows one preview reads looking for some
@@ -215,12 +216,12 @@ func (s *Server) runApplyDestination(n gallery.Naming, ids []int64) {
 	changed := done - followed
 	var summary string
 	if changed == 0 && failed == 0 {
-		summary = fmt.Sprintf("Nothing to do: %d %s the destination.", followed, models.Plural(followed, "image already follows", "images already follow"))
+		summary = fmt.Sprintf("Nothing to do: %d %s the destination.", followed, webui.Plural(followed, "image already follows", "images already follow"))
 	} else {
 		past := tally.past()
-		summary = fmt.Sprintf("%s %d image%s.", titleCase(past), changed, plural(changed))
+		summary = fmt.Sprintf("%s %d image%s.", titleCase(past), changed, webui.Plural(changed, "", "s"))
 		if failed > 0 {
-			summary = fmt.Sprintf("%s %d image%s, %d failed.", titleCase(past), changed, plural(changed), failed)
+			summary = fmt.Sprintf("%s %d image%s, %d failed.", titleCase(past), changed, webui.Plural(changed, "", "s"), failed)
 		}
 		if followed > 0 {
 			summary += fmt.Sprintf(" %d already followed the destination.", followed)
@@ -257,10 +258,10 @@ func (s *Server) runApplyDestinationCheck(n gallery.Naming, ids []int64) {
 	})
 
 	summary := fmt.Sprintf("Checked %d image%s: %d would change, %d already %s the destination; no name is already taken.",
-		done, plural(done), changes, followed, models.Plural(followed, "follows", "follow"))
+		done, webui.Plural(done, "", "s"), changes, followed, webui.Plural(followed, "follows", "follow"))
 	if collisions > 0 {
 		summary = fmt.Sprintf("Checked %d image%s: %d would change, %d already %s the destination; %d would be numbered, %s already taken.",
-			done, plural(done), changes, followed, models.Plural(followed, "follows", "follow"), collisions, models.Plural(collisions, "its name is", "their names are"))
+			done, webui.Plural(done, "", "s"), changes, followed, webui.Plural(followed, "follows", "follow"), collisions, webui.Plural(collisions, "its name is", "their names are"))
 	}
 	if failed > 0 {
 		summary += fmt.Sprintf(" %d could not be checked.", failed)

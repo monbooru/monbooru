@@ -12,9 +12,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // Named: another plugin's copy has the same label, so the button names its
@@ -80,7 +80,7 @@ func (s *Server) planVariant(w http.ResponseWriter, r *http.Request) (variantPla
 	switch {
 	case why == plugins.Starting && r.Method == http.MethodGet:
 		// Asked again until its hello.
-		contract.WriteJSON(w, http.StatusAccepted, map[string]any{"progress": 0})
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"progress": 0})
 		return variantPlan{}, false
 	case why != "":
 		http.Error(w, p.Name+" is "+why, http.StatusServiceUnavailable)
@@ -126,7 +126,7 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, msg, http.StatusBadGateway)
 	case v.Working:
-		contract.WriteJSON(w, http.StatusAccepted, map[string]any{"progress": v.Progress})
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]any{"progress": v.Progress})
 	case v.Body == nil:
 		w.WriteHeader(http.StatusNoContent)
 	default:

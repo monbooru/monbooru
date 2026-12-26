@@ -9,7 +9,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
 )
 
 func (s *Service) AddTagToImage(imageID, tagID int64, isAuto bool, confidence *float64) error {
@@ -281,8 +281,8 @@ func (s *Service) SyncSourceTagsWithheld(imageID int64, tagIDs []int64, site str
 				return SyncResult{}, err
 			}
 			isRating := s.ratingCatID != 0 && cat == s.ratingCatID
-			if isRating && contract.RatingRank(name) > bestRank {
-				rating, bestRank = tagID, contract.RatingRank(name)
+			if isRating && booru.RatingRank(name) > bestRank {
+				rating, bestRank = tagID, booru.RatingRank(name)
 			}
 			listed = append(listed, sourceTag{tagID, isRating})
 		}
@@ -891,10 +891,10 @@ func pruneLowerRatingsTx(tx *sql.Tx, ratingCatID, imageID int64) error {
 	}
 	bestRank := -1
 	for _, r := range present {
-		bestRank = max(bestRank, contract.RatingRank(r.name))
+		bestRank = max(bestRank, booru.RatingRank(r.name))
 	}
 	_, err = pruneRatingsTx(tx, imageID, present, func(r ratingRow) bool {
-		return contract.RatingRank(r.name) >= bestRank
+		return booru.RatingRank(r.name) >= bestRank
 	})
 	if err != nil {
 		return fmt.Errorf("prune lower rating: %w", err)
@@ -934,11 +934,11 @@ func (s *Service) RatingTagIDsAbove(ceiling string) []int64 {
 	if s.ratingCatID == 0 {
 		return nil
 	}
-	rank := contract.RatingRank(ceiling)
-	if rank < 0 || rank >= len(contract.RatingLevels)-1 {
+	rank := booru.RatingRank(ceiling)
+	if rank < 0 || rank >= len(booru.RatingLevels)-1 {
 		return nil
 	}
-	above := contract.RatingLevels[rank+1:]
+	above := booru.RatingLevels[rank+1:]
 	placeholders, nameArgs := db.InPlaceholders(above)
 	args := append([]any{s.ratingCatID}, nameArgs...)
 	ids, err := db.QueryIDs(s.db.Read,

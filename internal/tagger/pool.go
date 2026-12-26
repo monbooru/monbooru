@@ -22,9 +22,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 // LocalWorker names the worker monbooru runs itself.
@@ -522,7 +522,7 @@ func describe(ctx context.Context, c worker.Client, prev workerCache) (workerCac
 }
 
 // A worker that names no kind holds taggers alone.
-func isTagger(kind string) bool { return kind == "" || kind == worker.KindTagger }
+func isTagger(kind worker.Kind) bool { return kind == "" || kind == worker.KindTagger }
 
 func splitKinds(models []worker.Model) (taggers, others []worker.Model) {
 	for _, m := range models {

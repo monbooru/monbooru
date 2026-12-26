@@ -16,9 +16,9 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 func healthPeer(t *testing.T) *httptest.Server {
@@ -32,7 +32,7 @@ func healthPeer(t *testing.T) *httptest.Server {
 	return p
 }
 
-func offerFrom(t *testing.T, srv *Server, remote, body string, headers ...[2]string) (string, pairing.State) {
+func offerFrom(t *testing.T, srv *Server, remote, body string, headers ...[2]string) (string, pair.State) {
 	t.Helper()
 	req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(body))
 	req.RemoteAddr = remote
@@ -62,7 +62,7 @@ func TestPairWindowApprovesMonloaderAndAWorkerOnArrival(t *testing.T) {
 			srv.win.open(pairWindowLength)
 
 			id, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"`+app+`","url":"`+p.URL+`","requested_scopes":["read","write"],"peer_token":"sek","version":"1.15.0"}`)
-			if st != pairing.Approved {
+			if st != pair.Approved {
 				t.Fatalf("state = %q, want approved on arrival", st)
 			}
 			if len(srv.pairs.ListPending()) != 0 {
@@ -109,7 +109,7 @@ func TestPairWindowLeavesOffersOnACard(t *testing.T) {
 				tc.prepare(srv)
 			}
 			_, st := offerFrom(t, srv, tc.remote, `{"app":"`+tc.app+`","url":"`+p.URL+`","peer_token":"sek"}`, tc.headers...)
-			if st != pairing.Pending {
+			if st != pair.Pending {
 				t.Errorf("state = %q, want pending on a card", st)
 			}
 		})
@@ -119,7 +119,7 @@ func TestPairWindowLeavesOffersOnACard(t *testing.T) {
 func TestPairWindowWaitsForAClickWhenThePeerIsUnreachable(t *testing.T) {
 	srv := newTestServer(t)
 	srv.win.open(pairWindowLength)
-	if _, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"http://127.0.0.1:1","peer_token":"sek"}`); st != pairing.Pending {
+	if _, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"http://127.0.0.1:1","peer_token":"sek"}`); st != pair.Pending {
 		t.Errorf("state = %q, want pending", st)
 	}
 }
@@ -185,7 +185,7 @@ func TestAClickedPairingLeavesTheTrace(t *testing.T) {
 
 	srv.win.close()
 	id, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monloader","url":"`+p.URL+`","peer_token":"sek2"}`)
-	if st != pairing.Pending {
+	if st != pair.Pending {
 		t.Fatalf("re-pair state = %q, want a card", st)
 	}
 	pairApprove(srv, id)
@@ -281,15 +281,15 @@ func TestDesktopApprovesAnOfferFromThisMachineAtAnyTime(t *testing.T) {
 		desktop bool
 		repair  bool
 		headers [][2]string
-		want    pairing.State
+		want    pair.State
 	}{
-		{"monloader", "monloader", true, false, [][2]string{local}, pairing.Approved},
-		{"a worker", "monworker", true, false, [][2]string{local}, pairing.Approved},
-		{"a re-pair of monloader", "monloader", true, true, [][2]string{local}, pairing.Approved},
-		{"a plugin", "monedit", true, false, [][2]string{local}, pairing.Pending},
-		{"a server", "monloader", false, false, [][2]string{local}, pairing.Pending},
-		{"a proxied hop", "monloader", true, false, [][2]string{local, {"Via", "1.1 proxy"}}, pairing.Pending},
-		{"a LAN Host", "monloader", true, false, [][2]string{{"Host", "192.168.1.5:8455"}}, pairing.Pending},
+		{"monloader", "monloader", true, false, [][2]string{local}, pair.Approved},
+		{"a worker", "monworker", true, false, [][2]string{local}, pair.Approved},
+		{"a re-pair of monloader", "monloader", true, true, [][2]string{local}, pair.Approved},
+		{"a plugin", "monedit", true, false, [][2]string{local}, pair.Pending},
+		{"a server", "monloader", false, false, [][2]string{local}, pair.Pending},
+		{"a proxied hop", "monloader", true, false, [][2]string{local, {"Via", "1.1 proxy"}}, pair.Pending},
+		{"a LAN Host", "monloader", true, false, [][2]string{{"Host", "192.168.1.5:8455"}}, pair.Pending},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -307,7 +307,7 @@ func TestDesktopApprovesAnOfferFromThisMachineAtAnyTime(t *testing.T) {
 			if st != tc.want {
 				t.Fatalf("state = %q, want %q", st, tc.want)
 			}
-			if tc.want != pairing.Approved {
+			if tc.want != pair.Approved {
 				return
 			}
 			claim := httptest.NewRequest("GET", "/api/v1/pair/status?id="+id, nil)
@@ -321,7 +321,7 @@ func TestDesktopApprovesAnOfferFromThisMachineAtAnyTime(t *testing.T) {
 }
 
 func pairedKey(app string) string {
-	if app == contract.AppMonworker {
+	if app == monwire.AppMonworker {
 		return peer.WorkerKey(app)
 	}
 	return app
@@ -344,7 +344,7 @@ func TestOpeningTheWindowApprovesWhatAlreadyWaits(t *testing.T) {
 	srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: "monedit", APIURL: p.URL})
 	offer := func(app, label, at, remote string, headers ...[2]string) string {
 		id, st := offerFrom(t, srv, remote, `{"app":"`+app+`","label":"`+label+`","url":"`+at+`","peer_token":"sek","version":"1.15.0"}`, headers...)
-		if st != pairing.Pending {
+		if st != pair.Pending {
 			t.Fatalf("%s %s: state = %q with the window closed, want pending", app, label, st)
 		}
 		return id
@@ -363,12 +363,12 @@ func TestOpeningTheWindowApprovesWhatAlreadyWaits(t *testing.T) {
 	postForm(t, srv, "/settings/plugins/pair/window", url.Values{"open": {"1"}})
 
 	for name, id := range waits {
-		if got, _ := srv.pairs.Get(id); got.State != pairing.Pending {
+		if got, _ := srv.pairs.Get(id); got.State != pair.Pending {
 			t.Errorf("%s: state = %q, want still pending on its card", name, got.State)
 		}
 	}
 	for app, id := range map[string]string{"monloader": monloader, "monworker:nas": worker} {
-		if got, _ := srv.pairs.Get(id); got.State != pairing.Approved {
+		if got, _ := srv.pairs.Get(id); got.State != pair.Approved {
 			t.Fatalf("%s: state = %q, want approved when the window opened", app, got.State)
 		}
 		if _, out := pairStatus(t, srv, id); len(out["token"]) != 32 || !srv.pairedWith(app) {

@@ -11,7 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func seedRows(t *testing.T, database *db.DB, n int) []int64 {
@@ -94,27 +94,27 @@ func TestSetScheduledLookup_ResetsOnlyTheNamedBackendsLadder(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	ids := seedRows(t, database, 600)
 	for _, id := range ids {
-		for _, b := range []string{contract.LookupBooru, contract.LookupPTR} {
+		for _, b := range []string{loader.LookupBooru, loader.LookupPTR} {
 			mustExec(t, database.Write, `INSERT INTO image_lookups (image_id, backend, attempts) VALUES (?, ?, 5)`, id, b)
 		}
 	}
-	both := []string{contract.LookupBooru, contract.LookupPTR}
+	both := []string{loader.LookupBooru, loader.LookupPTR}
 	if err := SetScheduledLookup(database, ids, both, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "scheduled_lookup = 0 AND scheduled_lookup_ptr = 0"); n != 600 {
 		t.Fatalf("opted out of both = %d, want 600", n)
 	}
-	if err := SetScheduledLookup(database, ids, []string{contract.LookupPTR}, true); err != nil {
+	if err := SetScheduledLookup(database, ids, []string{loader.LookupPTR}, true); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "scheduled_lookup = 0 AND scheduled_lookup_ptr = 1"); n != 600 {
 		t.Errorf("opted back into the PTR only = %d, want 600", n)
 	}
-	if n := countRows(t, database, "image_lookups WHERE backend = ? AND attempts = 0", contract.LookupPTR); n != 600 {
+	if n := countRows(t, database, "image_lookups WHERE backend = ? AND attempts = 0", loader.LookupPTR); n != 600 {
 		t.Errorf("PTR ladders reset = %d, want 600", n)
 	}
-	if n := countRows(t, database, "image_lookups WHERE backend = ? AND attempts = 5", contract.LookupBooru); n != 600 {
+	if n := countRows(t, database, "image_lookups WHERE backend = ? AND attempts = 5", loader.LookupBooru); n != 600 {
 		t.Errorf("booru ladders left alone = %d, want 600", n)
 	}
 }
@@ -122,17 +122,17 @@ func TestSetScheduledLookup_ResetsOnlyTheNamedBackendsLadder(t *testing.T) {
 func TestSetScheduledLookup_OptOutKeepsARunningLadderFromReadingExhausted(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
-	if err := lookup.Record(database, id, contract.LookupBooru, lookup.ResultMiss, 0, time.Now()); err != nil {
+	if err := lookup.Record(database, id, loader.LookupBooru, lookup.ResultMiss, 0, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetScheduledLookup(database, []int64{id}, []string{contract.LookupBooru}, false); err != nil {
+	if err := SetScheduledLookup(database, []int64{id}, []string{loader.LookupBooru}, false); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := lookup.ForImage(database, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if booru := rows[contract.LookupBooru]; booru.Exhausted() || booru.NextDueAt.IsZero() {
+	if booru := rows[loader.LookupBooru]; booru.Exhausted() || booru.NextDueAt.IsZero() {
 		t.Errorf("booru row = %+v, want its due date kept and the ladder not exhausted", booru)
 	}
 }

@@ -11,7 +11,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
@@ -128,7 +128,7 @@ func TestCollectionByID_RenamesAndDissolvesAsJobs(t *testing.T) {
 		t.Errorf("after the rename = %+v, want Sea under the same id", got)
 	}
 	env.call(t, "PATCH", "", `{"name":" "}`, http.StatusBadRequest)
-	env.call(t, "PATCH", "", `{"name":"`+strings.Repeat("a", contract.MaxCollection+1)+`"}`, http.StatusBadRequest)
+	env.call(t, "PATCH", "", `{"name":"`+strings.Repeat("a", loader.MaxCollection+1)+`"}`, http.StatusBadRequest)
 
 	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
 		t.Fatal(err)

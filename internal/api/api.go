@@ -17,8 +17,9 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
 )
 
 // ResolverFunc resolves an empty name to the active gallery.
@@ -64,7 +65,7 @@ func (h *Handler) recordFetch(g *library.Gallery, imageID int64, state, message 
 
 func (h *Handler) refuse(w http.ResponseWriter, g *library.Gallery, imageID int64, fetchMsg string, status int, code, msg string) {
 	h.recordFetch(g, imageID, "error", fetchMsg)
-	contract.WriteError(w, status, code, msg)
+	httpx.WriteError(w, status, code, msg)
 }
 
 // WithMemoryMark: mark runs at an auto-tag job's start, and the func it
@@ -125,9 +126,9 @@ func (h *Handler) bodyThenLock(next http.HandlerFunc) http.HandlerFunc {
 			}
 			if err := r.ParseMultipartForm(32 << 20); err != nil {
 				if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-					contract.WriteError(w, http.StatusRequestEntityTooLarge, contract.CodeFileTooLarge, "file exceeds max size")
+					httpx.WriteError(w, http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge, "file exceeds max size")
 				} else {
-					contract.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid multipart body")
+					httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "invalid multipart body")
 				}
 				return
 			}
@@ -149,9 +150,9 @@ func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*libra
 	g, ok := h.resolver(name)
 	if !ok {
 		if name == "" {
-			contract.WriteError(w, http.StatusServiceUnavailable, "api_disabled", "no active gallery")
+			httpx.WriteError(w, http.StatusServiceUnavailable, monwire.CodeAPIDisabled, "no active gallery")
 		} else {
-			contract.WriteError(w, http.StatusBadRequest, "invalid_gallery", "unknown gallery: "+name)
+			httpx.WriteError(w, http.StatusBadRequest, "invalid_gallery", "unknown gallery: "+name)
 		}
 		return nil, false
 	}
@@ -163,7 +164,7 @@ func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*library
 	if !ok {
 		return nil, 0, false
 	}
-	id, ok := contract.PathInt64(w, r, "id")
+	id, ok := httpx.PathInt64(w, r, "id")
 	if !ok {
 		return nil, 0, false
 	}
@@ -179,7 +180,7 @@ func imagesExist(w http.ResponseWriter, g *library.Gallery, ids []int64) bool {
 	}
 	for _, id := range ids {
 		if !slices.Contains(found, id) {
-			contract.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("image %d not found", id))
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, fmt.Sprintf("image %d not found", id))
 			return false
 		}
 	}
@@ -198,7 +199,7 @@ func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (
 		return nil, 0, false
 	}
 	if !exists {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return nil, 0, false
 	}
 	return g, id, true
@@ -222,7 +223,7 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 
 	mux.HandleFunc("PUT /api/v1/images/data/{key}", h.auth(h.putPluginData))
 	mux.HandleFunc("PUT /api/v1/images/{id}/data/{key}", h.auth(h.putImageData))
-	mux.HandleFunc("DELETE /api/v1/images/{id}/data/{key}", h.authAs(config.ScopeWrite, h.deleteImageData))
+	mux.HandleFunc("DELETE /api/v1/images/{id}/data/{key}", h.authAs(monwire.ScopeWrite, h.deleteImageData))
 
 	mux.HandleFunc("GET /api/v1/images/{id}/file", h.auth(h.serveImageFile))
 	mux.HandleFunc("POST /api/v1/images/{id}/file", h.auth(h.bodyThenLock(h.replaceImageFile)))
@@ -279,10 +280,10 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /api/v1/", h.auth(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/" {
-			contract.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found: "+r.Method+" "+r.URL.Path)
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 			return
 		}
-		contract.WriteJSON(w, http.StatusOK, map[string]any{
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{
 			"api":     "monbooru",
 			"version": h.version,
 			"docs":    "/api/v1/docs",
@@ -290,13 +291,13 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 		})
 	}))
 	mux.HandleFunc("/api/v1/", h.auth(func(w http.ResponseWriter, r *http.Request) {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found: "+r.Method+" "+r.URL.Path)
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 	}))
 }
 
 func requireID(w http.ResponseWriter, v int64, name string) bool {
 	if v == 0 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", name+" required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, name+" required")
 		return false
 	}
 	return true
@@ -323,7 +324,7 @@ func CORSOK(w http.ResponseWriter, r *http.Request, cfg *config.Config) bool {
 	if SetCORS(w, r, cfg) {
 		return true
 	}
-	contract.WriteError(w, http.StatusForbidden, "forbidden", "CORS: origin not allowed")
+	httpx.WriteError(w, http.StatusForbidden, "forbidden", "CORS: origin not allowed")
 	return false
 }
 
@@ -395,7 +396,7 @@ func (h *Handler) authAs(scope string, next http.HandlerFunc) http.HandlerFunc {
 
 		tok, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), cmp.Or(scope, scopeForMethod(r.Method)))
 		if status != 0 {
-			contract.WriteError(w, status, code, msg)
+			httpx.WriteError(w, status, code, msg)
 			return
 		}
 
@@ -406,11 +407,11 @@ func (h *Handler) authAs(scope string, next http.HandlerFunc) http.HandlerFunc {
 func scopeForMethod(method string) string {
 	switch method {
 	case http.MethodPost, http.MethodPatch, http.MethodPut:
-		return config.ScopeWrite
+		return monwire.ScopeWrite
 	case http.MethodDelete:
-		return config.ScopeDelete
+		return monwire.ScopeDelete
 	default:
-		return config.ScopeRead
+		return monwire.ScopeRead
 	}
 }
 
@@ -421,7 +422,7 @@ func serverError(w http.ResponseWriter, err error) bool {
 	if !errors.Is(err, context.Canceled) {
 		logx.Warnf("api: %v", err)
 	}
-	contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
+	httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 	return true
 }
 
@@ -429,7 +430,7 @@ func badRequest(w http.ResponseWriter, err error) bool {
 	if err == nil {
 		return false
 	}
-	contract.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
+	httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, err.Error())
 	return true
 }
 
@@ -448,7 +449,7 @@ func withRejected(m map[string]any, rejected []string) map[string]any {
 }
 
 func writePage(w http.ResponseWriter, page, limit, total int, results any) {
-	contract.WriteJSON(w, http.StatusOK, map[string]any{
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{
 		"page":    page,
 		"limit":   limit,
 		"total":   total,
@@ -458,6 +459,6 @@ func writePage(w http.ResponseWriter, page, limit, total int, results any) {
 
 func parsePage(r *http.Request, defaultLimit, maxLimit int) (offset, limit int) {
 	q := r.URL.Query()
-	page, limit := contract.PageParams(q.Get("page"), cmp.Or(q.Get("limit"), q.Get("page_size")), min(defaultLimit, maxLimit), maxLimit)
+	page, limit := httpx.PageParams(q.Get("page"), cmp.Or(q.Get("limit"), q.Get("page_size")), min(defaultLimit, maxLimit), maxLimit)
 	return (page - 1) * limit, limit
 }

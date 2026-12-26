@@ -13,18 +13,18 @@ import (
 
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 const pairWindowLength = 10 * time.Minute
 
 // A plugin is never approved without a click: its open pages run with the
 // operator's session, and that consent stays a click.
-func companionApp(app string) bool { return app == monloader.App || app == contract.AppMonworker }
+func companionApp(app string) bool { return app == monloader.App || app == monwire.AppMonworker }
 
 type autoPairing struct {
 	App, Version, Source string
@@ -194,7 +194,7 @@ func (s *Server) approveWaiting(ctx context.Context) {
 			continue
 		}
 		wg.Go(func() {
-			if s.reaches(ctx, req) && s.pairs.SetState(req.ID, pairing.Approved) {
+			if s.reaches(ctx, req) && s.pairs.SetState(req.ID, pair.Approved) {
 				s.win.approve(req.ID)
 				logx.Infof("pairing: approved request %s from %s without a click", req.ID, req.Source)
 			}

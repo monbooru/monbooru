@@ -7,8 +7,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/pair"
 )
 
 func TestANameThatIsAnothersButForTheCaseIsRefused(t *testing.T) {
@@ -56,8 +56,8 @@ func TestOfTwoOffersWhoseNamesDifferByCaseOneIsApproved(t *testing.T) {
 	for _, r := range srv.pairs.ListPending() {
 		ids = append(ids, r.ID)
 	}
-	srv.pairs.SetState(ids[0], pairing.Approved)
-	srv.pairs.SetState(ids[1], pairing.Approved)
+	srv.pairs.SetState(ids[0], pair.Approved)
+	srv.pairs.SetState(ids[1], pair.Approved)
 	if code, st := pairStatus(t, srv, ids[0]); code != http.StatusOK || st["token"] == "" {
 		t.Fatalf("the first = %d %v", code, st)
 	}

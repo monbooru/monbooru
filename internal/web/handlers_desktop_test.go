@@ -17,7 +17,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
+	"github.com/monbooru/moncore/desktop"
 )
 
 func isolateDesktopHome(t *testing.T) {

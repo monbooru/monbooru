@@ -23,10 +23,10 @@ import (
 	"github.com/monbooru/monbooru/internal/galleryio/compatibility"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type LightManifestImage = compatibility.ManifestImage
@@ -562,7 +562,7 @@ func MergeGallery(ctx context.Context, cx *library.Gallery, format, tmpPath stri
 // Summary states Added even at 0: the dialog promises new images, which
 // only a .zip can bring.
 func (r MergeResult) Summary() string {
-	parts := []string{fmt.Sprintf("%d %s added", r.Added, models.Plural(r.Added, "image", "images")), fmt.Sprintf("%d tagged", r.Tagged)}
+	parts := []string{fmt.Sprintf("%d %s added", r.Added, webui.Plural(r.Added, "image", "images")), fmt.Sprintf("%d tagged", r.Tagged)}
 	if r.Unchanged > 0 {
 		parts = append(parts, fmt.Sprintf("%d unchanged", r.Unchanged))
 	}

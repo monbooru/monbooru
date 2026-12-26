@@ -21,7 +21,8 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/monwire/pair"
 )
 
 func pairOffer(t *testing.T, srv *Server, body string) (int, map[string]string) {
@@ -59,7 +60,7 @@ func TestPluginPairingWritesItsOwnBlock(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("request: code=%d out=%v", code, out)
 	}
-	if !srv.pairs.SetState(out["request_id"], pairing.Approved) {
+	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("approve failed")
 	}
 	pairStatus(t, srv, out["request_id"])
@@ -146,7 +147,7 @@ func TestPluginApprovalProbesThePluginNotMonloader(t *testing.T) {
 	if len(probed) == 0 {
 		t.Fatalf("the plugin was never probed; monloader's dead address was used instead")
 	}
-	if st, _ := srv.pairs.Get(id); st.State != pairing.Approved {
+	if st, _ := srv.pairs.Get(id); st.State != pair.Approved {
 		t.Errorf("state = %q, want approved", st.State)
 	}
 }
@@ -985,7 +986,7 @@ func TestPairingCannotMakeAPluginRunnable(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("request: %d %v", code, out)
 	}
-	if !srv.pairs.SetState(out["request_id"], pairing.Approved) {
+	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("approve failed")
 	}
 	pairStatus(t, srv, out["request_id"])

@@ -18,9 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/desktop"
 )
 
 func fixtureFFmpeg(args ...string) *exec.Cmd {

@@ -10,8 +10,10 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 // LinkConfig is what the link reads of the live config, on every call.
@@ -90,18 +92,18 @@ func (l *Link) ContribHint() (bool, string) {
 	case ml.Contrib:
 		return true, ""
 	case ml.PTRSyncing:
-		return false, contribRefusals[contract.CodePTRSyncing]
+		return false, contribRefusals[send.CodePTRSyncing]
 	case ml.ContribBanned:
-		return false, contribRefusals[contract.CodePTRBanned]
+		return false, contribRefusals[send.CodePTRBanned]
 	default:
-		return false, contribRefusals[contract.CodePTRAccountRequired]
+		return false, contribRefusals[send.CodePTRAccountRequired]
 	}
 }
 
 var contribRefusals = map[string]string{
-	contract.CodePTRSyncing:         "the Public Tag Repository is still syncing",
-	contract.CodePTRBanned:          "the contribution account is banned",
-	contract.CodePTRAccountRequired: "a contribution account in monloader is required to contribute",
+	send.CodePTRSyncing:         "the Public Tag Repository is still syncing",
+	send.CodePTRBanned:          "the contribution account is banned",
+	send.CodePTRAccountRequired: "a contribution account in monloader is required to contribute",
 }
 
 // The authed queue read is there to surface a revoked token.
@@ -114,7 +116,7 @@ func (l *Link) Probe(ctx context.Context) Status {
 	if !up {
 		return Status{Conn: peer.ConnDown}
 	}
-	st := Status{Conn: peer.ConnOK, Version: h.Version, APIMismatch: h.APIMismatch(contract.AppMonbooru, peer.APIVersion, peer.MinPeerAPI)}
+	st := Status{Conn: peer.ConnOK, Version: h.Version, APIMismatch: h.APIMismatch(monwire.AppMonbooru, peer.APIVersion, peer.MinPeerAPI)}
 	tok := l.cfg().Token
 	if tok != "" {
 		if qresp, qerr := l.client.Do(ctx, http.MethodGet, "/api/v1/queue?limit=1", nil); qerr == nil {
@@ -136,7 +138,7 @@ func (l *Link) Probe(ctx context.Context) Status {
 			}
 			// monloader refuses every PTR read until its index is caught up.
 			// One that predates queryable answers only while ready.
-			st.PTR = on && (p.Queryable || p.State == contract.PTRReady)
+			st.PTR = on && (p.Queryable || p.State == loader.PTRReady)
 			st.PTRSyncing = on && !st.PTR
 			// Gated on a synced index so nothing is contributed against a
 			// stale copy.

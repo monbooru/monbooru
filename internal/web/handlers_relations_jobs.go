@@ -9,7 +9,8 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +46,7 @@ func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
 		})
 		_ = s.jobs.Settle(ctx, err,
 			fmt.Sprintf("find-pairs cancelled (%d added)", added),
-			fmt.Sprintf("find-pairs added %d candidate%s.", added, plural(added)))
+			fmt.Sprintf("find-pairs added %d candidate%s.", added, webui.Plural(added, "", "s")))
 	})
 }
 
@@ -60,5 +61,5 @@ func (s *Server) resetSkippedPost(w http.ResponseWriter, r *http.Request) {
 		externalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Reset %d skipped pair%s.", n, plural(int(n))))
+	writeInlineFlash(w, "ok", fmt.Sprintf("Reset %d skipped pair%s.", n, webui.Plural(int(n), "", "s")))
 }

@@ -21,11 +21,11 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type Gallery struct {
@@ -443,7 +443,7 @@ func (cx *Gallery) indexWorkflows() {
 			logx.Warnf("gallery %q: workflow index: %v", cx.Name, err)
 			return
 		}
-		logx.Infof("gallery %q: indexed %d %s", cx.Name, indexed, models.Plural(indexed, "workflow", "workflows"))
+		logx.Infof("gallery %q: indexed %d %s", cx.Name, indexed, webui.Plural(indexed, "workflow", "workflows"))
 	}()
 }
 

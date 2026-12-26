@@ -12,12 +12,13 @@ import (
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/plugin"
 )
 
 type pluginRowView struct {
@@ -158,7 +159,7 @@ func (s *Server) monloaderRow() pluginRowView {
 		Companion:      true,
 		APIURL:         apiURL,
 		WebURL:         webURL,
-		WebURLHint:     "http://localhost:" + contract.PortMonloader,
+		WebURLHint:     "http://localhost:" + monwire.PortMonloader,
 		APIURLPinned:   apiPinned,
 		WebURLPinned:   webPinned,
 		AllowInstall:   allow,
@@ -260,7 +261,7 @@ func (s *Server) pairNotice() webui.PairNotice {
 	workers := 0
 	for _, req := range s.pairs.ListPending() {
 		name := req.App
-		if req.App == contract.AppMonworker {
+		if req.App == monwire.AppMonworker {
 			name = req.WorkerName()
 			workers++
 		}
@@ -296,7 +297,7 @@ func (s *Server) pendingOffers() webui.PairRequests {
 		left[p.Name] = p.Dir == "" && len(p.Settings) > 0 && !s.pairedWith(p.Name)
 	}
 	for _, req := range pending {
-		if req.App == contract.AppMonworker {
+		if req.App == monwire.AppMonworker {
 			continue
 		}
 		ip := net.ParseIP(req.Source)
@@ -335,8 +336,8 @@ func (s *Server) pluginPairDeny(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req, _ := s.pairs.Get(r.PathValue("id"))
-	s.pairs.SetState(r.PathValue("id"), pairing.Denied)
-	if req.App == contract.AppMonworker {
+	s.pairs.SetState(r.PathValue("id"), pair.Denied)
+	if req.App == monwire.AppMonworker {
 		s.workerPairDecided(w, "ok", req.WorkerName()+" denied.")
 		return
 	}
@@ -424,7 +425,7 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.effective(r.PathValue("name"))
 	if ok && p.Installed && s.signed.Withdraws("plugins", p.Name) {
 		s.renderPluginRows(w, r, false)
-		writeActionFlash(w, "err", p.Name+" is "+contract.ReasonWithdrawn+".")
+		writeActionFlash(w, "err", p.Name+" is "+install.ReasonWithdrawn+".")
 		return
 	}
 	if ok && p.Contract2() {

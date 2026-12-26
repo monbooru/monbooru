@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func lacking(calls map[string]any) []string {

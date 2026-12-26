@@ -11,8 +11,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const hearsAdded = "contract = 2\ngrants = [\"read\"]\nevents = [\"image.added\"]\n"

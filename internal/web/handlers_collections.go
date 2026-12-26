@@ -11,8 +11,9 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const collectionsPerPage = 60
@@ -101,7 +102,7 @@ func (s *Server) renameCollectionPost(w http.ResponseWriter, r *http.Request) {
 		flashStatus(w, http.StatusBadRequest, "Both the current and the new collection name are required.")
 		return
 	}
-	if utf8.RuneCountInString(newName) > contract.MaxCollection {
+	if utf8.RuneCountInString(newName) > loader.MaxCollection {
 		flashStatus(w, http.StatusBadRequest, "Collection label too long.")
 		return
 	}
@@ -214,7 +215,7 @@ func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 		flashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Ordered %d image%s.", clicked, plural(clicked)))
+	writeInlineFlash(w, "ok", fmt.Sprintf("Ordered %d image%s.", clicked, webui.Plural(clicked, "", "s")))
 }
 
 func (s *Server) startCollectionJob(w http.ResponseWriter, name string, run func([]int64)) {
@@ -243,10 +244,10 @@ func (s *Server) dissolveCollectionPost(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) runRenameCollection(ids []int64, oldName, newName string) {
 	processed, cancelled, err := s.active().RenameCollection(s.jobs.Context(), s.jobs, ids, oldName, newName)
-	s.jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Renamed collection across %d image%s.", processed, plural(processed)))
+	s.jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Renamed collection across %d image%s.", processed, webui.Plural(processed, "", "s")))
 }
 
 func (s *Server) runDissolveCollection(ids []int64, name string) {
 	processed, cancelled, err := s.active().DissolveCollection(s.jobs.Context(), s.jobs, ids, name)
-	s.jobs.Finish(err, cancelled, fmt.Sprintf("collection cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Removed %d image%s from collection.", processed, plural(processed)))
+	s.jobs.Finish(err, cancelled, fmt.Sprintf("collection cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Removed %d image%s from collection.", processed, webui.Plural(processed, "", "s")))
 }

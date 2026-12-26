@@ -10,8 +10,8 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 // Rename moves the data folder and reopens the gallery under the new name. The
@@ -147,7 +147,7 @@ func (s *Set) NestingNote(name string) string {
 	if around != nil {
 		note += fmt.Sprintf(" It sits inside gallery %s, which leaves this folder to it from now on", around.Name)
 		if n := around.imagesUnder(name); n > 0 {
-			note += fmt.Sprintf(": %s's next sync marks the %d %s it holds there missing", around.Name, n, models.Plural(n, "image", "images"))
+			note += fmt.Sprintf(": %s's next sync marks the %d %s it holds there missing", around.Name, n, webui.Plural(n, "image", "images"))
 		}
 		note += "."
 	}

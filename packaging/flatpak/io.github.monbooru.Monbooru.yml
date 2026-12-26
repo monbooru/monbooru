@@ -77,6 +77,8 @@ modules:
         path: ../..
         skip:
           - .git
+          - go.work
+          - go.work.sum
           - monbooru
           - perf
           - dist

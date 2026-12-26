@@ -15,12 +15,12 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/webui"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/worker"
 )
 
 type installTokens struct{ monloader, handMade, plugin string }
@@ -96,8 +96,8 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	srv, tok := installServer(t, true)
 	good := map[string]string{"theme.css": okThemeCSS, "logo.png": "\x89PNG\r\n\x1a\nxx", "LICENSE": "x"}
 	mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, good)), http.StatusNoContent)
-	themes, _ := webui.ListThemes(builtinThemes, srv.themesDir())
-	if _, found := webui.FindTheme(themes, "mine"); !found {
+	themes, _ := theme.List(builtinThemes, srv.themesDir())
+	if _, found := theme.Find(themes, "mine"); !found {
 		t.Fatal("the theme is not in the picker's list")
 	}
 	page := do(srv, "GET", "/settings")
@@ -156,7 +156,7 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 		}
 		return ""
 	})
-	want := []contract.InstallModel{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
+	want := []install.Model{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
 		{Name: "broken", State: "failing", Reason: "bad labels"}, {Name: "checked", State: "failing", Reason: "tagged nothing"},
 		{Name: "half", State: "installed", Reason: "reading the weights"}}
 	for i := range want {
@@ -164,7 +164,7 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	for v, want := range map[*tagger.WorkerView]string{
+	for v, want := range map[*tagger.WorkerView]install.WorkerState{
 		{Up: true}: "online", {OnDemand: true}: "asleep", {Paused: true, Up: true}: "paused", {}: "offline",
 		{OnDemand: true, Up: true}: "asleep", {OnDemand: true, Up: true, InUse: true}: "online",
 	} {
@@ -214,11 +214,11 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 	for schema, typ := range map[string]reflect.Type{
 		"InstallState":  reflect.TypeFor[installView](),
 		"InstallWorker": reflect.TypeFor[installWorker](),
-		"InstallTheme":  reflect.TypeFor[contract.InstallTheme](),
-		"InstallPlugin": reflect.TypeFor[contract.InstallPlugin](),
-		"PluginAsset":   reflect.TypeFor[contract.PluginAsset](),
-		"InstallModel":  reflect.TypeFor[contract.InstallModel](),
-		"InstallCheck":  reflect.TypeFor[contract.InstallCheck](),
+		"InstallTheme":  reflect.TypeFor[install.Theme](),
+		"InstallPlugin": reflect.TypeFor[install.Plugin](),
+		"PluginAsset":   reflect.TypeFor[install.PluginAsset](),
+		"InstallModel":  reflect.TypeFor[install.Model](),
+		"InstallCheck":  reflect.TypeFor[install.Result](),
 		"PluginHello":   reflect.TypeFor[helloAnswer](),
 	} {
 		var names []string
@@ -242,9 +242,9 @@ func TestInstallingAThemeLeavesOneNamedAfterItAndOld(t *testing.T) {
 	for _, name := range []string{"blue.old", "blue", "blue"} {
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, tarball), http.StatusNoContent)
 	}
-	themes, _ := webui.ListThemes(builtinThemes, srv.themesDir())
+	themes, _ := theme.List(builtinThemes, srv.themesDir())
 	for _, name := range []string{"blue", "blue.old"} {
-		if _, found := webui.FindTheme(themes, name); !found {
+		if _, found := theme.Find(themes, name); !found {
 			t.Errorf("%s is gone after installing blue twice", name)
 		}
 	}

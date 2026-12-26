@@ -15,12 +15,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 const x4 = "realesrgan-x4"
 
-func upscalerFake(t *testing.T) *worker.Fake {
+func upscalerFake(t *testing.T) *workertest.Fake {
 	f := newFake(t, wd())
 	f.Info.Tasks = []string{worker.TaskTag, worker.TaskUpscale}
 	f.Models = append(f.Models, worker.Model{Name: x4, Kind: worker.KindUpscaler, Scale: 4, Digest: "d", Input: worker.Input{Size: 576, Fill: white}, Ready: true})
@@ -30,29 +31,29 @@ func upscalerFake(t *testing.T) *worker.Fake {
 func TestWhyNoWorkerRunsAnUpscaler(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
-		set    func(f *worker.Fake, d *WorkerDef)
+		set    func(f *workertest.Fake, d *WorkerDef)
 		then   func(p *Pool)
 		code   string
 		reason string
 	}{
-		{"none holds it", func(f *worker.Fake, _ *WorkerDef) { f.Models = f.Models[:1] }, nil, CodeNoModel, "no worker holds realesrgan-x4: install it in monloader's Registry"},
-		{"an older monworker", func(f *worker.Fake, _ *WorkerDef) { f.Models, f.Info.Tasks = f.Models[:1], []string{"tag"} }, nil, CodeWorkerTooOld, "NAS needs monworker v1.1.0 to run realesrgan-x4"},
-		{"a tagger of that name", func(f *worker.Fake, _ *WorkerDef) { f.Models[1].Kind = worker.KindTagger }, nil, CodeNoModel, "no worker holds realesrgan-x4: install it in monloader's Registry"},
-		{"paused", func(*worker.Fake, *WorkerDef) {}, func(p *Pool) {
+		{"none holds it", func(f *workertest.Fake, _ *WorkerDef) { f.Models = f.Models[:1] }, nil, CodeNoModel, "no worker holds realesrgan-x4: install it in monloader's Registry"},
+		{"an older monworker", func(f *workertest.Fake, _ *WorkerDef) { f.Models, f.Info.Tasks = f.Models[:1], []string{"tag"} }, nil, CodeWorkerTooOld, "NAS needs monworker v1.1.0 to run realesrgan-x4"},
+		{"a tagger of that name", func(f *workertest.Fake, _ *WorkerDef) { f.Models[1].Kind = worker.KindTagger }, nil, CodeNoModel, "no worker holds realesrgan-x4: install it in monloader's Registry"},
+		{"paused", func(*workertest.Fake, *WorkerDef) {}, func(p *Pool) {
 			d := p.workers[0].def
 			d.Paused = true
 			p.Set([]WorkerDef{d})
 		}, CodeWorkerPaused, "NAS is paused"},
-		{"on demand", func(*worker.Fake, *WorkerDef) {}, func(p *Pool) {
+		{"on demand", func(*workertest.Fake, *WorkerDef) {}, func(p *Pool) {
 			d := p.workers[0].def
 			d.OnDemand = true
 			p.Set([]WorkerDef{d})
 		}, CodeWorkerAsleep, "NAS starts on demand, and the plugin's row does not name it"},
-		{"down", func(*worker.Fake, *WorkerDef) {}, func(p *Pool) { p.markDown(p.workers[0], errors.New("x")) }, CodeWorkerOffline, "NAS does not answer"},
-		{"failing", func(*worker.Fake, *WorkerDef) {}, func(p *Pool) { p.SetFailing("NAS", x4, "no memory") }, CodeNotReady, "realesrgan-x4 failed its check on NAS: no memory"},
-		{"not read yet", func(f *worker.Fake, _ *WorkerDef) {
+		{"down", func(*workertest.Fake, *WorkerDef) {}, func(p *Pool) { p.markDown(p.workers[0], errors.New("x")) }, CodeWorkerOffline, "NAS does not answer"},
+		{"failing", func(*workertest.Fake, *WorkerDef) {}, func(p *Pool) { p.SetFailing("NAS", x4, "no memory") }, worker.CodeNotReady, "realesrgan-x4 failed its check on NAS: no memory"},
+		{"not read yet", func(f *workertest.Fake, _ *WorkerDef) {
 			f.Models[1].Ready, f.Models[1].Reason = false, "reading the weights"
-		}, nil, CodeNotReady, "realesrgan-x4 is not ready on NAS: reading the weights"},
+		}, nil, worker.CodeNotReady, "realesrgan-x4 is not ready on NAS: reading the weights"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := upscalerFake(t)

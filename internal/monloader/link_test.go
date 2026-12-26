@@ -13,7 +13,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 func stubLink(t *testing.T, h http.HandlerFunc) *Link {
@@ -131,7 +133,7 @@ func TestPTRBatchLookupMapsMonloadersAnswers(t *testing.T) {
 		{http.StatusNotFound, errPTRBatchUnsupported},
 	} {
 		l := stubLink(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status) })
-		if _, err := l.ptrBatchLookup(t.Context(), "default", false, []contract.PTRLookupImage{{ImageID: 1, SHA256: "a"}}); !errors.Is(err, tc.want) {
+		if _, err := l.ptrBatchLookup(t.Context(), "default", false, []loader.PTRLookupImage{{ImageID: 1, SHA256: "a"}}); !errors.Is(err, tc.want) {
 			t.Errorf("%d: err = %v, want %v", tc.status, err, tc.want)
 		}
 	}
@@ -143,7 +145,7 @@ func TestPTRBatchLookupMapsMonloadersAnswers(t *testing.T) {
 
 func TestPTRBatchLookupReadsA405AsTooOld(t *testing.T) {
 	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusMethodNotAllowed) })
-	if _, err := l.ptrBatchLookup(t.Context(), "default", false, []contract.PTRLookupImage{{ImageID: 1, SHA256: "a"}}); !errors.Is(err, errPTRBatchUnsupported) {
+	if _, err := l.ptrBatchLookup(t.Context(), "default", false, []loader.PTRLookupImage{{ImageID: 1, SHA256: "a"}}); !errors.Is(err, errPTRBatchUnsupported) {
 		t.Errorf("err = %v, want %v", err, errPTRBatchUnsupported)
 	}
 }
@@ -162,11 +164,11 @@ func TestPTRSpellingSearchReadsA405AsNoSearch(t *testing.T) {
 }
 
 func TestPTRSpellingSearchReadsOnlyNamespaceRequiredAsUnbounded(t *testing.T) {
-	for code, unbounded := range map[string]bool{contract.CodeNamespaceRequired: true, contract.CodeInvalidRequest: false, "": false} {
+	for code, unbounded := range map[string]bool{loader.CodeNamespaceRequired: true, monwire.CodeInvalidRequest: false, "": false} {
 		l := stubLink(t, func(w http.ResponseWriter, r *http.Request) {
-			contract.WriteError(w, http.StatusBadRequest, code, "refused")
+			httpx.WriteError(w, http.StatusBadRequest, code, "refused")
 		})
-		_, _, err := l.PTRSpellingSearch(t.Context(), "blue", contract.SearchContains, 10)
+		_, _, err := l.PTRSpellingSearch(t.Context(), "blue", loader.SearchContains, 10)
 		if errors.Is(err, ErrSearchUnbounded) != unbounded || !unbounded && !peer.IsStatusError(err) {
 			t.Errorf("400 %q: err = %v, want unbounded %v or else a status error", code, err, unbounded)
 		}
@@ -386,7 +388,7 @@ func TestTheClientRefusesARedirectAndKeepsTheRefusalsCode(t *testing.T) {
 
 	coded := stubLink(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(contract.Error{Error: "bad", Code: "invalid_request"})
+		_ = json.NewEncoder(w).Encode(monwire.Error{Error: "bad", Code: "invalid_request"})
 	})
 	var se peer.StatusError
 	if _, err := coded.PTRTagLookup(t.Context(), []string{"a"}); !errors.As(err, &se) || se.Code != "invalid_request" {
@@ -406,7 +408,7 @@ func TestTheClientCapsAnAnswer(t *testing.T) {
 }
 
 func TestTagRulesForAsksForEveryNameInOneCall(t *testing.T) {
-	var asked contract.TagRulesRequest
+	var asked loader.TagRulesRequest
 	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/rules" {
 			t.Errorf("%s %s, want POST /api/v1/rules", r.Method, r.URL.Path)
@@ -414,7 +416,7 @@ func TestTagRulesForAsksForEveryNameInOneCall(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&asked)
 		_, _ = io.WriteString(w, `{"results":[{"category_kept":true,"sites":[{"site":"danbooru","rule":"drop"}]},{"category_kept":false,"sites":[]}]}`)
 	})
-	got, err := l.TagRulesFor(t.Context(), []contract.TagName{{Tag: "miku", Category: "character"}, {Tag: "absurdres", Category: "meta"}})
+	got, err := l.TagRulesFor(t.Context(), []loader.TagName{{Tag: "miku", Category: "character"}, {Tag: "absurdres", Category: "meta"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +436,7 @@ func TestTagRulesForNamesAMonloaderWithoutTheCall(t *testing.T) {
 			}
 			w.WriteHeader(status)
 		})
-		if _, err := l.TagRulesFor(t.Context(), []contract.TagName{{Tag: "miku", Category: "character"}}); !errors.Is(err, ErrNoRules) {
+		if _, err := l.TagRulesFor(t.Context(), []loader.TagName{{Tag: "miku", Category: "character"}}); !errors.Is(err, ErrNoRules) {
 			t.Errorf("%d: err = %v, want ErrNoRules", status, err)
 		}
 	}
@@ -451,7 +453,7 @@ func TestTaggerRulesReadsTheSetsRulesInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []contract.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "monochrome", Category: "medium"}, {Set: "b", Tagger: "joytag", Label: "photo"}}
+	want := []loader.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "monochrome", Category: "medium"}, {Set: "b", Tagger: "joytag", Label: "photo"}}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}

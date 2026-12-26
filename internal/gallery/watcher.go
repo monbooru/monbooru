@@ -18,7 +18,8 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type Watcher struct {
@@ -674,9 +675,9 @@ func (w *Watcher) markFolderMissing(dir string) {
 		logx.Warnf("watcher: mark missing under %q: %v", dir, err)
 		return
 	}
-	logx.Infof("watcher: %q left, marked %d %s missing", dir, marked, models.Plural(marked, "image", "images"))
+	logx.Infof("watcher: %q left, marked %d %s missing", dir, marked, webui.Plural(marked, "image", "images"))
 	if marked > 0 {
-		w.event(fmt.Sprintf("removed %d %s in %s", marked, models.Plural(marked, "image", "images"), filepath.Base(dir)))
+		w.event(fmt.Sprintf("removed %d %s in %s", marked, webui.Plural(marked, "image", "images"), filepath.Base(dir)))
 	}
 	w.changed()
 }

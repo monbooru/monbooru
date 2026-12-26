@@ -7,7 +7,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/searchkw"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestMimeOffersEveryFileType(t *testing.T) {
@@ -55,9 +56,9 @@ func TestEveryOfferedValueBuildsAPredicate(t *testing.T) {
 				ratingIDs:           map[string]int64{},
 				ratingUsage:         map[string]int64{},
 				ratingResolved:      true,
-				lookupBackends:      []string{contract.LookupPTR, contract.LookupBooru},
+				lookupBackends:      []string{loader.LookupPTR, loader.LookupBooru},
 			}
-			for i, level := range contract.RatingLevels {
+			for i, level := range booru.RatingLevels {
 				b.ratingIDs[level] = int64(i + 1)
 				b.ratingUsage[level] = 1
 			}

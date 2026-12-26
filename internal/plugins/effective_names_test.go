@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
 )
 
 func folders(t *testing.T, manifest string, names ...string) string {

@@ -15,11 +15,11 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // pluginSettings answers a plugin's own settings, secrets included.
@@ -27,7 +27,7 @@ func (s *Server) pluginSettings(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.plugin(plugins.Of(r))
 	m, _ := p.Approved()
 	w.Header().Set("Cache-Control", "no-store")
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"values": plugins.Values(m, p.Settings)})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"values": plugins.Values(m, p.Settings)})
 }
 
 // sendSettings hands the plugin its settings as they are when its turn comes.

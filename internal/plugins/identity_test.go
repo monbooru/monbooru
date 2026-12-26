@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
 func TestOfNamesOnlyAPluginsToken(t *testing.T) {
@@ -21,7 +21,7 @@ func TestOfNamesOnlyAPluginsToken(t *testing.T) {
 		{"contract 1 pairing", &apitoken.Token{Name: "simple-edit (paired)", Paired: "simple-edit"}, "simple-edit", "simple-edit"},
 		{"managed contract 2", &apitoken.Token{Paired: "quality", Class: apitoken.ClassPlugin}, "quality", "plugin:quality"},
 		{"self-managed contract 2", &apitoken.Token{Paired: "upscale", Class: apitoken.ClassPluginPaired}, "upscale", "plugin:upscale"},
-		{"monloader", &apitoken.Token{Paired: contract.AppMonloader}, "", "monloader"},
+		{"monloader", &apitoken.Token{Paired: monwire.AppMonloader}, "", "monloader"},
 		{"worker", &apitoken.Token{Paired: peer.WorkerKey("gpu")}, "", "monworker:gpu"},
 		{"another feature's", &apitoken.Token{Paired: "x", Class: "booru"}, "", "x"},
 	} {

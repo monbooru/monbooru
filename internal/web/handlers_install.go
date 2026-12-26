@@ -28,14 +28,16 @@ import (
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
-	"github.com/monbooru/monbooru/internal/shared/webui"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
 )
 
 const maxThemeTar = 1 << 20
@@ -49,18 +51,18 @@ func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 		if !api.CORSOK(w, r, cfg) {
 			return
 		}
-		scope := config.ScopeWrite
+		scope := monwire.ScopeWrite
 		if r.Method == http.MethodGet {
-			scope = config.ScopeRead
+			scope = monwire.ScopeRead
 		}
 		tok, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), scope)
 		if status != 0 {
-			contract.WriteError(w, status, code, msg)
+			httpx.WriteError(w, status, code, msg)
 			return
 		}
 		switch {
 		case tok.Paired != monloader.App:
-			contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "only the paired monloader installs")
+			httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "only the paired monloader installs")
 		case !cfg.Monloader.AllowInstall && off != nil:
 			off(w, r)
 		case !cfg.Monloader.AllowInstall:
@@ -72,40 +74,40 @@ func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 }
 
 func installsOff(w http.ResponseWriter) {
-	contract.WriteError(w, http.StatusForbidden, contract.CodeInstallNotAllowed, "installs are off on monloader's row in Settings > Plugins")
+	httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "installs are off on monloader's row in Settings > Plugins")
 }
 
 type installWorker struct {
-	Name      string                  `json:"name"`
-	State     string                  `json:"state"`
-	Version   string                  `json:"version,omitempty"`
-	FreeBytes *int64                  `json:"free_bytes,omitempty"`
-	Writable  bool                    `json:"writable"`
-	Catalog   []worker.CatalogEntry   `json:"catalog"`
-	Models    []contract.InstallModel `json:"models"`
+	Name      string                `json:"name"`
+	State     install.WorkerState   `json:"state"`
+	Version   string                `json:"version,omitempty"`
+	FreeBytes *int64                `json:"free_bytes,omitempty"`
+	Writable  bool                  `json:"writable"`
+	Catalog   []worker.CatalogEntry `json:"catalog"`
+	Models    []install.Model       `json:"models"`
 }
 
 type installView struct {
-	Allowed  bool                     `json:"allowed"`
-	Version  string                   `json:"version"`
-	Platform string                   `json:"platform"`
-	Themes   []contract.InstallTheme  `json:"themes"`
-	Plugins  []contract.InstallPlugin `json:"plugins"`
-	Signed   bool                     `json:"signed"`
-	Workers  []installWorker          `json:"workers"`
+	Allowed  bool             `json:"allowed"`
+	Version  string           `json:"version"`
+	Platform string           `json:"platform"`
+	Themes   []install.Theme  `json:"themes"`
+	Plugins  []install.Plugin `json:"plugins"`
+	Signed   bool             `json:"signed"`
+	Workers  []installWorker  `json:"workers"`
 }
 
 func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
 	v := installView{Allowed: true, Version: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH,
 		Themes: s.installThemes(), Plugins: s.installPlugins(), Signed: true, Workers: s.installWorkers()}
-	contract.WriteJSON(w, http.StatusOK, v)
+	httpx.WriteJSON(w, http.StatusOK, v)
 }
 
 // installGetOff lists the plugins monloader installed before the switch went
 // off, so it goes on passing the manifest that may withdraw them.
 func (s *Server) installGetOff(w http.ResponseWriter, _ *http.Request) {
-	byHand := func(p contract.InstallPlugin) bool { return p.SHA256 == "" }
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"allowed": false, "signed": true, "plugins": slices.DeleteFunc(s.installPlugins(), byHand)})
+	byHand := func(p install.Plugin) bool { return p.SHA256 == "" }
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"allowed": false, "signed": true, "plugins": slices.DeleteFunc(s.installPlugins(), byHand)})
 }
 
 const maxBundle = 4 << 20
@@ -113,30 +115,30 @@ const maxBundle = 4 << 20
 const staleManifest = "the registry's signed list is more than 7 days old"
 
 func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
-	var b manifest.Bundle
+	var b registry.Bundle
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBundle)).Decode(&b)
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
-		contract.WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "the registry's bundle is 4 MiB at most")
+		httpx.WriteError(w, http.StatusRequestEntityTooLarge, worker.CodeTooLarge, "the registry's bundle is 4 MiB at most")
 		return
 	case err != nil:
-		contract.WriteError(w, http.StatusBadRequest, contract.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
 		return
 	case len(b.Files) > 0 && !s.cfgSnapshot().Monloader.AllowInstall:
 		installsOff(w)
 		return
 	}
 	switch newer, err := s.signed.Accept(b); {
-	case errors.Is(err, manifest.ErrOlder):
-		contract.WriteError(w, http.StatusConflict, "older_manifest", err.Error())
-	case errors.Is(err, manifest.ErrStale):
-		contract.WriteError(w, http.StatusConflict, "stale_manifest", staleManifest)
-	case errors.Is(err, manifest.ErrSignature), errors.Is(err, manifest.ErrFormat), errors.Is(err, manifest.ErrNotListed):
-		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_manifest", err.Error())
+	case errors.Is(err, registry.ErrOlder):
+		httpx.WriteError(w, http.StatusConflict, worker.CodeOlderManifest, err.Error())
+	case errors.Is(err, registry.ErrStale):
+		httpx.WriteError(w, http.StatusConflict, worker.CodeStaleManifest, staleManifest)
+	case errors.Is(err, registry.ErrSignature), errors.Is(err, registry.ErrFormat), errors.Is(err, registry.ErrNotListed):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, worker.CodeBadManifest, err.Error())
 	case err != nil:
 		logx.Warnf("install: %v", err)
-		contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 	default:
 		if len(b.Files) == 0 {
 			logx.Infof("install: the registry's signed manifest from monloader")
@@ -151,18 +153,18 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) installThemes() []contract.InstallTheme {
-	themes, _ := webui.ListThemes(builtinThemes, s.themesDir())
+func (s *Server) installThemes() []install.Theme {
+	themes, _ := theme.List(builtinThemes, s.themesDir())
 	active := s.themes.ActiveIn(themes).Name
-	out := []contract.InstallTheme{}
+	out := []install.Theme{}
 	for _, t := range themes {
-		it := contract.InstallTheme{Name: t.Name, Builtin: builtinTheme(t.Name), Active: t.Name == active}
+		it := install.Theme{Name: t.Name, Builtin: builtinTheme(t.Name), Active: t.Name == active}
 		if !it.Builtin {
 			if data, err := os.ReadFile(filepath.Join(s.themesDir(), t.Name, "theme.css")); err == nil {
 				sum := sha256.Sum256(data)
 				it.SHA256 = hex.EncodeToString(sum[:])
 			}
-			it.Edited = webui.ThemeEdited(filepath.Join(s.themesDir(), t.Name))
+			it.Edited = theme.Edited(filepath.Join(s.themesDir(), t.Name))
 		}
 		out = append(out, it)
 	}
@@ -170,11 +172,11 @@ func (s *Server) installThemes() []contract.InstallTheme {
 }
 
 func builtinTheme(name string) bool {
-	return slices.ContainsFunc(builtinThemes, func(t webui.Theme) bool { return t.Name == name })
+	return slices.ContainsFunc(builtinThemes, func(t theme.Theme) bool { return t.Name == name })
 }
 
-func (s *Server) installPlugins() []contract.InstallPlugin {
-	out := []contract.InstallPlugin{}
+func (s *Server) installPlugins() []install.Plugin {
+	out := []install.Plugin{}
 	waiting := map[string]bool{}
 	for _, req := range append(s.pairs.ListPending(), s.pairs.ListApproved()...) {
 		waiting[req.App] = true
@@ -183,25 +185,25 @@ func (s *Server) installPlugins() []contract.InstallPlugin {
 		if !p.Installed && p.Refused == "" {
 			continue
 		}
-		ip := contract.InstallPlugin{Name: p.Name, State: contract.InstallInstalled, SHA256: p.Archive()}
+		ip := install.Plugin{Name: p.Name, State: install.Installed, SHA256: p.Archive()}
 		run := s.peers.State(p.Name)
 		switch {
 		case p.Refused != "":
-			ip.State, ip.Reason = contract.InstallFailing, p.Refused
+			ip.State, ip.Reason = install.Failing, p.Refused
 		case !p.Enabled && s.signed.Withdraws("plugins", p.Name):
-			ip.Reason = contract.ReasonWithdrawn
+			ip.Reason = install.ReasonWithdrawn
 		case p.Contract2():
 			state, why := s.contract2State(p)
-			if p.Enabled || state == contract.InstallAsksMore {
+			if p.Enabled || state == install.AsksMore {
 				ip.State, ip.Reason = state, why
 			}
 		case waiting[p.Name]:
-			ip.State = contract.InstallWaiting
+			ip.State = install.Waiting
 		case !p.Enabled:
-		case run == contract.InstallRunning || run == contract.InstallStopped:
-			ip.State = run
+		case run == string(install.Running) || run == string(install.Stopped):
+			ip.State = install.State(run)
 		default:
-			ip.State, ip.Reason = contract.InstallFailing, run
+			ip.State, ip.Reason = install.Failing, run
 		}
 		out = append(out, ip)
 	}
@@ -217,16 +219,16 @@ func (s *Server) taggerEnabled() map[string]bool {
 	return out
 }
 
-func installWorkerState(v tagger.WorkerView) string {
+func installWorkerState(v tagger.WorkerView) install.WorkerState {
 	switch {
 	case v.Paused:
-		return contract.WorkerPaused
+		return install.WorkerPaused
 	case v.OnDemand && !v.InUse:
-		return contract.WorkerAsleep
+		return install.WorkerAsleep
 	case v.Up:
-		return contract.WorkerOnline
+		return install.WorkerOnline
 	}
-	return contract.WorkerOffline
+	return install.WorkerOffline
 }
 
 func (s *Server) installWorkers() []installWorker {
@@ -245,7 +247,7 @@ func (s *Server) installWorkers() []installWorker {
 		iw.Models = modelStates(slices.Concat(v.Models, v.Others), iw.Catalog, enabled, func(m string) string { return pool.Failing(v.Name, m) })
 		for i, m := range iw.Models {
 			if m.Kind == "" && m.Reason == "" && !m.Enabled && s.signed.Withdraws("taggers", m.Name) {
-				iw.Models[i].Reason = contract.ReasonWithdrawn
+				iw.Models[i].Reason = install.ReasonWithdrawn
 			}
 		}
 		out = append(out, iw)
@@ -254,25 +256,25 @@ func (s *Server) installWorkers() []installWorker {
 }
 
 // A catalog entry has a Command only while the model's folder misses files.
-func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled map[string]bool, failed func(string) string) []contract.InstallModel {
-	out := []contract.InstallModel{}
+func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled map[string]bool, failed func(string) string) []install.Model {
+	out := []install.Model{}
 	for _, m := range models {
-		im := contract.InstallModel{Name: m.Name, State: contract.InstallInstalled}
+		im := install.Model{Name: m.Name, State: install.Installed}
 		if m.Kind == "" || m.Kind == worker.KindTagger {
 			im.Enabled = enabled[m.Name]
 		} else {
-			im.Kind = m.Kind
+			im.Kind = string(m.Kind)
 		}
 		if why := failed(m.Name); why != "" {
-			im.State, im.Reason = contract.InstallFailing, why
+			im.State, im.Reason = install.Failing, why
 		}
 		switch {
 		case tagger.ReadingWeights(m):
-			im.State, im.Reason = contract.InstallInstalled, m.Reason
+			im.State, im.Reason = install.Installed, m.Reason
 		case !m.Ready:
-			im.State, im.Reason = contract.InstallFailing, m.Reason
+			im.State, im.Reason = install.Failing, m.Reason
 			if i := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == m.Name }); i >= 0 && catalog[i].Command != "" {
-				im.State, im.Reason = contract.InstallPartial, ""
+				im.State, im.Reason = install.Partial, ""
 			}
 		}
 		out = append(out, im)
@@ -310,7 +312,7 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 		switch {
 		case h.Typeflag != tar.TypeReg:
 			return nil, themeRefusal("%s is not a plain file", h.Name)
-		case !slices.Contains(webui.ThemeFiles(), name):
+		case !slices.Contains(theme.Files(), name):
 			return nil, themeRefusal("%s is not a file a theme holds", h.Name)
 		case files[name] != nil:
 			return nil, themeRefusal("%s is there twice", name)
@@ -328,7 +330,7 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 	if !ok {
 		return nil, themeRefusal("the folder has no theme.css")
 	}
-	if err := webui.CheckTheme(string(css)); err != nil {
+	if err := theme.Check(string(css), registry.ThemeApps); err != nil {
 		return nil, themeRefusal("theme.css: %v", err)
 	}
 	return files, nil
@@ -336,12 +338,12 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 
 func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !webui.ValidThemeName(name) || !portableName(name) || builtinTheme(name) {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a theme can take here", name))
+	if !theme.ValidName(name) || !portableName(name) || builtinTheme(name) {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a theme can take here", name))
 		return
 	}
 	if why := cssThemeClash(s.themesDir(), name); why != "" {
-		contract.WriteError(w, http.StatusConflict, "name_taken", why)
+		httpx.WriteError(w, http.StatusConflict, "name_taken", why)
 		return
 	}
 	body := http.MaxBytesReader(w, r.Body, maxThemeTar)
@@ -349,14 +351,14 @@ func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 	var tooBig *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooBig):
-		contract.WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "a theme is 1 MiB at most")
+		httpx.WriteError(w, http.StatusRequestEntityTooLarge, worker.CodeTooLarge, "a theme is 1 MiB at most")
 		return
 	case err != nil:
-		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_theme", err.Error())
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_theme", err.Error())
 		return
 	}
 	if err := writeFolder(s.themesDir(), name, files); err != nil {
-		contract.WriteError(w, http.StatusConflict, "read_only", "the themes folder cannot be written: "+err.Error())
+		httpx.WriteError(w, http.StatusConflict, "read_only", "the themes folder cannot be written: "+err.Error())
 		return
 	}
 	logx.Infof("install: theme %s from monloader", name)
@@ -383,25 +385,25 @@ func writeFolder(dir, name string, files map[string][]byte) error {
 				return err
 			}
 		}
-		return os.WriteFile(filepath.Join(tmp, webui.InstalledFile), webui.InstalledRecord(files), 0o644)
+		return os.WriteFile(filepath.Join(tmp, theme.InstalledFile), theme.InstalledRecord(files), 0o644)
 	})
 }
 
 func (s *Server) installThemeRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !webui.ValidThemeName(name) {
-		contract.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
+	if !theme.ValidName(name) {
+		httpx.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
 		return
 	}
 	switch err := s.themes.Remove(name); {
-	case errors.Is(err, webui.ErrThemeBundled), errors.Is(err, webui.ErrThemeMissing):
-		contract.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
+	case errors.Is(err, theme.ErrBundled), errors.Is(err, theme.ErrMissing):
+		httpx.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
 		return
-	case errors.Is(err, webui.ErrThemeInUse):
-		contract.WriteError(w, http.StatusConflict, "in_use", name+" is the theme in use")
+	case errors.Is(err, theme.ErrInUse):
+		httpx.WriteError(w, http.StatusConflict, worker.CodeInUse, name+" is the theme in use")
 		return
 	case err != nil:
-		contract.WriteError(w, http.StatusConflict, "read_only", err.Error())
+		httpx.WriteError(w, http.StatusConflict, "read_only", err.Error())
 		return
 	}
 	logx.Infof("install: removed theme %s from monloader", name)
@@ -427,7 +429,7 @@ func (e *refusal) Error() string { return e.msg }
 func writeInstallError(w http.ResponseWriter, name string, err error) {
 	var ir *refusal
 	if errors.As(err, &ir) {
-		contract.WriteError(w, ir.status, ir.code, ir.msg)
+		httpx.WriteError(w, ir.status, ir.code, ir.msg)
 		return
 	}
 	workerAnswer(w, name, err)
@@ -437,16 +439,16 @@ func writeInstallError(w http.ResponseWriter, name string, err error) {
 func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool) (pool *tagger.Pool, wv tagger.WorkerView, ok bool) {
 	pool, wv, entry, err := findTarget(r.PathValue("worker"), r.PathValue("model"), file)
 	var ir *refusal
-	if file && errors.As(err, &ir) && ir.code == "unknown_model" {
+	if file && errors.As(err, &ir) && ir.code == worker.CodeUnknownModel {
 		switch b, kerr := s.signed.Model(r.PathValue("model")); {
 		case kerr == nil:
 			pool, wv, entry, err = passModel(r.Context(), wv, r.PathValue("model"), b, "to take a model its release does not list")
-		case errors.Is(kerr, manifest.ErrStale):
-			err = &refusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
+		case errors.Is(kerr, registry.ErrStale):
+			err = &refusal{http.StatusUnprocessableEntity, worker.CodeStaleManifest, staleManifest}
 		}
 	}
 	if err == nil && file && !slices.ContainsFunc(entry.Files, func(f worker.CatalogFile) bool { return f.Filename == r.PathValue("file") }) {
-		err = &refusal{http.StatusNotFound, "unknown_file", fmt.Sprintf("%s/%s has no file %q", wv.Name, entry.Name, r.PathValue("file"))}
+		err = &refusal{http.StatusNotFound, worker.CodeUnknownFile, fmt.Sprintf("%s/%s has no file %q", wv.Name, entry.Name, r.PathValue("file"))}
 	}
 	if err == nil && file && r.ContentLength < 0 {
 		err = &refusal{http.StatusLengthRequired, "length_required", "send the file's length"}
@@ -474,7 +476,7 @@ func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView,
 	j := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == model })
 	inModels := slices.ContainsFunc(slices.Concat(wv.Models, wv.Others), func(m worker.Model) bool { return m.Name == model })
 	if j < 0 && (file || !inModels) {
-		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusNotFound, "unknown_model", fmt.Sprintf("%s lists no model %q", name, model)}
+		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusNotFound, worker.CodeUnknownModel, fmt.Sprintf("%s lists no model %q", name, model)}
 	}
 	var entry worker.CatalogEntry
 	if j >= 0 {
@@ -484,7 +486,7 @@ func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView,
 }
 
 // tooOld ends the refusal of a worker without the route.
-func passModel(ctx context.Context, wv tagger.WorkerView, model string, b manifest.Bundle, tooOld string) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
+func passModel(ctx context.Context, wv tagger.WorkerView, model string, b registry.Bundle, tooOld string) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
 	pool := tagger.CurrentPool()
 	if err := readyTarget(ctx, pool, wv); err != nil {
 		return nil, wv, worker.CatalogEntry{}, err
@@ -514,11 +516,11 @@ func lacksRoute(err error) bool {
 
 func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) error {
 	switch installWorkerState(wv) {
-	case contract.WorkerPaused:
+	case install.WorkerPaused:
 		return &refusal{http.StatusConflict, "worker_paused", wv.Name + " is paused"}
-	case contract.WorkerOffline:
+	case install.WorkerOffline:
 		return &refusal{http.StatusConflict, "worker_offline", wv.Name + " does not answer"}
-	case contract.WorkerAsleep:
+	case install.WorkerAsleep:
 		ctx, cancel := context.WithTimeout(ctx, installWake)
 		defer cancel()
 		if err := pool.Wake(ctx, []string{wv.Name}, nil); err != nil {
@@ -533,14 +535,14 @@ func workerAnswer(w http.ResponseWriter, name string, err error) {
 	if errors.As(err, &se) {
 		switch se.Status {
 		case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusInsufficientStorage:
-			contract.WriteError(w, se.Status, cmp.Or(se.Code, "worker_refused"), se.Msg)
+			httpx.WriteError(w, se.Status, cmp.Or(se.Code, "worker_refused"), se.Msg)
 			return
 		}
-		contract.WriteError(w, http.StatusBadGateway, "worker_refused", fmt.Sprintf("the worker answered %d: %s", se.Status, se.Msg))
+		httpx.WriteError(w, http.StatusBadGateway, "worker_refused", fmt.Sprintf("the worker answered %d: %s", se.Status, se.Msg))
 		return
 	}
 	logx.Warnf("install: worker %s: %v", name, err)
-	contract.WriteError(w, http.StatusBadGateway, "worker_refused", name+" stopped answering")
+	httpx.WriteError(w, http.StatusBadGateway, "worker_refused", name+" stopped answering")
 }
 
 // workerError is err without the address of the worker name, which a call
@@ -609,7 +611,7 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 		timedOut := idled
 		mu.Unlock()
 		if timedOut {
-			contract.WriteError(w, http.StatusRequestTimeout, "idle", fmt.Sprintf("no byte moved for %s", installIdle))
+			httpx.WriteError(w, http.StatusRequestTimeout, "idle", fmt.Sprintf("no byte moved for %s", installIdle))
 			return
 		}
 		if lacksRoute(err) {
@@ -633,8 +635,8 @@ func (s *Server) installModelRegistry(w http.ResponseWriter, r *http.Request) {
 	}
 	b, err := s.signed.Model(model)
 	switch {
-	case errors.Is(err, manifest.ErrStale):
-		err = &refusal{http.StatusUnprocessableEntity, "stale_manifest", staleManifest}
+	case errors.Is(err, registry.ErrStale):
+		err = &refusal{http.StatusUnprocessableEntity, worker.CodeStaleManifest, staleManifest}
 	case err != nil:
 		err = &refusal{http.StatusConflict, "not_kept", "no registry files of " + model + " are kept here: monloader sends them with the manifest first"}
 	default:
@@ -664,12 +666,12 @@ func (s *Server) installModelCheck(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		why := workerError(wv.Name, err)
 		pool.SetFailing(wv.Name, model, why)
-		contract.WriteJSON(w, http.StatusOK, contract.InstallCheck{Reason: why})
+		httpx.WriteJSON(w, http.StatusOK, install.Result{Reason: why})
 		return
 	}
 	pool.SetFailing(wv.Name, model, "")
 	s.reconcileTaggers()
-	contract.WriteJSON(w, http.StatusOK, contract.InstallCheck{OK: true})
+	httpx.WriteJSON(w, http.StatusOK, install.Result{OK: true})
 }
 
 var checkPicture = sync.OnceValue(func() image.Image {
@@ -759,7 +761,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 		}
 		return nil
 	}); err != nil {
-		return false, &refusal{http.StatusInternalServerError, "internal_error", err.Error()}
+		return false, &refusal{http.StatusInternalServerError, monwire.CodeInternal, err.Error()}
 	}
 	return last, nil
 }

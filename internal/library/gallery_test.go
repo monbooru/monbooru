@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
 )
 
 func TestIndexWorkflows_DropsCachedSearchesWhenDone(t *testing.T) {
@@ -54,7 +54,7 @@ func TestInboxCountUnder_MatchesTheCeilingSearch(t *testing.T) {
 		}
 	}
 	seedRow(t, cx, "unrated.png", nil, false)
-	for _, level := range contract.RatingLevels {
+	for _, level := range booru.RatingLevels {
 		rate(seedRow(t, cx, level+".png", nil, false), level)
 	}
 	rate(seedRow(t, cx, "gone.png", nil, true), "general")

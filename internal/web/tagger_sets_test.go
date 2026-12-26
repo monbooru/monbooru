@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestTaggingAsksMonloaderForTheSetsRulesOnceAWhile(t *testing.T) {
@@ -214,7 +214,7 @@ func TestTheKeptSetRulesGoWithMonloadersPairing(t *testing.T) {
 	srv.cfg.Monloader.APIURL = stub.URL
 	keep := func() {
 		t.Helper()
-		rules := []contract.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "baozi", Category: "general", Name: "steamed_bun"}}
+		rules := []loader.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "baozi", Category: "general", Name: "steamed_bun"}}
 		keepTaggerSets(srv.taggerSetsFile(), rules)
 		srv.tsets.mu.Lock()
 		srv.tsets.rules, srv.tsets.read = rules, true

@@ -17,11 +17,13 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/worker"
 )
 
 // Install snippets are built in Go so the template never does shell quoting.
@@ -138,7 +140,7 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 		}
 		if !v.Local {
 			l.Reason = s.keepsModels(v)
-			l.Asleep = l.Reason == "" && installWorkerState(v) == contract.WorkerAsleep
+			l.Asleep = l.Reason == "" && installWorkerState(v) == install.WorkerAsleep
 		}
 		l.Last = l.Reason == "" && enabled && working-btoi(works(v)) == 0
 		out = append(out, l)
@@ -155,8 +157,8 @@ func (s *Server) deleteLines(name string, enabled bool) []deleteLine {
 
 func (s *Server) keepsModels(v tagger.WorkerView) string {
 	switch state := installWorkerState(v); {
-	case state == contract.WorkerPaused || state == contract.WorkerOffline:
-		return state
+	case state == install.WorkerPaused || state == install.WorkerOffline:
+		return string(state)
 	case s.oldWorker(v, tagger.CurrentPool().WorkerCatalog(v.Name)):
 		return "needs monworker v1.1.0"
 	case !v.Info.ModelsWritable:
@@ -179,7 +181,7 @@ func (s *Server) oldWorker(v tagger.WorkerView, catalog []worker.CatalogEntry) b
 	if at, ok := s.noDelete.Load(v.Name); ok && at == v.Info.Version {
 		return true
 	}
-	return installWorkerState(v) != contract.WorkerAsleep && len(catalog) > 0 && !slices.ContainsFunc(catalog, func(e worker.CatalogEntry) bool {
+	return installWorkerState(v) != install.WorkerAsleep && len(catalog) > 0 && !slices.ContainsFunc(catalog, func(e worker.CatalogEntry) bool {
 		return slices.ContainsFunc(e.Files, func(f worker.CatalogFile) bool { return f.SHA256 != "" })
 	})
 }
@@ -337,7 +339,7 @@ func (s *Server) applyTaggerEnabled(w http.ResponseWriter, name string, enabled 
 		return
 	}
 	if enabled && s.signed.Withdraws("taggers", name) {
-		writeInlineFlash(w, "err", name+" is "+contract.ReasonWithdrawn+".")
+		writeInlineFlash(w, "err", name+" is "+install.ReasonWithdrawn+".")
 		return
 	}
 	if err := s.updateTagger(name, func(t *config.TaggerInstance) {
@@ -765,7 +767,7 @@ func (s *Server) importRuleSet(name, file string) (msg, errMsg string) {
 		return "", "Could not save dispatch.json: " + err.Error()
 	}
 	logx.Infof("settings: tagger %q: %d rules imported", name, added)
-	msg = fmt.Sprintf("%d rule%s added.", added, plural(added))
+	msg = fmt.Sprintf("%d rule%s added.", added, webui.Plural(added, "", "s"))
 	for _, skip := range []struct {
 		n   int
 		why string
@@ -805,8 +807,8 @@ func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) 
 			rename = valid
 		}
 		if target := cmp.Or(rename, source); category == "rating" && !tags.IsCanonicalRating(target) {
-			last := len(contract.RatingLevels) - 1
-			return "A rating label must become " + strings.Join(contract.RatingLevels[:last], ", ") + " or " + contract.RatingLevels[last] + ", not " + target + "."
+			last := len(booru.RatingLevels) - 1
+			return "A rating label must become " + strings.Join(booru.RatingLevels[:last], ", ") + " or " + booru.RatingLevels[last] + ", not " + target + "."
 		}
 		entry = worker.Mapping{Source: source, Category: category, Name: rename}
 	}
@@ -1108,7 +1110,7 @@ func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, 
 	switch {
 	case errors.As(err, &ir) && ir.code == "unknown_worker":
 		msg = "No worker " + on + "."
-	case errors.As(err, &ir) && ir.code == "unknown_model":
+	case errors.As(err, &ir) && ir.code == worker.CodeUnknownModel:
 		msg = on + " does not hold " + name + "."
 	case errors.As(err, &ir) && ir.code == "job_running":
 		msg = "A job is running; try again when it finishes."

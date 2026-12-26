@@ -16,13 +16,15 @@ import (
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
-	"github.com/monbooru/monbooru/internal/shared/session"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // The pairing routes sit outside the api auth wrapper, since the operator's
@@ -32,7 +34,7 @@ func (s *Server) pairCORS(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func pairRefuse(w http.ResponseWriter, f *pairing.Refusal) {
-	contract.WriteJSON(w, f.Status, contract.Error{Error: f.Msg, Code: f.Code})
+	httpx.WriteJSON(w, f.Status, monwire.Error{Error: f.Msg, Code: f.Code})
 }
 
 func (s *Server) pairedWith(app string) bool {
@@ -46,7 +48,7 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		pairing.RequestBody
+		pair.Request
 		Buttons  []config.PluginButton `json:"buttons"`
 		Contract int                   `json:"contract"`
 		Manifest json.RawMessage       `json:"manifest"`
@@ -62,13 +64,13 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 		body.Buttons = nil
 	}
 	if err := peer.ValidateOffer(body.App, body.Version, body.Buttons); err != nil {
-		pairRefuse(w, &pairing.Refusal{Status: http.StatusBadRequest, Code: pairing.CodeInvalidRequest, Msg: err.Error()})
+		pairRefuse(w, &pairing.Refusal{Status: http.StatusBadRequest, Code: monwire.CodeInvalidRequest, Msg: err.Error()})
 		return
 	}
 	if body.Contract > plugins.Contract {
 		msg := fmt.Sprintf("%s speaks plugin contract %d, this monbooru speaks %d", body.App, body.Contract, plugins.Contract)
 		logx.Warnf("pairing: refused: %s", msg)
-		contract.WriteJSON(w, http.StatusConflict, contract.Error{Error: msg, Code: "contract_unsupported"})
+		httpx.WriteJSON(w, http.StatusConflict, monwire.Error{Error: msg, Code: "contract_unsupported"})
 		return
 	}
 	// A re-pair is not a conflict: a replaced plugin comes back with no
@@ -90,9 +92,9 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if body.App == contract.AppMonworker {
+	if body.App == monwire.AppMonworker {
 		if req.WorkerName() == tagger.LocalWorker {
-			pairRefuse(w, &pairing.Refusal{Status: http.StatusBadRequest, Code: pairing.CodeInvalidRequest, Msg: "the name local is the local worker's; set MONWORKER_NAME"})
+			pairRefuse(w, &pairing.Refusal{Status: http.StatusBadRequest, Code: monwire.CodeInvalidRequest, Msg: "the name local is the local worker's; set MONWORKER_NAME"})
 			return
 		}
 		req.Scopes, req.Buttons = nil, nil
@@ -117,17 +119,17 @@ func (s *Server) pairRequest(w http.ResponseWriter, r *http.Request) {
 	req.Repair = s.pairedWith(req.Paired())
 	req.PrivateSource = privateSource(r)
 	req.Auto = s.autoApproves(r, req)
-	accepted, f := s.pairs.Offer(req)
+	accepted, f := s.pairs.Take(req)
 	if f != nil {
 		pairRefuse(w, f)
 		return
 	}
 	logx.Infof("pairing: request from %s (%s)", req.Paired(), body.URL)
 	if req.Auto {
-		s.pairs.SetState(accepted.RequestID, pairing.Approved)
+		s.pairs.SetState(accepted.RequestID, pair.Approved)
 		logx.Infof("pairing: approved request %s from %s without a click", accepted.RequestID, req.Source)
 	}
-	contract.WriteJSON(w, http.StatusOK, accepted)
+	httpx.WriteJSON(w, http.StatusOK, accepted)
 }
 
 // readManifest takes the manifest as an object, or as the text of a
@@ -159,7 +161,7 @@ func (s *Server) offeredManifest(req *peer.Req, contract int, sent json.RawMessa
 		return nil
 	}
 	refuse := func(msg string) *pairing.Refusal {
-		return &pairing.Refusal{Status: http.StatusBadRequest, Code: pairing.CodeInvalidRequest, Msg: msg}
+		return &pairing.Refusal{Status: http.StatusBadRequest, Code: monwire.CodeInvalidRequest, Msg: msg}
 	}
 	if sent == nil {
 		return refuse("a contract 2 offer carries its manifest")
@@ -202,7 +204,7 @@ func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request) {
 	if body.Token != "" {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	contract.WriteJSON(w, http.StatusOK, body)
+	httpx.WriteJSON(w, http.StatusOK, body)
 }
 
 // Removes only locally: calling the peer back would loop.
@@ -212,15 +214,15 @@ func (s *Server) pairTeardown(w http.ResponseWriter, r *http.Request) {
 	}
 	paired, _ := s.pairedBy(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	if paired == "" {
-		pairRefuse(w, pairing.NoPairingToken())
+		pairRefuse(w, pairing.ErrNoToken)
 		return
 	}
 	if err := s.removePairing(paired); err != nil {
-		pairRefuse(w, &pairing.Refusal{Status: http.StatusInternalServerError, Code: pairing.CodeRemoveFailed, Msg: err.Error()})
+		pairRefuse(w, &pairing.Refusal{Status: http.StatusInternalServerError, Code: pair.CodeRemoveFailed, Msg: err.Error()})
 		return
 	}
 	logx.Infof("pairing: %s removed the pairing remotely", paired)
-	contract.WriteJSON(w, http.StatusOK, pairing.StatusBody{Status: pairing.Removed})
+	httpx.WriteJSON(w, http.StatusOK, pair.Status{Status: pair.Removed})
 }
 
 // A worker never calls monbooru but to pair, so at start it asks whether
@@ -232,17 +234,17 @@ func (s *Server) pairCheck(w http.ResponseWriter, r *http.Request) {
 	s.endUnapproved()
 	secret := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if paired, _ := s.pairedBy(secret); paired == "" {
-		pairRefuse(w, pairing.NoPairingToken())
+		pairRefuse(w, pairing.ErrNoToken)
 		return
 	}
 	// It also says where it listens now: a new port, or a new host.
-	var body pairing.RequestBody
+	var body pair.Request
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body)
 	if u, err := url.Parse(body.URL); err != nil || u.Host == "" {
 		body.URL = ""
 	}
 	s.repointPeer(secret, body.URL, session.ClientIP(r))
-	contract.WriteJSON(w, http.StatusOK, pairing.StatusBody{Status: pairing.Approved})
+	httpx.WriteJSON(w, http.StatusOK, pair.Status{Status: pair.Approved})
 }
 
 // Any call carrying a peer's own token names where it is now, so a
@@ -298,7 +300,7 @@ func listedByAddress(name string) string {
 
 func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	name, scopes := req.App+" (paired)", peer.GrantedScopes(req.Scopes)
-	if req.App == contract.AppMonworker {
+	if req.App == monwire.AppMonworker {
 		name, scopes = req.WorkerName()+" (worker)", []string{}
 	}
 	if req.Manifest != "" {
@@ -317,7 +319,7 @@ func (s *Server) mintPairedToken(req peer.Req) (string, error) {
 	}
 	var refused bool
 	if err := s.withConfig(func(c *config.Config) error {
-		if req.App == contract.AppMonworker && peer.AddedByAddress(c, req.WorkerName()) {
+		if req.App == monwire.AppMonworker && peer.AddedByAddress(c, req.WorkerName()) {
 			refused = true
 			return errors.New(listedByAddress(req.WorkerName()))
 		}
@@ -384,7 +386,7 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 	base := s.pairTarget(req)
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	isWorker := req.App == contract.AppMonworker
+	isWorker := req.App == monwire.AppMonworker
 	if isWorker && s.addedByAddress(req.WorkerName()) {
 		s.workerPairDecided(w, "warn", req.WorkerName()+" is already listed, added by address; pairing not completed. Remove it first, or start this worker with another MONWORKER_NAME.")
 		return
@@ -417,7 +419,7 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 		writeActionFlash(w, "warn", msg)
 		return
 	}
-	s.pairs.SetState(id, pairing.Approved)
+	s.pairs.SetState(id, pair.Approved)
 	logx.Infof("pairing: approved request %s from %s", id, session.ClientIP(r))
 	if isWorker {
 		s.workerPairDecided(w, "ok", req.WorkerName()+" approved.")

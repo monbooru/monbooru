@@ -14,13 +14,13 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/worker"
 )
 
 type workerModel struct {
@@ -83,10 +83,10 @@ func (d workersData) None() bool {
 func (s *Server) workersView() workersData {
 	cfg := s.cfgSnapshot()
 	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker")}
-	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !desktop.IsLoopbackAddr(u.Host) {
+	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !session.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
 	}
-	if desktop.IsLoopbackAddr(cfg.Server.BindAddress) {
+	if session.IsLoopbackAddr(cfg.Server.BindAddress) {
 		d.LoopbackBind = cfg.Server.BindAddress
 	}
 	views := tagger.CurrentPool().Workers()
@@ -113,7 +113,7 @@ func (s *Server) workersView() workersData {
 		d.Rows = append(d.Rows, row)
 	}
 	for _, req := range s.pairs.ListPending() {
-		if req.App == contract.AppMonworker {
+		if req.App == monwire.AppMonworker {
 			d.Pending = append(d.Pending, req)
 		}
 	}
@@ -135,7 +135,7 @@ func (s *Server) otherModelRows() []otherModelRow {
 			r.Ready = r.Ready || m.Ready
 			dot, _ := workerState(v)
 			l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Reason: s.keepsModels(v)}
-			l.Asleep = l.Reason == "" && installWorkerState(v) == contract.WorkerAsleep
+			l.Asleep = l.Reason == "" && installWorkerState(v) == install.WorkerAsleep
 			r.DeleteLines = append(r.DeleteLines, l)
 		}
 	}
@@ -324,7 +324,7 @@ func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
 	name, model := r.PathValue("name"), r.PathValue("model")
 	pool, wv, _, err := findTarget(name, model, false)
 	if err == nil && !slices.ContainsFunc(wv.Others, func(m worker.Model) bool { return m.Name == model }) {
-		err = &refusal{http.StatusNotFound, "unknown_model", model + " is a tagger"}
+		err = &refusal{http.StatusNotFound, worker.CodeUnknownModel, model + " is a tagger"}
 	}
 	if err == nil {
 		err = readyTarget(r.Context(), pool, wv)
@@ -406,7 +406,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, q := range append(s.pairs.ListPending(), s.pairs.ListApproved()...) {
-		if q.App == contract.AppMonworker && q.WorkerName() == def.Name {
+		if q.App == monwire.AppMonworker && q.WorkerName() == def.Name {
 			s.pairs.Remove(q.ID)
 		}
 	}

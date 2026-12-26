@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 var ErrJobRunning = errors.New("a job is already running")

@@ -10,8 +10,8 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func loggedGallery(t *testing.T) *Gallery {

@@ -7,11 +7,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/moncore/webui"
 )
 
 const builtinLightDir = "static/light"
@@ -26,7 +27,7 @@ var themeVars = append(slices.Clone(webui.ThemeVars),
 	"--nav-collections", "--nav-relations", "--nav-settings",
 )
 
-var builtinThemes = []webui.Theme{
+var builtinThemes = []theme.Theme{
 	{Name: "dark", Builtin: true},
 	{Name: "light", Builtin: true, Path: builtinLightDir + "/theme.css"},
 }
@@ -35,7 +36,7 @@ var builtinArt = map[string]string{"dark": "/static/", "light": "/static/light/"
 
 var ownScheme = func() string {
 	sheet, _ := fs.ReadFile(webFS.FS, "static/main.css")
-	return webui.SheetScheme(sheet, "")
+	return theme.SheetScheme(sheet, "")
 }()
 
 var mascotFaces = []string{"hello", "lost", "sleep", "panic", "sparkle-head"}
@@ -44,16 +45,16 @@ func (s *Server) themesDir() string { return s.configSubdir("themes") }
 
 // A deleted copy is not rebuilt.
 func (s *Server) seedThemesDir() {
-	logNotes(webui.SeedTheme(webFS.FS, builtinLightDir, []string{"theme.css"}, s.themesDir(), "light"))
+	logNotes(theme.Seed(webFS.FS, builtinLightDir, []string{"theme.css"}, s.themesDir(), "light"))
 }
 
-func logNotes(notes []webui.Note) {
+func logNotes(notes []theme.Note) {
 	for _, n := range notes {
 		logNote(n)
 	}
 }
 
-func logNote(n webui.Note) {
+func logNote(n theme.Note) {
 	if n.Warn {
 		logx.Warnf("%s", n.Text)
 	} else {
@@ -61,14 +62,14 @@ func logNote(n webui.Note) {
 	}
 }
 
-func (s *Server) newThemes() *webui.Themes {
-	return &webui.Themes{
+func (s *Server) newThemes() *theme.Set {
+	return &theme.Set{
 		Builtin: builtinThemes, Art: builtinArt, Faces: mascotFaces,
 		FS: webFS.FS, Own: ownScheme, Version: assetVersion,
 		Dir: s.themesDir, Name: s.themeName, Log: logNote,
 		// An archive gives every theme it unpacks one mtime.
-		Cache: func(w http.ResponseWriter, t webui.Theme, path, kind string) {
-			api.SetGalleryScopedCache(w, "custom", kind+"-"+url.PathEscape(t.Name), path)
+		Cache: func(w http.ResponseWriter, t theme.Theme, path, kind string) {
+			httpx.SetFileETag(w, "custom-"+kind+"-"+url.PathEscape(t.Name), path)
 		},
 	}
 }
@@ -100,7 +101,7 @@ func (s *Server) themePreview(w http.ResponseWriter, r *http.Request) {
 		s.themes.ServeNamed(w, r, name, file)
 		return
 	}
-	t, found := webui.FindTheme(s.themes.List(), name)
+	t, found := theme.Find(s.themes.List(), name)
 	if !found {
 		http.NotFound(w, r)
 		return
@@ -113,7 +114,7 @@ func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("theme"))
-	if name != "" && !slices.ContainsFunc(s.themes.List(), func(e webui.Theme) bool { return e.Name == name }) {
+	if name != "" && !slices.ContainsFunc(s.themes.List(), func(e theme.Theme) bool { return e.Name == name }) {
 		themeRefused(w, "No theme named "+name+".")
 		return
 	}

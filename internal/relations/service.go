@@ -12,6 +12,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire"
 )
 
 var (
@@ -50,22 +51,22 @@ func FriendlyErrorFor(err error) *FriendlyError {
 	var cross *CrossConflictError
 	switch {
 	case errors.As(err, &cross):
-		return &FriendlyError{Status: 409, Code: "conflict", Message: fmt.Sprintf(
+		return &FriendlyError{Status: 409, Code: monwire.CodeConflict, Message: fmt.Sprintf(
 			"That would also relate #%d and #%d, which are related another way; unlink them first.", cross.A, cross.B)}
 	case errors.Is(err, ErrSelfRelation):
-		return &FriendlyError{Status: 400, Code: "invalid_request", Message: "Cannot relate an image to itself."}
+		return &FriendlyError{Status: 400, Code: monwire.CodeInvalidRequest, Message: "Cannot relate an image to itself."}
 	case errors.Is(err, ErrRelationConflict):
-		return &FriendlyError{Status: 409, Code: "conflict", Message: "Pair already has a different relation; remove the existing one first."}
+		return &FriendlyError{Status: 409, Code: monwire.CodeConflict, Message: "Pair already has a different relation; remove the existing one first."}
 	case errors.Is(err, ErrIndirectRelation):
-		return &FriendlyError{Status: 409, Code: "conflict", Message: "These images are already related through another image."}
+		return &FriendlyError{Status: 409, Code: monwire.CodeConflict, Message: "These images are already related through another image."}
 	case errors.Is(err, ErrVersionExists):
-		return &FriendlyError{Status: 409, Code: "conflict", Message: "One of the images already has a version edge; remove it first."}
+		return &FriendlyError{Status: 409, Code: monwire.CodeConflict, Message: "One of the images already has a version edge; remove it first."}
 	case errors.Is(err, ErrDerivativeCycle):
-		return &FriendlyError{Status: 409, Code: "conflict", Message: "The chosen source is already based on this image."}
+		return &FriendlyError{Status: 409, Code: monwire.CodeConflict, Message: "The chosen source is already based on this image."}
 	case errors.Is(err, ErrChainTooDeep):
-		return &FriendlyError{Status: 409, Code: "conflict", Message: "The chain is already at its maximum depth."}
+		return &FriendlyError{Status: 409, Code: monwire.CodeConflict, Message: "The chain is already at its maximum depth."}
 	case errors.Is(err, ErrNotInGroup):
-		return &FriendlyError{Status: 400, Code: "invalid_request", Message: "Image isn't a member of that group."}
+		return &FriendlyError{Status: 400, Code: monwire.CodeInvalidRequest, Message: "Image isn't a member of that group."}
 	}
 	return nil
 }

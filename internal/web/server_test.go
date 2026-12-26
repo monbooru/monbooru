@@ -28,9 +28,9 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/apitoken"
 )
 
 func newTestServer(t *testing.T) *Server {

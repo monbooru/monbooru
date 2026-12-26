@@ -17,10 +17,10 @@ import (
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
+	"github.com/monbooru/moncore/webui"
 )
 
 type originTagGroup struct {
@@ -172,7 +172,7 @@ func templateFuncs() template.FuncMap {
 			}
 			return d.Round(time.Millisecond).String()
 		},
-		"plural":       models.Plural,
+		"plural":       webui.Plural,
 		"joinAnd":      joinAnd,
 		"globalCounts": globalCounts,
 		"searchTime":   searchTime,

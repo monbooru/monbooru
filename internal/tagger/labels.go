@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/worker"
 )
 
 func sanitizeLabel(raw string, idx int) (string, bool) {

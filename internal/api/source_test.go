@@ -14,8 +14,9 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 func sourceEnv(t *testing.T) *testEnv {
@@ -108,7 +109,7 @@ func form(t *testing.T, png []byte, fields map[string]string) (string, []byte) {
 	for k, v := range fields {
 		_ = w.WriteField(k, v)
 	}
-	part, err := w.CreateFormFile(contract.FieldFile, "a.png")
+	part, err := w.CreateFormFile(loader.FieldFile, "a.png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +225,7 @@ func TestEnrichIsNotAContract2Plugins(t *testing.T) {
 
 func TestAPluginTakesOffWhatItsOwnSourceGave(t *testing.T) {
 	e := sourceEnv(t)
-	e.cfg.Auth.Tokens[len(e.cfg.Auth.Tokens)-4].Scopes = []string{config.ScopeRead, config.ScopeWrite}
+	e.cfg.Auth.Tokens[len(e.cfg.Auth.Tokens)-4].Scopes = []string{monwire.ScopeRead, monwire.ScopeWrite}
 	id := e.createTestImage(t, "a.png", 12, 10)
 	post := func(caller, body string, want int) string {
 		t.Helper()

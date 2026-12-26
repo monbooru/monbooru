@@ -13,7 +13,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
+	"github.com/monbooru/moncore/fsx"
 )
 
 type MangaPage struct {

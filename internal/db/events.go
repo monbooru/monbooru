@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // EventContext is what the event triggers cannot read from the rows: who

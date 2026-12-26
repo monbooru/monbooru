@@ -19,12 +19,14 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
 )
 
 type Config struct {
@@ -386,13 +388,7 @@ type AuthConfig struct {
 	Tokens              apitoken.List `toml:"tokens,omitempty"`
 }
 
-const (
-	ScopeRead   = contract.ScopeRead
-	ScopeWrite  = contract.ScopeWrite
-	ScopeDelete = "delete"
-)
-
-var AllScopes = []string{ScopeRead, ScopeWrite, ScopeDelete}
+var AllScopes = []string{monwire.ScopeRead, monwire.ScopeWrite, monwire.ScopeDelete}
 
 type UIConfig struct {
 	PageSize     int    `toml:"page_size"`
@@ -558,7 +554,7 @@ func (sc ScheduleConfig) RunsOn(action, gallery string) bool {
 }
 
 func (cfg *Config) MonloaderPaired() bool {
-	return cfg.Auth.Tokens.Paired(contract.AppMonloader) != nil
+	return cfg.Auth.Tokens.Paired(monwire.AppMonloader) != nil
 }
 
 func (cfg *Config) LookupBackends(gallery string) []string {
@@ -567,10 +563,10 @@ func (cfg *Config) LookupBackends(gallery string) []string {
 	}
 	var out []string
 	if cfg.Schedule.RunsOn(ActionLookupPTR, gallery) {
-		out = append(out, contract.LookupPTR)
+		out = append(out, loader.LookupPTR)
 	}
 	if cfg.Schedule.RunsOn(ActionLookupBooru, gallery) {
-		out = append(out, contract.LookupBooru)
+		out = append(out, loader.LookupBooru)
 	}
 	return out
 }
@@ -588,8 +584,8 @@ func Default() *Config {
 			GalleryPath: "/gallery",
 		}},
 		Server: ServerConfig{
-			BindAddress: "127.0.0.1:" + contract.PortMonbooru,
-			BaseURL:     "http://localhost:" + contract.PortMonbooru,
+			BindAddress: "127.0.0.1:" + monwire.PortMonbooru,
+			BaseURL:     "http://localhost:" + monwire.PortMonbooru,
 		},
 		Paths: PathsConfig{
 			DataPath:  "/data",
@@ -688,7 +684,7 @@ func load(path, base string, seed func(*Config)) (*Config, error) {
 			return nil, fmt.Errorf("parsing config file %q: %w", path, err)
 		}
 		if keys := md.Undecoded(); len(keys) > 0 {
-			logx.Warnf("config: ignoring unknown %s in %s: %v", models.Plural(len(keys), "key", "keys"), path, keys)
+			logx.Warnf("config: ignoring unknown %s in %s: %v", webui.Plural(len(keys), "key", "keys"), path, keys)
 		}
 		if base != "" && len(cfg.Galleries) == 0 {
 			cfg.Galleries = Default().Galleries

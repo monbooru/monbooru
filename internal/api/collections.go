@@ -11,7 +11,9 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
 )
 
 type collectionResponse struct {
@@ -52,7 +54,7 @@ func (h *Handler) galleryAndCollection(w http.ResponseWriter, r *http.Request) (
 	}
 	c, err := gallery.CollectionByID(g.DB, id)
 	if errors.Is(err, gallery.ErrNoCollection) {
-		contract.WriteError(w, http.StatusNotFound, "not_found", err.Error())
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, err.Error())
 		return nil, c, false
 	}
 	if serverError(w, err) {
@@ -63,7 +65,7 @@ func (h *Handler) galleryAndCollection(w http.ResponseWriter, r *http.Request) (
 
 func (h *Handler) getCollection(w http.ResponseWriter, r *http.Request) {
 	if _, c, ok := h.galleryAndCollection(w, r); ok {
-		contract.WriteJSON(w, http.StatusOK, collectionResponse{ID: c.ID, Name: c.Name, Count: c.Count})
+		httpx.WriteJSON(w, http.StatusOK, collectionResponse{ID: c.ID, Name: c.Name, Count: c.Count})
 	}
 }
 
@@ -75,25 +77,25 @@ func (h *Handler) patchCollection(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "name is required")
 		return
 	}
 	if badRequest(w, validateCollectionName(name)) {
 		return
 	}
 	if name == c.Name {
-		contract.WriteJSON(w, http.StatusOK, collectionResponse{ID: c.ID, Name: c.Name, Count: c.Count})
+		httpx.WriteJSON(w, http.StatusOK, collectionResponse{ID: c.ID, Name: c.Name, Count: c.Count})
 		return
 	}
 	h.collectionJob(w, g, c.Name, "collection rename started", func(ctx context.Context, ids []int64) {
 		n, cancelled, err := g.RenameCollection(ctx, h.jobs, ids, c.Name, name)
 		h.jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", n, len(ids)),
-			fmt.Sprintf("Renamed collection across %d %s.", n, models.Plural(n, "image", "images")))
+			fmt.Sprintf("Renamed collection across %d %s.", n, webui.Plural(n, "image", "images")))
 	})
 }
 
@@ -105,7 +107,7 @@ func (h *Handler) deleteCollection(w http.ResponseWriter, r *http.Request) {
 	h.collectionJob(w, g, c.Name, "collection dissolve started", func(ctx context.Context, ids []int64) {
 		n, cancelled, err := g.DissolveCollection(ctx, h.jobs, ids, c.Name)
 		h.jobs.Finish(err, cancelled, fmt.Sprintf("collection cancelled (%d/%d processed)", n, len(ids)),
-			fmt.Sprintf("Removed %d %s from collection.", n, models.Plural(n, "image", "images")))
+			fmt.Sprintf("Removed %d %s from collection.", n, webui.Plural(n, "image", "images")))
 	})
 }
 
@@ -130,7 +132,7 @@ const maxPosition = 1_000_000_000
 
 func checkBatchIDs(w http.ResponseWriter, ids []int64) bool {
 	if len(ids) == 0 || len(ids) > maxBatchIDs {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("ids: want 1 to %d image ids", maxBatchIDs))
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, fmt.Sprintf("ids: want 1 to %d image ids", maxBatchIDs))
 		return false
 	}
 	return true
@@ -145,11 +147,11 @@ func (h *Handler) addCollectionImages(w http.ResponseWriter, r *http.Request) {
 		IDs      []int64 `json:"ids"`
 		Position *int    `json:"position"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
 		return
 	}
 	if body.Position != nil && (*body.Position < 1 || *body.Position > maxPosition) {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("position must be 1 to %d", maxPosition))
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, fmt.Sprintf("position must be 1 to %d", maxPosition))
 		return
 	}
 	if serverError(w, g.Edit(func(d *db.DB) error {
@@ -171,7 +173,7 @@ func (h *Handler) removeCollectionImages(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		IDs []int64 `json:"ids"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
 		return
 	}
 	if serverError(w, g.Edit(func(d *db.DB) error { return gallery.RemoveCollectionFromImages(d, body.IDs, c.Name) })) {
@@ -188,11 +190,11 @@ func (h *Handler) orderCollection(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs []int64 `json:"ids"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if len(body.IDs) == 0 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "ids is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "ids is required")
 		return
 	}
 	if serverError(w, g.Edit(func(d *db.DB) error { return gallery.ReorderCollection(d, c.Name, body.IDs) })) {
@@ -208,5 +210,5 @@ func writeCollectionCount(w http.ResponseWriter, g *library.Gallery, c gallery.C
 		serverError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, collectionResponse{ID: c.ID, Name: c.Name, Count: now.Count})
+	httpx.WriteJSON(w, http.StatusOK, collectionResponse{ID: c.ID, Name: c.Name, Count: now.Count})
 }

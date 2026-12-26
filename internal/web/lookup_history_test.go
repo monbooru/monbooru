@@ -9,8 +9,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/loader"
 )
 
 func pairStubMonloader(t *testing.T, srv *Server, handler http.HandlerFunc) *httptest.Server {
@@ -59,11 +59,11 @@ func TestManualLookupRecordsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row := rows[contract.LookupPTR]
+	row := rows[loader.LookupPTR]
 	if row.QueuedAt.IsZero() {
 		t.Errorf("row = %+v, want the attempt recorded in flight", row)
 	}
-	if _, ok := rows[contract.LookupBooru]; ok {
+	if _, ok := rows[loader.LookupBooru]; ok {
 		t.Errorf("rows = %v, want only the targeted backend recorded", rows)
 	}
 }
@@ -71,7 +71,7 @@ func TestManualLookupRecordsHistory(t *testing.T) {
 func TestBackendStatusReadsWhatHappensNext(t *testing.T) {
 	day := time.Date(2026, 8, 10, 4, 0, 0, 0, time.UTC)
 	soon := time.Now().Add(48 * time.Hour)
-	on := lookupBackendView{Backend: contract.LookupBooru, Enabled: true, ScheduleOn: true}
+	on := lookupBackendView{Backend: loader.LookupBooru, Enabled: true, ScheduleOn: true}
 	with := func(f func(*lookupBackendView)) lookupBackendView {
 		v := on
 		f(&v)

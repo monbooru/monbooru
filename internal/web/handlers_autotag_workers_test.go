@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/worker"
 )
 
 func enableOnWorkers(t *testing.T, srv *Server, defs ...tagger.WorkerDef) []*taggertest.Worker {
@@ -155,7 +155,7 @@ func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
 	addr := tagger.CurrentPool().Workers()[0].URL
 	pending := workerOffer(t, srv, p, "rented")
 	approved := workerOffer(t, srv, p, "rented-too")
-	srv.pairs.SetState(approved, pairing.Approved)
+	srv.pairs.SetState(approved, pair.Approved)
 	other := workerOffer(t, srv, p, "laptop")
 	for _, name := range []string{"rented", "rented-too"} {
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {addr}, "token": {"tok"}})

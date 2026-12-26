@@ -7,8 +7,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +136,6 @@ func (s *Server) runRejectTagsByIDs(ids []int64) {
 		return true, nil
 	})
 
-	summary := skippedSuffix(fmt.Sprintf("rejected %d tag%s", rejected, plural(rejected)), skipped)
+	summary := skippedSuffix(fmt.Sprintf("rejected %d tag%s", rejected, webui.Plural(rejected, "", "s")), skipped)
 	s.finishTagScopeJob(rejected, reasons, cancelled, "reject tags", summary)
 }

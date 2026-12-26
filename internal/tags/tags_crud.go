@@ -14,7 +14,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // A name made only of these is content-free; emoticons like ">_<" pass on
@@ -22,7 +23,7 @@ import (
 const tagDecorationClass = "_()!@#$.~+:-"
 
 // '"' and '*' survive so the validator can reject them.
-func NormalizeTagName(name string) string { return contract.FoldTagName(name, `"*`) }
+func NormalizeTagName(name string) string { return tagname.Fold(name, `"*`) }
 
 func HasTagContent(name string) bool {
 	return strings.ContainsFunc(name, func(r rune) bool {
@@ -47,7 +48,7 @@ func ValidateTagName(name string) (string, error) {
 
 // NormalizeName is for imported names: '"' and '*' fold to '_' instead of
 // failing, and it may return "".
-func NormalizeName(name string) string { return contract.NormalizeTagName(name) }
+func NormalizeName(name string) string { return tagname.Normalize(name) }
 
 func (s *Service) GetOrCreateTag(name string, categoryID int64) (*models.Tag, error) {
 	return s.GetOrCreateTagFrom(name, categoryID, "user")
@@ -474,7 +475,7 @@ func (s *Service) UnusedTags() (plain, kept []int64, err error) {
 // The global tags are taken off the images and kept with their rules.
 func (s *Service) TagResetScope() (ratingAliases, ids, global []int64, aliases, implications int, err error) {
 	canonical := []any{s.ratingCatID}
-	for _, level := range contract.RatingLevels {
+	for _, level := range booru.RatingLevels {
 		canonical = append(canonical, level)
 	}
 	if ratingAliases, err = db.QueryIDs(s.db.Read,

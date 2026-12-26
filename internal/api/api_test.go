@@ -40,10 +40,11 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
 func fixedResolver(g *library.Gallery) ResolverFunc {
@@ -541,7 +542,7 @@ func TestBearerAuth(t *testing.T) {
 
 func TestBearerAuthEnforcesScopes(t *testing.T) {
 	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
-		cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{config.ScopeRead}}}
+		cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{monwire.ScopeRead}}}
 	})
 
 	get := httptest.NewRequest("GET", "/api/v1/tags", nil)
@@ -1573,10 +1574,10 @@ func TestFetchStatusConcludesOnlyTheBackendItNames(t *testing.T) {
 	both := env.createTestImage(t, "fetch_status_all.png", 11, 11)
 	now := time.Now()
 	for _, img := range []int64{id, both} {
-		if err := lookup.Enqueued(env.database, img, []string{contract.LookupBooru}, 11, now); err != nil {
+		if err := lookup.Enqueued(env.database, img, []string{loader.LookupBooru}, 11, now); err != nil {
 			t.Fatal(err)
 		}
-		if err := lookup.Enqueued(env.database, img, []string{contract.LookupPTR}, 22, now); err != nil {
+		if err := lookup.Enqueued(env.database, img, []string{loader.LookupPTR}, 22, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1586,24 +1587,24 @@ func TestFetchStatusConcludesOnlyTheBackendItNames(t *testing.T) {
 		mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", img), body), http.StatusOK)
 	}
 
-	report(id, contract.LookupPTR)
+	report(id, loader.LookupPTR)
 	rows, _ := lookup.ForImage(env.database, id)
-	if ptr := rows[contract.LookupPTR]; ptr.LastResult != lookup.ResultMiss || !ptr.QueuedAt.IsZero() {
+	if ptr := rows[loader.LookupPTR]; ptr.LastResult != lookup.ResultMiss || !ptr.QueuedAt.IsZero() {
 		t.Errorf("ptr row = %+v, want the miss recorded", ptr)
 	}
-	if booru := rows[contract.LookupBooru]; booru.QueuedAt.IsZero() || booru.LastResult != "" {
+	if booru := rows[loader.LookupBooru]; booru.QueuedAt.IsZero() || booru.LastResult != "" {
 		t.Errorf("booru row = %+v, want it still in flight", booru)
 	}
 	body, _ := json.Marshal(map[string]any{"source": "danbooru", "url": "https://danbooru.donmai.us/posts/1"})
 	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/enrich", id), body), http.StatusOK)
 	rows, _ = lookup.ForImage(env.database, id)
-	if booru := rows[contract.LookupBooru]; booru.LastResult != lookup.ResultHit {
+	if booru := rows[loader.LookupBooru]; booru.LastResult != lookup.ResultHit {
 		t.Errorf("booru row = %+v, want the later hit recorded", booru)
 	}
 
 	report(both, "all")
 	rows, _ = lookup.ForImage(env.database, both)
-	for _, b := range []string{contract.LookupPTR, contract.LookupBooru} {
+	for _, b := range []string{loader.LookupPTR, loader.LookupBooru} {
 		if rows[b].LastResult != lookup.ResultMiss {
 			t.Errorf("%s row = %+v, want an all job's miss on both", b, rows[b])
 		}
@@ -1613,13 +1614,13 @@ func TestFetchStatusConcludesOnlyTheBackendItNames(t *testing.T) {
 func TestFetchStatusWithoutABackendConcludesEveryInFlightRow(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "fetch_status_any.png", 10, 10)
-	if err := lookup.Enqueued(env.database, id, []string{contract.LookupBooru, contract.LookupPTR}, 11, time.Now()); err != nil {
+	if err := lookup.Enqueued(env.database, id, []string{loader.LookupBooru, loader.LookupPTR}, 11, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]any{"state": "hash_not_found"})
 	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", id), body), http.StatusOK)
 	rows, _ := lookup.ForImage(env.database, id)
-	for _, b := range []string{contract.LookupPTR, contract.LookupBooru} {
+	for _, b := range []string{loader.LookupPTR, loader.LookupBooru} {
 		if rows[b].LastResult != lookup.ResultMiss || !rows[b].QueuedAt.IsZero() {
 			t.Errorf("%s row = %+v, want the miss recorded", b, rows[b])
 		}
@@ -1629,7 +1630,7 @@ func TestFetchStatusWithoutABackendConcludesEveryInFlightRow(t *testing.T) {
 func TestFetchStatusOfAJobOtherThanALookupConcludesNoLookup(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "fetch_status_kind.png", 10, 10)
-	if err := lookup.Enqueued(env.database, id, []string{contract.LookupBooru, contract.LookupPTR}, 11, time.Now()); err != nil {
+	if err := lookup.Enqueued(env.database, id, []string{loader.LookupBooru, loader.LookupPTR}, 11, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"metadata", "replace"} {
@@ -1637,16 +1638,16 @@ func TestFetchStatusOfAJobOtherThanALookupConcludesNoLookup(t *testing.T) {
 		mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", id), body), http.StatusOK)
 	}
 	rows, _ := lookup.ForImage(env.database, id)
-	for _, b := range []string{contract.LookupPTR, contract.LookupBooru} {
+	for _, b := range []string{loader.LookupPTR, loader.LookupBooru} {
 		if rows[b].QueuedAt.IsZero() || rows[b].LastResult != "" {
 			t.Errorf("%s row = %+v, want it still in flight", b, rows[b])
 		}
 	}
 
-	body, _ := json.Marshal(map[string]any{"state": "hash_not_found", "kind": "lookup", "backend": contract.LookupBooru})
+	body, _ := json.Marshal(map[string]any{"state": "hash_not_found", "kind": "lookup", "backend": loader.LookupBooru})
 	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", id), body), http.StatusOK)
 	rows, _ = lookup.ForImage(env.database, id)
-	if booru := rows[contract.LookupBooru]; booru.LastResult != lookup.ResultMiss {
+	if booru := rows[loader.LookupBooru]; booru.LastResult != lookup.ResultMiss {
 		t.Errorf("booru row = %+v, want the lookup's miss recorded", booru)
 	}
 }
@@ -3424,7 +3425,7 @@ func TestReplaceImageFile_RefusesAnOverlongPostExt(t *testing.T) {
 	oldSHA, _, _, _, _ := env.imageRow(t, id)
 
 	w := env.postReplace(t, id, "post.png", pngFileBytes(t, 12, 12), map[string]string{
-		"source": "danbooru", "post_ext": strings.Repeat("x", contract.MaxPostExt+1),
+		"source": "danbooru", "post_ext": strings.Repeat("x", loader.MaxPostExt+1),
 	})
 	mustCode(t, w, http.StatusBadRequest)
 	if !strings.Contains(w.Body.String(), "post_ext") {
@@ -3787,7 +3788,7 @@ func TestImageScheduledLookupRoundTrip(t *testing.T) {
 
 	now := time.Now()
 	for range lookup.BooruMaxAttempts {
-		if err := lookup.Record(env.database, id, contract.LookupBooru, lookup.ResultMiss, 0, now); err != nil {
+		if err := lookup.Record(env.database, id, loader.LookupBooru, lookup.ResultMiss, 0, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -3856,7 +3857,7 @@ func TestImageLookupDueOnlyWhileARunWillRetry(t *testing.T) {
 			env := newTestEnv(t)
 			pairScheduledLookups(env)
 			id := env.createTestImage(t, "due.png", 10, 10)
-			if err := lookup.Record(env.database, id, contract.LookupBooru, lookup.ResultMiss, 0, time.Now()); err != nil {
+			if err := lookup.Record(env.database, id, loader.LookupBooru, lookup.ResultMiss, 0, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			tc.setup(env, id)
@@ -3973,7 +3974,7 @@ func TestEnrichImage_DTextSupersedesAnOversizedPlainCommentary(t *testing.T) {
 	provenance := map[string]any{
 		"source":           "danbooru",
 		"url":              "https://danbooru.donmai.us/posts/6",
-		"commentary":       strings.Repeat("x", contract.MaxCommentary+1),
+		"commentary":       strings.Repeat("x", loader.MaxCommentary+1),
 		"commentary_dtext": "[b]short[/b]",
 	}
 	body, _ := json.Marshal(provenance)
@@ -4028,7 +4029,7 @@ func TestEnrichImage_RefusesOversizedCommentaryDText(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{
 		"source":           "danbooru",
 		"url":              "https://danbooru.donmai.us/posts/7",
-		"commentary_dtext": strings.Repeat("a", contract.MaxDText+1),
+		"commentary_dtext": strings.Repeat("a", loader.MaxDText+1),
 	})
 	w := doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/enrich", id), body)
 	mustCode(t, w, http.StatusBadRequest)
@@ -4105,16 +4106,16 @@ func TestCommentaryFromInput(t *testing.T) {
 		}
 	}
 
-	long := strings.Repeat("é", contract.MaxCommentary+50)
-	if got := []rune(commentaryFromInput("", long)); len(got) != contract.MaxCommentary {
-		t.Errorf("stored %d runes, want the %d-rune cap", len(got), contract.MaxCommentary)
+	long := strings.Repeat("é", loader.MaxCommentary+50)
+	if got := []rune(commentaryFromInput("", long)); len(got) != loader.MaxCommentary {
+		t.Errorf("stored %d runes, want the %d-rune cap", len(got), loader.MaxCommentary)
 	}
 }
 
 func TestAnnotationsFromInput_CapsBodyHTMLBeforeConverting(t *testing.T) {
 
 	src := strings.Repeat("<!---->", maxAnnotationBodyHTMLLen/7+1) + "tail"
-	got := annotationsFromInput([]contract.NoteBox{{W: 1, H: 1, BodyHTML: src}}, "")
+	got := annotationsFromInput([]loader.NoteBox{{W: 1, H: 1, BodyHTML: src}}, "")
 	if len(got) != 1 {
 		t.Fatalf("notes = %d, want 1", len(got))
 	}
@@ -4133,12 +4134,12 @@ func TestAPITextLimitsCountCharactersNotBytes(t *testing.T) {
 	resp := createImageJSON(t, env, map[string]any{
 		"path":       env.writePNG(t, "caps.png", 9, 9),
 		"via":        kanji(200),
-		"source":     kanji(contract.MaxSourceLabel),
-		"url":        prefix + kanji(contract.MaxURL-len(prefix)),
-		"commentary": kanji(contract.MaxCommentary),
+		"source":     kanji(loader.MaxSourceLabel),
+		"url":        prefix + kanji(loader.MaxURL-len(prefix)),
+		"commentary": kanji(loader.MaxCommentary),
 	}, http.StatusCreated)
 	id := int64(resp["id"].(float64))
-	enrich(t, env, id, map[string]any{"source": "danbooru", "commentary": kanji(contract.MaxCommentary + 1)}, http.StatusBadRequest)
+	enrich(t, env, id, map[string]any{"source": "danbooru", "commentary": kanji(loader.MaxCommentary + 1)}, http.StatusBadRequest)
 	createImageJSON(t, env, map[string]any{"path": env.writePNG(t, "caps2.png", 10, 10), "via": kanji(201)}, http.StatusBadRequest)
 }
 

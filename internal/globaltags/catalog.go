@@ -4,8 +4,8 @@ import (
 	"database/sql"
 
 	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/tagname"
 )
 
 type Side struct {
@@ -16,7 +16,7 @@ type Side struct {
 
 type Key struct{ Category, Name string }
 
-func (k Key) String() string { return contract.TagForm(k.Category, k.Name) }
+func (k Key) String() string { return tagname.Form(k.Category, k.Name) }
 
 type row struct {
 	id       int64

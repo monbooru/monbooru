@@ -19,9 +19,9 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/searchkw"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
+	"github.com/monbooru/monwire/booru"
 )
 
 func andDefaultVisible(where string, hasMissingFilter bool) string {
@@ -605,7 +605,7 @@ func (b *whereBuilder) resolveRatingIDs() {
 		`SELECT t.name, t.id, t.usage_count FROM tags t
 		 JOIN tag_categories tc ON tc.id = t.category_id
 		 WHERE tc.name = 'rating' AND t.is_alias = 0
-		   AND t.name IN ('` + strings.Join(contract.RatingLevels, "','") + `')`,
+		   AND t.name IN ('` + strings.Join(booru.RatingLevels, "','") + `')`,
 	)
 	if err != nil {
 		return
@@ -1508,7 +1508,7 @@ func (b *whereBuilder) buildGeneratedFilter(e FilterExpr) string {
 // Highest wins: rating:X also requires no higher rating on the image.
 func (b *whereBuilder) buildRatingFilter(e FilterExpr) string {
 	val := strings.ToLower(e.Val)
-	rank := contract.RatingRank(val)
+	rank := booru.RatingRank(val)
 	if rank < 0 {
 		return "1=0"
 	}
@@ -1523,8 +1523,8 @@ func (b *whereBuilder) buildRatingFilter(e FilterExpr) string {
 	}
 	b.args = append(b.args, selfID)
 	parts := []string{b.imageTagsPredicate("it.tag_id = ?", false)}
-	for i := rank + 1; i < len(contract.RatingLevels); i++ {
-		higherID, ok := b.ratingIDs[contract.RatingLevels[i]]
+	for i := rank + 1; i < len(booru.RatingLevels); i++ {
+		higherID, ok := b.ratingIDs[booru.RatingLevels[i]]
 		if !ok {
 			continue
 		}

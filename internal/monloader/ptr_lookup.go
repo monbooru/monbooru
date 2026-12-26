@@ -5,8 +5,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // How this catalog holds a spelling the PTR named.
@@ -83,7 +84,7 @@ func ptrLookupImplRow(tagSvc func() *tags.Service, name string, declared map[str
 	return row
 }
 
-func LookupGroups(tagSvc func() *tags.Service, id int64, tagForm, spelling string, info contract.PTRTagInfo) ([]LookupGroup, error) {
+func LookupGroups(tagSvc func() *tags.Service, id int64, tagForm, spelling string, info loader.PTRTagInfo) ([]LookupGroup, error) {
 	implications, err := tagSvc().ListImplications(id)
 	if err != nil {
 		return nil, err
@@ -94,10 +95,10 @@ func LookupGroups(tagSvc func() *tags.Service, id int64, tagForm, spelling strin
 	}
 	localImplied, localImpliedBy := map[string]bool{}, map[string]bool{}
 	for _, im := range implications {
-		localImplied[contract.TagForm(im.ImpliedCategoryName, im.ImpliedName)] = true
+		localImplied[tagname.Form(im.ImpliedCategoryName, im.ImpliedName)] = true
 	}
 	for _, im := range impliedBy {
-		localImpliedBy[contract.TagForm(im.ParentCategoryName, im.ParentName)] = true
+		localImpliedBy[tagname.Form(im.ParentCategoryName, im.ParentName)] = true
 	}
 	seen := map[string]bool{tagForm: true}
 	aliases := LookupGroup{Kind: LookupAliases}
@@ -183,9 +184,9 @@ func ptrSpellingStems(form string) []string {
 // The tag's own name often sits in the index as an orphan, so a stem
 // whose clusters carry relations beats the first stem that answers;
 // ownHeld says the tag's own name answered all the same.
-func (l *Link) PTRSeedSearch(ctx context.Context, tagForm string) (clusters []contract.PTRCluster, stem string, truncated, ownHeld bool, err error) {
+func (l *Link) PTRSeedSearch(ctx context.Context, tagForm string) (clusters []loader.PTRCluster, stem string, truncated, ownHeld bool, err error) {
 	for _, candidate := range ptrSpellingStems(tagForm) {
-		got, cut, err := l.PTRSpellingSearch(ctx, candidate, "", contract.PTRSearchLimit)
+		got, cut, err := l.PTRSpellingSearch(ctx, candidate, "", loader.PTRSearchLimit)
 		if err != nil {
 			return nil, "", false, false, err
 		}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const Contract = plugin.Contract

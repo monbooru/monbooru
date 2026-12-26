@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const SettingsTimeout = 5 * time.Second

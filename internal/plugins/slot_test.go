@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func TestSlotOffersEachPeersButtonsInNameOrder(t *testing.T) {

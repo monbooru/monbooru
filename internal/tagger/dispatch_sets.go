@@ -7,8 +7,9 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 // SetMapping is a rule set's rule for a tagger's label, as the paired
@@ -39,7 +40,7 @@ func setMappings(taggerName string) []SetMapping {
 func setLayer(sets []SetMapping) []worker.Mapping {
 	out := make([]worker.Mapping, 0, len(sets))
 	for _, m := range slices.Backward(sets) {
-		if contract.RatingRank(m.Source) >= 0 || m.Category == "rating" {
+		if booru.RatingRank(m.Source) >= 0 || m.Category == "rating" {
 			continue
 		}
 		out = append(out, m.Mapping)
@@ -50,13 +51,13 @@ func setLayer(sets []SetMapping) []worker.Mapping {
 // ShareableRules are a tagger's mappings as a rule set's tagger rules, left
 // out what a set may not hold: a rating label, a rule into rating, a
 // category that is not built in.
-func ShareableRules(taggerName string, mappings []worker.Mapping) []contract.TaggerRule {
-	out := []contract.TaggerRule{}
+func ShareableRules(taggerName string, mappings []worker.Mapping) []loader.TaggerRule {
+	out := []loader.TaggerRule{}
 	for _, m := range mappings {
-		if contract.RatingRank(m.Source) >= 0 || m.Category != "" && (m.Category == "rating" || !slices.Contains(contract.BuiltinCategories, m.Category)) {
+		if booru.RatingRank(m.Source) >= 0 || m.Category != "" && (m.Category == "rating" || !slices.Contains(booru.BuiltinCategories, m.Category)) {
 			continue
 		}
-		out = append(out, contract.TaggerRule{Tagger: taggerName, Label: m.Source, Category: m.Category, Name: m.Name})
+		out = append(out, loader.TaggerRule{Tagger: taggerName, Label: m.Source, Category: m.Category, Name: m.Name})
 	}
 	return out
 }

@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/moncore/logx"
 
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
 func openIOTestDB(t *testing.T) *db.DB {

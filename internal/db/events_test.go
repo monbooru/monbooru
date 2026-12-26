@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func eventDB(t *testing.T, types ...string) *DB {

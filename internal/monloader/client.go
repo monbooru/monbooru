@@ -11,11 +11,11 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire"
 )
 
 // App is the peer's name in pairing records and error text.
-const App = contract.AppMonloader
+const App = monwire.AppMonloader
 
 // errUnconfigured is returned before any I/O when no link is set up.
 var errUnconfigured = errors.New("monloader is not configured")
@@ -65,17 +65,17 @@ func setupRequired(resp *http.Response) bool {
 	if resp.StatusCode != http.StatusConflict {
 		return false
 	}
-	var e contract.Error
+	var e monwire.Error
 	_ = json.NewDecoder(resp.Body).Decode(&e)
-	return e.Code == contract.CodeSetupRequired
+	return e.Code == monwire.CodeSetupRequired
 }
 
 func setupRefusal(resp *http.Response) error {
-	return peer.StatusError{Peer: App, Status: resp.Status, Code: contract.CodeSetupRequired}
+	return peer.StatusError{Peer: App, Status: resp.Status, Code: monwire.CodeSetupRequired}
 }
 
 func refused(resp *http.Response) peer.StatusError {
-	var e contract.Error
+	var e monwire.Error
 	_ = json.NewDecoder(resp.Body).Decode(&e)
 	return peer.StatusError{Peer: App, Status: resp.Status, Code: e.Code}
 }

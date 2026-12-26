@@ -12,8 +12,11 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func buildSpec(baseURL string) map[string]any {
@@ -136,7 +139,7 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"InstallPlugin": objectSchema(nil, map[string]any{
 					"name":   map[string]any{"type": "string"},
-					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallStarting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing, contract.InstallAsksMore}, "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved"},
+					"state":  map[string]any{"type": "string", "enum": []install.State{install.Installed, install.Waiting, install.Starting, install.Running, install.Stopped, install.Failing, install.AsksMore}, "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved"},
 					"reason": map[string]any{"type": "string", "description": "Why it is failing, what it asks for more, or withdrawn by the registry for one turned off that the kept manifest withdraws"},
 					"sha256": map[string]any{"type": "string", "description": "Of the archive it was installed from; absent for a folder put there by hand"},
 				}),
@@ -147,7 +150,7 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"InstallWorker": objectSchema(nil, map[string]any{
 					"name":       map[string]any{"type": "string"},
-					"state":      map[string]any{"type": "string", "enum": []string{contract.WorkerOnline, contract.WorkerOffline, contract.WorkerPaused, contract.WorkerAsleep}},
+					"state":      map[string]any{"type": "string", "enum": []install.WorkerState{install.WorkerOnline, install.WorkerOffline, install.WorkerPaused, install.WorkerAsleep}},
 					"version":    map[string]any{"type": "string"},
 					"free_bytes": map[string]any{"type": "integer", "description": "When the worker says"},
 					"writable":   map[string]any{"type": "boolean"},
@@ -157,7 +160,7 @@ func buildSpec(baseURL string) map[string]any {
 				"InstallModel": objectSchema(nil, map[string]any{
 					"name":    map[string]any{"type": "string"},
 					"kind":    map[string]any{"type": "string", "description": "What the model does when it is no tagger; absent for a tagger"},
-					"state":   map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallPartial, contract.InstallFailing}},
+					"state":   map[string]any{"type": "string", "enum": []install.State{install.Installed, install.Partial, install.Failing}},
 					"reason":  map[string]any{"type": "string", "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a tagger turned off that the kept manifest withdraws"},
 					"enabled": map[string]any{"type": "boolean", "description": "Of a tagger; false for another kind, which has no switch"},
 				}),
@@ -1133,7 +1136,7 @@ func buildSpec(baseURL string) map[string]any {
 						"409": resp("A moved tag collides with a same-named tag in the target category", "#/components/schemas/Error"),
 					}),
 			},
-			"/health": map[string]any{
+			monwire.PathHealth: map[string]any{
 				"servers": []map[string]any{{"url": baseURL, "description": "This server, outside /api/v1"}},
 				"get": withoutAuth(op("Liveness and API version", "health",
 					nil,
@@ -1219,7 +1222,7 @@ func buildSpec(baseURL string) map[string]any {
 				"patch": opBody("Rename a collection", "patchCollection",
 					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
 					jsonBodySchema(true, objectSchema([]string{"name"}, map[string]any{
-						"name": map[string]any{"type": "string", "maxLength": contract.MaxCollection, "description": "The new label, which keeps the id. One another collection holds merges into it, under that one's id"},
+						"name": map[string]any{"type": "string", "maxLength": loader.MaxCollection, "description": "The new label, which keeps the id. One another collection holds merges into it, under that one's id"},
 					})),
 					map[string]any{
 						"200": resp("The name is already that one", "#/components/schemas/Collection"),
@@ -1792,7 +1795,7 @@ func (h *Handler) openAPIJSON(w http.ResponseWriter, r *http.Request) {
 	if !CORSOK(w, r, cfg) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, buildSpec(cfg.Server.BaseURL))
+	httpx.WriteJSON(w, http.StatusOK, buildSpec(cfg.Server.BaseURL))
 }
 
 // No external assets, so the page works offline.

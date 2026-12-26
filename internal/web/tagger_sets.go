@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 // taggerSetsFresh is how long monloader's answer serves, so a batch of tag
@@ -25,7 +25,7 @@ const taggerSetsFresh = 30 * time.Second
 type taggerSets struct {
 	mu    sync.Mutex
 	at    time.Time
-	rules []contract.TaggerRule
+	rules []loader.TaggerRule
 	// answered is a monloader that served the call, which ships with its
 	// Registry and Share pages.
 	answered bool
@@ -56,7 +56,7 @@ func (s *Server) taggerSetsFile() string { return filepath.Join(s.dataPath(), "t
 // kept marks an answer from before monloader went away. While a call is out, a
 // caller with an answer in hand and no need of a fresh one takes it rather than
 // wait.
-func (s *Server) taggerSets(fresh bool) (rules []contract.TaggerRule, kept bool) {
+func (s *Server) taggerSets(fresh bool) (rules []loader.TaggerRule, kept bool) {
 	if s.ml == nil || !s.pairedWith(monloader.App) {
 		return nil, false
 	}
@@ -111,7 +111,7 @@ func (s *Server) taggerSets(fresh bool) (rules []contract.TaggerRule, kept bool)
 }
 
 // Caller holds t.mu.
-func (t *taggerSets) answer() ([]contract.TaggerRule, bool) {
+func (t *taggerSets) answer() ([]loader.TaggerRule, bool) {
 	return t.rules, t.away && len(t.rules) > 0
 }
 
@@ -128,7 +128,7 @@ func (s *Server) readTaggerSets(file string) {
 		}
 		return
 	}
-	var kept contract.TaggerRules
+	var kept loader.TaggerRules
 	if err := json.Unmarshal(data, &kept); err != nil {
 		logx.Warnf("monloader tagger rules: %s: %v", file, err)
 		return
@@ -136,7 +136,7 @@ func (s *Server) readTaggerSets(file string) {
 	s.tsets.rules = kept.Rules
 }
 
-func keepTaggerSets(file string, rules []contract.TaggerRule) {
+func keepTaggerSets(file string, rules []loader.TaggerRule) {
 	var err error
 	if len(rules) == 0 {
 		if err = os.Remove(file); os.IsNotExist(err) {
@@ -144,7 +144,7 @@ func keepTaggerSets(file string, rules []contract.TaggerRule) {
 		}
 	} else {
 		var data []byte
-		if data, err = json.Marshal(contract.TaggerRules{Rules: rules}); err == nil {
+		if data, err = json.Marshal(loader.TaggerRules{Rules: rules}); err == nil {
 			err = fsx.WriteFile(file, data)
 		}
 	}

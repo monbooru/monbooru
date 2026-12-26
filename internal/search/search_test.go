@@ -27,8 +27,9 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
 )
 
 func buildWhere(expr Expr) (string, []any, bool) {
@@ -1171,7 +1172,7 @@ func TestFastCountCeiling_MultiRatingExact(t *testing.T) {
 
 func TestRatingNegation_KeepsItsNotExistsMeaning(t *testing.T) {
 	database, env := setupSearchDB(t)
-	levels := contract.RatingLevels
+	levels := booru.RatingLevels
 	effective := map[int64]int{}
 	for _, img := range []struct {
 		name   string
@@ -1189,7 +1190,7 @@ func TestRatingNegation_KeepsItsNotExistsMeaning(t *testing.T) {
 		effective[id] = -1
 		for _, level := range img.levels {
 			attachTag(t, database, id, ratingTagID(t, database, level))
-			effective[id] = max(effective[id], contract.RatingRank(level))
+			effective[id] = max(effective[id], booru.RatingRank(level))
 		}
 	}
 	and := func(parts []Expr) Expr {
@@ -1830,15 +1831,15 @@ func TestExtractCeilingShape(t *testing.T) {
 }
 
 func TestApplyCeiling_RoundTripsThroughTheShape(t *testing.T) {
-	top := len(contract.RatingLevels) - 1
+	top := len(booru.RatingLevels) - 1
 	for _, user := range []Expr{nil, TagExpr{Tag: "blue_eyes"}, OrExpr{Left: TagExpr{Tag: "a"}, Right: TagExpr{Tag: "b"}}} {
-		for _, level := range contract.RatingLevels[:top] {
+		for _, level := range booru.RatingLevels[:top] {
 			got, rank, ok := extractCeilingShape(ApplyCeiling(user, level))
-			if !ok || !exprEqual(got, user) || rank != contract.RatingRank(level) {
-				t.Errorf("%s over %+v: shape (%+v, %d, %v), want (%+v, %d, true)", level, user, got, rank, ok, user, contract.RatingRank(level))
+			if !ok || !exprEqual(got, user) || rank != booru.RatingRank(level) {
+				t.Errorf("%s over %+v: shape (%+v, %d, %v), want (%+v, %d, true)", level, user, got, rank, ok, user, booru.RatingRank(level))
 			}
 		}
-		for _, level := range []string{"", contract.RatingLevels[top], "nsfw"} {
+		for _, level := range []string{"", booru.RatingLevels[top], "nsfw"} {
 			if got := ApplyCeiling(user, level); !exprEqual(got, user) {
 				t.Errorf("%q over %+v = %+v, want it unchanged", level, user, got)
 			}
@@ -6089,14 +6090,14 @@ func TestExecute_Lookup(t *testing.T) {
 			t.Errorf("lookup:due under %v matched %v, want %v", backends, got, want)
 		}
 	}
-	both := []string{contract.LookupPTR, contract.LookupBooru}
+	both := []string{loader.LookupPTR, loader.LookupBooru}
 	check("lookup:never", never, off)
 	check("lookup:missed", missed)
 	check("lookup:exhausted", exhausted)
 	check("lookup:off", off)
 
 	due(both, never, missed, exhausted, off)
-	due([]string{contract.LookupBooru}, never)
+	due([]string{loader.LookupBooru}, never)
 	due(nil)
 	mustExec(t, database.Write, `UPDATE images SET scheduled_lookup_ptr = 0 WHERE id = ?`, off)
 	due(both, never, missed, exhausted)
@@ -6105,7 +6106,7 @@ func TestExecute_Lookup(t *testing.T) {
 
 func TestLookupBackendsSplitTheCachedList(t *testing.T) {
 	q := Query{Cached: true, Text: "lookup:due"}
-	if q.listKey(Source{}) == q.listKey(Source{LookupBackends: []string{contract.LookupPTR}}) {
+	if q.listKey(Source{}) == q.listKey(Source{LookupBackends: []string{loader.LookupPTR}}) {
 		t.Error("a schedule change must not serve the list the old schedule cached")
 	}
 }

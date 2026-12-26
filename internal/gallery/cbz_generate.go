@@ -11,8 +11,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
 )
 
 type CBZMember struct {

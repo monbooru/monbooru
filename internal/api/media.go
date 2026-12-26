@@ -3,7 +3,6 @@ package api
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,8 +11,9 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
 )
 
 func (h *Handler) serveImageFile(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +58,7 @@ func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if gallery.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "image is a video or an archive")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image is a video or an archive")
 		return
 	}
 	if !gallery.IsFFmpegStill(fileType) {
@@ -76,24 +76,12 @@ func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, frame)
 }
 
-// SetGalleryScopedCache: the gallery is in the tag because /images/{id}
-// URLs repeat across galleries, and the mtime is in nanoseconds so two
-// rewrites in a second differ.
-func SetGalleryScopedCache(w http.ResponseWriter, gallery, id, path string) {
-	w.Header().Set("Cache-Control", "private, no-cache")
-	info, err := os.Stat(path)
-	if err != nil {
-		return
-	}
-	w.Header().Set("ETag", fmt.Sprintf(`"%s-%s-%d"`, gallery, id, info.ModTime().UnixNano()))
-}
-
 func containedCanonical(w http.ResponseWriter, g *library.Gallery, id int64) (canonPath, fileType string, ok bool) {
 	err := g.DB.Read.QueryRow(
 		`SELECT canonical_path, file_type FROM images WHERE id = ?`, id,
 	).Scan(&canonPath, &fileType)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !gallery.NamedInside(g.GalleryPath, canonPath) {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return "", "", false
 	}
 	if serverError(w, err) {
@@ -104,7 +92,7 @@ func containedCanonical(w http.ResponseWriter, g *library.Gallery, id int64) (ca
 
 func canonicalOnDisk(w http.ResponseWriter, canonPath string) bool {
 	if _, err := os.Stat(canonPath); err != nil {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "image file not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image file not found")
 		return false
 	}
 	return true
@@ -123,7 +111,7 @@ func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request) {
 func thumbnailOf(w http.ResponseWriter, g *library.Gallery, id int64) (string, bool) {
 	thumbPath := filepath.Join(g.ThumbnailsPath, strconv.FormatInt(id, 10)+".jpg")
 	if _, err := os.Stat(thumbPath); err != nil {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "thumbnail not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "thumbnail not found")
 		return "", false
 	}
 	return thumbPath, true
@@ -147,7 +135,7 @@ func (h *Handler) serveMangaPagePath(
 	}
 	n, err := strconv.Atoi(r.PathValue("n"))
 	if err != nil || n < 1 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid page number")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "invalid page number")
 		return
 	}
 	canonPath, fileType, ok := containedCanonical(w, g, id)
@@ -155,13 +143,13 @@ func (h *Handler) serveMangaPagePath(
 		return
 	}
 	if fileType != models.FileTypeCBZ {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "image is not a manga archive")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image is not a manga archive")
 		return
 	}
 	page, err := ensure(g.ThumbnailsPath, canonPath, id, n)
 	if err != nil {
 		logx.Warnf("api: page %d of image %d: %v", n, id, err)
-		contract.WriteError(w, http.StatusNotFound, "not_found", "page not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "page not found")
 		return
 	}
 	http.ServeFile(w, r, page)

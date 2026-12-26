@@ -7,8 +7,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
 )
 
 func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
@@ -61,5 +61,5 @@ func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
 		flashStatus(w, http.StatusInternalServerError, "Search error.")
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"ids": play, "videos": videos, "silent": silent, "start": start})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ids": play, "videos": videos, "silent": silent, "start": start})
 }

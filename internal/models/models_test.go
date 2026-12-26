@@ -2,10 +2,11 @@ package models
 
 import (
 	"errors"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monwire/booru"
 )
 
 func TestSavedSearchHRef(t *testing.T) {
@@ -132,9 +133,9 @@ func TestFileTypesMatchIngestExtensions(t *testing.T) {
 		exts = append(exts, ft.Exts...)
 	}
 	slices.Sort(exts)
-	want := slices.Sorted(slices.Values(contract.IngestExtensions))
+	want := slices.Sorted(slices.Values(booru.IngestExtensions))
 	if !slices.Equal(exts, want) {
-		t.Errorf("FileTypes extensions = %v, contract.IngestExtensions = %v", exts, want)
+		t.Errorf("FileTypes extensions = %v, booru.IngestExtensions = %v", exts, want)
 	}
 }
 

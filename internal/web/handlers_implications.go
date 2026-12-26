@@ -10,8 +10,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) implicationsDialogHandler(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +101,7 @@ func (s *Server) propagateDeclared(res *jobs.Reservation, edges []models.Implica
 }
 
 func implicationsAddedMsg(added int) string {
-	return fmt.Sprintf("%d implication%s added.", added, plural(added))
+	return fmt.Sprintf("%d implication%s added.", added, webui.Plural(added, "", "s"))
 }
 
 func writeImplicationFailures(w http.ResponseWriter, added, declared int, failures []string) bool {
@@ -222,7 +223,7 @@ func (s *Server) removeImplicationsAndSweep(w http.ResponseWriter, edges []model
 	if len(removed) > 0 && s.startReserved(res, models.JobTypeTag) {
 		s.goJobWork(models.JobTypeTag, func(context.Context) { s.runImplicationGroupSweep(removed) })
 	}
-	setFlashHeader(w, fmt.Sprintf("%d implication%s removed.", len(removed), plural(len(removed))), "ok", extras)
+	setFlashHeader(w, fmt.Sprintf("%d implication%s removed.", len(removed), webui.Plural(len(removed), "", "s")), "ok", extras)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -256,7 +257,7 @@ func (s *Server) runImplicationGroupSweep(edges []models.Implication) {
 	}
 	s.jobs.Finish(nil, cancelled,
 		fmt.Sprintf("implication sweep cancelled (%d/%d)", processed, total),
-		fmt.Sprintf("swept %d removed implication%s", processed, plural(processed)))
+		fmt.Sprintf("swept %d removed implication%s", processed, webui.Plural(processed, "", "s")))
 }
 
 // One job for the whole request: jobs.Start refuses a second, so a job
@@ -297,9 +298,9 @@ func (s *Server) runImplicationEdges(edges []models.Implication, op string) {
 			break
 		}
 	}
-	done := fmt.Sprintf("Implication applied to %d image%s.", len(reached), plural(len(reached)))
+	done := fmt.Sprintf("Implication applied to %d image%s.", len(reached), webui.Plural(len(reached), "", "s"))
 	if op == "remove" {
-		done = fmt.Sprintf("Implication removed from %d image%s.", len(reached), plural(len(reached)))
+		done = fmt.Sprintf("Implication removed from %d image%s.", len(reached), webui.Plural(len(reached), "", "s"))
 	}
 	s.jobs.Finish(nil, cancelled, fmt.Sprintf("%s cancelled (%d/%d)", verb, processed, total), done)
 }

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
+	"github.com/monbooru/moncore/desktop"
 )
 
 func TestDesktopSeedReplacesTheContainerPaths(t *testing.T) {

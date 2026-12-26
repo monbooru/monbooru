@@ -18,8 +18,8 @@ import (
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type importRequest struct {
@@ -200,7 +200,7 @@ func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
 	if made := thumbs.rebuilt + thumbs.failed; made < thumbs.total {
 		msg += fmt.Sprintf(" Thumbnails stopped at %d of %d: Maintenance rebuilds them.", made, thumbs.total)
 	} else if thumbs.failed > 0 {
-		msg += fmt.Sprintf(" %d thumbnail%s failed.", thumbs.failed, plural(thumbs.failed))
+		msg += fmt.Sprintf(" %d thumbnail%s failed.", thumbs.failed, webui.Plural(thumbs.failed, "", "s"))
 	}
 	s.queueGlobalPull(req.name)
 	s.jobs.Complete(msg)
@@ -455,7 +455,7 @@ func (s *Server) runBatchTransfer(ids []int64, dstCx *library.Gallery, removeAft
 		keptFiles += kept
 		return err
 	})
-	summary := fmt.Sprintf("Transferred %d image%s to %s", transferred, plural(transferred), dstCx.Name)
+	summary := fmt.Sprintf("Transferred %d image%s to %s", transferred, webui.Plural(transferred, "", "s"), dstCx.Name)
 	if failed > 0 {
 		summary += fmt.Sprintf(", %d failed", failed)
 	}
@@ -490,10 +490,10 @@ func (s *Server) runMerge(cx *library.Gallery, format, tmpPath string) importRes
 	done := res.Added + res.Tagged + res.Unchanged + res.Skipped + res.LeftOut
 	switch {
 	case errors.Is(err, context.Canceled):
-		err = fmt.Errorf("merge cancelled after %d of %d record%s: %s", done, total, plural(total), res.Summary())
+		err = fmt.Errorf("merge cancelled after %d of %d record%s: %s", done, total, webui.Plural(total, "", "s"), res.Summary())
 		s.jobs.Complete(fmt.Sprintf("merge cancelled (%d/%d records)", done, total))
 	case errors.Is(err, galleryio.ErrDiskFull):
-		err = fmt.Errorf("%w: the merge stopped after %d of %d record%s (%s). Free some space and import the same file again: what is already in is kept", err, done, total, plural(total), res.Summary())
+		err = fmt.Errorf("%w: the merge stopped after %d of %d record%s (%s). Free some space and import the same file again: what is already in is kept", err, done, total, webui.Plural(total, "", "s"), res.Summary())
 		s.jobs.Fail(err.Error())
 	case err != nil:
 		s.jobs.Fail(err.Error())

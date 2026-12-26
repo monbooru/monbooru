@@ -9,8 +9,9 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
 )
 
 type categoryResponse struct {
@@ -29,23 +30,23 @@ func toCategoryResponse(c models.TagCategory) categoryResponse {
 // category is only referenced.
 func writeCategoryError(w http.ResponseWriter, err error) {
 	if writeSentinelError(w, err, []sentinelStatus{
-		{tags.ErrCategoryNotFound, http.StatusNotFound, "not_found"},
-		{tags.ErrCategoryExists, http.StatusConflict, "conflict"},
-		{tags.ErrTagGlobal, http.StatusConflict, "conflict"},
-		{tags.ErrBuiltinCategory, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrBuiltinCategoryName, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrInvalidCategoryName, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrInvalidCategoryColor, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrReservedCategoryName, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrInvalidMoveTarget, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrRatingTagImmutable, http.StatusBadRequest, "invalid_request"},
-		{tags.ErrRatingCategoryClosed, http.StatusBadRequest, "invalid_request"},
+		{tags.ErrCategoryNotFound, http.StatusNotFound, monwire.CodeNotFound},
+		{tags.ErrCategoryExists, http.StatusConflict, monwire.CodeConflict},
+		{tags.ErrTagGlobal, http.StatusConflict, monwire.CodeConflict},
+		{tags.ErrBuiltinCategory, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrBuiltinCategoryName, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrInvalidCategoryName, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrInvalidCategoryColor, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrReservedCategoryName, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrInvalidMoveTarget, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrRatingTagImmutable, http.StatusBadRequest, monwire.CodeInvalidRequest},
+		{tags.ErrRatingCategoryClosed, http.StatusBadRequest, monwire.CodeInvalidRequest},
 	}) {
 		return
 	}
 	var collision *tags.ErrCategoryMoveCollision
 	if errors.As(err, &collision) {
-		contract.WriteError(w, http.StatusConflict, "conflict", err.Error())
+		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, err.Error())
 		return
 	}
 	serverError(w, err)
@@ -64,7 +65,7 @@ func (h *Handler) listCategories(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cats {
 		out = append(out, toCategoryResponse(c))
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) createCategory(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +77,7 @@ func (h *Handler) createCategory(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	color := cmp.Or(strings.TrimSpace(body.Color), "#888888")
@@ -85,7 +86,7 @@ func (h *Handler) createCategory(w http.ResponseWriter, r *http.Request) {
 		writeCategoryError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusCreated, toCategoryResponse(*cat))
+	httpx.WriteJSON(w, http.StatusCreated, toCategoryResponse(*cat))
 }
 
 // The color is checked before the rename so a bad one can't leave a
@@ -99,15 +100,15 @@ func (h *Handler) patchCategory(w http.ResponseWriter, r *http.Request) {
 		Name  *string `json:"name"`
 		Color *string `json:"color"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
 	if body.Name == nil && body.Color == nil {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "name or color is required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "name or color is required")
 		return
 	}
 	if body.Color != nil && !tags.IsValidCategoryColor(strings.TrimSpace(*body.Color)) {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", tags.ErrInvalidCategoryColor.Error())
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, tags.ErrInvalidCategoryColor.Error())
 		return
 	}
 	if body.Name != nil {
@@ -127,7 +128,7 @@ func (h *Handler) patchCategory(w http.ResponseWriter, r *http.Request) {
 		writeCategoryError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, toCategoryResponse(cat))
+	httpx.WriteJSON(w, http.StatusOK, toCategoryResponse(cat))
 }
 
 func (h *Handler) deleteCategory(w http.ResponseWriter, r *http.Request) {
@@ -141,12 +142,12 @@ func (h *Handler) deleteCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	// An empty body is the default move to general.
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-		contract.RefuseJSONBody(w, err, maxJSONBody)
+		httpx.RefuseJSONBody(w, err, maxJSONBody)
 		return
 	}
 	action := cmp.Or(body.Action, "move")
 	if action != "move" && action != "delete_all" {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "action must be 'move' or 'delete_all'")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "action must be 'move' or 'delete_all'")
 		return
 	}
 	if err := g.TagSvc.DeleteCategoryMoveOrDelete(id, action, body.TargetID); err != nil {

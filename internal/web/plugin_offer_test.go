@@ -12,8 +12,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 const selfManifest = `{"contract":2,"version":"0.2.0","grants":["read","infer"],"models":["m"],"events":["image.added"],
@@ -104,7 +105,7 @@ func TestAContract2OfferIsRefusedForWhatItsManifestSays(t *testing.T) {
 		"contract 1 in TOML":       `{"app":"notes","url":"http://p:1","contract":2,"manifest":"command = \"./notes\""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			refusedWith(t, offerAs(srv, body), http.StatusBadRequest, pairing.CodeInvalidRequest)
+			refusedWith(t, offerAs(srv, body), http.StatusBadRequest, monwire.CodeInvalidRequest)
 		})
 	}
 	refusedWith(t, offerAs(srv, `{"app":"notes","url":"http://p:1","contract":3,"manifest":{"contract":3}}`), http.StatusConflict, "contract_unsupported")
@@ -152,7 +153,7 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 
 	mustCode(t, offerAs(srv, `{"app":"notes","url":"`+up.URL+`","peer_token":"new"}`), http.StatusOK)
 	id = srv.pairs.ListPending()[0].ID
-	srv.pairs.SetState(id, pairing.Approved)
+	srv.pairs.SetState(id, pair.Approved)
 	pairStatus(t, srv, id)
 	if p, _ := srv.plugin("notes"); p.Contract != 0 || p.Manifest != "" || ownToken(srv, "notes").Class != "" {
 		t.Errorf("block = %+v", p)
@@ -167,7 +168,7 @@ func TestAnOfferIsApprovedOnTheHealthItsPeerTokenOpens(t *testing.T) {
 	}))
 	defer up.Close()
 	srv := newTestServer(t)
-	for token, want := range map[string]pairing.State{"other": pairing.Pending, "mine": pairing.Approved} {
+	for token, want := range map[string]pair.State{"other": pair.Pending, "mine": pair.Approved} {
 		req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(
 			`{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"`+token+`","manifest":`+selfManifest+`}`))
 		req.RemoteAddr = "127.0.0.1:1"
@@ -175,7 +176,7 @@ func TestAnOfferIsApprovedOnTheHealthItsPeerTokenOpens(t *testing.T) {
 		id := srv.pairs.ListPending()[0].ID
 		page := pairApprove(srv, id).Body.String()
 		offer, _ := srv.pairs.Get(id)
-		if said := strings.Contains(page, "notes returned 401 Unauthorized to GET /health at "+up.URL); offer.State != want || said != (want == pairing.Pending) {
+		if said := strings.Contains(page, "notes returned 401 Unauthorized to GET /health at "+up.URL); offer.State != want || said != (want == pair.Pending) {
 			t.Errorf("with %q: %s, the reason shown %v, want %s", token, offer.State, said, want)
 		}
 		srv.pairs.DropPending("notes")
@@ -245,7 +246,7 @@ func TestAnOfferOlderThanTheFolderCannotTakeItsToken(t *testing.T) {
 		return srv.pairs.ListPending()[0].ID
 	}
 	approved := offer("quality")
-	srv.pairs.SetState(approved, pairing.Approved)
+	srv.pairs.SetState(approved, pair.Approved)
 	offer("quality")
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")

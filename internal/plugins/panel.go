@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const (

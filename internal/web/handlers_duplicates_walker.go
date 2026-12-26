@@ -14,7 +14,8 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 type sha256DuplicateRow struct {
@@ -324,7 +325,7 @@ func (s *Server) markedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Reques
 			s.jobs.Update(done, total, "removing…")
 		})
 		removed := len(res.Deleted)
-		done := fmt.Sprintf("Removed %d marked duplicate%s", removed, plural(removed))
+		done := fmt.Sprintf("Removed %d marked duplicate%s", removed, webui.Plural(removed, "", "s"))
 		if kept > 0 {
 			done += fmt.Sprintf("; kept %d whose original is missing", kept)
 		}

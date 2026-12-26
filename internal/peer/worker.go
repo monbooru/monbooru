@@ -6,16 +6,16 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire"
 )
 
 // A worker pairs as app monworker with its name as the label; its token
 // is paired under WorkerKey, one per name, and carries no scope: it lets
 // the worker remove its own pairing and nothing else.
-func WorkerKey(label string) string { return contract.AppMonworker + ":" + label }
+func WorkerKey(label string) string { return monwire.AppMonworker + ":" + label }
 
 func WorkerLabel(paired string) (string, bool) {
-	name, ok := strings.CutPrefix(paired, contract.AppMonworker+":")
+	name, ok := strings.CutPrefix(paired, monwire.AppMonworker+":")
 	if !ok {
 		return "", false
 	}
@@ -23,13 +23,13 @@ func WorkerLabel(paired string) (string, bool) {
 }
 
 func (r Req) Paired() string {
-	if r.App == contract.AppMonworker {
+	if r.App == monwire.AppMonworker {
 		return WorkerKey(r.WorkerName())
 	}
 	return r.App
 }
 
-func (r Req) WorkerName() string { return cmp.Or(r.Label, contract.AppMonworker) }
+func (r Req) WorkerName() string { return cmp.Or(r.Label, monwire.AppMonworker) }
 
 func grantWorker(c *config.Config, req Req, url string) {
 	name := req.WorkerName()

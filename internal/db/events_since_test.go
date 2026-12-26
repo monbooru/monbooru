@@ -3,7 +3,7 @@ package db
 import (
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func readLog(t *testing.T, d *DB, after int64, types ...string) EventPage {

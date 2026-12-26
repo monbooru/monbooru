@@ -21,11 +21,11 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
 )
 
 const x4 = "realesrgan-x4"
@@ -337,8 +337,8 @@ func TestAWithdrawnPluginRunsNoModel(t *testing.T) {
 	srv, bearer, w := inferServer(t)
 	_, priv := useTestKey(t, srv)
 	id := imageOf(t, srv, "a.png", 4, 4)
-	var b manifest.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "other"}, manifest.Withdrawn{Kind: "taggers", Name: "upscale"}), &b); err != nil {
+	var b registry.Bundle
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "other"}, registry.Withdrawn{Kind: "taggers", Name: "upscale"}), &b); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.signed.Accept(b); err != nil {
@@ -351,7 +351,7 @@ func TestAWithdrawnPluginRunsNoModel(t *testing.T) {
 			t.Fatal("the withdrawal of another name stops it")
 		}
 	}
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, manifest.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
+	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := srv.signed.Accept(b); err != nil {

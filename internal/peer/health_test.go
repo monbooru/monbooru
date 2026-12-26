@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire"
 )
 
 func TestPeerTeardownErrorNamesThePeer(t *testing.T) {
@@ -19,7 +19,7 @@ func TestPeerTeardownErrorNamesThePeer(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "simple-edit") {
 		t.Errorf("teardown error = %v, want it to name simple-edit", err)
 	}
-	if err != nil && strings.Contains(err.Error(), contract.AppMonloader) {
+	if err != nil && strings.Contains(err.Error(), monwire.AppMonloader) {
 		t.Errorf("teardown error = %v, want no mention of the companion", err)
 	}
 
@@ -50,15 +50,15 @@ func TestHealthRefusesARedirect(t *testing.T) {
 
 func TestHealthAPIMismatchAgainstThisSide(t *testing.T) {
 	for _, c := range []struct {
-		h        contract.Health
+		h        monwire.Health
 		mismatch bool
 	}{
-		{contract.Health{}, false},
-		{contract.Health{API: APIVersion, MinPeerAPI: MinPeerAPI}, false},
-		{contract.Health{API: APIVersion + 1, MinPeerAPI: APIVersion + 1}, true},
-		{contract.Health{API: APIVersion + 1, MinPeerAPI: APIVersion}, false},
+		{monwire.Health{}, false},
+		{monwire.Health{API: APIVersion, MinPeerAPI: MinPeerAPI}, false},
+		{monwire.Health{API: APIVersion + 1, MinPeerAPI: APIVersion + 1}, true},
+		{monwire.Health{API: APIVersion + 1, MinPeerAPI: APIVersion}, false},
 	} {
-		if got := c.h.APIMismatch(contract.AppMonbooru, APIVersion, MinPeerAPI) != ""; got != c.mismatch {
+		if got := c.h.APIMismatch(monwire.AppMonbooru, APIVersion, MinPeerAPI) != ""; got != c.mismatch {
 			t.Errorf("%+v: mismatch %v, want %v", c.h, got, c.mismatch)
 		}
 	}

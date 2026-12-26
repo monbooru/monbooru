@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestPTRSpellingStems(t *testing.T) {
@@ -66,7 +66,7 @@ func TestLookupGroupsClassifiesEachSpelling(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	info := contract.PTRTagInfo{
+	info := loader.PTRTagInfo{
 		Known: true, Ideal: "yellow_hair",
 		Aliases:      []string{"blond_hair", "golden_hair", "platinum_hair", "bad*wolf"},
 		Implications: []string{"hair", "long_hair", "new_tag", "golden_hair"},

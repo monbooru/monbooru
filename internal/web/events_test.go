@@ -18,8 +18,9 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func allEvents(t *testing.T, cx *library.Gallery) {
@@ -489,7 +490,7 @@ func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 
 func TestAPluginsReadLogsNoOtherType(t *testing.T) {
 	srv := newTestServer(t)
-	tok, secret := apitoken.New("upscale", []string{config.ScopeRead})
+	tok, secret := apitoken.New("upscale", []string{monwire.ScopeRead})
 	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
 	setTokens(srv, []apitoken.Token{tok})
 	readEvents(t, srv, "Bearer "+secret, "gallery=default", http.StatusOK)
@@ -506,9 +507,9 @@ func TestAPluginReadsTheTypesItWasApprovedForAlone(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tok, secret := apitoken.New("upscale (paired)", []string{config.ScopeRead})
+	tok, secret := apitoken.New("upscale (paired)", []string{monwire.ScopeRead})
 	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
-	old, oldSecret := apitoken.New("notes (paired)", []string{config.ScopeRead})
+	old, oldSecret := apitoken.New("notes (paired)", []string{monwire.ScopeRead})
 	old.Paired = "notes"
 	setTokens(srv, []apitoken.Token{tok, old})
 	srv.syncEventTypes()

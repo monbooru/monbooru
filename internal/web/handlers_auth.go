@@ -6,9 +6,9 @@ import (
 	"math"
 	"net/http"
 
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/moncore/webui"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -40,12 +40,12 @@ func (s *Server) loginPageData(extra map[string]any) map[string]any {
 func (s *Server) standalonePageData(title string, extra map[string]any) map[string]any {
 	theme := s.themes.Active()
 	data := map[string]any{
-		"Title":        title,
-		"CSRFToken":    s.sessions.CSRFToken(session.Anon),
-		"BooruName":    s.booruName(),
-		"BooruFavicon": s.themes.FaviconURL(theme),
-		"Theme":        theme.Path != "",
-		"ColorScheme":  s.themes.Scheme(theme),
+		"Title":       title,
+		"CSRFToken":   s.sessions.CSRFToken(session.Anon),
+		"AppName":     s.booruName(),
+		"AppFavicon":  s.themes.FaviconURL(theme),
+		"Theme":       theme.Path != "",
+		"ColorScheme": s.themes.Scheme(theme),
 	}
 	for k, v := range extra {
 		data[k] = v
@@ -65,7 +65,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		logx.Warnf("login rate-limited from %s", ip)
 		secs := int(math.Ceil(wait.Seconds()))
 		s.renderTemplate(w, "webui/login_page", s.loginPageData(map[string]any{
-			"Error": fmt.Sprintf("Wait %d %s before trying again.", secs, models.Plural(secs, "second", "seconds")),
+			"Error": fmt.Sprintf("Wait %d %s before trying again.", secs, webui.Plural(secs, "second", "seconds")),
 			"Next":  next,
 		}))
 		return

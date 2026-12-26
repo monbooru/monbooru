@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
 func (e *testEnv) addPeer(name, class string) func(method, target, body string) *httptest.ResponseRecorder {
@@ -72,7 +73,7 @@ func TestPluginData_IsWrittenAndReadBackUnderItsPlugin(t *testing.T) {
 func TestPluginData_ADeleteTakesTheWriteScope(t *testing.T) {
 	env := newTestEnv(t)
 	env.cfg.Auth.Tokens = append(env.cfg.Auth.Tokens, apitoken.Token{ID: "quality", Name: "quality (plugin)", TokenHash: apitoken.Hash("quality-secret"),
-		Scopes: []string{config.ScopeRead, config.ScopeWrite}, Paired: "quality", Class: apitoken.ClassPlugin})
+		Scopes: []string{monwire.ScopeRead, monwire.ScopeWrite}, Paired: "quality", Class: apitoken.ClassPlugin})
 	id := env.createTestImage(t, "a.png", 12, 10)
 	one := fmt.Sprintf("/api/v1/images/%d/data/score", id)
 	call := func(method, body string) *httptest.ResponseRecorder {
@@ -88,7 +89,7 @@ func TestPluginData_ADeleteTakesTheWriteScope(t *testing.T) {
 	if n := countRows(t, env.database, "image_plugin_data WHERE image_id = ?", id); n != 0 {
 		t.Errorf("%d values left", n)
 	}
-	env.cfg.Auth.Tokens[len(env.cfg.Auth.Tokens)-1].Scopes = []string{config.ScopeRead, config.ScopeDelete}
+	env.cfg.Auth.Tokens[len(env.cfg.Auth.Tokens)-1].Scopes = []string{monwire.ScopeRead, monwire.ScopeDelete}
 	mustCode(t, call("DELETE", ""), http.StatusForbidden)
 }
 

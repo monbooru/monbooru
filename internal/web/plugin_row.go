@@ -7,16 +7,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/plugin"
 )
 
 type contract2Row struct {
-	State, Why  string
+	State       install.State
+	Why         string
 	Asks        *plugins.Consent
 	Description string
 	Summary     []string
@@ -54,9 +55,9 @@ type unheldModel struct {
 
 func (c contract2Row) StateClass() string {
 	switch c.State {
-	case contract.InstallRunning:
+	case install.Running:
 		return "status-enabled"
-	case contract.InstallStopped:
+	case install.Stopped:
 		return "status-off"
 	}
 	return "status-warn"
@@ -66,33 +67,33 @@ func (c contract2Row) StateClass() string {
 // wait for Remove.
 func (c contract2Row) Leftover() bool { return c.Gone && !c.Lost }
 
-func (c contract2Row) StateWord() string {
-	if c.State == contract.InstallAsksMore {
-		return contract.InstallStopped
+func (c contract2Row) StateWord() install.State {
+	if c.State == install.AsksMore {
+		return install.Stopped
 	}
 	return c.State
 }
 
 func (c contract2Row) StateNote() string {
-	if c.State == contract.InstallAsksMore {
+	if c.State == install.AsksMore {
 		return "asks for more: " + c.Why
 	}
 	return c.Why
 }
 
-func (s *Server) contract2State(e plugins.Effective) (state, why string) {
+func (s *Server) contract2State(e plugins.Effective) (state install.State, why string) {
 	switch run := s.peers.State(e.Name); {
-	case run == contract.InstallStopped:
+	case run == string(install.Stopped):
 		if more := e.More(); !more.Empty() {
-			return contract.InstallAsksMore, plugins.Names(more)
+			return install.AsksMore, plugins.Names(more)
 		}
-		return contract.InstallStopped, ""
-	case run == contract.InstallRunning && s.peers.Hello(e.Name):
-		return contract.InstallRunning, ""
-	case run == contract.InstallRunning || run == contract.InstallStarting:
-		return contract.InstallStarting, ""
+		return install.Stopped, ""
+	case run == string(install.Running) && s.peers.Hello(e.Name):
+		return install.Running, ""
+	case run == string(install.Running) || run == string(install.Starting):
+		return install.Starting, ""
 	default:
-		return contract.InstallFailing, run
+		return install.Failing, run
 	}
 }
 
@@ -128,7 +129,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	if f, ok := s.peers.Fault(e.Name); ok {
 		row.Fault = &f
 	}
-	row.Live = s.peers.State(e.Name) != contract.InstallStopped
+	row.Live = s.peers.State(e.Name) != string(install.Stopped)
 	if e.Contract2() {
 		m, shown = e.Launch.Manifest, true
 		row.Command = e.CommandLine()
@@ -159,7 +160,7 @@ func consentSummary(grants []string, c plugins.Consent) []string {
 		out = append(out, "runs "+strings.Join(c.Runs, ", "))
 	}
 	if n := len(c.Hears); n > 0 {
-		out = append(out, fmt.Sprintf("reacts to %d %s", n, models.Plural(n, "event", "events")))
+		out = append(out, fmt.Sprintf("reacts to %d %s", n, webui.Plural(n, "event", "events")))
 	}
 	if n := len(c.Shows); n > 0 {
 		out = append(out, showsIn(n))
@@ -168,18 +169,18 @@ func consentSummary(grants []string, c plugins.Consent) []string {
 }
 
 func showsIn(n int) string {
-	return fmt.Sprintf("shows in %d %s", n, models.Plural(n, "place", "places"))
+	return fmt.Sprintf("shows in %d %s", n, webui.Plural(n, "place", "places"))
 }
 
 func libraryWords(grants []string) string {
 	var verbs []string
-	for _, g := range []struct{ grant, verb string }{{config.ScopeRead, "read"}, {config.ScopeWrite, "edit"}, {config.ScopeDelete, "delete"}} {
+	for _, g := range []struct{ grant, verb string }{{monwire.ScopeRead, "read"}, {monwire.ScopeWrite, "edit"}, {monwire.ScopeDelete, "delete"}} {
 		if slices.Contains(grants, g.grant) {
 			verbs = append(verbs, g.verb)
 		}
 	}
 	object := " the library"
-	if slices.Contains(grants, config.ScopeDelete) {
+	if slices.Contains(grants, monwire.ScopeDelete) {
 		object = " from the library"
 	}
 	switch n := len(verbs); n {

@@ -12,10 +12,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/plugin"
 )
 
 type Req struct {
@@ -38,7 +38,7 @@ type Req struct {
 // An open button's page runs on monbooru's origin with the operator's
 // session, so without write it grants more than the scopes say.
 func (r Req) OpenOutranksScopes() bool {
-	return !slices.Contains(r.Scopes, config.ScopeWrite) &&
+	return !slices.Contains(r.Scopes, monwire.ScopeWrite) &&
 		slices.ContainsFunc(r.Buttons, func(b config.PluginButton) bool { return b.Mode == config.ModeOpen })
 }
 
@@ -94,7 +94,7 @@ func GrantedScopes(requested []string) []string {
 	if scopes := apitoken.Filter(requested, config.AllScopes); len(scopes) > 0 {
 		return scopes
 	}
-	return []string{config.ScopeRead, config.ScopeWrite}
+	return []string{monwire.ScopeRead, monwire.ScopeWrite}
 }
 
 // Grant stores tok, minted for req, and the peer's own credential.
@@ -103,11 +103,11 @@ func Grant(c *config.Config, req Req, tok apitoken.Token) {
 	// token is gone.
 	c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == tok.Paired })
 	c.Auth.Tokens = append(c.Auth.Tokens, tok)
-	if req.App == contract.AppMonworker {
+	if req.App == monwire.AppMonworker {
 		grantWorker(c, req, tok.PeerURL)
 		return
 	}
-	if req.App == contract.AppMonloader {
+	if req.App == monwire.AppMonloader {
 		if c.EnvPinned("monloader.api_token") == "" {
 			c.Monloader.APIToken = req.PeerToken
 		}
@@ -127,7 +127,7 @@ func Grant(c *config.Config, req Req, tok apitoken.Token) {
 }
 
 func SetPaused(c *config.Config, app string, paused bool) {
-	if app == contract.AppMonloader {
+	if app == monwire.AppMonloader {
 		c.Monloader.Paused = paused
 		return
 	}
@@ -145,7 +145,7 @@ func Revoke(c *config.Config, app string) {
 		c.DropWorkerRefs(name)
 		return
 	}
-	if app == contract.AppMonloader {
+	if app == monwire.AppMonloader {
 		if c.EnvPinned("monloader.api_token") == "" {
 			c.Monloader.APIToken = ""
 		}
@@ -164,7 +164,7 @@ func Revoke(c *config.Config, app string) {
 }
 
 func OverrideURL(c *config.Config, app string) string {
-	if app == contract.AppMonloader {
+	if app == monwire.AppMonloader {
 		return strings.TrimSpace(c.Monloader.APIURL)
 	}
 	if p := c.FindPlugin(app); p != nil {

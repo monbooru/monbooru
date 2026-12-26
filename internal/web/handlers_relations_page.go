@@ -18,7 +18,8 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) findPairsDistance() int {
@@ -81,7 +82,7 @@ func (s *Server) settingsRelationsPost(w http.ResponseWriter, r *http.Request) {
 	pruned := ""
 	if before.DefaultDistance != d || before.TagPairs != tagPairs || before.TagPairThreshold != threshold {
 		if n := s.pruneRelationQueues(r.Context(), rc); n > 0 {
-			pruned = fmt.Sprintf(" %d stale pair%s dropped.", n, plural(n))
+			pruned = fmt.Sprintf(" %d stale pair%s dropped.", n, webui.Plural(n, "", "s"))
 		}
 	}
 	logx.Infof("settings: relations { distance=%d order=%s tag_pairs=%v threshold=%.2f }", d, order, tagPairs, threshold)

@@ -15,9 +15,10 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
 )
 
 func (s *Server) generateMangaCollection(w http.ResponseWriter, r *http.Request) {
@@ -34,7 +35,7 @@ func (s *Server) generateMangaCollection(w http.ResponseWriter, r *http.Request)
 		if created == 0 {
 			return fmt.Sprintf("%s already in collection %q; nothing new was created.", pagesAre(done), name), err
 		}
-		return fmt.Sprintf("Generated %d page%s into collection %q.", created, plural(created), name), err
+		return fmt.Sprintf("Generated %d page%s into collection %q.", created, webui.Plural(created, "", "s"), name), err
 	})
 	w.WriteHeader(http.StatusAccepted)
 }
@@ -51,7 +52,7 @@ func (s *Server) collectionJobPrologue(w http.ResponseWriter, r *http.Request) (
 		flashStatus(w, http.StatusBadRequest, "Collection label required.")
 		return "", nil, "", naming, false
 	}
-	if utf8.RuneCountInString(name) > contract.MaxCollection {
+	if utf8.RuneCountInString(name) > loader.MaxCollection {
 		flashStatus(w, http.StatusBadRequest, "Collection label too long.")
 		return "", nil, "", naming, false
 	}
@@ -152,9 +153,9 @@ func (r collectionCBZResult) summary() string {
 	if r.Existing != "" {
 		return fmt.Sprintf("%s already packed as %s; nothing new was created.", pagesAre(r.Pages), r.Existing)
 	}
-	msg := fmt.Sprintf("Generated %d image%s as %s.", r.Pages, plural(r.Pages), r.Filename)
+	msg := fmt.Sprintf("Generated %d image%s as %s.", r.Pages, webui.Plural(r.Pages, "", "s"), r.Filename)
 	if r.Skipped > 0 {
-		msg += fmt.Sprintf(" %d member%s skipped (missing files).", r.Skipped, plural(r.Skipped))
+		msg += fmt.Sprintf(" %d member%s skipped (missing files).", r.Skipped, webui.Plural(r.Skipped, "", "s"))
 	}
 	return msg
 }

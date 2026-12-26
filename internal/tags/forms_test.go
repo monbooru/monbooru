@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/tagname"
 )
 
 func categoryIDOf(t *testing.T, svc *Service, name string) int64 {
@@ -197,12 +198,8 @@ func TestStorageForms_KeepsTheContextApart(t *testing.T) {
 }
 
 func TestTagNameVectors(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "shared", "contract", "testdata", "tagnames.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	var v struct{ Names, Forms []struct{ In, Out string } }
-	if err := json.Unmarshal(b, &v); err != nil {
+	if err := json.Unmarshal(tagname.Vectors, &v); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range v.Names {
@@ -239,7 +236,7 @@ func TestTheSchemaSeedsTheBuiltinCategories(t *testing.T) {
 	for _, m := range regexp.MustCompile(`\('(\w+)',\s+'#[0-9a-f]{6}', 1\)`).FindAllStringSubmatch(string(schema), -1) {
 		seeded = append(seeded, m[1])
 	}
-	if !slices.Equal(seeded, contract.BuiltinCategories) {
-		t.Errorf("schema.sql seeds %v, contract.BuiltinCategories is %v", seeded, contract.BuiltinCategories)
+	if !slices.Equal(seeded, booru.BuiltinCategories) {
+		t.Errorf("schema.sql seeds %v, booru.BuiltinCategories is %v", seeded, booru.BuiltinCategories)
 	}
 }

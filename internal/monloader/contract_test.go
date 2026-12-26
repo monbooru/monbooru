@@ -11,7 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/send"
 )
 
 func monloaderDoc(t *testing.T) map[string]any {
@@ -72,22 +74,22 @@ func TestMonloaderDocumentsEveryFieldThisClientUses(t *testing.T) {
 		method, path string
 		sent, read   reflect.Type
 	}{
-		{"post", "/api/v1/metadata", reflect.TypeFor[contract.ImageJobRequest](), reflect.TypeFor[contract.JobAccepted]()},
-		{"post", "/api/v1/replace", reflect.TypeFor[contract.ImageJobRequest](), reflect.TypeFor[contract.JobAccepted]()},
-		{"post", "/api/v1/lookup", reflect.TypeFor[contract.LookupRequest](), reflect.TypeFor[contract.JobAccepted]()},
-		{"post", "/api/v1/galleries/rename", reflect.TypeFor[contract.GalleryRename](), nil},
-		{"post", "/api/v1/ptr/lookup", reflect.TypeFor[contract.PTRLookupRequest](), reflect.TypeFor[contract.PTRLookupResponse]()},
-		{"post", "/api/v1/ptr/tags", reflect.TypeFor[contract.PTRTagsRequest](), reflect.TypeFor[contract.PTRTagsResponse]()},
-		{"get", "/api/v1/ptr/tags/search", nil, reflect.TypeFor[contract.PTRSearchResponse]()},
-		{"post", "/api/v1/ptr/contrib/preview", reflect.TypeFor[contract.ContribPreviewRequest](), reflect.TypeFor[contract.ContribPreviewResponse]()},
-		{"post", "/api/v1/ptr/contrib", reflect.TypeFor[contract.ContribRequest](), reflect.TypeFor[contract.ContribResponse]()},
-		{"post", "/api/v1/ptr/contrib/pair-preview", reflect.TypeFor[contract.PairPreviewRequest](), reflect.TypeFor[contract.PairPreviewResponse]()},
-		{"get", "/health", nil, reflect.TypeFor[contract.Health]()},
-		{"get", "/api/v1/queue/{id}", nil, reflect.TypeFor[queueJob]()},
+		{"post", "/api/v1/metadata", reflect.TypeFor[loader.ImageJobRequest](), reflect.TypeFor[send.JobAccepted]()},
+		{"post", "/api/v1/replace", reflect.TypeFor[loader.ImageJobRequest](), reflect.TypeFor[send.JobAccepted]()},
+		{"post", "/api/v1/lookup", reflect.TypeFor[loader.LookupRequest](), reflect.TypeFor[send.JobAccepted]()},
+		{"post", "/api/v1/galleries/rename", reflect.TypeFor[loader.GalleryRename](), nil},
+		{"post", "/api/v1/ptr/lookup", reflect.TypeFor[loader.PTRLookupRequest](), reflect.TypeFor[loader.PTRLookupResponse]()},
+		{"post", "/api/v1/ptr/tags", reflect.TypeFor[loader.PTRTagsRequest](), reflect.TypeFor[loader.PTRTagsResponse]()},
+		{"get", "/api/v1/ptr/tags/search", nil, reflect.TypeFor[loader.PTRSearchResponse]()},
+		{"post", "/api/v1/ptr/contrib/preview", reflect.TypeFor[loader.ContribPreviewRequest](), reflect.TypeFor[loader.ContribPreviewResponse]()},
+		{"post", "/api/v1/ptr/contrib", reflect.TypeFor[loader.ContribRequest](), reflect.TypeFor[loader.ContribResponse]()},
+		{"post", "/api/v1/ptr/contrib/pair-preview", reflect.TypeFor[loader.PairPreviewRequest](), reflect.TypeFor[loader.PairPreviewResponse]()},
+		{"get", "/health", nil, reflect.TypeFor[monwire.Health]()},
+		{"get", "/api/v1/queue/{id}", nil, reflect.TypeFor[send.Job]()},
 		{"get", "/api/v1/ptr/status", nil, reflect.TypeFor[ptrStatus]()},
-		{"get", "/api/v1/rules", nil, reflect.TypeFor[contract.TagRules]()},
-		{"post", "/api/v1/rules", reflect.TypeFor[contract.TagRulesRequest](), reflect.TypeFor[contract.TagRulesBatch]()},
-		{"get", "/api/v1/rules/taggers", nil, reflect.TypeFor[contract.TaggerRules]()},
+		{"get", "/api/v1/rules", nil, reflect.TypeFor[loader.TagRules]()},
+		{"post", "/api/v1/rules", reflect.TypeFor[loader.TagRulesRequest](), reflect.TypeFor[loader.TagRulesBatch]()},
+		{"get", "/api/v1/rules/taggers", nil, reflect.TypeFor[loader.TaggerRules]()},
 	} {
 		op, _ := dig(doc, "paths", x.path, x.method).(map[string]any)
 		if op == nil {

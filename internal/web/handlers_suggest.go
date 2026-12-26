@@ -13,10 +13,10 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/searchkw"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 const tagSuggestRoute = "/internal/tags/suggest"
@@ -310,7 +310,7 @@ func (s *Server) searchIDs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Search error.", http.StatusInternalServerError)
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, struct {
+	httpx.WriteJSON(w, http.StatusOK, struct {
 		IDs       []int64 `json:"ids"`
 		Truncated bool    `json:"truncated,omitempty"`
 	}{IDs: ids, Truncated: truncated})

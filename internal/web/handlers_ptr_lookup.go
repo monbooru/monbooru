@@ -10,7 +10,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
 func (s *Server) ptrLookupSearchPost(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +135,7 @@ type ptrSearchRow struct {
 	Note     string
 }
 
-func (s *Server) ptrSearchRows(clusters []contract.PTRCluster) []ptrSearchRow {
+func (s *Server) ptrSearchRows(clusters []loader.PTRCluster) []ptrSearchRow {
 	color := s.contribTagColor()
 	rows := make([]ptrSearchRow, 0, len(clusters))
 	for _, c := range clusters {
@@ -173,7 +174,7 @@ func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"TagID": id, "Seed": !isTypeahead}
 	render := func() { s.renderTemplate(w, "partials/tag_ptr_lookup_search.html", data) }
 
-	tagForm := contract.TagForm(tag.CategoryName, tag.Name)
+	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	q := strings.TrimSpace(strings.Join(typed, ""))
 	if isTypeahead && q == "" {
 		render()
@@ -184,7 +185,7 @@ func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
-	var clusters []contract.PTRCluster
+	var clusters []loader.PTRCluster
 	var truncated bool
 	var err error
 	var ownHeld bool
@@ -192,9 +193,9 @@ func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
 	if isTypeahead {
 		mode := ""
 		if query.Get("anywhere") != "" {
-			mode = contract.SearchContains
+			mode = loader.SearchContains
 		}
-		clusters, truncated, err = s.ml.PTRSpellingSearch(ctx, q, mode, contract.PTRSearchLimit)
+		clusters, truncated, err = s.ml.PTRSpellingSearch(ctx, q, mode, loader.PTRSearchLimit)
 	} else {
 		clusters, stem, truncated, ownHeld, err = s.ml.PTRSeedSearch(ctx, tagForm)
 	}
@@ -265,7 +266,7 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 		s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 		return
 	}
-	tagForm := contract.TagForm(tag.CategoryName, tag.Name)
+	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	data["TagForm"] = tagForm
 	found, err := monloader.LookupGroups(s.tagSvc, id, tagForm, spelling, info)
 	if err != nil {

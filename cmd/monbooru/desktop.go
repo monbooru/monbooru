@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	internalweb "github.com/monbooru/monbooru/internal/web"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 )
 
 const appName = "monbooru"
@@ -55,7 +55,7 @@ func portableGallery(l desktop.Layout, cfg *config.Config) {
 
 // Created, not only named: a missing gallery folder boots into degraded mode.
 func seedGalleryDir(l desktop.Layout) string {
-	base := cmp.Or(desktop.PicturesDir(), l.DataDir)
+	base := cmp.Or(desktop.UserDir("PICTURES"), l.DataDir)
 	dir := filepath.Join(base, appName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		dir = filepath.Join(l.DataDir, "gallery")

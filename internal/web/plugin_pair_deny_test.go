@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/monwire/pair"
 )
 
 func TestPluginPairDeny_MintsNothingAndDropsThePending(t *testing.T) {
@@ -26,8 +26,8 @@ func TestPluginPairDeny_MintsNothingAndDropsThePending(t *testing.T) {
 	if !ok {
 		t.Fatal("the request vanished instead of being marked denied")
 	}
-	if req.State != pairing.Denied {
-		t.Errorf("state = %q, want %q", req.State, pairing.Denied)
+	if req.State != pair.Denied {
+		t.Errorf("state = %q, want %q", req.State, pair.Denied)
 	}
 	if srv.pairedWith("monedit") {
 		t.Error("a denied pairing minted a token")
@@ -57,7 +57,7 @@ func TestTeardownPluginPairing_DropsBothHalves(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("request: code=%d out=%v", code, out)
 	}
-	if !srv.pairs.SetState(out["request_id"], pairing.Approved) {
+	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("approve failed")
 	}
 	do(srv, "GET", "/api/v1/pair/status?id="+out["request_id"])
