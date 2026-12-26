@@ -8,6 +8,7 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/shell"
 )
 
 func (s *Server) jobDismissPost(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +40,7 @@ func (s *Server) footerCountsHandler(w http.ResponseWriter, r *http.Request) {
 	visible, _ := cx.VisibleCount()
 	tagCount, _ := cx.TagCount()
 	collections, _ := cx.CollectionsCount()
-	s.renderTemplate(w, "footer_counts", map[string]int{"VisibleCount": visible, "TagCount": tagCount, "CollectionsCount": collections})
+	s.RenderTemplate(w, "footer_counts", map[string]int{"VisibleCount": visible, "TagCount": tagCount, "CollectionsCount": collections})
 }
 
 func (s *Server) jobStatusHandler(w http.ResponseWriter, r *http.Request) {
@@ -48,28 +49,28 @@ func (s *Server) jobStatusHandler(w http.ResponseWriter, r *http.Request) {
 	n, auto := s.pairNotice(), s.autoPairNotice()
 	key := n.Key() + auto.Key()
 	footer, notices := s.footerStates(), s.newNotices(w, r)
-	s.renderTemplate(w, "partials/job_status.html", jobStatusView{Job: s.jobs.Get(), Downloads: s.downloads.snapshot(), Mascot: s.themes.Mascots(s.themes.Active())["sparkle-head"], PairKey: key,
+	s.RenderTemplate(w, "partials/job_status.html", jobStatusView{Job: s.jobs.Get(), Downloads: s.downloads.snapshot(), Mascot: s.Themes.Mascots(s.Themes.Active())["sparkle-head"], PairKey: key,
 		Tasks: slices.DeleteFunc(s.peers.Tasks(), func(t plugins.Task) bool { return t.Phase }), Footer: footer,
 		Ready: strings.Join(s.peers.Ready(s.cfgSnapshot()), " ")})
 	if len(notices) > 0 {
-		s.renderTemplate(w, "plugin_notices", notices)
+		s.RenderTemplate(w, "plugin_notices", notices)
 	}
 	if r.FormValue("states") != footer.Key() {
 		footer.OOB = true
-		s.renderTemplate(w, "footer_plugins", footer)
+		s.RenderTemplate(w, "footer_plugins", footer)
 	}
 	// The poll sends the key it last rendered, so an unchanged notice is
 	// not swapped under a pointer reading its title.
 	if r.FormValue("pair") != key {
 		n.OOB, auto.OOB = true, true
-		s.renderTemplate(w, "webui/pair_notice", n)
-		s.renderTemplate(w, "partials/auto_pair_notice.html", auto)
+		s.RenderTemplate(w, "link/notice", n)
+		s.RenderTemplate(w, "link/auto_notice", auto)
 	}
 }
 
 func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
 	if cx := s.active(); cx == nil || cx.Degraded {
-		hxRefuse(w, r, http.StatusServiceUnavailable, "Sync unavailable: gallery path is unreadable.")
+		shell.HXRefuse(w, r, http.StatusServiceUnavailable, "Sync unavailable: gallery path is unreadable.")
 		return
 	}
 	if !s.startJob(w, models.JobTypeSync) {
@@ -79,8 +80,8 @@ func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
 	// while a job runs, so cx stays open for the sync.
 	s.goSync(s.active())
 
-	redirectTo := sameOriginReferer(r)
-	if isHTMXRequest(r) {
+	redirectTo := shell.SameOriginReferer(r)
+	if shell.IsHTMXRequest(r) {
 		w.Header().Set("HX-Trigger", "syncStarted")
 		w.WriteHeader(http.StatusAccepted)
 		return

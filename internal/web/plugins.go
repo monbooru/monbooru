@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/link"
 )
 
 func (s *Server) plugins() []config.PluginConfig {
@@ -46,7 +47,7 @@ func (s *Server) pluginAddress(p config.PluginConfig) string {
 	return plugins.Address(s.cfg, p)
 }
 
-func (s *Server) pairTarget(req peer.Req) string {
+func (s *Server) pairTarget(req link.Offer) string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
 	return cmp.Or(peer.OverrideURL(s.cfg, req.App), req.Address())
@@ -83,7 +84,7 @@ func (s *Server) runPluginProbes() {
 			ctx, cancel := context.WithTimeout(context.Background(), plugins.ProbeTimeout)
 			s.refreshPluginProbes(ctx)
 			cancel()
-		case <-s.done:
+		case <-s.Done():
 			return
 		}
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -28,11 +29,11 @@ import (
 func (s *Server) pruneMissingImagesPost(w http.ResponseWriter, r *http.Request) {
 	missing, err := db.QueryIDs(s.db().Read, `SELECT id FROM images WHERE is_missing = 1`)
 	if err != nil {
-		writeInlineFlash(w, "err", "Error: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
 		return
 	}
 	if len(missing) == 0 {
-		writeInlineFlash(w, "ok", "Removed 0 missing images.")
+		shell.WriteInlineFlash(w, "ok", "Removed 0 missing images.")
 		return
 	}
 
@@ -57,7 +58,7 @@ func (s *Server) pruneMissingImagesPost(w http.ResponseWriter, r *http.Request) 
 func (s *Server) pruneOrphanedThumbnailsPost(w http.ResponseWriter, r *http.Request) {
 	cx := s.active()
 	if cx == nil {
-		writeInlineFlash(w, "err", "No active gallery.")
+		shell.WriteInlineFlash(w, "err", "No active gallery.")
 		return
 	}
 	s.goJob(w, models.JobTypePruneThumbs, "Thumbnail prune started.", func(ctx context.Context) {
@@ -79,22 +80,22 @@ func (s *Server) emptyFoldersScanPost(w http.ResponseWriter, r *http.Request) {
 	// Every outcome but the list clears the list slot, so an old list
 	// never stays under a new flash.
 	if cx == nil || cx.Degraded {
-		writeFlashOOB(w, "flash-empty-folders", "", "")
-		writeInlineFlash(w, "err", "Gallery path is unreadable.")
+		shell.WriteFlashOOB(w, "flash-empty-folders", "", "")
+		shell.WriteInlineFlash(w, "err", "Gallery path is unreadable.")
 		return
 	}
 	dirs, err := gallery.ScanEmptyDirs(cx.Boundary())
 	if err != nil {
-		writeFlashOOB(w, "flash-empty-folders", "", "")
-		writeInlineFlash(w, "err", "Error: "+err.Error())
+		shell.WriteFlashOOB(w, "flash-empty-folders", "", "")
+		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
 		return
 	}
 	if len(dirs) == 0 {
-		writeFlashOOB(w, "flash-empty-folders", "", "")
-		writeInlineFlash(w, "ok", "No empty folders.")
+		shell.WriteFlashOOB(w, "flash-empty-folders", "", "")
+		shell.WriteInlineFlash(w, "ok", "No empty folders.")
 		return
 	}
-	s.renderTemplate(w, "partials/empty_folders.html", map[string]any{
+	s.RenderTemplate(w, "partials/empty_folders.html", map[string]any{
 		"Dirs":     dirs[:min(len(dirs), emptyFolderListCap)],
 		"Withheld": max(len(dirs)-emptyFolderListCap, 0),
 	})
@@ -102,12 +103,12 @@ func (s *Server) emptyFoldersScanPost(w http.ResponseWriter, r *http.Request) {
 
 // Holds a job slot so a concurrent move cannot lose a folder it just created.
 func (s *Server) emptyFoldersRemovePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	paths := r.Form["folder"]
 	if len(paths) == 0 {
-		writeInlineFlash(w, "err", "No folders selected.")
+		shell.WriteInlineFlash(w, "err", "No folders selected.")
 		return
 	}
 	if !s.startJob(w, models.JobTypePruneDirs) {
@@ -120,21 +121,21 @@ func (s *Server) emptyFoldersRemovePost(w http.ResponseWriter, r *http.Request) 
 	if n := len(paths) - removed; n > 0 {
 		kept = fmt.Sprintf(", %d no longer empty", n)
 	}
-	writeFlashOOB(w, "flash-empty-folders", "", "")
-	writeInlineFlash(w, "ok", fmt.Sprintf("Removed %d empty folder%s%s.", removed, webui.Plural(removed, "", "s"), kept))
+	shell.WriteFlashOOB(w, "flash-empty-folders", "", "")
+	shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Removed %d empty folder%s%s.", removed, webui.Plural(removed, "", "s"), kept))
 }
 
 func (s *Server) recalcTagsPost(w http.ResponseWriter, r *http.Request) {
 	updated, err := s.tagSvc().RecalcCount()
 	if err != nil {
-		writeInlineFlash(w, "err", fmt.Sprintf("Recalc partially completed (%d updated): %s", updated, err.Error()))
+		shell.WriteInlineFlash(w, "err", fmt.Sprintf("Recalc partially completed (%d updated): %s", updated, err.Error()))
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Recalculated %d tag count%s.", updated, webui.Plural(int(updated), "", "s")))
+	shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Recalculated %d tag count%s.", updated, webui.Plural(int(updated), "", "s")))
 }
 
 func (s *Server) unusedTagsGet(w http.ResponseWriter, r *http.Request) {
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/settings#maintenance", http.StatusSeeOther)
 		return
 	}
@@ -143,23 +144,23 @@ func (s *Server) unusedTagsGet(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		data["Err"] = "Error: " + err.Error()
 	}
-	s.renderTemplate(w, "partials/unused_tags.html", data)
+	s.RenderTemplate(w, "partials/unused_tags.html", data)
 }
 
 func (s *Server) unusedTagsPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids, kept, err := s.tagSvc().UnusedTags()
 	if err != nil {
-		writeInlineFlash(w, "err", "Error: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
 		return
 	}
 	if r.FormValue("include_kept") == "1" {
 		ids = append(ids, kept...)
 	}
 	if len(ids) == 0 {
-		writeInlineFlash(w, "ok", "No unused tags to delete.")
+		shell.WriteInlineFlash(w, "ok", "No unused tags to delete.")
 		return
 	}
 	s.goJob(w, models.JobTypeTag, fmt.Sprintf("Deleting %d unused tag%s.", len(ids), webui.Plural(len(ids), "", "s")), func(context.Context) {
@@ -168,7 +169,7 @@ func (s *Server) unusedTagsPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) resetTagsGet(w http.ResponseWriter, r *http.Request) {
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/settings#maintenance", http.StatusSeeOther)
 		return
 	}
@@ -177,24 +178,24 @@ func (s *Server) resetTagsGet(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		data["Err"] = "Error: " + err.Error()
 	}
-	s.renderTemplate(w, "partials/reset_tags.html", data)
+	s.RenderTemplate(w, "partials/reset_tags.html", data)
 }
 
 func (s *Server) resetTagsPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	if strings.TrimSpace(r.FormValue("confirm_name")) != s.active().Name {
-		writeInlineFlash(w, "err", "type-to-confirm name does not match")
+		shell.WriteInlineFlash(w, "err", "type-to-confirm name does not match")
 		return
 	}
 	ratingAliases, ids, global, _, _, err := s.tagSvc().TagResetScope()
 	if err != nil {
-		writeInlineFlash(w, "err", "Error: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
 		return
 	}
 	if len(ids) == 0 && len(ratingAliases) == 0 && len(global) == 0 {
-		writeInlineFlash(w, "ok", "No tags to reset.")
+		shell.WriteInlineFlash(w, "ok", "No tags to reset.")
 		return
 	}
 	s.goJob(w, models.JobTypeTag, fmt.Sprintf("Resetting the tags: deleting %d tag%s.", len(ids), webui.Plural(len(ids), "", "s")), func(context.Context) {
@@ -215,12 +216,12 @@ func (s *Server) resetTagsPost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tagCategoryConflictsPost(w http.ResponseWriter, r *http.Request) {
 	n, err := s.tagSvc().ConflictsCount()
 	if err != nil {
-		writeInlineFlash(w, "err", "Error: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
 		return
 	}
 	settled, err := s.tagSvc().DistinctSettledCount()
 	if err != nil {
-		writeInlineFlash(w, "err", "Error: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
 		return
 	}
 	more := ""
@@ -243,7 +244,7 @@ func (s *Server) tagCategoryConflictsPost(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) findFoldedDuplicatesPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	s.goJob(w, models.JobTypeFold, "Folded-duplicate scan started.", func(context.Context) {
@@ -257,13 +258,13 @@ func (s *Server) findFoldedDuplicatesPost(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) removeDuplicatesPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 
 	// all=true is required, so a stray POST cannot wipe every alias file.
 	if r.FormValue("all") != "true" {
-		writeInlineFlash(w, "err", "No duplicate paths selected.")
+		shell.WriteInlineFlash(w, "err", "No duplicate paths selected.")
 		return
 	}
 	// Ceiling-filtered, so delete-all cannot take aliases the operator
@@ -281,12 +282,12 @@ func (s *Server) removeDuplicatesPost(w http.ResponseWriter, r *http.Request) {
 
 	pathIDs, err := db.QueryIDs(s.db().Read, query, args...)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 
 	if len(pathIDs) == 0 {
-		writeInlineFlash(w, "ok", "Removed 0 duplicate paths.")
+		shell.WriteInlineFlash(w, "ok", "Removed 0 duplicate paths.")
 		return
 	}
 
@@ -332,13 +333,13 @@ func copiesSummary(res library.CopiesResult) string {
 func (s *Server) rebuildThumbnailsPost(w http.ResponseWriter, r *http.Request) {
 	if err := s.startRebuildThumbsJob(s.active()); err != nil {
 		if errors.Is(err, jobs.ErrJobRunning) {
-			flashStatus(w, http.StatusConflict, "A job is already running.")
+			shell.FlashStatus(w, http.StatusConflict, "A job is already running.")
 			return
 		}
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
-	writeInlineFlash(w, "ok", "Thumbnail rebuild started.")
+	shell.WriteInlineFlash(w, "ok", "Thumbnail rebuild started.")
 }
 
 func (s *Server) startRebuildThumbsJob(cx *library.Gallery) error {
@@ -443,7 +444,7 @@ func (s *Server) turnUpgradedThumbs() {
 	go func() {
 		for s.jobs.Start(models.JobTypeRebuildThumbs, names...) != nil {
 			select {
-			case <-s.done:
+			case <-s.Done():
 				return
 			case <-time.After(time.Second):
 			}
@@ -587,7 +588,7 @@ func (s *Server) vacuumDBPost(w http.ResponseWriter, r *http.Request) {
 // restarts.
 func (s *Server) freeMemoryPost(w http.ResponseWriter, r *http.Request) {
 	if err := s.jobs.Start(models.JobTypeFreeMemory); err != nil {
-		flashStatus(w, http.StatusConflict, "A job is running; try again when it finishes.")
+		shell.FlashStatus(w, http.StatusConflict, "A job is running; try again when it finishes.")
 		return
 	}
 	defer s.jobs.Complete("Memory caches released.")
@@ -606,10 +607,10 @@ func (s *Server) freeMemoryPost(w http.ResponseWriter, r *http.Request) {
 	_, worker = s.localWorkerRSS()
 	after := desktop.ProcStatus("self", "VmRSS") + worker.Total
 	if before > 0 && after > 0 && before > after {
-		writeInlineFlash(w, "ok", "Freed "+webui.HumanBytes(int64(before-after))+".")
+		shell.WriteInlineFlash(w, "ok", "Freed "+webui.HumanBytes(int64(before-after))+".")
 		return
 	}
-	writeInlineFlash(w, "ok", "Memory caches released.")
+	shell.WriteInlineFlash(w, "ok", "Memory caches released.")
 }
 
 // Counts the WAL and shm too: after a mass delete the WAL can hold most

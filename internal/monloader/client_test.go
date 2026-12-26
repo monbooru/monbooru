@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	peerpkg "github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 )
 
 func TestDoRefusesAnUnconfiguredLinkBeforeAnyIO(t *testing.T) {
@@ -120,10 +120,10 @@ func TestDoHonoursACancelledContext(t *testing.T) {
 }
 
 func TestPTRBatchDeadlineStaysUnderItsClientBackstop(t *testing.T) {
-	if peerpkg.SlowClient.Timeout <= ptrBatchTimeout {
-		t.Errorf("SlowClient backstop %s would cut a %s batch short", peerpkg.SlowClient.Timeout, ptrBatchTimeout)
+	if link.SlowClient.Timeout <= ptrBatchTimeout {
+		t.Errorf("SlowClient backstop %s would cut a %s batch short", link.SlowClient.Timeout, ptrBatchTimeout)
 	}
-	if peerpkg.Client.Timeout >= ptrBatchTimeout {
-		t.Errorf("a batch deadline under Client's %s backstop needs no slow client", peerpkg.Client.Timeout)
+	if link.Client.Timeout >= ptrBatchTimeout {
+		t.Errorf("a batch deadline under Client's %s backstop needs no slow client", link.Client.Timeout)
 	}
 }

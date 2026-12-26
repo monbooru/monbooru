@@ -1,5 +1,5 @@
 {{define "tags.html"}}
-{{template "layout_head" .}}
+{{template "shell/layout_head" .}}
 {{$prefix := .Prefix}}
 {{$sort := .Sort}}
 {{$order := .Order}}
@@ -144,7 +144,7 @@
   </div>
 </div>
 {{end}}
-{{template "layout_mid" .}}
+{{template "shell/layout_mid" .}}
 
 <div id="tags-page">
   <h2 id="tags-page-header">
@@ -1054,5 +1054,5 @@ function onTagCategoryPatch(event, sel) {
 
 </script>
 
-{{template "layout_end" .}}
+{{template "shell/layout_end" .}}
 {{end}}

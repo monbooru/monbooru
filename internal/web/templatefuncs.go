@@ -14,12 +14,12 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/webui"
 )
 
@@ -317,8 +317,8 @@ var addedViaLabels = map[string]string{
 func addedViaLabel(origin string) string { return cmp.Or(addedViaLabels[origin], origin) }
 
 var monloaderOffReasons = map[string]string{
-	peer.ConnPaused:   "monloader is paused",
-	peer.ConnRejected: "monloader rejected the token",
+	link.ConnPaused:   "monloader is paused",
+	link.ConnRejected: "monloader rejected the token",
 }
 
 func monloaderOffReason(conn string) string {

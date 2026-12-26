@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/monloader"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monwire/loader"
 	wiresend "github.com/monbooru/monwire/send"
 )
@@ -28,7 +29,7 @@ func writeFetchPending(w http.ResponseWriter, id, n int64) {
 }
 
 func respondFetchPending(w http.ResponseWriter, r *http.Request, id int64) {
-	if isHTMXRequest(r) {
+	if shell.IsHTMXRequest(r) {
 		writeFetchPending(w, id, 0)
 		return
 	}
@@ -43,7 +44,7 @@ func writeFetchOutcome(w http.ResponseWriter, kind, body string) {
 }
 
 func (s *Server) fetchStatusHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -65,7 +66,7 @@ func (s *Server) fetchStatusHandler(w http.ResponseWriter, r *http.Request) {
 		// The flash survives HX-Refresh through the stash-and-show bridge.
 		s.ml.Fetches.Clear(s.activeGallery(), id)
 		msg := cmp.Or(e.Msg, "Fetched tags from the source.")
-		setFlashHeader(w, msg, "ok", nil)
+		shell.SetFlashHeader(w, msg, "ok", nil)
 		w.Header().Set("HX-Refresh", "true")
 		w.WriteHeader(http.StatusOK)
 	case monloader.StateHashNotFound:

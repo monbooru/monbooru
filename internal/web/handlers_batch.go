@@ -19,6 +19,7 @@ import (
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -33,7 +34,7 @@ func (s *Server) resolveBatchScope(w http.ResponseWriter, r *http.Request, errLa
 	case "search":
 		return s.searchScopeIDs(w, r, errLabel, viewOrder)
 	default:
-		flashStatus(w, http.StatusBadRequest, "scope must be search or selection")
+		shell.FlashStatus(w, http.StatusBadRequest, "scope must be search or selection")
 		return nil, false
 	}
 }
@@ -47,14 +48,14 @@ func (s *Server) searchScopeIDs(w http.ResponseWriter, r *http.Request, errLabel
 	ids, err := sc.IDs(s.source())
 	if err != nil {
 		logx.Errorf("%s search: %v", errLabel, err)
-		flashStatus(w, http.StatusInternalServerError, "Search error.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Search error.")
 		return nil, false
 	}
 	return ids, true
 }
 
 func (s *Server) batchDelete(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids := parseIDList(r.Form["ids"])
@@ -69,14 +70,14 @@ func (s *Server) batchDelete(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		logx.Warnf("batch delete: load targets: %v", err)
-		flashStatus(w, http.StatusInternalServerError, "Could not load the selected images.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Could not load the selected images.")
 		return
 	}
 	s.startIDsJob(w, models.JobTypeDelete, known, s.runBulkDelete)
 }
 
 func (s *Server) deleteSearchPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids, ok := s.searchScopeIDs(w, r, "delete", false)
@@ -106,7 +107,7 @@ func keptChanged(n int) string {
 }
 
 func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	var folder *string
@@ -119,11 +120,11 @@ func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
 		err = p.CheckFolder(s.boundary())
 	}
 	if err != nil {
-		flashStatus(w, http.StatusBadRequest, err.Error())
+		shell.FlashStatus(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if p.Folder == nil && !p.Renames() {
-		flashStatus(w, http.StatusBadRequest, "Name or folder required.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Name or folder required.")
 		return
 	}
 
@@ -269,25 +270,25 @@ func (s *Server) runBatchPlaceCheck(ids []int64, p library.Placement) {
 }
 
 func (s *Server) batchTag(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	op := strings.TrimSpace(r.FormValue("op"))
 	if op != "add" && op != "remove" {
-		flashStatus(w, http.StatusBadRequest, "op must be add or remove")
+		shell.FlashStatus(w, http.StatusBadRequest, "op must be add or remove")
 		return
 	}
-	tagInput, ok := requiredFormFlash(w, r, "tags", "No tags provided.")
+	tagInput, ok := shell.RequiredFormFlash(w, r, "tags", "No tags provided.")
 	if !ok {
 		return
 	}
 	catTags, unknownCats, parseErrMsg := s.parseTagInput(tagInput)
 	if parseErrMsg != "" {
-		flashStatus(w, http.StatusBadRequest, parseErrMsg)
+		shell.FlashStatus(w, http.StatusBadRequest, parseErrMsg)
 		return
 	}
 	if len(catTags) == 0 {
-		flashStatus(w, http.StatusBadRequest, "No tags to apply.")
+		shell.FlashStatus(w, http.StatusBadRequest, "No tags to apply.")
 		return
 	}
 
@@ -364,14 +365,14 @@ func (s *Server) runBatchTag(ids []int64, op string, catTags []catTag, note stri
 }
 
 func (s *Server) batchStrip(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	mode := strings.TrimSpace(r.FormValue("mode"))
 	switch mode {
 	case "user", "auto", "all", "source", "source-all", "stale":
 	default:
-		flashStatus(w, http.StatusBadRequest, "mode must be user, auto, all, source, source-all, or stale")
+		shell.FlashStatus(w, http.StatusBadRequest, "mode must be user, auto, all, source, source-all, or stale")
 		return
 	}
 	var filterName string
@@ -380,7 +381,7 @@ func (s *Server) batchStrip(w http.ResponseWriter, r *http.Request) {
 		filterName = strings.TrimSpace(r.FormValue("tagger_name"))
 	case "source":
 		var ok bool
-		if filterName, ok = requiredFormFlash(w, r, "source", "pick a source"); !ok {
+		if filterName, ok = shell.RequiredFormFlash(w, r, "source", "pick a source"); !ok {
 			return
 		}
 	}
@@ -438,7 +439,7 @@ func (s *Server) batchFavorite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startScopedJob(w http.ResponseWriter, r *http.Request, scopeLabel, jobType string, viewOrder bool, run func([]int64), others ...string) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids, ok := s.resolveBatchScope(w, r, scopeLabel, viewOrder)
@@ -461,15 +462,15 @@ func (s *Server) runBulkToggle(ids []int64, flag gallery.ImageFlag, progressNoun
 }
 
 func (s *Server) batchCollection(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	collectionVal, ok := requiredFormFlash(w, r, "collection", "Collection label required.")
+	collectionVal, ok := shell.RequiredFormFlash(w, r, "collection", "Collection label required.")
 	if !ok {
 		return
 	}
 	if utf8.RuneCountInString(collectionVal) > loader.MaxCollection {
-		flashStatus(w, http.StatusBadRequest, "Collection label too long.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Collection label too long.")
 		return
 	}
 	mode := r.FormValue("mode")
@@ -509,26 +510,26 @@ func (s *Server) runBatchCollection(ids []int64, label, mode string) {
 }
 
 func (s *Server) batchSource(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	site := strings.TrimSpace(r.FormValue("site"))
 	url := strings.TrimSpace(r.FormValue("url"))
 	if site == "" && url == "" {
-		flashStatus(w, http.StatusBadRequest, "source label or url required")
+		shell.FlashStatus(w, http.StatusBadRequest, "source label or url required")
 		return
 	}
 	if utf8.RuneCountInString(site) > loader.MaxSourceLabel {
-		flashStatus(w, http.StatusBadRequest, fmt.Sprintf("source too long (max %d chars)", loader.MaxSourceLabel))
+		shell.FlashStatus(w, http.StatusBadRequest, fmt.Sprintf("source too long (max %d chars)", loader.MaxSourceLabel))
 		return
 	}
 	if url != "" {
 		if utf8.RuneCountInString(url) > loader.MaxURL {
-			flashStatus(w, http.StatusBadRequest, fmt.Sprintf("url too long (max %d chars)", loader.MaxURL))
+			shell.FlashStatus(w, http.StatusBadRequest, fmt.Sprintf("url too long (max %d chars)", loader.MaxURL))
 			return
 		}
 		if !gallery.ValidExternalURL(url) {
-			flashStatus(w, http.StatusBadRequest, "url must start with http:// or https://")
+			shell.FlashStatus(w, http.StatusBadRequest, "url must start with http:// or https://")
 			return
 		}
 	}
@@ -567,7 +568,7 @@ func (s *Server) runBatchSource(ids []int64, site, url string) {
 }
 
 func (s *Server) batchLookup(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	opts := monloader.BatchLookupOpts{
@@ -594,7 +595,7 @@ func (s *Server) batchLookup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) batchLookupCount(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids, ok := s.resolveBatchScope(w, r, "batch-lookup-count", false)
@@ -605,7 +606,7 @@ func (s *Server) batchLookupCount(w http.ResponseWriter, r *http.Request) {
 	// probe over a whole-library scope is thousands of round trips.
 	withURL, err := lookup.SourcedIDs(s.db().Read)
 	if err != nil {
-		flashStatus(w, http.StatusInternalServerError, "Count failed.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Count failed.")
 		return
 	}
 	slices.Sort(withURL)

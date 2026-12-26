@@ -20,7 +20,7 @@ func (s *Server) pluginMount(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.plugin(name)
 	base := s.pluginBase(p)
 	if !ok {
-		s.renderNotFound(w, r)
+		s.RenderNotFound(w, r)
 		return
 	}
 	if p.PeerToken == "" || base == "" {
@@ -29,7 +29,7 @@ func (s *Server) pluginMount(w http.ResponseWriter, r *http.Request) {
 	}
 	target, err := url.Parse(base)
 	if err != nil {
-		s.renderNotFound(w, r)
+		s.RenderNotFound(w, r)
 		return
 	}
 	s.peers.MountProxy(r, name, target, base, p.PeerToken, pluginMountBase(name)).ServeHTTP(w, forViewer(r))

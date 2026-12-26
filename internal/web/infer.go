@@ -22,6 +22,8 @@ import (
 	"github.com/monbooru/monbooru/internal/infer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
@@ -55,7 +57,7 @@ func (s *Server) pluginInfer(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) inferPost(w http.ResponseWriter, r *http.Request) {
-	tok := plugins.TokenOf(r)
+	tok := apitoken.Of(r)
 	if err := s.infers.Room(tok.ID); err != nil {
 		writeInferError(w, err)
 		return
@@ -278,7 +280,7 @@ func writeInferError(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) inferGet(w http.ResponseWriter, r *http.Request) {
-	at, err := s.infers.Progress(plugins.TokenOf(r).ID, r.PathValue("job"))
+	at, err := s.infers.Progress(apitoken.Of(r).ID, r.PathValue("job"))
 	if err != nil {
 		writeInferError(w, err)
 		return
@@ -287,7 +289,7 @@ func (s *Server) inferGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) inferResult(w http.ResponseWriter, r *http.Request) {
-	body, size, err := s.infers.Result(r.Context(), plugins.TokenOf(r).ID, r.PathValue("job"))
+	body, size, err := s.infers.Result(r.Context(), apitoken.Of(r).ID, r.PathValue("job"))
 	switch {
 	case errors.Is(err, infer.ErrGone), errors.Is(err, infer.ErrNotDone):
 		writeInferError(w, err)
@@ -308,7 +310,7 @@ func (s *Server) inferResult(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) inferDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.infers.Drop(plugins.TokenOf(r).ID, r.PathValue("job")); err != nil {
+	if err := s.infers.Drop(apitoken.Of(r).ID, r.PathValue("job")); err != nil {
 		writeInferError(w, err)
 		return
 	}
@@ -328,7 +330,7 @@ func (s *Server) pluginWorkers(name string) []string {
 }
 
 func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
@@ -341,11 +343,11 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(named) == 0 {
 			w.Header().Set("HX-Reswap", "none")
-			writeActionFlash(w, "err", "Tick a worker.")
+			shell.WriteActionFlash(w, "err", "Tick a worker.")
 			return
 		}
 	}
-	err := s.withConfig(func(c *config.Config) error {
+	err := s.WithConfig(func(c *config.Config) error {
 		p := c.FindPlugin(name)
 		if p == nil {
 			return errNotInstalled
@@ -358,10 +360,10 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.renderPluginRows(w, r, false)
-		writeActionFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("plugins: %s runs on %s, from %s", name, cmp.Or(strings.Join(named, ", "), "any worker"), session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
-	writeActionFlash(w, "ok", "Saved.")
+	shell.WriteActionFlash(w, "ok", "Saved.")
 }

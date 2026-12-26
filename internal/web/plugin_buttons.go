@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"github.com/monbooru/monbooru/internal/api"
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -17,7 +16,7 @@ type pluginSlotView []plugins.SlotPeer
 // hold one.
 func (v pluginSlotView) OpensPages() bool {
 	return slices.ContainsFunc(v, func(p plugins.SlotPeer) bool {
-		return len(p.Panels) > 0 || slices.ContainsFunc(p.Buttons, func(b plugins.SlotButton) bool { return b.Mode == config.ModeOpen })
+		return len(p.Panels) > 0 || slices.ContainsFunc(p.Buttons, func(b plugins.SlotButton) bool { return b.Mode == plugin.ModeOpen })
 	})
 }
 

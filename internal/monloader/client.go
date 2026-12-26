@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monwire"
 )
 
@@ -28,7 +28,7 @@ type Client struct {
 }
 
 func (c *Client) Do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
-	return c.do(ctx, peer.Client, method, path, body)
+	return c.do(ctx, link.Client, method, path, body)
 }
 
 func (c *Client) do(ctx context.Context, hc *http.Client, method, path string, body []byte) (*http.Response, error) {
@@ -71,13 +71,13 @@ func setupRequired(resp *http.Response) bool {
 }
 
 func setupRefusal(resp *http.Response) error {
-	return peer.StatusError{Peer: App, Status: resp.Status, Code: monwire.CodeSetupRequired}
+	return link.StatusError{Peer: App, Status: resp.Status, Code: monwire.CodeSetupRequired}
 }
 
-func refused(resp *http.Response) peer.StatusError {
+func refused(resp *http.Response) link.StatusError {
 	var e monwire.Error
 	_ = json.NewDecoder(resp.Body).Decode(&e)
-	return peer.StatusError{Peer: App, Status: resp.Status, Code: e.Code}
+	return link.StatusError{Peer: App, Status: resp.Status, Code: e.Code}
 }
 
 func (c *Client) Post(ctx context.Context, path string, payload any) (*http.Response, error) {
@@ -85,9 +85,9 @@ func (c *Client) Post(ctx context.Context, path string, payload any) (*http.Resp
 	return c.Do(ctx, http.MethodPost, path, body)
 }
 
-// PostSlow must be given a deadline: only peer.SlowClient's backstop
+// PostSlow must be given a deadline: only link.SlowClient's backstop
 // bounds it otherwise.
 func (c *Client) PostSlow(ctx context.Context, path string, payload any) (*http.Response, error) {
 	body, _ := json.Marshal(payload)
-	return c.do(ctx, peer.SlowClient, http.MethodPost, path, body)
+	return c.do(ctx, link.SlowClient, http.MethodPost, path, body)
 }

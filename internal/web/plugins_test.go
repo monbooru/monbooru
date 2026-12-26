@@ -19,10 +19,11 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func pairOffer(t *testing.T, srv *Server, body string) (int, map[string]string) {
@@ -60,7 +61,7 @@ func TestPluginPairingWritesItsOwnBlock(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("request: code=%d out=%v", code, out)
 	}
-	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
+	if !srv.answer.Pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("approve failed")
 	}
 	pairStatus(t, srv, out["request_id"])
@@ -140,14 +141,14 @@ func TestPluginApprovalProbesThePluginNotMonloader(t *testing.T) {
 
 	srv := newTestServer(t)
 	srv.cfg.Monloader.APIURL = "http://127.0.0.1:1"
-	id, _ := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit", Source: "127.0.0.1"}, URL: stub.URL})
+	id, _ := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", Source: "127.0.0.1", URL: stub.URL}})
 
 	pairApprove(srv, id)
 
 	if len(probed) == 0 {
 		t.Fatalf("the plugin was never probed; monloader's dead address was used instead")
 	}
-	if st, _ := srv.pairs.Get(id); st.State != pair.Approved {
+	if st, _ := srv.answer.Pairs.Get(id); st.State != pair.Approved {
 		t.Errorf("state = %q, want approved", st.State)
 	}
 }
@@ -157,7 +158,7 @@ func TestAnApprovedMonloaderAwaitsItsTokenOnItsRow(t *testing.T) {
 	defer stub.Close()
 	srv := newTestServer(t)
 	srv.cfg.Monloader.APIURL = stub.URL
-	id, _ := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monloader", Source: "127.0.0.1"}, URL: stub.URL})
+	id, _ := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monloader", Source: "127.0.0.1", URL: stub.URL}})
 	const awaiting = "Approved. Waiting for monloader to finish."
 
 	body := pairApprove(srv, id).Body.String()
@@ -187,20 +188,20 @@ func relay(srv *Server, form string) *httptest.ResponseRecorder {
 
 func TestPluginSlotRendersUnreachablePeersInert(t *testing.T) {
 	srv := newTestServer(t)
-	button := func(slot, label string) config.PluginButton {
-		return config.PluginButton{Slot: slot, Label: label, Mode: config.ModeRelay}
+	button := func(slot, label string) plugin.Button {
+		return plugin.Button{Slot: slot, Label: label, Mode: plugin.ModeRelay}
 	}
 	srv.cfg.Plugins = []config.PluginConfig{
-		{Name: "zeta", PeerToken: "sek", APIURL: "http://zeta:1", Buttons: []config.PluginButton{button(config.SlotBatchBar, "z")}},
-		{Name: "alpha", PeerToken: "sek", APIURL: "http://alpha:1", Buttons: []config.PluginButton{button(config.SlotBatchBar, "a")}},
-		{Name: "paused", PeerToken: "sek", APIURL: "http://p:1", Paused: true, Buttons: []config.PluginButton{button(config.SlotBatchBar, "p")}},
-		{Name: "dead", PeerToken: "sek", APIURL: "http://d:1", Buttons: []config.PluginButton{button(config.SlotBatchBar, "d")}},
-		{Name: "nowhere", PeerToken: "sek", Buttons: []config.PluginButton{button(config.SlotBatchBar, "n")}},
-		{Name: "elsewhere", PeerToken: "sek", APIURL: "http://e:1", Buttons: []config.PluginButton{button(config.SlotDetailActions, "e")}},
+		{Name: "zeta", PeerToken: "sek", APIURL: "http://zeta:1", Buttons: []plugin.Button{button(plugin.SlotBatchBar, "z")}},
+		{Name: "alpha", PeerToken: "sek", APIURL: "http://alpha:1", Buttons: []plugin.Button{button(plugin.SlotBatchBar, "a")}},
+		{Name: "paused", PeerToken: "sek", APIURL: "http://p:1", Paused: true, Buttons: []plugin.Button{button(plugin.SlotBatchBar, "p")}},
+		{Name: "dead", PeerToken: "sek", APIURL: "http://d:1", Buttons: []plugin.Button{button(plugin.SlotBatchBar, "d")}},
+		{Name: "nowhere", PeerToken: "sek", Buttons: []plugin.Button{button(plugin.SlotBatchBar, "n")}},
+		{Name: "elsewhere", PeerToken: "sek", APIURL: "http://e:1", Buttons: []plugin.Button{button(plugin.SlotDetailActions, "e")}},
 	}
 	srv.peers.MarkDown("dead")
 
-	view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), plugins.Place{}, config.SlotBatchBar)
+	view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), plugins.Place{}, plugin.SlotBatchBar)
 	off := map[string]bool{}
 	var got []string
 	for _, p := range view {
@@ -221,13 +222,13 @@ func TestPluginSlotRendersUnreachablePeersInert(t *testing.T) {
 func TestPluginSlotSubstitutesOpenTargets(t *testing.T) {
 	srv := newTestServer(t)
 	srv.cfg.Plugins = []config.PluginConfig{
-		{Name: "monedit", PeerToken: "sek", APIURL: "http://edit:7301", Buttons: []config.PluginButton{
-			{Slot: config.SlotDetailActions, Label: "crop", Mode: config.ModeOpen, Path: "/edit?image={image_id}&back={back_url}"},
+		{Name: "monedit", PeerToken: "sek", APIURL: "http://edit:7301", Buttons: []plugin.Button{
+			{Slot: plugin.SlotDetailActions, Label: "crop", Mode: plugin.ModeOpen, Path: "/edit?image={image_id}&back={back_url}"},
 		}},
 	}
 	r := httptest.NewRequest("GET", "/images/613?back_q=blue", nil)
 	r.Host = "nas:8080"
-	view := srv.pluginSlots(r, imagePlace(613, "", models.FileTypePNG), config.SlotDetailActions)
+	view := srv.pluginSlots(r, imagePlace(613, "", models.FileTypePNG), plugin.SlotDetailActions)
 	if len(view) != 1 {
 		t.Fatalf("plugins = %+v", view)
 	}
@@ -242,10 +243,10 @@ func TestPluginSlotSubstitutesOpenTargets(t *testing.T) {
 
 func TestPluginSlotHonoursTheDeclaredMedia(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: "http://edit:1", Buttons: []config.PluginButton{
-		{Slot: config.SlotDetailActions, Label: "rotate", Mode: config.ModeRelay, Media: "image"},
-		{Slot: config.SlotDetailActions, Label: "read", Mode: config.ModeRelay, Media: "archive,animated"},
-		{Slot: config.SlotDetailActions, Label: "anything", Mode: config.ModeRelay},
+	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: "http://edit:1", Buttons: []plugin.Button{
+		{Slot: plugin.SlotDetailActions, Label: "rotate", Mode: plugin.ModeRelay, Media: "image"},
+		{Slot: plugin.SlotDetailActions, Label: "read", Mode: plugin.ModeRelay, Media: "archive,animated"},
+		{Slot: plugin.SlotDetailActions, Label: "anything", Mode: plugin.ModeRelay},
 	}}}
 
 	for _, tc := range []struct {
@@ -256,7 +257,7 @@ func TestPluginSlotHonoursTheDeclaredMedia(t *testing.T) {
 		{models.FileTypeCBZ, []string{"read", "anything"}},
 		{models.FileTypeMP4, []string{"read", "anything"}},
 	} {
-		view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), imagePlace(1, "", tc.fileType), config.SlotDetailActions)
+		view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), imagePlace(1, "", tc.fileType), plugin.SlotDetailActions)
 		var got []string
 		for _, b := range view[0].Buttons {
 			got = append(got, b.Label)
@@ -266,21 +267,21 @@ func TestPluginSlotHonoursTheDeclaredMedia(t *testing.T) {
 		}
 	}
 
-	srv.cfg.Plugins[0].Buttons = []config.PluginButton{
-		{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay, Media: "image"},
+	srv.cfg.Plugins[0].Buttons = []plugin.Button{
+		{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay, Media: "image"},
 	}
-	if view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), plugins.Place{}, config.SlotBatchBar); len(view) == 0 {
+	if view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), plugins.Place{}, plugin.SlotBatchBar); len(view) == 0 {
 		t.Error("the batch bar dropped a button it has no medium to judge")
 	}
 }
 
 func TestPluginSlotDropsAPeerWithNothingLeft(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: "http://edit:1", Buttons: []config.PluginButton{
-		{Slot: config.SlotDetailActions, Label: "crop", Mode: config.ModeOpen, Path: "/crop", Media: "image"},
+	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: "http://edit:1", Buttons: []plugin.Button{
+		{Slot: plugin.SlotDetailActions, Label: "crop", Mode: plugin.ModeOpen, Path: "/crop", Media: "image"},
 	}}}
 
-	view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), imagePlace(1, "", models.FileTypeWEBM), config.SlotDetailActions)
+	view := srv.pluginSlots(httptest.NewRequest("GET", "/", nil), imagePlace(1, "", models.FileTypeWEBM), plugin.SlotDetailActions)
 	if len(view) > 0 {
 		t.Errorf("plugins = %+v, want none", view)
 	}
@@ -297,7 +298,7 @@ func TestPluginRelayNarrowsTheScopeToTheButtonsMedia(t *testing.T) {
 
 	srv := newTestServer(t)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay, Media: "image"}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay, Media: "image"}}}}
 	png := seedContribImage(t, srv, "shot", models.FileTypePNG)
 	clip := seedContribImage(t, srv, "clip", models.FileTypeMP4)
 
@@ -406,7 +407,7 @@ func TestPluginRelayScopesASelectionPastTheParameterCaps(t *testing.T) {
 	defer peer.Close()
 	srv := newTestServer(t)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "crop", Mode: config.ModeRelay, Path: "/crop", Media: "image"}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "crop", Mode: plugin.ModeRelay, Path: "/crop", Media: "image"}}}}
 	const n = 40001
 	mustExec(t, srv.db().Write, `WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM seq WHERE i < ?)
 		INSERT INTO images (id, sha256, canonical_path, file_type, file_size, ingested_at)
@@ -433,7 +434,7 @@ func TestPluginRelayCarriesTheScopeAndFlashesTheAnswer(t *testing.T) {
 
 	srv := newTestServer(t)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate 90", Mode: config.ModeRelay, Path: "/rotate"}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
 
 	rr := relay(srv, "plugin=monedit&button=0&ids=7&ids=9")
 
@@ -460,9 +461,9 @@ func TestPluginRelayReportsARefusalAndAnUnreachablePeer(t *testing.T) {
 	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{
 		{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
-			Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}},
+			Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay}}},
 		{Name: "gone", PeerToken: "sek", APIURL: "http://127.0.0.1:1",
-			Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}},
+			Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay}}},
 	}
 
 	rr := relay(srv, fmt.Sprintf("plugin=monedit&button=0&ids=%d", id))
@@ -492,7 +493,7 @@ func TestPluginRelayFlashesARefusalAtTheLevelItSays(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay}}}}
 
 	for _, c := range []struct{ answer, kind, class string }{
 		{`{"ok":false,"level":"warn","message":"no model on any worker"}`, `"kind":"warn"`, `class=\"flash flash-warn\"`},
@@ -525,7 +526,7 @@ func TestPluginRelayANon2xxAnswerKeepsThePeerUp(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay}}}}
 
 	for _, c := range []struct{ answer, want string }{
 		{"", "monedit returned 500 Internal Server Error"},
@@ -558,7 +559,7 @@ func TestPluginRelayAnswersARedirectAsAnUpstreamError(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay, Path: "/rotate"}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
 
 	rr := relay(srv, fmt.Sprintf("plugin=monedit&button=0&ids=%d", id))
 	mustCode(t, rr, http.StatusNoContent)
@@ -597,7 +598,7 @@ func TestPluginRelayABrowserAbortKeepsThePeerUp(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay}}}}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -635,9 +636,9 @@ func TestPluginMountABrowserAbortKeepsThePeerUp(t *testing.T) {
 func TestPluginRelayRefusesWhatItCannotRoute(t *testing.T) {
 	srv := newTestServer(t)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: "http://edit:1",
-		Buttons: []config.PluginButton{
-			{Slot: config.SlotDetailActions, Label: "crop", Mode: config.ModeOpen, Path: "/e"},
-			{Slot: config.SlotBatchBar, Label: "send", Mode: config.ModeRelay, Path: "/r"},
+		Buttons: []plugin.Button{
+			{Slot: plugin.SlotDetailActions, Label: "crop", Mode: plugin.ModeOpen, Path: "/e"},
+			{Slot: plugin.SlotBatchBar, Label: "send", Mode: plugin.ModeRelay, Path: "/r"},
 		}}}
 
 	cases := []struct {
@@ -669,7 +670,7 @@ func TestPluginRelayReportsAScopeItNarrowed(t *testing.T) {
 
 	srv := newTestServer(t)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "send", Mode: config.ModeRelay, Media: "image"}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "send", Mode: plugin.ModeRelay, Media: "image"}}}}
 	for id, ft := range map[int64]string{1: "png", 2: "png", 3: "cbz"} {
 		mustExec(t, srv.db().Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, ?, ?, 1)`, id, strings.Repeat("f", 63)+strconv.FormatInt(id, 10), "/g/"+strconv.FormatInt(id, 10), ft)
 	}
@@ -694,7 +695,7 @@ func TestPluginRelayCapsThePeerMessage(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "loud", PeerToken: "sek", APIURL: peer.URL,
-		Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "shout", Mode: config.ModeRelay}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "shout", Mode: plugin.ModeRelay}}}}
 
 	rr := relay(srv, fmt.Sprintf("plugin=loud&button=0&ids=%d", id))
 	var trigger map[string]map[string]string
@@ -726,9 +727,9 @@ func TestAWebAddressAPluginSaysIsALink(t *testing.T) {
 	}))
 	defer peer.Close()
 	srv := newTestServer(t)
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "share", PeerToken: "sek", APIURL: peer.URL, Buttons: []config.PluginButton{
-		{Slot: config.SlotBatchBar, Label: "a", Mode: config.ModeRelay, Path: "/?ok=true"},
-		{Slot: config.SlotBatchBar, Label: "b", Mode: config.ModeRelay, Path: "/?ok=false"}}}}
+	srv.cfg.Plugins = []config.PluginConfig{{Name: "share", PeerToken: "sek", APIURL: peer.URL, Buttons: []plugin.Button{
+		{Slot: plugin.SlotBatchBar, Label: "a", Mode: plugin.ModeRelay, Path: "/?ok=true"},
+		{Slot: plugin.SlotBatchBar, Label: "b", Mode: plugin.ModeRelay, Path: "/?ok=false"}}}}
 	id := seedImage(t, srv, "a.png", 8, 8)
 	for button, kind := range []string{"ok", "err"} {
 		var trigger map[string]map[string]string
@@ -872,7 +873,7 @@ func TestRemovingAPluginDropsItsPendingOffer(t *testing.T) {
 	srv.peers.StartManaged(srv.effectivePlugins())
 	defer srv.peers.Stop("monedit")
 	waitForManaged(t, srv, "monedit", "running")
-	if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit"}, URL: stub.URL}); !ok {
+	if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", URL: stub.URL}}); !ok {
 		t.Fatal("offer refused")
 	}
 
@@ -880,7 +881,7 @@ func TestRemovingAPluginDropsItsPendingOffer(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 
 	waitForManaged(t, srv, "monedit", "stopped")
-	if pending := srv.pairs.ListPending(); len(pending) != 0 {
+	if pending := srv.answer.Pairs.ListPending(); len(pending) != 0 {
 		t.Errorf("pending = %+v, want the departing plugin's offer dropped", pending)
 	}
 	if pr := srv.peers.ProbeSeed("monedit"); pr.Conn != "down" {
@@ -986,7 +987,7 @@ func TestPairingCannotMakeAPluginRunnable(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("request: %d %v", code, out)
 	}
-	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
+	if !srv.answer.Pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("approve failed")
 	}
 	pairStatus(t, srv, out["request_id"])
@@ -1066,7 +1067,7 @@ func TestABootDoesNotRestoreADisabledPluginsButtons(t *testing.T) {
 	srv := newTestServer(t)
 	installPluginFolder(t, srv, "dropped", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	p := config.PluginConfig{Name: "dropped", PeerToken: "sek", APIURL: "http://127.0.0.1:1",
-		Buttons: []config.PluginButton{{Slot: config.SlotDetailActions, Label: "edit", Mode: config.ModeRelay}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "edit", Mode: plugin.ModeRelay}}}
 	srv.cfg.Plugins = []config.PluginConfig{p}
 
 	srv.peers.StartManaged(srv.effectivePlugins())
@@ -1189,6 +1190,6 @@ func TestTheFooterSaysAPauseThatCannotBeSaved(t *testing.T) {
 
 func unwritableConfig(t *testing.T, srv *Server) {
 	t.Helper()
-	_ = os.Remove(srv.configPath)
-	mustMkdirAll(t, srv.configPath, 0o755)
+	_ = os.Remove(srv.ConfigPath)
+	mustMkdirAll(t, srv.ConfigPath, 0o755)
 }

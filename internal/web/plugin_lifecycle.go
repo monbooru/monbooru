@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire/install"
@@ -89,7 +90,7 @@ func (s *Server) endUnapproved() {
 	if len(lost) == 0 {
 		return
 	}
-	_ = s.writeConfig(func(c *config.Config) error {
+	_ = s.WriteConfig(func(c *config.Config) error {
 		for _, name := range lost {
 			if p := c.FindPlugin(name); p != nil {
 				p.Contract, p.Manifest = plugins.Contract, ""
@@ -107,7 +108,7 @@ func (s *Server) dropApproval(e plugins.Effective) {
 	if !e.Installed || e.Folder >= 2 || e.Contract < 2 {
 		return
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		if p := c.FindPlugin(e.Name); p != nil {
 			p.Contract, p.Manifest = 0, ""
 		}
@@ -149,7 +150,7 @@ func (s *Server) startPlugin(e plugins.Effective) error {
 	m := e.Launch.Manifest
 	tok, secret := apitoken.New(e.Name+" (plugin)", plugins.Scopes(m))
 	tok.Paired, tok.Class = e.Name, apitoken.ClassPlugin
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		c.Auth.Tokens = slices.DeleteFunc(c.Auth.Tokens, func(t apitoken.Token) bool { return t.Paired == e.Name })
 		c.Auth.Tokens = append(c.Auth.Tokens, tok)
 		if p := c.FindPlugin(e.Name); p != nil {
@@ -188,7 +189,7 @@ func (s *Server) revokePlugins(match func(name string) bool) {
 		return
 	}
 	// What a file that cannot be written keeps, the next start drops first.
-	_ = s.writeConfig(func(c *config.Config) error {
+	_ = s.WriteConfig(func(c *config.Config) error {
 		for _, t := range c.Auth.Tokens {
 			if p := c.FindPlugin(t.Paired); p != nil && owned(t) {
 				p.PeerToken = ""
@@ -213,7 +214,7 @@ func (s *Server) enablePlugin(name, seen string) error {
 	case seen != e.Seen():
 		return errAsksChanged
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		if err := plugins.CaseTwin(c, name); err != nil {
 			return err
 		}
@@ -223,7 +224,7 @@ func (s *Server) enablePlugin(name, seen string) error {
 		return err
 	}
 	// An offer made under the name before the folder came has lost its place.
-	s.pairs.DropPending(name)
+	s.answer.Pairs.DropPending(name)
 	return s.startPlugin(e)
 }
 
@@ -252,7 +253,7 @@ func (s *Server) disablePlugin(name string) error {
 // turnOff stops the plugin whatever the file took: the click asked for that
 // first. The caller holds it.
 func (s *Server) turnOff(name string) error {
-	err := s.withConfig(func(c *config.Config) error {
+	err := s.WithConfig(func(c *config.Config) error {
 		plugins.SetEnabled(c, name, false)
 		return nil
 	})
@@ -273,7 +274,7 @@ func (s *Server) pluginEnableDialog(w http.ResponseWriter, r *http.Request) {
 	if _, approved := e.Approved(); approved && !more.Empty() {
 		data["More"] = plugins.ConsentMore(more)
 	}
-	s.renderTemplate(w, "partials/plugin_enable_dialog.html", data)
+	s.RenderTemplate(w, "partials/plugin_enable_dialog.html", data)
 }
 
 func (s *Server) pluginEnable(w http.ResponseWriter, r *http.Request, name string) {
@@ -285,7 +286,7 @@ func (s *Server) pluginEnable(w http.ResponseWriter, r *http.Request, name strin
 }
 
 func (s *Server) pluginRestart(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
@@ -296,11 +297,11 @@ func (s *Server) pluginRestart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) pluginSettled(w http.ResponseWriter, r *http.Request, name, done, failed string, err error) {
 	s.renderPluginRows(w, r, false)
-	s.renderAuthTokensOOB(w, r)
+	s.RenderAuthTokensOOB(w, r)
 	if err != nil {
 		logx.Warnf("plugins: %s %s: %v", name, failed, err)
-		writeActionFlash(w, "err", name+" "+failed+": "+err.Error()+".")
+		shell.WriteActionFlash(w, "err", name+" "+failed+": "+err.Error()+".")
 		return
 	}
-	writeActionFlash(w, "ok", name+" "+done+".")
+	shell.WriteActionFlash(w, "ok", name+" "+done+".")
 }

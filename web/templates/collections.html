@@ -1,5 +1,5 @@
 {{define "collections.html"}}
-{{template "layout_head" .}}
+{{template "shell/layout_head" .}}
 {{$prefix := .Prefix}}
 {{$sort := .Sort}}
 <div id="sidebar-inner">
@@ -26,7 +26,7 @@
     </div>
   </div>
 </div>
-{{template "layout_mid" .}}
+{{template "shell/layout_mid" .}}
 
 <div id="collections-page">
   <h2 id="collections-page-header">
@@ -399,5 +399,5 @@ if (!window.collectionsPageWired) {
 }
 </script>
 
-{{template "layout_end" .}}
+{{template "shell/layout_end" .}}
 {{end}}

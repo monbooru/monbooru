@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 )
 
 // A Fault is the last call to a plugin that went wrong.
@@ -56,7 +56,7 @@ func Refused(err error) bool {
 func faultText(err error) string {
 	var ue *url.Error
 	switch {
-	case peer.IsStatusError(err):
+	case link.IsStatusError(err):
 		return err.Error()
 	case errors.Is(err, context.DeadlineExceeded) || errors.As(err, &ue) && ue.Timeout():
 		return "no answer in time"

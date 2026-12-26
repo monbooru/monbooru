@@ -154,31 +154,31 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) installThemes() []install.Theme {
-	themes, _ := theme.List(builtinThemes, s.themesDir())
-	active := s.themes.ActiveIn(themes).Name
+	themes, _ := theme.List(s.Themes.Builtin, s.ThemesDir())
+	active := s.Themes.ActiveIn(themes).Name
 	out := []install.Theme{}
 	for _, t := range themes {
-		it := install.Theme{Name: t.Name, Builtin: builtinTheme(t.Name), Active: t.Name == active}
+		it := install.Theme{Name: t.Name, Builtin: s.builtinTheme(t.Name), Active: t.Name == active}
 		if !it.Builtin {
-			if data, err := os.ReadFile(filepath.Join(s.themesDir(), t.Name, "theme.css")); err == nil {
+			if data, err := os.ReadFile(filepath.Join(s.ThemesDir(), t.Name, "theme.css")); err == nil {
 				sum := sha256.Sum256(data)
 				it.SHA256 = hex.EncodeToString(sum[:])
 			}
-			it.Edited = theme.Edited(filepath.Join(s.themesDir(), t.Name))
+			it.Edited = theme.Edited(filepath.Join(s.ThemesDir(), t.Name))
 		}
 		out = append(out, it)
 	}
 	return out
 }
 
-func builtinTheme(name string) bool {
-	return slices.ContainsFunc(builtinThemes, func(t theme.Theme) bool { return t.Name == name })
+func (s *Server) builtinTheme(name string) bool {
+	return slices.ContainsFunc(s.Themes.Builtin, func(t theme.Theme) bool { return t.Name == name })
 }
 
 func (s *Server) installPlugins() []install.Plugin {
 	out := []install.Plugin{}
 	waiting := map[string]bool{}
-	for _, req := range append(s.pairs.ListPending(), s.pairs.ListApproved()...) {
+	for _, req := range append(s.answer.Pairs.ListPending(), s.answer.Pairs.ListApproved()...) {
 		waiting[req.App] = true
 	}
 	for _, p := range s.effectivePlugins() {
@@ -338,11 +338,11 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 
 func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !theme.ValidName(name) || !portableName(name) || builtinTheme(name) {
+	if !theme.ValidName(name) || !portableName(name) || s.builtinTheme(name) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a theme can take here", name))
 		return
 	}
-	if why := cssThemeClash(s.themesDir(), name); why != "" {
+	if why := cssThemeClash(s.ThemesDir(), name); why != "" {
 		httpx.WriteError(w, http.StatusConflict, "name_taken", why)
 		return
 	}
@@ -357,7 +357,7 @@ func (s *Server) installThemePut(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_theme", err.Error())
 		return
 	}
-	if err := writeFolder(s.themesDir(), name, files); err != nil {
+	if err := writeFolder(s.ThemesDir(), name, files); err != nil {
 		httpx.WriteError(w, http.StatusConflict, "read_only", "the themes folder cannot be written: "+err.Error())
 		return
 	}
@@ -395,7 +395,7 @@ func (s *Server) installThemeRemove(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
 		return
 	}
-	switch err := s.themes.Remove(name); {
+	switch err := s.Themes.Remove(name); {
 	case errors.Is(err, theme.ErrBundled), errors.Is(err, theme.ErrMissing):
 		httpx.WriteError(w, http.StatusNotFound, "unknown_theme", fmt.Sprintf("no theme %q to remove", name))
 		return
@@ -753,7 +753,7 @@ func (s *Server) removeModel(ctx context.Context, pool *tagger.Pool, name, model
 	if holders > 0 && !last {
 		return false, nil
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		if holders == 0 {
 			c.Tagger.Taggers = slices.DeleteFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == model })
 		} else if i := slices.IndexFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == model }); i >= 0 {

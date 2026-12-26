@@ -174,7 +174,7 @@ func (s *Server) runPluginStatuses() {
 		select {
 		case <-ticker.C:
 			s.askStatuses("")
-		case <-s.done:
+		case <-s.Done():
 			return
 		}
 	}

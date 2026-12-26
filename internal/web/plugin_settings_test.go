@@ -135,7 +135,7 @@ func TestSettingsGoOutAfterTheHelloAndEachSave(t *testing.T) {
 	made := send(srv, "GET", "/api/v1/plugin/settings", "Bearer nope", nil)
 	refusedWith(t, made, http.StatusUnauthorized, "unauthorized")
 
-	again, err := config.LoadWithDefaults(srv.configPath, nil)
+	again, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

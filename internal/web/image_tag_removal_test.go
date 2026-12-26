@@ -18,7 +18,7 @@ func deleteWithCSRF(t *testing.T, srv *Server, target string) *httptest.Response
 func deleteCSRF(t *testing.T, srv *Server, target string, extra ...[2]string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest("DELETE", target, nil)
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	for _, h := range extra {
 		req.Header.Set(h[0], h[1])
 	}

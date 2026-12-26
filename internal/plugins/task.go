@@ -6,7 +6,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 )
 
 const (
@@ -118,7 +118,7 @@ func (p *Peers) sweepTasks() {
 // not run has none, and goes when it is down.
 func (p *Peers) gone(name string, run int) bool {
 	if run == 0 {
-		return p.ProbeSeed(name).Conn == peer.ConnDown
+		return p.ProbeSeed(name).Conn == link.ConnDown
 	}
 	return p.PID(name) == 0 || p.Runs(name) != run
 }

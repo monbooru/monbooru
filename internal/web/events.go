@@ -34,7 +34,7 @@ func (s *Server) clientReadsEvents() {
 	if s.cfgSnapshot().API.EventsRead == today {
 		return
 	}
-	if err := s.writeConfig(func(c *config.Config) error {
+	if err := s.WriteConfig(func(c *config.Config) error {
 		c.API.EventsRead = today
 		return nil
 	}, true); err != nil {
@@ -70,7 +70,7 @@ func (s *Server) runEventTrim() {
 	for {
 		select {
 		case <-ticker.C:
-		case <-s.done:
+		case <-s.Done():
 			return
 		}
 		s.trimEvents(ctx)

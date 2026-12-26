@@ -16,6 +16,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
 )
 
 var wantWriteRoutes = []string{
@@ -157,36 +158,50 @@ var wantFreeRoutes = []string{
 	"POST /tags/{id}/ptr-contrib",
 }
 
+type routeModes map[string]shell.Mode
+
+func (m routeModes) Read(pattern string, _ http.HandlerFunc)      { m[pattern] = shell.ModeRead }
+func (m routeModes) Write(pattern string, _ http.HandlerFunc)     { m[pattern] = shell.ModeWrite }
+func (m routeModes) Free(pattern string, _ http.HandlerFunc)      { m[pattern] = shell.ModeFree }
+func (m routeModes) Unguarded(pattern string, _ http.HandlerFunc) { m[pattern] = shell.ModeFree }
+func (m routeModes) Mount(pattern string, mode shell.Mode, _ *shell.Routes, _ func(http.HandlerFunc) http.HandlerFunc) {
+	m[pattern] = mode
+}
+
+func registeredModes(srv *Server) routeModes {
+	m := routeModes{}
+	srv.registerRoutes(m)
+	return m
+}
+
 func TestRouteModes(t *testing.T) {
 	srv := newTestServer(t)
-	rt := srv.newRoutes()
-	srv.registerRoutes(rt)
 
-	got := map[routeMode][]string{}
-	for pattern, mode := range rt.modes {
+	got := map[shell.Mode][]string{}
+	for pattern, mode := range registeredModes(srv) {
 		got[mode] = append(got[mode], pattern)
 	}
 	for _, c := range []struct {
-		mode routeMode
+		mode shell.Mode
 		name string
 		want []string
 	}{
-		{modeWrite, "gallery-write", wantWriteRoutes},
-		{modeFree, "gallery-free", wantFreeRoutes},
+		{shell.ModeWrite, "gallery-write", wantWriteRoutes},
+		{shell.ModeFree, "gallery-free", wantFreeRoutes},
 	} {
 		have, want := slices.Sorted(slices.Values(got[c.mode])), slices.Sorted(slices.Values(c.want))
 		if !slices.Equal(have, want) {
 			t.Errorf("%s routes:\n got %q\nwant %q", c.name, have, want)
 		}
 	}
-	if len(got[modeRead]) == 0 {
+	if len(got[shell.ModeRead]) == 0 {
 		t.Error("no route registered gallery-read")
 	}
 }
 
 func TestGalleryFreeRoutesAnswerWhileASwitchWaits(t *testing.T) {
 	srv := newTestServer(t)
-	csrf := srv.sessions.CSRFToken("anon")
+	csrf := srv.Sessions.CSRFToken("anon")
 	for _, tc := range []struct {
 		method, path, body string
 	}{
@@ -270,25 +285,23 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 
 func TestWritesFromAPageOfAnotherGalleryAreRefused(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	rt := srv.newRoutes()
-	srv.registerRoutes(rt)
 	checkedFree := []string{
 		"POST /images/{id}/lookup", "POST /images/{id}/replace", "POST /images/{id}/sources/fetch",
 		"POST /internal/batch-download", "POST /internal/plugin/relay",
 	}
 	wildcard := regexp.MustCompile(`\{[^}]*\}`)
-	for pattern, mode := range rt.modes {
+	for pattern, mode := range registeredModes(srv) {
 		method, path, _ := strings.Cut(pattern, " ")
 		if method == http.MethodGet || strings.HasPrefix(path, "/api/") {
 			continue
 		}
-		if mode != modeRead && !slices.Contains(checkedFree, pattern) {
+		if mode != shell.ModeRead && !slices.Contains(checkedFree, pattern) {
 			continue
 		}
 		body := url.Values{"url": {"http://example.com/post/1"}}.Encode()
 		req := httptest.NewRequest(method, wildcard.ReplaceAllString(path, "1"), strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 		req.Header.Set("X-Monbooru-Gallery", "stock")
 		w := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(w, req)
@@ -306,7 +319,7 @@ func TestUploadsReadTheirBodyOutsideTheGalleryLock(t *testing.T) {
 		mw := multipart.NewWriter(pw)
 		req := httptest.NewRequest("POST", tc.path, pr)
 		req.Header.Set("Content-Type", mw.FormDataContentType())
-		req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 		req.Header.Set("Authorization", "Bearer bearer-1")
 		done := make(chan struct{})
 		go func() {

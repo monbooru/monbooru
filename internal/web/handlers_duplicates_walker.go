@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 )
@@ -111,8 +112,8 @@ func (s *Server) sha256WalkerPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "load duplicates", http.StatusInternalServerError)
 		return
 	}
-	s.renderTemplate(w, "relations_duplicates_sha256.html", relationsWalkerData{
-		baseData:   s.base(r, "relations", "Duplicate files - "+s.booruName()),
+	s.RenderTemplate(w, "relations_duplicates_sha256.html", relationsWalkerData{
+		baseData:   s.base(r, "relations", "Duplicate files - "+s.AppName()),
 		Kind:       "sha256",
 		Sha256Rows: rows,
 		Total:      total,
@@ -168,8 +169,8 @@ func (s *Server) markedWalkerPage(w http.ResponseWriter, r *http.Request) {
 	if err := annotateCopyable(cx, out); err != nil {
 		logx.Warnf("marked walker copyable tags and sources: %v", err)
 	}
-	s.renderTemplate(w, "relations_duplicates_marked.html", relationsWalkerData{
-		baseData:   s.base(r, "relations", "Duplicate images - "+s.booruName()),
+	s.RenderTemplate(w, "relations_duplicates_marked.html", relationsWalkerData{
+		baseData:   s.base(r, "relations", "Duplicate images - "+s.AppName()),
 		Kind:       "marked",
 		MarkedRows: out,
 		Total:      total,
@@ -214,40 +215,40 @@ func annotateCopyable(cx *library.Gallery, rows []markedDuplicateRow) error {
 }
 
 func (s *Server) sha256WalkerRemoveOnePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	pathID, err := strconv.ParseInt(r.FormValue("path_id"), 10, 64)
 	if err != nil {
-		flashHeaderErr(w, http.StatusBadRequest, "Invalid path id.")
+		shell.FlashHeaderErr(w, http.StatusBadRequest, "Invalid path id.")
 		return
 	}
 	var aliasPath string
 	if err := s.db().Read.QueryRow(
 		`SELECT path FROM image_paths WHERE id = ? AND is_canonical = 0`, pathID,
 	).Scan(&aliasPath); err != nil {
-		flashHeaderErr(w, http.StatusNotFound, "Not a non-canonical path.")
+		shell.FlashHeaderErr(w, http.StatusNotFound, "Not a non-canonical path.")
 		return
 	}
 	res, err := s.active().DeleteCopies(context.Background(), []int64{pathID}, nil)
 	if err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if len(res.Kept) > 0 {
 		replyKeptCopy(w, r, res.Kept[0])
 		return
 	}
-	hxDone(w, r, fmt.Sprintf("Deleted %s.", aliasPath), "", "/relations/duplicates/sha256")
+	shell.HXDone(w, r, fmt.Sprintf("Deleted %s.", aliasPath), "", "/relations/duplicates/sha256")
 }
 
 func (s *Server) markedWalkerDeleteOnePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	imageID, err := strconv.ParseInt(r.FormValue("image_id"), 10, 64)
 	if err != nil {
-		flashHeaderErr(w, http.StatusBadRequest, "Invalid image id.")
+		shell.FlashHeaderErr(w, http.StatusBadRequest, "Invalid image id.")
 		return
 	}
 	cx, ok := s.requireActive(w, r)
@@ -266,34 +267,34 @@ func (s *Server) markedWalkerDeleteOnePost(w http.ResponseWriter, r *http.Reques
 	).Scan(&originalID, &originalMissing, &originalPath)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		flashHeaderErr(w, http.StatusNotFound, fmt.Sprintf("Image #%d is not a marked duplicate.", imageID))
+		shell.FlashHeaderErr(w, http.StatusNotFound, fmt.Sprintf("Image #%d is not a marked duplicate.", imageID))
 		return
 	case err != nil:
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	case originalID == imageID:
-		flashStatus(w, http.StatusConflict, fmt.Sprintf("Image #%d is its group's original, so it was kept.", imageID))
+		shell.FlashStatus(w, http.StatusConflict, fmt.Sprintf("Image #%d is its group's original, so it was kept.", imageID))
 		return
 	case originalMissing || gallery.CanonicalGone(cx.Boundary(), originalPath):
-		flashStatus(w, http.StatusConflict, fmt.Sprintf("Image #%d's original #%d is missing, so it was kept.", imageID, originalID))
+		shell.FlashStatus(w, http.StatusConflict, fmt.Sprintf("Image #%d's original #%d is missing, so it was kept.", imageID, originalID))
 		return
 	}
 	res, err := cx.DeleteImages(context.Background(), []int64{imageID}, library.DeleteOptions{}, nil)
 	if err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if len(res.Deleted) == 0 {
-		flashHeaderErr(w, http.StatusNotFound, fmt.Sprintf("Image #%d is already gone.", imageID))
+		shell.FlashHeaderErr(w, http.StatusNotFound, fmt.Sprintf("Image #%d is already gone.", imageID))
 		return
 	}
-	hxDone(w, r, fmt.Sprintf("Deleted image #%d%s.", imageID, keptChanged(res.Changed)), "", "/relations/duplicates/marked")
+	shell.HXDone(w, r, fmt.Sprintf("Deleted image #%d%s.", imageID, keptChanged(res.Changed)), "", "/relations/duplicates/marked")
 }
 
 // Ceiling-filtered, so delete-all never removes a member the operator
 // cannot see.
 func (s *Server) markedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	cx, ok := s.requireActive(w, r)
@@ -303,11 +304,11 @@ func (s *Server) markedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Reques
 	from, args := markedDuplicatesFrom(resolveCeiling(r, cx))
 	members, err := queryMarkedMembers(cx, `SELECT m.image_id, g.original_image_id, o.is_missing, o.canonical_path`+from, args...)
 	if err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if len(members) == 0 {
-		writeInlineFlash(w, "ok", "Removed 0 marked duplicates.")
+		shell.WriteInlineFlash(w, "ok", "Removed 0 marked duplicates.")
 		return
 	}
 	s.goJob(w, models.JobTypeDelete, "Marked duplicate removal started.", func(ctx context.Context) {

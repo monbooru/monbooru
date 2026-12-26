@@ -464,19 +464,19 @@ func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 		t.Errorf("events_read = %q, want %s", got, today)
 	}
 
-	before, err := os.ReadFile(srv.configPath)
+	before, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	marked := "# untouched\n" + string(before)
-	mustWriteFile(t, srv.configPath, []byte(marked), 0o644)
+	mustWriteFile(t, srv.ConfigPath, []byte(marked), 0o644)
 	one, _ := keepEvents(t, srv)
 	readEvents(t, srv, one, "gallery=default", http.StatusOK)
-	if got, _ := os.ReadFile(srv.configPath); string(got) != marked {
+	if got, _ := os.ReadFile(srv.ConfigPath); string(got) != marked {
 		t.Error("a second read the same day wrote the file again")
 	}
 
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.API.EventsRead = time.Now().AddDate(0, 0, -8).Format(time.DateOnly)
 		return nil
 	}); err != nil {
@@ -501,7 +501,7 @@ func TestAPluginsReadLogsNoOtherType(t *testing.T) {
 
 func TestAPluginReadsTheTypesItWasApprovedForAlone(t *testing.T) {
 	srv := newTestServer(t)
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Plugins = []config.PluginConfig{{Name: "upscale", Contract: 2, Manifest: `{"contract":2,"grants":["read"],"events":["image.added"]}`}}
 		return nil
 	}); err != nil {

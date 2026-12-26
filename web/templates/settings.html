@@ -47,49 +47,18 @@
       </div>
     </dialog>
 {{end}}
-{{define "new_token"}}<div hx-swap-oob="beforeend:#new-token"><div data-token="{{.ID}}"><p class="field-hint"><strong>{{.Name}}</strong></p>{{template "webui/token_created" .}}</div></div>{{end}}
 {{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here.{{with .Registry}} Install it in <a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.{{end}}</div>{{end}}
 {{define "model_workers"}}{{range $i, $l := .}}{{if $i}},<br>{{end}}{{range $j, $w := $l}}{{if $j}}, {{end}}{{$w.Worker}}{{with $w.Off}} <span class="status-badge status-warn" title="{{.}}">cannot run</span>{{end}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}{{end}}
-{{define "settings.html"}}
-{{template "layout_head" .}}
-<div id="sidebar-inner">
-  <nav class="settings-nav">
-    {{if .DesktopProfile}}<a href="#desktop">Desktop</a>{{end}}
-    <a href="#general">General</a>
-    <a href="#galleries">Galleries</a>
-    <a href="#plugins">Plugins<span id="settings-pair-count" class="nav-count">{{with len .PluginPairing.Requests.Rows}} ({{.}}){{end}}</span></a>
-    <a href="#workers">Workers<span id="settings-worker-count" class="nav-count">{{with len .Workers.Pending}} ({{.}}){{end}}</span></a>
-    <a href="#tagger">Models</a>
-    <a href="#relations">Relations</a>
-    <a href="#auth">Authentication</a>
-    <a href="#maintenance">Maintenance</a>
-    <a href="#schedule">Schedule</a>
-    <a href="#stats">Stats</a>
-  </nav>
-</div>
-{{template "layout_mid" .}}
-
-{{$csrf := .CSRFToken}}
-{{$cfg  := .Config}}
-{{$galleries := .Galleries}}
-{{$active := .ActiveGallery}}
-{{$pluginRows := .PluginRows}}
-
-<div id="settings-page">
-  <h2>Settings</h2>
-  {{template "webui/action_flash" .Flash}}
-
-  {{if .DesktopProfile}}
-  {{template "webui/desktop_section" (dict "Folders" .DesktopFolders "FolderURL" "/internal/open-folder" "Desktop" .Desktop "Power" .DesktopPower)}}
-  {{end}}
-
+{{define "slot/settings_top"}}  {{template "webui/action_flash" .Flash}}
+{{end}}
+{{define "settings/general"}}{{$cfg  := .Config}}
   <section id="general" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "General"}}
     <form hx-post="/settings/general" hx-target="#action-flash" hx-swap="innerHTML">
       <div class="settings-grid">
         {{$sizeHint := "Larger files are skipped."}}{{if eq $cfg.Gallery.MaxFileSizeMB 0}}{{$sizeHint = "0 = no limit."}}{{end}}
-        {{template "partials/range_field.html" dict "Name" "max_file_size_mb" "Label" "Max file size (MB)" "Min" 1 "Max" 5120 "Step" 1 "Value" $cfg.Gallery.MaxFileSizeMB "Ticks" (list 512 1024 2048 3072 4096 5120) "Hint" $sizeHint "Pinned" ($cfg.EnvPinned "gallery.max_file_size_mb")}}
-        {{template "partials/range_field.html" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
+        {{template "shell/range_field" dict "Name" "max_file_size_mb" "Label" "Max file size (MB)" "Min" 1 "Max" 5120 "Step" 1 "Value" $cfg.Gallery.MaxFileSizeMB "Ticks" (list 512 1024 2048 3072 4096 5120) "Hint" $sizeHint "Pinned" ($cfg.EnvPinned "gallery.max_file_size_mb")}}
+        {{template "shell/range_field" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
         <div class="field">
           <div class="field-title">
             <label>Ignored files and folders</label>
@@ -195,7 +164,8 @@
     }
   }
   </script>
-
+{{end}}
+{{define "settings/galleries"}}{{$cfg  := .Config}}{{$galleries := .Galleries}}{{$active := .ActiveGallery}}
   <section id="galleries" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Galleries"}}
     <div class="table-scroll">
@@ -273,7 +243,7 @@
         <label>Gallery path</label>
         <div class="path-row">
           <input type="text" name="gallery_path" id="gallery-add-path" required>
-          {{if .DesktopProfile}}
+          {{if .Settings.DesktopProfile}}
           <button type="button" class="btn-sm dir-picker-open" data-into="gallery-add-path"
                   hx-get="/internal/browse?into=gallery-add-path" hx-vals='js:{path: document.getElementById("gallery-add-path").value}' hx-target="#dir-picker-body">Browse</button>
           {{end}}
@@ -633,11 +603,13 @@
     if (stash) showActionFlash(stash.h);
   });
   </script>
-
+{{end}}
+{{define "slot/themes_registry"}}{{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}{{end}}
+{{define "settings/plugins"}}{{$pluginRows := .PluginRows}}
   <section id="plugins" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Plugins"}}
     <div class="settings-sub">
-      {{template "partials/plugin_pairing.html" .PluginPairing}}
+      {{template "link/panel" .PluginPairing}}
     </div>
     <div class="settings-sub">
       <h4>Installed</h4>
@@ -646,12 +618,7 @@
       <dialog id="plugin-dialog" class="plugin-dialog"><div id="plugin-dialog-body"></div></dialog>
     </div>
 
-    {{$themes := .Themes}}
-    <div class="settings-sub" id="themes">
-      <h4>Themes</h4>
-      {{template "theme/cluster" (dict "Names" $themes.Names "Active" $themes.Active "PostURL" "/settings/plugins/theme" "Removable" $themes.Removable "RemoveURL" "/settings/plugins/theme/remove" "Preview" "/settings/themes/")}}
-      {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}
-    </div>
+    {{template "shell/themes_block" .}}
   </section>
   <script>
   // Counted from the seconds the server sent, not its clock, which the
@@ -714,7 +681,8 @@
     window.addEventListener('load', function() { document.getElementById('plugins-monloader').scrollIntoView(); });
   }
   </script>
-
+{{end}}
+{{define "settings/workers"}}{{$cfg  := .Config}}
   <section id="workers" class="settings-section">
     <div class="settings-section-header">
       <h3>Workers</h3>
@@ -737,9 +705,9 @@
             </div>
             <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Each provider needs its ONNX Runtime library on this machine.{{end}}</p>
           </div>
-          {{template "partials/range_field.html" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16)}}
-          {{template "partials/range_field.html" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
-          {{template "partials/range_field.html" dict "Name" "idle_release_after_minutes" "Label" "Unload the model after (minutes idle)" "Min" 0 "Max" 60 "Step" 1 "Value" $cfg.Tagger.IdleReleaseAfterMinutes "Ticks" (list 0 15 30 45 60) "Hint" "0 unloads it half a minute after each run."}}
+          {{template "shell/range_field" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16)}}
+          {{template "shell/range_field" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
+          {{template "shell/range_field" dict "Name" "idle_release_after_minutes" "Label" "Unload the model after (minutes idle)" "Min" 0 "Max" 60 "Step" 1 "Value" $cfg.Tagger.IdleReleaseAfterMinutes "Ticks" (list 0 15 30 45 60) "Hint" "0 unloads it half a minute after each run."}}
         </div>
         {{with index .ProvidersOff $cfg.Tagger.ExecutionProvider}}<p class="flash flash-warn">The local worker cannot load {{providerLabel $cfg.Tagger.ExecutionProvider}}: {{.}}.</p>{{end}}
         <div class="settings-actions"><button type="submit">Save</button></div>
@@ -748,7 +716,8 @@
     {{end}}
   </section>
   {{template "partials/worker_add_dialog.html" .Workers}}
-
+{{end}}
+{{define "settings/tagger"}}{{$cfg  := .Config}}
   <section id="tagger" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Models"}}
     {{$rows := .TaggerRows}}{{$others := .OtherModels}}
@@ -757,7 +726,7 @@
       <div class="sub-with-action">
         <h4>Taggers</h4>
         <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-target="#action-flash" hx-swap="innerHTML">
-          {{template "partials/range_field.html" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.PrepareParallel "ZeroLabel" "auto"}}
+          {{template "shell/range_field" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.PrepareParallel "ZeroLabel" "auto"}}
           <button type="submit" class="btn-sm">Save</button>
         </form>
       </div>
@@ -799,7 +768,7 @@
             </td>
             <td>
               <div class="tagger-actions">
-              {{if $.DesktopProfile}}
+              {{if $.Settings.DesktopProfile}}
                 {{if $r.Files}}
                 <button type="button" class="btn-sm"
                         onclick="document.getElementById('tagger-get-{{$r.Name}}').showModal()">Install</button>
@@ -887,7 +856,7 @@
     {{end}}{{end}}
     {{range $rows}}{{if and .Installed (not .Malformed) .DeleteLines}}{{template "model_delete_dialog" (dict "Name" .Name "Lines" .DeleteLines "Tagger" true)}}{{end}}{{end}}
     {{range $others}}{{if .DeleteLines}}{{template "model_delete_dialog" (dict "Name" .Name "Lines" .DeleteLines "UsedBy" .UsedBy)}}{{end}}{{end}}
-    {{if .DesktopProfile}}
+    {{if .Settings.DesktopProfile}}
     {{range $rows}}{{if .Files}}
     <dialog id="tagger-get-{{.Name}}" class="tagger-get-dialog">
       <p class="dlg-title">{{.Name}} <span class="dlg-title-sub">- {{.Description}}</span>{{template "webui/dialog_x"}}</p>
@@ -1124,7 +1093,8 @@
     if (table) table.querySelectorAll('tbody tr').forEach(syncThreshRow);
   });
   </script>
-
+{{end}}
+{{define "settings/relations"}}{{$cfg  := .Config}}
   <section id="relations" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Relations"}}
     <form hx-post="/settings/relations" hx-target="#action-flash" hx-swap="innerHTML">
@@ -1148,48 +1118,24 @@
       <div class="settings-cols">
         <div class="settings-sub">
           <h4>How alike images must look</h4>
-          {{template "partials/range_field.html" dict "Name" "default_distance" "Label" "Max difference" "Min" 0 "Max" 12 "Step" 1 "Value" $cfg.Relations.DefaultDistance "Ticks" (list 0 2 4 6 8 10 12) "Hint" "0 = identical, 12 = loose."}}
+          {{template "shell/range_field" dict "Name" "default_distance" "Label" "Max difference" "Min" 0 "Max" 12 "Step" 1 "Value" $cfg.Relations.DefaultDistance "Ticks" (list 0 2 4 6 8 10 12) "Hint" "0 = identical, 12 = loose."}}
         </div>
         <div class="settings-sub">
           <h4>Rare tag similarity match strength</h4>
-          {{template "partials/range_field.html" dict "Name" "tag_pair_threshold" "Label" "Strength (%)" "Min" 70 "Max" 100 "Step" 1 "Value" (pct $cfg.Relations.TagPairThreshold) "Ticks" (list 70 80 90 100) "Hint" "100 = exactly the same rare tags."}}
+          {{template "shell/range_field" dict "Name" "tag_pair_threshold" "Label" "Strength (%)" "Min" 70 "Max" 100 "Step" 1 "Value" (pct $cfg.Relations.TagPairThreshold) "Ticks" (list 70 80 90 100) "Hint" "100 = exactly the same rare tags."}}
         </div>
       </div>
       <div class="settings-actions"><button type="submit">Save</button></div>
     </form>
   </section>
-
-  <section id="auth" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "Authentication"}}
-    <div class="settings-cols">
-      {{template "webui/auth_password_section" (dict "AuthEnabled" $cfg.Auth.EnablePassword "HasPassword" (ne $cfg.Auth.PasswordHash "") "Pinned" (or ($cfg.EnvPinned "auth.password_hash") ($cfg.EnvPinned "auth.enable_password")))}}
-      <div class="settings-sub">
-        <h4>API Tokens</h4>
-        <p class="field-hint">For scripts and apps that talk to monbooru.</p>
-        {{template "webui/auth_tokens" (dict "Tokens" .Tokens "RevokeNotes" .TokenRevokeNotes)}}
-        <form hx-post="/settings/auth/tokens" hx-target="#action-flash" hx-swap="innerHTML" style="margin-top:8px"
-              hx-on:token-created="this.reset()">
-          <input type="text" name="name" placeholder="token name" maxlength="64" required>
-          <button type="submit">Create token</button>
-        </form>
-        <div id="new-token"></div>
-        <script>
-        document.body.addEventListener('htmx:load', function(e) {
-          if (e.detail.elt.id !== 'auth-tokens') return;
-          document.querySelectorAll('#new-token [data-token]').forEach(function(shown) {
-            if (!document.getElementById('token-scopes-' + shown.dataset.token)) shown.remove();
-          });
-        });
-        </script>
-      </div>
-    </div>
+{{end}}
+{{define "slot/settings_auth"}}
     <div class="settings-sub" style="margin-top:16px">
       <h4>Danbooru compatible endpoint</h4>
       <p class="field-hint">For apps such as LoliSnatcher or Boorusama. Turn a gallery on, then add its address as a Danbooru site; login and API key can stay empty.</p>
       {{template "partials/booru_endpoints.html" (dict "View" .BooruEndpoints)}}
-    </div>
-  </section>
-
+    </div>{{end}}
+{{define "settings/maintenance"}}
   <section id="maintenance" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Maintenance" "Hint" "For the current gallery."}}
     <div class="settings-cols">
@@ -1364,7 +1310,8 @@
       <div id="reset-tags-dialog-flash"></div>
       {{template "webui/dialog_actions" dict "ID" "reset-tags-dialog" "Submit" "Reset tags" "Class" "btn-danger"}}
     </form>
-  </dialog>
+  </dialog>{{end}}
+{{define "settings/schedule"}}{{$cfg  := .Config}}
 
   {{$sched := $cfg.Schedule}}
   {{$schedSt := .ScheduleStatus}}
@@ -1420,7 +1367,8 @@
     });
   });
   </script>
-  </section>
+  </section>{{end}}
+{{define "settings/stats"}}
 
   {{$stats := .Stats}}
   <section id="stats" class="settings-section">
@@ -1532,12 +1480,4 @@
   document.body.addEventListener('htmx:load', function(e) {
     if (drafts.length && e.detail.elt.matches('#settings-page *')) restoreDrafts(e.detail.elt);
   });
-  </script>
-</div>
-
-{{if .DesktopProfile}}
-{{template "webui/dir_picker_dialog"}}
-{{end}}
-
-{{template "layout_end" .}}
-{{end}}
+  </script>{{end}}

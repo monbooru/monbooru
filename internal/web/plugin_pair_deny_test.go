@@ -22,7 +22,7 @@ func TestPluginPairDeny_MintsNothingAndDropsThePending(t *testing.T) {
 	w := postForm(t, srv, "/settings/plugins/pair/"+id+"/deny", url.Values{})
 	mustCode(t, w, http.StatusOK)
 
-	req, ok := srv.pairs.Get(id)
+	req, ok := srv.answer.Pairs.Get(id)
 	if !ok {
 		t.Fatal("the request vanished instead of being marked denied")
 	}
@@ -57,7 +57,7 @@ func TestTeardownPluginPairing_DropsBothHalves(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("request: code=%d out=%v", code, out)
 	}
-	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
+	if !srv.answer.Pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("approve failed")
 	}
 	do(srv, "GET", "/api/v1/pair/status?id="+out["request_id"])
@@ -65,7 +65,7 @@ func TestTeardownPluginPairing_DropsBothHalves(t *testing.T) {
 		t.Fatal("test premise broken: the claim did not pair")
 	}
 
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.FindPlugin("monedit").APIURL = stub.URL
 		return nil
 	}); err != nil {

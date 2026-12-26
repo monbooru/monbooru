@@ -13,7 +13,7 @@ import (
 
 func TestANameThatIsAnothersButForTheCaseIsRefused(t *testing.T) {
 	srv := pluginServer(t)
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Plugins = []config.PluginConfig{{Name: "Quality", Contract: 2, Manifest: `{"contract":2}`}}
 		c.Auth.Tokens = append(c.Auth.Tokens, apitoken.Token{ID: "n", Name: "Notes (paired)", Paired: "Notes"})
 		return nil
@@ -53,11 +53,11 @@ func TestOfTwoOffersWhoseNamesDifferByCaseOneIsApproved(t *testing.T) {
 		mustCode(t, offerAs(srv, `{"app":"`+name+`","url":"`+up.URL+`"}`), http.StatusOK)
 	}
 	var ids []string
-	for _, r := range srv.pairs.ListPending() {
+	for _, r := range srv.answer.Pairs.ListPending() {
 		ids = append(ids, r.ID)
 	}
-	srv.pairs.SetState(ids[0], pair.Approved)
-	srv.pairs.SetState(ids[1], pair.Approved)
+	srv.answer.Pairs.SetState(ids[0], pair.Approved)
+	srv.answer.Pairs.SetState(ids[1], pair.Approved)
 	if code, st := pairStatus(t, srv, ids[0]); code != http.StatusOK || st["token"] == "" {
 		t.Fatalf("the first = %d %v", code, st)
 	}

@@ -129,7 +129,7 @@ func TestTheServerGivesThePoolItsLocalWorker(t *testing.T) {
 	if names := workerNames(srv); !slices.Equal(names, []string{"local"}) {
 		t.Errorf("pool = %v, want the local worker", names)
 	}
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Tagger.LocalWorker = false
 		return nil
 	}); err != nil {

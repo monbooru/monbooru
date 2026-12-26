@@ -6,13 +6,14 @@ import (
 
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
 
 // others are galleries the job writes besides the active one.
 func (s *Server) startJob(w http.ResponseWriter, jobType string, others ...string) bool {
 	if err := s.jobs.Start(jobType, append([]string{s.activeGallery()}, others...)...); err != nil {
-		flashStatus(w, http.StatusConflict, "A job is already running.")
+		shell.FlashStatus(w, http.StatusConflict, "A job is already running.")
 		return false
 	}
 	return true
@@ -24,7 +25,7 @@ func (s *Server) startJob(w http.ResponseWriter, jobType string, others ...strin
 func (s *Server) reserveJob(w http.ResponseWriter) *jobs.Reservation {
 	res, err := s.jobs.Reserve()
 	if err != nil {
-		flashStatus(w, http.StatusConflict, "A job is already running.")
+		shell.FlashStatus(w, http.StatusConflict, "A job is already running.")
 		return nil
 	}
 	return res
@@ -56,7 +57,7 @@ func (s *Server) goJob(w http.ResponseWriter, jobType, started string, work func
 		return
 	}
 	s.goJobWork(jobType, work)
-	writeInlineFlash(w, "ok", started)
+	shell.WriteInlineFlash(w, "ok", started)
 }
 
 // No ids answers 202 with nothing started.

@@ -252,7 +252,7 @@ func (s *stalledWriter) Write(p []byte) (int, error) {
 func TestBatchDownload_StreamsWithoutTheGalleryLock(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "a.png", 10, 10)
-	csrf := srv.sessions.CSRFToken("anon")
+	csrf := srv.Sessions.CSRFToken("anon")
 	form := url.Values{"scope": {"selection"}, "ids": {idCSV(a)}, "_csrf": {csrf}}
 	req := httptest.NewRequest("POST", "/internal/batch-download", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

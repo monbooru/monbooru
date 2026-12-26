@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/worker"
@@ -130,7 +130,7 @@ func (p *Pool) Running(groups [][]string, only []string) func() {
 // NewPool keeps each worker's descriptions in dir; "" keeps them in memory.
 func NewPool(dir string) *Pool {
 	p := &Pool{dir: dir, httpClient: &http.Client{
-		Transport: peer.Direct,
+		Transport: link.Direct,
 		Timeout:   10 * time.Minute,
 		// A redirect would carry the frames, and the token behind a gateway, to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },

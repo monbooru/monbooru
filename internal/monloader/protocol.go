@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
@@ -138,7 +138,7 @@ func (l *Link) Teardown(remove func() error) error {
 	if err := remove(); err != nil {
 		return err
 	}
-	err := peer.NotifyTeardown(App, base, token)
+	err := link.NotifyTeardown(App, base, token)
 	if err != nil {
 		logx.Errorf("pairing: could not notify monloader of teardown: %v", err)
 	}

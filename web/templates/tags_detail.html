@@ -1,5 +1,5 @@
 {{define "tags_detail.html"}}
-{{template "layout_head_bare" .}}
+{{template "shell/layout_head_bare" .}}
 
 {{$kinds := .OriginKinds}}
 <div id="tag-detail-page" data-esc-back="{{if .BackURL}}{{.BackURL}}{{else}}/tags{{end}}">
@@ -474,5 +474,5 @@ function updateDetailColor(sel) {
 
 </script>
 
-{{template "layout_end" .}}
+{{template "shell/layout_end" .}}
 {{end}}

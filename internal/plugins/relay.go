@@ -9,7 +9,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -60,8 +61,9 @@ type PairScope struct {
 	B int64 `json:"b"`
 }
 
-// Fitting are the rows of ids whose file applies takes; fileTypes reads them.
-func Fitting(ids []int64, applies func(fileType string) bool, fileTypes func([]int64) (map[int64]string, error)) []int64 {
+// Fitting are the rows of ids whose media kind applies takes; fileTypes reads
+// their file types.
+func Fitting(ids []int64, applies func(kind string) bool, fileTypes func([]int64) (map[int64]string, error)) []int64 {
 	types, err := fileTypes(ids)
 	// A partial read knows nothing of the rows it never reached; dropping
 	// them would quietly shrink the scope.
@@ -71,7 +73,7 @@ func Fitting(ids []int64, applies func(fileType string) bool, fileTypes func([]i
 	}
 	return slices.DeleteFunc(ids, func(id int64) bool {
 		fileType, ok := types[id]
-		return !ok || !applies(fileType)
+		return !ok || !applies(models.MediaKind(fileType))
 	})
 }
 
@@ -92,7 +94,7 @@ func CallRelay(ctx context.Context, name, target, token string, payload RelayReq
 	defer func() { _ = resp.Body.Close() }()
 	var answer RelayAnswer
 	if err := json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 1<<16)).Decode(&answer); err != nil {
-		return RelayAnswer{}, peer.StatusError{Peer: name, Status: "an unreadable answer"}
+		return RelayAnswer{}, link.StatusError{Peer: name, Status: "an unreadable answer"}
 	}
 	return answer, nil
 }
@@ -109,14 +111,14 @@ func WithCeiling(ctx context.Context, level string) context.Context {
 }
 
 // call sends body, when there is one, as JSON, with the secret the plugin gave
-// monbooru. An answer outside 2xx is a peer.StatusError.
+// monbooru. An answer outside 2xx is a link.StatusError.
 func call(ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
-	return callWith(peer.Client, ctx, name, method, target, token, body)
+	return callWith(link.Client, ctx, name, method, target, token, body)
 }
 
 // streamClient has no limit on the whole of an answer: its caller has one on
 // the start, and the browser that reads the rest sets the pace.
-var streamClient = &http.Client{Transport: peer.Direct, CheckRedirect: peer.Client.CheckRedirect}
+var streamClient = &http.Client{Transport: link.Direct, CheckRedirect: link.Client.CheckRedirect}
 
 func callWith(client *http.Client, ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
 	resp, err := sendWith(client, ctx, method, target, token, body)
@@ -125,7 +127,7 @@ func callWith(client *http.Client, ctx context.Context, name, method, target, to
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		_ = resp.Body.Close()
-		return nil, peer.StatusError{Peer: name, Status: resp.Status}
+		return nil, link.StatusError{Peer: name, Status: resp.Status}
 	}
 	return resp, nil
 }

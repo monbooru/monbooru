@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 )
 
 type Probe struct {
-	Conn      string // "" until the first probe, then peer.ConnOK or ConnDown
+	Conn      string // "" until the first probe, then link.ConnOK or ConnDown
 	Version   string
 	CheckedAt time.Time
 	// Why is what the probe that found it down met.
@@ -126,7 +126,7 @@ func (p *Peers) SetProbe(name string, pr Probe) {
 }
 
 func (p *Peers) MarkDown(name string) {
-	p.SetProbe(name, Probe{Conn: peer.ConnDown, CheckedAt: time.Now()})
+	p.SetProbe(name, Probe{Conn: link.ConnDown, CheckedAt: time.Now()})
 }
 
 func (p *Peers) Stale(name string) bool {
@@ -143,7 +143,7 @@ func (p *Peers) Usable(pc config.PluginConfig) bool {
 	if pc.Paused {
 		return false
 	}
-	return p.ProbeSeed(pc.Name).Conn != peer.ConnDown
+	return p.ProbeSeed(pc.Name).Conn != link.ConnDown
 }
 
 func (p *Peers) Version(pc config.PluginConfig) string {
@@ -193,13 +193,13 @@ func (p *Peers) Check(ctx context.Context, c *config.Config, pc config.PluginCon
 		token = pc.PeerToken
 	}
 	run := p.Runs(pc.Name)
-	h, err := peer.HealthOf(ctx, pc.Name, base, token)
+	h, err := link.HealthOf(ctx, pc.Name, base, token)
 	if p.Runs(pc.Name) != run || p.Base(c, pc) != base {
 		return
 	}
-	probe := Probe{Conn: peer.ConnOK, Version: h.Version, CheckedAt: time.Now()}
+	probe := Probe{Conn: link.ConnOK, Version: h.Version, CheckedAt: time.Now()}
 	if err != nil {
-		probe.Conn, probe.Why = peer.ConnDown, p.Mask(pc.Name, faultText(err))
+		probe.Conn, probe.Why = link.ConnDown, p.Mask(pc.Name, faultText(err))
 	}
 	if pc.Contract >= 2 {
 		p.Note(pc.Name, "health", err)
@@ -225,7 +225,7 @@ func (p *Peers) Halt(name string) {
 
 // A plugin left running would offer to pair again a moment later and
 // undo the removal, so its pending offer goes after the stop.
-func (p *Peers) Retire(pairs *peer.Store, name string) {
+func (p *Peers) Retire(pairs *link.Store, name string) {
 	p.Halt(name)
 	pairs.DropPending(name)
 }
@@ -233,7 +233,7 @@ func (p *Peers) Retire(pairs *peer.Store, name string) {
 func (p *Peers) Teardown(name, base, token string) error {
 	p.endTasks(func(t *Task) bool { return t.Plugin == name })
 	p.ClearProbe(name)
-	notifyErr := p.MaskError(name, peer.NotifyTeardown(name, base, token), token)
+	notifyErr := p.MaskError(name, link.NotifyTeardown(name, base, token), token)
 	if notifyErr != nil {
 		logx.Warnf("pairing: could not notify %s of teardown: %v", name, notifyErr)
 	}

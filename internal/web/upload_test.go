@@ -40,13 +40,13 @@ func makeUploadReq(t *testing.T, srv *Server, files map[string][]byte, folder st
 	if folder != "" {
 		mustWriteField(t, mw, "folder", folder)
 	}
-	mustWriteField(t, mw, "_csrf", srv.sessions.CSRFToken("anon"))
+	mustWriteField(t, mw, "_csrf", srv.Sessions.CSRFToken("anon"))
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest("POST", "/upload", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	return req
 }
 
@@ -417,7 +417,7 @@ func TestCSRFMiddleware_RejectsMultipartWithoutHeader(t *testing.T) {
 	srv := newTestServer(t)
 	var body bytes.Buffer
 	mw := multipart.NewWriter(&body)
-	mustWriteField(t, mw, "_csrf", srv.sessions.CSRFToken("anon"))
+	mustWriteField(t, mw, "_csrf", srv.Sessions.CSRFToken("anon"))
 	mustWriteField(t, mw, "name", "newgal")
 	mustWriteField(t, mw, "gallery_path", t.TempDir())
 	if err := mw.Close(); err != nil {

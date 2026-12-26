@@ -337,7 +337,6 @@ function isDetailPage()     { return !!document.getElementById('detail-page'); }
 function isTagDetailPage()  { return !!document.getElementById('tag-detail-page'); }
 function isTagsPage()       { return !!document.getElementById('tags-page'); }
 function isCategoriesPage() { return !!document.getElementById('categories-page'); }
-function isSettingsPage()   { return !!document.getElementById('settings-page'); }
 function batchBarVisible()  { return !!document.querySelector('#batch-bar.visible'); }
 
 function activeSurfaces() {
@@ -353,11 +352,6 @@ function activeSurfaces() {
   if (document.getElementById('relations-session-page')) s.push('relations');
   if (document.getElementById('viewer-btn')) s.push('viewer');
   return s;
-}
-
-// AltGraph, which types \ [ ] ? on AZERTY and QWERTZ, reports as Ctrl+Alt on Windows.
-function chorded(e) {
-  return (e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState('AltGraph');
 }
 
 function handlePagesGridKey(e) {
@@ -2519,12 +2513,7 @@ var selectionStashMs = 300000;
 function activeGallery() {
   return (document.body && document.body.dataset.gallery) || '';
 }
-
-function pageHeaders() {
-  var headers = {'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-Token': getCSRFToken()};
-  if (activeGallery()) headers['X-Monbooru-Gallery'] = activeGallery();
-  return headers;
-}
+scopeHeaders['X-Monbooru-Gallery'] = activeGallery;
 
 // From the URL, not the box, which may hold an unsubmitted query. Sort
 // and page stay out so paging keeps the pick.
@@ -2781,17 +2770,6 @@ function submitPageJump(inputId) {
   window.location.href = u.toString();
 }
 
-document.addEventListener('click', function(e) {
-  if (!e.target.matches || !e.target.matches('#sidebar-toggle, #sidebar-rail')) return;
-  if (window.matchMedia('(max-width: 768px)').matches) {
-    const sidebar = document.getElementById('sidebar');
-    if (sidebar) sidebar.classList.toggle('open');
-    return;
-  }
-  const layout = document.getElementById('main-layout');
-  if (layout) setSidebarCollapsed(!layout.classList.contains('sidebar-collapsed'));
-});
-
 // Page 1: the page number in the URL indexes the listing at the old size.
 function setPageSize(size) {
   postForm('/internal/view-prefs', {page_size: size}, {
@@ -2815,21 +2793,6 @@ function setThumbSize(size) {
     b.setAttribute('aria-pressed', String(b.dataset.thumb === size));
   });
   postForm('/internal/view-prefs', {thumb: size});
-}
-
-function setSidebarCollapsed(collapsed) {
-  var layout = document.getElementById('main-layout');
-  if (!layout) return;
-  layout.classList.toggle('sidebar-collapsed', collapsed);
-  document.cookie = 'monbooru_sidebar=' + (collapsed ? 'collapsed' : '') +
-    '; path=/; max-age=' + (collapsed ? 31536000 : 0);
-  // A collapsed layout renders its lazy panels without a load trigger;
-  // this event fetches them.
-  if (!collapsed) htmx.trigger(document.body, 'sidebar-shown');
-}
-
-function revealSidebarFor(el) {
-  if (el && el.closest && el.closest('#sidebar')) setSidebarCollapsed(false);
 }
 
 // Each path is encoded once and the list joined with commas behind a
@@ -3741,62 +3704,6 @@ function confirmBatchSimple(prefix, endpoint, extraParams, failMsg, consumesScop
   });
 }
 
-// opts: method (POST), hx (sends HX-Request), okStatus (the one success
-// status), dialogId (closed on OK), onOK(res), flashId (gets the error
-// body), failMsg, onErr(text) (instead of the flash), catchMsg (the
-// network-failure text for the flash or onErr; with neither, the page
-// notice says the server did not answer), onDone (when the page notice
-// takes the answer).
-function postForm(url, params, opts) {
-  opts = opts || {};
-  var body = params instanceof URLSearchParams ? params : new URLSearchParams(params || {});
-  body.append('_csrf', getCSRFToken());
-  var headers = pageHeaders();
-  if (opts.hx) headers['HX-Request'] = 'true';
-  var flash = opts.flashId ? document.getElementById(opts.flashId) : null;
-  var p = fetch(url, {
-    method: opts.method || 'POST',
-    headers: headers,
-    body: body.toString()
-  }).then(function(res) {
-    if (sessionLost(res)) {
-      showLoginNotice();
-      if (opts.onDone) opts.onDone();
-      return;
-    }
-    if (res.status === 403 || (res.status === 409 && res.headers.get('X-Monbooru-Gallery'))) {
-      res.text().then(showPageNotice);
-      if (opts.onDone) opts.onDone();
-      return;
-    }
-    var ok = opts.okStatus ? res.status === opts.okStatus : res.ok;
-    if (ok) {
-      var dlg = opts.dialogId ? document.getElementById(opts.dialogId) : null;
-      if (dlg) dlg.close();
-      if (opts.onOK) opts.onOK(res);
-    } else {
-      res.text().then(function(t) {
-        if (opts.onErr) { opts.onErr(t); return; }
-        if (!flash) return;
-        if (!t) {
-          if (opts.failMsg) setFlashText(flash, 'err', opts.failMsg);
-          else flash.textContent = '';
-        } else if (/^text\/html/.test(res.headers.get('Content-Type') || '')) {
-          flash.innerHTML = t;
-        } else {
-          setFlashText(flash, 'err', t);
-        }
-      });
-    }
-  });
-  p.catch(function() {
-    var msg = opts.catchMsg || 'Request failed.';
-    if (flash) setFlashText(flash, 'err', msg);
-    else if (opts.onErr) opts.onErr(msg);
-    else showUnansweredNotice();
-  });
-}
-
 function mirrorJobSummary(flashId) {
   var status = document.getElementById('job-status');
   if (!status || !status.parentNode) return;
@@ -3953,21 +3860,6 @@ document.body.addEventListener('htmx:afterSettle', function(e) {
 document.addEventListener('DOMContentLoaded', function() {
   if (document.getElementById('image-tags')) captureInitialTags();
 });
-
-
-// The topbar wraps to several rows at narrow widths, so the drawer's top
-// comes from its measured height.
-(function () {
-  var root = document.documentElement;
-  function sync() {
-    var tb = document.getElementById('topbar');
-    if (!tb) return;
-    root.style.setProperty('--topbar-h', Math.round(tb.getBoundingClientRect().height) + 'px');
-  }
-  document.addEventListener('DOMContentLoaded', sync);
-  window.addEventListener('resize', sync);
-  window.addEventListener('load', sync);
-})();
 
 document.addEventListener('DOMContentLoaded', function() {
   if (!document.getElementById('pages-grid-page')) return;

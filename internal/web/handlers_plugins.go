@@ -6,15 +6,15 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
-	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/install"
 	"github.com/monbooru/monwire/pair"
@@ -26,7 +26,7 @@ type pluginRowView struct {
 	Version   string
 	Address   string
 	Conn      string
-	Buttons   []config.PluginButton
+	Buttons   []plugin.Button
 	TokenName string
 	Scopes    []string
 	Paused    bool
@@ -120,7 +120,7 @@ func (s *Server) pluginRows() []pluginRowView {
 	rows = append(rows, s.monloaderRow())
 	rows = append(rows, managed...)
 	rows = append(rows, paired...)
-	for _, req := range s.pairs.ListApproved() {
+	for _, req := range s.answer.Pairs.ListApproved() {
 		for i := range rows {
 			if rows[i].Name == req.App {
 				rows[i].Awaiting = true
@@ -182,7 +182,7 @@ func peerSummary(scopes []string, buttons int) []string {
 
 func peerConn(paused bool, probe string) string {
 	if paused {
-		return peer.ConnPaused
+		return link.ConnPaused
 	}
 	return cmp.Or(probe, "checking")
 }
@@ -235,37 +235,44 @@ func (s *Server) rowsKey() string {
 	return key
 }
 
+func revokeOf(a link.Auto) link.Revoke {
+	if a.Label != "" {
+		return link.Revoke{URL: "/settings/workers/" + a.Label + "/remove", Target: "tagger-workers", Confirm: "Remove the worker " + a.Label + "?", OK: "Remove",
+			Danger: a.Label + " must pair again before monbooru can tag with it."}
+	}
+	return link.Revoke{URL: "/settings/plugins/" + a.App + "/remove", Target: "plugin-rows", Confirm: "Revoke the " + a.App + " pairing?", OK: "Revoke",
+		Danger: a.App + " must pair again before it can call monbooru."}
+}
+
 // The answers carry the nav notice and the settings count too, so a
 // decision clears them at once rather than on the next job-status poll.
-func (s *Server) pairViewData() map[string]any {
+func (s *Server) pairViewData() link.Panel {
 	n := s.pairNotice()
 	n.OOB = true
-	data := map[string]any{
-		"Requests":   s.pendingOffers(),
-		"Paired":     s.rowsKey(),
-		"Notice":     n,
-		"PairKey":    n.Key(),
-		"AutoPaired": s.win.list(),
+	data := link.Panel{
+		ID: "plugin-pairing", Poll: "/internal/plugins/pairing", Toggle: "/settings/plugins/pair/window",
+		Hint:     "Approves monloader and workers automatically.",
+		Requests: s.pendingOffers(),
+		Paired:   s.rowsKey(),
+		Notice:   &n,
+		PairKey:  n.Key(),
 	}
-	if closes := s.win.closesAt(); !closes.IsZero() {
-		data["WindowSecs"] = int(time.Until(closes).Round(time.Second).Seconds())
-		data["WindowLeft"] = countdown(closes)
-	}
+	s.answer.Window.Fill(&data, revokeOf)
 	return data
 }
 
 // A worker's request waits in the Workers section, under its name;
 // the notice leads there when no other request waits.
-func (s *Server) pairNotice() webui.PairNotice {
-	n := webui.PairNotice{Href: "/settings#plugins"}
+func (s *Server) pairNotice() link.Notice {
+	n := link.Notice{Href: "/settings#plugins"}
 	workers := 0
-	for _, req := range s.pairs.ListPending() {
+	for _, req := range s.answer.Pairs.ListPending() {
 		name := req.App
 		if req.App == monwire.AppMonworker {
-			name = req.WorkerName()
+			name = req.Name()
 			workers++
 		}
-		n.Items = append(n.Items, webui.PairItem{App: name, Source: req.Source, Version: req.Version, Repair: req.Repair, ExpiresAt: req.ExpiresAt()})
+		n.Items = append(n.Items, link.Item{App: name, Source: req.Source, Version: req.Version, Repair: req.Repair, ExpiresAt: req.ExpiresAt()})
 	}
 	if workers > 0 && workers == len(n.Items) {
 		n.Href = "/settings#workers"
@@ -274,7 +281,7 @@ func (s *Server) pairNotice() webui.PairNotice {
 }
 
 type pendingOffer struct {
-	peer.Req
+	link.Offer
 	SessionNote bool
 	Asks        *plugins.Consent
 	About       string
@@ -285,9 +292,9 @@ type pendingOffer struct {
 // A managed plugin is a process on this box, which outranks a session
 // already. The offer's name is unauthenticated, so it counts as one only
 // from loopback.
-func (s *Server) pendingOffers() webui.PairRequests {
-	out := webui.PairRequests{Route: "/settings/plugins/pair", Target: "plugin-pairing", Extra: "Buttons"}
-	pending := s.pairs.ListPending()
+func (s *Server) pendingOffers() link.Requests {
+	out := link.Requests{Route: "/settings/plugins/pair", Target: "plugin-pairing", Extra: "Buttons"}
+	pending := s.answer.Pairs.ListPending()
 	if len(pending) == 0 {
 		return out
 	}
@@ -302,17 +309,17 @@ func (s *Server) pendingOffers() webui.PairRequests {
 		}
 		ip := net.ParseIP(req.Source)
 		local := managed[req.App] && ip != nil && ip.IsLoopback()
-		offer := pendingOffer{Req: req, SessionNote: req.OpenOutranksScopes() && !local}
+		offer := pendingOffer{Offer: req, SessionNote: req.OpenOutranksScopes() && !local}
 		if m, r := plugin.ParseJSON([]byte(req.Manifest)); req.Manifest != "" && r.Err() == nil {
 			asks := plugins.ConsentFor(m)
 			offer.Asks, offer.About, out.Extra = &asks, m.Description, "Asks for"
 			offer.Left = left[req.App]
 			offer.SessionNote = plugins.AsksOf(m).Pages && !slices.Contains(m.Grants, plugin.GrantWrite) && !local
 		}
-		out.Rows = append(out.Rows, webui.PairRow{
+		out.Rows = append(out.Rows, link.Row{
 			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,
 			Repair: req.Repair, ExpiresAt: req.ExpiresAt(),
-			Cell: s.renderHTML("pair_buttons_cell", offer),
+			Cell: s.RenderHTML("pair_buttons_cell", offer),
 		})
 	}
 	return out
@@ -320,49 +327,49 @@ func (s *Server) pendingOffers() webui.PairRequests {
 
 func (s *Server) pluginPairingFragment(w http.ResponseWriter, r *http.Request) {
 	data := s.pairViewData()
-	if r.URL.Query().Get("pair") == data["PairKey"] {
-		delete(data, "Notice")
+	if r.URL.Query().Get("pair") == data.PairKey {
+		data.Notice = nil
 	}
-	s.renderTemplate(w, "partials/plugin_pairing.html", data)
-	s.win.markSeen()
-	if r.URL.Query().Has("paired") && r.URL.Query().Get("paired") != data["Paired"] {
+	s.RenderTemplate(w, "link/panel", data)
+	s.answer.Window.MarkSeen()
+	if r.URL.Query().Has("paired") && r.URL.Query().Get("paired") != data.Paired {
 		s.renderPluginRows(w, r, true)
-		s.renderAuthTokensOOB(w, r)
+		s.RenderAuthTokensOOB(w, r)
 	}
 }
 
 func (s *Server) pluginPairDeny(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	req, _ := s.pairs.Get(r.PathValue("id"))
-	s.pairs.SetState(r.PathValue("id"), pair.Denied)
+	req, _ := s.answer.Pairs.Get(r.PathValue("id"))
+	s.answer.Pairs.SetState(r.PathValue("id"), pair.Denied)
 	if req.App == monwire.AppMonworker {
-		s.workerPairDecided(w, "ok", req.WorkerName()+" denied.")
+		s.workerPairDecided(w, "ok", req.Name()+" denied.")
 		return
 	}
-	s.renderTemplate(w, "partials/plugin_pairing.html", s.pairViewData())
-	writeActionFlash(w, "ok", cmp.Or(req.App, "Request")+" denied.")
+	s.RenderTemplate(w, "link/panel", s.pairViewData())
+	shell.WriteActionFlash(w, "ok", cmp.Or(req.App, "Request")+" denied.")
 }
 
 func (s *Server) pluginPairRemove(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
 	saveErr, notifyErr := s.removePeerPairing(r, name)
 	s.renderPluginRows(w, r, false)
-	s.renderAuthTokensOOB(w, r)
+	s.RenderAuthTokensOOB(w, r)
 	panel := s.pairViewData()
-	panel["OOB"] = true
-	s.renderTemplate(w, "partials/plugin_pairing.html", panel)
+	panel.OOB = true
+	s.RenderTemplate(w, "link/panel", panel)
 	switch {
 	case saveErr != nil:
-		writeActionFlash(w, "err", "Could not save: "+saveErr.Error())
+		shell.WriteActionFlash(w, "err", "Could not save: "+saveErr.Error())
 	case notifyErr != nil:
-		writeActionFlash(w, "warn", "Removed here, but could not reach "+name+" - remove the pairing there too.")
+		shell.WriteActionFlash(w, "warn", "Removed here, but could not reach "+name+" - remove the pairing there too.")
 	default:
-		writeActionFlash(w, "ok", name+" removed.")
+		shell.WriteActionFlash(w, "ok", name+" removed.")
 	}
 }
 
@@ -388,7 +395,7 @@ func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notif
 	if p, ok := s.effective(name); ok && p.Installed {
 		if p.Enabled {
 			saveErr = s.setPluginEnabled(name, false)
-			s.peers.Retire(s.pairs, name)
+			s.peers.Retire(s.answer.Pairs, name)
 		}
 		// A folder has no far end to clean up by hand, and the token is
 		// revoked either way, so a copy the plugin kept authenticates to
@@ -399,14 +406,14 @@ func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notif
 }
 
 func (s *Server) pluginPause(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
 	paused := r.FormValue("paused") == "1"
 	if err := s.setPluginPaused(name, paused); err != nil {
 		s.renderPluginRows(w, r, false)
-		writeActionFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	state := map[bool]string{true: "paused", false: "resumed"}[paused]
@@ -415,17 +422,17 @@ func (s *Server) pluginPause(w http.ResponseWriter, r *http.Request) {
 		go s.sendSettings(name)
 	}
 	s.renderPluginRows(w, r, false)
-	writeActionFlash(w, "ok", name+" "+state+".")
+	shell.WriteActionFlash(w, "ok", name+" "+state+".")
 }
 
 func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	p, ok := s.effective(r.PathValue("name"))
 	if ok && p.Installed && s.signed.Withdraws("plugins", p.Name) {
 		s.renderPluginRows(w, r, false)
-		writeActionFlash(w, "err", p.Name+" is "+install.ReasonWithdrawn+".")
+		shell.WriteActionFlash(w, "err", p.Name+" is "+install.ReasonWithdrawn+".")
 		return
 	}
 	if ok && p.Contract2() {
@@ -438,23 +445,23 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.caseTwin(p.Name); err != nil {
 		s.renderPluginRows(w, r, false)
-		writeActionFlash(w, "err", p.Name+" could not start: "+err.Error()+".")
+		shell.WriteActionFlash(w, "err", p.Name+" could not start: "+err.Error()+".")
 		return
 	}
 	s.dropApproval(p)
 	if err := s.setPluginEnabled(p.Name, true); err != nil {
 		s.renderPluginRows(w, r, false)
-		writeActionFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	s.peers.Run(p)
 	logx.Infof("plugins: started %s from %s", p.Name, session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
-	writeActionFlash(w, "ok", p.Name+" enabled.")
+	shell.WriteActionFlash(w, "ok", p.Name+" enabled.")
 }
 
 func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
@@ -473,14 +480,14 @@ func (s *Server) pluginStop(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
 	s.renderPluginRows(w, r, false)
 	if err != nil {
-		writeActionFlash(w, "err", name+" is stopped, but that could not be saved: "+err.Error()+".")
+		shell.WriteActionFlash(w, "err", name+" is stopped, but that could not be saved: "+err.Error()+".")
 		return
 	}
-	writeActionFlash(w, "ok", name+" disabled.")
+	shell.WriteActionFlash(w, "ok", name+" disabled.")
 }
 
 func (s *Server) setPluginEnabled(name string, enabled bool) error {
-	err := s.withConfig(func(c *config.Config) error {
+	err := s.WithConfig(func(c *config.Config) error {
 		plugins.SetEnabled(c, name, enabled)
 		return nil
 	})
@@ -492,7 +499,7 @@ func (s *Server) setPluginEnabled(name string, enabled bool) error {
 }
 
 func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bool) {
-	s.renderTemplate(w, "partials/plugin_rows.html", map[string]any{
+	s.RenderTemplate(w, "partials/plugin_rows.html", map[string]any{
 		"Rows": s.pluginRows(),
 		"OOB":  oob,
 	})
@@ -501,7 +508,7 @@ func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bo
 
 func (s *Server) setPluginPaused(name string, paused bool) error {
 	defer s.pluginsChanged()
-	return s.withConfig(func(c *config.Config) error {
+	return s.WithConfig(func(c *config.Config) error {
 		peer.SetPaused(c, name, paused)
 		return nil
 	})

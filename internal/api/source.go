@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 )
 
@@ -14,7 +15,7 @@ import (
 // other. No caller may name a source another plugin or an automation owns.
 func tagVia(w http.ResponseWriter, r *http.Request, via string, sources ...string) (string, bool) {
 	own := ""
-	if plugins.Contract2(plugins.TokenOf(r)) {
+	if plugins.Contract2(apitoken.Of(r)) {
 		own = plugins.Source(plugins.Of(r))
 		via = own
 	} else {

@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -34,8 +35,8 @@ func (s *Server) categoriesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.renderTemplate(w, "categories.html", categoriesData{
-		baseData:     s.base(r, "categories", "Categories - "+s.booruName()),
+	s.RenderTemplate(w, "categories.html", categoriesData{
+		baseData:     s.base(r, "categories", "Categories - "+s.AppName()),
 		Galleries:    s.galleryList(),
 		Categories:   cats,
 		DefaultOrder: defaultOrder,
@@ -59,7 +60,7 @@ func (s *Server) categoryColors() map[string]string {
 }
 
 func (s *Server) categoryCountHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -73,33 +74,33 @@ func (s *Server) categoryCountHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) removeCategoryImplicationsPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	edges, err := s.tagSvc().ImplicationsDeclaredIn(id)
 	if err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	s.removeImplicationsAndSweep(w, edges, nil)
 }
 
 func (s *Server) createCategoryPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.FormValue("name")
 	color := cmp.Or(r.FormValue("color"), "#888888")
 	if _, err := s.tagSvc().CreateCategory(name, color); err != nil {
-		externalErr(w, r, err.Error(), categoryStatus(err))
+		shell.ExternalErr(w, r, err.Error(), categoryStatus(err))
 		return
 	}
-	hxDone(w, r, "Category "+name+" created.", "/categories", "/categories")
+	shell.HXDone(w, r, "Category "+name+" created.", "/categories", "/categories")
 }
 
 func (s *Server) updateCategoryPatch(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -107,7 +108,7 @@ func (s *Server) updateCategoryPatch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logx.Warnf("update category %d color: %v", id, err)
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -117,18 +118,18 @@ func (s *Server) updateCategoryPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	// A refused colour still gets the stored row, so the inputs swap back.
 	if err != nil {
-		setFlashHeader(w, err.Error(), "err", nil)
+		shell.SetFlashHeader(w, err.Error(), "err", nil)
 	}
 	cat, err := s.tagSvc().GetCategory(id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	s.renderTemplate(w, "partials/category_row.html", cat)
+	s.RenderTemplate(w, "partials/category_row.html", cat)
 }
 
 func (s *Server) reorderCategoriesPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	var ids []int64
@@ -148,7 +149,7 @@ func (s *Server) reorderCategoriesPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteCategoryDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -165,7 +166,7 @@ func (s *Server) deleteCategoryDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), categoryStatus(err))
 		return
 	}
-	hxDone(w, r, "Category deleted.", "/tags", "/tags")
+	shell.HXDone(w, r, "Category deleted.", "/tags", "/tags")
 }
 
 func categoryStatus(err error) int {
@@ -186,17 +187,17 @@ func categoryStatus(err error) int {
 }
 
 func (s *Server) renameCategoryPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
-	newName, ok := requiredFormExternal(w, r, "name", "Name required.")
+	newName, ok := shell.RequiredFormExternal(w, r, "name", "Name required.")
 	if !ok {
 		return
 	}
 	if err := s.tagSvc().RenameCategory(id, newName); err != nil {
-		externalErr(w, r, err.Error(), categoryStatus(err))
+		shell.ExternalErr(w, r, err.Error(), categoryStatus(err))
 		return
 	}
-	hxDone(w, r, "Category renamed to "+newName+".", "/categories", "/categories")
+	shell.HXDone(w, r, "Category renamed to "+newName+".", "/categories", "/categories")
 }

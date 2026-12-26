@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
@@ -57,11 +57,11 @@ func TestEnqueueMetadataFetch(t *testing.T) {
 	})
 	err := refuse.EnqueueMetadataFetch(t.Context(), 7, "default", "https://d/1")
 
-	if !peer.IsStatusError(err) || !strings.Contains(err.Error(), App) {
+	if !link.IsStatusError(err) || !strings.Contains(err.Error(), App) {
 		t.Errorf("400 refusal = %v, want a status error naming monloader", err)
 	}
 	gone := NewLink(func() LinkConfig { return LinkConfig{APIURL: "http://127.0.0.1:0", Token: "peer-secret"} }, nil)
-	if err := gone.EnqueueMetadataFetch(t.Context(), 7, "default", "https://d/1"); err == nil || peer.IsStatusError(err) {
+	if err := gone.EnqueueMetadataFetch(t.Context(), 7, "default", "https://d/1"); err == nil || link.IsStatusError(err) {
 		t.Errorf("transport failure = %v, want a non-status error", err)
 	}
 }
@@ -102,7 +102,7 @@ func TestEnqueueMapsMonloadersRefusals(t *testing.T) {
 			switch {
 			case tc.want != nil && !errors.Is(err, tc.want):
 				t.Errorf("err = %v, want %v", err, tc.want)
-			case tc.wantRef && !peer.IsStatusError(err):
+			case tc.wantRef && !link.IsStatusError(err):
 				t.Errorf("err = %v, want a status error", err)
 			case tc.want == nil && !tc.wantRef && err != nil:
 				t.Errorf("err = %v, want none", err)
@@ -138,7 +138,7 @@ func TestPTRBatchLookupMapsMonloadersAnswers(t *testing.T) {
 		}
 	}
 	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
-	if _, err := l.ptrBatchLookup(t.Context(), "default", false, nil); !peer.IsStatusError(err) {
+	if _, err := l.ptrBatchLookup(t.Context(), "default", false, nil); !link.IsStatusError(err) {
 		t.Errorf("500: err = %v, want a status error", err)
 	}
 }
@@ -158,7 +158,7 @@ func TestPTRSpellingSearchReadsA405AsNoSearch(t *testing.T) {
 		}
 	}
 	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
-	if _, _, err := l.PTRSpellingSearch(t.Context(), "blue", "", 10); !peer.IsStatusError(err) {
+	if _, _, err := l.PTRSpellingSearch(t.Context(), "blue", "", 10); !link.IsStatusError(err) {
 		t.Errorf("500: err = %v, want a status error", err)
 	}
 }
@@ -169,7 +169,7 @@ func TestPTRSpellingSearchReadsOnlyNamespaceRequiredAsUnbounded(t *testing.T) {
 			httpx.WriteError(w, http.StatusBadRequest, code, "refused")
 		})
 		_, _, err := l.PTRSpellingSearch(t.Context(), "blue", loader.SearchContains, 10)
-		if errors.Is(err, ErrSearchUnbounded) != unbounded || !unbounded && !peer.IsStatusError(err) {
+		if errors.Is(err, ErrSearchUnbounded) != unbounded || !unbounded && !link.IsStatusError(err) {
 			t.Errorf("400 %q: err = %v, want unbounded %v or else a status error", code, err, unbounded)
 		}
 	}
@@ -178,7 +178,7 @@ func TestPTRSpellingSearchReadsOnlyNamespaceRequiredAsUnbounded(t *testing.T) {
 func TestPostJSONRefusalIsAStatusError(t *testing.T) {
 	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) })
 	_, err := l.PTRTagLookup(t.Context(), []string{"blue"})
-	if !peer.IsStatusError(err) || err.Error() != "monloader returned 500 Internal Server Error" {
+	if !link.IsStatusError(err) || err.Error() != "monloader returned 500 Internal Server Error" {
 		t.Errorf("err = %v, want a status error naming the status", err)
 	}
 }
@@ -209,15 +209,15 @@ func TestProbeReadsTheThreeLinkStates(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	if st := l.Probe(t.Context()); st.Conn != peer.ConnOK || st.Version != "v2" {
+	if st := l.Probe(t.Context()); st.Conn != link.ConnOK || st.Version != "v2" {
 		t.Errorf("answering link = %+v, want ok at v2", st)
 	}
 	queue = http.StatusUnauthorized
-	if st := l.Probe(t.Context()); st.Conn != peer.ConnRejected {
+	if st := l.Probe(t.Context()); st.Conn != link.ConnRejected {
 		t.Errorf("revoked token = %+v, want rejected", st)
 	}
 	down := NewLink(func() LinkConfig { return LinkConfig{APIURL: "http://127.0.0.1:1", Token: "t", Paired: true} }, nil)
-	if st := down.Probe(t.Context()); st.Conn != peer.ConnDown {
+	if st := down.Probe(t.Context()); st.Conn != link.ConnDown {
 		t.Errorf("unreachable link = %+v, want down", st)
 	}
 	paused := NewLink(func() LinkConfig { return LinkConfig{APIURL: "http://127.0.0.1:1", Paused: true, Paired: true} }, nil)
@@ -286,7 +286,7 @@ func TestProbeReadsAMonloaderWithNoTokensAsRejected(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	if st := l.Probe(t.Context()); st.Conn != peer.ConnRejected {
+	if st := l.Probe(t.Context()); st.Conn != link.ConnRejected {
 		t.Errorf("probe = %+v, want rejected", st)
 	}
 }
@@ -300,7 +300,7 @@ func TestAMonloaderAwaitingItsSetupReadsAsRejected(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"error":"monloader has not been set up yet","code":"setup_required"}`))
 	})
-	if st := l.Probe(t.Context()); st.Conn != peer.ConnRejected {
+	if st := l.Probe(t.Context()); st.Conn != link.ConnRejected {
 		t.Errorf("probe = %+v, want rejected", st)
 	}
 	_, err := l.enqueueHashLookup(t.Context(), 7, "default", "booru", "md5", "sha", false, false)
@@ -308,7 +308,7 @@ func TestAMonloaderAwaitingItsSetupReadsAsRejected(t *testing.T) {
 	_, tagsErr := l.PTRTagLookup(t.Context(), []string{"a"})
 	_, _, searchErr := l.PTRSpellingSearch(t.Context(), "a", "", 5)
 	for call, err := range map[string]error{"lookup": err, "batch PTR lookup": batchErr, "PTR tags": tagsErr, "spelling search": searchErr} {
-		if errors.Is(err, ErrPTRUnavailable) || !peer.IsStatusError(err) || !strings.Contains(err.Error(), "setup_required") {
+		if errors.Is(err, ErrPTRUnavailable) || !link.IsStatusError(err) || !strings.Contains(err.Error(), "setup_required") {
 			t.Errorf("%s err = %v, want the setup_required refusal, not the PTR", call, err)
 		}
 	}
@@ -325,7 +325,7 @@ func TestProbeKeepsTheAPIMismatchWhenTheTokenIsRejected(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	if st := l.Probe(t.Context()); st.Conn != peer.ConnRejected || st.Version != "v9" || st.APIMismatch == "" {
+	if st := l.Probe(t.Context()); st.Conn != link.ConnRejected || st.Version != "v9" || st.APIMismatch == "" {
 		t.Errorf("probe = %+v, want rejected at v9 with the api mismatch kept", st)
 	}
 }
@@ -382,7 +382,7 @@ func TestTheClientRefusesARedirectAndKeepsTheRefusalsCode(t *testing.T) {
 		}
 		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
 	})
-	if _, err := l.PTRTagLookup(t.Context(), []string{"a"}); !peer.IsStatusError(err) || followed {
+	if _, err := l.PTRTagLookup(t.Context(), []string{"a"}); !link.IsStatusError(err) || followed {
 		t.Errorf("redirect = %v, followed %v, want a status error and no second request", err, followed)
 	}
 
@@ -390,7 +390,7 @@ func TestTheClientRefusesARedirectAndKeepsTheRefusalsCode(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(monwire.Error{Error: "bad", Code: "invalid_request"})
 	})
-	var se peer.StatusError
+	var se link.StatusError
 	if _, err := coded.PTRTagLookup(t.Context(), []string{"a"}); !errors.As(err, &se) || se.Code != "invalid_request" {
 		t.Errorf("400 = %v, want its code kept", err)
 	}

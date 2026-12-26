@@ -85,7 +85,7 @@ func TestImplicationRoutes_RefuseWhileAJobHoldsTheLane(t *testing.T) {
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 		w := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(w, req)
 		if w.Code != http.StatusConflict {
@@ -273,7 +273,7 @@ func TestImplicationRoutes_NothingToPropagateKeepsThePreviousJobState(t *testing
 	wantIn(t, postForm(t, srv, "/tags/"+strconv.FormatInt(child.ID, 10)+"/implications", url.Values{"implied_id": {"p"}}).Body.String(), "cycle")
 	req := httptest.NewRequest("DELETE", "/tags/"+strconv.FormatInt(child.ID, 10)+"/implications/group", strings.NewReader(url.Values{"origin": {""}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 	wantIn(t, w.Body.String()+w.Header().Get("HX-Trigger"), "0 implications removed.")

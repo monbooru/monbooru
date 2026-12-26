@@ -16,6 +16,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 )
@@ -191,7 +192,7 @@ func (s *Server) tagsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The live search swaps the listing only: its input lives in the sidebar.
-	rowsOnly := isHTMXRequest(r) && r.Header.Get("HX-Trigger") == "tags-q-input"
+	rowsOnly := shell.IsHTMXRequest(r) && r.Header.Get("HX-Trigger") == "tags-q-input"
 	counts := s.tagsSidebarLoad(p.Type, !rowsOnly)
 	if counts.Err != nil {
 		http.Error(w, counts.Err.Error(), http.StatusInternalServerError)
@@ -216,7 +217,7 @@ func (s *Server) tagsHandler(w http.ResponseWriter, r *http.Request) {
 	pageLabels = append(pageLabels, counts.UsedBy...)
 
 	data := tagsPageData{
-		baseData:        s.base(r, "tags", "Tags - "+s.booruName()),
+		baseData:        s.base(r, "tags", "Tags - "+s.AppName()),
 		Tags:            tagList,
 		Categories:      cats,
 		Implications:    imps,
@@ -258,7 +259,7 @@ func (s *Server) tagsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.renderTemplate(w, "tags.html", data)
+	s.RenderTemplate(w, "tags.html", data)
 }
 
 type tagListingParams struct {
@@ -515,21 +516,21 @@ func withNote(msg, note string) string {
 }
 
 func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	fallback, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
 	if err != nil {
-		externalErr(w, r, "Invalid category.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "Invalid category.", http.StatusBadRequest)
 		return
 	}
 	tokens, err := splitTagTokens(r.FormValue("name"))
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if len(tokens) == 0 {
-		externalErr(w, r, "Name required.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "Name required.", http.StatusBadRequest)
 		return
 	}
 	var created, existing, refused, refusals, namespaces []string
@@ -560,7 +561,7 @@ func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
 		if len(tokens) > 1 {
 			refusals = refused
 		}
-		externalErr(w, r, strings.Join(refusals, "; "), http.StatusBadRequest)
+		shell.ExternalErr(w, r, strings.Join(refusals, "; "), http.StatusBadRequest)
 		return
 	}
 	var parts []string
@@ -576,7 +577,7 @@ func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
 	if len(refused) > 0 {
 		msg += " Refused " + strings.Join(refused, "; ") + "."
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/tags", http.StatusSeeOther)
 		return
 	}
@@ -585,7 +586,7 @@ func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
 	if len(refused) > 0 {
 		kind = "warn"
 	}
-	setFlashHeader(w, msg, kind, nil)
+	shell.SetFlashHeader(w, msg, kind, nil)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -598,23 +599,23 @@ func (s *Server) existingTagNote(typed string, catID int64, existing *models.Tag
 }
 
 func (s *Server) createAliasPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	canonInput := strings.TrimSpace(r.FormValue("canonical_id"))
 	catID, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
 	if err != nil {
-		externalErr(w, r, "Invalid category.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "Invalid category.", http.StatusBadRequest)
 		return
 	}
 	name, catID, ns, err := s.typedCategory(strings.TrimSpace(r.FormValue("name")), catID)
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
 	canon, msg := s.resolveCanonicalTagInput(canonInput, true)
 	if msg != "" {
-		externalErr(w, r, msg, http.StatusBadRequest)
+		shell.ExternalErr(w, r, msg, http.StatusBadRequest)
 		return
 	}
 
@@ -625,26 +626,26 @@ func (s *Server) createAliasPost(w http.ResponseWriter, r *http.Request) {
 		alias, err = s.tagSvc().CreateAliasToNewTag(name, catID, canon.name, canon.catID)
 	}
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	hxDone(w, r, withNote("Alias "+alias.Name+" created, resolving to "+s.qualifiedTagName(*alias.CanonicalTagID)+".", unknownPrefixNote(ns)), "/tags?type=alias&q="+url.QueryEscape(alias.Name), "/tags?type=alias")
+	shell.HXDone(w, r, withNote("Alias "+alias.Name+" created, resolving to "+s.qualifiedTagName(*alias.CanonicalTagID)+".", unknownPrefixNote(ns)), "/tags?type=alias&q="+url.QueryEscape(alias.Name), "/tags?type=alias")
 }
 
 func (s *Server) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
 	rawInput := strings.TrimSpace(r.FormValue("name"))
 	if rawInput == "" {
-		writeInlineFlash(w, "err", "Alias name is required.")
+		shell.WriteInlineFlash(w, "err", "Alias name is required.")
 		return
 	}
 	catTags, unknownCats, parseErrMsg := s.parseTagInput(rawInput)
 	if parseErrMsg != "" {
-		writeInlineFlash(w, "err", parseErrMsg)
+		shell.WriteInlineFlash(w, "err", parseErrMsg)
 		return
 	}
 
@@ -673,23 +674,23 @@ func (s *Server) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
 		if note := unknownCategoryNote(unknownCats); note != "" {
 			msg += " " + note + "."
 		}
-		hxDone(w, r, msg, "", fmt.Sprintf("/tags/%d", id))
+		shell.HXDone(w, r, msg, "", fmt.Sprintf("/tags/%d", id))
 	case added > 0:
-		writeInlineFlash(w, "err", "Added "+strconv.Itoa(added)+". Failed: "+strings.Join(failures, "; "))
+		shell.WriteInlineFlash(w, "err", "Added "+strconv.Itoa(added)+". Failed: "+strings.Join(failures, "; "))
 	default:
-		writeInlineFlash(w, "err", strings.Join(failures, "; "))
+		shell.WriteInlineFlash(w, "err", strings.Join(failures, "; "))
 	}
 }
 
 func (s *Server) removeTagAliasesDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	origin, stale := relationGroupFilter(r)
 	byCanonical, err := s.tagSvc().AliasesForTagIDs([]int64{id})
 	if err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	removed := 0
@@ -703,13 +704,13 @@ func (s *Server) removeTagAliasesDelete(w http.ResponseWriter, r *http.Request) 
 		}
 		removed++
 	}
-	setFlashHeader(w, strconv.Itoa(removed)+" "+webui.Plural(removed, "alias", "aliases")+" removed.", "ok",
+	shell.SetFlashHeader(w, strconv.Itoa(removed)+" "+webui.Plural(removed, "alias", "aliases")+" removed.", "ok",
 		map[string]any{"tag-relations-changed": ""})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) deleteTagHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -719,12 +720,12 @@ func (s *Server) deleteTagHandler(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, tags.ErrTagNotFound) {
 			msg = "Tag not found."
 		}
-		hxRefuse(w, r, http.StatusBadRequest, msg)
+		shell.HXRefuse(w, r, http.StatusBadRequest, msg)
 		return
 	}
 	// tag-relations-changed makes the tag page's PTR panel refetch its diff.
 	if tag != nil && tag.IsAlias {
-		setFlashHeader(w, "Alias removed.", "ok", map[string]any{"tag-relations-changed": ""})
+		shell.SetFlashHeader(w, "Alias removed.", "ok", map[string]any{"tag-relations-changed": ""})
 	} else {
 		w.Header().Set("HX-Trigger", "tag-relations-changed")
 	}
@@ -765,17 +766,17 @@ func (s *Server) renameCollisionOffer(id int64, name string, catID int64) string
 }
 
 func (s *Server) renameTagPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
-	newName, ok := requiredFormExternal(w, r, "name", "Name required.")
+	newName, ok := shell.RequiredFormExternal(w, r, "name", "Name required.")
 	if !ok {
 		return
 	}
 	t, err := s.tagSvc().GetTag(id)
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusNotFound)
+		shell.ExternalErr(w, r, err.Error(), http.StatusNotFound)
 		return
 	}
 	newName, catID, ns, err := s.typedCategory(newName, t.CategoryID)
@@ -794,13 +795,13 @@ func (s *Server) renameTagPost(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		var coll *tags.ErrCategoryCollision
-		if isHTMXRequest(r) && !t.IsAlias && (errors.Is(err, tags.ErrTagNameTaken) || errors.As(err, &coll)) {
+		if shell.IsHTMXRequest(r) && !t.IsAlias && (errors.Is(err, tags.ErrTagNameTaken) || errors.As(err, &coll)) {
 			if offer := s.renameCollisionOffer(id, tags.NormalizeTagName(newName), catID); offer != "" {
-				writeInlineFlashHTML(w, "err", html.EscapeString(err.Error())+" "+offer)
+				shell.WriteInlineFlashHTML(w, "err", html.EscapeString(err.Error())+" "+offer)
 				return
 			}
 		}
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
 	// HX-Refresh, not a redirect: the listing keeps its filters.
@@ -808,5 +809,5 @@ func (s *Server) renameTagPost(w http.ResponseWriter, r *http.Request) {
 	if catID != t.CategoryID {
 		label = s.qualifiedTagName(id)
 	}
-	hxDone(w, r, withNote("Renamed to "+label+".", unknownPrefixNote(ns)), "", "/tags")
+	shell.HXDone(w, r, withNote("Renamed to "+label+".", unknownPrefixNote(ns)), "", "/tags")
 }

@@ -1,33 +1,19 @@
-{{define "layout_head"}}
-<!DOCTYPE html>
-<html lang="en" data-app="monbooru">
-<head>
-{{template "partials/head.html" .}}
-  <script src="{{static "/static/shared/htmx.min.js"}}" defer></script>
-  <script src="{{static "/static/shared/base.js"}}" defer></script>
-  <script src="{{static "/static/main.js"}}" defer></script>
-</head>
-<body data-gallery="{{.ActiveGallery}}">
-  <div id="topbar">
-    <button id="sidebar-toggle" aria-label="Toggle sidebar">☰</button>
-    <a href="/" id="logo">
-      <img src="{{.BooruLogo}}" alt="" class="topbar-logo">
-      <span>{{wordmark .AppName}}</span>
-    </a>
-    <nav id="nav">
-      <a href="/" class="nav-images{{if and (eq .ActiveNav "gallery") (not .InboxNavActive)}} active{{end}}">Images</a>
+{{define "slot/body"}} data-gallery="{{.ActiveGallery}}"{{end}}
+
+{{define "slot/nav"}}<a href="/" class="nav-images{{if and (eq .ActiveNav "gallery") (not .InboxNavActive)}} active{{end}}">Images</a>
       <a id="inbox-nav" href="/?q=inbox:true" class="nav-inbox{{if .InboxNavActive}} active{{end}}">Inbox<span id="inbox-nav-count">{{if gt .InboxCount 0}} ({{.InboxCount}}){{end}}</span></a>
       <a href="/categories" class="nav-categories{{if eq .ActiveNav "categories"}} active{{end}}">Categories</a>
       <a href="/tags" class="nav-tags{{if eq .ActiveNav "tags"}} active{{end}}">Tags</a>
       <a href="/collections" class="nav-collections{{if eq .ActiveNav "collections"}} active{{end}}">Collections</a>
       <a href="/relations" class="nav-relations{{if eq .ActiveNav "relations"}} active{{end}}">Relations</a>
       {{range .PluginNav}}<a href="{{.Href}}" data-plugin="{{.Plugin}}" class="nav-plugin{{if .Named}} plugin-named{{end}}{{if .Why}} plugin-off{{end}}{{if eq $.ActiveNav .Href}} active{{end}}" title="{{or .Why (printf "from %s" .Plugin)}}">{{if .Named}}{{.Plugin}} {{end}}{{.Label}}</a>
-      {{end}}<a href="/settings" class="nav-settings{{if eq .ActiveNav "settings"}} active{{end}}">Settings</a>
-      {{template "webui/pair_notice" .PairNotice}}
-      {{template "partials/auto_pair_notice.html" .AutoPairNotice}}
-    </nav>
-    <div id="topbar-right">
-      <div id="job-status"
+      {{end}}{{end}}
+
+{{define "slot/nav_notices"}}
+      {{template "link/notice" .PairNotice}}
+      {{template "link/auto_notice" .AutoPairNotice}}{{end}}
+
+{{define "slot/topbar_right"}}<div id="job-status"
            hx-get="/internal/job/status"
            hx-trigger="load, every 2s"
            hx-swap="outerHTML"
@@ -40,36 +26,19 @@
             style="display:inline">
         <button type="submit" class="topbar-action" title="Look for files added, moved or deleted in the gallery folder (Y)">[⟳ sync]</button>
       </form>
-      {{end}}
-      {{if .AuthEnabled}}
-        {{template "webui/logout" .CSRFToken}}
-      {{end}}
-    </div>
-  </div>
-  {{if .Degraded}}
+      {{end}}{{end}}
+
+{{define "slot/banners"}}{{if .Degraded}}
   <div id="degraded-banner" class="degraded-banner">
     ⚠ Gallery path is unreadable - sync and watch are disabled. Check your configuration.
   </div>
   {{end}}
-  {{template "webui/page_notice"}}
-  <div id="plugin-notices" role="status"></div>
-  <div id="main-layout"{{if .SidebarCollapsed}} class="sidebar-collapsed"{{end}}>
-    <aside id="sidebar">
-{{end}}
+  {{end}}
 
-{{define "layout_head_bare"}}
-{{template "layout_head" .}}
-<div id="sidebar-inner"></div>
-{{template "layout_mid" .}}
-{{end}}
+{{define "slot/banners_end"}}
+  <div id="plugin-notices" role="status"></div>{{end}}
 
-{{define "layout_mid"}}
-    </aside>
-    <button id="sidebar-rail" type="button" aria-label="Toggle sidebar"></button>
-    <main id="content">
-{{end}}
-
-{{define "footer_version"}}<span id="footer-version"{{if .OOB}} hx-swap-oob="true"{{end}} title="page loaded in {{pageLoadMs .D.RequestStart}} ms"><a href="{{.D.RepoURL}}" target="_blank" rel="noopener">monbooru{{if .D.Build}} ({{.D.Build}}){{end}}</a> {{.D.Version}}</span>{{end}}
+{{define "footer_version"}}<span id="footer-version"{{if .OOB}} hx-swap-oob="true"{{end}} title="page loaded in {{pageLoadMs .D.RequestStart}} ms">{{template "shell/version_link" .D}}</span>{{end}}
 
 {{define "footer_hidden"}}<span id="footer-hidden" class="footer-hidden"{{if .OOB}} hx-swap-oob="true"{{end}}>{{with .N}}<span class="footer-sep-strong">::</span><span class="footer-hidden-n">{{.}} hidden<span class="footer-wide"> {{plural . "image" "images"}} in the current search</span></span>{{end}}</span>{{end}}
 
@@ -77,11 +46,7 @@
 <span id="footer-count-tags" hx-swap-oob="true">{{.TagCount}} tags</span>
 <span id="footer-count-collections" hx-swap-oob="true">{{.CollectionsCount}} collections</span>{{end}}
 
-{{define "layout_end"}}
-    </main>
-  </div>
-  <footer id="footer">
-    <div id="footer-left">
+{{define "slot/footer_left"}}
       {{with .Galleries}}{{if gt (len .) 1}}
       <button id="gallery-switch-btn" class="footer-gallery" type="button" title="Switch gallery"
               onclick="document.getElementById('gallery-switch-dialog').showModal()">[{{$.ActiveGallery}}]</button>
@@ -101,20 +66,12 @@
       <span class="footer-rating-label footer-wide">show up to:</span>
       {{$active := .ActiveRating}}{{range $i, $lv := .RatingLevels}}{{if $i}}<span class="footer-sep">·</span>{{end}}{{$title := printf "Hide images rated above %s (this browser only)" $lv.Label}}{{if eq $lv.Value "explicit"}}{{$title = "Show every rating (this browser only)"}}{{end}}{{if eq $lv.Value $active}}<span class="footer-rating-active" title="{{$title}}">[{{$lv.Label}}]</span>{{else}}<form hx-post="/internal/rating-ceiling?level={{$lv.Value}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){clearSelection();window.location.reload()}" style="display:inline"><button type="submit" class="footer-rating-link" title="{{$title}}">{{$lv.Label}}</button></form>{{end}}{{end}}
       {{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" false}}
-    </div>
-    <div id="footer-right">
-      {{template "footer_plugins" .FooterStates}}{{template "webui/peer_light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{template "webui/footer_links" .DocURL}}
-    </div>
-  </footer>
-  {{template "webui/confirm_dialog"}}
-  <dialog id="shortcuts-help">
-    <h3 class="dlg-title">Keyboard Shortcuts{{template "webui/dialog_x"}}</h3>
-    <div class="shortcuts-help-grid">
-      <section data-surface="anywhere">
-        <h4>Anywhere</h4>
-        <ul>
-          <li><kbd>?</kbd><span>Toggle this overlay</span></li>
-          <li data-when="#search-input, #sidebar-inner input[name=&#34;q&#34;]"><kbd>s</kbd><kbd>/</kbd><span>Focus search</span></li>
+    {{end}}
+
+{{define "slot/footer_right"}}
+      {{template "footer_plugins" .FooterStates}}{{template "link/light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{end}}
+
+{{define "slot/keys"}}<li data-when="#search-input, #sidebar-inner input[name=&#34;q&#34;]"><kbd>s</kbd><kbd>/</kbd><span>Focus search</span></li>
           <li><kbd>b</kbd><span>Show / hide sidebar</span></li>
           <li><kbd>Esc</kbd><span>Close dialog &middot; back</span></li>
           <li><kbd>g</kbd><kbd>g</kbd><span>Gallery</span></li>
@@ -123,16 +80,18 @@
           <li><kbd>g</kbd><kbd>c</kbd><kbd>o</kbd><span>Collections</span></li>
           <li><kbd>g</kbd><kbd>t</kbd><span>Tags</span></li>
           <li><kbd>g</kbd><kbd>r</kbd><span>Relations</span></li>
-          <li><kbd>g</kbd><kbd>s</kbd><span>Settings</span></li>
+          {{end}}
+
+{{define "slot/keys_end"}}
           <li data-when="form[hx-post=&#34;/internal/sync&#34;]"><kbd>Y</kbd><span>Sync gallery</span></li>
           <li><kbd>,</kbd><kbd>.</kbd><span>Rating ceiling switch</span></li>
           <li data-when="#gallery-switch-dialog"><kbd>\</kbd><span>Switch gallery</span></li>
           <li data-when=".pagination"><kbd>[</kbd><kbd>]</kbd><span>Previous / next page</span></li>
           <li data-when=".pagination"><kbd>G</kbd><span>Last page</span></li>
           <li data-when=".pagination"><kbd>p</kbd><span>Page-jump dialog</span></li>
-          <li data-when=".plugin-btn:not(:disabled, dialog *, details:not([open]) *, #plugin-batch-bar:not(.visible) *)"><kbd>x</kbd><kbd>1-9</kbd><span>Run Nth plugin</span></li>
-        </ul>
-      </section>
+          <li data-when=".plugin-btn:not(:disabled, dialog *, details:not([open]) *, #plugin-batch-bar:not(.visible) *)"><kbd>x</kbd><kbd>1-9</kbd><span>Run Nth plugin</span></li>{{end}}
+
+{{define "slot/shortcuts"}}
       <section data-surface="gallery">
         <h4>Gallery</h4>
         <ul>
@@ -266,13 +225,9 @@
           <li><kbd>n</kbd><span>Focus Add category</span></li>
           <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><span>Move the category whose &equiv; has focus</span></li>
         </ul>
-      </section>
-      <section data-surface="settings">
-        <h4>Settings page</h4>
-        <ul>
-          <li><kbd>1-9</kbd><kbd>0</kbd><span>Jump to section</span></li>
-        </ul>
-      </section>
+      </section>{{end}}
+
+{{define "slot/shortcuts_end"}}
       <section data-surface="reader">
         <h4>Manga reader</h4>
         <ul>
@@ -312,13 +267,12 @@
           <li><kbd>C</kbd><span>Open compare slider</span></li>
           <li><kbd>Esc</kbd><span>Back to Relations</span></li>
         </ul>
-      </section>
-    </div>
-    <div class="dialog-actions">
-      <button type="button" id="shortcuts-all" class="btn-link-accent">[all surfaces]</button>
-      <button type="button" onclick="document.getElementById('shortcuts-help').close()">Close</button>
-    </div>
-  </dialog>
+      </section>{{end}}
+
+{{define "slot/shortcuts_actions"}}<button type="button" id="shortcuts-all" class="btn-link-accent">[all surfaces]</button>
+      {{end}}
+
+{{define "slot/body_end"}}
   <dialog id="page-jump-dialog">
     <form id="page-jump-form" onsubmit="event.preventDefault(); submitPageJump();">
       <p class="dlg-title">Go to page (1–<span id="page-jump-total">1</span>){{template "webui/dialog_x"}}</p>
@@ -352,7 +306,4 @@
       <button type="button" onclick="document.getElementById('gallery-switch-dialog').close()">Cancel</button>
     </div>
   </dialog>
-  {{end}}{{end}}
-</body>
-</html>
-{{end}}
+  {{end}}{{end}}{{end}}

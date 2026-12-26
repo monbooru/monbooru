@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -44,20 +45,20 @@ func (s *Server) generateMangaCollection(w http.ResponseWriter, r *http.Request)
 // the files this job writes are not ingested twice. The snapshot holds:
 // switchGallery refuses while a job runs.
 func (s *Server) collectionJobPrologue(w http.ResponseWriter, r *http.Request) (name string, cx *library.Gallery, writeDir string, naming gallery.Naming, ok bool) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return "", nil, "", naming, false
 	}
 	name = strings.TrimSpace(r.FormValue("collection"))
 	if name == "" {
-		flashStatus(w, http.StatusBadRequest, "Collection label required.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Collection label required.")
 		return "", nil, "", naming, false
 	}
 	if utf8.RuneCountInString(name) > loader.MaxCollection {
-		flashStatus(w, http.StatusBadRequest, "Collection label too long.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Collection label too long.")
 		return "", nil, "", naming, false
 	}
 	if active := s.active(); active == nil || active.Degraded {
-		flashStatus(w, http.StatusServiceUnavailable, "Generation unavailable: gallery path is unreadable.")
+		shell.FlashStatus(w, http.StatusServiceUnavailable, "Generation unavailable: gallery path is unreadable.")
 		return "", nil, "", naming, false
 	}
 	if !s.startJob(w, models.JobTypeTag) {

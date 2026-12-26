@@ -80,7 +80,7 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 		t.Errorf("schedule = %+v, want the switches and time saved beside the table", got)
 	}
 
-	saved, err := config.LoadWithDefaults(srv.configPath, nil)
+	saved, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestGeneralSaveKeepsAnEnvPinnedKey(t *testing.T) {
 		t.Errorf("running max_file_size_mb = %d, want the environment's 300", got)
 	}
 	t.Setenv("MONBOORU_GALLERY_MAX_FILE_SIZE_MB", "")
-	saved, err := config.LoadWithDefaults(path, nil)
+	saved, err := config.File().Load(path, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,15 +160,15 @@ func newEnvPinnedServer(t *testing.T, env, value string, edit func(*config.Confi
 	file.Gallery.WatchEnabled = false
 	file.Server.BaseURL = "http://example.com"
 	edit(file)
-	if err := config.Save(file, path); err != nil {
+	if err := config.File().Save(file, path); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(env, value)
-	cfg, err := config.LoadWithDefaults(path, nil)
+	cfg, err := config.File().Load(path, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := NewServer(cfg, path, jobs.NewManager(), Desktop{})
+	srv, err := NewServer(persisted(cfg, path), path, jobs.NewManager(), testProfile, "")
 	if err != nil {
 		t.Fatal(err)
 	}

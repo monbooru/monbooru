@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 )
 
 const (
@@ -98,7 +98,7 @@ func (e VariantRefused) Unwrap() error { return e.Status }
 const refusalMax = 200
 
 func refusedCopy(name string, resp *http.Response) error {
-	status := peer.StatusError{Peer: name, Status: resp.Status}
+	status := link.StatusError{Peer: name, Status: resp.Status}
 	if kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); kind != "text/plain" {
 		return status
 	}

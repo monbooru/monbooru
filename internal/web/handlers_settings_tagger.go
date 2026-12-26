@@ -19,6 +19,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/booru"
@@ -239,16 +240,16 @@ type taggerGalleryRow struct {
 }
 
 func (s *Server) settingsTaggerPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 
 	newProvider := cmp.Or(strings.ToLower(strings.TrimSpace(r.FormValue("execution_provider"))), "cpu")
-	if s.envPinned("tagger.execution_provider") != "" {
+	if s.EnvPinned("tagger.execution_provider") != "" {
 		newProvider = s.executionProvider()
 	}
 	if !config.IsValidExecutionProvider(newProvider) {
-		writeInlineFlash(w, "err", "Invalid execution provider: "+newProvider)
+		shell.WriteInlineFlash(w, "err", "Invalid execution provider: "+newProvider)
 		return
 	}
 	set := func(c *config.Config) error {
@@ -271,38 +272,38 @@ func (s *Server) settingsTaggerPost(w http.ResponseWriter, r *http.Request) {
 	if newProvider != s.executionProvider() || s.local.restartsOn(next) {
 		res, err := s.jobs.Reserve()
 		if err != nil {
-			writeInlineFlash(w, "err", "A job is running; try again when it finishes.")
+			shell.WriteInlineFlash(w, "err", "A job is running; try again when it finishes.")
 			return
 		}
 		defer res.Release()
 	}
 
-	if err := s.withConfig(set); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+	if err := s.WithConfig(set); err != nil {
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: tagger updated (execution_provider=%s)", newProvider)
-	writeInlineFlash(w, "ok", "Saved.")
+	shell.WriteInlineFlash(w, "ok", "Saved.")
 }
 
 func (s *Server) settingsTaggerJobsPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	n, err := strconv.Atoi(r.FormValue("prepare_parallel"))
 	if err != nil || n < 0 {
-		writeInlineFlash(w, "err", "Images prepared at once must be 0 or more.")
+		shell.WriteInlineFlash(w, "err", "Images prepared at once must be 0 or more.")
 		return
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		c.Tagger.PrepareParallel = n
 		return nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: tagger jobs updated (prepare_parallel=%d)", n)
-	writeInlineFlash(w, "ok", "Saved.")
+	shell.WriteInlineFlash(w, "ok", "Saved.")
 }
 
 var (
@@ -320,7 +321,7 @@ func (s *Server) settingsTaggerDisablePost(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) updateTagger(name string, mutate func(*config.TaggerInstance)) error {
-	return s.withConfig(func(c *config.Config) error {
+	return s.WithConfig(func(c *config.Config) error {
 		if i := slices.IndexFunc(c.Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == name }); i >= 0 {
 			mutate(&c.Tagger.Taggers[i])
 		} else {
@@ -339,13 +340,13 @@ func (s *Server) applyTaggerEnabled(w http.ResponseWriter, name string, enabled 
 		return
 	}
 	if enabled && s.signed.Withdraws("taggers", name) {
-		writeInlineFlash(w, "err", name+" is "+install.ReasonWithdrawn+".")
+		shell.WriteInlineFlash(w, "err", name+" is "+install.ReasonWithdrawn+".")
 		return
 	}
 	if err := s.updateTagger(name, func(t *config.TaggerInstance) {
 		t.Enabled = enabled
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	verb := "enabled"
@@ -353,8 +354,8 @@ func (s *Server) applyTaggerEnabled(w http.ResponseWriter, name string, enabled 
 		verb = "disabled"
 	}
 	logx.Infof("settings: tagger %q %s", name, verb)
-	setSettingsChanged(w, "", taggerBlocks...)
-	writeInlineFlash(w, "ok", "Tagger "+name+" "+verb+".")
+	shell.SetSettingsChanged(w, "", taggerBlocks...)
+	shell.WriteInlineFlash(w, "ok", "Tagger "+name+" "+verb+".")
 }
 
 func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request) {
@@ -388,7 +389,7 @@ func (s *Server) settingsTaggerConfigGet(w http.ResponseWriter, r *http.Request)
 		"OverlayErr": overlayErr,
 	}
 	maps.Copy(data, export)
-	s.renderTemplate(w, "partials/tagger_config_dialog.html", data)
+	s.RenderTemplate(w, "partials/tagger_config_dialog.html", data)
 }
 
 // One rule per line, as a rule set's file writes them.
@@ -549,7 +550,7 @@ func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst
 	views, err := tagger.BrowseLabels(s.dataPath(), name, catIDs)
 	custom := len(tagger.OverlayDispatchRules(s.dataPath(), name))
 	if err != nil {
-		s.renderTemplate(w, "partials/tagger_labels_rows.html", map[string]any{
+		s.RenderTemplate(w, "partials/tagger_labels_rows.html", map[string]any{
 			"Name":        name,
 			"CustomRules": custom,
 			"Err":         "Cannot read the labels: " + err.Error(),
@@ -598,7 +599,7 @@ func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst
 			Set:         v.Set,
 		})
 	}
-	s.renderTemplate(w, "partials/tagger_labels_rows.html", map[string]any{
+	s.RenderTemplate(w, "partials/tagger_labels_rows.html", map[string]any{
 		"Name":        name,
 		"Rows":        rows,
 		"More":        more,
@@ -684,7 +685,7 @@ func (s *Server) settingsTaggerMappingPost(w http.ResponseWriter, r *http.Reques
 	}
 	if errMsg := s.applyMappingRule(name, r); errMsg != "" {
 		w.Header().Set("HX-Retarget", "#flash-tagger-config-"+name)
-		writeInlineFlash(w, "err", errMsg)
+		shell.WriteInlineFlash(w, "err", errMsg)
 		return
 	}
 	s.writeMappingsChanged(w, r, name, "")
@@ -694,18 +695,18 @@ func (s *Server) writeMappingsChanged(w http.ResponseWriter, r *http.Request, na
 	inst, ok := s.resolveTaggerInstance(name)
 	if !ok {
 		w.Header().Set("HX-Retarget", "#flash-tagger-config-"+name)
-		writeInlineFlash(w, "err", "Tagger "+name+" is not installed any more.")
+		shell.WriteInlineFlash(w, "err", "Tagger "+name+" is not installed any more.")
 		return
 	}
-	writeFlashOOB(w, "flash-tagger-config-"+name, "", "")
-	writeFlashOOB(w, "flash-tagger-import-"+name, "", msg)
+	shell.WriteFlashOOB(w, "flash-tagger-config-"+name, "", "")
+	shell.WriteFlashOOB(w, "flash-tagger-import-"+name, "", msg)
 	s.renderTaggerLabels(w, r, inst)
 	export, _ := taggerExport(s.dataPath(), inst)
 	export["OOB"], export["MLShare"] = true, s.monloaderShare()
-	s.renderTemplate(w, "tagger_export_panel", export)
+	s.RenderTemplate(w, "tagger_export_panel", export)
 	summary := taggerConfigSummary(inst, len(s.galleries()), len(tagger.OverlayDispatchRules(s.dataPath(), name)))
 	_, _ = fmt.Fprintf(w, `<span id="tagger-config-summary-%s" class="field-hint" hx-swap-oob="true">%s</span>`, name, html.EscapeString(summary))
-	s.renderTemplate(w, "tagger_reset_button", map[string]any{"Name": name, "Differs": taggerDiffersFromStock(inst, s.dataPath(), catalogEntryByName(inst.Name)), "OOB": true})
+	s.RenderTemplate(w, "tagger_reset_button", map[string]any{"Name": name, "Differs": taggerDiffersFromStock(inst, s.dataPath(), catalogEntryByName(inst.Name)), "OOB": true})
 }
 
 func (s *Server) settingsTaggerImportPost(w http.ResponseWriter, r *http.Request) {
@@ -716,7 +717,7 @@ func (s *Server) settingsTaggerImportPost(w http.ResponseWriter, r *http.Request
 	msg, errMsg := s.importRuleSet(name, r.FormValue("rule_set"))
 	if errMsg != "" {
 		w.Header().Set("HX-Retarget", "#flash-tagger-import-"+name)
-		writeInlineFlash(w, "err", errMsg)
+		shell.WriteInlineFlash(w, "err", errMsg)
 		return
 	}
 	w.Header().Set("HX-Trigger-After-Swap", "tagger-rules-imported")
@@ -833,12 +834,12 @@ func (s *Server) settingsTaggerConfigPost(w http.ResponseWriter, r *http.Request
 	}
 	global, overrides, topK, disabled, errMsg := parseThresholdForm(r)
 	if errMsg != "" {
-		writeInlineFlash(w, "err", errMsg)
+		shell.WriteInlineFlash(w, "err", errMsg)
 		return
 	}
 	if r.FormValue("rule_source") != "" {
 		if errMsg := s.applyMappingRule(name, r); errMsg != "" {
-			writeInlineFlash(w, "err", errMsg)
+			shell.WriteInlineFlash(w, "err", errMsg)
 			return
 		}
 	}
@@ -858,13 +859,13 @@ func (s *Server) settingsTaggerConfigPost(w http.ResponseWriter, r *http.Request
 		t.DisabledCategories = disabled
 		t.Galleries = galleries
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: tagger %q config updated (global=%.2f, %d threshold overrides, %d top-K overrides, %d disabled, all_galleries=%t)",
 		name, global, len(overrides), len(topK), len(disabled), galleries == nil)
-	setSettingsChanged(w, "tagger-config-"+name, taggerBlocks...)
-	writeActionFlash(w, "ok", "Tagger "+name+" configuration saved.")
+	shell.SetSettingsChanged(w, "tagger-config-"+name, taggerBlocks...)
+	shell.WriteActionFlash(w, "ok", "Tagger "+name+" configuration saved.")
 }
 
 func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request) {
@@ -880,18 +881,18 @@ func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request)
 		t.DisabledCategories = defaults.DisabledCategories
 		t.Galleries = nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	overlay := tagger.OverlayPath(s.dataPath(), name)
 	if err := os.Remove(overlay); err != nil && !os.IsNotExist(err) {
 		logx.Warnf("reset tagger %q: remove %q: %v", name, overlay, err)
-		writeInlineFlash(w, "err", "Reset saved but could not delete dispatch.json: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Reset saved but could not delete dispatch.json: "+err.Error())
 		return
 	}
 	logx.Infof("settings: tagger %q reset to stock", name)
-	setSettingsChanged(w, "", taggerBlocks...)
-	writeInlineFlash(w, "ok", "Tagger "+name+" reset to stock.")
+	shell.SetSettingsChanged(w, "", taggerBlocks...)
+	shell.WriteInlineFlash(w, "ok", "Tagger "+name+" reset to stock.")
 }
 
 // Through discovery: a tagger a worker holds may have no entry yet, and
@@ -1041,7 +1042,7 @@ func (s *Server) reconcileTaggers() {
 		return
 	}
 	var said []string
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		said = nil
 		for i, t := range c.Tagger.Taggers {
 			if gone(t) {
@@ -1105,8 +1106,8 @@ func (s *Server) settingsTaggerDeletePost(w http.ResponseWriter, r *http.Request
 	} else {
 		logx.Infof("settings: tagger %q deleted from %s", name, on)
 	}
-	setSettingsChanged(w, "model-delete-"+name, modelBlocks...)
-	writeActionFlash(w, "ok", msg)
+	shell.SetSettingsChanged(w, "model-delete-"+name, modelBlocks...)
+	shell.WriteActionFlash(w, "ok", msg)
 }
 
 func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, err error) {
@@ -1131,7 +1132,7 @@ func (s *Server) deleteRefused(w http.ResponseWriter, name, on, version string, 
 	if !errors.As(err, &ir) {
 		logx.Warnf("settings: delete %q from %s: %v", name, on, err)
 	}
-	writeInlineFlash(w, "err", msg)
+	shell.WriteInlineFlash(w, "err", msg)
 }
 
 func isDir(path string) bool {

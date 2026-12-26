@@ -1,7 +1,7 @@
 {{define "gallery.html"}}
-{{template "layout_head" .}}
+{{template "shell/layout_head" .}}
 {{template "partials/tag_sidebar.html" .}}
-{{template "layout_mid" .}}
+{{template "shell/layout_mid" .}}
 
 <div id="gallery-header">
   <form id="search-form" hx-get="/" hx-target="#gallery-grid" hx-push-url="true" hx-swap="innerHTML">
@@ -719,5 +719,5 @@ if (!window.galleryPageWired) {
 }
 </script>
 
-{{template "layout_end" .}}
+{{template "shell/layout_end" .}}
 {{end}}

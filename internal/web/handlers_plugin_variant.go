@@ -12,6 +12,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
@@ -62,7 +63,7 @@ func (s *Server) planVariant(w http.ResponseWriter, r *http.Request) (variantPla
 	s.set.RLock()
 	defer s.set.RUnlock()
 	active := s.activeGallery()
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return variantPlan{}, false
 	}
 	if page := cmp.Or(r.FormValue("gallery"), active); page != active {

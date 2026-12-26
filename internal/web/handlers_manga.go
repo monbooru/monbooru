@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -56,12 +57,12 @@ func resumePage(img *models.Image) int {
 func (s *Server) loadMangaImage(w http.ResponseWriter, r *http.Request) (*models.Image, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return nil, false
 	}
 	img, err := loadImage(r.Context(), s.db(), id)
 	if err != nil || img.FileType != models.FileTypeCBZ || img.PageCount == nil || *img.PageCount < 1 {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return nil, false
 	}
 	return img, true
@@ -100,7 +101,7 @@ func (s *Server) readerHandler(w http.ResponseWriter, r *http.Request) {
 	backQS, backKVQS := back.ReaderQS(backToPages)
 
 	data := readerData{
-		baseData:    s.base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Reader - "+s.booruName()),
+		baseData:    s.base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Reader - "+s.AppName()),
 		Image:       *img,
 		Page:        page,
 		PageCount:   pageCount,
@@ -109,7 +110,7 @@ func (s *Server) readerHandler(w http.ResponseWriter, r *http.Request) {
 		BackKVQS:    backKVQS,
 		BackToPages: backToPages,
 	}
-	s.renderTemplate(w, "reader.html", data)
+	s.RenderTemplate(w, "reader.html", data)
 }
 
 // A write on GET is safe: prefetch fetches page bytes, never this render.
@@ -135,7 +136,7 @@ func (s *Server) pagesGridHandler(w http.ResponseWriter, r *http.Request) {
 	// false: the grid's back link goes to the detail page, not to itself.
 	backQS, backKVQS := back.ReaderQS(false)
 	_, imageTags, _ := s.tagSvc().GetImageTags(img.ID)
-	base := s.base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Pages - "+s.booruName())
+	base := s.base(r, "gallery", filepath.Base(img.CanonicalPath)+" - Pages - "+s.AppName())
 	data := pagesGridData{
 		baseData:     base,
 		Image:        *img,
@@ -147,7 +148,7 @@ func (s *Server) pagesGridHandler(w http.ResponseWriter, r *http.Request) {
 		BackQS:       backQS,
 		BackKVQS:     backKVQS,
 	}
-	s.renderTemplate(w, "pages.html", data)
+	s.RenderTemplate(w, "pages.html", data)
 }
 
 // Idempotent: a second extract lands on the row already holding the bytes.
@@ -158,7 +159,7 @@ func (s *Server) extractMangaPage(w http.ResponseWriter, r *http.Request) {
 	}
 	n, err := strconv.Atoi(r.PathValue("n"))
 	if err != nil || n < 1 || n > *img.PageCount {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 	fail := func(stage string, err error) {
@@ -182,7 +183,7 @@ func (s *Server) extractMangaPage(w http.ResponseWriter, r *http.Request) {
 		fail("extract", err)
 		return
 	}
-	hxRedirect(w, r, fmt.Sprintf("/images/%d", pageID))
+	shell.HXRedirect(w, r, fmt.Sprintf("/images/%d", pageID))
 }
 
 func loadMangaMeta(ctx context.Context, database *db.DB, imageID int64) *models.MangaMetadata {

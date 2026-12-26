@@ -8,6 +8,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 	wiresend "github.com/monbooru/monwire/send"
@@ -67,7 +68,7 @@ func (s *Server) folderPickerTree(w http.ResponseWriter, r *http.Request) (webui
 	tree, err := cx.FolderTreeUnder(resolveCeiling(r, cx))
 	if err != nil {
 		logx.Errorf("folder picker: %v", err)
-		hxRefuse(w, r, http.StatusInternalServerError, "The folder list failed.")
+		shell.HXRefuse(w, r, http.StatusInternalServerError, "The folder list failed.")
 		return p, nil, false
 	}
 	return p, tree, true
@@ -98,7 +99,7 @@ func (s *Server) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	s.renderTemplate(w, "webui/folder_picker_rows", lv)
+	s.RenderTemplate(w, "webui/folder_picker_rows", lv)
 }
 
 func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
@@ -111,7 +112,7 @@ func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
 	for i, n := range found {
 		rows[i] = webui.FolderRowOf(folderEntry(api.FolderOf(n)), "")
 	}
-	s.renderTemplate(w, "webui/folder_picker_suggest", rows)
+	s.RenderTemplate(w, "webui/folder_picker_suggest", rows)
 }
 
 func folderEntry(f wiresend.Folder) webui.FolderEntry {

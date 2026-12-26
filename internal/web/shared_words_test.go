@@ -16,10 +16,6 @@ var sharedWordAliases = []string{
 	"monloader.StateAlreadyExists",
 	"monloader.StateCanceled",
 	"monloader.StateHashNotFound",
-	"peer.ConnDown",
-	"peer.ConnOK",
-	"peer.ConnPaused",
-	"peer.ConnRejected",
 	"plugins.Contract",
 }
 

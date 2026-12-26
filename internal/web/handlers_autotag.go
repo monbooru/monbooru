@@ -16,6 +16,7 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -67,7 +68,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, total+1<<20)
 	}
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeInlineFlash(w, "err", "Upload too large or invalid.")
+		shell.WriteInlineFlash(w, "err", "Upload too large or invalid.")
 		return
 	}
 	cx, destDir, naming, ok := s.uploadTarget(w, r, cfg)
@@ -178,7 +179,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	case failed > 0 || oversized > 0:
 		kind = "warn"
 	}
-	writeInlineFlashHTML(w, kind, msg.String())
+	shell.WriteInlineFlashHTML(w, kind, msg.String())
 	_, _ = w.Write([]byte(inboxOOB))
 }
 
@@ -192,7 +193,7 @@ func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *confi
 	}
 	cx = s.active()
 	if cx == nil || cx.Degraded {
-		flashStatus(w, http.StatusServiceUnavailable, "Upload unavailable: gallery path is unreadable.")
+		shell.FlashStatus(w, http.StatusServiceUnavailable, "Upload unavailable: gallery path is unreadable.")
 		return nil, "", naming, false
 	}
 	folderInput, naming := gallery.ReceivedNaming(cx.Name,
@@ -200,12 +201,12 @@ func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *confi
 		strings.TrimSpace(cfg.Gallery.DefaultUploadFolder),
 		strings.TrimSpace(cfg.Gallery.DefaultUploadName))
 	if len(r.MultipartForm.File["files"]) == 0 {
-		writeInlineFlash(w, "err", "No files selected.")
+		shell.WriteInlineFlash(w, "err", "No files selected.")
 		return nil, "", naming, false
 	}
 	destDir, err := cx.Boundary().ResolveSubdir(folderInput)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return nil, "", naming, false
 	}
 	return cx, destDir, naming, true
@@ -306,24 +307,24 @@ func withoutUnnamedOnDemand(only []string, selected []tagger.TaggerStatus) []tag
 func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	if !tagger.IsAvailable(cfg) {
-		flashStatus(w, http.StatusServiceUnavailable, "Auto-tagging not available: "+tagger.UnavailableReason(cfg)+".")
+		shell.FlashStatus(w, http.StatusServiceUnavailable, "Auto-tagging not available: "+tagger.UnavailableReason(cfg)+".")
 		return
 	}
 
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	taggerName := strings.TrimSpace(r.FormValue("tagger_name"))
 
 	selected, selErr := tagger.SelectForGallery(cfg, s.activeGallery(), taggerName)
 	if selErr != nil {
-		flashStatus(w, http.StatusBadRequest, selErr.Error())
+		shell.FlashStatus(w, http.StatusBadRequest, selErr.Error())
 		return
 	}
 
 	only := slices.Compact(slices.Sorted(slices.Values(r.Form["workers"])))
 	if msg := jobWorkersRefusal(only, selected); msg != "" {
-		flashStatus(w, http.StatusBadRequest, msg)
+		shell.FlashStatus(w, http.StatusBadRequest, msg)
 		return
 	}
 
@@ -332,20 +333,20 @@ func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(ids) == 0 {
-		flashStatus(w, http.StatusBadRequest, "No images to tag.")
+		shell.FlashStatus(w, http.StatusBadRequest, "No images to tag.")
 		return
 	}
 
 	if err := s.jobs.Start(models.JobTypeAutotag); err != nil {
-		flashStatus(w, http.StatusConflict, "A job is already running.")
+		shell.FlashStatus(w, http.StatusConflict, "A job is already running.")
 		return
 	}
 	s.jobs.Update(0, len(ids), "loading models…")
 
 	s.spawnAutoTagJob(ids, selected, 0, only)
 
-	if isHTMXRequest(r) {
-		setFlashHeader(w, fmt.Sprintf("Auto-tagging started for %d image%s.", len(ids), webui.Plural(len(ids), "", "s")), "ok", nil)
+	if shell.IsHTMXRequest(r) {
+		shell.SetFlashHeader(w, fmt.Sprintf("Auto-tagging started for %d image%s.", len(ids), webui.Plural(len(ids), "", "s")), "ok", nil)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -356,11 +357,11 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	if !tagger.IsAvailable(cfg) {
 		reason := tagger.UnavailableReason(cfg)
-		hxErr(w, r, "Auto-tagging not available: "+reason+".", "auto-tagging not available: "+reason, http.StatusServiceUnavailable)
+		shell.HXErr(w, r, "Auto-tagging not available: "+reason+".", "auto-tagging not available: "+reason, http.StatusServiceUnavailable)
 		return
 	}
 
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -368,7 +369,7 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 
 	selected, selErr := tagger.SelectForGallery(cfg, s.activeGallery(), taggerName)
 	if selErr != nil {
-		externalErr(w, r, selErr.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, selErr.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -377,20 +378,20 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 		selected = withoutUnnamedOnDemand(only, selected)
 	}
 	if msg := jobWorkersRefusal(only, selected); msg != "" {
-		externalErr(w, r, msg, http.StatusBadRequest)
+		shell.ExternalErr(w, r, msg, http.StatusBadRequest)
 		return
 	}
 
 	if err := s.jobs.Start(models.JobTypeAutotag); err != nil {
-		hxErr(w, r, "A job is already running.", "job already running", http.StatusConflict)
+		shell.HXErr(w, r, "A job is already running.", "job already running", http.StatusConflict)
 		return
 	}
 	s.jobs.Update(0, 1, "loading models…")
 
 	s.spawnAutoTagJob([]int64{id}, selected, id, only)
 
-	if isHTMXRequest(r) {
-		setFlashHeader(w, "Auto-tagging started for this image.", "ok", nil)
+	if shell.IsHTMXRequest(r) {
+		shell.SetFlashHeader(w, "Auto-tagging started for this image.", "ok", nil)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}

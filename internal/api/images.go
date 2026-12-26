@@ -39,6 +39,7 @@ import (
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
@@ -88,7 +89,7 @@ func linkFirstSource(g *library.Gallery, source, derivative int64) {
 }
 
 func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
-	if plugins.Contract2(plugins.TokenOf(r)) {
+	if plugins.Contract2(apitoken.Of(r)) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "enrich writes under a site's source, and a plugin's tags go under its own: POST /images/{id}/tags")
 		return
 	}
@@ -1468,7 +1469,7 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 			"`tags`, `items` or `remove` is required and must contain at least one name")
 		return
 	}
-	if len(body.Remove) > 0 && !plugins.Contract2(plugins.TokenOf(r)) {
+	if len(body.Remove) > 0 && !plugins.Contract2(apitoken.Of(r)) {
 		httpx.WriteError(w, http.StatusForbidden, "no_plugin", "`remove` takes off a contract 2 plugin's own tags: DELETE /images/{id}/tags takes off any")
 		return
 	}

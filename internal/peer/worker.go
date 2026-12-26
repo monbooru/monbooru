@@ -1,38 +1,22 @@
 package peer
 
 import (
-	"cmp"
 	"slices"
-	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monwire"
 )
 
-// A worker pairs as app monworker with its name as the label; its token
-// is paired under WorkerKey, one per name, and carries no scope: it lets
-// the worker remove its own pairing and nothing else.
-func WorkerKey(label string) string { return monwire.AppMonworker + ":" + label }
+// A worker pairs as monworker with its name as the label; its token
+// carries no scope: it lets the worker remove its own pairing and nothing
+// else.
+func WorkerKey(label string) string { return link.Key(monwire.AppMonworker, label) }
 
-func WorkerLabel(paired string) (string, bool) {
-	name, ok := strings.CutPrefix(paired, monwire.AppMonworker+":")
-	if !ok {
-		return "", false
-	}
-	return name, true
-}
+func WorkerLabel(paired string) (string, bool) { return link.Label(monwire.AppMonworker, paired) }
 
-func (r Req) Paired() string {
-	if r.App == monwire.AppMonworker {
-		return WorkerKey(r.WorkerName())
-	}
-	return r.App
-}
-
-func (r Req) WorkerName() string { return cmp.Or(r.Label, monwire.AppMonworker) }
-
-func grantWorker(c *config.Config, req Req, url string) {
-	name := req.WorkerName()
+func grantWorker(c *config.Config, req link.Offer, url string) {
+	name := req.Name()
 	w := config.WorkerConfig{Name: name, URL: url, Token: req.PeerToken}
 	if old := FindWorker(c, name); old != nil {
 		w.OnDemand, w.GatewayToken = old.OnDemand, old.GatewayToken

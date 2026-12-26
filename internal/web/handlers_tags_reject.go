@@ -8,26 +8,27 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	fallback, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
 	if err != nil {
-		externalErr(w, r, "Invalid category.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "Invalid category.", http.StatusBadRequest)
 		return
 	}
 	tokens, err := splitTagTokens(r.FormValue("name"))
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
 	if len(tokens) == 0 {
-		externalErr(w, r, "Name required.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "Name required.", http.StatusBadRequest)
 		return
 	}
 	var rejected, refused, namespaces []string
@@ -51,7 +52,7 @@ func (s *Server) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
 		refused = append(refused, token+": "+err.Error())
 	}
 	if len(rejected) == 0 {
-		externalErr(w, r, strings.Join(refused, "; "), http.StatusBadRequest)
+		shell.ExternalErr(w, r, strings.Join(refused, "; "), http.StatusBadRequest)
 		return
 	}
 	msg := "Rejected " + rejected[0] + "."
@@ -62,7 +63,7 @@ func (s *Server) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
 	if len(refused) > 0 {
 		msg += " Refused " + strings.Join(refused, "; ") + "."
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/tags?type=rejected", http.StatusSeeOther)
 		return
 	}
@@ -70,13 +71,13 @@ func (s *Server) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
 	if len(refused) > 0 {
 		kind = "warn"
 	}
-	setFlashHeader(w, msg, kind, nil)
+	shell.SetFlashHeader(w, msg, kind, nil)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) rejectTagPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -89,16 +90,16 @@ func (s *Server) rejectTagPost(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, tags.ErrTagNotFound) {
 			msg = "Tag not found."
 		}
-		hxRefuse(w, r, http.StatusBadRequest, msg)
+		shell.HXRefuse(w, r, http.StatusBadRequest, msg)
 		return
 	}
-	setFlashHeader(w, "Rejected "+tag.Name+".", "ok",
+	shell.SetFlashHeader(w, "Rejected "+tag.Name+".", "ok",
 		map[string]any{"tag-relations-changed": ""})
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) unrejectTagPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -111,14 +112,14 @@ func (s *Server) unrejectTagPost(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, tags.ErrTagNotFound) {
 			msg = "Tag not found."
 		}
-		flashHeaderErr(w, http.StatusBadRequest, msg)
+		shell.FlashHeaderErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/tags/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
 	}
-	setFlashHeader(w, tag.Name+" is a tag again.", "ok", nil)
+	shell.SetFlashHeader(w, tag.Name+" is a tag again.", "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
@@ -117,20 +118,20 @@ func booruKeyValid(auth appconfig.Auth, gallery, key string) bool {
 
 type booruHandler func(http.ResponseWriter, *http.Request, *library.Gallery)
 
-func (h *Handler) mountBooru(mux *http.ServeMux) {
+func (h *Handler) mountBooru(rt *shell.Routes) {
 	const at = "GET " + BooruPrefix + "{gallery}/{key}/"
-	mux.HandleFunc(at+"posts.json", h.booru(h.booruPosts))
-	mux.HandleFunc(at+"posts/{post}", h.booru(h.booruPost))
-	mux.HandleFunc(at+"counts/posts.json", h.booru(h.booruCount))
-	mux.HandleFunc(at+"autocomplete.json", h.booru(booruAutocomplete))
-	mux.HandleFunc(at+"tags.json", h.booru(booruTags))
-	mux.HandleFunc(at+"notes.json", h.booru(h.booruNotes))
-	mux.HandleFunc(at+"file/{name}", h.booruFile("file", booruReady(fileOf)))
-	mux.HandleFunc(at+"sample/{name}", h.booruFile("sample", booruSampleOf))
-	mux.HandleFunc(at+"mid/{name}", h.booruFile("mid", booruMidOf))
-	mux.HandleFunc(at+"thumb/{name}", h.booruFile("thumb", booruReady(thumbnailOf)))
-	mux.HandleFunc(at+"favicon.ico", h.booru(h.booruFavicon))
-	mux.HandleFunc(at+"{rest...}", h.booru(booruEmpty))
+	rt.Free(at+"posts.json", h.booru(h.booruPosts))
+	rt.Free(at+"posts/{post}", h.booru(h.booruPost))
+	rt.Free(at+"counts/posts.json", h.booru(h.booruCount))
+	rt.Free(at+"autocomplete.json", h.booru(booruAutocomplete))
+	rt.Free(at+"tags.json", h.booru(booruTags))
+	rt.Free(at+"notes.json", h.booru(h.booruNotes))
+	rt.Free(at+"file/{name}", h.booruFile("file", booruReady(fileOf)))
+	rt.Free(at+"sample/{name}", h.booruFile("sample", booruSampleOf))
+	rt.Free(at+"mid/{name}", h.booruFile("mid", booruMidOf))
+	rt.Free(at+"thumb/{name}", h.booruFile("thumb", booruReady(thumbnailOf)))
+	rt.Free(at+"favicon.ico", h.booru(h.booruFavicon))
+	rt.Free(at+"{rest...}", h.booru(booruEmpty))
 }
 
 // An app looks for the site's icon beside its address; it gets the one the

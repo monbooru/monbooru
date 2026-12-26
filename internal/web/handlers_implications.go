@@ -11,16 +11,17 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) implicationsDialogHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, fmt.Sprintf("/tags/%d", id), http.StatusSeeOther)
 		return
 	}
@@ -43,7 +44,7 @@ func (s *Server) implicationsDialogHandler(w http.ResponseWriter, r *http.Reques
 		"Implications": imps,
 		"OriginKinds":  s.originKinds(labels),
 	}
-	s.renderTemplate(w, "partials/implications_dialog.html", data)
+	s.RenderTemplate(w, "partials/implications_dialog.html", data)
 }
 
 // A nil res means the response is written; otherwise the caller holds the
@@ -52,12 +53,12 @@ func (s *Server) implicationsDialogHandler(w http.ResponseWriter, r *http.Reques
 func (s *Server) declareImplications(w http.ResponseWriter, r *http.Request, field string, edge func(tagID int64) (parent, implied int64)) (added int, edges []models.Implication, failures []string, res *jobs.Reservation) {
 	raw := strings.TrimSpace(r.FormValue(field))
 	if raw == "" {
-		writeInlineFlash(w, "err", "Tag name is required.")
+		shell.WriteInlineFlash(w, "err", "Tag name is required.")
 		return 0, nil, nil, nil
 	}
 	tokens, err := splitTagTokens(raw)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return 0, nil, nil, nil
 	}
 	if res = s.reserveJob(w); res == nil {
@@ -109,19 +110,19 @@ func writeImplicationFailures(w http.ResponseWriter, added, declared int, failur
 	case len(failures) == 0 && added > 0:
 		return false
 	case len(failures) == 0 && declared == 1:
-		writeInlineFlash(w, "ok", "Already declared; re-applying it.")
+		shell.WriteInlineFlash(w, "ok", "Already declared; re-applying it.")
 	case len(failures) == 0:
-		writeInlineFlash(w, "ok", "Already declared; re-applying them.")
+		shell.WriteInlineFlash(w, "ok", "Already declared; re-applying them.")
 	case added > 0:
-		writeInlineFlash(w, "err", "Added "+strconv.Itoa(added)+". Failed: "+strings.Join(failures, "; "))
+		shell.WriteInlineFlash(w, "err", "Added "+strconv.Itoa(added)+". Failed: "+strings.Join(failures, "; "))
 	default:
-		writeInlineFlash(w, "err", strings.Join(failures, "; "))
+		shell.WriteInlineFlash(w, "err", strings.Join(failures, "; "))
 	}
 	return true
 }
 
 func (s *Server) addImplicationPost(w http.ResponseWriter, r *http.Request) {
-	parentID, ok := idAndForm(w, r)
+	parentID, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -132,7 +133,7 @@ func (s *Server) addImplicationPost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.propagateDeclared(res, edges, "add")
 	if added > 0 {
-		setFlashHeader(w, implicationsAddedMsg(added), "ok", map[string]any{"implication-added": ""})
+		shell.SetFlashHeader(w, implicationsAddedMsg(added), "ok", map[string]any{"implication-added": ""})
 	}
 	if !writeImplicationFailures(w, added, len(edges), failures) {
 		w.WriteHeader(http.StatusNoContent)
@@ -140,7 +141,7 @@ func (s *Server) addImplicationPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) addImpliedByPost(w http.ResponseWriter, r *http.Request) {
-	impliedID, ok := idAndForm(w, r)
+	impliedID, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -151,16 +152,16 @@ func (s *Server) addImpliedByPost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.propagateDeclared(res, edges, "add")
 	if !writeImplicationFailures(w, added, len(edges), failures) {
-		hxDone(w, r, implicationsAddedMsg(added), "", fmt.Sprintf("/tags/%d", impliedID))
+		shell.HXDone(w, r, implicationsAddedMsg(added), "", fmt.Sprintf("/tags/%d", impliedID))
 	}
 }
 
 func (s *Server) removeImplicationDelete(w http.ResponseWriter, r *http.Request) {
-	parentID, ok := pathInt64(w, r, "id")
+	parentID, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
-	impliedID, ok := pathInt64(w, r, "impliedID")
+	impliedID, ok := shell.PathInt64(w, r, "impliedID")
 	if !ok {
 		return
 	}
@@ -172,11 +173,11 @@ func (s *Server) removeImplicationDelete(w http.ResponseWriter, r *http.Request)
 	}
 	defer res.Release()
 	if err := s.tagSvc().RemoveImplication(parentID, impliedID); err != nil {
-		flashHeaderErr(w, http.StatusBadRequest, err.Error())
+		shell.FlashHeaderErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.propagateDeclared(res, []models.Implication{{ParentID: parentID, ImpliedID: impliedID}}, "remove")
-	setFlashHeader(w, "Implication removed.", "ok",
+	shell.SetFlashHeader(w, "Implication removed.", "ok",
 		map[string]any{"tag-relations-changed": ""})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -192,14 +193,14 @@ func (s *Server) removeImpliedByDelete(w http.ResponseWriter, r *http.Request) {
 // One sweep job for the group: a job per edge would be refused after the
 // first and leave implied rows behind.
 func (s *Server) removeImplicationGroup(w http.ResponseWriter, r *http.Request, list func(int64) ([]models.Implication, error)) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	origin, stale := relationGroupFilter(r)
 	edges, err := list(id)
 	if err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	edges = slices.DeleteFunc(edges, func(im models.Implication) bool { return im.Origin != origin || im.Stale != stale })
@@ -223,7 +224,7 @@ func (s *Server) removeImplicationsAndSweep(w http.ResponseWriter, edges []model
 	if len(removed) > 0 && s.startReserved(res, models.JobTypeTag) {
 		s.goJobWork(models.JobTypeTag, func(context.Context) { s.runImplicationGroupSweep(removed) })
 	}
-	setFlashHeader(w, fmt.Sprintf("%d implication%s removed.", len(removed), webui.Plural(len(removed), "", "s")), "ok", extras)
+	shell.SetFlashHeader(w, fmt.Sprintf("%d implication%s removed.", len(removed), webui.Plural(len(removed), "", "s")), "ok", extras)
 	w.WriteHeader(http.StatusNoContent)
 }
 

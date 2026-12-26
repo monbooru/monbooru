@@ -43,7 +43,7 @@ func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
 	if !srv.cfg.Monloader.AllowInstall {
 		t.Error("pairing again over a standing pairing cleared the switch")
 	}
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		peer.Revoke(c, "monloader")
 		return nil
 	}); err != nil {
@@ -140,7 +140,7 @@ func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
 		srv := newTestServer(t)
 		if desktop {
 			isolateDesktopHome(t)
-			srv.desktop = true
+			srv.Desktop = true
 			srv.cfg.SetupDone = true
 			isolateDesktopApp(t, srv)
 		}

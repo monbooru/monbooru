@@ -186,7 +186,7 @@ func namePath(dir, base string) string {
 }
 
 func (s *Server) renderNamePreview(w http.ResponseWriter, caption, note string, rows []namePreviewRow, more bool) {
-	s.renderTemplate(w, "partials/name_preview.html", map[string]any{
+	s.RenderTemplate(w, "partials/name_preview.html", map[string]any{
 		"Caption":  caption,
 		"Note":     note,
 		"Rows":     rows,
@@ -196,7 +196,7 @@ func (s *Server) renderNamePreview(w http.ResponseWriter, caption, note string, 
 }
 
 func (s *Server) renderNamePreviewError(w http.ResponseWriter, field, msg string) {
-	s.renderTemplate(w, "partials/name_preview.html", map[string]any{
+	s.RenderTemplate(w, "partials/name_preview.html", map[string]any{
 		"Field": field,
 		"Error": msg,
 	})

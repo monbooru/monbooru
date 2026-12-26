@@ -1,7 +1,6 @@
 package plugins
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/monbooru/monbooru/internal/peer"
@@ -9,21 +8,9 @@ import (
 	"github.com/monbooru/monwire"
 )
 
-type tokenKey struct{}
-
-func WithToken(r *http.Request, t *apitoken.Token) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), tokenKey{}, t))
-}
-
-// TokenOf is the token that authorized an API request, or nil.
-func TokenOf(r *http.Request) *apitoken.Token {
-	t, _ := r.Context().Value(tokenKey{}).(*apitoken.Token)
-	return t
-}
-
 // Of names the plugin whose token authorized the request, or "".
 func Of(r *http.Request) string {
-	if t := TokenOf(r); t != nil && isPlugin(*t) {
+	if t := apitoken.Of(r); t != nil && isPlugin(*t) {
 		return t.Paired
 	}
 	return ""

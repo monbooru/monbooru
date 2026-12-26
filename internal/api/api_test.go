@@ -43,6 +43,8 @@ import (
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/theme"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
 )
@@ -77,9 +79,22 @@ type testEnv struct {
 
 func newBareEnv(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *library.Gallery)) http.Handler {
 	t.Helper()
-	mux := http.NewServeMux()
-	newBareHandler(t, cfgMu, mutate).Mount(mux)
-	return mux
+	return mount(t, newBareHandler(t, cfgMu, mutate))
+}
+
+func mount(t *testing.T, h *Handler) *shell.Routes {
+	t.Helper()
+	g := Guard(h.cfg)
+	g.Tokens = func() apitoken.List { return h.cfg().Auth.Tokens }
+	srv := shell.New(shell.Options[config.Config]{
+		App: "monbooru", Settings: config.File(), Conf: config.File().Provider(config.Default()),
+		Themes: shell.Themes{Builtin: []theme.Theme{{Name: "dark", Builtin: true}}},
+		API:    g,
+	})
+	t.Cleanup(srv.EndWaits)
+	rt := srv.NewRoutes()
+	h.Mount(rt)
+	return rt
 }
 
 func newBareHandler(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *library.Gallery)) *Handler {
@@ -212,8 +227,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	g := testGallery(cfg.DefaultGallery, database)
 	g.GalleryPath, g.ThumbnailsPath, g.Bounds = galleryDir, thumbDir, bounds
 	h := New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), fixedResolver(g), "v-test")
-	raw := http.NewServeMux()
-	h.Mount(raw)
+	raw := mount(t, h)
 	mux := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "" {
 			r.Header.Set("Authorization", "Bearer "+testAPIToken)
@@ -264,8 +278,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 	serve := func(resolver ResolverFunc, target, header string) *httptest.ResponseRecorder {
 		cfg := config.Default()
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "test", Name: "test", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
-		mux := http.NewServeMux()
-		New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), resolver, "v-test").Mount(mux)
+		mux := mount(t, New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), resolver, "v-test"))
 		req := httptest.NewRequest("GET", target, nil)
 		req.Header.Set("Authorization", "Bearer "+testAPIToken)
 		if header != "" {
@@ -1543,10 +1556,9 @@ func TestEnrichImage_AdoptsLegacyOriginByURL(t *testing.T) {
 func TestFetchStatusReport_RecordsOutcome(t *testing.T) {
 	var gotID int64
 	var gotState, gotMsg string
-	mux := http.NewServeMux()
-	newBareHandler(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := mount(t, newBareHandler(t, nil, func(cfg *config.Config, _ *library.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
-	}).WithFetchStatus(func(_ string, id int64, state, msg string) { gotID, gotState, gotMsg = id, state, msg }).Mount(mux)
+	}).WithFetchStatus(func(_ string, id int64, state, msg string) { gotID, gotState, gotMsg = id, state, msg }))
 
 	body, _ := json.Marshal(map[string]any{"state": "unsupported_url", "message": "no extractor"})
 	req := httptest.NewRequest("POST", "/api/v1/images/42/fetch-status", bytes.NewReader(body))

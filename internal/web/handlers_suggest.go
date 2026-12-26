@@ -31,7 +31,7 @@ func tagSuggestItems(ts []models.Tag) []webui.SuggestItem {
 
 // attr and onclick become HTMLAttr unescaped: only ever pass constants.
 func (s *Server) renderSuggestList(w http.ResponseWriter, attr, onclick string, items []webui.SuggestItem) {
-	s.renderTemplate(w, "webui/suggest_list", webui.SuggestList{
+	s.RenderTemplate(w, "webui/suggest_list", webui.SuggestList{
 		Attr:    template.HTMLAttr(attr),
 		OnClick: template.HTMLAttr(onclick),
 		Items:   items,
@@ -281,7 +281,7 @@ func (s *Server) tagSuggest(w http.ResponseWriter, r *http.Request) {
 	}
 	tags.QualifySuggestions(suggestions, catName, ambiguous)
 
-	s.renderTemplate(w, "webui/suggest_list", webui.TagSuggestList(tagSuggestItems(suggestions)))
+	s.RenderTemplate(w, "webui/suggest_list", webui.TagSuggestList(tagSuggestItems(suggestions)))
 }
 
 // Beyond this the id list outgrows what a batch POST can usefully carry.

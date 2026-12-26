@@ -13,6 +13,8 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	internalweb "github.com/monbooru/monbooru/internal/web"
 	"github.com/monbooru/moncore/app"
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
 )
@@ -22,7 +24,7 @@ func main() { app.Run(describe()) }
 func describe() *app.App[config.Config] {
 	return &app.App[config.Config]{
 		Name:           appName,
-		Build:          app.Build{Version: internalweb.Version, Package: internalweb.Package},
+		Build:          app.Build{Version: internalweb.Version, Package: internalweb.Package, Variant: internalweb.Variant},
 		DefaultDesktop: defaultDesktop == "true",
 		Port:           monwire.PortMonbooru,
 		Commands: []app.Command{{
@@ -47,9 +49,9 @@ func loaded(st *app.Start, cfg *config.Config) {
 		cfg.Server.BindAddress, len(cfg.Galleries), cfg.DefaultGallery, cfg.Paths.ModelPath, cfg.Log.Level)
 }
 
-func serve(st *app.Start, cfg *config.Config) (*app.Running, error) {
-	profile := internalweb.Desktop{Active: st.Desktop, LogDir: st.Layout.LogDir}
-	srv, err := internalweb.NewServer(cfg, st.ConfigPath, jobs.NewManager(), profile)
+func serve(st *app.Start, conf *appconfig.Provider[config.Config]) (*app.Running, error) {
+	profile := shell.Desktop{Active: st.Desktop, LogDir: st.Layout.LogDir}
+	srv, err := internalweb.NewServer(conf, st.ConfigPath, jobs.NewManager(), profile, st.Build.Label())
 	if err != nil {
 		if st.Fresh && st.Container {
 			logx.Warnf("monbooru wrote %s with default settings meant for the docker image.", st.ConfigPath)

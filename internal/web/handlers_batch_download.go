@@ -16,6 +16,7 @@ import (
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -72,7 +73,7 @@ func (s *Server) planDownload(w http.ResponseWriter, r *http.Request) (*activeDo
 		return nil, nil, false
 	}
 	if len(plan.rows) == 0 {
-		flashStatus(w, http.StatusBadRequest, "Nothing to download: every file in the scope is missing on disk.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Nothing to download: every file in the scope is missing on disk.")
 		return nil, nil, false
 	}
 	progress := &activeDownload{Name: plan.zipName, Files: len(plan.rows), Bytes: plan.bytes}
@@ -80,19 +81,19 @@ func (s *Server) planDownload(w http.ResponseWriter, r *http.Request) (*activeDo
 	if err := s.nameDownload(plan, r.FormValue("tags") == "1"); err != nil {
 		s.downloads.remove(progress)
 		logx.Errorf("batch download %q: %v", plan.zipName, err)
-		flashStatus(w, http.StatusInternalServerError, "Download failed.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Download failed.")
 		return nil, nil, false
 	}
 	return progress, plan, true
 }
 
 func (s *Server) scopeDownload(w http.ResponseWriter, r *http.Request) (*downloadPlan, bool) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return nil, false
 	}
 	cx := s.active()
 	if cx == nil || cx.Degraded {
-		flashStatus(w, http.StatusServiceUnavailable, "Download unavailable: gallery path is unreadable.")
+		shell.FlashStatus(w, http.StatusServiceUnavailable, "Download unavailable: gallery path is unreadable.")
 		return nil, false
 	}
 	ids, ok := s.resolveBatchScope(w, r, "batch-download", true)
@@ -102,7 +103,7 @@ func (s *Server) scopeDownload(w http.ResponseWriter, r *http.Request) (*downloa
 	rows, err := downloadRows(cx.DB, ids)
 	if err != nil {
 		logx.Errorf("batch download: %v", err)
-		flashStatus(w, http.StatusInternalServerError, "Download failed.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Download failed.")
 		return nil, false
 	}
 	plan := &downloadPlan{zipName: downloadZipName(r.FormValue("q"), cx.Name)}

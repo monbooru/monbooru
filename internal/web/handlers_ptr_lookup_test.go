@@ -13,8 +13,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/link"
 )
 
 func stubPTRGraph(t *testing.T, srv *Server, results map[string]any, asked *[]string) {
@@ -44,7 +44,7 @@ func stubPTRGraph(t *testing.T, srv *Server, results map[string]any, asked *[]st
 	t.Cleanup(stub.Close)
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "peer-secret"
-	srv.ml.Cache.Store(monloader.Status{Conn: peer.ConnOK, PTR: true})
+	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK, PTR: true})
 }
 
 func postPTRLookup(t *testing.T, srv *Server, path string, form url.Values) {
@@ -130,7 +130,7 @@ func TestPTRLookupTag_MergeIntoItselfFailsBeforeTheSweep(t *testing.T) {
 func TestPTRLookupTag_MergeNeedsASpelling(t *testing.T) {
 	srv := newTestServer(t)
 	tag := mustTag(t, srv.tagSvc(), "lone_tag", srv.active().GeneralCategoryID)
-	srv.ml.Cache.Store(monloader.Status{Conn: peer.ConnOK, PTR: true})
+	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK, PTR: true})
 	form := url.Values{"merge": {"1"}}
 	w := postForm(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-lookup", form)
 	mustCode(t, w, http.StatusBadRequest)
@@ -162,7 +162,7 @@ func TestPTRLookupTag_RefusesWhileThePTRIsNotReady(t *testing.T) {
 	tag := mustTag(t, srv.tagSvc(), "lone_tag", srv.active().GeneralCategoryID)
 	var asked []string
 	stubPTRGraph(t, srv, nil, &asked)
-	srv.ml.Cache.Store(monloader.Status{Conn: peer.ConnOK})
+	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK})
 
 	w := postForm(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-lookup", url.Values{})
 	mustCode(t, w, http.StatusConflict)
@@ -325,7 +325,7 @@ func TestPTRLookupTag_UnavailableStopsWithoutFailing(t *testing.T) {
 	defer stub.Close()
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "peer-secret"
-	srv.ml.Cache.Store(monloader.Status{Conn: peer.ConnOK, PTR: true})
+	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK, PTR: true})
 
 	postPTRLookup(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-lookup", url.Values{})
 

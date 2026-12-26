@@ -11,8 +11,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -20,7 +21,7 @@ import (
 // A 204 with a flash, not an error status: the click swaps nothing, and
 // htmx would discard an error body unseen.
 func relayRefused(w http.ResponseWriter, msg string) {
-	setFlashHeader(w, msg, "err", nil)
+	shell.SetFlashHeader(w, msg, "err", nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -51,7 +52,7 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil && r.Context().Err() != nil:
 		return
-	case peer.IsStatusError(err):
+	case link.IsStatusError(err):
 		logx.Warnf("plugin relay %s: %v", name, err)
 		relayRefused(w, err.Error())
 		return
@@ -75,7 +76,7 @@ func (s *Server) pluginRelay(w http.ResponseWriter, r *http.Request) {
 			kind, said = "warn", `<div class="flash flash-warn">`+said+`</div>`
 		}
 	}
-	setFlashHTML(w, said, kind, then)
+	shell.SetFlashHTML(w, said, kind, then)
 	if answer.OK && answer.Refresh {
 		w.Header().Set("HX-Refresh", "true")
 	}
@@ -89,7 +90,7 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 	s.set.RLock()
 	defer s.set.RUnlock()
 	galleryName := s.activeGallery()
-	if !parseFormOK(w, r) || pageGalleryStale(w, r, galleryName) {
+	if !shell.ParseFormOK(w, r) || pageGalleryStale(w, r, galleryName) {
 		return nil, false
 	}
 	name := r.FormValue("plugin")
@@ -165,35 +166,35 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 	return plan, true
 }
 
-func (s *Server) panelButton(p config.PluginConfig, slotID, handle string) (config.PluginButton, plugin.Settings, bool) {
+func (s *Server) panelButton(p config.PluginConfig, slotID, handle string) (plugin.Button, plugin.Settings, bool) {
 	m, _ := p.Approved()
 	slot, ok := m.Slot(slotID)
 	a, sealed := s.peers.Unseal(p.Name, slotID, handle)
 	if !ok || !sealed {
-		return config.PluginButton{}, nil, false
+		return plugin.Button{}, nil, false
 	}
 	var fields plugin.Settings
 	if len(a.Fields) > 0 {
 		var err error
 		if fields, err = plugins.ParseFields(a.Fields); err != nil {
-			return config.PluginButton{}, nil, false
+			return plugin.Button{}, nil, false
 		}
 	}
-	return config.PluginButton{Slot: slot.Slot, Label: a.Label, Path: a.Path}, fields, true
+	return plugin.Button{Slot: slot.Slot, Label: a.Label, Path: a.Path}, fields, true
 }
 
 // pluginButton is the relay button key names: an index in what a contract 1
 // plugin offered, a slot id in a contract 2 manifest.
-func pluginButton(p config.PluginConfig, key string) (config.PluginButton, bool) {
+func pluginButton(p config.PluginConfig, key string) (plugin.Button, bool) {
 	if m, ok := p.Approved(); ok {
 		s, ok := m.Slot(key)
-		return config.PluginButton{Slot: s.Slot, Label: s.Label, Mode: s.Mode, Path: s.Path, Media: s.Media}, ok && s.Mode == plugin.ModeRelay
+		return plugin.Button{Slot: s.Slot, Label: s.Label, Mode: s.Mode, Path: s.Path, Media: s.Media}, ok && s.Mode == plugin.ModeRelay
 	}
 	idx, err := strconv.Atoi(key)
 	if err != nil || idx < 0 || idx >= len(p.Buttons) {
-		return config.PluginButton{}, false
+		return plugin.Button{}, false
 	}
-	return p.Buttons[idx], p.Buttons[idx].Mode == config.ModeRelay
+	return p.Buttons[idx], p.Buttons[idx].Mode == plugin.ModeRelay
 }
 
 // Byte length bounds rune count, so a short string skips the conversion.

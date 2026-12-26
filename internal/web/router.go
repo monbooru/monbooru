@@ -3,7 +3,6 @@
 package web
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"database/sql"
@@ -23,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/api"
@@ -47,7 +45,8 @@ import (
 	webFS "github.com/monbooru/monbooru/web"
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
-	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
@@ -86,33 +85,17 @@ type tagGroup struct {
 }
 
 type Server struct {
-	cfg        *config.Config
-	conf       *appconfig.Provider[config.Config]
-	configPath string
-	cfgMu      sync.RWMutex // guards cfg reads/writes and config.Save calls
-	jobs       *jobs.Manager
-	global     globalTagState
-	pairs      *peer.Store
-	pool       *tagger.Pool
-	local      *localWorker
-	syncMu     sync.Mutex // held by syncWorkers, so the last config written is the last applied
-	eventsMu   sync.Mutex // held by syncEventTypes, likewise
-	sessions   *session.Store
-	loginRL    *session.Backoff
-	tmpl       *template.Template
-	staticFS   fs.FS
-	done       chan struct{}
+	*shell.Server[config.Config]
 
-	desktop bool
-	// A field so a test can run the handler without an opener popping a window.
-	folderOpener func(string) error
-	logDir       string
-	quit         chan struct{}
-	quitOnce     sync.Once
-	restart      atomic.Bool
-	// A field so a test drives the menu and start-at-login entries under its
-	// own name: the HKCU Run value cannot be redirected like HOME.
-	desktopApp string
+	cfg      *config.Config
+	cfgMu    sync.RWMutex // guards cfg, which a save swaps for the provider's new copy
+	jobs     *jobs.Manager
+	global   globalTagState
+	answer   *link.Answer
+	pool     *tagger.Pool
+	local    *localWorker
+	syncMu   sync.Mutex // held by syncWorkers, so the last config written is the last applied
+	eventsMu sync.Mutex // held by syncEventTypes, likewise
 
 	set *library.Set
 
@@ -124,8 +107,6 @@ type Server struct {
 	// noDelete is, by worker name, the version that has no delete route.
 	noDelete sync.Map
 
-	themes *theme.Set
-
 	// signed is the registry's manifest monloader passed last, and the
 	// registry files with it.
 	signed *registry.Signed
@@ -136,36 +117,22 @@ type Server struct {
 
 	peers *plugins.Peers
 
-	win pairWindow
-
 	downloads downloadList
 
 	infers      *infer.Queue
 	inferFrames sync.Mutex
 }
 
-// Desktop.LogDir is not derived from the config: the command opens the
-// log before the config loads, and data_path may point elsewhere.
-type Desktop struct {
-	Active bool
-	LogDir string
-}
-
-func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, dk Desktop) (*Server, error) {
-	sessions := session.New()
+// NewServer serves conf, saved at configPath; build labels the artifact.
+func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobManager *jobs.Manager, dk shell.Desktop, build string) (*Server, error) {
+	cfg := conf.Current()
 	if configPath != "" {
 		metadata.SetNodeOverlay(filepath.Join(filepath.Dir(configPath), "comfyui_nodes.json"))
 	}
 
 	funcs := templateFuncs()
 	maps.Copy(funcs, webui.Funcs(assetVersion))
-	tmpl, err := template.New("").Funcs(funcs).ParseFS(webFS.FS, "templates/*.html", "templates/partials/*.html")
-	if err == nil {
-		tmpl, err = tmpl.ParseFS(webui.Templates, "*.html")
-	}
-	if err == nil {
-		tmpl, err = tmpl.ParseFS(theme.Templates, "*.html")
-	}
+	tmpl, err := shell.Parse(funcs, webFS.FS, "templates/*.html", "templates/partials/*.html")
 	if err != nil {
 		return nil, err
 	}
@@ -176,24 +143,14 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	}
 
 	s := &Server{
-		cfg:          cfg,
-		conf:         config.NewProvider(cfg),
-		configPath:   configPath,
-		jobs:         jobManager,
-		pairs:        peer.NewStore(),
-		sessions:     sessions,
-		loginRL:      session.NewBackoff(),
-		tmpl:         tmpl,
-		staticFS:     staticFS,
-		done:         make(chan struct{}),
-		desktop:      dk.Active,
-		folderOpener: desktop.OpenFolder,
-		desktopApp:   "monbooru",
-		logDir:       dk.LogDir,
-		quit:         make(chan struct{}),
+		cfg:  cfg,
+		jobs: jobManager,
 	}
-	s.conf.Persist(configPath, cfg.PortableBase())
-	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
+	conf.OnSave(s.mirrorConfig)
+	conf.AfterSave(s.afterSave)
+	s.Server = shell.New(s.shellOptions(conf, configPath, dk, tmpl, staticFS, build))
+	s.answer = s.newAnswer()
+	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.Done())
 	s.peers.Secrets = s.pluginSecrets
 	s.infers = infer.New()
 	s.infers.Workers = s.pluginWorkers
@@ -208,26 +165,12 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		return nil, err
 	}
 	s.syncEventTypes()
-	s.sched = schedule.New(s.set, jobManager, schedHost{s}, s.ml, filepath.Join(filepath.Dir(configPath), "state.toml"), s.done)
+	s.sched = schedule.New(s.set, jobManager, schedHost{s}, s.ml, filepath.Join(filepath.Dir(configPath), "state.toml"), s.Done())
 
 	if cfg.Server.ThemeColor != "" && !tags.IsValidCategoryColor(cfg.Server.ThemeColor) {
 		logx.Warnf("server.theme_color %q is not a #rgb / #rrggbb colour; the bundled palette is used", cfg.Server.ThemeColor)
 		s.cfg.Server.ThemeColor = ""
 	}
-
-	go func() {
-		ticker := time.NewTicker(10 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				sessions.SweepExpired()
-				s.loginRL.Sweep()
-			case <-s.done:
-				return
-			}
-		}
-	}()
 
 	go s.runMemoryReclaim()
 
@@ -245,14 +188,12 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	tagger.SetRuleSource(s.taggerSetRules)
 	poolCtx, stopPool := context.WithCancel(context.Background())
 	go func() {
-		<-s.done
+		<-s.Done()
 		stopPool()
 	}()
 	go s.pool.Run(poolCtx, workerRefresh)
-	s.themes = s.newThemes()
-	s.signed = registry.OpenSigned(s.configSubdir("registry.json"), registryKey())
+	s.signed = registry.OpenSigned(s.ConfigSubdir("registry.json"), registryKey())
 	tagger.SetAnswered(s.passKept)
-	s.seedThemesDir()
 	plugins.EnsureDir(s.pluginsDir())
 	s.ensureImportDir()
 	s.turnOffWithdrawn()
@@ -263,6 +204,78 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 	s.openWindowOnNewInstall()
 
 	return s, nil
+}
+
+func health(h monwire.Health) any {
+	h.API, h.MinPeerAPI = peer.APIVersion, peer.MinPeerAPI
+	return struct {
+		monwire.Health
+		Plugins plugins.Offer `json:"plugins"`
+	}{h, plugins.Offered()}
+}
+
+// mirrorConfig follows the provider: a save swaps in its new copy.
+func (s *Server) mirrorConfig(_, next *config.Config) {
+	s.cfgMu.Lock()
+	s.cfg = next
+	s.cfgMu.Unlock()
+}
+
+func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPath string, dk shell.Desktop, tmpl *template.Template, staticFS fs.FS, build string) shell.Options[config.Config] {
+	return shell.Options[config.Config]{
+		App: "monbooru", Name: "Monbooru", Title: "Monbooru",
+		Manifest: "/manifest.json",
+		Frame: shell.Frame{
+			Version: Version, RepoURL: RepoURL, DocURL: DocURL, Build: build,
+			Sidebar:  true,
+			NotFound: shell.NotFoundText{Hint: "It may have been deleted or moved to another gallery.", Back: "gallery", Chord: "g g"},
+		},
+		Settings: config.File(), Conf: conf, ConfigPath: configPath, Profile: dk,
+		Templates: tmpl, Static: staticFS, Assets: assetVersion,
+		Themes: shell.Themes{
+			Faces: mascotFaces, FS: webFS.FS,
+			// An archive gives every theme it unpacks one mtime.
+			Cache: func(w http.ResponseWriter, t theme.Theme, path, kind string) {
+				httpx.SetFileETag(w, "custom-"+kind+"-"+url.PathEscape(t.Name), path)
+			},
+			// A plugin's page links it whichever theme is on.
+			EmptyCSS: true,
+			Route:    "/settings/plugins/theme",
+		},
+		API:          api.Guard(conf.Current),
+		Open:         appOpenPath,
+		SetupRefusal: "monbooru has not been set up yet",
+		CORS:         func(w http.ResponseWriter, r *http.Request) { api.SetCORS(w, r, s.cfgSnapshot()) },
+		CSRFExempt:   isPluginMount,
+		Noisy:        func(r *http.Request) bool { return isNoisyPath(r.URL.Path) },
+		Redact:       api.RedactBooruPath,
+		ReadLock:     s.readLock,
+		NotFound:     shell.NotFound{Data: s.notFoundData, SlashRedirect: true},
+		FirstRun:     s.firstRun(),
+		Health:       health,
+		Tokens: shell.Tokens[config.Config]{
+			Scopes: config.AllScopes,
+			ScopeNotes: map[string]string{
+				monwire.ScopeRead:   "read - all GET endpoints",
+				monwire.ScopeWrite:  "write - create and modify",
+				monwire.ScopeDelete: "delete - destructive actions",
+			},
+			Created:     "shell/new_token",
+			Shown:       shownTokens,
+			RevokeNotes: tokenRevokeNotes(),
+			Owned:       s.revokePeerToken,
+			OnRevoke:    closeBooruEndpointIfGone,
+			Revoked:     tokenRevoked,
+			ManagedBy:   s.tokenManagedBy,
+			Redraw:      s.renderBooruEndpointsOOB,
+		},
+		DesktopComment:    "Lightweight and fast private booru",
+		DesktopCategories: "Graphics;2DGraphics;RasterGraphics;Viewer;",
+		FolderKinds:       openFolderKinds,
+		Folder:            s.desktopFolder,
+		FolderSub:         modelFolder,
+		StopWarning:       s.desktopJobWarning,
+	}
 }
 
 const workerRefresh = 30 * time.Second
@@ -312,7 +325,7 @@ func (s *Server) runMemoryReclaim() {
 			s.ml.Fetches.Prune()
 			s.ml.ReconcileAll(s.allContexts())
 			debug.FreeOSMemory()
-		case <-s.done:
+		case <-s.Done():
 			return
 		}
 	}
@@ -331,43 +344,9 @@ func (s *Server) get(name string) *library.Gallery {
 	return nil
 }
 
-type routeMode int
-
-const (
-	modeRead routeMode = iota
-	// The handler takes the set's write lock itself; a read lock taken at
-	// registration would deadlock it.
-	modeWrite
-	// No lock: the handler must not keep a gallery context across a
-	// window a mutation could close it in. For routes that read no
-	// gallery, wait on a peer, or stream after a locked start.
-	modeFree
-)
-
-// registerRoutes must not reach rt.mux directly: every route picks a mode
-// through add.
-type routes struct {
-	mux   *http.ServeMux
-	modes map[string]routeMode
-	lock  func(h http.HandlerFunc) http.HandlerFunc
-}
-
-func (s *Server) newRoutes() *routes {
-	return &routes{mux: http.NewServeMux(), modes: map[string]routeMode{}, lock: s.readLock}
-}
-
-func (rt *routes) add(pattern string, mode routeMode, h http.HandlerFunc) {
-	rt.modes[pattern] = mode
-	rt.mux.HandleFunc(pattern, h)
-}
-
-func (rt *routes) read(pattern string, h http.HandlerFunc) {
-	if rt.lock != nil {
-		h = rt.lock(h)
-	}
-	rt.add(pattern, modeRead, h)
-}
-
+// readLock holds the set's read lock over a read route. A write route takes
+// the write lock itself; a free one must not keep a gallery context across
+// a window a mutation could close it in.
 func (s *Server) readLock(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.set.RLock()
@@ -378,10 +357,6 @@ func (s *Server) readLock(h http.HandlerFunc) http.HandlerFunc {
 		h(w, r)
 	}
 }
-
-func (rt *routes) write(pattern string, h http.HandlerFunc) { rt.add(pattern, modeWrite, h) }
-
-func (rt *routes) free(pattern string, h http.HandlerFunc) { rt.add(pattern, modeFree, h) }
 
 func (s *Server) StartWatchers() {
 	s.set.StartBackground()
@@ -404,401 +379,351 @@ func (s *Server) background(name string) library.Background {
 }
 
 func (s *Server) Handler() http.Handler {
-	rt := s.newRoutes()
+	rt := s.NewRoutes()
 	s.registerRoutes(rt)
-
-	h := s.globalTagsMiddleware(rt.mux)
-	h = s.sessions.Guard(pluginMountOrigin(h), isPluginMount)
-	h = s.setupMiddleware(h)
-	h = s.sessions.Gate(h, sessionCookie, s.authEnabled, isOpenPath)
-	h = s.hostMiddleware(h)
-	h = sameOriginFrames(h)
-	h = loggingMiddleware(h, func(r *http.Request) bool { return isNoisyPath(r.URL.Path) }, api.RedactBooruPath)
-
-	return h
+	return s.Wrap(pluginMountOrigin(s.globalTagsMiddleware(rt)))
 }
 
-func (s *Server) registerRoutes(rt *routes) {
+// routeTable is shell.Routes as registerRoutes uses it.
+type routeTable interface {
+	shell.Table
+	Unguarded(pattern string, h http.HandlerFunc)
+	Mount(pattern string, mode shell.Mode, sub *shell.Routes, wrap func(http.HandlerFunc) http.HandlerFunc)
+}
+
+func (s *Server) registerRoutes(rt routeTable) {
+	s.Register(rt)
+	rt.Free("GET /manifest.json", s.manifestHandler)
 	// The thumbnail route needs no lock: it takes only the directory from
 	// its context.
-	rt.free("GET /static/", http.StripPrefix("/static/", webui.StaticHandler(s.staticFS, assetVersion)).ServeHTTP)
-	rt.free("GET /static/shared/", http.StripPrefix("/static/shared/", webui.StaticHandler(webui.Static, assetVersion)).ServeHTTP)
-	rt.free("GET /theme.css", s.themeCSS)
-	rt.free("GET /theme.logo", s.themes.ServeLogo)
-	rt.free("GET /theme.favicon", s.themes.ServeFavicon)
-	rt.free("GET /theme.mascot/{face}", s.themes.ServeMascot)
-	rt.free("GET /manifest.json", s.manifestHandler)
-	rt.free("GET /thumbnails/{gallery}/{file}", s.serveThumbnail)
-	// Found, not permanent: the target follows the active theme.
-	rt.free("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, s.themes.FaviconURL(s.themes.Active()), http.StatusFound)
-	})
+	rt.Free("GET /thumbnails/{gallery}/{file}", s.serveThumbnail)
 
-	rt.free("GET "+monwire.PathHealth, func(w http.ResponseWriter, r *http.Request) {
-		// Not refused over its Origin: the browser blocks a cross-origin
-		// read itself, and a monitor sending one still gets an answer.
-		api.SetCORS(w, r, s.cfgSnapshot())
-		// A second launch reads "app" to tell this instance from another
-		// program on the port.
-		httpx.WriteJSON(w, http.StatusOK, struct {
-			monwire.Health
-			Plugins plugins.Offer `json:"plugins"`
-		}{monwire.Health{App: monwire.AppMonbooru, Status: "ok", Version: Version,
-			API: peer.APIVersion, MinPeerAPI: peer.MinPeerAPI}, plugins.Offered()})
-	})
+	rt.Free("POST /upload", s.uploadPost)
 
-	rt.free("GET /login", s.loginPage)
-	rt.free("POST /login", s.loginPost)
-	rt.free("POST /logout", s.logoutPost)
-
-	rt.free("POST /upload", s.uploadPost)
-
-	rt.read("GET /{$}", s.galleryHandler)
-	rt.read("GET /", s.notFoundHandler)
+	rt.Read("GET /{$}", s.galleryHandler)
+	rt.Read("GET /", s.NotFoundHandler)
 
 	// Switches the active gallery when the image lives in another one.
-	rt.write("GET /i/{sha}", s.imageByHashHandler)
-	rt.read("GET /images/{id}", s.detailHandler)
-	rt.read("GET /images/{id}/related", s.relatedImagesHandler)
-	rt.free("GET /images/{id}/file", s.serveImageFile)
-	rt.free("GET /images/{id}/view", s.serveImageView)
-	rt.free("GET /images/{id}/page/{n}", s.serveMangaPage)
-	rt.free("GET /images/{id}/page/{n}/thumb", s.serveMangaPageThumb)
-	rt.read("POST /images/{id}/page/{n}/extract", s.extractMangaPage)
-	rt.read("POST /images/{id}/generate-collection", s.generateMangaCollection)
-	rt.read("GET /images/{id}/read", s.readerHandler)
-	rt.read("GET /images/{id}/pages", s.pagesGridHandler)
-	rt.read("POST /images/{id}/tags", s.addTagToImage)
-	rt.read("DELETE /images/{id}/tags", s.removeAllTagsFromImageHandler)
-	rt.read("DELETE /images/{id}/user-tags", s.removeUserTagsFromImageHandler)
-	rt.read("DELETE /images/{id}/auto-tags", s.removeAutoTagsFromImageHandler)
-	rt.read("DELETE /images/{id}/source-tags", s.removeSourceTagsFromImageHandler)
-	rt.read("DELETE /images/{id}/stale-tags", s.removeStaleTagsFromImageHandler)
-	rt.read("DELETE /images/{id}/category-tags", s.removeCategoryTagsFromImageHandler)
-	rt.read("DELETE /images/{id}/source-contribution", s.dropSourceContributionHandler)
-	rt.read("DELETE /images/{id}/tags/{tagID}", s.removeTagFromImage)
-	rt.read("POST /images/{id}/favorite", s.toggleFavorite)
-	rt.read("POST /images/{id}/inbox", s.toggleInbox)
-	rt.read("DELETE /images/{id}", s.deleteImage)
-	rt.read("POST /images/{id}/canonical-path", s.promoteCanonical)
-	rt.read("POST /images/{id}/sources/set", s.setSource)
-	rt.read("POST /images/{id}/sources/remove", s.removeSource)
-	rt.read("POST /images/{id}/sources/primary", s.makeSourcePrimary)
-	rt.read("POST /images/{id}/sources/keep", s.keepLocalFile)
-	rt.read("POST /images/{id}/annotations/set", s.setAnnotation)
-	rt.read("POST /images/{id}/annotations/remove", s.removeAnnotation)
-	rt.read("POST /images/{id}/markup/preview", s.previewMarkup)
-	rt.free("POST /images/{id}/sources/fetch", s.fetchSource)
-	rt.free("POST /images/{id}/lookup", s.lookupImage)
-	rt.free("POST /images/{id}/replace", s.replaceImage)
-	rt.free("GET /images/{id}/ptr-contrib-panel", s.ptrContribPanel)
-	rt.free("GET /images/{id}/ptr-contrib-dialog", s.ptrContribDialog)
-	rt.free("POST /images/{id}/ptr-contrib", s.ptrContribSend)
-	rt.read("POST /images/{id}/note", s.setNote)
-	rt.read("POST /internal/batch-lookup/count", s.batchLookupCount)
-	rt.read("POST /images/{id}/scheduled-lookup", s.scheduledLookupPost)
-	rt.read("POST /images/{id}/scheduled-lookup/reset", s.scheduledLookupResetPost)
-	rt.read("POST /images/{id}/commentary/set", s.setSourceCommentary)
-	rt.read("POST /images/{id}/commentary/remove", s.removeSourceCommentary)
-	rt.read("POST /images/{id}/translation/set", s.setSourceTranslation)
-	rt.read("POST /images/{id}/translation/remove", s.removeSourceTranslation)
-	rt.read("POST /images/{id}/original/set", s.setSourceOriginal)
-	rt.read("POST /images/{id}/original/remove", s.removeSourceOriginal)
-	rt.read("POST /images/{id}/collections/set", s.setCollection)
-	rt.read("POST /images/{id}/collections/remove", s.removeCollection)
-	rt.read("POST /images/{id}/place", s.placeImage)
-	rt.read("POST /images/{id}/transfer", s.transferImage)
-	rt.read("DELETE /images/{id}/aliases/{pathID}", s.deleteAlias)
+	rt.Write("GET /i/{sha}", s.imageByHashHandler)
+	rt.Read("GET /images/{id}", s.detailHandler)
+	rt.Read("GET /images/{id}/related", s.relatedImagesHandler)
+	rt.Free("GET /images/{id}/file", s.serveImageFile)
+	rt.Free("GET /images/{id}/view", s.serveImageView)
+	rt.Free("GET /images/{id}/page/{n}", s.serveMangaPage)
+	rt.Free("GET /images/{id}/page/{n}/thumb", s.serveMangaPageThumb)
+	rt.Read("POST /images/{id}/page/{n}/extract", s.extractMangaPage)
+	rt.Read("POST /images/{id}/generate-collection", s.generateMangaCollection)
+	rt.Read("GET /images/{id}/read", s.readerHandler)
+	rt.Read("GET /images/{id}/pages", s.pagesGridHandler)
+	rt.Read("POST /images/{id}/tags", s.addTagToImage)
+	rt.Read("DELETE /images/{id}/tags", s.removeAllTagsFromImageHandler)
+	rt.Read("DELETE /images/{id}/user-tags", s.removeUserTagsFromImageHandler)
+	rt.Read("DELETE /images/{id}/auto-tags", s.removeAutoTagsFromImageHandler)
+	rt.Read("DELETE /images/{id}/source-tags", s.removeSourceTagsFromImageHandler)
+	rt.Read("DELETE /images/{id}/stale-tags", s.removeStaleTagsFromImageHandler)
+	rt.Read("DELETE /images/{id}/category-tags", s.removeCategoryTagsFromImageHandler)
+	rt.Read("DELETE /images/{id}/source-contribution", s.dropSourceContributionHandler)
+	rt.Read("DELETE /images/{id}/tags/{tagID}", s.removeTagFromImage)
+	rt.Read("POST /images/{id}/favorite", s.toggleFavorite)
+	rt.Read("POST /images/{id}/inbox", s.toggleInbox)
+	rt.Read("DELETE /images/{id}", s.deleteImage)
+	rt.Read("POST /images/{id}/canonical-path", s.promoteCanonical)
+	rt.Read("POST /images/{id}/sources/set", s.setSource)
+	rt.Read("POST /images/{id}/sources/remove", s.removeSource)
+	rt.Read("POST /images/{id}/sources/primary", s.makeSourcePrimary)
+	rt.Read("POST /images/{id}/sources/keep", s.keepLocalFile)
+	rt.Read("POST /images/{id}/annotations/set", s.setAnnotation)
+	rt.Read("POST /images/{id}/annotations/remove", s.removeAnnotation)
+	rt.Read("POST /images/{id}/markup/preview", s.previewMarkup)
+	rt.Free("POST /images/{id}/sources/fetch", s.fetchSource)
+	rt.Free("POST /images/{id}/lookup", s.lookupImage)
+	rt.Free("POST /images/{id}/replace", s.replaceImage)
+	rt.Free("GET /images/{id}/ptr-contrib-panel", s.ptrContribPanel)
+	rt.Free("GET /images/{id}/ptr-contrib-dialog", s.ptrContribDialog)
+	rt.Free("POST /images/{id}/ptr-contrib", s.ptrContribSend)
+	rt.Read("POST /images/{id}/note", s.setNote)
+	rt.Read("POST /internal/batch-lookup/count", s.batchLookupCount)
+	rt.Read("POST /images/{id}/scheduled-lookup", s.scheduledLookupPost)
+	rt.Read("POST /images/{id}/scheduled-lookup/reset", s.scheduledLookupResetPost)
+	rt.Read("POST /images/{id}/commentary/set", s.setSourceCommentary)
+	rt.Read("POST /images/{id}/commentary/remove", s.removeSourceCommentary)
+	rt.Read("POST /images/{id}/translation/set", s.setSourceTranslation)
+	rt.Read("POST /images/{id}/translation/remove", s.removeSourceTranslation)
+	rt.Read("POST /images/{id}/original/set", s.setSourceOriginal)
+	rt.Read("POST /images/{id}/original/remove", s.removeSourceOriginal)
+	rt.Read("POST /images/{id}/collections/set", s.setCollection)
+	rt.Read("POST /images/{id}/collections/remove", s.removeCollection)
+	rt.Read("POST /images/{id}/place", s.placeImage)
+	rt.Read("POST /images/{id}/transfer", s.transferImage)
+	rt.Read("DELETE /images/{id}/aliases/{pathID}", s.deleteAlias)
 
-	rt.read("GET /tags", s.tagsHandler)
-	rt.read("GET /tags/{id}", s.tagDetailHandler)
-	rt.read("GET /tags/{id}/usage", s.tagUsagePanelHandler)
-	rt.read("POST /tags/batch-category", s.batchTagCategoryPost)
-	rt.read("POST /tags/batch-alias", s.batchTagAliasPost)
-	rt.read("POST /tags/merge-folded", s.batchMergeFoldedPost)
-	rt.read("POST /tags/batch-imply", s.batchTagImplyPost)
-	rt.read("POST /tags/batch-clean", s.batchTagCleanPost)
-	rt.read("POST /tags/batch-distinct", s.batchTagDistinctPost)
-	rt.read("POST /tags/new", s.createTagPost)
-	rt.read("POST /tags/reject", s.rejectTagsPost)
-	rt.read("POST /tags/reject-search", s.rejectTagsSearchPost)
-	rt.read("POST /tags/aliases", s.createAliasPost)
-	rt.read("POST /tags/{id}/rename", s.renameTagPost)
-	rt.read("DELETE /tags/{id}", s.deleteTagHandler)
-	rt.read("POST /tags/{id}/reject", s.rejectTagPost)
-	rt.read("POST /tags/{id}/unreject", s.unrejectTagPost)
-	rt.read("POST /tags/global", s.makeTagsGlobalPost)
-	rt.read("POST /tags/global/check", s.makeTagsGlobalCheck)
-	rt.read("POST /tags/{id}/local", s.makeTagLocalPost)
-	rt.read("PATCH /tags/{id}/category", s.changeTagCategory)
-	rt.read("GET /tags/{id}/implications", s.implicationsDialogHandler)
-	rt.read("POST /tags/{id}/implications", s.addImplicationPost)
-	rt.read("POST /tags/{id}/implied-by", s.addImpliedByPost)
-	rt.read("POST /tags/{id}/aliases", s.addTagAliasPost)
-	rt.read("POST /tags/{id}/note", s.setTagNote)
-	rt.read("POST /tags/{id}/markup/preview", s.previewMarkup)
+	rt.Read("GET /tags", s.tagsHandler)
+	rt.Read("GET /tags/{id}", s.tagDetailHandler)
+	rt.Read("GET /tags/{id}/usage", s.tagUsagePanelHandler)
+	rt.Read("POST /tags/batch-category", s.batchTagCategoryPost)
+	rt.Read("POST /tags/batch-alias", s.batchTagAliasPost)
+	rt.Read("POST /tags/merge-folded", s.batchMergeFoldedPost)
+	rt.Read("POST /tags/batch-imply", s.batchTagImplyPost)
+	rt.Read("POST /tags/batch-clean", s.batchTagCleanPost)
+	rt.Read("POST /tags/batch-distinct", s.batchTagDistinctPost)
+	rt.Read("POST /tags/new", s.createTagPost)
+	rt.Read("POST /tags/reject", s.rejectTagsPost)
+	rt.Read("POST /tags/reject-search", s.rejectTagsSearchPost)
+	rt.Read("POST /tags/aliases", s.createAliasPost)
+	rt.Read("POST /tags/{id}/rename", s.renameTagPost)
+	rt.Read("DELETE /tags/{id}", s.deleteTagHandler)
+	rt.Read("POST /tags/{id}/reject", s.rejectTagPost)
+	rt.Read("POST /tags/{id}/unreject", s.unrejectTagPost)
+	rt.Read("POST /tags/global", s.makeTagsGlobalPost)
+	rt.Read("POST /tags/global/check", s.makeTagsGlobalCheck)
+	rt.Read("POST /tags/{id}/local", s.makeTagLocalPost)
+	rt.Read("PATCH /tags/{id}/category", s.changeTagCategory)
+	rt.Read("GET /tags/{id}/implications", s.implicationsDialogHandler)
+	rt.Read("POST /tags/{id}/implications", s.addImplicationPost)
+	rt.Read("POST /tags/{id}/implied-by", s.addImpliedByPost)
+	rt.Read("POST /tags/{id}/aliases", s.addTagAliasPost)
+	rt.Read("POST /tags/{id}/note", s.setTagNote)
+	rt.Read("POST /tags/{id}/markup/preview", s.previewMarkup)
 	// The /group suffix: a bare DELETE /tags/{id}/aliases would conflict
 	// with DELETE /tags/categories/{id} in the mux.
-	rt.read("DELETE /tags/{id}/implications/group", s.removeImplicationsDelete)
-	rt.read("DELETE /tags/{id}/implied-by/group", s.removeImpliedByDelete)
-	rt.read("DELETE /tags/{id}/aliases/group", s.removeTagAliasesDelete)
-	rt.read("DELETE /tags/{id}/implications/{impliedID}", s.removeImplicationDelete)
-	rt.read("DELETE /tags/{id}/distinct/{otherID}", s.unmarkTagDistinctDelete)
-	rt.read("POST /tags/categories", s.createCategoryPost)
-	rt.read("POST /tags/categories/{id}/rename", s.renameCategoryPost)
-	rt.read("DELETE /tags/categories/{id}", s.deleteCategoryDelete)
-	rt.read("GET /tags/categories/{id}/count", s.categoryCountHandler)
-	rt.read("POST /tags/categories/{id}/remove-implications", s.removeCategoryImplicationsPost)
-	rt.read("POST /tags/categories/order", s.reorderCategoriesPost)
+	rt.Read("DELETE /tags/{id}/implications/group", s.removeImplicationsDelete)
+	rt.Read("DELETE /tags/{id}/implied-by/group", s.removeImpliedByDelete)
+	rt.Read("DELETE /tags/{id}/aliases/group", s.removeTagAliasesDelete)
+	rt.Read("DELETE /tags/{id}/implications/{impliedID}", s.removeImplicationDelete)
+	rt.Read("DELETE /tags/{id}/distinct/{otherID}", s.unmarkTagDistinctDelete)
+	rt.Read("POST /tags/categories", s.createCategoryPost)
+	rt.Read("POST /tags/categories/{id}/rename", s.renameCategoryPost)
+	rt.Read("DELETE /tags/categories/{id}", s.deleteCategoryDelete)
+	rt.Read("GET /tags/categories/{id}/count", s.categoryCountHandler)
+	rt.Read("POST /tags/categories/{id}/remove-implications", s.removeCategoryImplicationsPost)
+	rt.Read("POST /tags/categories/order", s.reorderCategoriesPost)
 
-	rt.read("GET /collections", s.collectionsHandler)
-	rt.read("POST /collections/rename", s.renameCollectionPost)
-	rt.read("POST /collections/dissolve", s.dissolveCollectionPost)
-	rt.read("POST /collections/find-relations", s.collectionFindRelationsPost)
-	rt.read("GET /collections/order", s.collectionOrderDialog)
-	rt.read("POST /collections/order", s.reorderCollectionPost)
-	rt.read("POST /collections/generate-cbz", s.generateCollectionCBZ)
+	rt.Read("GET /collections", s.collectionsHandler)
+	rt.Read("POST /collections/rename", s.renameCollectionPost)
+	rt.Read("POST /collections/dissolve", s.dissolveCollectionPost)
+	rt.Read("POST /collections/find-relations", s.collectionFindRelationsPost)
+	rt.Read("GET /collections/order", s.collectionOrderDialog)
+	rt.Read("POST /collections/order", s.reorderCollectionPost)
+	rt.Read("POST /collections/generate-cbz", s.generateCollectionCBZ)
 
-	rt.read("GET /categories", s.categoriesHandler)
+	rt.Read("GET /categories", s.categoriesHandler)
 
-	rt.read("GET /p/{name}/{slot}/{$}", s.pluginPage)
+	rt.Read("GET /p/{name}/{slot}/{$}", s.pluginPage)
 
-	rt.read("GET /settings", s.settingsHandler)
-	rt.read("POST /settings/general", s.settingsGeneralPost)
-	rt.read("POST /settings/general/ignore", s.settingsIgnorePost)
-	rt.free("POST /settings/monloader", s.settingsMonloaderPost)
-	rt.free("POST /settings/tagger", s.settingsTaggerPost)
-	rt.free("POST /settings/tagger/jobs", s.settingsTaggerJobsPost)
-	rt.free("POST /settings/auth/password", s.settingsPasswordPost)
-	rt.free("POST /settings/auth/remove-password", s.settingsRemovePasswordPost)
-	rt.free("POST /settings/auth/tokens", s.settingsTokenCreate)
-	rt.free("DELETE /settings/auth/tokens/{id}", s.settingsTokenRevoke)
-	rt.free("GET /settings/auth/tokens/{id}/privileges", s.settingsTokenPrivilegesGet)
-	rt.free("POST /settings/auth/tokens/{id}/privileges", s.settingsTokenPrivilegesPost)
-	rt.free("POST /settings/auth/booru-endpoint", s.settingsBooruEndpointCreate)
-	rt.free("POST /settings/auth/booru-gallery", s.settingsBooruGalleryPost)
-	rt.read("PATCH /settings/categories/{id}", s.updateCategoryPatch)
-	rt.free("POST /settings/schedule", s.settingsSchedulePost)
-	rt.free("POST /settings/schedule/run", s.settingsScheduleRunPost)
-	rt.read("GET /setup", s.setupPage)
-	// The wizard's submit repoints the default gallery.
-	rt.write("POST /setup", s.localOnly(s.setupPost))
-	rt.free("GET /internal/import-files", s.importFilesGet)
-	rt.free("GET /internal/browse", s.localOnly(s.browseDirs))
-	rt.free("POST /internal/open-folder", s.localOnly(s.openFolder))
-	rt.free("POST /settings/desktop", s.localOnly(s.settingsDesktopPost))
-	rt.free("POST /settings/quit", s.localOnly(s.settingsQuit))
-	rt.free("POST /settings/restart", s.localOnly(s.settingsRestart))
-	rt.free("GET /internal/desktop-power", s.localOnly(s.desktopPowerFragment))
-	rt.read("POST /settings/maintenance/prune-missing", s.pruneMissingImagesPost)
-	rt.read("POST /settings/maintenance/prune-orphaned-thumbnails", s.pruneOrphanedThumbnailsPost)
-	rt.read("POST /settings/maintenance/empty-folders", s.emptyFoldersScanPost)
-	rt.read("POST /settings/maintenance/empty-folders/remove", s.emptyFoldersRemovePost)
-	rt.read("GET /settings/maintenance/apply-destination", s.applyDestinationGet)
-	rt.read("POST /settings/maintenance/apply-destination", s.applyDestinationPost)
-	rt.read("POST /settings/maintenance/recalc-tags", s.recalcTagsPost)
-	rt.read("GET /settings/maintenance/unused-tags", s.unusedTagsGet)
-	rt.read("POST /settings/maintenance/unused-tags", s.unusedTagsPost)
-	rt.read("GET /settings/maintenance/reset-tags", s.resetTagsGet)
-	rt.read("POST /settings/maintenance/reset-tags", s.resetTagsPost)
-	rt.read("POST /settings/maintenance/tag-conflicts", s.tagCategoryConflictsPost)
-	rt.read("POST /settings/maintenance/find-folded-duplicates", s.findFoldedDuplicatesPost)
-	rt.read("POST /settings/maintenance/lookup-due", s.lookupDuePost)
-	rt.read("POST /relations/file-duplicates/remove", s.removeDuplicatesPost)
-	rt.read("GET /relations/duplicates/sha256", s.sha256WalkerPage)
-	rt.read("POST /relations/duplicates/sha256/remove-one", s.sha256WalkerRemoveOnePost)
-	rt.read("GET /relations/duplicates/marked", s.markedWalkerPage)
-	rt.read("POST /relations/duplicates/marked/delete-one", s.markedWalkerDeleteOnePost)
-	rt.read("POST /relations/duplicates/marked/delete-all", s.markedWalkerDeleteAllPost)
-	rt.read("GET /relations", s.relationsPage)
-	rt.read("GET /relations/browse", s.browseRelationsPage)
-	rt.read("GET /relations/browse-groups", s.browseGroupsRedirect)
-	rt.read("GET /relations/session", s.sessionPage)
-	rt.read("POST /relations/session/decide", s.sessionDecidePost)
-	rt.read("POST /relations/dup-group/{id}/copy-tags", s.copyTagsToOriginalPost)
-	rt.read("GET /relations/dup-group/{id}/copy-tags/preview", s.copyTagsToOriginalPreview)
-	rt.read("POST /relations/dup-group/{id}/copy-sources", s.copySourcesToOriginalPost)
-	rt.read("GET /relations/dup-group/{id}/copy-sources/preview", s.copySourcesToOriginalPreview)
-	rt.read("POST /settings/relations", s.settingsRelationsPost)
-	rt.read("POST /settings/maintenance/re-extract-metadata", s.reExtractMetadataPost)
-	rt.read("POST /settings/maintenance/rebuild-thumbnails", s.rebuildThumbnailsPost)
-	rt.read("POST /settings/maintenance/compute-hashes", s.computeHashesPost)
-	rt.read("POST /settings/maintenance/meta-tags", s.generateMetaTagsPost)
-	rt.read("POST /settings/maintenance/index-workflows", s.indexWorkflowsPost)
-	rt.read("POST /settings/maintenance/meta-tags/remove", s.removeMetaTagsPost)
-	rt.read("POST /relations/find-pairs", s.findRelationPairsPost)
-	rt.read("POST /relations/reset-skipped", s.resetSkippedPost)
-	rt.read("POST /relations/phash/{id}/recompute", s.recomputePhashPost)
-	rt.read("POST /relations/add", s.addRelationPost)
-	rt.read("POST /relations/remove", s.removeRelationPost)
-	rt.read("POST /relations/reverse", s.reverseRelationPost)
-	rt.read("POST /relations/browse-groups/merge", s.mergeGroupsPost)
-	rt.read("POST /relations/browse-groups/dissolve", s.dissolveGroupsPost)
-	rt.read("GET /internal/images/{id}/md5", s.md5CellGet)
-	rt.read("GET /internal/images/{id}/related-entries", s.relatedEntriesGet)
-	rt.read("GET /internal/images/{id}/fetch-status", s.fetchStatusHandler)
-	rt.read("GET /images/{id}/relations", s.imageRelationsPage)
-	rt.read("POST /settings/maintenance/vacuum-db", s.vacuumDBPost)
-	rt.read("POST /settings/maintenance/free-memory", s.freeMemoryPost)
-	rt.free("POST /settings/workers/local/enable", s.taggerLocalWorkerPost(true))
-	rt.free("POST /settings/workers/local/disable", s.taggerLocalWorkerPost(false))
-	rt.free("POST /settings/workers/add", s.taggerWorkerAddPost)
-	rt.free("POST /settings/workers/{name}/pause", s.taggerWorkerPausePost(true))
-	rt.free("POST /settings/workers/{name}/resume", s.taggerWorkerPausePost(false))
-	rt.free("POST /settings/workers/{name}/remove", s.taggerWorkerRemovePost)
-	rt.free("POST /settings/workers/{name}/models/{model}/remove", s.workerModelRemovePost)
-	rt.free("GET /internal/workers", s.taggerWorkersGet)
-	rt.free("GET /internal/tagger-stats", s.taggerStatsGet)
-	rt.free("POST /settings/tagger/{name}/enable", s.settingsTaggerEnablePost)
-	rt.free("POST /settings/tagger/{name}/disable", s.settingsTaggerDisablePost)
-	rt.free("POST /settings/tagger/{name}/delete", s.settingsTaggerDeletePost)
-	rt.read("GET /settings/tagger/{name}/config", s.settingsTaggerConfigGet)
-	rt.free("POST /settings/tagger/{name}/config", s.settingsTaggerConfigPost)
-	rt.read("GET /settings/tagger/{name}/labels", s.settingsTaggerLabelsGet)
-	rt.read("POST /settings/tagger/{name}/mapping", s.settingsTaggerMappingPost)
-	rt.read("POST /settings/tagger/{name}/import", s.settingsTaggerImportPost)
-	rt.free("POST /settings/tagger/{name}/reset", s.settingsTaggerResetPost)
+	rt.Read("GET /settings", s.settingsHandler)
+	rt.Read("POST /settings/general", s.settingsGeneralPost)
+	rt.Read("POST /settings/general/ignore", s.settingsIgnorePost)
+	rt.Free("POST /settings/monloader", s.settingsMonloaderPost)
+	rt.Free("POST /settings/tagger", s.settingsTaggerPost)
+	rt.Free("POST /settings/tagger/jobs", s.settingsTaggerJobsPost)
+	rt.Free("POST /settings/auth/booru-endpoint", s.settingsBooruEndpointCreate)
+	rt.Free("POST /settings/auth/booru-gallery", s.settingsBooruGalleryPost)
+	rt.Read("PATCH /settings/categories/{id}", s.updateCategoryPatch)
+	rt.Free("POST /settings/schedule", s.settingsSchedulePost)
+	rt.Free("POST /settings/schedule/run", s.settingsScheduleRunPost)
+	rt.Free("GET /internal/import-files", s.importFilesGet)
+	rt.Read("POST /settings/maintenance/prune-missing", s.pruneMissingImagesPost)
+	rt.Read("POST /settings/maintenance/prune-orphaned-thumbnails", s.pruneOrphanedThumbnailsPost)
+	rt.Read("POST /settings/maintenance/empty-folders", s.emptyFoldersScanPost)
+	rt.Read("POST /settings/maintenance/empty-folders/remove", s.emptyFoldersRemovePost)
+	rt.Read("GET /settings/maintenance/apply-destination", s.applyDestinationGet)
+	rt.Read("POST /settings/maintenance/apply-destination", s.applyDestinationPost)
+	rt.Read("POST /settings/maintenance/recalc-tags", s.recalcTagsPost)
+	rt.Read("GET /settings/maintenance/unused-tags", s.unusedTagsGet)
+	rt.Read("POST /settings/maintenance/unused-tags", s.unusedTagsPost)
+	rt.Read("GET /settings/maintenance/reset-tags", s.resetTagsGet)
+	rt.Read("POST /settings/maintenance/reset-tags", s.resetTagsPost)
+	rt.Read("POST /settings/maintenance/tag-conflicts", s.tagCategoryConflictsPost)
+	rt.Read("POST /settings/maintenance/find-folded-duplicates", s.findFoldedDuplicatesPost)
+	rt.Read("POST /settings/maintenance/lookup-due", s.lookupDuePost)
+	rt.Read("POST /relations/file-duplicates/remove", s.removeDuplicatesPost)
+	rt.Read("GET /relations/duplicates/sha256", s.sha256WalkerPage)
+	rt.Read("POST /relations/duplicates/sha256/remove-one", s.sha256WalkerRemoveOnePost)
+	rt.Read("GET /relations/duplicates/marked", s.markedWalkerPage)
+	rt.Read("POST /relations/duplicates/marked/delete-one", s.markedWalkerDeleteOnePost)
+	rt.Read("POST /relations/duplicates/marked/delete-all", s.markedWalkerDeleteAllPost)
+	rt.Read("GET /relations", s.relationsPage)
+	rt.Read("GET /relations/browse", s.browseRelationsPage)
+	rt.Read("GET /relations/browse-groups", s.browseGroupsRedirect)
+	rt.Read("GET /relations/session", s.sessionPage)
+	rt.Read("POST /relations/session/decide", s.sessionDecidePost)
+	rt.Read("POST /relations/dup-group/{id}/copy-tags", s.copyTagsToOriginalPost)
+	rt.Read("GET /relations/dup-group/{id}/copy-tags/preview", s.copyTagsToOriginalPreview)
+	rt.Read("POST /relations/dup-group/{id}/copy-sources", s.copySourcesToOriginalPost)
+	rt.Read("GET /relations/dup-group/{id}/copy-sources/preview", s.copySourcesToOriginalPreview)
+	rt.Read("POST /settings/relations", s.settingsRelationsPost)
+	rt.Read("POST /settings/maintenance/re-extract-metadata", s.reExtractMetadataPost)
+	rt.Read("POST /settings/maintenance/rebuild-thumbnails", s.rebuildThumbnailsPost)
+	rt.Read("POST /settings/maintenance/compute-hashes", s.computeHashesPost)
+	rt.Read("POST /settings/maintenance/meta-tags", s.generateMetaTagsPost)
+	rt.Read("POST /settings/maintenance/index-workflows", s.indexWorkflowsPost)
+	rt.Read("POST /settings/maintenance/meta-tags/remove", s.removeMetaTagsPost)
+	rt.Read("POST /relations/find-pairs", s.findRelationPairsPost)
+	rt.Read("POST /relations/reset-skipped", s.resetSkippedPost)
+	rt.Read("POST /relations/phash/{id}/recompute", s.recomputePhashPost)
+	rt.Read("POST /relations/add", s.addRelationPost)
+	rt.Read("POST /relations/remove", s.removeRelationPost)
+	rt.Read("POST /relations/reverse", s.reverseRelationPost)
+	rt.Read("POST /relations/browse-groups/merge", s.mergeGroupsPost)
+	rt.Read("POST /relations/browse-groups/dissolve", s.dissolveGroupsPost)
+	rt.Read("GET /internal/images/{id}/md5", s.md5CellGet)
+	rt.Read("GET /internal/images/{id}/related-entries", s.relatedEntriesGet)
+	rt.Read("GET /internal/images/{id}/fetch-status", s.fetchStatusHandler)
+	rt.Read("GET /images/{id}/relations", s.imageRelationsPage)
+	rt.Read("POST /settings/maintenance/vacuum-db", s.vacuumDBPost)
+	rt.Read("POST /settings/maintenance/free-memory", s.freeMemoryPost)
+	rt.Free("POST /settings/workers/local/enable", s.taggerLocalWorkerPost(true))
+	rt.Free("POST /settings/workers/local/disable", s.taggerLocalWorkerPost(false))
+	rt.Free("POST /settings/workers/add", s.taggerWorkerAddPost)
+	rt.Free("POST /settings/workers/{name}/pause", s.taggerWorkerPausePost(true))
+	rt.Free("POST /settings/workers/{name}/resume", s.taggerWorkerPausePost(false))
+	rt.Free("POST /settings/workers/{name}/remove", s.taggerWorkerRemovePost)
+	rt.Free("POST /settings/workers/{name}/models/{model}/remove", s.workerModelRemovePost)
+	rt.Free("GET /internal/workers", s.taggerWorkersGet)
+	rt.Free("GET /internal/tagger-stats", s.taggerStatsGet)
+	rt.Free("POST /settings/tagger/{name}/enable", s.settingsTaggerEnablePost)
+	rt.Free("POST /settings/tagger/{name}/disable", s.settingsTaggerDisablePost)
+	rt.Free("POST /settings/tagger/{name}/delete", s.settingsTaggerDeletePost)
+	rt.Read("GET /settings/tagger/{name}/config", s.settingsTaggerConfigGet)
+	rt.Free("POST /settings/tagger/{name}/config", s.settingsTaggerConfigPost)
+	rt.Read("GET /settings/tagger/{name}/labels", s.settingsTaggerLabelsGet)
+	rt.Read("POST /settings/tagger/{name}/mapping", s.settingsTaggerMappingPost)
+	rt.Read("POST /settings/tagger/{name}/import", s.settingsTaggerImportPost)
+	rt.Free("POST /settings/tagger/{name}/reset", s.settingsTaggerResetPost)
 
-	rt.read("POST /search/saved", s.createSavedSearch)
-	rt.read("DELETE /search/saved/{id}", s.deleteSavedSearch)
+	rt.Read("POST /search/saved", s.createSavedSearch)
+	rt.Read("DELETE /search/saved/{id}", s.deleteSavedSearch)
 
-	rt.read("GET /internal/job/status", s.jobStatusHandler)
-	rt.read("GET /internal/footer-counts", s.footerCountsHandler)
-	rt.free("GET /internal/monloader-status", s.monloaderStatusHandler)
-	rt.read("POST /internal/job/dismiss", s.jobDismissPost)
-	rt.read("POST /internal/job/cancel", s.jobCancelPost)
-	rt.read("POST /internal/sync", s.syncTrigger)
-	rt.read("POST /internal/autotag", s.autotagTrigger)
-	rt.read("POST /internal/batch-delete", s.batchDelete)
-	rt.read("POST /internal/batch-place", s.batchPlace)
-	rt.read("POST /internal/batch-transfer", s.batchTransfer)
-	rt.read("POST /internal/batch-tag", s.batchTag)
-	rt.read("POST /internal/batch-strip", s.batchStrip)
-	rt.read("POST /internal/batch-inbox", s.batchInbox)
-	rt.read("POST /internal/batch-favorite", s.batchFavorite)
-	rt.read("POST /internal/batch-collection", s.batchCollection)
-	rt.read("POST /internal/batch-source", s.batchSource)
-	rt.read("POST /internal/batch-lookup", s.batchLookup)
-	rt.free("POST /internal/batch-download", s.batchDownload)
-	rt.read("POST /internal/batch-download/count", s.batchDownloadCount)
-	rt.read("POST /internal/slideshow", s.slideshowItems)
-	rt.read("POST /internal/delete-search", s.deleteSearchPost)
-	rt.read("POST /tags/delete-search", s.deleteTagsSearchPost)
-	rt.read("POST /tags/ptr-lookup-search", s.ptrLookupSearchPost)
-	rt.free("GET /tags/{id}/ptr-contrib-panel", s.tagPtrContribPanel)
-	rt.free("GET /tags/{id}/rules", s.tagRulesPanel)
-	rt.free("GET /tags/{id}/ptr-contrib-dialog", s.tagPtrContribDialog)
-	rt.free("POST /tags/{id}/ptr-contrib", s.tagPtrContribSend)
-	rt.read("GET /tags/{id}/ptr-lookup-dialog", s.tagPtrLookupDialog)
-	rt.free("GET /tags/{id}/ptr-lookup-preview", s.tagPtrLookupPreview)
-	rt.free("GET /tags/{id}/ptr-lookup-search", s.tagPtrLookupSearch)
-	rt.read("POST /tags/{id}/ptr-lookup", s.ptrLookupTagPost)
-	rt.read("GET "+tagSuggestRoute, s.tagSuggest)
-	rt.read("GET /internal/search/suggest", s.searchSuggest)
-	rt.read("GET /internal/search/ids", s.searchIDs)
-	rt.read("POST /internal/search/ids", s.searchIDs)
-	rt.read("GET /internal/search/count", s.galleryCount)
-	rt.read("GET /internal/folders/children", s.folderChildren)
-	rt.read("GET "+folderPickerRoute+"/level", s.folderPickerLevel)
-	rt.read("GET "+folderPickerRoute+"/suggest", s.folderPickerSuggest)
-	rt.read("GET /internal/collection/suggest", s.collectionSuggest)
-	rt.read("GET /internal/source/suggest", s.sourceSuggest)
-	rt.read("GET /internal/name/preview", s.namePreview)
-	rt.read("GET /internal/sidebar", s.gallerySidebar)
-	rt.read("GET /internal/sidebar-browse", s.sidebarBrowse)
-	rt.read("POST /internal/rating-ceiling", s.ratingCeilingPost)
-	rt.read("POST /internal/view-prefs", s.viewPrefsPost)
-	rt.read("POST /images/{id}/autotag", s.autotagImage)
-	rt.read("GET /images/{id}/tags", s.getImageTagsHandler)
+	rt.Read("GET /internal/job/status", s.jobStatusHandler)
+	rt.Read("GET /internal/footer-counts", s.footerCountsHandler)
+	rt.Free("GET /internal/monloader-status", s.monloaderStatusHandler)
+	rt.Read("POST /internal/job/dismiss", s.jobDismissPost)
+	rt.Read("POST /internal/job/cancel", s.jobCancelPost)
+	rt.Read("POST /internal/sync", s.syncTrigger)
+	rt.Read("POST /internal/autotag", s.autotagTrigger)
+	rt.Read("POST /internal/batch-delete", s.batchDelete)
+	rt.Read("POST /internal/batch-place", s.batchPlace)
+	rt.Read("POST /internal/batch-transfer", s.batchTransfer)
+	rt.Read("POST /internal/batch-tag", s.batchTag)
+	rt.Read("POST /internal/batch-strip", s.batchStrip)
+	rt.Read("POST /internal/batch-inbox", s.batchInbox)
+	rt.Read("POST /internal/batch-favorite", s.batchFavorite)
+	rt.Read("POST /internal/batch-collection", s.batchCollection)
+	rt.Read("POST /internal/batch-source", s.batchSource)
+	rt.Read("POST /internal/batch-lookup", s.batchLookup)
+	rt.Free("POST /internal/batch-download", s.batchDownload)
+	rt.Read("POST /internal/batch-download/count", s.batchDownloadCount)
+	rt.Read("POST /internal/slideshow", s.slideshowItems)
+	rt.Read("POST /internal/delete-search", s.deleteSearchPost)
+	rt.Read("POST /tags/delete-search", s.deleteTagsSearchPost)
+	rt.Read("POST /tags/ptr-lookup-search", s.ptrLookupSearchPost)
+	rt.Free("GET /tags/{id}/ptr-contrib-panel", s.tagPtrContribPanel)
+	rt.Free("GET /tags/{id}/rules", s.tagRulesPanel)
+	rt.Free("GET /tags/{id}/ptr-contrib-dialog", s.tagPtrContribDialog)
+	rt.Free("POST /tags/{id}/ptr-contrib", s.tagPtrContribSend)
+	rt.Read("GET /tags/{id}/ptr-lookup-dialog", s.tagPtrLookupDialog)
+	rt.Free("GET /tags/{id}/ptr-lookup-preview", s.tagPtrLookupPreview)
+	rt.Free("GET /tags/{id}/ptr-lookup-search", s.tagPtrLookupSearch)
+	rt.Read("POST /tags/{id}/ptr-lookup", s.ptrLookupTagPost)
+	rt.Read("GET "+tagSuggestRoute, s.tagSuggest)
+	rt.Read("GET /internal/search/suggest", s.searchSuggest)
+	rt.Read("GET /internal/search/ids", s.searchIDs)
+	rt.Read("POST /internal/search/ids", s.searchIDs)
+	rt.Read("GET /internal/search/count", s.galleryCount)
+	rt.Read("GET /internal/folders/children", s.folderChildren)
+	rt.Read("GET "+folderPickerRoute+"/level", s.folderPickerLevel)
+	rt.Read("GET "+folderPickerRoute+"/suggest", s.folderPickerSuggest)
+	rt.Read("GET /internal/collection/suggest", s.collectionSuggest)
+	rt.Read("GET /internal/source/suggest", s.sourceSuggest)
+	rt.Read("GET /internal/name/preview", s.namePreview)
+	rt.Read("GET /internal/sidebar", s.gallerySidebar)
+	rt.Read("GET /internal/sidebar-browse", s.sidebarBrowse)
+	rt.Read("POST /internal/rating-ceiling", s.ratingCeilingPost)
+	rt.Read("POST /internal/view-prefs", s.viewPrefsPost)
+	rt.Read("POST /images/{id}/autotag", s.autotagImage)
+	rt.Read("GET /images/{id}/tags", s.getImageTagsHandler)
 
-	rt.write("POST /internal/gallery/switch", s.gallerySwitchHandler)
-	rt.write("POST /settings/galleries", s.settingsGalleriesPost)
-	rt.write("POST /settings/galleries/{name}/rename", s.settingsGalleryRenamePost)
-	rt.write("POST /settings/galleries/{name}/delete", s.settingsGalleryDeletePost)
-	rt.write("POST /settings/galleries/{name}/default", s.settingsGalleryDefaultPost)
-	rt.free("GET /settings/galleries/{name}/export", s.settingsGalleryExport)
-	rt.write("POST /settings/galleries/{name}/import", s.settingsGalleryImport)
+	rt.Write("POST /internal/gallery/switch", s.gallerySwitchHandler)
+	rt.Write("POST /settings/galleries", s.settingsGalleriesPost)
+	rt.Write("POST /settings/galleries/{name}/rename", s.settingsGalleryRenamePost)
+	rt.Write("POST /settings/galleries/{name}/delete", s.settingsGalleryDeletePost)
+	rt.Write("POST /settings/galleries/{name}/default", s.settingsGalleryDefaultPost)
+	rt.Free("GET /settings/galleries/{name}/export", s.settingsGalleryExport)
+	rt.Write("POST /settings/galleries/{name}/import", s.settingsGalleryImport)
 
-	rt.free("POST "+pair.PathRequest, s.pairRequest)
-	rt.free("GET "+pair.PathStatus, s.pairStatus)
-	rt.free("POST "+pair.PathRemove, s.pairTeardown)
-	rt.free("POST "+pair.PathCheck, s.pairCheck)
-	rt.free("POST /api/v1/plugin/hello", s.pluginAuth(s.pluginHello, apitoken.ClassPlugin))
-	rt.free("GET /api/v1/plugin/settings", s.pluginAuth(s.pluginSettings, contract2Classes...))
-	rt.free("POST /api/v1/tasks", s.pluginAuth(s.pluginTaskAdd, contract2Classes...))
-	rt.free("PATCH /api/v1/tasks/{id}", s.pluginAuth(s.pluginTaskEdit, contract2Classes...))
-	rt.free("DELETE /api/v1/tasks/{id}", s.pluginAuth(s.pluginTaskEnd, contract2Classes...))
-	rt.free("POST /api/v1/notices", s.pluginAuth(s.pluginNoticeAdd, contract2Classes...))
-	rt.free("POST /internal/plugin/task/{id}/cancel", s.pluginTaskCancel)
-	rt.free("POST /api/v1/infer", s.pluginInfer(s.inferPost))
-	rt.free("GET /api/v1/infer/{job}", s.pluginInfer(s.inferGet))
-	rt.free("GET /api/v1/infer/{job}/result", s.pluginInfer(s.inferResult))
-	rt.free("DELETE /api/v1/infer/{job}", s.pluginInfer(s.inferDelete))
-	rt.free("GET /internal/plugins/pairing", s.pluginPairingFragment)
-	rt.free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
-	rt.free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
-	rt.free("POST /settings/plugins/pair/window", s.pairWindowPost)
-	rt.free("POST /settings/plugins/{name}/remove", s.pluginPairRemove)
-	rt.free("POST /settings/plugins/{name}/pause", s.pluginPause)
-	rt.free("POST /settings/plugins/{name}/start", s.pluginStart)
-	rt.free("POST /settings/plugins/{name}/stop", s.pluginStop)
-	rt.free("POST /settings/plugins/{name}/restart", s.pluginRestart)
-	rt.free("POST /settings/plugins/{name}/workers", s.pluginWorkersPost)
-	rt.free("GET /settings/plugins/{name}/enable", s.pluginEnableDialog)
-	rt.read("GET /settings/plugins/{name}/settings", s.pluginSettingsDialog)
-	rt.read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
-	rt.free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
-	rt.free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
-	rt.free("GET /settings/themes/{name}/{file}", s.themePreview)
-	rt.free("POST /settings/plugins/theme", s.settingsThemePost)
-	rt.free("POST /settings/plugins/theme/remove", s.settingsThemeRemovePost)
-	rt.free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
-	rt.free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
-	rt.free("POST /internal/plugin/relay", s.pluginRelay)
-	rt.free("GET /internal/plugins/{name}/panel", s.pluginPanel)
-	rt.free("GET /internal/plugins/{name}/variant", s.pluginVariant)
-	rt.free("DELETE /internal/plugins/{name}/variant", s.pluginVariantLeave)
-	rt.free("GET "+pluginMountPrefix+"{name}/", s.pluginMount)
-	rt.free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
-	rt.free("DELETE "+pluginMountPrefix+"{name}/", s.pluginMount)
+	s.answer.Register(rt)
+	rt.Unguarded("POST /api/v1/plugin/hello", s.pluginAuth(s.pluginHello, apitoken.ClassPlugin))
+	rt.Unguarded("GET /api/v1/plugin/settings", s.pluginAuth(s.pluginSettings, contract2Classes...))
+	rt.Unguarded("POST /api/v1/tasks", s.pluginAuth(s.pluginTaskAdd, contract2Classes...))
+	rt.Unguarded("PATCH /api/v1/tasks/{id}", s.pluginAuth(s.pluginTaskEdit, contract2Classes...))
+	rt.Unguarded("DELETE /api/v1/tasks/{id}", s.pluginAuth(s.pluginTaskEnd, contract2Classes...))
+	rt.Unguarded("POST /api/v1/notices", s.pluginAuth(s.pluginNoticeAdd, contract2Classes...))
+	rt.Free("POST /internal/plugin/task/{id}/cancel", s.pluginTaskCancel)
+	rt.Unguarded("POST /api/v1/infer", s.pluginInfer(s.inferPost))
+	rt.Unguarded("GET /api/v1/infer/{job}", s.pluginInfer(s.inferGet))
+	rt.Unguarded("GET /api/v1/infer/{job}/result", s.pluginInfer(s.inferResult))
+	rt.Unguarded("DELETE /api/v1/infer/{job}", s.pluginInfer(s.inferDelete))
+	rt.Free("GET /internal/plugins/pairing", s.pluginPairingFragment)
+	rt.Free("POST /settings/plugins/pair/{id}/approve", s.pluginPairApprove)
+	rt.Free("POST /settings/plugins/pair/{id}/deny", s.pluginPairDeny)
+	rt.Free("POST /settings/plugins/pair/window", s.pairWindowPost)
+	rt.Free("POST /settings/plugins/{name}/remove", s.pluginPairRemove)
+	rt.Free("POST /settings/plugins/{name}/pause", s.pluginPause)
+	rt.Free("POST /settings/plugins/{name}/start", s.pluginStart)
+	rt.Free("POST /settings/plugins/{name}/stop", s.pluginStop)
+	rt.Free("POST /settings/plugins/{name}/restart", s.pluginRestart)
+	rt.Free("POST /settings/plugins/{name}/workers", s.pluginWorkersPost)
+	rt.Free("GET /settings/plugins/{name}/enable", s.pluginEnableDialog)
+	rt.Read("GET /settings/plugins/{name}/settings", s.pluginSettingsDialog)
+	rt.Read("POST /settings/plugins/{name}/settings", s.pluginSettingsPost)
+	rt.Free("GET /settings/plugins/{name}/uninstall", s.pluginRemoveDialog)
+	rt.Free("POST /settings/plugins/{name}/uninstall", s.pluginRemovePost)
+	rt.Free("POST /internal/monloader/disconnect", s.monloaderLightDisconnect)
+	rt.Free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
+	rt.Free("POST /internal/plugin/relay", s.pluginRelay)
+	rt.Free("GET /internal/plugins/{name}/panel", s.pluginPanel)
+	rt.Free("GET /internal/plugins/{name}/variant", s.pluginVariant)
+	rt.Free("DELETE /internal/plugins/{name}/variant", s.pluginVariantLeave)
+	rt.Free("GET "+pluginMountPrefix+"{name}/", s.pluginMount)
+	rt.Free("POST "+pluginMountPrefix+"{name}/", s.pluginMount)
+	rt.Free("DELETE "+pluginMountPrefix+"{name}/", s.pluginMount)
 
-	rt.free("GET /api/v1/install", s.notePeerAddress(s.installAuth(s.installGet, s.installGetOff)))
-	rt.free("PUT /api/v1/install/manifest", s.notePeerAddress(s.installAuth(s.installManifestPut, s.installManifestPut)))
-	rt.free("PUT /api/v1/install/themes/{name}", s.notePeerAddress(s.installAuth(s.installThemePut, nil)))
-	rt.free("POST /api/v1/install/themes/{name}/remove", s.notePeerAddress(s.installAuth(s.installThemeRemove, nil)))
-	rt.free("PUT /api/v1/install/plugins/{name}", s.notePeerAddress(s.installAuth(s.installPluginPut, nil)))
-	rt.free("POST /api/v1/install/plugins/{name}/remove", s.notePeerAddress(s.installAuth(s.installPluginRemove, nil)))
-	rt.free("POST /api/v1/install/plugins/{name}/stop", s.notePeerAddress(s.installAuth(s.installPluginStop, nil)))
-	rt.free("PUT /api/v1/install/workers/{worker}/models/{model}/files/{file}", s.notePeerAddress(s.installAuth(s.installModelFile, nil)))
-	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/registry", s.notePeerAddress(s.installAuth(s.installModelRegistry, nil)))
-	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/check", s.notePeerAddress(s.installAuth(s.installModelCheck, nil)))
-	rt.free("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.notePeerAddress(s.installAuth(s.installModelRemove, nil)))
+	rt.Unguarded("GET /api/v1/install", s.answer.Note(s.installAuth(s.installGet, s.installGetOff)))
+	rt.Unguarded("PUT /api/v1/install/manifest", s.answer.Note(s.installAuth(s.installManifestPut, s.installManifestPut)))
+	rt.Unguarded("PUT /api/v1/install/themes/{name}", s.answer.Note(s.installAuth(s.installThemePut, nil)))
+	rt.Unguarded("POST /api/v1/install/themes/{name}/remove", s.answer.Note(s.installAuth(s.installThemeRemove, nil)))
+	rt.Unguarded("PUT /api/v1/install/plugins/{name}", s.answer.Note(s.installAuth(s.installPluginPut, nil)))
+	rt.Unguarded("POST /api/v1/install/plugins/{name}/remove", s.answer.Note(s.installAuth(s.installPluginRemove, nil)))
+	rt.Unguarded("POST /api/v1/install/plugins/{name}/stop", s.answer.Note(s.installAuth(s.installPluginStop, nil)))
+	rt.Unguarded("PUT /api/v1/install/workers/{worker}/models/{model}/files/{file}", s.answer.Note(s.installAuth(s.installModelFile, nil)))
+	rt.Unguarded("POST /api/v1/install/workers/{worker}/models/{model}/registry", s.answer.Note(s.installAuth(s.installModelRegistry, nil)))
+	rt.Unguarded("POST /api/v1/install/workers/{worker}/models/{model}/check", s.answer.Note(s.installAuth(s.installModelCheck, nil)))
+	rt.Unguarded("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.answer.Note(s.installAuth(s.installModelRemove, nil)))
 
-	// A mux of its own so the API subtree takes the read mode. The
+	// A table of its own so the API subtree takes the read mode. The
 	// methods are spelled out: a bare "/api/v1/" conflicts with "GET /".
-	apiMux := http.NewServeMux()
+	apiRoutes := s.NewRoutes()
 	api.New(s.cfgSnapshot, s.jobs, s.apiResolver, Version).WithGalleryLock(func() func() {
 		s.set.RLock()
 		return s.set.RUnlock
-	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.done).WithEventsRead(s.peers.ReadEvents).WithClientReads(s.clientReadsEvents).WithFavicon(func() string {
-		return s.themes.FaviconURL(s.themes.Active())
-	}).Mount(apiMux)
-	// The exact pairing routes above answer ahead of this subtree, so
-	// they skip notePeerAddress: none of them may move a peer.
-	apiHandler := s.notePeerAddress(apiMux.ServeHTTP)
+	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.Done()).WithEventsRead(s.peers.ReadEvents).WithClientReads(s.clientReadsEvents).WithFavicon(func() string {
+		return s.Themes.FaviconURL(s.Themes.Active())
+	}).Mount(apiRoutes)
 	// The uploads take the gallery lock themselves, once their body is in.
-	rt.free("POST /api/v1/images", apiHandler)
-	rt.free("POST /api/v1/images/{id}/file", apiHandler)
+	rt.Mount("POST /api/v1/images", shell.ModeFree, apiRoutes, s.answer.Note)
+	rt.Mount("POST /api/v1/images/{id}/file", shell.ModeFree, apiRoutes, s.answer.Note)
 	// It waits for an event up to half a minute, and takes the lock at each
 	// look.
-	rt.free("GET /api/v1/events", apiHandler)
-	rt.free("DELETE /api/v1/sources/{source}", apiHandler)
+	rt.Mount("GET /api/v1/events", shell.ModeFree, apiRoutes, s.answer.Note)
+	rt.Mount("DELETE /api/v1/sources/{source}", shell.ModeFree, apiRoutes, s.answer.Note)
+	// The exact pairing routes above answer ahead of this subtree, so
+	// they skip the answer's Note: none of them may move a peer.
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
-		rt.read(method+" /api/v1/", apiHandler)
+		rt.Mount(method+" /api/v1/", shell.ModeRead, apiRoutes, s.answer.Note)
 	}
 	// Read-only and keyed by its path, so no peer to note. Free: the layer
 	// takes the gallery lock itself.
-	rt.free("GET "+api.BooruPrefix, apiMux.ServeHTTP)
+	rt.Free("GET "+api.BooruPrefix, apiRoutes.ServeHTTP)
 }
 
 func (s *Server) allContexts() []*library.Gallery {
@@ -824,33 +749,6 @@ func isNoisyPath(path string) bool {
 		strings.HasPrefix(path, "/thumbnails/") || api.IsBooruFile(path)
 }
 
-// Stamped by the outermost middleware so the footer's load time covers
-// the whole chain.
-type requestStartKey struct{}
-
-func requestStartFromContext(ctx context.Context) time.Time {
-	if t, ok := ctx.Value(requestStartKey{}).(time.Time); ok {
-		return t
-	}
-	return time.Time{}
-}
-
-func loggingMiddleware(next http.Handler, noisy func(*http.Request) bool, redact func(string) string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r = r.WithContext(context.WithValue(r.Context(), requestStartKey{}, time.Now()))
-		path := r.URL.Path
-		if redact != nil {
-			path = redact(path)
-		}
-		if noisy != nil && noisy(r) {
-			logx.Debugf("%s %s", r.Method, path)
-		} else {
-			logx.Infof("%s %s", r.Method, path)
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
 // Version is set at build time via -ldflags.
 var Version = "dev"
 
@@ -865,17 +763,6 @@ var Variant = ""
 
 // Package names the artifact, set via -ldflags; "source" is a plain go build.
 var Package = "source"
-
-func BuildLabel() string {
-	parts := make([]string, 0, 2)
-	if Package != "" && Package != "source" {
-		parts = append(parts, Package)
-	}
-	if Variant != "" {
-		parts = append(parts, Variant)
-	}
-	return strings.Join(parts, ", ")
-}
 
 type ratingLevel struct {
 	Value string
@@ -892,24 +779,8 @@ var ratingFooterLevels = func() []ratingLevel {
 }()
 
 type baseData struct {
-	Title       string
-	ActiveNav   string
-	CSRFToken   string
-	AuthEnabled bool
-	Degraded    bool
-	Version     string
-	RepoURL     string
-	DocURL      string
-	Build       string
-	Theme       bool
-	ColorScheme string
-	// Server-rendered so a navigation does not flash the column before
-	// main.js runs.
-	SidebarCollapsed    bool
-	AppName             string
-	BooruLogo           string
-	AppFavicon          string
-	Mascot              map[string]string
+	shell.Page
+	Degraded            bool
 	ActiveGallery       string
 	Galleries           []config.Gallery
 	VisibleCount        int
@@ -920,28 +791,22 @@ type baseData struct {
 	HiddenByCeiling     int
 	RatingLevels        []ratingLevel
 	ActiveRating        string
-	RequestStart        time.Time
 	MonloaderPaired     bool
 	MonloaderUsable     bool
 	MonloaderConn       string
-	MonloaderLight      webui.PeerLight
+	MonloaderLight      link.Light
 	MonloaderPTR        bool
 	MonloaderPTRSyncing bool
 	// The render gate, where MonloaderPTR is the live one: a paused or
 	// unreachable link reports no PTR, so it counts as present.
 	MonloaderPTRPresent bool
-	PairNotice          webui.PairNotice
-	AutoPairNotice      autoPairNotice
+	PairNotice          link.Notice
+	AutoPairNotice      link.AutoNotice
 	PluginNav           []pluginNavEntry
 	FooterStates        footerStates
 }
 
-// main.js writes it; the name and the "collapsed" value must match.
-const sidebarCookieName = "monbooru_sidebar"
-
-func sidebarCollapsed(r *http.Request) bool {
-	return session.FromCookie(r, sidebarCookieName) == "collapsed"
-}
+func sidebarCollapsed(r *http.Request) bool { return shell.SidebarCollapsed(r, monwire.AppMonbooru) }
 
 // main.js writes it: each key encoded once and comma-joined behind a
 // leading comma. A value with no comma of its own was encoded twice and
@@ -970,7 +835,6 @@ func folderCookieKeys(r *http.Request) map[string]bool {
 }
 
 func (s *Server) base(r *http.Request, nav, title string) baseData {
-	sessID := session.FromContext(r.Context())
 	cx := s.active()
 	degraded := false
 	visible, inbox, tagCount, collectionsCount := 0, 0, 0, 0
@@ -988,28 +852,13 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 	active := cmp.Or(readRatingCookie(r), "explicit")
 	ml := s.ml.Status()
 	if s.ml.Paused() {
-		ml = monloader.Status{Conn: peer.ConnPaused}
+		ml = monloader.Status{Conn: link.ConnPaused}
 	}
 	paired := s.pairedWith(monloader.App)
 	monloaderUsable := s.ml.Usable()
-	theme := s.themes.Active()
 	return baseData{
-		Title:               title,
-		ActiveNav:           nav,
-		CSRFToken:           s.sessions.CSRFToken(sessID),
-		AuthEnabled:         s.authEnabled(),
+		Page:                s.Page(r, nav, title),
 		Degraded:            degraded,
-		Version:             Version,
-		RepoURL:             RepoURL,
-		DocURL:              DocURL,
-		Build:               BuildLabel(),
-		Theme:               theme.Path != "",
-		ColorScheme:         s.themes.Scheme(theme),
-		SidebarCollapsed:    sidebarCollapsed(r),
-		AppName:             s.booruName(),
-		BooruLogo:           s.themes.LogoURL(theme),
-		AppFavicon:          s.themes.FaviconURL(theme),
-		Mascot:              s.themes.Mascots(theme),
 		MonloaderPaired:     paired,
 		MonloaderUsable:     monloaderUsable,
 		MonloaderConn:       ml.Conn,
@@ -1026,34 +875,10 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 		InboxNavActive:      inboxNavActive,
 		RatingLevels:        ratingFooterLevels,
 		ActiveRating:        active,
-		RequestStart:        requestStartFromContext(r.Context()),
 		PairNotice:          s.pairNotice(),
 		AutoPairNotice:      s.autoPairNotice(),
 		PluginNav:           s.pluginNav(),
 		FooterStates:        s.footerStates(),
-	}
-}
-
-func (s *Server) renderHTML(name string, data any) template.HTML {
-	var buf bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
-		logx.Errorf("template %q: %v", name, err)
-		return ""
-	}
-	return template.HTML(buf.String())
-}
-
-func (s *Server) renderTemplate(w http.ResponseWriter, name string, data any) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	// Buffered so a failed execution can still send a clean 500.
-	var buf bytes.Buffer
-	if err := s.tmpl.ExecuteTemplate(&buf, name, data); err != nil {
-		logx.Errorf("template %q: %v", name, err)
-		http.Error(w, "template error", http.StatusInternalServerError)
-		return
-	}
-	if _, err := buf.WriteTo(w); err != nil {
-		logx.Warnf("template %q write: %v", name, err)
 	}
 }
 
@@ -1085,12 +910,6 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, fullPath)
 }
 
-func (s *Server) booruName() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return cmp.Or(s.cfg.Server.Name, "Monbooru")
-}
-
 func (s *Server) modelPath() string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
@@ -1101,24 +920,6 @@ func (s *Server) dataPath() string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
 	return s.cfg.Paths.DataPath
-}
-
-func (s *Server) authEnabled() bool {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Auth.EnablePassword
-}
-
-func (s *Server) passwordHash() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Auth.PasswordHash
-}
-
-func (s *Server) sessionLifetimeDays() int {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Auth.SessionLifetimeDays
 }
 
 const thumbSizeCookieName = "monbooru_thumb_size"
@@ -1191,17 +992,6 @@ func (s *Server) executionProvider() string {
 	return s.cfg.Tagger.ExecutionProvider
 }
 
-func (s *Server) envPinned(key string) string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.EnvPinned(key)
-}
-
-// The password forms write both keys, so either one pinned locks them.
-func (s *Server) passwordPinned() string {
-	return cmp.Or(s.envPinned("auth.password_hash"), s.envPinned("auth.enable_password"))
-}
-
 func (s *Server) cfgSnapshot() *config.Config {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
@@ -1214,7 +1004,7 @@ func (s *Server) galleries() []config.Gallery {
 	return slices.Clone(s.cfg.Galleries)
 }
 
-var assetVersion = webui.AssetVersion(webFS.FS, webui.Static)
+var assetVersion = webui.AssetVersion(webFS.FS, webui.Static, shell.Static)
 
 func (s *Server) monloaderLink() monloader.LinkConfig {
 	s.cfgMu.RLock()
@@ -1398,22 +1188,6 @@ func acceptsMediaType(accept, mediaType string) bool {
 	return false
 }
 
-func (s *Server) RestartRequested() bool { return s.restart.Load() }
-
-// QuitRequested closes on a Quit or a Restart; RestartRequested tells
-// them apart.
-func (s *Server) QuitRequested() <-chan struct{} { return s.quit }
-
-// EndWaits begins the shutdown: a call held open for an event is answered,
-// which the HTTP server would otherwise wait for.
-func (s *Server) EndWaits() {
-	select {
-	case <-s.done:
-	default:
-		close(s.done)
-	}
-}
-
 func (s *Server) Close() {
 	s.EndWaits()
 	s.jobs.Cancel()
@@ -1425,31 +1199,6 @@ func (s *Server) Close() {
 	s.peers.StopAll()
 	s.revokePlugins(func(string) bool { return true })
 	s.set.Close()
-}
-
-func (s *Server) withConfig(fn func(*config.Config) error) error { return s.writeConfig(fn, false) }
-
-// writeConfig with keep leaves the edit live when the file cannot take it:
-// for a credential that has to stop working now.
-func (s *Server) writeConfig(fn func(*config.Config) error, keep bool) error {
-	update := s.conf.Update
-	if keep {
-		update = s.conf.Keep
-	}
-	s.cfgMu.Lock()
-	err := update(fn)
-	s.cfg = s.conf.Current()
-	s.cfgMu.Unlock()
-	if saveErr := (*appconfig.SaveError)(nil); errors.As(err, &saveErr) {
-		s.afterSave(err)
-		logx.Errorf("config save: %v", err)
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	s.afterSave(nil)
-	return nil
 }
 
 // afterSave runs outside the lock: stopping the local worker waits for it

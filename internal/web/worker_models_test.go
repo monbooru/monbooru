@@ -118,7 +118,7 @@ func TestAModelAPluginRunsShowsUntilAWorkerHoldsIt(t *testing.T) {
 	row, _ = otherModelHTML(t, srv, x4)
 	wantNotIn(t, row, link)
 
-	if err := srv.withConfig(func(c *config.Config) error { c.Plugins = nil; return nil }); err != nil {
+	if err := srv.WithConfig(func(c *config.Config) error { c.Plugins = nil; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	row, _ = otherModelHTML(t, srv, x4)

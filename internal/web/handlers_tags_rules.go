@@ -17,9 +17,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/loader"
@@ -231,11 +232,11 @@ func colored(text, color string) pathPart { return pathPart{Text: text, Color: c
 // lock on either side of it, and a gallery switched meanwhile ends the
 // render rather than mixing two galleries' tags.
 func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, fmt.Sprintf("/tags/%d#tag-path", id), http.StatusSeeOther)
 		return
 	}
@@ -276,7 +277,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 	// The page sends its width; the frame's padding and border come off it.
 	avail, _ := strconv.ParseFloat(r.URL.Query().Get("w"), 64)
 	path := s.buildTagPath(tag, aliases, answers, state, pages)
-	s.renderTemplate(w, "partials/tag_rules.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_rules.html", map[string]any{
 		"SVG":       tagPathSVG(tag, path, avail-30),
 		"Rows":      path.rows(),
 		"Gallery":   path.galleryRows(),
@@ -293,7 +294,7 @@ func (s *Server) tagRulesAnswers(ctx context.Context, tag *models.Tag, aliases [
 		return nil, "unpaired"
 	case s.ml.Paused():
 		return nil, "paused"
-	case s.ml.Status().Conn == peer.ConnRejected:
+	case s.ml.Status().Conn == link.ConnRejected:
 		return nil, "rejected"
 	case !s.ml.Usable():
 		return nil, "unreachable"

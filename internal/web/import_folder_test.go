@@ -12,7 +12,7 @@ import (
 
 func postServerImport(t *testing.T, srv *Server, path string, fields map[string]string) string {
 	t.Helper()
-	fields["_csrf"] = srv.sessions.CSRFToken("anon")
+	fields["_csrf"] = srv.Sessions.CSRFToken("anon")
 	body, ct := buildMultipart(t, fields, "file", "", nil)
 	w := postMultipart(t, srv, path, body, ct)
 	if !srv.jobs.WaitIdle(30 * time.Second) {

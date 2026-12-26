@@ -59,13 +59,15 @@ func TestAuthHandsTheHandlerItsToken(t *testing.T) {
 			{ID: "peer", Name: "simple-edit (paired)", TokenHash: apitoken.Hash("peer-token"), Scopes: []string{monwire.ScopeRead}, Paired: "simple-edit"},
 		}
 	})
+	rt := mount(t, h)
+	rt.API("GET /api/v1/whose", "", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(apitoken.Of(r).ID + "|" + plugins.Of(r)))
+	})
 	for secret, want := range map[string]string{"own-token": "own|", "peer-token": "peer|simple-edit"} {
-		req := httptest.NewRequest("GET", "/api/v1/tags", nil)
+		req := httptest.NewRequest("GET", "/api/v1/whose", nil)
 		req.Header.Set("Authorization", "Bearer "+secret)
 		w := httptest.NewRecorder()
-		h.auth(func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte(plugins.TokenOf(r).ID + "|" + plugins.Of(r)))
-		})(w, req)
+		rt.ServeHTTP(w, req)
 		if got := w.Body.String(); got != want {
 			t.Errorf("%s: got %q, want %q", secret, got, want)
 		}

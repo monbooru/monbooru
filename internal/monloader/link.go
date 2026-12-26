@@ -10,6 +10,7 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
@@ -70,7 +71,7 @@ func (l *Link) Usable() bool {
 	if c.Paused {
 		return false
 	}
-	return c.Paired && conn != peer.ConnDown && conn != peer.ConnRejected
+	return c.Paired && conn != link.ConnDown && conn != link.ConnRejected
 }
 
 func (l *Link) PTRReady() bool { return l.Cache.Seed().PTR }
@@ -112,17 +113,17 @@ func (l *Link) Probe(ctx context.Context) Status {
 	if base == "" {
 		return Status{}
 	}
-	h, up := peer.Health(ctx, base)
+	h, up := link.Health(ctx, base)
 	if !up {
-		return Status{Conn: peer.ConnDown}
+		return Status{Conn: link.ConnDown}
 	}
-	st := Status{Conn: peer.ConnOK, Version: h.Version, APIMismatch: h.APIMismatch(monwire.AppMonbooru, peer.APIVersion, peer.MinPeerAPI)}
+	st := Status{Conn: link.ConnOK, Version: h.Version, APIMismatch: h.APIMismatch(monwire.AppMonbooru, peer.APIVersion, peer.MinPeerAPI)}
 	tok := l.cfg().Token
 	if tok != "" {
 		if qresp, qerr := l.client.Do(ctx, http.MethodGet, "/api/v1/queue?limit=1", nil); qerr == nil {
 			defer func() { _ = qresp.Body.Close() }()
 			if c := qresp.StatusCode; c == http.StatusUnauthorized || c == http.StatusForbidden || c == http.StatusServiceUnavailable || setupRequired(qresp) {
-				st.Conn = peer.ConnRejected
+				st.Conn = link.ConnRejected
 				return st
 			}
 		}

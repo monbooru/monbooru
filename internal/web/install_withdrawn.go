@@ -37,7 +37,7 @@ func (s *Server) turnOffWithdrawn() {
 		return
 	}
 	var off []string
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		off = nil
 		for i, t := range c.Tagger.Taggers {
 			if withdrawn(t) {

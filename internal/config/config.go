@@ -14,11 +14,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
 
-	"github.com/monbooru/monbooru/internal/models"
 	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/pairing"
@@ -56,10 +54,6 @@ type Config struct {
 // EnvPinned names the environment variable that overrode key (a dotted TOML
 // key) at load, or "" when the file's value stands.
 func (cfg *Config) EnvPinned(key string) string { return cfg.loaded.Pinned(key) }
-
-// PortableBase is the folder a portable install keeps its paths relative
-// to, or "".
-func (cfg *Config) PortableBase() string { return cfg.loaded.Base() }
 
 func (cfg *Config) shared() appconfig.Shared {
 	return appconfig.Shared{
@@ -131,9 +125,9 @@ type PluginConfig struct {
 	Enabled bool `toml:"enabled,omitempty"`
 	// Contract and Manifest are what was approved for a contract 2 plugin,
 	// the manifest as its JSON; a contract 1 block holds neither.
-	Contract int            `toml:"contract,omitzero"`
-	Manifest string         `toml:"manifest,omitempty"`
-	Buttons  []PluginButton `toml:"button,omitempty"`
+	Contract int             `toml:"contract,omitzero"`
+	Manifest string          `toml:"manifest,omitempty"`
+	Buttons  []plugin.Button `toml:"button,omitempty"`
 	// Settings is replaced whole, never written into: snapshots share it.
 	Settings map[string]any `toml:"settings,omitempty"`
 	// Workers keeps its infer calls to these workers, which may then be
@@ -151,45 +145,6 @@ func (p PluginConfig) Approved() (plugin.Manifest, bool) {
 	return m, r.Err() == nil
 }
 
-type PluginButton struct {
-	Slot  string `toml:"slot" json:"slot"`
-	Label string `toml:"label" json:"label"`
-	Mode  string `toml:"mode" json:"mode"`
-	Path  string `toml:"path,omitempty" json:"path,omitempty"`
-	Media string `toml:"media,omitempty" json:"media,omitempty"`
-}
-
-func (b PluginButton) AppliesTo(fileType string) bool {
-	if b.Media == "" {
-		return true
-	}
-	kind := models.MediaKind(fileType)
-	return slices.ContainsFunc(strings.Split(b.Media, ","), func(v string) bool { return strings.TrimSpace(v) == kind })
-}
-
-const (
-	SlotDetailActions = "detail-actions"
-	SlotBatchBar      = "batch-bar"
-	ModeOpen          = "open"
-	ModeRelay         = "relay"
-)
-
-const (
-	MaxPluginLabel      = 24
-	MaxPluginVersion    = 32
-	maxPluginSlotButton = 4
-)
-
-const (
-	PluginVarImageID = "{image_id}"
-	PluginVarGallery = "{gallery}"
-	PluginVarBackURL = "{back_url}"
-)
-
-var PluginVars = []string{PluginVarImageID, PluginVarGallery, PluginVarBackURL}
-
-var pluginVarRe = regexp.MustCompile(`\{[^}]*\}`)
-
 var reservedPluginNames = []string{"monbooru", "api", "default"}
 
 func ValidatePluginName(name string) error {
@@ -198,57 +153,6 @@ func ValidatePluginName(name string) error {
 	}
 	if slices.Contains(reservedPluginNames, strings.ToLower(name)) {
 		return fmt.Errorf("plugin name %q is reserved", name)
-	}
-	return nil
-}
-
-func ValidatePluginButton(b PluginButton) error {
-	if b.Slot != SlotDetailActions && b.Slot != SlotBatchBar {
-		return fmt.Errorf("unknown slot %q", b.Slot)
-	}
-	if b.Mode != ModeOpen && b.Mode != ModeRelay {
-		return fmt.Errorf("unknown mode %q", b.Mode)
-	}
-	// A batch-bar click carries a scope, which a page cannot receive.
-	if b.Mode == ModeOpen && b.Slot != SlotDetailActions {
-		return fmt.Errorf("open mode is only valid on %s", SlotDetailActions)
-	}
-	label := strings.TrimSpace(b.Label)
-	if label == "" || utf8.RuneCountInString(label) > MaxPluginLabel {
-		return fmt.Errorf("label must be 1-%d characters", MaxPluginLabel)
-	}
-	if b.Media != "" {
-		for _, v := range strings.Split(b.Media, ",") {
-			if kind := strings.TrimSpace(v); !slices.Contains(models.MediaKinds, kind) {
-				return fmt.Errorf("unknown media %q", kind)
-			}
-		}
-	}
-	// A relay with no path posts to the peer base.
-	if b.Path == "" && b.Mode == ModeOpen {
-		return fmt.Errorf("open mode needs a path")
-	}
-	if b.Path != "" && !strings.HasPrefix(b.Path, "/") {
-		return fmt.Errorf("path %q must start with /", b.Path)
-	}
-	for _, v := range pluginVarRe.FindAllString(b.Path, -1) {
-		if !slices.Contains(PluginVars, v) {
-			return fmt.Errorf("unknown substitution variable %s", v)
-		}
-	}
-	return nil
-}
-
-func ValidatePluginButtons(buttons []PluginButton) error {
-	perSlot := map[string]int{}
-	for _, b := range buttons {
-		if err := ValidatePluginButton(b); err != nil {
-			return err
-		}
-		perSlot[b.Slot]++
-		if perSlot[b.Slot] > maxPluginSlotButton {
-			return fmt.Errorf("at most %d buttons per slot", maxPluginSlotButton)
-		}
 	}
 	return nil
 }
@@ -658,27 +562,11 @@ func upgrade(cfg *Config, path string) {
 	if !migrateLocalWorker(cfg, path) {
 		return
 	}
-	if err := Save(cfg, path); err != nil {
+	if err := file.Save(cfg, path); err != nil {
 		logx.Warnf("config: local_worker = true not written, kept for this run: %v", err)
 	} else {
 		logx.Infof("config: local_worker = true written: the taggers now run on the local worker")
 	}
-}
-
-// LoadWithDefaults applies seed only to a config it creates; one already on
-// disk loads as it stands, so a container's volume layout is never rewritten.
-func LoadWithDefaults(path string, seed func(*Config)) (*Config, error) {
-	return file.Load(path, "", seed)
-}
-
-// LoadPortable resolves relative paths against the config's folder, and
-// Save writes them back relative, so the folder can move.
-func LoadPortable(path string, seed func(*Config)) (*Config, error) {
-	return file.Load(path, filepath.Dir(path), seed)
-}
-
-func load(path, base string, seed func(*Config)) (*Config, error) {
-	return file.Load(path, base, seed)
 }
 
 // Relative on purpose: a moved folder or a new drive letter must not
@@ -757,8 +645,6 @@ func replaceProvider(name string) string {
 	return r.By
 }
 
-func Save(cfg *Config, path string) error { return file.Save(cfg, path) }
-
 // The slices settings writers edit in place are cloned; what their elements
 // hold is replaced wholesale, never written through, so one level is enough.
 func (cfg *Config) Clone() *Config {
@@ -770,8 +656,6 @@ func (cfg *Config) Clone() *Config {
 	c.Workers = slices.Clone(c.Workers)
 	return &c
 }
-
-func NewProvider(cfg *Config) *appconfig.Provider[Config] { return file.Provider(cfg) }
 
 // File reads and writes monbooru.toml.
 func File() *appconfig.Loader[Config] { return &file }
@@ -1178,8 +1062,8 @@ func dropInvalidPlugins(cfg *Config) {
 			}
 			continue
 		}
-		p.Buttons = slices.DeleteFunc(p.Buttons, func(b PluginButton) bool {
-			if err := ValidatePluginButton(b); err != nil {
+		p.Buttons = slices.DeleteFunc(p.Buttons, func(b plugin.Button) bool {
+			if err := plugin.ValidateButton(b); err != nil {
 				logx.Warnf("config: dropping a button on plugin %q: %v", p.Name, err)
 				return true
 			}

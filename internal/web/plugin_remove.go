@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/moncore/webui"
@@ -45,11 +46,11 @@ func (s *Server) pluginRemoveDialog(w http.ResponseWriter, r *http.Request) {
 	models := s.modelsOf(e)
 	data["Models"] = heldText(models)
 	data["Asleep"] = asleepText(models)
-	s.renderTemplate(w, "partials/plugin_remove_dialog.html", data)
+	s.RenderTemplate(w, "partials/plugin_remove_dialog.html", data)
 }
 
 func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
@@ -85,7 +86,7 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 			failed = "was removed, but not its models everywhere"
 		}
 	}
-	setSettingsChanged(w, "", "tagger", "tagger-workers")
+	shell.SetSettingsChanged(w, "", "tagger", "tagger-workers")
 	s.pluginSettled(w, r, name, "removed", failed, err)
 }
 
@@ -226,7 +227,7 @@ func (s *Server) removePlugin(e plugins.Effective, dataFolder, settings bool) er
 			return err
 		}
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		if settings {
 			c.Plugins = slices.DeleteFunc(c.Plugins, func(p config.PluginConfig) bool { return p.Name == name })
 			c.Schedule.KeepPluginActions(name, func(string) bool { return false })
@@ -238,7 +239,7 @@ func (s *Server) removePlugin(e plugins.Effective, dataFolder, settings bool) er
 		return fmt.Errorf("could not save: %w", err)
 	}
 	s.pluginsChanged()
-	s.pairs.DropPending(name)
+	s.answer.Pairs.DropPending(name)
 	s.peers.ClearProbe(name)
 	return nil
 }

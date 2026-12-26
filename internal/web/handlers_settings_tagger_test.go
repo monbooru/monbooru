@@ -37,7 +37,7 @@ func TestSettingsTaggerPost_SavesTheAcceptedFormAndRefusesABadProvider(t *testin
 	if cfg.Tagger.IdleReleaseAfterMinutes != 7 {
 		t.Errorf("idle_release_after_minutes = %d, want 7", cfg.Tagger.IdleReleaseAfterMinutes)
 	}
-	toml, err := os.ReadFile(srv.configPath)
+	toml, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestSettingsTaggerDeletePost_RemovesTheFolderAndTheEntry(t *testing.T) {
 	if len(names) != 1 || names[0] != "joytag" {
 		t.Errorf("configured taggers = %v, want [joytag]", names)
 	}
-	toml, err := os.ReadFile(srv.configPath)
+	toml, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 	if taggerEnabled(srv, "wd-swinv2") || !taggerEnabled(srv, "fresh") {
 		t.Errorf("taggers = %+v, want wd-swinv2 disabled and fresh enabled", srv.cfgSnapshot().Tagger.Taggers)
 	}
-	saved, err := config.LoadWithDefaults(srv.configPath, nil)
+	saved, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

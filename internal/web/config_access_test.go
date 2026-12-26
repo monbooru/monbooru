@@ -103,7 +103,7 @@ func TestConfigWritesGoThroughWithConfig(t *testing.T) {
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name == "writeConfig" {
+			if !ok || fn.Name.Name == "mirrorConfig" {
 				continue
 			}
 			ast.Inspect(fn, func(n ast.Node) bool {

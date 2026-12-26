@@ -21,6 +21,7 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/moncore/webui"
@@ -33,7 +34,7 @@ type relatedTile struct {
 }
 
 func (s *Server) relatedEntriesGet(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -55,12 +56,12 @@ func (s *Server) relatedEntriesGet(w http.ResponseWriter, r *http.Request) {
 	tiles := flattenRelationsForPanel(rels, id)
 	paths := loadImagePaths(r.Context(), cx.DB, cx.Boundary(), id)
 	back := parseBackContext(r)
-	s.renderTemplate(w, "partials/related_entries.html", map[string]any{
+	s.RenderTemplate(w, "partials/related_entries.html", map[string]any{
 		"ImageID":       id,
 		"Tiles":         tiles,
 		"Collections":   collectionNavViews(navs, id, s.pageSize(r)),
 		"ImagePaths":    paths,
-		"CSRFToken":     s.sessions.CSRFToken(session.FromContext(r.Context())),
+		"CSRFToken":     s.Sessions.CSRFToken(session.FromContext(r.Context())),
 		"ActiveGallery": s.activeGallery(),
 		"BackQS":        back.QueryString("?"),
 		"BackKVQS":      back.QueryString("&"),
@@ -193,7 +194,7 @@ func flattenRelationsForPanel(rels *relations.ImageRelations, self int64) []rela
 func (s *Server) imageRelationsPage(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 	cx, ok := s.requireActive(w, r)
@@ -202,7 +203,7 @@ func (s *Server) imageRelationsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	img, err := loadImage(r.Context(), cx.DB, id)
 	if err != nil {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 	rels, err := relations.LoadImageRelations(cx.DB, id)
@@ -232,7 +233,7 @@ func (s *Server) imageRelationsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	back := parseBackContext(r)
 	pageData := relationsImagePageData{
-		baseData:                       s.base(r, "gallery", fmt.Sprintf("Relations - %s - %s", titleName, s.booruName())),
+		baseData:                       s.base(r, "gallery", fmt.Sprintf("Relations - %s - %s", titleName, s.AppName())),
 		Image:                          *img,
 		Relations:                      rels,
 		Self:                           id,
@@ -260,7 +261,7 @@ func (s *Server) imageRelationsPage(w http.ResponseWriter, r *http.Request) {
 		pageData.DerivativeGraph = graph
 		pageData.DerivativeActions = derivativeActionMap(id, rels)
 	}
-	s.renderTemplate(w, "relations_image.html", pageData)
+	s.RenderTemplate(w, "relations_image.html", pageData)
 }
 
 func reorderSelfFirst(members []int64, self int64) []int64 {
@@ -405,7 +406,7 @@ func versionActionMap(self int64, rels *relations.ImageRelations) map[int64]stri
 }
 
 func (s *Server) recomputePhashPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -415,19 +416,19 @@ func (s *Server) recomputePhashPost(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := cx.RecomputePhash(r.Context(), id); err != nil {
 		logx.Warnf("recompute phash %d: %v", id, err)
-		setFlashHeader(w, "phash recompute failed (is the thumbnail present?)", "err", nil)
+		shell.SetFlashHeader(w, "phash recompute failed (is the thumbnail present?)", "err", nil)
 		return
 	}
-	hxDone(w, r, "phash recomputed.", "", "/images/"+strconv.FormatInt(id, 10))
+	shell.HXDone(w, r, "phash recomputed.", "", "/images/"+strconv.FormatInt(id, 10))
 }
 
 func (s *Server) relationsForm(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return nil, false
 	}
 	cx := s.active()
 	if cx == nil || cx.RelationsSvc == nil {
-		externalErr(w, r, "No active gallery.", http.StatusServiceUnavailable)
+		shell.ExternalErr(w, r, "No active gallery.", http.StatusServiceUnavailable)
 		return nil, false
 	}
 	return cx, true
@@ -445,7 +446,7 @@ func (s *Server) addRelationPost(w http.ResponseWriter, r *http.Request) {
 	for _, id := range []int64{a, b} {
 		if !s.imageExists(id) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			flashStatus(w, http.StatusOK, fmt.Sprintf("No image #%d in this gallery.", id))
+			shell.FlashStatus(w, http.StatusOK, fmt.Sprintf("No image #%d in this gallery.", id))
 			return
 		}
 	}
@@ -460,15 +461,15 @@ func (s *Server) addRelationPost(w http.ResponseWriter, r *http.Request) {
 		err = cx.RelationsSvc.Add(relType, a, b)
 	}
 	if errors.Is(err, relations.ErrUnknownKind) {
-		flashStatus(w, http.StatusBadRequest, "Unknown relation type.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Unknown relation type.")
 		return
 	}
 	if err != nil {
 		writeRelationError(w, err)
 		return
 	}
-	setFlashHeader(w, "Relation added.", "ok", nil)
-	writeInlineFlash(w, "ok", "Relation added.")
+	shell.SetFlashHeader(w, "Relation added.", "ok", nil)
+	shell.WriteInlineFlash(w, "ok", "Relation added.")
 }
 
 type relationRemoveOp struct {
@@ -507,7 +508,7 @@ func (s *Server) removeRelationPost(w http.ResponseWriter, r *http.Request) {
 		var a, b int64
 		var ok bool
 		if op.field != "" {
-			a, ok = formInt64(w, r, op.field)
+			a, ok = shell.FormInt64(w, r, op.field)
 		} else {
 			a, b, ok = parseRelationPair(w, r)
 		}
@@ -520,11 +521,11 @@ func (s *Server) removeRelationPost(w http.ResponseWriter, r *http.Request) {
 		}
 		msg = op.msg
 	case relType == "promote-original":
-		gid, ok := formInt64(w, r, "group_id")
+		gid, ok := shell.FormInt64(w, r, "group_id")
 		if !ok {
 			return
 		}
-		id, ok := formInt64(w, r, "image_id")
+		id, ok := shell.FormInt64(w, r, "image_id")
 		if !ok {
 			return
 		}
@@ -537,11 +538,11 @@ func (s *Server) removeRelationPost(w http.ResponseWriter, r *http.Request) {
 		reviewAgainPost(w, r, cx)
 		return
 	default:
-		flashStatus(w, http.StatusBadRequest, "Unknown relation type.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Unknown relation type.")
 		return
 	}
-	setFlashHeader(w, msg, "ok", nil)
-	writeInlineFlash(w, "ok", msg)
+	shell.SetFlashHeader(w, msg, "ok", nil)
+	shell.WriteInlineFlash(w, "ok", msg)
 }
 
 func reviewAgainPost(w http.ResponseWriter, r *http.Request, cx *library.Gallery) {
@@ -549,7 +550,7 @@ func reviewAgainPost(w http.ResponseWriter, r *http.Request, cx *library.Gallery
 	var a, b int64
 	switch subkind {
 	case "duplicate", "alternate":
-		gid, ok := formInt64(w, r, "group_id")
+		gid, ok := shell.FormInt64(w, r, "group_id")
 		if !ok {
 			return
 		}
@@ -565,7 +566,7 @@ func reviewAgainPost(w http.ResponseWriter, r *http.Request, cx *library.Gallery
 			return
 		}
 		if n != 2 {
-			flashStatus(w, http.StatusOK, "Group must have exactly two members.")
+			shell.FlashStatus(w, http.StatusOK, "Group must have exactly two members.")
 			return
 		}
 		a, b = ar, br
@@ -588,7 +589,7 @@ func reviewAgainPost(w http.ResponseWriter, r *http.Request, cx *library.Gallery
 		}
 		a, b = ar, br
 	default:
-		flashStatus(w, http.StatusBadRequest, "Unknown review-again kind.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Unknown review-again kind.")
 		return
 	}
 	if err := cx.RelationsSvc.RemoveNotRelated(a, b); err != nil {
@@ -603,7 +604,7 @@ func reviewAgainPost(w http.ResponseWriter, r *http.Request, cx *library.Gallery
 	// sorts first.
 	lo, hi := min(a, b), max(a, b)
 	dest := "/relations/session?a=" + strconv.FormatInt(lo, 10) + "&b=" + strconv.FormatInt(hi, 10)
-	hxRedirect(w, r, dest)
+	shell.HXRedirect(w, r, dest)
 }
 
 type copyTagsPreviewGroup struct {
@@ -617,7 +618,7 @@ func (s *Server) copyTagsToOriginalPreview(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	gid, ok := pathInt64(w, r, "id")
+	gid, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -662,7 +663,7 @@ func (s *Server) copyTagsToOriginalPreview(w http.ResponseWriter, r *http.Reques
 	for _, g := range groups {
 		total += len(g.Tags)
 	}
-	s.renderTemplate(w, "partials/copy_tags_preview.html", map[string]any{
+	s.RenderTemplate(w, "partials/copy_tags_preview.html", map[string]any{
 		"GroupID":    gid,
 		"OriginalID": original,
 		"Groups":     groups,
@@ -686,14 +687,14 @@ func (s *Server) reverseRelationPost(w http.ResponseWriter, r *http.Request) {
 	case "derivative":
 		err = cx.RelationsSvc.ReverseDerivativeEdge(a, b)
 	default:
-		flashStatus(w, http.StatusBadRequest, "Unknown relation type.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Unknown relation type.")
 		return
 	}
 	if err != nil {
 		writeRelationError(w, err)
 		return
 	}
-	writeInlineFlash(w, "ok", "Edge reversed.")
+	shell.WriteInlineFlash(w, "ok", "Edge reversed.")
 }
 
 func (s *Server) mergeGroupsPost(w http.ResponseWriter, r *http.Request) {
@@ -703,12 +704,12 @@ func (s *Server) mergeGroupsPost(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := cmp.Or(r.URL.Query().Get("kind"), r.FormValue("kind"))
 	if kind != "alt" && kind != "dup" {
-		flashStatus(w, http.StatusBadRequest, "Unknown merge kind.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Unknown merge kind.")
 		return
 	}
 	ids := parseIDList(r.Form["group_id"])
 	if len(ids) < 2 {
-		flashStatus(w, http.StatusBadRequest, "Pick at least two groups to merge.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Pick at least two groups to merge.")
 		return
 	}
 	switch kind {
@@ -722,11 +723,11 @@ func (s *Server) mergeGroupsPost(w http.ResponseWriter, r *http.Request) {
 		if raw := strings.TrimSpace(r.FormValue("keep_original_from")); raw != "" {
 			v, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil {
-				flashStatus(w, http.StatusBadRequest, "Invalid keep_original_from.")
+				shell.FlashStatus(w, http.StatusBadRequest, "Invalid keep_original_from.")
 				return
 			}
 			if !slices.Contains(ids, v) {
-				flashStatus(w, http.StatusBadRequest, "keep_original_from must be one of the merging groups.")
+				shell.FlashStatus(w, http.StatusBadRequest, "keep_original_from must be one of the merging groups.")
 				return
 			}
 			keep = v
@@ -736,7 +737,7 @@ func (s *Server) mergeGroupsPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	hxRedirect(w, r, browseGroupsReturn(r, cmp.Or(browseKindByShortName[kind], "duplicate")))
+	shell.HXRedirect(w, r, browseGroupsReturn(r, cmp.Or(browseKindByShortName[kind], "duplicate")))
 }
 
 // The page clamp absorbs a page the action emptied.
@@ -783,10 +784,10 @@ func (s *Server) dissolveGroupsPost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		flashStatus(w, http.StatusBadRequest, "Unknown dissolve kind.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Unknown dissolve kind.")
 		return
 	}
-	hxRedirect(w, r, browseGroupsReturn(r, kind))
+	shell.HXRedirect(w, r, browseGroupsReturn(r, kind))
 }
 
 func parseIDList(raw []string) []int64 {
@@ -837,7 +838,7 @@ func (s *Server) copyToOriginal(w http.ResponseWriter, r *http.Request, noun str
 	if !ok {
 		return
 	}
-	gid, ok := pathInt64(w, r, "id")
+	gid, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -846,7 +847,7 @@ func (s *Server) copyToOriginal(w http.ResponseWriter, r *http.Request, noun str
 		writeRelationError(w, err)
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Copied %d %s%s to the original.", added, noun, webui.Plural(added, "", "s")))
+	shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Copied %d %s%s to the original.", added, noun, webui.Plural(added, "", "s")))
 }
 
 func (s *Server) copySourcesToOriginalPreview(w http.ResponseWriter, r *http.Request) {
@@ -854,7 +855,7 @@ func (s *Server) copySourcesToOriginalPreview(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	gid, ok := pathInt64(w, r, "id")
+	gid, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -868,7 +869,7 @@ func (s *Server) copySourcesToOriginalPreview(w http.ResponseWriter, r *http.Req
 		http.Error(w, "load preview", http.StatusInternalServerError)
 		return
 	}
-	s.renderTemplate(w, "partials/copy_sources_preview.html", map[string]any{
+	s.RenderTemplate(w, "partials/copy_sources_preview.html", map[string]any{
 		"GroupID":    gid,
 		"OriginalID": original,
 		"Sources":    sources,
@@ -876,18 +877,18 @@ func (s *Server) copySourcesToOriginalPreview(w http.ResponseWriter, r *http.Req
 }
 
 func parseRelationPair(w http.ResponseWriter, r *http.Request) (int64, int64, bool) {
-	a, ok := formInt64(w, r, "a")
+	a, ok := shell.FormInt64(w, r, "a")
 	if !ok {
 		return 0, 0, false
 	}
-	b, ok := formInt64(w, r, "b")
+	b, ok := shell.FormInt64(w, r, "b")
 	if !ok {
 		return 0, 0, false
 	}
 	if a == b {
 		// 200, or htmx would not swap the message into its target.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		flashStatus(w, http.StatusOK, "Cannot relate an image to itself.")
+		shell.FlashStatus(w, http.StatusOK, "Cannot relate an image to itself.")
 		return 0, 0, false
 	}
 	return a, b, true
@@ -901,5 +902,5 @@ func writeRelationError(w http.ResponseWriter, err error) {
 		msg = fe.Message
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	flashStatus(w, http.StatusOK, msg)
+	shell.FlashStatus(w, http.StatusOK, msg)
 }

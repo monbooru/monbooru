@@ -44,14 +44,14 @@ func (s *Server) pluginPage(w http.ResponseWriter, r *http.Request) {
 	declared := s.peers.Declared(s.cfgSnapshot(), plugin.SlotNav)
 	i := slices.IndexFunc(declared, func(d plugins.Declared) bool { return d.Plugin.Name == name && d.Slot.ID == id })
 	if i < 0 {
-		s.renderNotFound(w, r)
+		s.RenderNotFound(w, r)
 		return
 	}
 	d := declared[i]
-	base := s.base(r, pluginPageHref(name, id), d.Slot.Label+" - "+s.booruName())
+	base := s.base(r, pluginPageHref(name, id), d.Slot.Label+" - "+s.AppName())
 	// It would stand empty beside the page.
 	base.SidebarCollapsed = true
-	s.renderTemplate(w, "plugin_page.html", struct {
+	s.RenderTemplate(w, "plugin_page.html", struct {
 		baseData
 		Plugin, Label, Src, Why string
 		Starting                bool

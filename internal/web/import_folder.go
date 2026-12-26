@@ -74,5 +74,5 @@ func (s *Server) importFilePath(name string) (string, int64, bool) {
 
 func (s *Server) importFilesGet(w http.ResponseWriter, _ *http.Request) {
 	dir, files := s.importFiles()
-	s.renderTemplate(w, "partials/import_files.html", map[string]any{"Dir": dir, "Files": files})
+	s.RenderTemplate(w, "partials/import_files.html", map[string]any{"Dir": dir, "Files": files})
 }

@@ -11,7 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/loader"
 )
@@ -148,7 +148,7 @@ func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *library.Gallery) (o
 				res.budgetSpent = true
 				res.stillDue = dueLookupCount(cx, loader.LookupBooru)
 				return res, nil
-			case peer.IsStatusError(eerr):
+			case link.IsStatusError(eerr):
 				res.skipped++
 				continue
 			case eerr != nil:

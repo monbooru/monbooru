@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -152,8 +153,8 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		pair.LeftAGroupNote = duplicateGroupNote(pair.A.ID, pair.B.ID, origA, groupA, groupB)
 		pair.LeftBGroupNote = duplicateGroupNote(pair.B.ID, pair.A.ID, origB, groupB, groupA)
 	}
-	s.renderTemplate(w, "relations_session.html", sessionPageData{
-		baseData:        s.base(r, "relations", "Session - "+s.booruName()),
+	s.RenderTemplate(w, "relations_session.html", sessionPageData{
+		baseData:        s.base(r, "relations", "Session - "+s.AppName()),
 		Pair:            pair,
 		Remaining:       counts.Open,
 		HiddenByCeiling: counts.HiddenByCeiling,
@@ -359,11 +360,11 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a, ok := formInt64(w, r, "a")
+	a, ok := shell.FormInt64(w, r, "a")
 	if !ok {
 		return
 	}
-	b, ok := formInt64(w, r, "b")
+	b, ok := shell.FormInt64(w, r, "b")
 	if !ok {
 		return
 	}
@@ -372,7 +373,7 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	if raw := r.FormValue("left"); raw != "" {
 		v, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || (v != a && v != b) {
-			externalErr(w, r, "The left image is not one of this pair. Reload the page.", http.StatusBadRequest)
+			shell.ExternalErr(w, r, "The left image is not one of this pair. Reload the page.", http.StatusBadRequest)
 			return
 		}
 		left = v
@@ -402,7 +403,7 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 		err = cx.RelationsSvc.Add(decision, left, right)
 	}
 	if errors.Is(err, relations.ErrUnknownKind) {
-		externalErr(w, r, "Unknown decision.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "Unknown decision.", http.StatusBadRequest)
 		return
 	}
 	if err != nil {
@@ -446,5 +447,5 @@ func sessionRedirect(w http.ResponseWriter, r *http.Request) {
 	if d := r.FormValue("detector"); validDetectors[d] {
 		dest += "&detector=" + url.QueryEscape(d)
 	}
-	hxRedirect(w, r, dest)
+	shell.HXRedirect(w, r, dest)
 }

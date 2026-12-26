@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/globaltags"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 )
 
@@ -158,18 +159,18 @@ func (s *Server) globalTagsMiddleware(next http.Handler) http.Handler {
 }
 
 func (s *Server) makeTagsGlobalPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids, err := s.resolveTagScope(r)
 	if err != nil {
-		flashStatus(w, http.StatusBadRequest, err.Error())
+		shell.FlashStatus(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	sides := s.globalSides()
 	from := s.activeGallery()
 	if len(sides) < 2 {
-		flashStatus(w, http.StatusBadRequest, "A global tag needs a second gallery.")
+		shell.FlashStatus(w, http.StatusBadRequest, "A global tag needs a second gallery.")
 		return
 	}
 	merge := r.FormValue("merge") == "1"
@@ -208,7 +209,7 @@ type globalCheckData struct {
 }
 
 func (s *Server) makeTagsGlobalCheck(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	data := globalCheckData{Merge: r.FormValue("merge") == "1"}
@@ -218,7 +219,7 @@ func (s *Server) makeTagsGlobalCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		data.Error = err.Error()
-		s.renderTemplate(w, "partials/tag_global_check.html", data)
+		s.RenderTemplate(w, "partials/tag_global_check.html", data)
 		return
 	}
 	rep := data.Report
@@ -237,7 +238,7 @@ func (s *Server) makeTagsGlobalCheck(w http.ResponseWriter, r *http.Request) {
 	for _, c := range rep.Local {
 		data.Mergeable = data.Mergeable || c.Mergeable
 	}
-	s.renderTemplate(w, "partials/tag_global_check.html", data)
+	s.RenderTemplate(w, "partials/tag_global_check.html", data)
 }
 
 func joinAnd(names []string) string {
@@ -280,7 +281,7 @@ func localTags(conflicts []globaltags.Skip) int {
 }
 
 func (s *Server) makeTagLocalPost(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -292,20 +293,20 @@ func (s *Server) makeTagLocalPost(w http.ResponseWriter, r *http.Request) {
 	var implied *globaltags.ErrImplied
 	switch {
 	case errors.Is(err, tags.ErrTagNotFound):
-		flashHeaderErr(w, http.StatusNotFound, "Tag not found.")
+		shell.FlashHeaderErr(w, http.StatusNotFound, "Tag not found.")
 		return
 	case errors.As(err, &implied):
-		flashHeaderErr(w, http.StatusConflict, implied.Error()+".")
+		shell.FlashHeaderErr(w, http.StatusConflict, implied.Error()+".")
 		return
 	case err != nil:
-		flashHeaderErr(w, http.StatusInternalServerError, "Error: "+err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, "Error: "+err.Error())
 		return
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/tags/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
 		return
 	}
-	setFlashHeader(w, tag.Name+" is local again.", "ok", nil)
+	shell.SetFlashHeader(w, tag.Name+" is local again.", "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusNoContent)
 }

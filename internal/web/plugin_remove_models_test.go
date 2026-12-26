@@ -184,7 +184,7 @@ func TestRemoveLeavesAWorkerThatDoesNotAnswer(t *testing.T) {
 	t.Cleanup(func() { removeLimit = was })
 	srv, ws := upscaleOff(t, "")
 	ws[0].AddUpscaler("other-x4", 4)
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.FindPlugin("upscale").Manifest = `{"contract":2,"grants":["infer"],"models":["realesrgan-x4","other-x4"]}`
 		return nil
 	}); err != nil {
@@ -225,7 +225,7 @@ func TestRemoveGoesOnOnceThePageIsLeft(t *testing.T) {
 	})
 	req := httptest.NewRequestWithContext(ctx, "POST", "/settings/plugins/upscale/uninstall", strings.NewReader("models=1&settings=1"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
 	if d := append(deleted(ws[0]), deleted(ws[1])...); !slices.Equal(d, []string{x4, x4}) {
 		t.Errorf("the workers removed %v", d)

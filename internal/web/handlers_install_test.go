@@ -96,7 +96,7 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	srv, tok := installServer(t, true)
 	good := map[string]string{"theme.css": okThemeCSS, "logo.png": "\x89PNG\r\n\x1a\nxx", "LICENSE": "x"}
 	mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, good)), http.StatusNoContent)
-	themes, _ := theme.List(builtinThemes, srv.themesDir())
+	themes, _ := theme.List(srv.Themes.Builtin, srv.ThemesDir())
 	if _, found := theme.Find(themes, "mine"); !found {
 		t.Fatal("the theme is not in the picker's list")
 	}
@@ -115,7 +115,7 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
-	if _, err := os.Stat(filepath.Join(srv.themesDir(), "other")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.ThemesDir(), "other")); !os.IsNotExist(err) {
 		t.Error("a refused theme left a folder")
 	}
 	for _, name := range []string{"light", "dark", "con", "nul", "aux.x", "abc."} {
@@ -131,10 +131,10 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusNoContent)
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/light/remove", tok.monloader, nil), http.StatusNotFound)
 	if os.Geteuid() != 0 {
-		if err := os.Chmod(srv.themesDir(), 0o555); err != nil {
+		if err := os.Chmod(srv.ThemesDir(), 0o555); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(srv.themesDir(), 0o755) })
+		t.Cleanup(func() { _ = os.Chmod(srv.ThemesDir(), 0o755) })
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, good)), http.StatusConflict)
 	}
 }
@@ -242,7 +242,7 @@ func TestInstallingAThemeLeavesOneNamedAfterItAndOld(t *testing.T) {
 	for _, name := range []string{"blue.old", "blue", "blue"} {
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, tarball), http.StatusNoContent)
 	}
-	themes, _ := theme.List(builtinThemes, srv.themesDir())
+	themes, _ := theme.List(srv.Themes.Builtin, srv.ThemesDir())
 	for _, name := range []string{"blue", "blue.old"} {
 		if _, found := theme.Find(themes, name); !found {
 			t.Errorf("%s is gone after installing blue twice", name)
@@ -252,7 +252,7 @@ func TestInstallingAThemeLeavesOneNamedAfterItAndOld(t *testing.T) {
 
 func TestAThemeDoesNotReplaceACSSOnlyOne(t *testing.T) {
 	srv, tok := installServer(t, true)
-	own := filepath.Join(srv.themesDir(), "solo2.css")
+	own := filepath.Join(srv.ThemesDir(), "solo2.css")
 	mustWriteFile(t, own, []byte(okThemeCSS), 0o644)
 	tarball := themeTar(t, map[string]string{"theme.css": okThemeCSS})
 	for _, name := range []string{"solo2.css", "solo2"} {
@@ -293,14 +293,14 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	if got := edited("mine"); got != nil {
 		t.Errorf("as installed: %v, want nothing edited", got)
 	}
-	dir := filepath.Join(srv.themesDir(), "mine")
+	dir := filepath.Join(srv.ThemesDir(), "mine")
 	mustWriteFile(t, filepath.Join(dir, "theme.css"), []byte(":root { --bg: #ff0000; }\n"), 0o644)
 	mustWriteFile(t, filepath.Join(dir, "my-notes.txt"), []byte("mine"), 0o644)
 	if got := edited("mine"); !slices.Equal(got, []string{"my-notes.txt", "theme.css"}) {
 		t.Errorf("edited by hand: %v, want the two files", got)
 	}
 
-	hand := filepath.Join(srv.themesDir(), "sea_glass")
+	hand := filepath.Join(srv.ThemesDir(), "sea_glass")
 	if err := os.MkdirAll(hand, 0o755); err != nil {
 		t.Fatal(err)
 	}

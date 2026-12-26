@@ -27,7 +27,7 @@ func TestOfNamesOnlyAPluginsToken(t *testing.T) {
 	} {
 		r := httptest.NewRequest("GET", "/api/v1/tags", nil)
 		if tc.tok != nil {
-			r = WithToken(r, tc.tok)
+			r = apitoken.WithToken(r, tc.tok)
 		}
 		if got := Of(r); got != tc.want {
 			t.Errorf("%s: Of = %q, want %q", tc.name, got, tc.want)

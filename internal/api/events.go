@@ -12,6 +12,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -78,7 +79,7 @@ func readEventsCall(r *http.Request) (eventsCall, error) {
 		c.Types = append(c.Types, t)
 	}
 	if q.Get("self") != "1" {
-		c.NotFrom = plugins.EventSource(plugins.TokenOf(r))
+		c.NotFrom = plugins.EventSource(apitoken.Of(r))
 	}
 	c.After, c.Limit, c.wait = after, int(limit), time.Duration(wait)*time.Second
 	return c, nil
@@ -134,7 +135,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	if badRequest(w, err) {
 		return
 	}
-	if plugins.Contract2(plugins.TokenOf(r)) {
+	if plugins.Contract2(apitoken.Of(r)) {
 		heard := plugins.HeardBy(h.cfg(), plugins.Of(r))
 		if i := slices.IndexFunc(c.Types, func(t string) bool { return !slices.Contains(heard, t) }); i >= 0 {
 			httpx.WriteError(w, http.StatusForbidden, "event_not_approved", fmt.Sprintf("%s was not approved to hear %s", plugins.Of(r), c.Types[i]))
@@ -149,7 +150,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.wait > 0 {
 		limit := h.eventWaitLimit()
-		release := h.holdEventWait(plugins.TokenOf(r).ID, limit)
+		release := h.holdEventWait(apitoken.Of(r).ID, limit)
 		if release == nil {
 			httpx.WriteError(w, http.StatusTooManyRequests, "too_many_waits", fmt.Sprintf("this token already has %d calls waiting", limit))
 			return

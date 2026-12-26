@@ -10,6 +10,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/tagname"
 )
@@ -20,7 +21,7 @@ func (s *Server) ptrLookupSearchPost(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
 	id, _, ok := s.ptrTagTarget(w, r, s.ml.PTRReady, "the Public Tag Repository is unavailable")
-	if !ok || !parseFormOK(w, r) {
+	if !ok || !shell.ParseFormOK(w, r) {
 		return
 	}
 	as := strings.TrimSpace(r.FormValue("as"))
@@ -172,7 +173,7 @@ func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	typed, isTypeahead := query["q"]
 	data := map[string]any{"TagID": id, "Seed": !isTypeahead}
-	render := func() { s.renderTemplate(w, "partials/tag_ptr_lookup_search.html", data) }
+	render := func() { s.RenderTemplate(w, "partials/tag_ptr_lookup_search.html", data) }
 
 	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	q := strings.TrimSpace(strings.Join(typed, ""))
@@ -234,7 +235,7 @@ func (s *Server) tagPtrLookupDialog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderTemplate(w, "partials/tag_ptr_lookup_dialog.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_ptr_lookup_dialog.html", map[string]any{
 		"TagID":   id,
 		"TagName": tag.Name,
 	})
@@ -249,7 +250,7 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	spelling, ok := s.tagSvc().NormalizeForm(r.URL.Query().Get("as"))
 	if !ok {
 		data["Err"] = "not a tag name"
-		s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+		s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -257,20 +258,20 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	graph, err := s.ml.PTRTagLookup(ctx, []string{spelling})
 	if err != nil {
 		data["Err"] = "the Public Tag Repository is unavailable"
-		s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+		s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 		return
 	}
 	data["Spelling"] = spelling
 	info := graph[spelling]
 	if !info.Known {
-		s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+		s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 		return
 	}
 	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	data["TagForm"] = tagForm
 	found, err := monloader.LookupGroups(s.tagSvc, id, tagForm, spelling, info)
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
+		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	color := s.contribTagColor()
@@ -306,5 +307,5 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	data["ImplAdds"] = implAdds
 	data["Declared"] = declared
 	data["Skipped"] = skipped
-	s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+	s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 }

@@ -229,7 +229,7 @@ func TestLand_AGalleryNamedByARelativePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)
-	cfg, err := config.LoadWithDefaults(path, nil)
+	cfg, err := config.File().Load(path, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

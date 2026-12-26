@@ -12,6 +12,7 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monwire/loader"
 )
 
@@ -26,7 +27,7 @@ func ptrRefuse(w http.ResponseWriter, msg string, code int) {
 }
 
 func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, *models.Tag, bool) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return 0, nil, false
 	}
@@ -45,7 +46,7 @@ func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func(
 // A cbz bundle has no single file to speak about, so it refuses like a
 // missing row.
 func (s *Server) ptrImageTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, string, bool) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return 0, "", false
 	}
@@ -114,7 +115,7 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 	}
 	canContribute, contribHint := s.ml.ContribHint()
 	unattributed := s.ml.PTRUnattributed(r.Context(), s.tagSvc, id, preview)
-	s.renderTemplate(w, "partials/ptr_contrib_panel.html", map[string]any{
+	s.RenderTemplate(w, "partials/ptr_contrib_panel.html", map[string]any{
 		"ImageID":           id,
 		"NewCount":          len(newTags),
 		"PetitionCount":     len(petitionTags),
@@ -169,7 +170,7 @@ func (s *Server) ptrContribDialog(w http.ResponseWriter, r *http.Request) {
 			petitioned = append(petitioned, p)
 		}
 	}
-	s.renderTemplate(w, "partials/ptr_contrib_dialog.html", map[string]any{
+	s.RenderTemplate(w, "partials/ptr_contrib_dialog.html", map[string]any{
 		"ImageID":      id,
 		"SHA256":       sha,
 		"Actionable":   actionable,
@@ -194,12 +195,12 @@ func (s *Server) ptrContribSend(w http.ResponseWriter, r *http.Request) {
 	// After a gallery switch the id can resolve to another file; the
 	// ticked tags belong to the one previewed.
 	if want := r.FormValue("sha256"); want != "" && want != sha {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "this image changed; reopen the dialog"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "this image changed; reopen the dialog"})
 		return
 	}
 	petitionReason := strings.TrimSpace(r.FormValue("petition_reason"))
 	if len(r.Form["petition"]) > 0 && petitionReason == "" {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required to petition a removal"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required to petition a removal"})
 		return
 	}
 	items := monloader.MappingItems(sha, r.Form["add"], r.Form["petition"], petitionReason)
@@ -208,7 +209,7 @@ func (s *Server) ptrContribSend(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) sendContribItems(w http.ResponseWriter, r *http.Request, scope string, items []loader.ContribItem) {
 	if len(items) == 0 {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "nothing selected"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "nothing selected"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), loader.ContribSendBudget)
@@ -220,7 +221,7 @@ func (s *Server) sendContribItems(w http.ResponseWriter, r *http.Request, scope 
 		if errors.As(err, &refused) {
 			msg = refused.Error()
 		}
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": msg})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": msg})
 		return
 	}
 	s.renderContribReceipt(w, items, resp)
@@ -229,14 +230,14 @@ func (s *Server) sendContribItems(w http.ResponseWriter, r *http.Request, scope 
 func (s *Server) renderContribReceipt(w http.ResponseWriter, items []loader.ContribItem, resp *loader.ContribResponse) {
 	receipt, ok := monloader.ReadContribReceipt(items, resp.Results)
 	if !ok {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
 			"Err": fmt.Sprintf("monloader answered %d of %d items; check its contribution history", len(resp.Results), len(items)),
 		})
 		return
 	}
 	w.Header().Set("HX-Retarget", "#ptr-contrib-form")
 	w.Header().Set("HX-Reswap", "innerHTML")
-	s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
+	s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
 		"Sent":            receipt.Sent,
 		"Refused":         receipt.Refused,
 		"StagedAdds":      receipt.Adds,
@@ -269,7 +270,7 @@ func (s *Server) tagPtrContribPanel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	canContribute, contribHint := s.ml.ContribHint()
-	s.renderTemplate(w, "partials/tag_ptr_contrib_panel.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_ptr_contrib_panel.html", map[string]any{
 		"TagID":          id,
 		"NewCount":       len(newTags),
 		"PetitionCount":  len(petitionTags),
@@ -329,7 +330,7 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 			petitioned = append(petitioned, p)
 		}
 	}
-	s.renderTemplate(w, "partials/tag_ptr_contrib_dialog.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_ptr_contrib_dialog.html", map[string]any{
 		"TagID":        id,
 		"TagName":      tag.Name,
 		"Actionable":   actionable,
@@ -343,7 +344,7 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tagPtrContribSend(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -358,7 +359,7 @@ func (s *Server) tagPtrContribSend(w http.ResponseWriter, r *http.Request) {
 	suggestReason := strings.TrimSpace(r.FormValue("suggest_reason"))
 	petitionReason := strings.TrimSpace(r.FormValue("petition_reason"))
 	if (len(r.Form["pair"]) > 0 && suggestReason == "") || (len(r.Form["pair_petition"]) > 0 && petitionReason == "") {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required"})
 		return
 	}
 	items := monloader.PairItems(r.Form["pair"], loader.PairSuggest, suggestReason)

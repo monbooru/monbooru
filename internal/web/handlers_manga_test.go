@@ -617,14 +617,14 @@ func TestReaderNavHrefs_DoNotURLEncodeBackParams(t *testing.T) {
 
 func extractPage(t *testing.T, srv *Server, id int64, n int) *httptest.ResponseRecorder {
 	t.Helper()
-	form := url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}}
+	form := url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}}
 	req := httptest.NewRequest(
 		"POST",
 		fmt.Sprintf("/images/%d/page/%d/extract", id, n),
 		strings.NewReader(form.Encode()),
 	)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 	return w

@@ -14,6 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -29,7 +30,7 @@ func (s *Server) setDefault(name string) error {
 		s.set.Unlock()
 		return nil
 	}
-	err := s.withConfig(func(c *config.Config) error {
+	err := s.WithConfig(func(c *config.Config) error {
 		c.DefaultGallery = name
 		return nil
 	})
@@ -139,15 +140,15 @@ func (s *Server) galleryRowsWithSnapshot(activeName string, activeImages, active
 }
 
 func (s *Server) gallerySwitchHandler(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("name"))
 	if err := s.switchGallery(name); err != nil {
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if isHTMXRequest(r) {
+	if shell.IsHTMXRequest(r) {
 		// Home, not a refresh: the ids in the current URL mean other rows
 		// in the new gallery.
 		w.Header().Set("HX-Redirect", "/")
@@ -160,12 +161,12 @@ func (s *Server) gallerySwitchHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 	mr, err := r.MultipartReader()
 	if err != nil {
-		writeInlineFlash(w, "err", "bad form data: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "bad form data: "+err.Error())
 		return
 	}
 	fields, filePart, err := readFieldsToFile(mr)
 	if err != nil {
-		writeInlineFlash(w, "err", "bad form data: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "bad form data: "+err.Error())
 		return
 	}
 	if filePart != nil {
@@ -182,26 +183,26 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 	} else if filename = fields["server_file"]; filename != "" {
 		var ok bool
 		if req.path, req.size, ok = s.importFilePath(filename); !ok {
-			writeInlineFlash(w, "err", filename+noServerFile)
+			shell.WriteInlineFlash(w, "err", filename+noServerFile)
 			return
 		}
 	}
 	if filename != "" {
 		req.format = galleryio.FormatFromExt(filename)
 		if req.format == "" {
-			writeInlineFlash(w, "err", "Import file must be .db, .json, or .zip.")
+			shell.WriteInlineFlash(w, "err", "Import file must be .db, .json, or .zip.")
 			return
 		}
 		if req.format == "zip" {
 			galleryPath := strings.TrimSpace(fields["gallery_path"])
 			if entries, err := os.ReadDir(galleryPath); err == nil && len(entries) > 0 {
-				writeInlineFlash(w, "err", galleryPath+" is not empty: an imported .zip replaces what a gallery folder holds, so it needs an empty folder. Add the gallery without the file, then use its Import, which asks you to confirm.")
+				shell.WriteInlineFlash(w, "err", galleryPath+" is not empty: an imported .zip replaces what a gallery folder holds, so it needs an empty folder. Add the gallery without the file, then use its Import, which asks you to confirm.")
 				return
 			}
 		}
 	}
 	if err := s.addGallery(name, fields["gallery_path"]); err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 
@@ -211,21 +212,21 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 			logx.Infof("gallery %q: post-add switch skipped: %v", name, switchErr)
 		}
 		s.queueGlobalPull(name)
-		writeInlineFlash(w, "ok", "Gallery "+name+" added and now active."+nesting)
+		shell.WriteInlineFlash(w, "ok", "Gallery "+name+" added and now active."+nesting)
 		return
 	}
 	req.added = "Gallery " + name + " added and imported." + nesting
 	done, err := s.startImport(req)
 	if err != nil {
 		s.queueGlobalPull(name)
-		writeInlineFlash(w, "err", createdOnly+err.Error())
+		shell.WriteInlineFlash(w, "err", createdOnly+err.Error())
 		return
 	}
 	s.answerImport(w, name, done)
 }
 
 func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	oldName := r.PathValue("name")
@@ -233,7 +234,7 @@ func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Reques
 	g := s.cfgSnapshot().FindGallery(oldName)
 	shared := g != nil && g.Booru && oldName != newName
 	if err := s.renameGallery(oldName, newName); err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	notes := ""
@@ -247,45 +248,45 @@ func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Reques
 		notes += " Its Danbooru compatible address is off now: turn it on again in Authentication and give the apps the new one."
 	}
 	if notes != "" {
-		writeInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s.", oldName, newName)+notes)
+		shell.WriteInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s.", oldName, newName)+notes)
 		return
 	}
-	setFlashHeader(w, fmt.Sprintf("Renamed %s to %s.", oldName, newName), "ok", nil)
+	shell.SetFlashHeader(w, fmt.Sprintf("Renamed %s to %s.", oldName, newName), "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 }
 
 func (s *Server) settingsGalleryDeletePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
 	confirm := strings.TrimSpace(r.FormValue("confirm_name"))
 	if confirm != name {
-		writeInlineFlash(w, "err", "type-to-confirm name does not match")
+		shell.WriteInlineFlash(w, "err", "type-to-confirm name does not match")
 		return
 	}
 	removeFolder := r.FormValue("remove_folder") == "on"
 	kept, err := s.removeGallery(name, removeFolder)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	if len(kept) > 0 {
-		writeInlineFlash(w, "ok", fmt.Sprintf("Deleted %s. Kept what it leaves out: %s.", name, library.KeptList(kept)))
+		shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Deleted %s. Kept what it leaves out: %s.", name, library.KeptList(kept)))
 		return
 	}
-	setFlashHeader(w, "Deleted "+name+".", "ok", nil)
+	shell.SetFlashHeader(w, "Deleted "+name+".", "ok", nil)
 	w.Header().Set("HX-Refresh", "true")
 }
 
 func (s *Server) settingsGalleryDefaultPost(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if err := s.setDefault(name); err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
-	setSettingsChanged(w, "", "galleries")
-	writeInlineFlash(w, "ok", name+" is the default gallery.")
+	shell.SetSettingsChanged(w, "", "galleries")
+	shell.WriteInlineFlash(w, "ok", name+" is the default gallery.")
 }
 
 type setHost struct{ s *Server }
@@ -297,7 +298,7 @@ func (h setHost) Layout() library.Layout {
 		Galleries:   c.Galleries,
 		DataPath:    c.Paths.DataPath,
 		ModelPath:   c.Paths.ModelPath,
-		ThemesDir:   s.themesDir(),
+		ThemesDir:   s.ThemesDir(),
 		PluginsDir:  s.pluginsDir(),
 		ImportDir:   s.importDir(),
 		Ignore:      slices.Clone(c.Gallery.Ignore),
@@ -310,14 +311,14 @@ func (h setHost) Background(name string) library.Background { return h.s.backgro
 func (h setHost) DefaultGallery() string { return h.s.defaultGallery() }
 
 func (h setHost) Added(g config.Gallery) error {
-	return h.s.withConfig(func(cfg *config.Config) error {
+	return h.s.WithConfig(func(cfg *config.Config) error {
 		cfg.Galleries = append(cfg.Galleries, g)
 		return nil
 	})
 }
 
 func (h setHost) Removed(name string) error {
-	return h.s.withConfig(func(cfg *config.Config) error {
+	return h.s.WithConfig(func(cfg *config.Config) error {
 		cfg.Galleries = slices.DeleteFunc(cfg.Galleries, func(g config.Gallery) bool { return g.Name == name })
 		cfg.DropGalleryRefs(name)
 		return nil
@@ -325,7 +326,7 @@ func (h setHost) Removed(name string) error {
 }
 
 func (h setHost) Repointed(name, galleryPath string) error {
-	return h.s.withConfig(func(cfg *config.Config) error {
+	return h.s.WithConfig(func(cfg *config.Config) error {
 		if g := cfg.FindGallery(name); g != nil {
 			g.GalleryPath = galleryPath
 		}
@@ -334,7 +335,7 @@ func (h setHost) Repointed(name, galleryPath string) error {
 }
 
 func (h setHost) Renamed(oldName, newName, dbPath, thumbnailsPath string) error {
-	return h.s.withConfig(func(cfg *config.Config) error {
+	return h.s.WithConfig(func(cfg *config.Config) error {
 		renameGalleryInConfig(cfg, oldName, newName, dbPath, thumbnailsPath)
 		return nil
 	})

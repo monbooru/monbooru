@@ -2,8 +2,9 @@
 <!DOCTYPE html>
 <html lang="en" data-app="monbooru">
 <head>
-{{template "partials/head.html" .}}
+{{template "shell/head" .}}
   <script src="{{static "/static/shared/base.js"}}" defer></script>
+  <script src="{{static "/static/shell/shell.js"}}" defer></script>
   <script src="{{static "/static/main.js"}}" defer></script>
   {{if .NextPage}}
   <link rel="prefetch" href="/images/{{.Image.ID}}/page/{{.NextPage}}">

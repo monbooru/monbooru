@@ -30,7 +30,7 @@ func TestOpenAPIDeclaresEveryMountedRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mounted := regexp.MustCompile(`mux\.HandleFunc\("((?:GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD) /api/v1[^"]*)"`).
+	mounted := regexp.MustCompile(`rt\.(?:API|Unguarded)\("((?:GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD) /api/v1[^"]*)"`).
 		FindAllStringSubmatch(string(src), -1)
 	if len(mounted) < 30 {
 		t.Fatalf("found %d registrations; the pattern stopped matching Mount", len(mounted))
@@ -285,7 +285,7 @@ func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 	checked := 0
 	ast.Inspect(mount.Body, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
-		if !ok || calleeName(call.Fun) != "HandleFunc" || len(call.Args) != 2 {
+		if !ok || calleeName(call.Fun) != "API" || len(call.Args) != 3 {
 			return true
 		}
 		lit, ok := call.Args[0].(*ast.BasicLit)
@@ -299,7 +299,7 @@ func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 			return false
 		}
 		want := map[int]bool{}
-		for e := call.Args[1]; e != nil; {
+		for e := call.Args[2]; e != nil; {
 			inner, ok := e.(*ast.CallExpr)
 			var name string
 			if ok {
@@ -312,9 +312,6 @@ func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 				name, e = sel.Sel.Name, nil
 			} else {
 				break
-			}
-			if name == "auth" {
-				continue
 			}
 			for c := range emitted(name) {
 				want[c] = true

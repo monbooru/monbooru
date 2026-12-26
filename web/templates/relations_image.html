@@ -1,6 +1,6 @@
 {{define "relations_image.html"}}
-{{template "layout_head" .}}
-{{template "layout_mid" .}}
+{{template "shell/layout_head" .}}
+{{template "shell/layout_mid" .}}
 
 <div id="relations-image-page" data-image-id="{{.Image.ID}}" data-esc-back="/images/{{.Image.ID}}{{.BackQS}}">
   <div id="detail-flash" data-action-flash role="status"></div>
@@ -176,5 +176,5 @@
 </div>
 
 
-{{template "layout_end" .}}
+{{template "shell/layout_end" .}}
 {{end}}

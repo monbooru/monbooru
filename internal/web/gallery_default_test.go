@@ -26,14 +26,14 @@ func TestSettingsGalleryDefaultPost_PersistsTheKey(t *testing.T) {
 		t.Errorf("active gallery moved to %q; setting a default does not switch", got)
 	}
 
-	reloaded, err := config.LoadWithDefaults(srv.configPath, nil)
+	reloaded, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if reloaded.DefaultGallery != "stock" {
 		t.Errorf("reloaded default_gallery = %q, want stock", reloaded.DefaultGallery)
 	}
-	toml, err := os.ReadFile(srv.configPath)
+	toml, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}

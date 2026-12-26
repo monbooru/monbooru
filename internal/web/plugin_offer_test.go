@@ -45,7 +45,7 @@ func TestAnOfferUnderAManagedContract2NameIsRefused(t *testing.T) {
 		}
 		mustCode(t, w, want)
 	}
-	if pending := srv.pairs.ListPending(); len(pending) != 1 || pending[0].App != "old" {
+	if pending := srv.answer.Pairs.ListPending(); len(pending) != 1 || pending[0].App != "old" {
 		t.Errorf("pending = %+v, want no card for a plugin monbooru runs", pending)
 	}
 }
@@ -85,7 +85,7 @@ func TestAContract2OfferSendsItsManifestAsAnObjectOrAsPluginTOML(t *testing.T) {
 	var kept []string
 	for _, manifest := range []string{selfManifest, string(text)} {
 		mustCode(t, offerAs(srv, `{"app":"notes","url":"http://p:1","contract":2,"manifest":`+manifest+`}`), http.StatusOK)
-		req := srv.pairs.ListPending()[0]
+		req := srv.answer.Pairs.ListPending()[0]
 		kept = append(kept, fmt.Sprint(req.Manifest, req.Scopes, req.Version))
 	}
 	if kept[0] != kept[1] || strings.Contains(kept[1], "serve") {
@@ -125,7 +125,7 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 	for _, want := range []string{"read the library; run models on your workers", ">m<", "images added", "&#34;Notes&#34;, page in the top menu; &#34;Notes of a tag&#34;, box on the tag page"} {
 		wantIn(t, card, want)
 	}
-	id := srv.pairs.ListPending()[0].ID
+	id := srv.answer.Pairs.ListPending()[0].ID
 	pairApprove(srv, id)
 	_, st := pairStatus(t, srv, id)
 	tok := ownToken(srv, "notes")
@@ -133,7 +133,7 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 		t.Fatalf("token = %+v", tok)
 	}
 
-	again, err := config.LoadWithDefaults(srv.configPath, nil)
+	again, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,8 +152,8 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 	}
 
 	mustCode(t, offerAs(srv, `{"app":"notes","url":"`+up.URL+`","peer_token":"new"}`), http.StatusOK)
-	id = srv.pairs.ListPending()[0].ID
-	srv.pairs.SetState(id, pair.Approved)
+	id = srv.answer.Pairs.ListPending()[0].ID
+	srv.answer.Pairs.SetState(id, pair.Approved)
 	pairStatus(t, srv, id)
 	if p, _ := srv.plugin("notes"); p.Contract != 0 || p.Manifest != "" || ownToken(srv, "notes").Class != "" {
 		t.Errorf("block = %+v", p)
@@ -173,13 +173,13 @@ func TestAnOfferIsApprovedOnTheHealthItsPeerTokenOpens(t *testing.T) {
 			`{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"`+token+`","manifest":`+selfManifest+`}`))
 		req.RemoteAddr = "127.0.0.1:1"
 		mustCode(t, serve(srv, req), http.StatusOK)
-		id := srv.pairs.ListPending()[0].ID
+		id := srv.answer.Pairs.ListPending()[0].ID
 		page := pairApprove(srv, id).Body.String()
-		offer, _ := srv.pairs.Get(id)
+		offer, _ := srv.answer.Pairs.Get(id)
 		if said := strings.Contains(page, "notes returned 401 Unauthorized to GET /health at "+up.URL); offer.State != want || said != (want == pair.Pending) {
 			t.Errorf("with %q: %s, the reason shown %v, want %s", token, offer.State, said, want)
 		}
-		srv.pairs.DropPending("notes")
+		srv.answer.Pairs.DropPending("notes")
 	}
 }
 
@@ -223,7 +223,7 @@ func TestAnOfferUnderTheNameOfAPluginThatIsGoneGetsNoSecret(t *testing.T) {
 				r.RemoteAddr = "127.0.0.1:1"
 				mustCode(t, serve(srv, r), http.StatusOK)
 				card = do(srv, "GET", "/internal/plugins/pairing").Body.String()
-				id := srv.pairs.ListPending()[0].ID
+				id := srv.answer.Pairs.ListPending()[0].ID
 				pairApprove(srv, id)
 				if code, st := pairStatus(t, srv, id); code != http.StatusOK || st["token"] == "" {
 					t.Fatalf("claim = %d %v", code, st)
@@ -243,15 +243,15 @@ func TestAnOfferOlderThanTheFolderCannotTakeItsToken(t *testing.T) {
 	srv := pluginServer(t)
 	offer := func(name string) string {
 		mustCode(t, offerAs(srv, `{"app":"`+name+`","url":"http://p:1","peer_token":"theirs"}`), http.StatusOK)
-		return srv.pairs.ListPending()[0].ID
+		return srv.answer.Pairs.ListPending()[0].ID
 	}
 	approved := offer("quality")
-	srv.pairs.SetState(approved, pair.Approved)
+	srv.answer.Pairs.SetState(approved, pair.Approved)
 	offer("quality")
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	run := plugintest.WaitRun(t, folder, 1)
-	if pending := srv.pairs.ListPending(); len(pending) != 0 {
+	if pending := srv.answer.Pairs.ListPending(); len(pending) != 0 {
 		t.Errorf("pending = %+v", pending)
 	}
 	if code, st := pairStatus(t, srv, approved); code == http.StatusOK || st["token"] != "" {

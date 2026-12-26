@@ -9,7 +9,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/loader"
@@ -77,7 +77,7 @@ func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchL
 						refused++
 						continue
 					}
-					if peer.IsStatusError(qErr) {
+					if link.IsStatusError(qErr) {
 						skipped++
 						continue
 					}
@@ -103,7 +103,7 @@ func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchL
 					refused++
 					continue
 				}
-				if peer.IsStatusError(err) {
+				if link.IsStatusError(err) {
 					skipped++
 					continue
 				}
@@ -141,7 +141,7 @@ func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchL
 }
 
 func authRefused(err error) bool {
-	var se peer.StatusError
+	var se link.StatusError
 	return errors.As(err, &se) && (strings.HasPrefix(se.Status, "401") || strings.HasPrefix(se.Status, "403"))
 }
 

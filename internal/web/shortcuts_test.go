@@ -3,12 +3,14 @@ package web
 import (
 	"html"
 	"io/fs"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 )
 
@@ -70,13 +72,31 @@ func parseChordMap(t *testing.T, js string) *chordNode {
 }
 
 func TestShortcutOverlayKeysAreBound(t *testing.T) {
+	funcs := templateFuncs()
+	maps.Copy(funcs, webui.Funcs(assetVersion))
+	tmpl, err := shell.Parse(funcs, webFS.FS, "templates/*.html", "templates/partials/*.html")
+	if err != nil {
+		t.Fatal(err)
+	}
 	layout, err := fs.ReadFile(webFS.FS, "templates/layout.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay := string(layout)
+	var overlay string
+	for _, def := range tmpl.Templates() {
+		if def.Tree != nil && strings.Contains(def.Tree.Root.String(), `<dialog id="shortcuts-help">`) {
+			overlay = def.Tree.Root.String()
+		}
+	}
+	if overlay == "" {
+		t.Fatal("no frame template holds the overlay")
+	}
 	overlay = overlay[strings.Index(overlay, `<dialog id="shortcuts-help">`):]
 	overlay = overlay[:strings.Index(overlay, "</dialog>")]
+	for _, slot := range []string{"keys", "keys_end", "shortcuts", "shortcuts_end", "shortcuts_actions"} {
+		def := string(layout)[strings.Index(string(layout), `{{define "slot/`+slot+`"}}`):]
+		overlay += def[:strings.Index(def, "{{end}}\n\n{{define")]
+	}
 
 	mainJS, err := fs.ReadFile(webFS.FS, "static/main.js")
 	if err != nil {
@@ -86,8 +106,13 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	shellJS, err := fs.ReadFile(shell.Static, "shell.js")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var scripts strings.Builder
 	scripts.Write(baseJS)
+	scripts.Write(shellJS)
 	scripts.Write(mainJS)
 	for _, glob := range []string{"templates/*.html", "templates/partials/*.html"} {
 		files, _ := fs.Glob(webFS.FS, glob)

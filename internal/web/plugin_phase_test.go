@@ -173,7 +173,7 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 	if got := srv.cfg.Schedule; !slices.Equal(got.Plugins, []string{"away/night", "quality/night"}) || !slices.Equal(got.Galleries["quality/night"], []string{"default"}) {
 		t.Errorf("schedule = %+v", got)
 	}
-	again, err := config.LoadWithDefaults(srv.configPath, func(*config.Config) {})
+	again, err := config.File().Load(srv.ConfigPath, "", func(*config.Config) {})
 	if err != nil || !again.Schedule.RunsOn("quality/night", "default") || again.Schedule.RunsOn("quality/night", "other") {
 		t.Errorf("read back: %+v, %v", again.Schedule, err)
 	}

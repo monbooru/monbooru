@@ -15,25 +15,25 @@ import (
 
 func TestSlotOffersEachPeersButtonsInNameOrder(t *testing.T) {
 	c := &config.Config{Plugins: []config.PluginConfig{
-		{Name: "zed", APIURL: "http://zed:1", Buttons: []config.PluginButton{
-			{Slot: config.SlotDetailActions, Label: "archives", Mode: config.ModeRelay, Media: "archive"},
-			{Slot: config.SlotDetailActions, Label: "view", Mode: config.ModeOpen, Path: "/v?id={image_id}&g={gallery}"},
-			{Slot: config.SlotBatchBar, Label: "elsewhere", Mode: config.ModeRelay},
+		{Name: "zed", APIURL: "http://zed:1", Buttons: []plugin.Button{
+			{Slot: plugin.SlotDetailActions, Label: "archives", Mode: plugin.ModeRelay, Media: "archive"},
+			{Slot: plugin.SlotDetailActions, Label: "view", Mode: plugin.ModeOpen, Path: "/v?id={image_id}&g={gallery}"},
+			{Slot: plugin.SlotBatchBar, Label: "elsewhere", Mode: plugin.ModeRelay},
 		}},
-		{Name: "alpha", APIURL: "http://alpha:1", Paused: true, Buttons: []config.PluginButton{
-			{Slot: config.SlotDetailActions, Label: "edit", Mode: config.ModeRelay},
+		{Name: "alpha", APIURL: "http://alpha:1", Paused: true, Buttons: []plugin.Button{
+			{Slot: plugin.SlotDetailActions, Label: "edit", Mode: plugin.ModeRelay},
 		}},
-		{Name: "gone", Buttons: []config.PluginButton{{Slot: config.SlotDetailActions, Label: "x", Mode: config.ModeRelay}}},
+		{Name: "gone", Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "x", Mode: plugin.ModeRelay}}},
 	}}
 	peers := NewPeers(func() string { return "" }, make(chan struct{}))
 	peers.MarkDown("zed")
 
-	at := Place{Values: map[string]string{config.PluginVarImageID: "7", config.PluginVarGallery: "my pics"}, FileType: "png"}
-	got := peers.Slots(c, at, mountOf, config.SlotDetailActions)
+	at := Place{Values: map[string]string{plugin.VarImageID: "7", plugin.VarGallery: "my pics"}, FileType: "png"}
+	got := peers.Slots(c, at, mountOf, plugin.SlotDetailActions)
 	want := []SlotPeer{
-		{Name: "alpha", OffState: "paused", Buttons: []SlotButton{{Key: "0", Label: "edit", Mode: config.ModeRelay}}},
+		{Name: "alpha", OffState: "paused", Buttons: []SlotButton{{Key: "0", Label: "edit", Mode: plugin.ModeRelay}}},
 		{Name: "zed", OffState: "not responding", Buttons: []SlotButton{
-			{Key: "1", Label: "view", Mode: config.ModeOpen, Href: "/plugins/zed/v?id=7&g=my+pics"},
+			{Key: "1", Label: "view", Mode: plugin.ModeOpen, Href: "/plugins/zed/v?id=7&g=my+pics"},
 		}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -105,11 +105,11 @@ func TestStandingOfAContract2Plugin(t *testing.T) {
 func TestSlotsFollowTheRowsOfSettings(t *testing.T) {
 	block := func(name string, managed bool) config.PluginConfig {
 		return config.PluginConfig{Name: name, Enabled: managed, APIURL: "http://" + name,
-			Buttons: []config.PluginButton{{Slot: config.SlotBatchBar, Label: "x", Mode: config.ModeRelay}}}
+			Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "x", Mode: plugin.ModeRelay}}}
 	}
 	c := &config.Config{Plugins: []config.PluginConfig{block("alone", false), block("zed", true), block("mid", true)}}
 	var got []string
-	for _, p := range NewPeers(func() string { return "" }, make(chan struct{})).Slots(c, Place{}, mountOf, config.SlotBatchBar) {
+	for _, p := range NewPeers(func() string { return "" }, make(chan struct{})).Slots(c, Place{}, mountOf, plugin.SlotBatchBar) {
 		got = append(got, p.Name)
 	}
 	if want := []string{"mid", "zed", "alone"}; !slices.Equal(got, want) {
@@ -118,7 +118,7 @@ func TestSlotsFollowTheRowsOfSettings(t *testing.T) {
 }
 
 func TestFittingKeepsTheFilesAButtonTakes(t *testing.T) {
-	archives := func(fileType string) bool { return fileType == "cbz" }
+	archives := func(kind string) bool { return kind == "archive" }
 	types := func([]int64) (map[int64]string, error) { return map[int64]string{1: "png", 2: "cbz"}, nil }
 	if got := Fitting([]int64{1, 2, 404}, archives, types); !slices.Equal(got, []int64{2}) {
 		t.Errorf("archive scope = %v, want [2]", got)
@@ -132,8 +132,8 @@ func TestFittingKeepsTheFilesAButtonTakes(t *testing.T) {
 }
 
 func TestSubstituteVarsReplacesEveryDeclaredVariable(t *testing.T) {
-	values := map[string]string{config.PluginVarImageID: "7", config.PluginVarGallery: "my pics", config.PluginVarBackURL: "http://b/?q=a b"}
-	for _, v := range config.PluginVars {
+	values := map[string]string{plugin.VarImageID: "7", plugin.VarGallery: "my pics", plugin.VarBackURL: "http://b/?q=a b"}
+	for _, v := range plugin.ButtonVars {
 		if got := SubstituteVars("/x"+v, values); got == "/x" || strings.Contains(got, v) {
 			t.Errorf("%s substitutes to %q, want a value", v, got)
 		}

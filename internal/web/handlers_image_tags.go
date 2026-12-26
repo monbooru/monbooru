@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 )
@@ -108,13 +109,13 @@ func splitTagTokens(s string) ([]string, error) {
 }
 
 func (s *Server) addTagToImage(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	tagInput := strings.TrimSpace(r.FormValue("tag"))
 	if tagInput == "" {
-		hxRefuse(w, r, http.StatusBadRequest, "Type a tag to add.")
+		shell.HXRefuse(w, r, http.StatusBadRequest, "Type a tag to add.")
 		return
 	}
 
@@ -272,7 +273,7 @@ func (s *Server) renderTagList(w http.ResponseWriter, r *http.Request, id int64,
 	if input != nil {
 		inputText = *input
 	}
-	s.renderTemplate(w, "partials/tag_list.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_list.html", map[string]any{
 		"ImageID":          id,
 		"ImageTags":        imageTags,
 		"TagSidebar":       s.buildTagSidebar(id, tagMode, impliedMode, imageTags),
@@ -399,7 +400,7 @@ func (s *Server) removeImageTagsHandler(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) removeImageTagsWithMsg(w http.ResponseWriter, r *http.Request, remove func(int64) (string, error)) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -415,7 +416,7 @@ func (s *Server) removeImageTagsWithMsg(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) removeTagFromImage(w http.ResponseWriter, r *http.Request) {
-	tagID, ok := pathInt64(w, r, "tagID")
+	tagID, ok := shell.PathInt64(w, r, "tagID")
 	if !ok {
 		return
 	}
@@ -482,7 +483,7 @@ func tagCategoryStatus(err error) int {
 }
 
 func (s *Server) changeTagCategory(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -494,7 +495,7 @@ func (s *Server) changeTagCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	before, err := s.tagSvc().GetTag(id)
 	if err != nil {
-		externalErr(w, r, err.Error(), tagCategoryStatus(err))
+		shell.ExternalErr(w, r, err.Error(), tagCategoryStatus(err))
 		return
 	}
 	keep := r.FormValue("keep_alias") == "1"
@@ -510,29 +511,29 @@ func (s *Server) changeTagCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	if svcErr != nil {
 		var coll *tags.ErrCategoryCollision
-		if errors.As(svcErr, &coll) && isHTMXRequest(r) {
+		if errors.As(svcErr, &coll) && shell.IsHTMXRequest(r) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = fmt.Fprintf(w,
 				`<div class="flash flash-err">%s <button type="button" class="btn-sm" onclick="mergeCategoryCollision(%d, %d)">Merge into it</button></div>`,
 				template.HTMLEscapeString(svcErr.Error()), id, catID)
 			return
 		}
-		externalErr(w, r, svcErr.Error(), tagCategoryStatus(svcErr))
+		shell.ExternalErr(w, r, svcErr.Error(), tagCategoryStatus(svcErr))
 		return
 	}
-	if isHTMXRequest(r) {
+	if shell.IsHTMXRequest(r) {
 		if merged {
-			writeInlineFlash(w, "ok", "Merged into the existing tag.")
+			shell.WriteInlineFlash(w, "ok", "Merged into the existing tag.")
 			return
 		}
 		if keep || before.IsAlias || before.CategoryID == catID {
-			writeInlineFlash(w, "ok", "Category updated.")
+			shell.WriteInlineFlash(w, "ok", "Category updated.")
 			return
 		}
 		// The move already happened, so keeping the old spelling is an alias
 		// create on it rather than a second move.
 		old := before.CategoryName + ":" + before.Name
-		writeInlineFlashHTML(w, "ok", fmt.Sprintf(
+		shell.WriteInlineFlashHTML(w, "ok", fmt.Sprintf(
 			`Category updated. <button type="button" class="btn-sm" hx-post="/tags/%d/aliases?name=%s" hx-target="#tag-flash">Keep %s as an alias</button>`,
 			id, template.HTMLEscapeString(url.QueryEscape(old)), template.HTMLEscapeString(old)))
 		return
@@ -541,7 +542,7 @@ func (s *Server) changeTagCategory(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getImageTagsHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}

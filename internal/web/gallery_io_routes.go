@@ -18,6 +18,7 @@ import (
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 )
@@ -211,12 +212,12 @@ func (s *Server) answerImport(w http.ResponseWriter, name string, done <-chan im
 	select {
 	case res := <-done:
 		if res.err != nil {
-			writeInlineFlash(w, "err", res.err.Error())
+			shell.WriteInlineFlash(w, "err", res.err.Error())
 			return
 		}
-		writeInlineFlash(w, "ok", res.msg)
+		shell.WriteInlineFlash(w, "ok", res.msg)
 	case <-time.After(importAnswerWait):
-		writeInlineFlashHTML(w, "ok", `<span data-import-running>Importing into `+html.EscapeString(name)+`. You can leave this page.</span>`)
+		shell.WriteInlineFlashHTML(w, "ok", `<span data-import-running>Importing into `+html.EscapeString(name)+`. You can leave this page.</span>`)
 	}
 }
 
@@ -322,12 +323,12 @@ func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 
 	mr, err := r.MultipartReader()
 	if err != nil {
-		writeInlineFlash(w, "err", "expected multipart/form-data")
+		shell.WriteInlineFlash(w, "err", "expected multipart/form-data")
 		return
 	}
 	fields, filePart, err := readFieldsToFile(mr)
 	if err != nil {
-		writeInlineFlash(w, "err", "malformed upload")
+		shell.WriteInlineFlash(w, "err", "malformed upload")
 		return
 	}
 	req := importRequest{name: name, size: r.ContentLength}
@@ -337,44 +338,44 @@ func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 		req.upload, filename = filePart, filePart.FileName()
 	}
 	if filename == "" {
-		writeInlineFlash(w, "err", "missing file")
+		shell.WriteInlineFlash(w, "err", "missing file")
 		return
 	}
 
 	mode := cmp.Or(fields["mode"], "replace")
 	if mode != "replace" && mode != "merge" {
-		writeInlineFlash(w, "err", "mode must be replace or merge")
+		shell.WriteInlineFlash(w, "err", "mode must be replace or merge")
 		return
 	}
 	if mode == "replace" {
 		if fields["confirm_name"] != name {
-			writeInlineFlash(w, "err", "type-to-confirm name does not match")
+			shell.WriteInlineFlash(w, "err", "type-to-confirm name does not match")
 			return
 		}
 	}
 	req.merge = mode == "merge"
 	if req.format = galleryio.FormatFromExt(filename); req.format == "" {
-		writeInlineFlash(w, "err", "file must be .db, .json, or .zip")
+		shell.WriteInlineFlash(w, "err", "file must be .db, .json, or .zip")
 		return
 	}
 	if filePart == nil {
 		var ok bool
 		if req.path, req.size, ok = s.importFilePath(filename); !ok {
-			writeInlineFlash(w, "err", filename+noServerFile)
+			shell.WriteInlineFlash(w, "err", filename+noServerFile)
 			return
 		}
 	}
 
 	done, err := s.startImport(req)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	s.answerImport(w, name, done)
 }
 
 func (s *Server) batchTransfer(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	dstCx, removeAfter, ok := s.transferTarget(w, r)
@@ -387,7 +388,7 @@ func (s *Server) batchTransfer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) transferImage(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
@@ -404,7 +405,7 @@ func (s *Server) transferImage(w http.ResponseWriter, r *http.Request) {
 	kept, err := galleryio.TransferOneImage(srcCx, dstCx, id, removeAfter)
 	if err != nil {
 		s.jobs.Fail(err.Error())
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
 	msg := fmt.Sprintf("Transferred image to %s%s.", dstCx.Name, keptChanged(kept))
@@ -414,8 +415,8 @@ func (s *Server) transferImage(w http.ResponseWriter, r *http.Request) {
 	if removeAfter {
 		dest = "/"
 	}
-	if isHTMXRequest(r) {
-		setFlashHeader(w, msg, "ok", nil)
+	if shell.IsHTMXRequest(r) {
+		shell.SetFlashHeader(w, msg, "ok", nil)
 		w.Header().Set("HX-Redirect", dest)
 		w.WriteHeader(http.StatusOK)
 		return
@@ -441,7 +442,7 @@ func (s *Server) transferTarget(w http.ResponseWriter, r *http.Request) (*librar
 			return dst, r.FormValue("remove_after") != "", true
 		}
 	}
-	externalErr(w, r, msg, http.StatusBadRequest)
+	shell.ExternalErr(w, r, msg, http.StatusBadRequest)
 	return nil, false, false
 }
 

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monwire/pair"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -167,7 +167,7 @@ func pluginCalls() map[string]any {
 			"responses": map[string]any{"2XX": nothing("Passed on to the browser, without its cookies. A redirect to the plugin's own address lands on its mount")},
 		},
 		"removed": map[string]any{
-			"summary": "The pairing was removed, for a plugin that runs on its own", "method": "POST", "path": pair.PathRemove, "timeout": peer.TeardownTimeout.String(),
+			"summary": "The pairing was removed, for a plugin that runs on its own", "method": "POST", "path": pair.PathRemove, "timeout": link.TeardownTimeout.String(),
 			"request":   body(nil, map[string]any{}),
 			"responses": map[string]any{"2XX": nothing("Its token opens nothing any more")},
 		},

@@ -12,6 +12,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -92,7 +93,7 @@ func (s *Server) pluginPanel(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.renderTemplate(w, "partials/plugin_panel.html", v)
+	s.RenderTemplate(w, "partials/plugin_panel.html", v)
 }
 
 // ownPage keeps another site's page from making a plugin work.
@@ -105,7 +106,7 @@ func (s *Server) planPanel(w http.ResponseWriter, r *http.Request) (panelPlan, b
 	s.set.RLock()
 	defer s.set.RUnlock()
 	active := s.activeGallery()
-	if !parseFormOK(w, r) || pageGalleryStale(w, r, active) {
+	if !shell.ParseFormOK(w, r) || pageGalleryStale(w, r, active) {
 		return panelPlan{}, false
 	}
 	p, _ := s.plugin(r.PathValue("name"))

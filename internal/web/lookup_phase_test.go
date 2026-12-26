@@ -232,7 +232,7 @@ func runScheduledPassCancelledMidLookup(t *testing.T, shutdown bool) *Server {
 	pairStubMonloader(t, srv, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/ptr/lookup" {
 			if shutdown {
-				close(srv.done)
+				srv.EndWaits()
 			}
 			srv.jobs.Cancel()
 		}

@@ -10,13 +10,14 @@ import (
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/session"
 )
 
 // Image ids are per gallery, so a write from a page rendered for another
 // gallery would act on different images; the page says which one it shows.
 func pageGalleryStale(w http.ResponseWriter, r *http.Request, active string) bool {
-	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !isHTMXRequest(r) || strings.HasPrefix(r.URL.Path, "/api/") {
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !shell.IsHTMXRequest(r) || strings.HasPrefix(r.URL.Path, "/api/") {
 		return false
 	}
 	page := r.Header.Get("X-Monbooru-Gallery")
@@ -34,7 +35,7 @@ func pageGalleryStale(w http.ResponseWriter, r *http.Request, active string) boo
 func (s *Server) requireActive(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
 	cx := s.active()
 	if cx == nil || cx.DB == nil {
-		hxRefuse(w, r, http.StatusServiceUnavailable, "No gallery is open.")
+		shell.HXRefuse(w, r, http.StatusServiceUnavailable, "No gallery is open.")
 		return nil, false
 	}
 	return cx, true

@@ -14,9 +14,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
@@ -42,7 +42,7 @@ func (s *Server) pluginAuth(next http.HandlerFunc, classes ...string) http.Handl
 			httpx.WriteError(w, http.StatusForbidden, "no_plugin", "only the token of a contract 2 plugin opens this")
 			return
 		}
-		next(w, plugins.WithToken(r, tok))
+		next(w, apitoken.WithToken(r, tok))
 	}
 }
 
@@ -56,7 +56,7 @@ var errHelloTaken = errors.New("another hello came first")
 const helloProbe = 2 * time.Second
 
 func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
-	tok := plugins.TokenOf(r)
+	tok := apitoken.Of(r)
 	name := tok.Paired
 	var body struct {
 		Base      string `json:"base"`
@@ -71,8 +71,8 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 	case body.PeerToken == "" || len(body.PeerToken) > plugin.MaxValue:
 		err = errors.New("peer_token is the secret monbooru calls the plugin with, and is needed")
-	case utf8.RuneCountInString(body.Version) > config.MaxPluginVersion:
-		err = fmt.Errorf("version is %d characters at most", config.MaxPluginVersion)
+	case utf8.RuneCountInString(body.Version) > plugin.MaxVersion:
+		err = fmt.Errorf("version is %d characters at most", plugin.MaxVersion)
 	}
 	if err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, err.Error())
@@ -84,7 +84,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 	if tok.PeerURL != "" && s.peers.Hello(name) {
 		ctx, cancel := context.WithTimeout(r.Context(), helloProbe)
 		p, _ := s.plugin(name)
-		answers := peer.ReachableWith(ctx, tok.PeerURL, p.PeerToken)
+		answers := link.ReachableWith(ctx, tok.PeerURL, p.PeerToken)
 		cancel()
 		if answers {
 			taken()
@@ -92,7 +92,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var settings map[string]any
-	err = s.withConfig(func(c *config.Config) error {
+	err = s.WithConfig(func(c *config.Config) error {
 		t, p := c.Auth.Tokens.ByID(tok.ID), c.FindPlugin(name)
 		if t == nil || p == nil {
 			return errNoPluginToken
@@ -120,7 +120,7 @@ func (s *Server) pluginHello(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.peers.SaidHello(name)
-	s.peers.SetProbe(name, plugins.Probe{Conn: peer.ConnOK, Version: body.Version, CheckedAt: time.Now()})
+	s.peers.SetProbe(name, plugins.Probe{Conn: link.ConnOK, Version: body.Version, CheckedAt: time.Now()})
 	logx.Infof("plugin %s: hello from %s", name, base)
 	go s.sendSettings(name)
 	go s.askStatuses(name)
@@ -144,7 +144,7 @@ func helloBase(base, source string) (string, error) {
 		return "", errors.New("base must be an address of this machine, http://127.0.0.1:PORT")
 	}
 	if from := net.ParseIP(source); from != nil && from.IsLoopback() {
-		return peer.CallbackURL(u.String(), source), nil
+		return link.CallbackURL(u.String(), source), nil
 	}
 	return u.String(), nil
 }

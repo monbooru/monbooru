@@ -301,7 +301,7 @@ func TestACopyAndAPageNameTheirPluginWhenAnotherSharesTheLabel(t *testing.T) {
 
 func TestAFooterStatusKeepsItsPluginsNameApartFromItsText(t *testing.T) {
 	srv := newTestServer(t)
-	page := srv.renderHTML("footer_plugins", footerStates{List: []plugins.Status{{Plugin: "quality", Level: "ok", Text: "0 scored"}}})
+	page := srv.RenderHTML("footer_plugins", footerStates{List: []plugins.Status{{Plugin: "quality", Level: "ok", Text: "0 scored"}}})
 	wantIn(t, string(page), `<span class="footer-wide"><span class="ps-name">quality</span><span class="ps-text">: 0 scored</span></span>`)
 }
 

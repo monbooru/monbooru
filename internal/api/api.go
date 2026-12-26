@@ -17,6 +17,8 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
@@ -156,7 +158,7 @@ func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*libra
 		}
 		return nil, false
 	}
-	return g.As(plugins.EventSource(plugins.TokenOf(r))), true
+	return g.As(plugins.EventSource(apitoken.Of(r))), true
 }
 
 func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*library.Gallery, int64, bool) {
@@ -205,80 +207,80 @@ func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (
 	return g, id, true
 }
 
-func (h *Handler) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/images", h.auth(h.bodyThenLock(h.createImage)))
-	mux.HandleFunc("GET /api/v1/images/search", h.auth(h.searchImages))
-	mux.HandleFunc("GET /api/v1/images/{id}", h.auth(h.getImage))
-	mux.HandleFunc("PATCH /api/v1/images/{id}", h.auth(h.patchImage))
-	mux.HandleFunc("DELETE /api/v1/images/{id}", h.auth(h.deleteImage))
-	mux.HandleFunc("GET /api/v1/images/{id}/tags", h.auth(h.listImageTags))
-	mux.HandleFunc("POST /api/v1/images/{id}/tags", h.auth(h.addImageTags))
-	mux.HandleFunc("DELETE /api/v1/images/{id}/tags", h.auth(h.removeImageTags))
-	mux.HandleFunc("POST /api/v1/images/{id}/enrich", h.auth(h.enrichImage))
-	mux.HandleFunc("POST /api/v1/images/{id}/fetch-status", h.auth(h.fetchStatusReport))
-	mux.HandleFunc("POST /api/v1/images/move", h.auth(h.moveImages))
-	mux.HandleFunc("POST /api/v1/images/{id}/move", h.auth(h.moveImage))
-	mux.HandleFunc("POST /api/v1/images/autotag", h.auth(h.autotagImages))
-	mux.HandleFunc("POST /api/v1/images/{id}/autotag", h.auth(h.autotagImage))
+func (h *Handler) Mount(rt *shell.Routes) {
+	rt.API("POST /api/v1/images", "", h.bodyThenLock(h.createImage))
+	rt.API("GET /api/v1/images/search", "", h.searchImages)
+	rt.API("GET /api/v1/images/{id}", "", h.getImage)
+	rt.API("PATCH /api/v1/images/{id}", "", h.patchImage)
+	rt.API("DELETE /api/v1/images/{id}", "", h.deleteImage)
+	rt.API("GET /api/v1/images/{id}/tags", "", h.listImageTags)
+	rt.API("POST /api/v1/images/{id}/tags", "", h.addImageTags)
+	rt.API("DELETE /api/v1/images/{id}/tags", "", h.removeImageTags)
+	rt.API("POST /api/v1/images/{id}/enrich", "", h.enrichImage)
+	rt.API("POST /api/v1/images/{id}/fetch-status", "", h.fetchStatusReport)
+	rt.API("POST /api/v1/images/move", "", h.moveImages)
+	rt.API("POST /api/v1/images/{id}/move", "", h.moveImage)
+	rt.API("POST /api/v1/images/autotag", "", h.autotagImages)
+	rt.API("POST /api/v1/images/{id}/autotag", "", h.autotagImage)
 
-	mux.HandleFunc("PUT /api/v1/images/data/{key}", h.auth(h.putPluginData))
-	mux.HandleFunc("PUT /api/v1/images/{id}/data/{key}", h.auth(h.putImageData))
-	mux.HandleFunc("DELETE /api/v1/images/{id}/data/{key}", h.authAs(monwire.ScopeWrite, h.deleteImageData))
+	rt.API("PUT /api/v1/images/data/{key}", "", h.putPluginData)
+	rt.API("PUT /api/v1/images/{id}/data/{key}", "", h.putImageData)
+	rt.API("DELETE /api/v1/images/{id}/data/{key}", monwire.ScopeWrite, h.deleteImageData)
 
-	mux.HandleFunc("GET /api/v1/images/{id}/file", h.auth(h.serveImageFile))
-	mux.HandleFunc("POST /api/v1/images/{id}/file", h.auth(h.bodyThenLock(h.replaceImageFile)))
-	mux.HandleFunc("GET /api/v1/images/{id}/still", h.auth(h.serveImageStill))
-	mux.HandleFunc("GET /api/v1/images/{id}/thumbnail", h.auth(h.serveThumbnail))
-	mux.HandleFunc("GET /api/v1/images/{id}/page/{n}", h.auth(h.serveMangaPage))
-	mux.HandleFunc("GET /api/v1/images/{id}/page/{n}/thumb", h.auth(h.serveMangaPageThumb))
+	rt.API("GET /api/v1/images/{id}/file", "", h.serveImageFile)
+	rt.API("POST /api/v1/images/{id}/file", "", h.bodyThenLock(h.replaceImageFile))
+	rt.API("GET /api/v1/images/{id}/still", "", h.serveImageStill)
+	rt.API("GET /api/v1/images/{id}/thumbnail", "", h.serveThumbnail)
+	rt.API("GET /api/v1/images/{id}/page/{n}", "", h.serveMangaPage)
+	rt.API("GET /api/v1/images/{id}/page/{n}/thumb", "", h.serveMangaPageThumb)
 
-	mux.HandleFunc("GET /api/v1/tags", h.auth(h.listTags))
-	mux.HandleFunc("POST /api/v1/tags", h.auth(h.createTag))
-	mux.HandleFunc("POST /api/v1/tags/aliases", h.auth(h.createAlias))
-	mux.HandleFunc("POST /api/v1/tags/merge", h.auth(h.mergeTags))
-	mux.HandleFunc("POST /api/v1/tags/resolve", h.auth(h.resolveTags))
-	mux.HandleFunc("GET /api/v1/tags/suggest", h.auth(h.suggestTags))
-	mux.HandleFunc("GET /api/v1/tags/{id}", h.auth(h.getTag))
-	mux.HandleFunc("PATCH /api/v1/tags/{id}", h.auth(h.patchTag))
-	mux.HandleFunc("DELETE /api/v1/tags/{id}", h.auth(h.deleteTag))
-	mux.HandleFunc("GET /api/v1/tags/{id}/implications", h.auth(h.listImplications))
-	mux.HandleFunc("POST /api/v1/tags/{id}/implications", h.auth(h.addImplication))
-	mux.HandleFunc("DELETE /api/v1/tags/{id}/implications/{impliedID}", h.auth(h.removeImplication))
+	rt.API("GET /api/v1/tags", "", h.listTags)
+	rt.API("POST /api/v1/tags", "", h.createTag)
+	rt.API("POST /api/v1/tags/aliases", "", h.createAlias)
+	rt.API("POST /api/v1/tags/merge", "", h.mergeTags)
+	rt.API("POST /api/v1/tags/resolve", "", h.resolveTags)
+	rt.API("GET /api/v1/tags/suggest", "", h.suggestTags)
+	rt.API("GET /api/v1/tags/{id}", "", h.getTag)
+	rt.API("PATCH /api/v1/tags/{id}", "", h.patchTag)
+	rt.API("DELETE /api/v1/tags/{id}", "", h.deleteTag)
+	rt.API("GET /api/v1/tags/{id}/implications", "", h.listImplications)
+	rt.API("POST /api/v1/tags/{id}/implications", "", h.addImplication)
+	rt.API("DELETE /api/v1/tags/{id}/implications/{impliedID}", "", h.removeImplication)
 
-	mux.HandleFunc("GET /api/v1/categories", h.auth(h.listCategories))
-	mux.HandleFunc("POST /api/v1/categories", h.auth(h.createCategory))
-	mux.HandleFunc("PATCH /api/v1/categories/{id}", h.auth(h.patchCategory))
-	mux.HandleFunc("DELETE /api/v1/categories/{id}", h.auth(h.deleteCategory))
+	rt.API("GET /api/v1/categories", "", h.listCategories)
+	rt.API("POST /api/v1/categories", "", h.createCategory)
+	rt.API("PATCH /api/v1/categories/{id}", "", h.patchCategory)
+	rt.API("DELETE /api/v1/categories/{id}", "", h.deleteCategory)
 
-	mux.HandleFunc("GET /api/v1/collections", h.auth(h.listCollections))
-	mux.HandleFunc("GET /api/v1/collections/{id}", h.auth(h.getCollection))
-	mux.HandleFunc("PATCH /api/v1/collections/{id}", h.auth(h.patchCollection))
-	mux.HandleFunc("DELETE /api/v1/collections/{id}", h.auth(h.deleteCollection))
-	mux.HandleFunc("POST /api/v1/collections/{id}/images", h.auth(h.addCollectionImages))
-	mux.HandleFunc("DELETE /api/v1/collections/{id}/images", h.auth(h.removeCollectionImages))
-	mux.HandleFunc("PUT /api/v1/collections/{id}/order", h.auth(h.orderCollection))
+	rt.API("GET /api/v1/collections", "", h.listCollections)
+	rt.API("GET /api/v1/collections/{id}", "", h.getCollection)
+	rt.API("PATCH /api/v1/collections/{id}", "", h.patchCollection)
+	rt.API("DELETE /api/v1/collections/{id}", "", h.deleteCollection)
+	rt.API("POST /api/v1/collections/{id}/images", "", h.addCollectionImages)
+	rt.API("DELETE /api/v1/collections/{id}/images", "", h.removeCollectionImages)
+	rt.API("PUT /api/v1/collections/{id}/order", "", h.orderCollection)
 
-	mux.HandleFunc("DELETE /api/v1/sources/{source}", h.auth(h.deleteSource))
-	mux.HandleFunc("GET /api/v1/events", h.auth(h.listEvents))
-	mux.HandleFunc("GET /api/v1/galleries", h.auth(h.listGalleries))
-	mux.HandleFunc("GET /api/v1/folders", h.auth(h.listFolders))
-	mux.HandleFunc("GET /api/v1/folders/search", h.auth(h.searchFolders))
-	mux.HandleFunc("GET /api/v1/taggers", h.auth(h.listTaggers))
-	mux.HandleFunc("GET /api/v1/tagger/rules", h.auth(h.listTaggerRules))
-	mux.HandleFunc("GET /api/v1/jobs/current", h.auth(h.currentJob))
+	rt.API("DELETE /api/v1/sources/{source}", "", h.deleteSource)
+	rt.API("GET /api/v1/events", "", h.listEvents)
+	rt.API("GET /api/v1/galleries", "", h.listGalleries)
+	rt.API("GET /api/v1/folders", "", h.listFolders)
+	rt.API("GET /api/v1/folders/search", "", h.searchFolders)
+	rt.API("GET /api/v1/taggers", "", h.listTaggers)
+	rt.API("GET /api/v1/tagger/rules", "", h.listTaggerRules)
+	rt.API("GET /api/v1/jobs/current", "", h.currentJob)
 
-	mux.HandleFunc("GET /api/v1/images/{id}/relations", h.auth(h.relationsForImage))
-	mux.HandleFunc("POST /api/v1/relations", h.auth(h.addRelation))
-	mux.HandleFunc("DELETE /api/v1/relations", h.auth(h.removeRelation))
+	rt.API("GET /api/v1/images/{id}/relations", "", h.relationsForImage)
+	rt.API("POST /api/v1/relations", "", h.addRelation)
+	rt.API("DELETE /api/v1/relations", "", h.removeRelation)
 
-	h.mountBooru(mux)
+	h.mountBooru(rt)
 
-	mux.HandleFunc("GET /api/v1/openapi.json", h.openAPIJSON)
-	mux.HandleFunc("GET /api/v1/docs", h.openAPIDocs)
+	rt.Unguarded("GET /api/v1/openapi.json", h.openAPIJSON)
+	rt.Unguarded("GET /api/v1/docs", h.openAPIDocs)
 
-	mux.HandleFunc("OPTIONS /api/v1/", h.preflight)
+	rt.Unguarded("OPTIONS /api/v1/", h.preflight)
 
-	mux.HandleFunc("GET /api/v1/", h.auth(func(w http.ResponseWriter, r *http.Request) {
+	rt.API("GET /api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/" {
 			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 			return
@@ -289,10 +291,10 @@ func (h *Handler) Mount(mux *http.ServeMux) {
 			"docs":    "/api/v1/docs",
 			"openapi": "/api/v1/openapi.json",
 		})
-	}))
-	mux.HandleFunc("/api/v1/", h.auth(func(w http.ResponseWriter, r *http.Request) {
+	})
+	rt.API("/api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
-	}))
+	})
 }
 
 func requireID(w http.ResponseWriter, v int64, name string) bool {
@@ -382,25 +384,12 @@ func (h *Handler) preflight(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
-	return h.authAs("", next)
-}
-
-// authAs checks scope, or the method's when it is empty.
-func (h *Handler) authAs(scope string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		cfg := h.cfg()
-		if !CORSOK(w, r, cfg) {
-			return
-		}
-
-		tok, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), cmp.Or(scope, scopeForMethod(r.Method)))
-		if status != 0 {
-			httpx.WriteError(w, status, code, msg)
-			return
-		}
-
-		next(w, plugins.WithToken(r, tok))
+// Guard is the frame's guard of this API: cfg's CORS, then a token with the
+// scope of the method.
+func Guard(cfg func() *config.Config) shell.Guard {
+	return shell.Guard{
+		CORS:  func(w http.ResponseWriter, r *http.Request) bool { return CORSOK(w, r, cfg()) },
+		Scope: scopeForMethod,
 	}
 }
 

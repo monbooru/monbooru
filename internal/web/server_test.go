@@ -31,6 +31,8 @@ import (
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/apitoken"
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/shell"
 )
 
 func newTestServer(t *testing.T) *Server {
@@ -78,16 +80,24 @@ func newTestServerAt(t *testing.T, degraded bool, mutate func(*config.Config), c
 		path = configPath(dir)
 	}
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		if err := config.Save(cfg, path); err != nil {
+		if err := config.File().Save(cfg, path); err != nil {
 			t.Fatalf("config.Save: %v", err)
 		}
 	}
-	srv, err := NewServer(cfg, path, jobs.NewManager(), Desktop{})
+	srv, err := NewServer(persisted(cfg, path), path, jobs.NewManager(), testProfile, "")
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+var testProfile = shell.Desktop{App: "monbooru-test"}
+
+func persisted(cfg *config.Config, path string) *appconfig.Provider[config.Config] {
+	conf := config.File().Provider(cfg)
+	conf.Persist(path, "")
+	return conf
 }
 
 var bootstrappedDB = sync.OnceValues(func() ([]byte, error) {
@@ -139,7 +149,7 @@ func setTokens(srv *Server, tokens []apitoken.Token) {
 func saveConfigFile(srv *Server) {
 	srv.cfgMu.RLock()
 	defer srv.cfgMu.RUnlock()
-	if err := config.Save(srv.cfg, srv.configPath); err != nil {
+	if err := config.File().Save(srv.cfg, srv.ConfigPath); err != nil {
 		panic(err)
 	}
 }
@@ -158,7 +168,7 @@ func postForm(t *testing.T, srv *Server, path string, form url.Values, extra ...
 
 func sendForm(t *testing.T, srv *Server, method, path string, form url.Values, extra ...[2]string) *httptest.ResponseRecorder {
 	t.Helper()
-	csrf := srv.sessions.CSRFToken("anon")
+	csrf := srv.Sessions.CSRFToken("anon")
 	form.Set("_csrf", csrf)
 	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -286,7 +296,7 @@ func TestTrailingSlashRedirect_StaysOnThisServer(t *testing.T) {
 func TestSetFlashHeader_KeepsTheHeaderASCII(t *testing.T) {
 	const text = "added: 猫耳 é 🐈"
 	w := httptest.NewRecorder()
-	setFlashHeader(w, text, "ok", nil)
+	shell.SetFlashHeader(w, text, "ok", nil)
 	header := w.Header().Get("HX-Trigger")
 	for i := 0; i < len(header); i++ {
 		if header[i] >= 0x80 {
@@ -1402,7 +1412,7 @@ func TestSettingsMonloaderPostRefusesANonURL(t *testing.T) {
 func TestSettingsTagger_RejectsBadName(t *testing.T) {
 	srv := newTestServer(t)
 	h := srv.Handler()
-	csrf := srv.sessions.CSRFToken("anon")
+	csrf := srv.Sessions.CSRFToken("anon")
 	form := "_csrf=" + csrf
 
 	cases := []struct {

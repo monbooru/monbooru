@@ -9,13 +9,14 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/webui"
 )
 
 func (h *Handler) deleteSource(w http.ResponseWriter, r *http.Request) {
 	source := r.PathValue("source")
-	if tok := plugins.TokenOf(r); !plugins.Contract2(tok) || source != plugins.Source(tok.Paired) {
+	if tok := apitoken.Of(r); !plugins.Contract2(tok) || source != plugins.Source(tok.Paired) {
 		httpx.WriteError(w, http.StatusForbidden, "not_yours", "a plugin takes off its own source's tags alone")
 		return
 	}

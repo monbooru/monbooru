@@ -62,13 +62,13 @@ func (p *Peers) Slots(c *config.Config, at Place, mount func(name string) string
 	return out
 }
 
-func (p *SlotPeer) offered(buttons []config.PluginButton, at Place, mount string, slots []string) {
+func (p *SlotPeer) offered(buttons []plugin.Button, at Place, mount string, slots []string) {
 	for i, b := range buttons {
-		if !slices.Contains(slots, b.Slot) || at.FileType != "" && !b.AppliesTo(at.FileType) {
+		if !slices.Contains(slots, b.Slot) || at.FileType != "" && !b.AppliesTo(models.MediaKind(at.FileType)) {
 			continue
 		}
 		v := SlotButton{Key: strconv.Itoa(i), Label: b.Label, Mode: b.Mode}
-		if b.Mode == config.ModeOpen {
+		if b.Mode == plugin.ModeOpen {
 			// Through monbooru's mount, not the paired address: that
 			// one is reachable from the server, not the browser.
 			v.Href = SubstituteVars(mount+b.Path, at.Values)
@@ -172,11 +172,11 @@ func inRowOrder(blocks []config.PluginConfig) []config.PluginConfig {
 	return out
 }
 
-// Walks config.PluginVars, the list a button's path is validated
+// Walks plugin.ButtonVars, the list a button's path is validated
 // against, so no declared variable reaches the browser unsubstituted.
 func SubstituteVars(target string, values map[string]string) string {
-	pairs := make([]string, 0, 2*len(config.PluginVars))
-	for _, v := range config.PluginVars {
+	pairs := make([]string, 0, 2*len(plugin.ButtonVars))
+	for _, v := range plugin.ButtonVars {
 		pairs = append(pairs, v, url.QueryEscape(values[v]))
 	}
 	return strings.NewReplacer(pairs...).Replace(target)

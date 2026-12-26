@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/plugin"
@@ -79,8 +80,8 @@ func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 		list[i].Samples = samples[strings.ToLower(list[i].Name)]
 	}
 
-	s.renderTemplate(w, "collections.html", collectionsPageData{
-		baseData:    s.base(r, "collections", "Collections - "+s.booruName()),
+	s.RenderTemplate(w, "collections.html", collectionsPageData{
+		baseData:    s.base(r, "collections", "Collections - "+s.AppName()),
 		Collections: list,
 		Total:       total,
 		Page:        page,
@@ -93,17 +94,17 @@ func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 
 // Renaming onto an existing label merges the two.
 func (s *Server) renameCollectionPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	oldName := strings.TrimSpace(r.FormValue("prev"))
 	newName := strings.TrimSpace(r.FormValue("name"))
 	if oldName == "" || newName == "" {
-		flashStatus(w, http.StatusBadRequest, "Both the current and the new collection name are required.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Both the current and the new collection name are required.")
 		return
 	}
 	if utf8.RuneCountInString(newName) > loader.MaxCollection {
-		flashStatus(w, http.StatusBadRequest, "Collection label too long.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Collection label too long.")
 		return
 	}
 	if oldName == newName {
@@ -116,31 +117,31 @@ func (s *Server) renameCollectionPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) collectionFindRelationsPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	name, ok := requiredFormFlash(w, r, "collection", "Collection label required.")
+	name, ok := shell.RequiredFormFlash(w, r, "collection", "Collection label required.")
 	if !ok {
 		return
 	}
 	enabled := r.FormValue("enabled") == "1"
 	if err := s.active().Edit(func(d *db.DB) error { return gallery.SetCollectionFindRelations(d, name, enabled) }); err != nil {
-		flashStatus(w, http.StatusInternalServerError, "Could not update the collection.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Could not update the collection.")
 		return
 	}
 	verb := "enabled"
 	if !enabled {
 		verb = "disabled"
 	}
-	setFlashHeader(w, "Find relations "+verb+" for "+name+".", "ok", nil)
-	s.renderTemplate(w, "partials/collection_find_relations.html", map[string]any{
+	shell.SetFlashHeader(w, "Find relations "+verb+" for "+name+".", "ok", nil)
+	s.RenderTemplate(w, "partials/collection_find_relations.html", map[string]any{
 		"Name":          name,
 		"FindRelations": enabled,
 	})
 }
 
 func (s *Server) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/collections", http.StatusSeeOther)
 		return
 	}
@@ -164,7 +165,7 @@ func (s *Server) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
 		members = members[:limit]
 	}
 	ceilingHidden, _ := gallery.CollectionCeilingHidden(s.db(), name, ceiling)
-	s.renderTemplate(w, "partials/collection_order.html", map[string]any{
+	s.RenderTemplate(w, "partials/collection_order.html", map[string]any{
 		"Name":          name,
 		"Members":       members,
 		"Gallery":       s.activeGallery(),
@@ -176,22 +177,22 @@ func (s *Server) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	name, ok := requiredFormFlash(w, r, "collection", "Collection label required.")
+	name, ok := shell.RequiredFormFlash(w, r, "collection", "Collection label required.")
 	if !ok {
 		return
 	}
 	if r.FormValue("mode") == "filename" {
 		if err := s.active().Edit(func(d *db.DB) error { return gallery.SortCollectionByFilename(d, name) }); err != nil {
-			flashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
+			shell.FlashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
 			return
 		}
-		writeInlineFlash(w, "ok", "Ordered by filename.")
+		shell.WriteInlineFlash(w, "ok", "Ordered by filename.")
 		return
 	}
-	raw, ok := requiredFormFlash(w, r, "ids", "Click at least one image first.")
+	raw, ok := shell.RequiredFormFlash(w, r, "ids", "Click at least one image first.")
 	if !ok {
 		return
 	}
@@ -199,7 +200,7 @@ func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 	for _, part := range strings.Split(raw, ",") {
 		id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
 		if err != nil {
-			flashStatus(w, http.StatusBadRequest, "Bad image id list.")
+			shell.FlashStatus(w, http.StatusBadRequest, "Bad image id list.")
 			return
 		}
 		ids = append(ids, id)
@@ -207,35 +208,35 @@ func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 	clicked := len(ids)
 	hidden, err := gallery.CollectionHiddenOrderedIDs(s.db(), name, resolveCeiling(r, s.active()).RankFilter())
 	if err != nil {
-		flashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
 		return
 	}
 	ids = append(ids, hidden...)
 	if err := s.active().Edit(func(d *db.DB) error { return gallery.ReorderCollection(d, name, ids) }); err != nil {
-		flashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
 		return
 	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Ordered %d image%s.", clicked, webui.Plural(clicked, "", "s")))
+	shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Ordered %d image%s.", clicked, webui.Plural(clicked, "", "s")))
 }
 
 func (s *Server) startCollectionJob(w http.ResponseWriter, name string, run func([]int64)) {
 	ids, err := gallery.CollectionMemberIDs(s.db(), name)
 	if err != nil {
-		flashStatus(w, http.StatusInternalServerError, "Could not read the collection.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Could not read the collection.")
 		return
 	}
 	if len(ids) == 0 {
-		flashStatus(w, http.StatusBadRequest, "That collection no longer exists.")
+		shell.FlashStatus(w, http.StatusBadRequest, "That collection no longer exists.")
 		return
 	}
 	s.startIDsJob(w, models.JobTypeTag, ids, run)
 }
 
 func (s *Server) dissolveCollectionPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	name, ok := requiredFormFlash(w, r, "collection", "Collection label required.")
+	name, ok := shell.RequiredFormFlash(w, r, "collection", "Collection label required.")
 	if !ok {
 		return
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 )
@@ -80,12 +81,12 @@ func (s *Server) resolveTagScope(r *http.Request) ([]int64, error) {
 }
 
 func (s *Server) startTagScopeRun(w http.ResponseWriter, r *http.Request, run func(ids []int64)) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids, err := s.resolveTagScope(r)
 	if err != nil {
-		flashStatus(w, http.StatusBadRequest, err.Error())
+		shell.FlashStatus(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.startIDsJob(w, models.JobTypeTag, ids, run)
@@ -124,12 +125,12 @@ func skippedSuffix(summary string, skipped int) string {
 }
 
 func (s *Server) batchTagCategoryPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	catID, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
 	if err != nil {
-		flashStatus(w, http.StatusBadRequest, "Invalid category.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Invalid category.")
 		return
 	}
 	merge := r.FormValue("merge") == "1"
@@ -174,12 +175,12 @@ func (s *Server) runBatchTagCategory(ids []int64, catID int64, merge, keep bool)
 }
 
 func (s *Server) batchTagAliasPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	canon, msg := s.resolveCanonicalTagInput(r.FormValue("canonical_id"), true)
 	if msg != "" {
-		flashStatus(w, http.StatusBadRequest, msg)
+		shell.FlashStatus(w, http.StatusBadRequest, msg)
 		return
 	}
 	s.startTagScopeRun(w, r, func(ids []int64) {
@@ -226,17 +227,17 @@ func (s *Server) runMergeFolded(ids []int64) {
 }
 
 func (s *Server) batchTagImplyPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	remove := r.FormValue("mode") == "remove"
 	tokens, err := splitTagTokens(r.FormValue("target"))
 	if err != nil {
-		flashStatus(w, http.StatusBadRequest, err.Error())
+		shell.FlashStatus(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if len(tokens) == 0 {
-		flashStatus(w, http.StatusBadRequest, "Tag name is required.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Tag name is required.")
 		return
 	}
 	// Every token resolves before the job starts: one bad token refuses the
@@ -248,7 +249,7 @@ func (s *Server) batchTagImplyPost(w http.ResponseWriter, r *http.Request) {
 			if len(tokens) > 1 {
 				msg = token + ": " + msg
 			}
-			flashStatus(w, http.StatusBadRequest, msg)
+			shell.FlashStatus(w, http.StatusBadRequest, msg)
 			return
 		}
 		targets = append(targets, ref)
@@ -432,7 +433,7 @@ func (s *Server) planClean(t *models.Tag, chars string, planned map[string]int64
 const cleanPreviewRows = 50
 
 func (s *Server) batchTagCleanPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	chars := r.FormValue("chars")
@@ -440,7 +441,7 @@ func (s *Server) batchTagCleanPost(w http.ResponseWriter, r *http.Request) {
 		if r.FormValue("check") == "1" {
 			return
 		}
-		flashStatus(w, http.StatusBadRequest, "Type the characters to remove.")
+		shell.FlashStatus(w, http.StatusBadRequest, "Type the characters to remove.")
 		return
 	}
 	if r.FormValue("check") == "1" {
@@ -453,7 +454,7 @@ func (s *Server) batchTagCleanPost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) batchTagCleanPreview(w http.ResponseWriter, r *http.Request, chars string) {
 	ids, err := s.resolveTagScope(r)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	data := struct {
@@ -498,10 +499,10 @@ func (s *Server) batchTagCleanPreview(w http.ResponseWriter, r *http.Request, ch
 		return
 	}
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
-	s.renderTemplate(w, "partials/tag_clean_preview.html", data)
+	s.RenderTemplate(w, "partials/tag_clean_preview.html", data)
 }
 
 // A merge leaves the old name behind as an alias, and a rename keeps it
@@ -535,30 +536,30 @@ func (s *Server) runBatchTagClean(ids []int64, chars string) {
 }
 
 func (s *Server) batchTagDistinctPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ids, err := s.resolveTagScope(r)
 	if err != nil {
-		flashHeaderErr(w, http.StatusBadRequest, err.Error())
+		shell.FlashHeaderErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if r.FormValue("mode") == "remove" {
 		n, err := s.tagSvc().UnmarkDistinct(ids)
 		if err != nil {
-			flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+			shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		if n == 0 {
-			flashHeaderErr(w, http.StatusBadRequest, "None of the selected tags is marked distinct.")
+			shell.FlashHeaderErr(w, http.StatusBadRequest, "None of the selected tags is marked distinct.")
 			return
 		}
-		hxDone(w, r, fmt.Sprintf("Unmarked %d distinct pair%s.", n, webui.Plural(n, "", "s")), "", "/tags")
+		shell.HXDone(w, r, fmt.Sprintf("Unmarked %d distinct pair%s.", n, webui.Plural(n, "", "s")), "", "/tags")
 		return
 	}
 	marked, skipped, err := s.tagSvc().MarkDistinct(ids)
 	if err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if marked == 0 {
@@ -566,28 +567,28 @@ func (s *Server) batchTagDistinctPost(w http.ResponseWriter, r *http.Request) {
 		if len(ids)-skipped < 2 {
 			msg = "Select two or more tags that share a name."
 		}
-		flashHeaderErr(w, http.StatusBadRequest, msg)
+		shell.FlashHeaderErr(w, http.StatusBadRequest, msg)
 		return
 	}
 	msg := fmt.Sprintf("Marked %d pair%s distinct.", marked, webui.Plural(marked, "", "s"))
 	if skipped > 0 {
 		msg += fmt.Sprintf(" Skipped %d tag%s with no same-name tag selected.", skipped, webui.Plural(skipped, "", "s"))
 	}
-	hxDone(w, r, msg, "", "/tags")
+	shell.HXDone(w, r, msg, "", "/tags")
 }
 
 func (s *Server) unmarkTagDistinctDelete(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
-	otherID, ok := pathInt64(w, r, "otherID")
+	otherID, ok := shell.PathInt64(w, r, "otherID")
 	if !ok {
 		return
 	}
 	if _, err := s.tagSvc().UnmarkDistinctPair(id, otherID); err != nil {
-		flashHeaderErr(w, http.StatusInternalServerError, err.Error())
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	hxDone(w, r, "Unmarked: the pair counts as a conflict again.", "", fmt.Sprintf("/tags/%d", id))
+	shell.HXDone(w, r, "Unmarked: the pair counts as a conflict again.", "", fmt.Sprintf("/tags/%d", id))
 }

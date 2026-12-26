@@ -22,6 +22,7 @@ import (
 	"github.com/monbooru/monbooru/internal/searchkw"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/plugin"
@@ -137,7 +138,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 			randomSeed = int64(binary.BigEndian.Uint32(seed[:]) | 1)
 			newQ := r.URL.Query()
 			newQ.Set("seed", strconv.FormatInt(randomSeed, 10))
-			if isHTMXRequest(r) {
+			if shell.IsHTMXRequest(r) {
 				// Push URL with seed so the next poll keeps the same order.
 				w.Header().Set("HX-Push-Url", "/?"+newQ.Encode())
 			} else {
@@ -176,7 +177,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		cancel()
 	}
 
-	htmxGridTarget := isHTMXRequest(r) && r.Header.Get("HX-Target") == "gallery-grid"
+	htmxGridTarget := shell.IsHTMXRequest(r) && r.Header.Get("HX-Target") == "gallery-grid"
 
 	result, err := search.Execute(r.Context(), s.source(), sq)
 	took := time.Since(searchStart)
@@ -185,13 +186,13 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		logx.Errorf("gallery search: %v", err)
-		hxRefuse(w, r, http.StatusInternalServerError, "Search error.")
+		shell.HXRefuse(w, r, http.StatusInternalServerError, "Search error.")
 		return
 	}
 
 	// The detail back link's page is a slot counted from the grid, which a
 	// walk off the listing or a changed result set leaves pointing elsewhere.
-	if at, err := strconv.ParseInt(q.Get("at"), 10, 64); err == nil && pageStr != "" && pageSize > 0 && !isHTMXRequest(r) &&
+	if at, err := strconv.ParseInt(q.Get("at"), 10, 64); err == nil && pageStr != "" && pageSize > 0 && !shell.IsHTMXRequest(r) &&
 		!slices.ContainsFunc(result.Results, func(img models.Image) bool { return img.ID == at }) {
 		if held := s.pageHoldingImage(r.Context(), sq, at, page, pageSize); held > 0 && held != page {
 			movedQ := r.URL.Query()
@@ -230,7 +231,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				logx.Errorf("gallery search (clamped): %v", err)
-				hxRefuse(w, r, http.StatusInternalServerError, "Search error.")
+				shell.HXRefuse(w, r, http.StatusInternalServerError, "Search error.")
 				return
 			}
 		}
@@ -243,7 +244,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		clampedQ.Del("after")
 		clampedQ.Del("before")
 		clampedURL := "/?" + clampedQ.Encode()
-		if isHTMXRequest(r) {
+		if shell.IsHTMXRequest(r) {
 			w.Header().Set("HX-Push-Url", clampedURL)
 		} else {
 			http.Redirect(w, r, clampedURL, http.StatusSeeOther)
@@ -297,7 +298,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 
 	enabledTaggers, taggersPresent, taggerReason := tagger.GalleryTaggers(s.cfgSnapshot(), s.activeGallery())
 	data := galleryData{
-		baseData:          s.base(r, "gallery", "Images - "+s.booruName()),
+		baseData:          s.base(r, "gallery", "Images - "+s.AppName()),
 		Query:             queryStr,
 		SearchWarning:     searchWarning(queryStr, expr),
 		Sort:              sortStr,
@@ -364,14 +365,14 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		// only the fragment sends them out of band.
 		data.SortSelectOOB = true
 		data.StatusOOB = true
-		s.renderTemplate(w, "partials/gallery_htmx.html", data)
+		s.RenderTemplate(w, "partials/gallery_htmx.html", data)
 		return
 	}
 	// The batch-strip dialog needs source labels the lazy sidebar won't bring.
 	if cx := s.active(); cx != nil {
 		data.SourceLabelCounts, _ = cx.SourceLabelCounts()
 	}
-	s.renderTemplate(w, "gallery.html", data)
+	s.RenderTemplate(w, "gallery.html", data)
 }
 
 // cursorPageEdge tells whether one match lies before or after a cursor
@@ -447,7 +448,7 @@ func (s *Server) galleryCount(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			logx.Errorf("gallery count: %v", err)
-			hxRefuse(w, r, http.StatusInternalServerError, "The match count failed.")
+			shell.HXRefuse(w, r, http.StatusInternalServerError, "The match count failed.")
 			return
 		}
 		data.Result = &models.SearchResult{Total: total}
@@ -469,7 +470,7 @@ func (s *Server) galleryCount(w http.ResponseWriter, r *http.Request) {
 		}
 		cancel()
 	}
-	s.renderTemplate(w, "partials/gallery_count.html", data)
+	s.RenderTemplate(w, "partials/gallery_count.html", data)
 }
 
 type sidebarBundle struct {
@@ -525,7 +526,7 @@ func (s *Server) gallerySidebar(w http.ResponseWriter, r *http.Request) {
 	ids := parseIDList(q["ids"])
 	sb := s.sidebarLoad(r, queryStr, ids, ceiling)
 
-	s.renderTemplate(w, "partials/sidebar_content.html", map[string]any{
+	s.RenderTemplate(w, "partials/sidebar_content.html", map[string]any{
 		"Query":             queryStr,
 		"SidebarTags":       sb.Tags,
 		"Folders":           sb.Folders,
@@ -538,7 +539,7 @@ func (s *Server) gallerySidebar(w http.ResponseWriter, r *http.Request) {
 func (s *Server) sidebarBrowse(w http.ResponseWriter, r *http.Request) {
 	queryStr := r.URL.Query().Get("q")
 	sb := s.sidebarLoad(r, queryStr, nil, resolveCeiling(r, s.active()))
-	s.renderTemplate(w, "partials/sidebar_browse.html", map[string]any{
+	s.RenderTemplate(w, "partials/sidebar_browse.html", map[string]any{
 		"Query":             queryStr,
 		"Folders":           sb.Folders,
 		"SourceLabelCounts": sb.SourceLabels,
@@ -666,7 +667,7 @@ func (s *Server) folderChildren(w http.ResponseWriter, r *http.Request) {
 	tree, err := cx.FolderTreeUnder(resolveCeiling(r, cx))
 	if err != nil {
 		logx.Errorf("folder children: %v", err)
-		hxRefuse(w, r, http.StatusInternalServerError, "The folder list failed.")
+		shell.HXRefuse(w, r, http.StatusInternalServerError, "The folder list failed.")
 		return
 	}
 	q := r.URL.Query()
@@ -677,7 +678,7 @@ func (s *Server) folderChildren(w http.ResponseWriter, r *http.Request) {
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	query := q.Get("q")
 	budget := folderRowsPerRender
-	s.renderTemplate(w, "folder_rows", readFolderOpen(r, query).level(node, max(offset, 0), query, &budget))
+	s.RenderTemplate(w, "folder_rows", readFolderOpen(r, query).level(node, max(offset, 0), query, &budget))
 }
 
 func queryFolder(query string) string {

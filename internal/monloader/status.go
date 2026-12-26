@@ -7,7 +7,7 @@ import (
 )
 
 type Status struct {
-	Conn          string // "" until the first probe, then peer.ConnOK, ConnDown or ConnRejected
+	Conn          string // "" until the first probe, then link.ConnOK, ConnDown or ConnRejected
 	Version       string
 	APIMismatch   string
 	PTR           bool

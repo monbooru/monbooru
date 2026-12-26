@@ -1,5 +1,5 @@
 {{define "plugin_page.html"}}
-{{template "layout_head_bare" .}}
+{{template "shell/layout_head_bare" .}}
 <div id="plugin-page">
   <div class="plugin-page-strip">
     <span class="plugin-card-title">{{.Plugin}}</span>
@@ -9,5 +9,5 @@
   {{if .Starting}}<script>setTimeout(function () { location.reload(); }, 2000);</script>{{end}}
   {{else}}<iframe src="{{.Src}}" title="{{.Label}}"></iframe>{{end}}
 </div>
-{{template "layout_end" .}}
+{{template "shell/layout_end" .}}
 {{end}}

@@ -391,7 +391,7 @@ func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, "read_only", err.Error())
 		return
 	}
-	s.pairs.DropPending(name)
+	s.answer.Pairs.DropPending(name)
 	logx.Infof("install: removed plugin %s for monloader", name)
 	w.WriteHeader(http.StatusNoContent)
 }

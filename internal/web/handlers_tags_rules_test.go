@@ -16,10 +16,10 @@ import (
 	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/worker"
 )
@@ -258,8 +258,8 @@ func TestTagRulesPanel_NamesWhyAPairedMonloaderDrawsNoSiteLanes(t *testing.T) {
 		badge, lane string
 	}{
 		{"paused", true, "", "monloader paused", "paused, no site lanes"},
-		{"down", false, peer.ConnDown, "monloader unreachable", "unreachable, no site lanes"},
-		{"rejected", false, peer.ConnRejected, "monloader auth rejected", "auth rejected, no site lanes"},
+		{"down", false, link.ConnDown, "monloader unreachable", "unreachable, no site lanes"},
+		{"rejected", false, link.ConnRejected, "monloader auth rejected", "auth rejected, no site lanes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)

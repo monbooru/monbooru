@@ -11,12 +11,13 @@ import (
 
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/pair"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func TestPairingHandshake(t *testing.T) {
@@ -42,7 +43,7 @@ func TestPairingHandshake(t *testing.T) {
 		t.Fatalf("status before approval = %v, want pending", st)
 	}
 
-	if !srv.pairs.SetState(id, pair.Approved) {
+	if !srv.answer.Pairs.SetState(id, pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 
@@ -76,11 +77,11 @@ func TestPairingHandshake(t *testing.T) {
 	if code != http.StatusOK || again["request_id"] == "" {
 		t.Fatalf("re-pair request: code=%d out=%v", code, again)
 	}
-	pending := srv.pairs.ListPending()
+	pending := srv.answer.Pairs.ListPending()
 	if len(pending) != 1 || !pending[0].Repair {
 		t.Fatalf("pending = %+v, want one request marked as a re-pair", pending)
 	}
-	if !srv.pairs.SetState(again["request_id"], pair.Approved) {
+	if !srv.answer.Pairs.SetState(again["request_id"], pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 	code, st = status(again["request_id"])
@@ -196,23 +197,23 @@ func TestPairingCardShowsTheScopesTheTokenCarries(t *testing.T) {
 }
 
 func TestPairingCardSaysAReadOnlyOpenButtonActsWithTheSessionUnlessManaged(t *testing.T) {
-	open := config.PluginButton{Slot: config.SlotDetailActions, Label: "edit", Mode: config.ModeOpen, Path: "/edit"}
-	relay := config.PluginButton{Slot: config.SlotBatchBar, Label: "rotate", Mode: config.ModeRelay, Path: "/rotate"}
+	open := plugin.Button{Slot: plugin.SlotDetailActions, Label: "edit", Mode: plugin.ModeOpen, Path: "/edit"}
+	relay := plugin.Button{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay, Path: "/rotate"}
 	cases := []struct {
 		name    string
 		scopes  []string
-		buttons []config.PluginButton
+		buttons []plugin.Button
 		managed bool
 		source  string
 		want    bool
 	}{
-		{"read only, open button", []string{monwire.ScopeRead}, []config.PluginButton{relay, open}, false, "192.168.1.20", true},
-		{"read and delete, open button", []string{monwire.ScopeRead, monwire.ScopeDelete}, []config.PluginButton{open}, false, "192.168.1.20", true},
-		{"write, open button", []string{monwire.ScopeRead, monwire.ScopeWrite}, []config.PluginButton{open}, false, "192.168.1.20", false},
-		{"read only, relay only", []string{monwire.ScopeRead}, []config.PluginButton{relay}, false, "192.168.1.20", false},
-		{"managed plugin from this host, open button", []string{monwire.ScopeRead}, []config.PluginButton{open}, true, "127.0.0.1", false},
-		{"a managed plugin's name from another host, open button", []string{monwire.ScopeRead}, []config.PluginButton{open}, true, "192.168.1.20", true},
-		{"self-managed from this host, open button", []string{monwire.ScopeRead}, []config.PluginButton{open}, false, "127.0.0.1", true},
+		{"read only, open button", []string{monwire.ScopeRead}, []plugin.Button{relay, open}, false, "192.168.1.20", true},
+		{"read and delete, open button", []string{monwire.ScopeRead, monwire.ScopeDelete}, []plugin.Button{open}, false, "192.168.1.20", true},
+		{"write, open button", []string{monwire.ScopeRead, monwire.ScopeWrite}, []plugin.Button{open}, false, "192.168.1.20", false},
+		{"read only, relay only", []string{monwire.ScopeRead}, []plugin.Button{relay}, false, "192.168.1.20", false},
+		{"managed plugin from this host, open button", []string{monwire.ScopeRead}, []plugin.Button{open}, true, "127.0.0.1", false},
+		{"a managed plugin's name from another host, open button", []string{monwire.ScopeRead}, []plugin.Button{open}, true, "192.168.1.20", true},
+		{"self-managed from this host, open button", []string{monwire.ScopeRead}, []plugin.Button{open}, false, "127.0.0.1", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,7 +221,7 @@ func TestPairingCardSaysAReadOnlyOpenButtonActsWithTheSessionUnlessManaged(t *te
 			if tc.managed {
 				installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "")
 			}
-			if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit", Source: tc.source, Scopes: tc.scopes}, Buttons: tc.buttons}); !ok {
+			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", Source: tc.source, Scopes: tc.scopes}, Buttons: tc.buttons}); !ok {
 				t.Fatal("pending request not queued")
 			}
 			card := httptest.NewRecorder()
@@ -247,7 +248,7 @@ func TestPairingCardSaysAContract2OfferWithPagesAndNoWriteActsWithTheSession(t *
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{monwire.ScopeRead}}, Manifest: tc.manifest}); !ok {
+			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{monwire.ScopeRead}}, Manifest: tc.manifest}); !ok {
 				t.Fatal("pending request not queued")
 			}
 			card := httptest.NewRecorder()
@@ -375,7 +376,7 @@ func TestPairingApproveBlockedWhenUnreachable(t *testing.T) {
 	arr := pairApprove(srv, id)
 	wantIn(t, arr.Body.String(), "unreachable")
 
-	if st, _ := srv.pairs.Get(id); st.State != pair.Pending {
+	if st, _ := srv.answer.Pairs.Get(id); st.State != pair.Pending {
 		t.Errorf("request should stay pending, got %q", st.State)
 	}
 	pairStatus(t, srv, id)
@@ -413,7 +414,7 @@ func TestPairedPeerAddressFollowsThePeer(t *testing.T) {
 	h := srv.Handler()
 
 	_, out := pairOffer(t, srv, `{"app":"monloader","url":"http://localhost:8081","requested_scopes":["read","write"],"peer_token":"sek"}`)
-	if !srv.pairs.SetState(out["request_id"], pair.Approved) {
+	if !srv.answer.Pairs.SetState(out["request_id"], pair.Approved) {
 		t.Fatal("setState approved failed")
 	}
 	_, st := pairStatus(t, srv, out["request_id"])

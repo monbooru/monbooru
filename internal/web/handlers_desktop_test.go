@@ -2,8 +2,6 @@ package web
 
 import (
 	"bytes"
-	"errors"
-	"fmt"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
@@ -31,8 +29,7 @@ func isolateDesktopHome(t *testing.T) {
 
 func isolateDesktopApp(t *testing.T, srv *Server) {
 	t.Helper()
-	srv.desktopApp = "monbooru-test"
-	t.Cleanup(func() { _ = srv.desktopHook().SetAutostart(false) })
+	t.Cleanup(func() { _ = srv.DesktopHook().SetAutostart(false) })
 }
 
 func newDesktopServer(t *testing.T) *Server {
@@ -43,11 +40,11 @@ func newDesktopServer(t *testing.T) *Server {
 		c.Server.BindAddress = "127.0.0.1:8455"
 
 		c.Paths.ModelPath = filepath.Join(root, "models")
+		c.SetupDone = true
 	})
-	srv.desktop = true
+	srv.Desktop = true
 	isolateDesktopApp(t, srv)
-	srv.logDir = filepath.Join(root, "logs")
-	srv.folderOpener = func(string) error { return nil }
+	srv.LogDir = filepath.Join(root, "logs")
 	return srv
 }
 
@@ -70,21 +67,29 @@ func callLocal(h func(http.ResponseWriter, *http.Request), method, target, body 
 	return w
 }
 
-type desktopProbe struct {
-	path    string
-	handler func(http.ResponseWriter, *http.Request)
-	method  string
-	body    string
+func serveLocal(srv *Server, r *http.Request) *httptest.ResponseRecorder {
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, r)
+	return w
 }
 
-func desktopProbes(srv *Server) []desktopProbe {
-	return []desktopProbe{
-		{"/internal/browse?into=x", srv.localOnly(srv.browseDirs), "GET", ""},
-		{"/internal/open-folder", srv.localOnly(srv.openFolder), "POST", "kind=config"},
-		{"/settings/quit", srv.localOnly(srv.settingsQuit), "POST", ""},
-		{"/settings/restart", srv.localOnly(srv.settingsRestart), "POST", ""},
-		{"/internal/desktop-power", srv.localOnly(srv.desktopPowerFragment), "GET", ""},
-	}
+func callFrame(srv *Server, method, target, body string) *httptest.ResponseRecorder {
+	return serveLocal(srv, localRequest(method, target, body))
+}
+
+type desktopProbe struct {
+	path   string
+	method string
+	body   string
+}
+
+var desktopProbes = []desktopProbe{
+	{"/internal/browse?into=x", "GET", ""},
+	{"/internal/open-folder", "POST", "kind=config"},
+	{"/settings/quit", "POST", ""},
+	{"/settings/restart", "POST", ""},
+	{"/internal/desktop-power", "GET", ""},
 }
 
 func awaitQuit(t *testing.T, srv *Server) {
@@ -104,7 +109,7 @@ func TestBrowseListsSubdirectoriesOnly(t *testing.T) {
 	}
 	mustWriteFile(t, filepath.Join(root, "a-file.txt"), []byte("x"), 0o644)
 
-	w := callLocal(srv.browseDirs, "GET", "/internal/browse?into=gallery-add-path&path="+url.QueryEscape(root), "")
+	w := callFrame(srv, "GET", "/internal/browse?into=gallery-add-path&path="+url.QueryEscape(root), "")
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
 	for _, want := range []string{"alpha/", "beta/"} {
@@ -119,26 +124,11 @@ func TestBrowseOpensOnTheNearestFolderThatExists(t *testing.T) {
 	root := t.TempDir()
 	mustMkdirAll(t, filepath.Join(root, "kept"), 0o755)
 
-	w := callLocal(srv.browseDirs, "GET", "/internal/browse?into=gallery-add-path&path="+url.QueryEscape(filepath.Join(root, "gone", "deeper")), "")
+	w := callFrame(srv, "GET", "/internal/browse?into=gallery-add-path&path="+url.QueryEscape(filepath.Join(root, "gone", "deeper")), "")
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
 	wantIn(t, body, "kept/")
 	wantNotIn(t, body, "Cannot read this folder.")
-}
-
-func TestBrowseTruncatesTheAlphabeticalHead(t *testing.T) {
-	srv := newDesktopServer(t)
-	root := t.TempDir()
-	for i := range maxBrowseEntries {
-		mustMkdirAll(t, filepath.Join(root, fmt.Sprintf("a%04d", i)), 0o755)
-	}
-	mustMkdirAll(t, filepath.Join(root, "Zebra"), 0o755)
-
-	w := callLocal(srv.browseDirs, "GET", "/internal/browse?into=gallery-add-path&path="+url.QueryEscape(root), "")
-	body := w.Body.String()
-	wantIn(t, body, "a0000/")
-	wantNotIn(t, body, "Zebra/")
-	wantIn(t, body, "Only the first")
 }
 
 func TestBrowseListsASymlinkedFolder(t *testing.T) {
@@ -153,7 +143,7 @@ func TestBrowseListsASymlinkedFolder(t *testing.T) {
 	}
 	mustWriteFile(t, filepath.Join(root, "plain.txt"), []byte("x"), 0o644)
 
-	w := callLocal(srv.browseDirs, "GET", "/internal/browse?into=gallery-add-path&path="+url.QueryEscape(root), "")
+	w := callFrame(srv, "GET", "/internal/browse?into=gallery-add-path&path="+url.QueryEscape(root), "")
 	body := w.Body.String()
 	if !strings.Contains(body, "linked/") {
 		t.Error("a symlinked folder is missing from the listing")
@@ -177,14 +167,14 @@ func TestBrowseSurvivesAnUnreadableDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
-	w := callLocal(srv.browseDirs, "GET", "/internal/browse?into=x&path="+url.QueryEscape(locked), "")
+	w := callFrame(srv, "GET", "/internal/browse?into=x&path="+url.QueryEscape(locked), "")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Cannot read this folder.")
 }
 
 func TestBrowseRejectsABadTargetField(t *testing.T) {
 	srv := newDesktopServer(t)
-	w := callLocal(srv.browseDirs, "GET", "/internal/browse?into="+url.QueryEscape(`" onload="x`), "")
+	w := callFrame(srv, "GET", "/internal/browse?into="+url.QueryEscape(`" onload="x`), "")
 	wantCode(t, w, http.StatusBadRequest)
 }
 
@@ -201,15 +191,13 @@ func TestDesktopControlsAreGated(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := newTestServerWith(t, false, func(c *config.Config) { c.Server.BindAddress = tc.bind })
-			srv.desktop = tc.profile
+			srv := newTestServerWith(t, false, func(c *config.Config) { c.Server.BindAddress, c.SetupDone = tc.bind, true })
+			srv.Desktop = tc.profile
 
-			for _, probe := range desktopProbes(srv) {
-				w := httptest.NewRecorder()
+			for _, probe := range desktopProbes {
 				r := localRequest(probe.method, probe.path, probe.body)
 				r.RemoteAddr = tc.remote
-				probe.handler(w, r)
-				if w.Code != http.StatusNotFound {
+				if w := serveLocal(srv, r); w.Code != http.StatusNotFound {
 					t.Errorf("%s %s: status = %d, want 404", probe.method, probe.path, w.Code)
 				}
 			}
@@ -222,42 +210,18 @@ func TestDesktopControlsRefuseAForwardedHop(t *testing.T) {
 	for _, header := range []string{"X-Forwarded-For", "Forwarded", "X-Real-IP", "Via"} {
 		r := localRequest("GET", "/internal/browse?into=x", "")
 		r.Header.Set(header, "192.168.1.20")
-		if srv.desktopLocal(r) {
+		if srv.DesktopLocal(r) {
 			t.Errorf("%s: a proxied request passed as the local machine", header)
 		}
-		w := httptest.NewRecorder()
-		srv.localOnly(srv.browseDirs)(w, r)
-		if w.Code != http.StatusNotFound {
+		if w := serveLocal(srv, r); w.Code != http.StatusNotFound {
 			t.Errorf("%s: browse status = %d, want 404", header, w.Code)
 		}
 	}
 }
 
-func TestDesktopControlsRefuseARenamedHost(t *testing.T) {
-	srv := newDesktopServer(t)
-	if err := srv.withConfig(func(c *config.Config) error { c.SetupDone = false; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	for _, probe := range append(desktopProbes(srv),
-		desktopProbe{"/settings/desktop", srv.localOnly(srv.settingsDesktopPost), "POST", "tray=on"},
-		desktopProbe{"/setup", srv.localOnly(srv.setupPost), "POST", setupForm(t, "reach=lan")},
-	) {
-		w := httptest.NewRecorder()
-		r := localRequest(probe.method, probe.path, probe.body)
-		r.Host = "evil.example:8455"
-		probe.handler(w, r)
-		if w.Code != http.StatusNotFound {
-			t.Errorf("%s %s: status = %d, want 404", probe.method, probe.path, w.Code)
-		}
-	}
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
-		t.Errorf("bind = %q, want the address left alone", got)
-	}
-}
-
 func TestEveryLocalControlIsRoutedThroughTheGate(t *testing.T) {
 	srv := newDesktopServer(t)
-	if err := srv.withConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
+	if err := srv.WithConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	h := srv.Handler()
@@ -272,45 +236,46 @@ func TestEveryLocalControlIsRoutedThroughTheGate(t *testing.T) {
 			t.Errorf("%s %s: status = %d, want 404", probe.method, probe.path, w.Code)
 		}
 	}
-	for _, probe := range append(desktopProbes(srv), desktopProbe{"/settings/desktop", nil, "POST", "tray=on"}) {
+	for _, probe := range append(desktopProbes, desktopProbe{"/settings/desktop", "POST", "tray=on"}) {
 		forwarded(probe)
 	}
-	if err := srv.withConfig(func(c *config.Config) error { c.SetupDone = false; return nil }); err != nil {
+	if err := srv.WithConfig(func(c *config.Config) error { c.SetupDone = false; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	forwarded(desktopProbe{"/setup", nil, "POST", setupForm(t, "reach=lan")})
-	if !srv.setupPending() {
+	forwarded(desktopProbe{"/setup", "POST", setupForm(t, "reach=lan")})
+	if !srv.SetupPending() {
 		t.Error("a forwarded submit cleared the setup gate")
 	}
 }
 
 func TestDesktopControlsSurviveANetworkBind(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Server.BindAddress = "0.0.0.0:8455" })
-	srv.desktop = true
+	srv.Desktop = true
 
-	w := callLocal(srv.browseDirs, "GET", "/internal/browse?into=x", "")
+	w := callFrame(srv, "GET", "/internal/browse?into=x", "")
 	wantCode(t, w, http.StatusOK)
-	if !srv.desktopLocal(localRequest("POST", "/settings/restart", "")) {
+	if !srv.DesktopLocal(localRequest("POST", "/settings/restart", "")) {
 		t.Error("the restart control is gone on the address the wizard offers")
 	}
 }
 
 func TestAvailableFoldersDropsWhatIsNotConfigured(t *testing.T) {
 	srv := newDesktopServer(t)
-	if !slices.Contains(srv.availableFolders(), "models") {
-		t.Fatalf("models missing from %v with a model path set", srv.availableFolders())
+	const models = `{"kind":"models"}`
+	if body := callFrame(srv, "GET", "/settings", "").Body.String(); !strings.Contains(body, models) {
+		t.Fatalf("models missing with a model path set:\n%s", body)
 	}
-	srv.cfgMu.Lock()
-	srv.cfg.Paths.ModelPath = ""
-	srv.cfgMu.Unlock()
-	if slices.Contains(srv.availableFolders(), "models") {
-		t.Errorf("models still offered with no model path: %v", srv.availableFolders())
+	if err := srv.WithConfig(func(c *config.Config) error { c.Paths.ModelPath = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if body := callFrame(srv, "GET", "/settings", "").Body.String(); strings.Contains(body, models) {
+		t.Error("models still offered with no model path")
 	}
 }
 
 func TestOpenFolderRefusesAnUnknownKind(t *testing.T) {
 	srv := newDesktopServer(t)
-	w := callLocal(srv.openFolder, "POST", "/internal/open-folder", "kind=/etc")
+	w := callFrame(srv, "POST", "/internal/open-folder", "kind=/etc")
 	wantCode(t, w, http.StatusBadRequest)
 }
 
@@ -332,7 +297,7 @@ func TestDesktopFolderResolvesEveryKind(t *testing.T) {
 
 func TestQuitSignalsTheCommand(t *testing.T) {
 	srv := newDesktopServer(t)
-	w := callLocal(srv.settingsQuit, "POST", "/settings/quit", "")
+	w := callFrame(srv, "POST", "/settings/quit", "")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "has stopped")
 	awaitQuit(t, srv)
@@ -340,38 +305,17 @@ func TestQuitSignalsTheCommand(t *testing.T) {
 
 func TestOpenFolderCreatesATaggerSubfolder(t *testing.T) {
 	srv := newDesktopServer(t)
-	var opened string
-	srv.folderOpener = func(path string) error { opened = path; return nil }
-	w := callLocal(srv.openFolder, "POST", "/internal/open-folder", "kind=models&name=wd-swinv2")
-	mustCode(t, w, http.StatusOK)
-	dir := filepath.Join(srv.cfgSnapshot().Paths.ModelPath, "wd-swinv2")
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		t.Errorf("subfolder not created: %v", err)
+	models, ours := srv.desktopFolder("models")
+	dir, err := modelFolder(localRequest("POST", "/internal/open-folder", "kind=models&name=wd-swinv2"), "models", models)
+	if want := filepath.Join(srv.cfgSnapshot().Paths.ModelPath, "wd-swinv2"); err != nil || dir != want || !ours {
+		t.Errorf("folder %q %v, ours %v, want %q", dir, err, ours, want)
 	}
-	if opened != dir {
-		t.Errorf("opened %q, want %q", opened, dir)
-	}
-}
-
-func TestOpenFolderReportsAnOpenerThatFails(t *testing.T) {
-	srv := newDesktopServer(t)
-	srv.folderOpener = func(string) error { return errors.New("no opener") }
-	w := callLocal(srv.openFolder, "POST", "/internal/open-folder", "kind=config")
-	mustCode(t, w, http.StatusInternalServerError)
-	wantIn(t, w.Body.String(), "Could not open")
-
-	r := localRequest("POST", "/internal/open-folder", "kind=config")
-	r.Header.Set("HX-Request", "true")
-	w = httptest.NewRecorder()
-	srv.openFolder(w, r)
-	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), "Could not open")
 }
 
 func TestOpenFolderRefusesATaggerNameThatIsAPath(t *testing.T) {
 	for _, name := range []string{"../etc", "a/b", ".."} {
 		srv := newDesktopServer(t)
-		w := callLocal(srv.openFolder, "POST", "/internal/open-folder", "kind=models&name="+url.QueryEscape(name))
+		w := callFrame(srv, "POST", "/internal/open-folder", "kind=models&name="+url.QueryEscape(name))
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("name %q: status = %d, want 400", name, w.Code)
 		}
@@ -380,7 +324,7 @@ func TestOpenFolderRefusesATaggerNameThatIsAPath(t *testing.T) {
 
 func TestDesktopTestServersLeaveTheRealEntriesAlone(t *testing.T) {
 	for _, srv := range []*Server{newDesktopServer(t), newSetupServer(t)} {
-		if got := srv.desktopHook().App; got == "monbooru" {
+		if got := srv.DesktopHook().App; got == "monbooru" {
 			t.Errorf("a test server drives the real %q entries", got)
 		}
 	}
@@ -397,7 +341,7 @@ func TestTraySwitchFollowsTheBuild(t *testing.T) {
 		t.Error("the tray should start on")
 	}
 
-	w = callLocal(srv.settingsDesktopPost, "POST", "/settings/desktop", "")
+	w = callFrame(srv, "POST", "/settings/desktop", "")
 	mustCode(t, w, http.StatusOK)
 	if got, want := srv.TrayEnabled(), !desktop.TrayAvailable(); got != want {
 		t.Errorf("tray after an unticked save = %v, want %v", got, want)
@@ -416,7 +360,7 @@ func TestADesktopSaveThatFailsAnswersAFlash(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(data, 0o755) })
 
-	w := callLocal(srv.settingsDesktopPost, "POST", "/settings/desktop", "menu_entry=on")
+	w := callFrame(srv, "POST", "/settings/desktop", "menu_entry=on")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), `<div class="flash flash-err">menu entry: `)
 }
@@ -426,7 +370,7 @@ func TestRestartAsksForAFreshProcess(t *testing.T) {
 	if srv.RestartRequested() {
 		t.Fatal("nothing has asked for a restart yet")
 	}
-	w := callLocal(srv.settingsRestart, "POST", "/settings/restart", "")
+	w := callFrame(srv, "POST", "/settings/restart", "")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "is restarting")
 	awaitQuit(t, srv)
@@ -481,21 +425,10 @@ func TestRunningJobNames_CoverEveryCancellableJob(t *testing.T) {
 
 func TestQuitDoesNotAskForARestart(t *testing.T) {
 	srv := newDesktopServer(t)
-	callLocal(srv.settingsQuit, "POST", "/settings/quit", "")
+	callFrame(srv, "POST", "/settings/quit", "")
 	awaitQuit(t, srv)
 	if srv.RestartRequested() {
 		t.Error("a stop asked for a restart")
-	}
-}
-
-func TestQuitIsIdempotentAndKeepsAPendingRestart(t *testing.T) {
-	srv := newDesktopServer(t)
-	srv.requestRestart()
-	srv.RequestQuit()
-	srv.RequestQuit()
-	awaitQuit(t, srv)
-	if !srv.RestartRequested() {
-		t.Error("a second quit dropped the restart")
 	}
 }
 
@@ -504,7 +437,7 @@ func TestMonloaderWebURLHintNamesTheCompanionPort(t *testing.T) {
 	if got := srv.monloaderRow().WebURLHint; got != "http://localhost:8456" {
 		t.Errorf("hint = %q", got)
 	}
-	srv.desktop = true
+	srv.Desktop = true
 	if got := srv.monloaderRow().WebURLHint; got != "http://localhost:8456" {
 		t.Errorf("desktop hint = %q", got)
 	}
@@ -514,7 +447,7 @@ var hicolorSizes = []int{16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512}
 
 func TestDesktopHookIconFitsTheIconTheme(t *testing.T) {
 	srv := newDesktopServer(t)
-	cfg, err := png.DecodeConfig(bytes.NewReader(srv.desktopHook().Icon))
+	cfg, err := png.DecodeConfig(bytes.NewReader(srv.DesktopHook().Icon))
 	if err != nil {
 		t.Fatalf("decoding the hook icon: %v", err)
 	}
@@ -527,18 +460,14 @@ func TestDesktopHookIconFitsTheIconTheme(t *testing.T) {
 }
 
 func TestDesktopHookFilesMonbooruAsAnImageViewer(t *testing.T) {
-	if got := newDesktopServer(t).desktopHook().Categories; got != "Graphics;2DGraphics;RasterGraphics;Viewer;" {
+	if got := newDesktopServer(t).DesktopHook().Categories; got != "Graphics;2DGraphics;RasterGraphics;Viewer;" {
 		t.Errorf("menu categories = %q", got)
 	}
 }
 
 func TestThePowerButtonsWarnOfAJobStartedAfterThePageRendered(t *testing.T) {
 	srv := newDesktopServer(t)
-	get := func() string {
-		w := httptest.NewRecorder()
-		srv.desktopPowerFragment(w, localRequest("GET", "/internal/desktop-power", ""))
-		return w.Body.String()
-	}
+	get := func() string { return callFrame(srv, "GET", "/internal/desktop-power", "").Body.String() }
 	if body := get(); strings.Contains(body, "data-confirm-danger=") || !strings.Contains(body, `hx-trigger="every 5s [!confirmOpen()]"`) {
 		t.Errorf("idle fragment = %q, want a polled one with no warning", body)
 	}

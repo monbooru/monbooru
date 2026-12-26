@@ -24,9 +24,20 @@ func newSetupServer(t *testing.T) *Server {
 		c.Server.BindAddress = "127.0.0.1:8455"
 		c.SetupDone = false
 	})
-	srv.desktop = true
+	srv.Desktop = true
 	isolateDesktopApp(t, srv)
 	return srv
+}
+
+func postSetup(srv *Server, body string) *httptest.ResponseRecorder {
+	r := localRequest("POST", "/setup", body)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	if srv.cfgSnapshot().Auth.EnablePassword {
+		r.AddCookie(&http.Cookie{Name: "monbooru_session", Value: srv.Sessions.Create(1)})
+	}
+	w := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(w, r)
+	return w
 }
 
 func setupForm(t *testing.T, extra string) string {
@@ -62,7 +73,7 @@ func TestSetupGateExemptsWhatTheWizardNeeds(t *testing.T) {
 
 func TestSetupGateLeavesTheLoginReachable(t *testing.T) {
 	srv := newSetupServer(t)
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Auth.EnablePassword = true
 		c.Auth.PasswordHash = "$2a$10$hash"
 		return nil
@@ -139,14 +150,14 @@ func TestSetupRepointsTheGalleryAndClearsTheGate(t *testing.T) {
 	srv := newSetupServer(t)
 	dir := filepath.Join(t.TempDir(), "pics")
 	mustMkdirAll(t, dir, 0o755)
-	w := callLocal(srv.setupPost, "POST", "/setup", "gallery_path="+url.QueryEscape(dir)+"&reach=local")
+	w := postSetup(srv, "gallery_path="+url.QueryEscape(dir)+"&reach=local")
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
 		t.Fatalf("status = %d location = %q: %s", w.Code, w.Header().Get("Location"), w.Body.String())
 	}
 	if got := srv.active().GalleryPath; got != dir {
 		t.Errorf("gallery path = %q, want %q", got, dir)
 	}
-	if srv.setupPending() {
+	if srv.SetupPending() {
 		t.Error("the gate should be down once the wizard is through")
 	}
 }
@@ -158,7 +169,7 @@ func TestSetupIndexesTheFolderItIsGiven(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.png"), tinyPNG(t, 8, 8, color.RGBA{R: 200, A: 255}), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if w := callLocal(srv.setupPost, "POST", "/setup", "gallery_path="+url.QueryEscape(dir)+"&reach=local"); w.Code != http.StatusSeeOther {
+	if w := postSetup(srv, "gallery_path="+url.QueryEscape(dir)+"&reach=local"); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
 	if !srv.jobs.WaitIdle(30 * time.Second) {
@@ -172,10 +183,10 @@ func TestSetupIndexesTheFolderItIsGiven(t *testing.T) {
 func TestSetupRefusesAnUnreadableFolder(t *testing.T) {
 	srv := newSetupServer(t)
 	missing := filepath.Join(t.TempDir(), "not-here")
-	w := callLocal(srv.setupPost, "POST", "/setup", "gallery_path="+url.QueryEscape(missing)+"&reach=lan")
+	w := postSetup(srv, "gallery_path="+url.QueryEscape(missing)+"&reach=lan")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "not readable")
-	if !srv.setupPending() {
+	if !srv.SetupPending() {
 		t.Error("a failed submit must not clear the gate")
 	}
 	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
@@ -186,7 +197,7 @@ func TestSetupRefusesAnUnreadableFolder(t *testing.T) {
 func TestSetupRefusalKeepsWhatWasEntered(t *testing.T) {
 	srv := newSetupServer(t)
 	missing := filepath.Join(t.TempDir(), "not-here")
-	w := callLocal(srv.setupPost, "POST", "/setup", "gallery_path="+url.QueryEscape(missing)+"&reach=lan&start_at_login=on")
+	w := postSetup(srv, "gallery_path="+url.QueryEscape(missing)+"&reach=lan&start_at_login=on")
 	body := w.Body.String()
 	wantIn(t, body, missing)
 	wantIn(t, body, `value="lan" checked`)
@@ -194,7 +205,7 @@ func TestSetupRefusalKeepsWhatWasEntered(t *testing.T) {
 
 func TestSetupOpensTheBindToTheNetwork(t *testing.T) {
 	srv := newSetupServer(t)
-	w := callLocal(srv.setupPost, "POST", "/setup", setupForm(t, "reach=lan"))
+	w := postSetup(srv, setupForm(t, "reach=lan"))
 	mustCode(t, w, http.StatusSeeOther)
 	if got := srv.cfgSnapshot().Server.BindAddress; got != "0.0.0.0:8455" {
 		t.Errorf("bind = %q, want 0.0.0.0:8455", got)
@@ -203,7 +214,7 @@ func TestSetupOpensTheBindToTheNetwork(t *testing.T) {
 
 func TestSetupKeepsLoopbackForThisComputerOnly(t *testing.T) {
 	srv := newSetupServer(t)
-	w := callLocal(srv.setupPost, "POST", "/setup", setupForm(t, "reach=local"))
+	w := postSetup(srv, setupForm(t, "reach=local"))
 	mustCode(t, w, http.StatusSeeOther)
 	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q", got)
@@ -216,7 +227,7 @@ func TestSetupLogsTheReachOfAnEnvironmentPinnedBind(t *testing.T) {
 		file.Server.BindAddress = "127.0.0.1:8455"
 		file.SetupDone = false
 	})
-	srv.desktop = true
+	srv.Desktop = true
 	isolateDesktopApp(t, srv)
 
 	var buf bytes.Buffer
@@ -226,7 +237,7 @@ func TestSetupLogsTheReachOfAnEnvironmentPinnedBind(t *testing.T) {
 	logx.Set("info")
 	t.Cleanup(func() { logx.Set(prev) })
 
-	w := callLocal(srv.setupPost, "POST", "/setup", setupForm(t, "menu_entry=on"))
+	w := postSetup(srv, setupForm(t, "menu_entry=on"))
 	mustCode(t, w, http.StatusSeeOther)
 	wantIn(t, buf.String(), "setup: done, reachable from the network")
 }
@@ -234,14 +245,14 @@ func TestSetupLogsTheReachOfAnEnvironmentPinnedBind(t *testing.T) {
 func TestSetupLeavesTheLoginAlone(t *testing.T) {
 	for _, reach := range []string{"local", "lan"} {
 		srv := newSetupServer(t)
-		if err := srv.withConfig(func(c *config.Config) error {
+		if err := srv.WithConfig(func(c *config.Config) error {
 			c.Auth.EnablePassword = true
 			c.Auth.PasswordHash = "$2a$10$hash"
 			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}
-		callLocal(srv.setupPost, "POST", "/setup", setupForm(t, "reach="+reach))
+		postSetup(srv, setupForm(t, "reach="+reach))
 		cfg := srv.cfgSnapshot()
 		if !cfg.Auth.EnablePassword || cfg.Auth.PasswordHash != "$2a$10$hash" {
 			t.Errorf("reach=%s dropped the password: %+v", reach, cfg.Auth)
@@ -251,22 +262,22 @@ func TestSetupLeavesTheLoginAlone(t *testing.T) {
 
 func TestSetupDropsTheSectionThePlatformCannotFill(t *testing.T) {
 	srv := newSetupServer(t)
-	w := callLocal(srv.setupPage, "GET", "/setup", "")
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
 	body := w.Body.String()
 	mustIn(t, body, "Where are your images?")
-	if got, want := strings.Contains(body, "start_at_login"), srv.desktopIntegration().Supported(); got != want {
+	if got, want := strings.Contains(body, "start_at_login"), srv.DesktopHook().Integration(false).Supported(); got != want {
 		t.Errorf("start_at_login rendered = %v, want %v", got, want)
 	}
 }
 
 func TestSetupIsGoneOnceDone(t *testing.T) {
 	srv := newSetupServer(t)
-	if err := srv.withConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
+	if err := srv.WithConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
 	wantCode(t, w, http.StatusNotFound)
-	w = callLocal(srv.setupPost, "POST", "/setup", setupForm(t, "reach=lan"))
+	w = postSetup(srv, setupForm(t, "reach=lan"))
 	wantCode(t, w, http.StatusNotFound)
 	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q, want the address left alone", got)
@@ -277,10 +288,11 @@ func TestSetupRefusesARemotePeer(t *testing.T) {
 	srv := newSetupServer(t)
 	r := localRequest("POST", "/setup", setupForm(t, "reach=lan"))
 	r.RemoteAddr = "192.168.1.20:54321"
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	w := httptest.NewRecorder()
-	srv.localOnly(srv.setupPost)(w, r)
+	srv.Handler().ServeHTTP(w, r)
 	wantCode(t, w, http.StatusNotFound)
-	if !srv.setupPending() {
+	if !srv.SetupPending() {
 		t.Error("a remote submit must not clear the gate")
 	}
 	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
@@ -299,8 +311,8 @@ func TestSetupFormNamesTheDefaultGallery(t *testing.T) {
 		c.Galleries = append(c.Galleries, config.Gallery{Name: "second", GalleryPath: second, DBPath: db, ThumbnailsPath: th})
 		c.DefaultGallery = "second"
 	})
-	srv.desktop = true
-	w := callLocal(srv.setupPage, "GET", "/setup", "")
+	srv.Desktop = true
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), `value="`+second+`"`)
 }

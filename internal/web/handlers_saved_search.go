@@ -6,17 +6,18 @@ import (
 
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
 
 func (s *Server) deleteSavedSearch(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	if err := search.DeleteSavedSearch(s.db(), id); err != nil {
 		logx.Warnf("delete saved search %d: %v", id, err)
-		flashHeaderErr(w, http.StatusInternalServerError, "Delete failed; check server log.")
+		shell.FlashHeaderErr(w, http.StatusInternalServerError, "Delete failed; check server log.")
 		return
 	}
 	// 200 + empty body - HTMX outerHTML swap removes the element.
@@ -25,13 +26,13 @@ func (s *Server) deleteSavedSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createSavedSearch(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := strings.TrimSpace(r.FormValue("name"))
 	query := strings.TrimSpace(r.FormValue("query"))
 	if name == "" || query == "" {
-		externalErr(w, r, "Name and query required.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "Name and query required.", http.StatusBadRequest)
 		return
 	}
 	sortStr := strings.TrimSpace(r.FormValue("sort"))
@@ -42,11 +43,11 @@ func (s *Server) createSavedSearch(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(msg, "UNIQUE") {
 			msg = "A saved search named " + name + " already exists. Delete it first or pick another name."
 		}
-		externalErr(w, r, msg, http.StatusBadRequest)
+		shell.ExternalErr(w, r, msg, http.StatusBadRequest)
 		return
 	}
-	if isHTMXRequest(r) {
-		writeInlineFlash(w, "ok", "Saved.")
+	if shell.IsHTMXRequest(r) {
+		shell.WriteInlineFlash(w, "ok", "Saved.")
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)

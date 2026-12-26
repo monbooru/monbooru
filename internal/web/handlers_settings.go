@@ -23,15 +23,12 @@ import (
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/tagger"
-	"github.com/monbooru/moncore/apitoken"
-	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
-	"github.com/monbooru/moncore/theme"
 	"github.com/monbooru/moncore/webui"
-	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/plugin"
-	"golang.org/x/crypto/bcrypt"
 )
 
 // Galleries shadows the layout's list with this page's rows. ProvidersOff is
@@ -39,6 +36,7 @@ import (
 // ONNX Runtime on a page render, and a bad pick is refused at save time.
 type settingsData struct {
 	baseData
+	Settings           shell.Settings
 	Galleries          []galleryRow
 	Config             *config.Config
 	Taggers            []tagger.TaggerStatus
@@ -54,18 +52,11 @@ type settingsData struct {
 	InstallTargets     []installTarget
 	CPUCount           int
 	ScheduleModes      []scheduleModeRow
-	PluginPairing      map[string]any
+	PluginPairing      link.Panel
 	PluginRows         []pluginRowView
-	Themes             theme.Cluster
-	DesktopProfile     bool
-	DesktopFolders     []string
-	Desktop            desktop.Integration
-	DesktopPower       webui.DesktopPower
 	MLRegistry         string
 	Flash              template.HTML
 	BooruEndpoints     booruEndpointsView
-	Tokens             apitoken.List
-	TokenRevokeNotes   map[string]string
 	UploadFolder       webui.FolderPicker
 	DataFree           int64
 }
@@ -73,10 +64,10 @@ type settingsData struct {
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	// The page carries the Plugins section, whose table lists what the
 	// notice announces.
-	s.win.markSeen()
-	base := s.base(r, "settings", "Settings - "+s.booruName())
+	s.answer.Window.MarkSeen()
+	base := s.base(r, "settings", "Settings - "+s.AppName())
 	panel := s.pairViewData()
-	delete(panel, "Notice")
+	panel.Notice = nil
 	// The install dialog says to reload this page once the files are in.
 	glance, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	tagger.CurrentPool().Glance(glance)
@@ -130,10 +121,22 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var flash template.HTML
 	if unknown != "" {
-		flash = s.renderHTML("tagger_unknown_flash", map[string]string{"Name": unknown, "Registry": mlRegistry})
+		flash = s.RenderHTML("tagger_unknown_flash", map[string]string{"Name": unknown, "Registry": mlRegistry})
 	}
-	s.renderTemplate(w, "settings.html", settingsData{
-		baseData:           base,
+	s.RenderTemplate(w, "shell/settings", settingsData{
+		baseData: base,
+		Settings: s.SettingsPage(r,
+			shell.Section{ID: "general", Title: "General", Template: "settings/general"},
+			shell.Section{ID: "galleries", Title: "Galleries", Template: "settings/galleries"},
+			shell.Section{ID: "plugins", Title: "Plugins", CountID: "settings-pair-count", Count: len(panel.Requests.Rows), Template: "settings/plugins"},
+			shell.Section{ID: "workers", Title: "Workers", CountID: "settings-worker-count", Count: len(workers.Pending), Template: "settings/workers"},
+			shell.Section{ID: "tagger", Title: "Models", Template: "settings/tagger"},
+			shell.Section{ID: "relations", Title: "Relations", Template: "settings/relations"},
+			shell.Section{ID: "auth", Title: "Authentication", Template: shell.AuthTemplate},
+			shell.Section{ID: "maintenance", Title: "Maintenance", Template: "settings/maintenance"},
+			shell.Section{ID: "schedule", Title: "Schedule", Template: "settings/schedule"},
+			shell.Section{ID: "stats", Title: "Stats", Template: "settings/stats"},
+		),
 		Galleries:          s.galleryRowsWithSnapshot(s.activeGallery(), base.VisibleCount, base.TagCount),
 		Config:             cfg,
 		Taggers:            taggers,
@@ -152,16 +155,9 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		ScheduleModes:      scheduleModeRows(),
 		PluginPairing:      panel,
 		PluginRows:         s.pluginRows(),
-		Themes:             s.themes.Cluster(),
-		DesktopProfile:     s.desktopLocal(r),
-		DesktopFolders:     s.availableFolders(),
-		Desktop:            s.desktopIntegration(),
-		DesktopPower:       s.desktopPower(r),
 		MLRegistry:         mlRegistry,
 		Flash:              flash,
 		BooruEndpoints:     s.booruEndpoints(r),
-		Tokens:             shownTokens(cfg.Auth.Tokens),
-		TokenRevokeNotes:   tokenRevokeNotes(),
 		UploadFolder:       s.folderPicker("default-upload").WithValue(cfg.Gallery.DefaultUploadFolder),
 	})
 }
@@ -185,12 +181,12 @@ func shownTaggers(rows []taggerRow, fromRegistry bool) []taggerRow {
 }
 
 func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	timeVal := cmp.Or(strings.TrimSpace(r.FormValue("time")), "01:00")
 	if err := config.ValidateScheduleTime(timeVal); err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	mode := strings.TrimSpace(r.FormValue("mode"))
@@ -199,10 +195,10 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 	}
 	autotag, refusal := scheduleAutotagForm(r)
 	if refusal != "" {
-		writeInlineFlash(w, "err", refusal)
+		shell.WriteInlineFlash(w, "err", refusal)
 		return
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		c.Schedule.Time = timeVal
 		c.Schedule.Mode = mode
 		c.Schedule.SyncGallery = r.FormValue("sync_gallery") == "on"
@@ -220,13 +216,13 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 		autotag(c)
 		return nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	s.sched.RequestReload()
 	logx.Infof("settings: schedule updated (time=%s mode=%s)", timeVal, mode)
-	writeInlineFlash(w, "ok", "Saved.")
-	s.renderTemplate(w, "partials/schedule_status.html", map[string]any{
+	shell.WriteInlineFlash(w, "ok", "Saved.")
+	s.RenderTemplate(w, "partials/schedule_status.html", map[string]any{
 		"Status": s.sched.Status(),
 		"OOB":    true,
 	})
@@ -427,8 +423,8 @@ func (s *Server) renderScheduleOOB(w http.ResponseWriter) {
 	cfg := s.cfgSnapshot()
 	v := s.scheduleTable(cfg, tagger.DiscoverTaggers(cfg))
 	v.OOB = true
-	s.renderTemplate(w, "schedule_table", v)
-	s.renderTemplate(w, "partials/schedule_status.html", map[string]any{"Status": s.sched.Status(), "OOB": true})
+	s.RenderTemplate(w, "schedule_table", v)
+	s.RenderTemplate(w, "partials/schedule_status.html", map[string]any{"Status": s.sched.Status(), "OOB": true})
 }
 
 const unsourcedOnly = "unsourced images only"
@@ -453,7 +449,7 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 		case s.ml.Paused() || !s.ml.Usable():
 			conn := ml.Conn
 			if s.ml.Paused() {
-				conn = peer.ConnPaused
+				conn = link.ConnPaused
 			}
 			ptr.Why = monloaderOffReason(conn)
 			booru.Why = ptr.Why
@@ -506,15 +502,15 @@ func galleryNames(galleries []config.Gallery) []string {
 // Not gated on the desktop profile: a container operator wants to test
 // the schedule too.
 func (s *Server) settingsScheduleRunPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	if s.jobs.IsRunning() {
-		writeInlineFlash(w, "err", "A job is already running.")
+		shell.WriteInlineFlash(w, "err", "A job is already running.")
 		return
 	}
 	go s.sched.RunNow()
-	writeInlineFlash(w, "ok", "Started.")
+	shell.WriteInlineFlash(w, "ok", "Started.")
 }
 
 type scheduleModeRow struct {
@@ -532,30 +528,30 @@ func scheduleModeRows() []scheduleModeRow {
 }
 
 func (s *Server) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	uploadFolder := strings.TrimSpace(r.FormValue("default_upload_folder"))
 	folderTmpl, err := gallery.ParseNameTemplate(uploadFolder, gallery.ScopeUploadFolder)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	// A tokened folder resolves per image, so only a literal one can be
 	// checked here.
 	if !folderTmpl.HasTokens() {
 		if _, err := s.boundary().ResolveSubdir(uploadFolder); err != nil {
-			writeInlineFlash(w, "err", err.Error())
+			shell.WriteInlineFlash(w, "err", err.Error())
 			return
 		}
 	}
 	uploadName := strings.TrimSpace(r.FormValue("default_upload_name"))
 	if _, err := gallery.ParseNameTemplate(uploadName, gallery.ScopeUploadName); err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	var autoMeta bool
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		if c.EnvPinned("gallery.watch_enabled") == "" {
 			c.Gallery.WatchEnabled = r.FormValue("watch_enabled") == "on"
 		}
@@ -577,37 +573,37 @@ func (s *Server) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
 		autoMeta = c.Gallery.AutoMetaTags
 		return nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	gallery.MetaTagsEnabled.Store(autoMeta)
 	logx.Infof("settings: general updated")
-	writeInlineFlash(w, "ok", "Saved.")
+	shell.WriteInlineFlash(w, "ok", "Saved.")
 }
 
 func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	ignore, err := config.NormalizeIgnore(strings.Split(r.FormValue("ignore"), "\n"))
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error()+".")
+		shell.WriteInlineFlash(w, "err", err.Error()+".")
 		return
 	}
 	uploadFolder := s.cfgSnapshot().Gallery.DefaultUploadFolder
 	if tmpl, err := gallery.ParseNameTemplate(uploadFolder, gallery.ScopeUploadFolder); err == nil && !tmpl.HasTokens() {
 		if _, err := s.set.Draw(ignore)[s.activeGallery()].ResolveSubdir(uploadFolder); err != nil {
-			writeInlineFlash(w, "err", "Received files go to a folder this list leaves out: "+err.Error()+".")
+			shell.WriteInlineFlash(w, "err", "Received files go to a folder this list leaves out: "+err.Error()+".")
 			return
 		}
 	}
 	var changed bool
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		changed = !slices.Equal(c.Gallery.Ignore, ignore)
 		c.Gallery.Ignore = ignore
 		return nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	msg := "Saved."
@@ -619,26 +615,26 @@ func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	logx.Infof("settings: ignore list updated")
-	writeInlineFlash(w, "ok", msg)
-	s.renderTemplate(w, "partials/ignore_list.html", map[string]any{"Ignore": ignore, "OOB": true})
+	shell.WriteInlineFlash(w, "ok", msg)
+	s.RenderTemplate(w, "partials/ignore_list.html", map[string]any{"Ignore": ignore, "OOB": true})
 }
 
 func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	webURL := strings.TrimSpace(r.FormValue("monloader_url"))
 	apiURL := strings.TrimSpace(r.FormValue("api_url"))
 	if !httpURLOrBlank(webURL) || !httpURLOrBlank(apiURL) {
-		writeInlineFlash(w, "err", "The monloader addresses must be http(s) URLs. Nothing was saved.")
+		shell.WriteInlineFlash(w, "err", "The monloader addresses must be http(s) URLs. Nothing was saved.")
 		return
 	}
 	drawn, allow := r.FormValue("install_drawn") != "", r.FormValue("allow_install") == "on"
 	if drawn && allow && !s.pairedWith(monloader.App) {
-		writeInlineFlash(w, "err", "monloader is not paired.")
+		shell.WriteInlineFlash(w, "err", "monloader is not paired.")
 		return
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		if c.EnvPinned("server.monloader_url") == "" {
 			c.Server.MonloaderURL = webURL
 		}
@@ -650,14 +646,14 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: monloader link updated")
 	if drawn {
 		logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
 	}
-	writeInlineFlash(w, "ok", "Saved.")
+	shell.WriteInlineFlash(w, "ok", "Saved.")
 	s.renderPluginRows(w, r, true)
 }
 
@@ -669,124 +665,15 @@ func httpURLOrBlank(s string) bool {
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
-func (s *Server) settingsPasswordPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
-		return
-	}
-	if v := s.passwordPinned(); v != "" {
-		writeInlineFlash(w, "err", "The password is set by "+v+" in the environment.")
-		return
-	}
-	currentPass := r.FormValue("current_password")
-	newPass := r.FormValue("new_password")
-	if newPass == "" {
-		writeInlineFlash(w, "err", "New password required.")
-		return
-	}
-	if current := s.passwordHash(); current != "" {
-		if err := bcrypt.CompareHashAndPassword([]byte(current), []byte(currentPass)); err != nil {
-			writeInlineFlash(w, "err", "Current password is incorrect.")
-			return
-		}
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(newPass), bcrypt.DefaultCost)
-	if err != nil {
-		writeInlineFlash(w, "err", "Error hashing password.")
-		return
-	}
-	wasOn := s.authEnabled()
-	if err := s.withConfig(func(c *config.Config) error {
-		c.Auth.PasswordHash = string(hash)
-		c.Auth.EnablePassword = true
-		return nil
-	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	logx.Infof("settings: password updated from %s", session.ClientIP(r))
-	if !wasOn {
-		// The page's CSRF token is the anon one, so it reloads onto the new session.
-		sessID := s.sessions.Create(s.sessionLifetimeDays())
-		s.sessions.ClearExcept(sessID)
-		s.setSessionCookie(w, r, sessID)
-		setFlashHeader(w, "Password updated.", "ok", nil)
-		w.Header().Set("HX-Refresh", "true")
-		return
-	}
-	s.sessions.ClearExcept(session.FromContext(r.Context()))
-	writeInlineFlash(w, "ok", "Password updated.")
-	s.renderAuthPasswordOOB(w, r)
-}
-
-func (s *Server) settingsTokenCreate(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
-		return
-	}
-	name := strings.TrimSpace(r.FormValue("name"))
-	if err := apitoken.ValidateName(name); err != nil {
-		writeInlineFlash(w, "err", err.Error())
-		return
-	}
-	tok, secret := apitoken.New(name, config.AllScopes)
-	if err := s.withConfig(func(c *config.Config) error {
-		return c.Auth.Tokens.Add(tok)
-	}); err != nil {
-		writeInlineFlash(w, "err", err.Error())
-		return
-	}
-	logx.Infof("settings: API token %q created from %s", name, session.ClientIP(r))
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("HX-Trigger", "token-created")
-	writeInlineFlash(w, "ok", "Token "+name+" created.")
-	s.renderTemplate(w, "new_token", map[string]any{"ID": tok.ID, "Name": name, "Token": secret})
-	s.renderAuthTokensOOB(w, r)
-}
-
-func (s *Server) tokenPeer(id string) string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	if i := slices.IndexFunc(s.cfg.Auth.Tokens, func(t apitoken.Token) bool { return t.ID == id }); i >= 0 {
-		return s.cfg.Auth.Tokens[i].Paired
-	}
-	return ""
-}
-
-func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if s.revokePeerToken(w, r, id) {
-		return
-	}
-	var removed bool
-	var class string
-	if err := s.withConfig(func(c *config.Config) error {
-		if t := c.Auth.Tokens.ByID(id); t != nil {
-			class = t.Class
-		}
-		removed = c.Auth.Tokens.Remove(id)
-		closeBooruEndpointIfGone(c)
-		return nil
-	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	if !removed {
-		writeInlineFlash(w, "err", "Token not found.")
-		return
-	}
-	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-	writeInlineFlash(w, "ok", cmp.Or(tokenRevoked[class], "Token revoked."))
-	s.renderAuthTokensOOB(w, r)
-}
-
 var tokenRevoked = map[string]string{api.BooruClass: "Danbooru compatible endpoint removed."}
 
 // revokePeerToken answers the revoke of a token a pairing holds.
 func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id string) bool {
-	if app := s.tokenPeer(id); app != "" {
+	if app := s.TokenPeer(id); app != "" {
 		own := s.ownsToken(app)
 		saveErr, notifyErr := s.removePeerPairing(r, app)
 		if saveErr != nil {
-			writeInlineFlash(w, "err", "Could not save: "+saveErr.Error())
+			shell.WriteInlineFlash(w, "err", "Could not save: "+saveErr.Error())
 			return true
 		}
 		logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
@@ -794,127 +681,23 @@ func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id stri
 		if !worker {
 			name = app
 		} else {
-			setSettingsChanged(w, "", "tagger", "schedule-table", "tagger-workers")
+			shell.SetSettingsChanged(w, "", "tagger", "schedule-table", "tagger-workers")
 		}
 		switch {
 		case own:
-			writeInlineFlash(w, "ok", "Token revoked, "+name+" is off.")
+			shell.WriteInlineFlash(w, "ok", "Token revoked, "+name+" is off.")
 		case notifyErr == nil:
-			writeInlineFlash(w, "ok", "Token revoked, "+name+" pairing removed.")
+			shell.WriteInlineFlash(w, "ok", "Token revoked, "+name+" pairing removed.")
 		case worker:
-			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+": it offers itself again at its next start.")
+			shell.WriteInlineFlash(w, "warn", "Revoked here, but could not reach "+name+": it offers itself again at its next start.")
 		default:
-			writeInlineFlash(w, "warn", "Revoked here, but could not reach "+name+" - remove the pairing there too.")
+			shell.WriteInlineFlash(w, "warn", "Revoked here, but could not reach "+name+" - remove the pairing there too.")
 		}
-		s.renderAuthTokensOOB(w, r)
+		s.RenderAuthTokensOOB(w, r)
 		s.renderPluginRows(w, r, true)
 		return true
 	}
 	return false
-}
-
-func (s *Server) renderAuthTokensOOB(w http.ResponseWriter, r *http.Request) {
-	s.cfgMu.RLock()
-	tokens := shownTokens(s.cfg.Auth.Tokens)
-	s.cfgMu.RUnlock()
-	s.renderTemplate(w, "webui/auth_tokens", map[string]any{
-		"Tokens":      tokens,
-		"RevokeNotes": tokenRevokeNotes(),
-		"OOB":         true,
-	})
-	s.renderBooruEndpointsOOB(w, r)
-}
-
-func (s *Server) settingsTokenPrivilegesGet(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	s.cfgMu.RLock()
-	var scopes []string
-	var paired bool
-	i := slices.IndexFunc(s.cfg.Auth.Tokens, func(t apitoken.Token) bool { return t.ID == id })
-	if i >= 0 {
-		scopes = slices.Clone(s.cfg.Auth.Tokens[i].Scopes)
-		paired = s.cfg.Auth.Tokens[i].Paired != "" && s.cfg.Auth.Tokens[i].Class != apitoken.ClassPlugin
-	}
-	s.cfgMu.RUnlock()
-	if i < 0 {
-		http.Error(w, "Token not found.", http.StatusNotFound)
-		return
-	}
-	descs := map[string]string{
-		monwire.ScopeRead:   "read - all GET endpoints",
-		monwire.ScopeWrite:  "write - create and modify",
-		monwire.ScopeDelete: "delete - destructive actions",
-	}
-	s.renderTemplate(w, "webui/token_privileges_dialog", map[string]any{
-		"ID":        id,
-		"Scopes":    webui.ScopeRows(config.AllScopes, scopes, descs),
-		"Paired":    paired,
-		"ManagedBy": s.tokenManagedBy(id),
-	})
-}
-
-func (s *Server) settingsTokenPrivilegesPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
-		return
-	}
-	id := r.PathValue("id")
-	if by := s.tokenManagedBy(id); by != "" {
-		writeInlineFlash(w, "err", "This token is managed by "+by+"; its privileges can't be changed.")
-		return
-	}
-	if s.tokenPeer(id) != "" {
-		writeInlineFlash(w, "err", "This token is managed by a pairing; its privileges can't be changed.")
-		return
-	}
-	scopes := apitoken.Filter(r.Form["scope"], config.AllScopes)
-	var found bool
-	if err := s.withConfig(func(c *config.Config) error {
-		found = c.Auth.Tokens.SetScopes(id, scopes)
-		return nil
-	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	if !found {
-		writeInlineFlash(w, "err", "Token not found.")
-		return
-	}
-	logx.Infof("settings: API token %s privileges updated from %s", id, session.ClientIP(r))
-	setDialogSavedTrigger(w, "token-saved", "token-cfg-"+id)
-	s.renderTemplate(w, "webui/token_scopes_saved", map[string]string{"ID": id, "Scopes": strings.Join(scopes, " ")})
-	writeActionFlash(w, "ok", "Token privileges saved.")
-}
-
-func (s *Server) settingsRemovePasswordPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
-		return
-	}
-	if v := s.passwordPinned(); v != "" {
-		writeInlineFlash(w, "err", "The password is set by "+v+" in the environment.")
-		return
-	}
-	// Whenever a hash is set, even with the password turned off in the
-	// TOML, so a file edit cannot open the remove path.
-	currentPass := r.FormValue("current_password")
-	if current := s.passwordHash(); current != "" {
-		if err := bcrypt.CompareHashAndPassword([]byte(current), []byte(currentPass)); err != nil {
-			writeInlineFlash(w, "err", "Current password is incorrect.")
-			return
-		}
-	}
-	if err := s.withConfig(func(c *config.Config) error {
-		c.Auth.EnablePassword = false
-		c.Auth.PasswordHash = ""
-		return nil
-	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	logx.Infof("settings: password removed from %s", session.ClientIP(r))
-	// Old sessions would otherwise stay valid when a password is set again.
-	s.sessions.Clear()
-	writeInlineFlash(w, "ok", "Password removed. Authentication is now disabled.")
-	s.renderAuthPasswordOOB(w, r)
 }
 
 // A dev build reports the last release's version, so one that serves its sets'

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -11,12 +12,12 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	internalweb "github.com/monbooru/monbooru/internal/web"
 	"github.com/monbooru/moncore/apitoken"
-	"github.com/monbooru/moncore/app"
+	"github.com/monbooru/moncore/app/shell"
 )
 
 func TestDrainAnswersWhoWaitsForEvents(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "monbooru.toml")
-	cfg, err := config.LoadWithDefaults(path, hostSeed(path))
+	cfg, err := config.File().Load(path, "", hostSeed(path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +25,9 @@ func TestDrainAnswersWhoWaitsForEvents(t *testing.T) {
 	cfg.API.EventsRead = time.Now().Format(time.DateOnly)
 	token, secret := apitoken.New("client", []string{"read"})
 	cfg.Auth.Tokens = apitoken.List{token}
-	srv, err := internalweb.NewServer(cfg, path, jobs.NewManager(), internalweb.Desktop{})
+	conf := config.File().Provider(cfg)
+	conf.Persist(path, "")
+	srv, err := internalweb.NewServer(conf, path, jobs.NewManager(), shell.Desktop{App: "monbooru-test"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +57,10 @@ func TestDrainAnswersWhoWaitsForEvents(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	start := time.Now()
-	_ = app.Drain(httpSrv, running(srv).Stopping, 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	running(srv).Stopping()
+	_ = httpSrv.Shutdown(ctx)
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("the stop took %s", took)
 	}

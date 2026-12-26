@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 )
 
@@ -62,7 +63,7 @@ func existingDestination(ctx context.Context, cx *library.Gallery, b *gallery.Bo
 }
 
 func (s *Server) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/settings#maintenance", http.StatusSeeOther)
 		return
 	}
@@ -70,13 +71,13 @@ func (s *Server) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
 	data := map[string]any{"Folder": rawFolder, "Name": rawName}
 	if n.Empty() {
 		data["Message"] = noDestination
-		s.renderTemplate(w, "partials/apply_destination.html", data)
+		s.RenderTemplate(w, "partials/apply_destination.html", data)
 		return
 	}
 	ids, err := s.applyDestinationIDs(applyDestinationScan)
 	if err != nil {
 		data["Message"] = "Error: " + err.Error()
-		s.renderTemplate(w, "partials/apply_destination.html", data)
+		s.RenderTemplate(w, "partials/apply_destination.html", data)
 		return
 	}
 	want := namePreviewRows
@@ -140,7 +141,7 @@ func (s *Server) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
 			"NextRows": namePreviewRowsMax,
 		}
 	}
-	s.renderTemplate(w, "partials/apply_destination.html", data)
+	s.RenderTemplate(w, "partials/apply_destination.html", data)
 }
 
 func applyDestinationNotes(n gallery.Naming, rawFolder string) string {
@@ -165,21 +166,21 @@ func applyDestinationNotes(n gallery.Naming, rawFolder string) string {
 }
 
 func (s *Server) applyDestinationPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	n, _, _ := s.applyDestination()
 	if n.Empty() {
-		writeInlineFlash(w, "err", noDestination)
+		shell.WriteInlineFlash(w, "err", noDestination)
 		return
 	}
 	ids, err := s.applyDestinationIDs(-1)
 	if err != nil {
-		writeInlineFlash(w, "err", "Error: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
 		return
 	}
 	if len(ids) == 0 {
-		writeInlineFlash(w, "ok", "The gallery holds no image.")
+		shell.WriteInlineFlash(w, "ok", "The gallery holds no image.")
 		return
 	}
 	// The check takes its own job type: nothing is written, so the watcher

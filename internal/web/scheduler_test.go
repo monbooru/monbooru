@@ -329,10 +329,7 @@ func TestScheduledRun_FindPairsQueuesANearDuplicate(t *testing.T) {
 func TestScheduleStatusShowsThePersistedLastRun(t *testing.T) {
 	srv := newTestServer(t)
 	at := time.Date(2026, 9, 20, 3, 17, 0, 0, time.UTC)
-	mustWriteFile(t, filepath.Join(filepath.Dir(srv.configPath), "state.toml"), []byte("last_scheduled_run = "+at.Format(time.RFC3339)+"\n"), 0o644)
-	var buf strings.Builder
-	if err := srv.tmpl.ExecuteTemplate(&buf, "partials/schedule_status.html", map[string]any{"Status": srv.sched.Status()}); err != nil {
-		t.Fatal(err)
-	}
-	wantIn(t, buf.String(), "Last run: "+at.Local().Format("2006-01-02 15:04:05")+".")
+	mustWriteFile(t, filepath.Join(filepath.Dir(srv.ConfigPath), "state.toml"), []byte("last_scheduled_run = "+at.Format(time.RFC3339)+"\n"), 0o644)
+	html := srv.RenderHTML("partials/schedule_status.html", map[string]any{"Status": srv.sched.Status()})
+	wantIn(t, string(html), "Last run: "+at.Local().Format("2006-01-02 15:04:05")+".")
 }

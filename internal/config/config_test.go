@@ -13,6 +13,7 @@ import (
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const baseTOML = `
@@ -772,9 +773,9 @@ func TestPluginBlockRoundTrips(t *testing.T) {
 	cfg := Default()
 	cfg.Plugins = []PluginConfig{{
 		Name: "monedit", Version: "0.3.1", PeerToken: "sek", Enabled: true,
-		Buttons: []PluginButton{
-			{Slot: SlotDetailActions, Label: "crop", Mode: ModeOpen, Path: "/edit?image={image_id}&back={back_url}"},
-			{Slot: SlotBatchBar, Label: "rotate 90", Mode: ModeRelay},
+		Buttons: []plugin.Button{
+			{Slot: plugin.SlotDetailActions, Label: "crop", Mode: plugin.ModeOpen, Path: "/edit?image={image_id}&back={back_url}"},
+			{Slot: plugin.SlotBatchBar, Label: "rotate 90", Mode: plugin.ModeRelay},
 		},
 	}}
 	if err := Save(cfg, path); err != nil {

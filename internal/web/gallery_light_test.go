@@ -176,7 +176,7 @@ func unpinStock(t *testing.T, srv *Server) {
 func postReplaceImport(t *testing.T, srv *Server, gallery, filename string, data []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	body, ct := buildMultipart(t, map[string]string{
-		"_csrf":        srv.sessions.CSRFToken("anon"),
+		"_csrf":        srv.Sessions.CSRFToken("anon"),
 		"mode":         "replace",
 		"confirm_name": gallery,
 	}, "file", filename, data)
@@ -512,7 +512,7 @@ func TestRenameGalleryMovesTheDataDirAndRewritesTheConfig(t *testing.T) {
 	if _, err := os.Stat(newDir); err != nil {
 		t.Errorf("data dir %q is not at the new name: %v", newDir, err)
 	}
-	toml, err := os.ReadFile(srv.configPath)
+	toml, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +535,7 @@ func TestRenameGalleryTurnsItsDanbooruAddressOff(t *testing.T) {
 	if g := srv.cfgSnapshot().FindGallery("after"); g == nil || g.Booru {
 		t.Error("the renamed gallery still answers at a Danbooru address")
 	}
-	saved, err := config.LoadWithDefaults(srv.configPath, nil)
+	saved, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -558,7 +558,7 @@ func TestTaggerGalleriesFollowARenameAndARemoval(t *testing.T) {
 	saveConfigFile(srv)
 	saved := func() []string {
 		t.Helper()
-		cfg, err := config.LoadWithDefaults(srv.configPath, nil)
+		cfg, err := config.File().Load(srv.ConfigPath, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -747,7 +747,7 @@ func postAddGallery(t *testing.T, srv *Server, name, galleryPath string) string 
 	}
 	req := httptest.NewRequest("POST", "/settings/galleries", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 	return w.Body.String()

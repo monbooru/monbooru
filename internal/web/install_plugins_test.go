@@ -21,8 +21,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/peer"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/monwire/plugin"
 	"github.com/monbooru/monwire/registry"
 )
 
@@ -262,7 +263,7 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 		}
 	}
 	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
-		Buttons: []config.PluginButton{{Slot: config.SlotDetailActions, Label: "rotate 90", Mode: config.ModeRelay, Path: "/rotate"}}}}
+		Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
 	if srv.pairedWith("monedit") {
 		t.Error("the paired token survived the removal")
@@ -287,7 +288,7 @@ func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 	defer srv.peers.Stop("monedit")
 	waitForManaged(t, srv, "monedit", "running")
 	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `{"name":"monedit","state":"running"}`)
-	if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit"}, URL: "http://127.0.0.1:1"}); !ok {
+	if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", URL: "http://127.0.0.1:1"}}); !ok {
 		t.Fatal("offer refused")
 	}
 	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `{"name":"monedit","state":"waiting"}`)
@@ -296,11 +297,11 @@ func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 func TestRemovingAPluginDropsTheOfferItLeftWaiting(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit"}, URL: "http://127.0.0.1:1"}); !ok {
+	if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", URL: "http://127.0.0.1:1"}}); !ok {
 		t.Fatal("offer refused")
 	}
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
-	if pending := srv.pairs.ListPending(); len(pending) != 0 {
+	if pending := srv.answer.Pairs.ListPending(); len(pending) != 0 {
 		t.Errorf("pending = %+v, want the removed plugin's offer dropped", pending)
 	}
 }

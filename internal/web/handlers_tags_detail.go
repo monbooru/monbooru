@@ -15,6 +15,7 @@ import (
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -46,12 +47,12 @@ type tagDetailData struct {
 func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 	tag, err := s.tagSvc().GetTag(id)
 	if errors.Is(err, tags.ErrTagNotFound) {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 	if err != nil {
@@ -61,7 +62,7 @@ func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
 	cats, _ := s.tagSvc().ListCategories()
 
 	data := tagDetailData{
-		baseData:       s.base(r, "tags", tag.Name+" - "+s.booruName()),
+		baseData:       s.base(r, "tags", tag.Name+" - "+s.AppName()),
 		Tag:            tag,
 		Categories:     cats,
 		IsRating:       tag.CategoryName == "rating",
@@ -159,33 +160,33 @@ func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data.OriginKinds = s.originKinds(labels)
-	s.renderTemplate(w, "tags_detail.html", data)
+	s.RenderTemplate(w, "tags_detail.html", data)
 }
 
 func (s *Server) setTagNote(w http.ResponseWriter, r *http.Request) {
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
 	body := strings.TrimSpace(r.FormValue("note"))
 	if utf8.RuneCountInString(body) > tags.MaxTagNoteLen {
-		externalErr(w, r, fmt.Sprintf("note too long (max %d chars)", tags.MaxTagNoteLen), http.StatusBadRequest)
+		shell.ExternalErr(w, r, fmt.Sprintf("note too long (max %d chars)", tags.MaxTagNoteLen), http.StatusBadRequest)
 		return
 	}
 	links, err := tags.ParseTagLinks(r.FormValue("links"))
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 		return
 	}
 	switch err := s.tagSvc().SetTagNote(id, body, links); {
 	case errors.Is(err, tags.ErrTagNotFound):
-		externalErr(w, r, "Tag not found.", http.StatusNotFound)
+		shell.ExternalErr(w, r, "Tag not found.", http.StatusNotFound)
 	case errors.Is(err, tags.ErrAliasNote):
-		externalErr(w, r, err.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
 	case err != nil:
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
+		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 	default:
-		hxDone(w, r, "Note updated.", "", fmt.Sprintf("/tags/%d", id))
+		shell.HXDone(w, r, "Note updated.", "", fmt.Sprintf("/tags/%d", id))
 	}
 }
 
@@ -238,11 +239,11 @@ const usageBarMaxWidth = 24
 
 // Lazy, one pass: aggregating a big tag's image_tags rows takes seconds.
 func (s *Server) tagUsagePanelHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, fmt.Sprintf("/tags/%d", id), http.StatusSeeOther)
 		return
 	}
@@ -276,7 +277,7 @@ func (s *Server) tagUsagePanelHandler(w http.ResponseWriter, r *http.Request) {
 	for _, a := range applied {
 		labels = append(labels, a.Label)
 	}
-	s.renderTemplate(w, "partials/tag_usage_panel.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_usage_panel.html", map[string]any{
 		"AppliedBy":   applied,
 		"Bars":        bars,
 		"OriginKinds": s.originKinds(labels),

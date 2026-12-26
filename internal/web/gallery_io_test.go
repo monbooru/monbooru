@@ -47,7 +47,7 @@ func postMultipart(t *testing.T, srv *Server, path string, body io.Reader, conte
 	t.Helper()
 	req := httptest.NewRequest("POST", path, body)
 	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 	return w
@@ -828,7 +828,7 @@ func TestImportHandler_AnswersBeforeALongImportEnds(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	writeImportedImage(t, srv, "stock")
 
-	body, ct := buildMultipart(t, map[string]string{"_csrf": srv.sessions.CSRFToken("anon"), "confirm_name": "stock"},
+	body, ct := buildMultipart(t, map[string]string{"_csrf": srv.Sessions.CSRFToken("anon"), "confirm_name": "stock"},
 		"file", "stock.zip", mustExport(t, srv, "stock", "zip").Bytes())
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
 
@@ -955,7 +955,7 @@ func TestImportHandler_RoundTripsStockGallery(t *testing.T) {
 	seedImportExportFixture(t, srv)
 
 	body, ct := buildMultipart(t, map[string]string{
-		"_csrf":        srv.sessions.CSRFToken("anon"),
+		"_csrf":        srv.Sessions.CSRFToken("anon"),
 		"confirm_name": "stock",
 	}, "file", "stock.db", mustExport(t, srv, "stock", "db").Bytes())
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
@@ -973,7 +973,7 @@ func TestImportHandler_MergeKeepsTheActiveGallery(t *testing.T) {
 	seedMergeTarget(t, srv, "stock")
 
 	body, ct := buildMultipart(t, map[string]string{
-		"_csrf": srv.sessions.CSRFToken("anon"),
+		"_csrf": srv.Sessions.CSRFToken("anon"),
 		"mode":  "merge",
 	}, "file", "light.json", mustMarshal(t, galleryio.LightManifest{Version: galleryio.LightManifestVersion}))
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
@@ -988,7 +988,7 @@ func TestImportHandler_MergeKeepsTheActiveGallery(t *testing.T) {
 func TestImportHandler_RejectsBadConfirmName(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	body, ct := buildMultipart(t, map[string]string{
-		"_csrf":        srv.sessions.CSRFToken("anon"),
+		"_csrf":        srv.Sessions.CSRFToken("anon"),
 		"confirm_name": "wrong",
 	}, "file", "stock.db", []byte("whatever"))
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
@@ -1060,7 +1060,7 @@ func TestAddGalleryWithAnImportFile(t *testing.T) {
 			}
 
 			body, ct := buildMultipart(t, map[string]string{
-				"_csrf":        srv.sessions.CSRFToken("anon"),
+				"_csrf":        srv.Sessions.CSRFToken("anon"),
 				"name":         "fresh",
 				"gallery_path": dir,
 			}, "file", tc.filename, archive.Bytes())

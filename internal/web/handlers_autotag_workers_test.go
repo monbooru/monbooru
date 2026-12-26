@@ -155,7 +155,7 @@ func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
 	addr := tagger.CurrentPool().Workers()[0].URL
 	pending := workerOffer(t, srv, p, "rented")
 	approved := workerOffer(t, srv, p, "rented-too")
-	srv.pairs.SetState(approved, pair.Approved)
+	srv.answer.Pairs.SetState(approved, pair.Approved)
 	other := workerOffer(t, srv, p, "laptop")
 	for _, name := range []string{"rented", "rented-too"} {
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {addr}, "token": {"tok"}})
@@ -164,11 +164,11 @@ func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
 		}
 	}
 	for _, id := range []string{pending, approved} {
-		if _, ok := srv.pairs.Get(id); ok {
+		if _, ok := srv.answer.Pairs.Get(id); ok {
 			t.Errorf("request %s is still there", id)
 		}
 	}
-	if _, ok := srv.pairs.Get(other); !ok {
+	if _, ok := srv.answer.Pairs.Get(other); !ok {
 		t.Error("the offer under another name was dropped")
 	}
 }

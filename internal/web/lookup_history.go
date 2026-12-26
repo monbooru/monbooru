@@ -8,6 +8,7 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/loader"
 )
@@ -121,7 +122,7 @@ func (s *Server) scheduledLookupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := cx.SetScheduledLookup([]int64{id}, []string{scheduledLookupBackend(r)}, r.FormValue("on") == "1"); err != nil {
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
+		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.renderScheduledLookup(w, r, cx, id)
@@ -133,7 +134,7 @@ func (s *Server) scheduledLookupResetPost(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := cx.Edit(func(d *db.DB) error { return lookup.Reset(d, id, scheduledLookupBackend(r), time.Now()) }); err != nil {
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
+		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.renderScheduledLookup(w, r, cx, id)
@@ -141,12 +142,12 @@ func (s *Server) scheduledLookupResetPost(w http.ResponseWriter, r *http.Request
 
 func (s *Server) renderScheduledLookup(w http.ResponseWriter, r *http.Request, cx *library.Gallery, id int64) {
 	view := s.lookupViewFor(cx, id)
-	s.renderTemplate(w, "partials/scheduled_lookup.html", map[string]any{
+	s.RenderTemplate(w, "partials/scheduled_lookup.html", map[string]any{
 		"Lookup": view,
 	})
 	// The history, in the other column, carries [look again], so it
 	// re-renders with the ladder.
-	s.renderTemplate(w, "partials/lookup_history.html", map[string]any{
+	s.RenderTemplate(w, "partials/lookup_history.html", map[string]any{
 		"Lookup": view, "OOB": true,
 	})
 }

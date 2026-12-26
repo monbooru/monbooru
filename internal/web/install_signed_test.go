@@ -37,7 +37,7 @@ func useTestKey(t *testing.T, srv *Server) (ed25519.PublicKey, ed25519.PrivateKe
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 	return pub, priv
 }
 
@@ -77,7 +77,7 @@ func TestAPluginOnlyTheSignedManifestListsInstallsDisabled(t *testing.T) {
 	if p, ok := srv.effective("simple-edit"); !ok || !p.Installed || p.Enabled {
 		t.Errorf("plugin = %+v, %v: installed and not enabled", p, ok)
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/simple-edit/remove", tok.monloader, nil), http.StatusNoContent)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 }
@@ -106,7 +106,7 @@ func TestAManifestThatDoesNotCheckIsRefused(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 	if w := send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt.Add(-time.Hour), files)); w.Code != http.StatusConflict {
 		t.Errorf("an older manifest after a restart: %d %s", w.Code, w.Body.String())
 	}
@@ -227,10 +227,10 @@ func TestAWorkersRefusalOfTheManifestReachesMonloader(t *testing.T) {
 
 func keepStale(t *testing.T, srv *Server, pub ed25519.PublicKey, priv ed25519.PrivateKey, files map[string]string) {
 	t.Helper()
-	if err := os.WriteFile(srv.configSubdir("registry.json"), signedBundle(t, priv, time.Now().Add(-wireregistry.MaxAge-time.Hour), files), 0o644); err != nil {
+	if err := os.WriteFile(srv.ConfigSubdir("registry.json"), signedBundle(t, priv, time.Now().Add(-wireregistry.MaxAge-time.Hour), files), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 }
 
 func TestAManifestMoreThanAWeekOldIsRefused(t *testing.T) {

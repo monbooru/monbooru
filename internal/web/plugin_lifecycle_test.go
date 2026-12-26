@@ -248,7 +248,7 @@ func TestAShutdownEndsEveryPluginToken(t *testing.T) {
 	plugintest.WaitRun(t, folder, 1)
 	srv.Close()
 	enable(t, srv, "quality")
-	onDisk, err := os.ReadFile(srv.configPath)
+	onDisk, err := os.ReadFile(srv.ConfigPath)
 	if err != nil || strings.Contains(string(onDisk), "(plugin)") {
 		t.Errorf("monbooru.toml keeps the token (%v):\n%s", err, onDisk)
 	}
@@ -304,7 +304,7 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		var secret string
 		srv := newTestServerWith(t, false, func(c *config.Config) { secret = lost(c) })
 		ended(t, srv, secret)
-		again, err := config.LoadWithDefaults(srv.configPath, nil)
+		again, err := config.File().Load(srv.ConfigPath, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,8 +324,8 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		ended(t, srv, secret)
 
 		mustCode(t, offerAs(srv, `{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"mine","manifest":`+selfManifest+`}`), http.StatusOK)
-		id := srv.pairs.ListPending()[0].ID
-		srv.pairs.SetState(id, pair.Approved)
+		id := srv.answer.Pairs.ListPending()[0].ID
+		srv.answer.Pairs.SetState(id, pair.Approved)
 		pairStatus(t, srv, id)
 		if row := rowOf(t, srv, "notes"); row.V2.Lost || !row.SelfManaged || row.TokenName == "" {
 			t.Errorf("paired again: row = %+v %+v", row, row.V2)
@@ -363,7 +363,7 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 	paired.Paired = "old"
 	selfRun, selfSecret := apitoken.New("self (paired)", config.AllScopes)
 	selfRun.Paired, selfRun.Class = "self", apitoken.ClassPluginPaired
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Auth.Tokens = append(c.Auth.Tokens, made, paired, selfRun)
 		return nil
 	}); err != nil {
@@ -500,7 +500,7 @@ func TestThePluginsTokenStaysOutOfTheLogAndThePages(t *testing.T) {
 	wantIn(t, page, "loud (plugin)")
 	wantNotIn(t, page, secret)
 	wantNotIn(t, page, ownToken(srv, "loud").TokenHash)
-	onDisk, _ := os.ReadFile(srv.configPath)
+	onDisk, _ := os.ReadFile(srv.ConfigPath)
 	wantNotIn(t, string(onDisk), secret)
 }
 
@@ -526,7 +526,7 @@ func TestATokenThatCannotBeSavedAwayIsGoneAllTheSame(t *testing.T) {
 	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	secret := plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
-	dir := filepath.Dir(srv.configPath)
+	dir := filepath.Dir(srv.ConfigPath)
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}

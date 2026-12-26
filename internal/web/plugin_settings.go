@@ -16,6 +16,7 @@ import (
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
@@ -126,26 +127,26 @@ func (s *Server) pluginSettingsDialog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No settings.", http.StatusNotFound)
 		return
 	}
-	s.renderTemplate(w, "partials/plugin_settings_dialog.html", map[string]any{"Name": p.Name, "Fields": s.settingFields("plugin-setting-", m, p.Settings)})
+	s.RenderTemplate(w, "partials/plugin_settings_dialog.html", map[string]any{"Name": p.Name, "Fields": s.settingFields("plugin-setting-", m, p.Settings)})
 }
 
 func (s *Server) pluginSettingsPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
 	p, _ := s.plugin(name)
 	m, ok := p.Approved()
 	if !ok {
-		writeInlineFlash(w, "err", name+" has no settings.")
+		shell.WriteInlineFlash(w, "err", name+" has no settings.")
 		return
 	}
 	values, err := s.readSettings(r, m, p.Settings)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		cur := c.FindPlugin(name)
 		if cur == nil || cur.Manifest != p.Manifest {
 			return errors.New(name + " changed while you were editing, open its settings again")
@@ -153,13 +154,13 @@ func (s *Server) pluginSettingsPost(w http.ResponseWriter, r *http.Request) {
 		cur.Settings = values
 		return nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("plugins: settings of %s saved from %s", name, session.ClientIP(r))
 	go s.sendSettings(name)
-	setDialogSavedTrigger(w, "token-saved", "plugin-dialog")
-	writeActionFlash(w, "ok", "Settings of "+name+" saved.")
+	shell.SetDialogSavedTrigger(w, "token-saved", "plugin-dialog")
+	shell.WriteActionFlash(w, "ok", "Settings of "+name+" saved.")
 }
 
 func (s *Server) readSettings(r *http.Request, m plugin.Manifest, saved map[string]any) (map[string]any, error) {

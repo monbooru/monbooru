@@ -24,6 +24,7 @@ import (
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/plugin"
@@ -197,21 +198,21 @@ func (s *Server) imageByHashHandler(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/images/"+strconv.FormatInt(id, 10), http.StatusFound)
 		return
 	}
-	s.notFoundHandler(w, r)
+	s.NotFoundHandler(w, r)
 }
 
 func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	idStr := r.PathValue("id")
 	id, err := strconv.ParseInt(idStr, 10, 64)
 	if err != nil {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 
 	ctx := r.Context()
 	img, err := loadImage(ctx, s.db(), id)
 	if errors.Is(err, sql.ErrNoRows) {
-		s.notFoundHandler(w, r)
+		s.NotFoundHandler(w, r)
 		return
 	}
 	if err != nil {
@@ -454,7 +455,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := detailData{
-		baseData:          s.base(r, "gallery", fmt.Sprintf("%s - %s", titleName, s.booruName())),
+		baseData:          s.base(r, "gallery", fmt.Sprintf("%s - %s", titleName, s.AppName())),
 		Image:             *img,
 		PlaceFolder:       s.folderPicker("place-image"),
 		Filename:          baseName,
@@ -517,7 +518,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
 		ViewerVariants:    s.viewerVariants(),
 	}
-	s.renderTemplate(w, "detail.html", data)
+	s.RenderTemplate(w, "detail.html", data)
 }
 
 func (s *Server) relatedImagesHandler(w http.ResponseWriter, r *http.Request) {
@@ -527,7 +528,7 @@ func (s *Server) relatedImagesHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !isHTMXRequest(r) {
+	if !shell.IsHTMXRequest(r) {
 		dst := "/images/" + idStr
 		if r.URL.RawQuery != "" {
 			dst += "?" + r.URL.RawQuery
@@ -537,7 +538,7 @@ func (s *Server) relatedImagesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	related, _ := s.tagSvc().RelatedImages(id, 6, resolveCeiling(r, s.active()).ExcludedTagIDs())
 	back := parseBackContext(r)
-	s.renderTemplate(w, "partials/related_images.html", map[string]any{
+	s.RenderTemplate(w, "partials/related_images.html", map[string]any{
 		"Images":        related,
 		"ActiveGallery": s.activeGallery(),
 		"SourceID":      id,
@@ -620,7 +621,7 @@ func viewQuery(expr search.Expr, text, sortStr, orderStr string, ceiling *Ceilin
 
 // A file over the ingest cap is left to the backfill: too big to hash per view.
 func (s *Server) md5CellGet(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -633,7 +634,7 @@ func (s *Server) md5CellGet(w http.ResponseWriter, r *http.Request) {
 		var size int64
 		if err := cx.DB.Read.QueryRow(`SELECT file_size FROM images WHERE id = ?`, id).Scan(&size); err == nil &&
 			size > int64(maxMB)*1024*1024 {
-			s.renderTemplate(w, "partials/md5_cell.html", map[string]any{"Deferred": true})
+			s.RenderTemplate(w, "partials/md5_cell.html", map[string]any{"Deferred": true})
 			return
 		}
 	}
@@ -641,5 +642,5 @@ func (s *Server) md5CellGet(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		logx.Debugf("md5 cell %d: %v", id, err)
 	}
-	s.renderTemplate(w, "partials/md5_cell.html", map[string]any{"MD5": sum})
+	s.RenderTemplate(w, "partials/md5_cell.html", map[string]any{"MD5": sum})
 }
