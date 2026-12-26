@@ -13,6 +13,10 @@ const (
 	renameRetryStep = 50 * time.Millisecond
 )
 
+// IsCrossDevice checks the native error from MoveFileEx. Go's Windows
+// syscall.EXDEV has a different value.
+func IsCrossDevice(err error) bool { return errors.Is(err, windows.ERROR_NOT_SAME_DEVICE) }
+
 // An antivirus scanner or an indexer holding the target for a moment fails the rename.
 func rename(oldpath, newpath string) error {
 	deadline := time.Now().Add(renameRetryFor)

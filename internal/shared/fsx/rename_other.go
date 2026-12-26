@@ -2,6 +2,13 @@
 
 package fsx
 
-import "os"
+import (
+	"errors"
+	"os"
+	"syscall"
+)
+
+// IsCrossDevice reports whether a rename failed because it crossed filesystems.
+func IsCrossDevice(err error) bool { return errors.Is(err, syscall.EXDEV) }
 
 func rename(oldpath, newpath string) error { return os.Rename(oldpath, newpath) }
