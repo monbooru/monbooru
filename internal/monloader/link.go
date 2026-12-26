@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/moncore/app/link"

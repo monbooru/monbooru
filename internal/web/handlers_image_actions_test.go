@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monwire/loader"
@@ -401,7 +402,7 @@ func TestLookupImage_EnqueuesHashOnMonloader(t *testing.T) {
 		`SELECT canonical_path, sha256 FROM images WHERE id = ?`, id).Scan(&canonPath, &sha); err != nil {
 		t.Fatal(err)
 	}
-	md5, err := gallery.Md5File(canonPath)
+	md5, err := files.Md5File(canonPath)
 	if err != nil {
 		t.Fatal(err)
 	}

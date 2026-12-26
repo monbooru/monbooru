@@ -17,8 +17,9 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/tagger"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -670,7 +671,7 @@ func (s *Server) parseGalleriesForm(r *http.Request) []string {
 	known := s.galleries()
 	for _, n := range r.Form["gallery_names"] {
 		n = strings.TrimSpace(n)
-		if n == "" || !slices.ContainsFunc(known, func(g config.Gallery) bool { return g.Name == n }) {
+		if n == "" || !slices.ContainsFunc(known, func(g gallery.GalleryEntry) bool { return g.Name == n }) {
 			continue
 		}
 		galleries = append(galleries, n)

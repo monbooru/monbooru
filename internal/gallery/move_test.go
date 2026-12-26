@@ -12,17 +12,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
-func moveTo(database *db.DB, galleryPath string, id int64, folder string) (*MoveImageResult, error) {
-	return PlaceImage(database, NewBoundary(galleryPath, nil, nil), id, &folder, nil)
+func moveTo(database *db.DB, galleryPath string, id int64, folder string) (*files.MoveImageResult, error) {
+	return files.PlaceImage(database, files.NewBoundary(galleryPath, nil, nil), id, &folder, nil)
 }
 
-func renameTo(database *db.DB, galleryPath string, id int64, name string) (*MoveImageResult, error) {
-	return PlaceImage(database, NewBoundary(galleryPath, nil, nil), id, nil, &name)
+func renameTo(database *db.DB, galleryPath string, id int64, name string) (*files.MoveImageResult, error) {
+	return files.PlaceImage(database, files.NewBoundary(galleryPath, nil, nil), id, nil, &name)
 }
 
 func crossFilesystemDir(t *testing.T, src string) string {
@@ -87,10 +88,10 @@ func TestPlaceImage_RefusesANameOnTheIgnoreList(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	srcPath := createTestPNGFile(t, galleryDir, "a.png")
 	rec, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, srcPath, "")
-	b := NewBoundary(galleryDir, nil, []string{"._*"})
+	b := files.NewBoundary(galleryDir, nil, []string{"._*"})
 	name := "._a"
 
-	_, err := PlaceImage(database, b, rec.ID, nil, &name)
+	_, err := files.PlaceImage(database, b, rec.ID, nil, &name)
 
 	if err == nil || !strings.Contains(err.Error(), "ignore list") {
 		t.Fatalf("err = %v, want the name refused as on the ignore list", err)
@@ -98,7 +99,7 @@ func TestPlaceImage_RefusesANameOnTheIgnoreList(t *testing.T) {
 	if _, statErr := os.Stat(srcPath); statErr != nil {
 		t.Errorf("the file moved anyway: %v", statErr)
 	}
-	if _, _, err := PlannedPath(database, b, rec.ID, nil, &name, map[string]bool{}); err == nil {
+	if _, _, err := files.PlannedPath(database, b, rec.ID, nil, &name, map[string]bool{}); err == nil {
 		t.Error("the dry run accepted a name on the ignore list")
 	}
 }
@@ -112,7 +113,7 @@ func TestCommitRename_AFailedUpdateMovesTheFileBack(t *testing.T) {
 
 	mustExec(t, database.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, other.ID, target)
 
-	if err := commitRename(database, rec.ID, src, target, nil); err == nil {
+	if err := files.CommitRename(database, rec.ID, src, target, nil); err == nil {
 		t.Fatal("the update was expected to fail")
 	}
 
@@ -173,7 +174,7 @@ func TestPlaceImage_RefusesAnUnreadableRootBeforeCreatingTheFolder(t *testing.T)
 		t.Fatal(err)
 	}
 
-	if _, err := moveTo(database, galleryDir, rec.ID, "2026/april"); !errors.Is(err, ErrRootUnreadable) {
+	if _, err := moveTo(database, galleryDir, rec.ID, "2026/april"); !errors.Is(err, files.ErrRootUnreadable) {
 		t.Fatalf("err = %v, want ErrRootUnreadable", err)
 	}
 	if _, err := os.Stat(galleryDir); !os.IsNotExist(err) {
@@ -189,7 +190,7 @@ func TestAFolderNamedWithTwoLeadingDotsIsInsideTheGallery(t *testing.T) {
 	if r := env.sync(t, database); r.Added != 1 {
 		t.Fatalf("sync added %d, want 1", r.Added)
 	}
-	if !NamedInside(galleryDir, srcPath) {
+	if !files.NamedInside(galleryDir, srcPath) {
 		t.Error("the serve gate put the file outside the gallery")
 	}
 	var id int64
@@ -223,7 +224,7 @@ func TestMoveImage_RefusesSourceOutsideGallery(t *testing.T) {
 func TestMoveImage_FilenameCollisionAutosuffixes(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	srcPath := createTestPNGFileSize(t, galleryDir, "pic.png", 10, 10)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
 		t.Fatalf("ingest src: %v", err)
 	}
 
@@ -285,7 +286,7 @@ func TestMoveImage_RenameFailureRollsBackTx(t *testing.T) {
 func TestMoveImage_RejectsAliasPathCollision(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	srcPath := createTestPNGFile(t, galleryDir, "src.png")
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
 		t.Fatalf("ingest src: %v", err)
 	}
 	var srcID int64
@@ -296,7 +297,7 @@ func TestMoveImage_RejectsAliasPathCollision(t *testing.T) {
 	dstDir := filepath.Join(galleryDir, "dst")
 	mustMkdirAll(t, dstDir, 0o755)
 	otherPath := createTestPNGFileSize(t, galleryDir, "other.png", 11, 11)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), otherPath, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), otherPath, ""); err != nil {
 		t.Fatal(err)
 	}
 	var otherID int64
@@ -455,8 +456,8 @@ func TestRenameImage_BoundsAnOverlongName(t *testing.T) {
 	if err := database.Read.QueryRow(`SELECT canonical_path FROM images WHERE id = ?`, id).Scan(&canonical); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(filepath.Base(canonical)); got > maxNameBytes+len(".png") {
-		t.Errorf("filed under a %d-byte name, want it bounded at %d", got, maxNameBytes)
+	if got := len(filepath.Base(canonical)); got > files.MaxNameBytes+len(".png") {
+		t.Errorf("filed under a %d-byte name, want it bounded at %d", got, files.MaxNameBytes)
 	}
 	if _, err := os.Stat(canonical); err != nil {
 		t.Errorf("the renamed file is not where the row says: %v", err)
@@ -466,7 +467,7 @@ func TestRenameImage_BoundsAnOverlongName(t *testing.T) {
 func TestRenameImage_CollisionAutosuffixes(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	srcPath := createTestPNGFileSize(t, galleryDir, "pic.png", 10, 10)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
 	createTestPNGFileSize(t, galleryDir, "taken.png", 11, 10)
@@ -544,7 +545,7 @@ func TestPlaceImage_CollisionSuffixesInsteadOfOverwriting(t *testing.T) {
 	imgB, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, second, "upload")
 
 	folder, name := "box", "same"
-	if _, err := PlaceImage(database, NewBoundary(galleryDir, nil, nil), imgA.ID, &folder, &name); err != nil {
+	if _, err := files.PlaceImage(database, files.NewBoundary(galleryDir, nil, nil), imgA.ID, &folder, &name); err != nil {
 		t.Fatalf("place a: %v", err)
 	}
 	resB := mustPlaceImage(t, database, galleryDir, imgB.ID, &folder, &name)
@@ -564,7 +565,7 @@ func TestPlaceImage_CollisionSuffixesInsteadOfOverwriting(t *testing.T) {
 func TestPlaceImage_NameThatDoesNotChangeIsNotARename(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	srcPath := createTestPNGFileSize(t, galleryDir, "shot.png", 10, 10)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), srcPath, ""); err != nil {
 		t.Fatalf("ingest src: %v", err)
 	}
 	dstDir := filepath.Join(galleryDir, "dst")
@@ -589,7 +590,7 @@ func TestPlaceImage_NameThatDoesNotChangeIsNotARename(t *testing.T) {
 	}
 
 	otherPath := createTestPNGFileSize(t, galleryDir, "other.png", 12, 10)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), otherPath, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), otherPath, ""); err != nil {
 		t.Fatalf("ingest other: %v", err)
 	}
 	var otherID int64
@@ -613,14 +614,14 @@ func TestPlaceImage_RefusesAFolderAnotherGalleryOwns(t *testing.T) {
 	theirPath := createTestPNGFileSize(t, inner, "theirs.png", 12, 12)
 	own, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, ownPath, "")
 	theirs, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, theirPath, "")
-	b := NewBoundary(galleryDir, []Fence{{Path: inner, Owner: "H", Kind: FenceGallery}}, nil)
+	b := files.NewBoundary(galleryDir, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil)
 
 	into := ".H/sub"
-	if _, err := PlaceImage(database, b, own.ID, &into, nil); err == nil || !strings.Contains(err.Error(), "belongs to gallery H") {
+	if _, err := files.PlaceImage(database, b, own.ID, &into, nil); err == nil || !strings.Contains(err.Error(), "belongs to gallery H") {
 		t.Errorf("move into the nested gallery = %v, want a refusal naming it", err)
 	}
 	out := "elsewhere"
-	if _, err := PlaceImage(database, b, theirs.ID, &out, nil); err == nil || !strings.Contains(err.Error(), "belongs to gallery H") {
+	if _, err := files.PlaceImage(database, b, theirs.ID, &out, nil); err == nil || !strings.Contains(err.Error(), "belongs to gallery H") {
 		t.Errorf("move out of the nested gallery = %v, want a refusal naming it", err)
 	}
 	for _, p := range []string{ownPath, theirPath} {
@@ -672,7 +673,7 @@ func TestSetMissingTx_MovesUsageOncePerFlippedImage(t *testing.T) {
 		var n int
 		if err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
 			var err error
-			n, err = setMissingTx(tx, step.ids, step.missing)
+			n, err = files.SetMissingTx(tx, step.ids, step.missing)
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -684,7 +685,7 @@ func TestSetMissingTx_MovesUsageOncePerFlippedImage(t *testing.T) {
 	}
 
 	if err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
-		return repointCanonical(tx, ids[0], "/y.png", "", "", 0, 0)
+		return files.RepointCanonical(tx, ids[0], "/y.png", "", "", 0, 0)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -702,7 +703,7 @@ func TestRepointCanonical_RefusesAPathAnotherImageOwns(t *testing.T) {
 	recB, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, b, "")
 
 	err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
-		return repointCanonical(tx, recB.ID, a, "", b, 0, 0)
+		return files.RepointCanonical(tx, recB.ID, a, "", b, 0, 0)
 	})
 	if err == nil || !strings.Contains(err.Error(), "is a path of image") {
 		t.Fatalf("repoint onto a.png = %v, want it refused", err)
@@ -717,9 +718,9 @@ func TestRepointCanonical_RefusesAPathAnotherImageOwns(t *testing.T) {
 
 func TestPlaceImage_TwoPlacementsOntoOneNameKeepBoth(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
-	b := NewBoundary(galleryDir, nil, nil)
+	b := files.NewBoundary(galleryDir, nil, nil)
 	const n = 8
-	var imgs []*models.Image
+	var imgs []*item.Image
 	for i := range n {
 		img, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath,
 			createTestPNGFileSize(t, galleryDir, fmt.Sprintf("src%d.png", i), 10+i, 10), "")
@@ -731,7 +732,7 @@ func TestPlaceImage_TwoPlacementsOntoOneNameKeepBoth(t *testing.T) {
 	var wg sync.WaitGroup
 	for _, img := range imgs {
 		wg.Go(func() {
-			if _, err := PlaceImage(database, b, img.ID, &folder, &name); err != nil {
+			if _, err := files.PlaceImage(database, b, img.ID, &folder, &name); err != nil {
 				t.Errorf("place %d: %v", img.ID, err)
 			}
 		})
@@ -743,7 +744,7 @@ func TestPlaceImage_TwoPlacementsOntoOneNameKeepBoth(t *testing.T) {
 		if err := database.Read.QueryRow(`SELECT canonical_path FROM images WHERE id = ?`, img.ID).Scan(&path); err != nil {
 			t.Fatal(err)
 		}
-		if sha, err := HashFile(path); err != nil || sha != img.SHA256 {
+		if sha, err := files.HashFile(path); err != nil || sha != img.SHA256 {
 			t.Errorf("image %d's file %s holds other bytes (err=%v)", img.ID, path, err)
 		}
 	}
@@ -753,14 +754,14 @@ func TestPlannedPath_TakesAPathAnEarlierRowFrees(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	y, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, createTestPNGFileSize(t, galleryDir, "2.png", 10, 10), "")
 	x, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, createTestPNGFileSize(t, galleryDir, "1.png", 11, 11), "")
-	b := NewBoundary(galleryDir, nil, nil)
+	b := files.NewBoundary(galleryDir, nil, nil)
 	planned := map[string]bool{}
 	three, two := "3.png", "2.png"
-	if _, _, err := PlannedPath(database, b, y.ID, nil, &three, planned); err != nil {
+	if _, _, err := files.PlannedPath(database, b, y.ID, nil, &three, planned); err != nil {
 		t.Fatal(err)
 	}
 
-	got, numbered, err := PlannedPath(database, b, x.ID, nil, &two, planned)
+	got, numbered, err := files.PlannedPath(database, b, x.ID, nil, &two, planned)
 
 	if err != nil {
 		t.Fatal(err)
@@ -777,7 +778,7 @@ func TestPlannedPath_RefusesAnotherImagesStaleAlias(t *testing.T) {
 	mustExec(t, database.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, other.ID, filepath.Join(galleryDir, "b.png"))
 	name := "b.png"
 
-	_, _, err := PlannedPath(database, NewBoundary(galleryDir, nil, nil), rec.ID, nil, &name, map[string]bool{})
+	_, _, err := files.PlannedPath(database, files.NewBoundary(galleryDir, nil, nil), rec.ID, nil, &name, map[string]bool{})
 
 	if err == nil || !strings.Contains(err.Error(), "collides with an existing alias") {
 		t.Errorf("err = %v, want the refusal the run gives", err)
@@ -788,7 +789,7 @@ func TestFollows_ANumberATakenNameEarnedStillFollows(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	first, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, createTestPNGFileSize(t, galleryDir, "a.png", 10, 10), "")
 	second, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, createTestPNGFileSize(t, galleryDir, "b.png", 11, 11), "")
-	b := NewBoundary(galleryDir, nil, nil)
+	b := files.NewBoundary(galleryDir, nil, nil)
 	same := "same"
 	mustPlaceImage(t, database, galleryDir, first.ID, nil, &same)
 	if res := mustPlaceImage(t, database, galleryDir, second.ID, nil, &same); !res.Suffixed {
@@ -796,15 +797,15 @@ func TestFollows_ANumberATakenNameEarnedStillFollows(t *testing.T) {
 	}
 
 	for _, id := range []int64{first.ID, second.ID} {
-		if ok, err := Follows(database, b, id, nil, &same); err != nil || !ok {
+		if ok, err := files.Follows(database, b, id, nil, &same); err != nil || !ok {
 			t.Errorf("Follows(%d) = %v, %v; want true, or a re-run renumbers it", id, ok, err)
 		}
 	}
 	other, box := "other", "box"
-	if ok, _ := Follows(database, b, first.ID, nil, &other); ok {
+	if ok, _ := files.Follows(database, b, first.ID, nil, &other); ok {
 		t.Error("a different name reported as followed")
 	}
-	if ok, _ := Follows(database, b, first.ID, &box, &same); ok {
+	if ok, _ := files.Follows(database, b, first.ID, &box, &same); ok {
 		t.Error("a row in another folder reported as followed")
 	}
 }
@@ -812,35 +813,14 @@ func TestFollows_ANumberATakenNameEarnedStillFollows(t *testing.T) {
 func TestFollows_ANameEndingInDigitsFollowsOnlyWhileTheBareNameIsTaken(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	rec, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, createTestPNGFileSize(t, galleryDir, "img2024.png", 10, 10), "")
-	b := NewBoundary(galleryDir, nil, nil)
+	b := files.NewBoundary(galleryDir, nil, nil)
 	want := "img"
-	if ok, err := Follows(database, b, rec.ID, nil, &want); err != nil || ok {
+	if ok, err := files.Follows(database, b, rec.ID, nil, &want); err != nil || ok {
 		t.Errorf("Follows with no img.png = %v, %v; want false, as nothing numbered it", ok, err)
 	}
 	createTestPNGFileSize(t, galleryDir, "img.png", 11, 11)
-	if ok, err := Follows(database, b, rec.ID, nil, &want); err != nil || !ok {
+	if ok, err := files.Follows(database, b, rec.ID, nil, &want); err != nil || !ok {
 		t.Errorf("Follows with img.png taken = %v, %v; want true", ok, err)
-	}
-}
-
-func TestNumberedFrom(t *testing.T) {
-	for _, tc := range []struct {
-		base, want string
-		ok         bool
-	}{
-		{"same01.png", "same.png", true},
-		{"same123.png", "same.png", true},
-		{"same_1.png", "same.png", true},
-		{"same.png", "same.png", false},
-		{"same1.png", "same.png", false},
-		{"same_.png", "same.png", false},
-		{"same01.jpg", "same.png", false},
-		{"samex1.png", "same.png", false},
-		{"other01.png", "same.png", false},
-	} {
-		if got := numberedFrom(tc.base, tc.want); got != tc.ok {
-			t.Errorf("numberedFrom(%q, %q) = %v, want %v", tc.base, tc.want, got, tc.ok)
-		}
 	}
 }
 

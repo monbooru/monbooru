@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 )
 
@@ -65,7 +67,7 @@ func TestRunBatchTransfer_IsolatesFailures(t *testing.T) {
 	src, dst := srv.get("default"), srv.get("stock")
 	good := seedRichImage(t, src)
 
-	mustStartJob(t, srv.jobs, models.JobTypeTransfer)
+	mustStartJob(t, srv.jobs, jobs.JobTypeTransfer)
 
 	srv.runBatchTransfer([]int64{good.ID, 999999}, dst, false)
 
@@ -83,7 +85,7 @@ func TestRunBatchTransfer_Cancellation(t *testing.T) {
 	src, dst := srv.get("default"), srv.get("stock")
 	good := seedRichImage(t, src)
 
-	mustStartJob(t, srv.jobs, models.JobTypeTransfer)
+	mustStartJob(t, srv.jobs, jobs.JobTypeTransfer)
 	srv.jobs.Cancel()
 	srv.runBatchTransfer([]int64{good.ID}, dst, false)
 
@@ -96,7 +98,7 @@ func TestRunBatchTransfer_Cancellation(t *testing.T) {
 	}
 }
 
-func seedRichImage(t *testing.T, cx *library.Gallery) *models.Image {
+func seedRichImage(t *testing.T, cx *coregallery.Gallery) *item.Image {
 	t.Helper()
 	p := filepath.Join(cx.GalleryPath, "sub", "seed.png")
 	mustMkdirAll(t, filepath.Dir(p), 0o755)

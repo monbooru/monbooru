@@ -15,10 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/tagger"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -247,7 +246,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tag, err := s.tagSvc().GetTag(id)
-	var aliases []models.Tag
+	var aliases []tags.Tag
 	if err == nil {
 		byCanon, _ := s.tagSvc().AliasesForTagIDs([]int64{tag.ID})
 		aliases = byCanon[tag.ID]
@@ -288,7 +287,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 
 // tagRulesAnswers asks monloader about the tag and its first aliases; state
 // is unpaired, paused, old, rejected, unreachable or live.
-func (s *Server) tagRulesAnswers(ctx context.Context, tag *models.Tag, aliases []models.Tag) ([]loader.TagRules, string) {
+func (s *Server) tagRulesAnswers(ctx context.Context, tag *tags.Tag, aliases []tags.Tag) ([]loader.TagRules, string) {
 	switch {
 	case !s.pairedWith(monloader.App):
 		return nil, "unpaired"
@@ -316,7 +315,7 @@ func (s *Server) tagRulesAnswers(ctx context.Context, tag *models.Tag, aliases [
 	return answers, "live"
 }
 
-func (s *Server) buildTagPath(tag *models.Tag, aliases []models.Tag, answers []loader.TagRules, state string, pages bool) tagPath {
+func (s *Server) buildTagPath(tag *tags.Tag, aliases []tags.Tag, answers []loader.TagRules, state string, pages bool) tagPath {
 	colors := s.categoryColors()
 	catColor := func(cat string) string { return string(webui.CategoryColor(colors[cat])) }
 	p := tagPath{Monloader: state, GalleryName: s.activeGallery(), Category: tag.CategoryName, CatColor: catColor(tag.CategoryName), MLPages: pages}
@@ -592,14 +591,14 @@ const maxRulesAliases = 49
 const maxImplicationLanes = 6
 
 // A spelling carries its category only when it is not the tag's.
-func spelling(a models.Tag, cat string) string {
+func spelling(a tags.Tag, cat string) string {
 	if a.CategoryName == cat {
 		return a.Name
 	}
 	return a.CategoryName + ":" + a.Name
 }
 
-func sharedCategory(aliases []models.Tag) string {
+func sharedCategory(aliases []tags.Tag) string {
 	for _, a := range aliases[1:] {
 		if a.CategoryName != aliases[0].CategoryName {
 			return ""
@@ -610,7 +609,7 @@ func sharedCategory(aliases []models.Tag) string {
 
 // A spelling no site does anything with joins the quiet list; one a site
 // drops, renames or skips gets that site's lane, the others folded beside it.
-func aliasLanes(cat string, aliases []models.Tag, answers []loader.TagRules, web mlWeb, catColor func(string) string) (lanes []pathLane, quiet []models.Tag) {
+func aliasLanes(cat string, aliases []tags.Tag, answers []loader.TagRules, web mlWeb, catColor func(string) string) (lanes []pathLane, quiet []tags.Tag) {
 	for i, a := range aliases {
 		if i >= len(answers) {
 			quiet = append(quiet, aliases[i:]...)
@@ -651,7 +650,7 @@ func aliasLanes(cat string, aliases []models.Tag, answers []loader.TagRules, web
 
 // A plain tag of another category under this tag's name or one of its
 // spellings is where a site filing it there lands instead.
-func (s *Server) elsewhereLines(tag *models.Tag, aliases []models.Tag) []pathLine {
+func (s *Server) elsewhereLines(tag *tags.Tag, aliases []tags.Tag) []pathLine {
 	names := []string{tag.Name}
 	for _, a := range aliases {
 		names = append(names, a.Name)
@@ -675,7 +674,7 @@ func (s *Server) elsewhereLines(tag *models.Tag, aliases []models.Tag) []pathLin
 // One lane per tagger whose label file reaches the name, and one more when
 // a label lands on a spelling of it; a tagger off for this gallery shows
 // so on the name's own lane, and one that knows neither has no lane.
-func (s *Server) taggerLanes(tag *models.Tag, aliases []models.Tag, catColor func(string) string) (own, spelled []pathLane) {
+func (s *Server) taggerLanes(tag *tags.Tag, aliases []tags.Tag, catColor func(string) string) (own, spelled []pathLane) {
 	cfg := s.cfgSnapshot()
 	catIDs, _ := s.categoryChoices()
 	active := s.activeGallery()
@@ -1058,7 +1057,7 @@ func (b *svgWriter) box(x, w, cy float64, num string, bx *pathBox) {
 	}
 }
 
-func tagPathSVG(tag *models.Tag, p tagPath, avail float64) template.HTML {
+func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 	ml := p.Monloader == "live"
 	c := tpColumns(ml, avail)
 	c.widen(ml, step1Need(p))

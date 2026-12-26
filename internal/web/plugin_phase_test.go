@@ -11,7 +11,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
 )
@@ -28,7 +29,7 @@ func phaseServer(t *testing.T, limit string, work func(task int64)) (*Server, *f
 	srv := newTestServer(t)
 	f := addFakePlugin(t, srv, "quality", `{"id":"night","slot":"schedule","label":"Rescore","path":"/night","max":"`+limit+`"}`)
 	setConfig(srv, func(c *config.Config) {
-		c.Schedule = config.ScheduleConfig{Time: "01:00", Mode: config.ScheduleOff, Plugins: []string{"quality/night"}}
+		c.Schedule = config.ScheduleConfig{Time: "01:00", Mode: schedule.ScheduleOff, Plugins: []string{"quality/night"}}
 	})
 	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
 		task, err := srv.peers.AddTask("quality", "Rescoring", 3)
@@ -47,7 +48,7 @@ func lastInfo(srv *Server) string { return srv.sched.Status().LastInfo }
 
 func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
 	var srv *Server
-	var state *models.JobState
+	var state *jobs.JobState
 	var held int
 	var bar string
 	srv, f := phaseServer(t, "1m", func(task int64) {
@@ -72,7 +73,7 @@ func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
 	if call.Method != "POST" || call.Path != "/night" || call.Body["gallery"] != "default" || call.Body["phase"] != "night" || call.Body["run"] == "" {
 		t.Errorf("the plugin saw %+v", call)
 	}
-	if state == nil || state.JobType != models.JobTypePlugin || state.Message != "[default] Rescore (quality) - a.png" {
+	if state == nil || state.JobType != jobs.JobTypePlugin || state.Message != "[default] Rescore (quality) - a.png" {
 		t.Errorf("job during the step = %+v", state)
 	}
 	if strings.Contains(bar, "plugin-task") || strings.Count(bar, "2/3") != 1 {
@@ -186,7 +187,7 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 
 func TestAPassIsOwedForAPluginsStepAlone(t *testing.T) {
 	srv, _ := phaseServer(t, "1m", nil)
-	setConfig(srv, func(c *config.Config) { c.Schedule.Mode = config.ScheduleAtTime })
+	setConfig(srv, func(c *config.Config) { c.Schedule.Mode = schedule.ScheduleAtTime })
 	if _, ok := srv.sched.NextFire(time.Now()); !ok {
 		t.Error("a ticked step arms no clock")
 	}

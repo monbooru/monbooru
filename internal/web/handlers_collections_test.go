@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func collectionMirror(t *testing.T, srv *Server, id int64) (string, sql.NullInt64) {
@@ -26,7 +26,7 @@ func collectionMirror(t *testing.T, srv *Server, id int64) (string, sql.NullInt6
 
 func membershipNames(t *testing.T, srv *Server, id int64) []string {
 	t.Helper()
-	cols, err := gallery.CollectionsForImage(srv.db(), id)
+	cols, err := collections.CollectionsForImage(srv.db(), id)
 	if err != nil {
 		t.Fatalf("CollectionsForImage(%d): %v", id, err)
 	}
@@ -189,10 +189,10 @@ func TestRenameCollection_PlainAndCase(t *testing.T) {
 		t.Error("the rename did not keep the id")
 	}
 
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Old"); len(ids) != 0 {
+	if ids, _ := collections.CollectionMemberIDs(srv.db(), "Old"); len(ids) != 0 {
 		t.Errorf("Old should have no members after rename, got %v", ids)
 	}
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "New"); len(ids) != 2 {
+	if ids, _ := collections.CollectionMemberIDs(srv.db(), "New"); len(ids) != 2 {
 		t.Errorf("New should have 2 members, got %v", ids)
 	}
 	if s, o := collectionMirror(t, srv, a); s != "New" || !o.Valid || o.Int64 != 3 {
@@ -205,7 +205,7 @@ func TestRenameCollection_PlainAndCase(t *testing.T) {
 	w = postForm(t, srv, "/collections/rename", url.Values{"prev": {"New"}, "name": {"new"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "new"); len(ids) != 2 {
+	if ids, _ := collections.CollectionMemberIDs(srv.db(), "new"); len(ids) != 2 {
 		t.Errorf("case rename: collection should still have 2 members, got %v", ids)
 	}
 	if names := membershipNames(t, srv, a); len(names) != 1 || names[0] != "new" {
@@ -227,10 +227,10 @@ func TestRenameCollection_MergesIntoExisting(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Src"); len(ids) != 0 {
+	if ids, _ := collections.CollectionMemberIDs(srv.db(), "Src"); len(ids) != 0 {
 		t.Errorf("Src should be gone after merge, got %v", ids)
 	}
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Dst"); len(ids) != 2 {
+	if ids, _ := collections.CollectionMemberIDs(srv.db(), "Dst"); len(ids) != 2 {
 		t.Errorf("Dst should hold both images, got %v", ids)
 	}
 
@@ -320,7 +320,7 @@ func TestDissolveCollection_ACancelledDissolveKeepsTheFindRelationsFlag(t *testi
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "a.png", 10, 10)
 	mustSetHome(t, srv.db(), a, "Gone", nil)
-	if err := gallery.SetCollectionFindRelations(srv.db(), "Gone", true); err != nil {
+	if err := collections.SetCollectionFindRelations(srv.db(), "Gone", true); err != nil {
 		t.Fatal(err)
 	}
 	flagged := func() bool { return countRows(t, srv.db(), "collection_find_relations WHERE name = 'Gone'") == 1 }
@@ -333,7 +333,7 @@ func TestDissolveCollection_ACancelledDissolveKeepsTheFindRelationsFlag(t *testi
 	}
 	mustExec(t, srv.db().Write, `DROP TRIGGER refuse_removal`)
 
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
+	mustStartJob(t, srv.jobs, jobs.JobTypeTag)
 	srv.jobs.Cancel()
 	srv.runDissolveCollection([]int64{a}, "Gone")
 	if !flagged() {
@@ -351,14 +351,14 @@ func TestRenameCollection_ACancelledRenameKeepsTheFindRelationsFlag(t *testing.T
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "a.png", 10, 10)
 	mustSetHome(t, srv.db(), a, "Old", nil)
-	if err := gallery.SetCollectionFindRelations(srv.db(), "Old", true); err != nil {
+	if err := collections.SetCollectionFindRelations(srv.db(), "Old", true); err != nil {
 		t.Fatal(err)
 	}
 	flagged := func(name string) bool {
 		return countRows(t, srv.db(), "collection_find_relations WHERE name = ?", name) == 1
 	}
 
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
+	mustStartJob(t, srv.jobs, jobs.JobTypeTag)
 	srv.jobs.Cancel()
 	srv.runRenameCollection([]int64{a}, "Old", "New")
 	if !flagged("Old") || flagged("New") {
@@ -391,7 +391,7 @@ func TestDissolveCollection_DropsLabelKeepsImages(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Gone"); len(ids) != 0 {
+	if ids, _ := collections.CollectionMemberIDs(srv.db(), "Gone"); len(ids) != 0 {
 		t.Errorf("Gone should have no members after dissolve, got %v", ids)
 	}
 

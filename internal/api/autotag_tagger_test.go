@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
@@ -161,7 +162,7 @@ func awaitQueueDrained(t *testing.T, env *testEnv) {
 func TestCreateImage_AutotagBehindARunningJobIsQueuedAndRunsOnceTheSlotFrees(t *testing.T) {
 	env := newTestEnv(t)
 	b := enableStubTagger(t, env)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 
@@ -222,7 +223,7 @@ func TestCreateImage_AutotagQueueStartsNothingOnceDoneCloses(t *testing.T) {
 	b.Block()
 	done := make(chan struct{})
 	env.handler.WithDone(done)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 

@@ -5,8 +5,9 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
@@ -25,7 +26,7 @@ func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	types, err := gallery.PresentFileTypes(cx.DB, ids)
+	types, err := files.PresentFileTypes(cx.DB, ids)
 	if err != nil {
 		logx.Errorf("slideshow: %v", err)
 		shell.FlashStatus(w, http.StatusInternalServerError, "Search error.")
@@ -47,7 +48,7 @@ func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
 			start = len(play)
 		}
 		ft, ok := types[id]
-		if !ok || models.MediaKind(ft) == "archive" {
+		if !ok || item.MediaKind(ft) == "archive" {
 			continue
 		}
 		play = append(play, id)

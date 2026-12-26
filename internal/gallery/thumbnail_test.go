@@ -23,6 +23,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 )
 
@@ -83,14 +84,6 @@ func TestGenerate_SmallImage_NoUpscale(t *testing.T) {
 
 	if w, h := imageSize(t, ThumbnailPath(dstDir, 3), "jpeg"); w != 100 || h != 80 {
 		t.Errorf("small image dimensions changed: %dx%d (want 100x80)", w, h)
-	}
-}
-
-func TestThumbnailPath(t *testing.T) {
-	got := ThumbnailPath("/thumbs", 42)
-	want := "/thumbs/42.jpg"
-	if got != want {
-		t.Errorf("ThumbnailPath = %q, want %q", got, want)
 	}
 }
 
@@ -424,7 +417,7 @@ func TestPreviewRefusal_NamesAnImageWithNoPixels(t *testing.T) {
 	for name, data := range noPixelImages(t) {
 		path := filepath.Join(dir, name)
 		mustWriteFile(t, path, data, 0o644)
-		if got := PreviewRefusal(path, models.ExtFileType(name)); !strings.Contains(got, "no pixels") {
+		if got := PreviewRefusal(path, item.ExtFileType(name)); !strings.Contains(got, "no pixels") {
 			t.Errorf("%s: PreviewRefusal = %q, want the empty bitmap named", name, got)
 		}
 	}
@@ -435,7 +428,7 @@ func TestIngest_AnImageWithNoPixelsGetsNoSizeThumbnailOrPhash(t *testing.T) {
 		database, env, galleryDir := setupSyncTest(t)
 		path := filepath.Join(galleryDir, name)
 		mustWriteFile(t, path, data, 0o644)
-		img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, path, models.OriginIngest)
+		img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, path, item.OriginIngest)
 
 		var w, h, phash sql.NullInt64
 		if err := database.Read.QueryRow(`SELECT width, height, phash FROM images WHERE id = ?`, img.ID).Scan(&w, &h, &phash); err != nil {
@@ -456,8 +449,8 @@ func TestIngest_CBZWithANoPixelCoverGetsNoSize(t *testing.T) {
 		"01.gif": gifScreen(10, 0),
 		"02.png": solidPNG(t, 16, 16, [3]uint8{0, 0, 0}),
 	})
-	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, models.OriginIngest)
-	if img.Width != nil || img.Height != nil {
+	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, item.OriginIngest)
+	if models.PictureOf(*img).Width != nil || models.PictureOf(*img).Height != nil {
 		t.Error("a cover with no pixels gave the row a size")
 	}
 }
@@ -529,16 +522,16 @@ func TestGenerate_TurnsTheThumbnailByEXIFOrientation(t *testing.T) {
 
 func TestIngest_StoresATurnedStillsSizeAsShown(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
-	size := func(img *models.Image) string {
-		if img.Width == nil || img.Height == nil {
+	size := func(img *item.Image) string {
+		if models.PictureOf(*img).Width == nil || models.PictureOf(*img).Height == nil {
 			return "none"
 		}
-		return strconv.Itoa(*img.Width) + "x" + strconv.Itoa(*img.Height)
+		return strconv.Itoa(*models.PictureOf(*img).Width) + "x" + strconv.Itoa(*models.PictureOf(*img).Height)
 	}
 	for o := 1; o <= 8; o++ {
 		src := filepath.Join(galleryDir, "turned"+strconv.Itoa(o)+".jpg")
 		mustWriteFile(t, src, orientedJPEG(t, o), 0o644)
-		img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, models.OriginIngest)
+		img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, item.OriginIngest)
 		want := "40x20"
 		if o >= 5 {
 			want = "20x40"
@@ -549,7 +542,7 @@ func TestIngest_StoresATurnedStillsSizeAsShown(t *testing.T) {
 	}
 
 	cbz := writeTestZip(t, galleryDir, "turned.cbz", map[string][]byte{"01.jpg": orientedJPEG(t, 6), "02.jpg": orientedJPEG(t, 1)})
-	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, models.OriginIngest)
+	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, item.OriginIngest)
 	if got := size(img); got != "20x40" {
 		t.Errorf("cbz with a turned cover: size %s, want 20x40", got)
 	}
@@ -658,5 +651,13 @@ func TestGenerate_TurnsCBZPageThumbnailsByTheirEXIF(t *testing.T) {
 	}
 	if corner, w, h := redCorner(t, lazy); corner != "bl" || w != 20 || h != 40 {
 		t.Errorf("lazy page thumb %dx%d red at %q, want 20x40 red at \"bl\"", w, h, corner)
+	}
+}
+
+func TestThumbnailPath(t *testing.T) {
+	got := ThumbnailPath("/thumbs", 42)
+	want := "/thumbs/42.jpg"
+	if got != want {
+		t.Errorf("ThumbnailPath = %q, want %q", got, want)
 	}
 }

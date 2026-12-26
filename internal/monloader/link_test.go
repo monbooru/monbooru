@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"

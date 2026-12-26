@@ -14,9 +14,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/upgrade"
@@ -51,7 +55,7 @@ func (s *Server) viewPrefsPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag gallery.ImageFlag, button func(on bool), oob func(*http.Request, *library.Gallery) string) {
+func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag item.ImageFlag, button func(on bool), oob func(*http.Request, *coregallery.Gallery) string) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -74,13 +78,13 @@ func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag g
 }
 
 func (s *Server) toggleFavorite(w http.ResponseWriter, r *http.Request) {
-	s.toggleBoolColumn(w, r, gallery.FlagFavorited, func(on bool) {
+	s.toggleBoolColumn(w, r, item.FlagFavorited, func(on bool) {
 		s.RenderTemplate(w, "fav_btn", map[string]any{"On": on, "Burst": on})
 	}, nil)
 }
 
 func (s *Server) toggleInbox(w http.ResponseWriter, r *http.Request) {
-	s.toggleBoolColumn(w, r, gallery.FlagInbox, func(on bool) {
+	s.toggleBoolColumn(w, r, item.FlagInbox, func(on bool) {
 		button := `<button type="submit" id="inbox-btn" class="btn-inbox" title="Send to inbox (i)">Back to inbox</button>`
 		if on {
 			button = `<button type="submit" id="inbox-btn" class="btn-inbox active" title="Archive (i)">Archive</button>`
@@ -91,7 +95,7 @@ func (s *Server) toggleInbox(w http.ResponseWriter, r *http.Request) {
 
 // Only the count span is swapped: the link's classes depend on a search
 // this POST doesn't carry.
-func inboxNavOOB(r *http.Request, cx *library.Gallery) string {
+func inboxNavOOB(r *http.Request, cx *coregallery.Gallery) string {
 	n, err := cx.InboxCountUnder(resolveCeiling(r, cx))
 	if err != nil {
 		return ""
@@ -118,8 +122,8 @@ func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) {
 		prevID, nextID = s.findAdjacentImages(r.Context(), id, back.Q, sortStr, orderStr, back.Seed, resolveCeiling(r, s.active()))
 	}
 
-	res, err := s.active().DeleteImages(context.Background(), []int64{id}, library.DeleteOptions{}, nil)
-	if errors.Is(err, gallery.ErrRootUnreadable) {
+	res, err := s.active().DeleteImages(context.Background(), []int64{id}, coregallery.DeleteOptions{}, nil)
+	if errors.Is(err, files.ErrRootUnreadable) {
 		shell.FlashHeaderErr(w, http.StatusServiceUnavailable, "Delete unavailable: gallery path is unreadable.")
 		return
 	}
@@ -195,9 +199,9 @@ func (s *Server) promoteCanonical(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.active().Edit(func(d *db.DB) error { return gallery.PromoteCanonicalByPath(d, s.boundary(), id, newCanonical) }); err != nil {
+	if err := s.active().Edit(func(d *db.DB) error { return files.PromoteCanonicalByPath(d, s.boundary(), id, newCanonical) }); err != nil {
 		code := http.StatusInternalServerError
-		if errors.As(err, new(gallery.Exclusion)) {
+		if errors.As(err, new(files.Exclusion)) {
 			code = http.StatusBadRequest
 		}
 		shell.HXRefuse(w, r, code, err.Error())
@@ -391,7 +395,7 @@ func (s *Server) replaceImage(w http.ResponseWriter, r *http.Request) {
 }
 
 // Free routes hold no lock across a peer call, so they snapshot the name.
-func (s *Server) imageAndGallery(w http.ResponseWriter, r *http.Request) (int64, *library.Gallery, string, bool) {
+func (s *Server) imageAndGallery(w http.ResponseWriter, r *http.Request) (int64, *coregallery.Gallery, string, bool) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return 0, nil, "", false
@@ -448,7 +452,7 @@ func (s *Server) setNote(w http.ResponseWriter, r *http.Request) {
 		shell.ExternalErr(w, r, fmt.Sprintf("note too long (max %d chars)", maxImageNoteLen), http.StatusBadRequest)
 		return
 	}
-	if err := gallery.SetNote(s.db(), id, note); err != nil {
+	if err := item.SetNote(s.db(), id, note); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			shell.ExternalErr(w, r, "image not found", http.StatusNotFound)
 			return
@@ -618,9 +622,9 @@ func (s *Server) setCollection(w http.ResponseWriter, r *http.Request) {
 	prev := strings.TrimSpace(r.FormValue("prev"))
 	if err := s.active().Edit(func(d *db.DB) error {
 		if prev != "" && !strings.EqualFold(prev, name) {
-			return gallery.RenameCollectionMembership(d, id, prev, name, order)
+			return collections.RenameCollectionMembership(d, id, prev, name, order)
 		}
-		return gallery.AddCollectionMembership(d, id, name, order)
+		return collections.AddCollectionMembership(d, id, name, order)
 	}); err != nil {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
@@ -637,7 +641,7 @@ func (s *Server) removeCollection(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.applyImageEdit(w, r, id, "Collection removed.", func(d *db.DB) error { return gallery.RemoveCollectionMembership(d, id, name) })
+	s.applyImageEdit(w, r, id, "Collection removed.", func(d *db.DB) error { return collections.RemoveCollectionMembership(d, id, name) })
 }
 
 func (s *Server) deleteAlias(w http.ResponseWriter, r *http.Request) {
@@ -683,7 +687,7 @@ func (s *Server) deleteAlias(w http.ResponseWriter, r *http.Request) {
 }
 
 // A 204 under htmx swaps nothing, so the refused copy's row stays listed.
-func replyKeptCopy(w http.ResponseWriter, r *http.Request, k library.KeptCopy) {
+func replyKeptCopy(w http.ResponseWriter, r *http.Request, k coregallery.KeptCopy) {
 	msg := fmt.Sprintf("Kept %s: %v.", k.Path, k.Reason)
 	if !shell.IsHTMXRequest(r) {
 		shell.FlashStatus(w, http.StatusConflict, msg)
@@ -699,7 +703,7 @@ func (s *Server) singleImageMoveJob(w http.ResponseWriter, r *http.Request, op f
 	if !ok {
 		return
 	}
-	if !s.startJob(w, models.JobTypeMove) {
+	if !s.startJob(w, jobs.JobTypeMove) {
 		return
 	}
 	s.active().WaitIngests(s.jobs.Context())
@@ -733,7 +737,7 @@ func (s *Server) placeImage(w http.ResponseWriter, r *http.Request) {
 		rawFolder = &v
 	}
 	inline := r.FormValue("inline") == "1"
-	p, parseErr := library.ParsePlacement(rawFolder, r.FormValue("name"), false)
+	p, parseErr := coregallery.ParsePlacement(rawFolder, r.FormValue("name"), false)
 
 	s.singleImageMoveJob(w, r, func(id int64) (string, bool, error) {
 		if parseErr != nil {

@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monwire/booru"
 )
 
@@ -70,7 +72,7 @@ func ratingTagID(t *testing.T, database *db.DB, name string) int64 {
 	return id
 }
 
-var questionableCeiling = RankCeiling{Rank: booru.RatingRank("questionable"), Active: true}
+var questionableCeiling = item.RankCeiling{Rank: booru.RatingRank("questionable"), Active: true}
 
 func seedCollectionsFixture(t *testing.T, database *db.DB) {
 	t.Helper()
@@ -101,17 +103,17 @@ func TestCountCollections(t *testing.T) {
 	cases := []struct {
 		name    string
 		filter  string
-		ceiling RankCeiling
+		ceiling item.RankCeiling
 		want    int
 	}{
-		{"unfiltered drops the all-missing label", "", RankCeiling{}, 4},
+		{"unfiltered drops the all-missing label", "", item.RankCeiling{}, 4},
 		{"ceiling drops a fully-explicit label", "", questionableCeiling, 3},
-		{"substring filter", "alph", RankCeiling{}, 1},
-		{"no match", "zzz", RankCeiling{}, 0},
+		{"substring filter", "alph", item.RankCeiling{}, 1},
+		{"no match", "zzz", item.RankCeiling{}, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := CountCollections(database, tc.filter, tc.ceiling)
+			got, err := collections.CountCollections(database, tc.filter, tc.ceiling)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,14 +128,14 @@ func TestListCollections(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	seedCollectionsFixture(t, database)
 
-	names := func(list []CollectionSummary) []string {
+	names := func(list []collections.CollectionSummary) []string {
 		out := make([]string, len(list))
 		for i, c := range list {
 			out[i] = c.Name
 		}
 		return out
 	}
-	countOf := func(list []CollectionSummary, name string) int {
+	countOf := func(list []collections.CollectionSummary, name string) int {
 		for _, c := range list {
 			if c.Name == name {
 				return c.Count
@@ -142,7 +144,7 @@ func TestListCollections(t *testing.T) {
 		return -1
 	}
 
-	list, err := ListCollections(database, "", "name", 60, 0, RankCeiling{})
+	list, err := collections.ListCollections(database, "", "name", 60, 0, item.RankCeiling{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +158,7 @@ func TestListCollections(t *testing.T) {
 		t.Fatalf("alpha visible count = %d, want 3", c)
 	}
 
-	bySize, err := ListCollections(database, "", "size", 60, 0, RankCeiling{})
+	bySize, err := collections.ListCollections(database, "", "size", 60, 0, item.RankCeiling{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +166,7 @@ func TestListCollections(t *testing.T) {
 		t.Fatalf("size sort = %v, want alpha first and gamma last", s)
 	}
 
-	underCeiling, err := ListCollections(database, "", "name", 60, 0, questionableCeiling)
+	underCeiling, err := collections.ListCollections(database, "", "name", 60, 0, questionableCeiling)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +201,7 @@ func TestCollectionMembershipMirror(t *testing.T) {
 	id := insertImage(t, database, false)
 
 	o1, o5, o2 := 1, 5, 2
-	if err := AddCollectionMembership(database, id, "A", &o1); err != nil {
+	if err := collections.AddCollectionMembership(database, id, "A", &o1); err != nil {
 		t.Fatal(err)
 	}
 	if got := homeOf(t, database, id); got != "A" {
@@ -209,14 +211,14 @@ func TestCollectionMembershipMirror(t *testing.T) {
 		t.Fatalf("series_order after first add = (%d,%v), want 1", v, ok)
 	}
 
-	if err := AddCollectionMembership(database, id, "A", &o5); err != nil {
+	if err := collections.AddCollectionMembership(database, id, "A", &o5); err != nil {
 		t.Fatal(err)
 	}
 	if v, ok := homeOrderOf(t, database, id); !ok || v != 5 {
 		t.Fatalf("series_order after re-add = (%d,%v), want 5 (mirror tracks home order)", v, ok)
 	}
 
-	if err := AddCollectionMembership(database, id, "B", &o2); err != nil {
+	if err := collections.AddCollectionMembership(database, id, "B", &o2); err != nil {
 		t.Fatal(err)
 	}
 	if got := homeOf(t, database, id); got != "A" {
@@ -224,7 +226,7 @@ func TestCollectionMembershipMirror(t *testing.T) {
 	}
 	assertMemberships(t, database, id, "A", "B")
 
-	if err := RemoveCollectionMembership(database, id, "A"); err != nil {
+	if err := collections.RemoveCollectionMembership(database, id, "A"); err != nil {
 		t.Fatal(err)
 	}
 	if got := homeOf(t, database, id); got != "B" {
@@ -232,7 +234,7 @@ func TestCollectionMembershipMirror(t *testing.T) {
 	}
 	assertMemberships(t, database, id, "B")
 
-	if err := RemoveCollectionMembership(database, id, "B"); err != nil {
+	if err := collections.RemoveCollectionMembership(database, id, "B"); err != nil {
 		t.Fatal(err)
 	}
 	if got := homeOf(t, database, id); got != "" {
@@ -246,13 +248,13 @@ func TestRenameCollectionMembership(t *testing.T) {
 	id := insertImage(t, database, false)
 	o1, o3 := 1, 3
 
-	if err := AddCollectionMembership(database, id, "A", &o1); err != nil {
+	if err := collections.AddCollectionMembership(database, id, "A", &o1); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddCollectionMembership(database, id, "B", &o1); err != nil {
+	if err := collections.AddCollectionMembership(database, id, "B", &o1); err != nil {
 		t.Fatal(err)
 	}
-	if err := RenameCollectionMembership(database, id, "A", "C", &o3); err != nil {
+	if err := collections.RenameCollectionMembership(database, id, "A", "C", &o3); err != nil {
 		t.Fatal(err)
 	}
 	assertMemberships(t, database, id, "B", "C")
@@ -267,12 +269,12 @@ func TestRenameCollectionMembership(t *testing.T) {
 		t.Fatalf("series_order after renaming the home = %v, want 3", order)
 	}
 
-	if err := RenameCollectionMembership(database, id, "C", "B", &o3); err != nil {
+	if err := collections.RenameCollectionMembership(database, id, "C", "B", &o3); err != nil {
 		t.Fatal(err)
 	}
 	assertMemberships(t, database, id, "B")
 
-	if err := RenameCollectionMembership(database, id, "B", "  ", nil); err == nil {
+	if err := collections.RenameCollectionMembership(database, id, "B", "  ", nil); err == nil {
 		t.Fatal("blank destination accepted")
 	}
 	assertMemberships(t, database, id, "B")
@@ -285,22 +287,22 @@ func TestCollectionWriters_AdoptTheExistingSpelling(t *testing.T) {
 	renamed := insertImage(t, database, false)
 	homed := insertImage(t, database, false)
 	batched := insertImage(t, database, false)
-	if err := AddCollectionMembership(database, owner, "Beta Set", nil); err != nil {
+	if err := collections.AddCollectionMembership(database, owner, "Beta Set", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddCollectionMembership(database, added, "beta set", nil); err != nil {
+	if err := collections.AddCollectionMembership(database, added, "beta set", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddCollectionMembership(database, renamed, "Gamma", nil); err != nil {
+	if err := collections.AddCollectionMembership(database, renamed, "Gamma", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := RenameCollectionMembership(database, renamed, "Gamma", "BETA SET", nil); err != nil {
+	if err := collections.RenameCollectionMembership(database, renamed, "Gamma", "BETA SET", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetHomeCollection(database, homed, "beta SET", nil); err != nil {
+	if err := collections.SetHomeCollection(database, homed, "beta SET", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddCollectionToImages(database, []int64{batched}, "Beta set"); err != nil {
+	if err := collections.AddCollectionToImages(database, []int64{batched}, "Beta set"); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []int64{added, renamed, homed, batched} {
@@ -313,7 +315,7 @@ func TestCollectionWriters_AdoptTheExistingSpelling(t *testing.T) {
 
 func assertMemberships(t *testing.T, database *db.DB, imageID int64, want ...string) {
 	t.Helper()
-	cols, err := CollectionsForImage(database, imageID)
+	cols, err := collections.CollectionsForImage(database, imageID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,14 +334,14 @@ func TestSetHomeCollection_PromoteExistingMembership(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
 	one, five := 1, 5
-	if err := SetHomeCollection(database, id, "A", &one); err != nil {
+	if err := collections.SetHomeCollection(database, id, "A", &one); err != nil {
 		t.Fatal(err)
 	}
-	if err := AddCollectionMembership(database, id, "B", &five); err != nil {
+	if err := collections.AddCollectionMembership(database, id, "B", &five); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := SetHomeCollection(database, id, "B", nil); err != nil {
+	if err := collections.SetHomeCollection(database, id, "B", nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMemberships(t, database, id, "A", "B")
@@ -347,7 +349,7 @@ func TestSetHomeCollection_PromoteExistingMembership(t *testing.T) {
 		t.Fatalf("home after promote = %q, want B", got)
 	}
 
-	if err := SetHomeCollection(database, id, "C", nil); err != nil {
+	if err := collections.SetHomeCollection(database, id, "C", nil); err != nil {
 		t.Fatal(err)
 	}
 	assertMemberships(t, database, id, "A", "C")
@@ -363,7 +365,7 @@ func TestSetCollectionFindRelations(t *testing.T) {
 
 	flagOf := func(name string) bool {
 		t.Helper()
-		list, err := ListCollections(database, "", "name", 60, 0, RankCeiling{})
+		list, err := collections.ListCollections(database, "", "name", 60, 0, item.RankCeiling{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -379,13 +381,13 @@ func TestSetCollectionFindRelations(t *testing.T) {
 	if flagOf("alpha") {
 		t.Fatal("find-relations should default to disabled")
 	}
-	if err := SetCollectionFindRelations(database, "Alpha", true); err != nil {
+	if err := collections.SetCollectionFindRelations(database, "Alpha", true); err != nil {
 		t.Fatal(err)
 	}
 	if !flagOf("alpha") {
 		t.Fatal("enable did not stick across casings")
 	}
-	if err := SetCollectionFindRelations(database, "ALPHA", false); err != nil {
+	if err := collections.SetCollectionFindRelations(database, "ALPHA", false); err != nil {
 		t.Fatal(err)
 	}
 	if flagOf("alpha") {
@@ -401,17 +403,17 @@ func TestReorderCollection(t *testing.T) {
 	other := insertImage(t, database, false)
 	for _, id := range []int64{a, b, c} {
 		three := 3
-		if err := AddCollectionMembership(database, id, "Ser", &three); err != nil {
+		if err := collections.AddCollectionMembership(database, id, "Ser", &three); err != nil {
 			t.Fatal(err)
 		}
 	}
 	member(t, database, other, "Elsewhere")
 
-	if err := ReorderCollection(database, "ser", []int64{c, a, other}); err != nil {
+	if err := collections.ReorderCollection(database, "ser", []int64{c, a, other}); err != nil {
 		t.Fatal(err)
 	}
 
-	members, err := CollectionMembers(database, "Ser", RankCeiling{}, 100, 0)
+	members, err := collections.CollectionMembers(database, "Ser", item.RankCeiling{}, 100, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -466,16 +468,16 @@ func TestReorderCollection_KeepsTheOrderOfAMissingMember(t *testing.T) {
 	gone := insertImage(t, database, true)
 	for i, id := range []int64{a, b, gone} {
 		pos := i + 1
-		if err := AddCollectionMembership(database, id, "Ser", &pos); err != nil {
+		if err := collections.AddCollectionMembership(database, id, "Ser", &pos); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	hidden, err := CollectionHiddenOrderedIDs(database, "Ser", RankCeiling{})
+	hidden, err := collections.CollectionHiddenOrderedIDs(database, "Ser", item.RankCeiling{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ReorderCollection(database, "Ser", append([]int64{b, a}, hidden...)); err != nil {
+	if err := collections.ReorderCollection(database, "Ser", append([]int64{b, a}, hidden...)); err != nil {
 		t.Fatal(err)
 	}
 	if pos := positionOf(t, database, gone, "Ser"); pos.Int64 != 3 {
@@ -500,7 +502,7 @@ func TestSortCollectionByFilename_OrdersAMissingMemberToo(t *testing.T) {
 	b := insertNamed("b.png", 0)
 	a := insertNamed("a.png", 1)
 
-	if err := SortCollectionByFilename(database, "Ser"); err != nil {
+	if err := collections.SortCollectionByFilename(database, "Ser"); err != nil {
 		t.Fatal(err)
 	}
 	if pa, pb := positionOf(t, database, a, "Ser"), positionOf(t, database, b, "Ser"); pa.Int64 != 1 || pb.Int64 != 2 {
@@ -526,11 +528,11 @@ func TestSortCollectionByFilename(t *testing.T) {
 	i2 := insertNamed("2.png")
 	i1 := insertNamed("1.png")
 
-	if err := SortCollectionByFilename(database, "Ser"); err != nil {
+	if err := collections.SortCollectionByFilename(database, "Ser"); err != nil {
 		t.Fatal(err)
 	}
 
-	members, err := CollectionMembers(database, "Ser", RankCeiling{}, 100, 0)
+	members, err := collections.CollectionMembers(database, "Ser", item.RankCeiling{}, 100, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +604,7 @@ func TestCollectionCountsTriggers(t *testing.T) {
 		t.Errorf("Renamed after relabel = %d, want 1", got)
 	}
 
-	if err := RemoveCollectionMembership(database, b, "Renamed"); err != nil {
+	if err := collections.RemoveCollectionMembership(database, b, "Renamed"); err != nil {
 		t.Fatal(err)
 	}
 	if got := count("Renamed"); got != 0 {
@@ -656,16 +658,16 @@ func orderedMembers(t *testing.T, database *db.DB, name string, n int) []int64 {
 	for i := range ids {
 		ids[i] = insertImage(t, database, false)
 		pos := 2 * (i + 1)
-		if err := AddCollectionMembership(database, ids[i], name, &pos); err != nil {
+		if err := collections.AddCollectionMembership(database, ids[i], name, &pos); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return ids
 }
 
-func soleNav(t *testing.T, database *db.DB, imageID int64, ceiling RankCeiling) CollectionNav {
+func soleNav(t *testing.T, database *db.DB, imageID int64, ceiling item.RankCeiling) collections.CollectionNav {
 	t.Helper()
-	navs, err := CollectionNavs(database, imageID, ceiling, 6)
+	navs, err := collections.CollectionNavs(database, imageID, ceiling, 6)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -675,7 +677,7 @@ func soleNav(t *testing.T, database *db.DB, imageID int64, ceiling RankCeiling) 
 	return navs[0]
 }
 
-func windowIDs(nav CollectionNav) []int64 {
+func windowIDs(nav collections.CollectionNav) []int64 {
 	ids := make([]int64, len(nav.Window))
 	for i, s := range nav.Window {
 		ids[i] = s.ID
@@ -683,7 +685,7 @@ func windowIDs(nav CollectionNav) []int64 {
 	return ids
 }
 
-func neighbours(nav CollectionNav, self int64) (prev, next int64) {
+func neighbours(nav collections.CollectionNav, self int64) (prev, next int64) {
 	at := slices.Index(windowIDs(nav), self)
 	if at > 0 {
 		prev = nav.Window[at-1].ID
@@ -709,7 +711,7 @@ func TestCollectionNavs_WindowFollowsTheImage(t *testing.T) {
 		{9, ids[4:10], ids[8], 0},
 	}
 	for _, c := range cases {
-		nav := soleNav(t, database, ids[c.at], RankCeiling{})
+		nav := soleNav(t, database, ids[c.at], item.RankCeiling{})
 		if nav.Rank != c.at+1 || nav.Total != 10 {
 			t.Errorf("at %d: rank %d / %d, want %d / 10", c.at, nav.Rank, nav.Total, c.at+1)
 		}
@@ -720,7 +722,7 @@ func TestCollectionNavs_WindowFollowsTheImage(t *testing.T) {
 			t.Errorf("at %d: prev %d next %d, want %d %d", c.at, prev, next, c.prev, c.next)
 		}
 	}
-	if nav := soleNav(t, database, ids[4], RankCeiling{}); nav.Window[2].Order == nil || *nav.Window[2].Order != 10 {
+	if nav := soleNav(t, database, ids[4], item.RankCeiling{}); nav.Window[2].Order == nil || *nav.Window[2].Order != 10 {
 		t.Errorf("window keeps the stored position: got %v, want 10", nav.Window[2].Order)
 	}
 }
@@ -736,11 +738,11 @@ func TestCollectionNavs_UnnumberedMembersComeLast(t *testing.T) {
 		id  int64
 		pos *int
 	}{{a, nil}, {b, &five}, {c, nil}, {d, &one}} {
-		if err := AddCollectionMembership(database, m.id, "Saga", m.pos); err != nil {
+		if err := collections.AddCollectionMembership(database, m.id, "Saga", m.pos); err != nil {
 			t.Fatal(err)
 		}
 	}
-	nav := soleNav(t, database, a, RankCeiling{})
+	nav := soleNav(t, database, a, item.RankCeiling{})
 	if nav.Rank != 3 {
 		t.Errorf("rank %d, want 3", nav.Rank)
 	}
@@ -755,7 +757,7 @@ func TestCollectionNavs_SkipsMissingAndOverCeilingMembers(t *testing.T) {
 	mustExec(t, database.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, ids[1])
 	tagImage(t, database, ids[3], ratingTagID(t, database, "explicit"))
 
-	nav := soleNav(t, database, ids[2], RankCeiling{})
+	nav := soleNav(t, database, ids[2], item.RankCeiling{})
 	if got := windowIDs(nav); nav.Rank != 2 || nav.Total != 4 || !slices.Equal(got, []int64{ids[0], ids[2], ids[3], ids[4]}) {
 		t.Errorf("no ceiling: rank %d / %d window %v", nav.Rank, nav.Total, got)
 	}
@@ -784,11 +786,11 @@ func TestCollectionNavs_OneNavPerMembershipInMembershipOrder(t *testing.T) {
 		name string
 		pos  *int
 	}{{self, "Alpha", &two}, {self, "Beta", &one}, {other, "Alpha", &one}} {
-		if err := AddCollectionMembership(database, m.id, m.name, m.pos); err != nil {
+		if err := collections.AddCollectionMembership(database, m.id, m.name, m.pos); err != nil {
 			t.Fatal(err)
 		}
 	}
-	navs, err := CollectionNavs(database, self, RankCeiling{}, 6)
+	navs, err := collections.CollectionNavs(database, self, item.RankCeiling{}, 6)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -837,24 +839,24 @@ func TestCollectionMemberWalksDriveFromTheLabel(t *testing.T) {
 	injectStat1(t, database, largeLibraryStat1)
 	planned, rec := recordPlans(t, database, path)
 
-	for _, ceiling := range []RankCeiling{{}, questionableCeiling} {
-		if _, err := CountCollections(planned, "", ceiling); err != nil {
+	for _, ceiling := range []item.RankCeiling{{}, questionableCeiling} {
+		if _, err := collections.CountCollections(planned, "", ceiling); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := CollectionSamples(planned, []string{"naruto"}, 4, ceiling); err != nil {
+		if _, err := collections.CollectionSamples(planned, []string{"naruto"}, 4, ceiling); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := CollectionNavs(planned, first+10, ceiling, 5); err != nil {
+		if _, err := collections.CollectionNavs(planned, first+10, ceiling, 5); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := CollectionHiddenOrderedIDs(planned, "naruto", ceiling); err != nil {
+		if _, err := collections.CollectionHiddenOrderedIDs(planned, "naruto", ceiling); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := CollectionCBZMembers(planned, "naruto"); err != nil {
 		t.Fatal(err)
 	}
-	if err := SortCollectionByFilename(planned, "naruto"); err != nil {
+	if err := collections.SortCollectionByFilename(planned, "naruto"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -307,8 +308,8 @@ func TestSetupFormNamesTheDefaultGallery(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) {
 		c.Server.BindAddress = "127.0.0.1:8455"
 		c.SetupDone = false
-		db, th := c.DerivePaths("second")
-		c.Galleries = append(c.Galleries, config.Gallery{Name: "second", GalleryPath: second, DBPath: db, ThumbnailsPath: th})
+		db, th := c.Paths.DerivePaths("second")
+		c.Galleries = append(c.Galleries, config.Gallery{GalleryEntry: gallery.GalleryEntry{Name: "second", GalleryPath: second, DBPath: db, ThumbnailsPath: th}})
 		c.DefaultGallery = "second"
 	})
 	srv.Desktop = true

@@ -212,7 +212,7 @@
   {{template "partials/external_edit_dialog_head.html" dict "Stem" "annotation" "Action" "annotations/set" "ImageID" .Image.ID}}
       <input type="hidden" id="annotation-id" name="id" value="">
       <p class="dlg-title"><span id="annotation-dialog-title">Add an annotation</span>{{template "webui/dialog_x"}}</p>
-      <p class="field-hint">Position and size in original-image pixels{{if .Image.Width}} (image is {{deref .Image.Width}} × {{deref .Image.Height}}){{end}}.</p>
+      <p class="field-hint">Position and size in original-image pixels{{if .Image.Ext.Width}} (image is {{deref .Image.Ext.Width}} × {{deref .Image.Ext.Height}}){{end}}.</p>
       <div class="field">
         <label>x, y, width, height</label>
         <div class="annotation-coord-row">
@@ -766,18 +766,18 @@
               {{if .MisnamedExt}}
                 <span class="field-hint" title="The contents are {{.Image.FileType}}; the file is named {{.MisnamedExt}}">(named {{.MisnamedExt}})</span>
               {{end}}
-              {{if and .Image.SourceType (ne .Image.SourceType "none")}}
+              {{if and .Image.Ext.SourceType (ne .Image.Ext.SourceType "none")}}
                 <span class="source-badge">AI</span>
-                {{if eq .Image.SourceType "a1111,comfyui"}}
+                {{if eq .Image.Ext.SourceType "a1111,comfyui"}}
                   <span class="source-badge source-badge-sub">a1111</span>
                   <span class="source-badge source-badge-sub">comfyui</span>
                 {{else}}
-                  <span class="source-badge source-badge-sub">{{.Image.SourceType}}</span>
+                  <span class="source-badge source-badge-sub">{{.Image.Ext.SourceType}}</span>
                 {{end}}
               {{end}}
             </td></tr>
-            {{if .Image.Width}}
-            <tr><th>Resolution</th><td>{{deref .Image.Width}} × {{deref .Image.Height}}</td></tr>
+            {{if .Image.Ext.Width}}
+            <tr><th>Resolution</th><td>{{deref .Image.Ext.Width}} × {{deref .Image.Ext.Height}}</td></tr>
             {{end}}
             {{if .Image.DurationSec}}
             <tr><th>Duration</th><td>{{printf "%.1f" (deref64f .Image.DurationSec)}} s</td></tr>
@@ -801,8 +801,8 @@
             <tr><th>Preview</th><td class="meta-prose"><span class="field-hint">none{{with .PreviewNote}} - {{.}}{{end}}</span></td></tr>
             {{end}}
             <tr><th>pHash</th><td>
-              {{if .Image.Phash}}
-                {{$hex := phashHex .Image.Phash}}
+              {{if .Image.Ext.Phash}}
+                {{$hex := phashHex .Image.Ext.Phash}}
                 <button type="button" class="mono-small sha-copyable" data-copy="{{$hex}}" title="Click to copy">{{$hex}}</button>
                 <a href="/?q=phash:{{$hex}}~{{.PhashDistance}}" class="btn-link-accent" title="Find images that look almost the same">[search near-duplicates]</a>
                 <span class="copy-flash" hidden>copied</span>
@@ -820,8 +820,8 @@
             {{if and .IsManga .Image.PageCount}}
             <tr><th>Pages</th><td>{{deref .Image.PageCount}}</td></tr>
             {{end}}
-            {{if .Image.AutoTaggedAt}}
-            <tr><th>Auto-tagged</th><td>{{localTimePtr .Image.AutoTaggedAt}}</td></tr>
+            {{if .Image.Ext.AutoTaggedAt}}
+            <tr><th>Auto-tagged</th><td>{{localTimePtr .Image.Ext.AutoTaggedAt}}</td></tr>
             {{end}}
             {{if and .Image.IsMissing .LeftOut}}
             <tr><th>Status</th><td class="text-warning">⚠ Left out: {{.LeftOut}}</td></tr>

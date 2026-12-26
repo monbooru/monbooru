@@ -11,9 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
 )
@@ -22,7 +21,7 @@ import (
 const maxTagDepth = 3
 
 type tagSidebarRow struct {
-	models.ImageTag
+	tags.ImageTag
 	Depth      int
 	Marker     string
 	MarkerKind string
@@ -105,7 +104,7 @@ func (p viewPref) resolve(w http.ResponseWriter, r *http.Request, param string) 
 	return mode
 }
 
-func (s *Server) buildTagSidebar(imageID int64, mode, impliedMode string, imageTags []models.ImageTag) tagSidebar {
+func (s *Server) buildTagSidebar(imageID int64, mode, impliedMode string, imageTags []tags.ImageTag) tagSidebar {
 	sb := tagSidebar{ImageID: imageID, Mode: mode, Implied: impliedMode}
 	if len(imageTags) == 0 {
 		return sb
@@ -142,11 +141,11 @@ func (s *Server) buildTagSidebar(imageID int64, mode, impliedMode string, imageT
 }
 
 // A tag several sources vouch for lists under each, so its xN marker goes.
-func groupTagRowsBySource(imageID int64, imageTags []models.ImageTag,
+func groupTagRowsBySource(imageID int64, imageTags []tags.ImageTag,
 	rows map[int64]tagSidebarRow, implied map[int64][]int64,
 	ledger map[int64][]tags.TagSource, taggerNames []string) []tagSidebarSection {
 
-	byLabel := map[string][]models.ImageTag{}
+	byLabel := map[string][]tags.ImageTag{}
 	shared := map[string]int{}
 	for _, t := range imageTags {
 		if t.IsImplied {
@@ -229,7 +228,7 @@ func nameHint(name, aliases string) string {
 	return name + "\naliases: " + aliases
 }
 
-func rowSource(t models.ImageTag) string {
+func rowSource(t tags.ImageTag) string {
 	switch {
 	case t.IsImplied:
 		return "implied"
@@ -254,7 +253,7 @@ func annotateTagRow(r *tagSidebarRow, sources []tags.TagSource, taggerNames []st
 	}
 }
 
-func autoOnly(t models.ImageTag, sources []tags.TagSource, taggerNames []string) bool {
+func autoOnly(t tags.ImageTag, sources []tags.TagSource, taggerNames []string) bool {
 	return t.IsAuto && !slices.ContainsFunc(sources, func(src tags.TagSource) bool { return !slices.Contains(taggerNames, src.Source) })
 }
 
@@ -276,10 +275,10 @@ func sourceHint(sources []tags.TagSource, taggerName string, confidence *float64
 
 // own lists each implied row in its own category, naming the parents that
 // imply it, instead of nesting it under them.
-func groupTagRowsByCategory(imageID int64, imageTags []models.ImageTag,
+func groupTagRowsByCategory(imageID int64, imageTags []tags.ImageTag,
 	rows map[int64]tagSidebarRow, implied map[int64][]int64, own bool) []tagSidebarSection {
 
-	tops := make([]models.ImageTag, 0, len(imageTags))
+	tops := make([]tags.ImageTag, 0, len(imageTags))
 	for _, t := range imageTags {
 		if !t.IsImplied {
 			tops = append(tops, t)
@@ -336,9 +335,9 @@ func groupTagRowsByCategory(imageID int64, imageTags []models.ImageTag,
 }
 
 // Each grouping must list these, or the tag is on the image but not the page.
-func orphanedImplied(imageTags []models.ImageTag, implied map[int64][]int64) []models.ImageTag {
+func orphanedImplied(imageTags []tags.ImageTag, implied map[int64][]int64) []tags.ImageTag {
 	justified := tags.JustifiedImplied(imageTags, implied)
-	var out []models.ImageTag
+	var out []tags.ImageTag
 	for _, t := range imageTags {
 		if t.IsImplied && !justified[t.TagID] {
 			out = append(out, t)
@@ -355,7 +354,7 @@ func impliedParents(rows map[int64]tagSidebarRow, implied map[int64][]int64) map
 		}
 	}
 	for _, names := range out {
-		sort.Slice(names, func(i, j int) bool { return gallery.NaturalLess(strings.ToLower(names[i]), strings.ToLower(names[j])) })
+		sort.Slice(names, func(i, j int) bool { return item.NaturalLess(strings.ToLower(names[i]), strings.ToLower(names[j])) })
 	}
 	return out
 }
@@ -377,7 +376,7 @@ func nestImplied(out []tagSidebarRow, parentID int64, depth int,
 	return out
 }
 
-func sortForDisplay(list []models.ImageTag) {
+func sortForDisplay(list []tags.ImageTag) {
 	sort.SliceStable(list, func(i, j int) bool {
 		if pi, pj := list[i].CategoryPosition, list[j].CategoryPosition; pi != pj {
 			return pi < pj
@@ -385,11 +384,11 @@ func sortForDisplay(list []models.ImageTag) {
 		if list[i].Category != list[j].Category {
 			return list[i].Category < list[j].Category
 		}
-		return gallery.NaturalLess(strings.ToLower(list[i].TagName), strings.ToLower(list[j].TagName))
+		return item.NaturalLess(strings.ToLower(list[i].TagName), strings.ToLower(list[j].TagName))
 	})
 }
 
-func (s *Server) aliasNames(imageTags []models.ImageTag) map[int64]string {
+func (s *Server) aliasNames(imageTags []tags.ImageTag) map[int64]string {
 	ids := make([]int64, 0, len(imageTags))
 	for _, t := range imageTags {
 		if !t.IsImplied {
@@ -416,7 +415,7 @@ func (s *Server) aliasNames(imageTags []models.ImageTag) map[int64]string {
 	return out
 }
 
-func (s *Server) impliedUnder(imageTags []models.ImageTag) map[int64][]int64 {
+func (s *Server) impliedUnder(imageTags []tags.ImageTag) map[int64][]int64 {
 	onImage := make(map[int64]bool, len(imageTags))
 	ids := make([]int64, 0, len(imageTags))
 	for _, t := range imageTags {

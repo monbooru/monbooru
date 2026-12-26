@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monwire/loader"
 )
 
-func seedLookupImage(t *testing.T, cx *library.Gallery, id int64) {
+func seedLookupImage(t *testing.T, cx *gallery.Gallery, id int64) {
 	t.Helper()
 	mustExec(t, cx.DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, '/g/a.png', 'png', 1)`, id, strings.Repeat("a", 63)+string(rune('0'+id)))
 }
@@ -163,14 +163,14 @@ func TestReconcileAllLookupsResolvesStaleRowsWhileTheLinkIsUp(t *testing.T) {
 	}
 
 	paused.Store(true)
-	l.ReconcileAll([]*library.Gallery{cx})
+	l.ReconcileAll([]*gallery.Gallery{cx})
 	rows, _ := lookup.ForImage(cx.DB, 1)
 	if row := rows[loader.LookupBooru]; row.QueuedAt.IsZero() {
 		t.Fatalf("row = %+v, want it left in flight while the link is paused", row)
 	}
 
 	paused.Store(false)
-	l.ReconcileAll([]*library.Gallery{cx})
+	l.ReconcileAll([]*gallery.Gallery{cx})
 	rows, _ = lookup.ForImage(cx.DB, 1)
 	if row := rows[loader.LookupBooru]; !row.QueuedAt.IsZero() || row.LastResult != lookup.ResultHit {
 		t.Errorf("row = %+v, want the enriched job recorded as a hit", row)

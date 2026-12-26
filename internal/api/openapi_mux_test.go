@@ -164,7 +164,7 @@ func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 	}
 
 	friendly := map[int]bool{}
-	rel, err := parser.ParseFile(fset, "../relations/service.go", nil, 0)
+	rel, err := parser.ParseFile(fset, "../core/relations/service.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

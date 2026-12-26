@@ -8,8 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
 )
@@ -22,7 +21,7 @@ type categoryResponse struct {
 	Position  int    `json:"position"`
 }
 
-func toCategoryResponse(c models.TagCategory) categoryResponse {
+func toCategoryResponse(c tags.TagCategory) categoryResponse {
 	return categoryResponse{ID: c.ID, Name: c.Name, Color: c.Color, IsBuiltin: c.IsBuiltin, Position: c.Position}
 }
 

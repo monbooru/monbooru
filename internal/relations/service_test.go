@@ -9,11 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
-func onImagesDelete(t *testing.T, database *db.DB, svc *Service, ids []int64) {
+func onImagesDelete(t *testing.T, database *db.DB, svc *relations.Service, ids []int64) {
 	t.Helper()
 	if err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
 		return svc.OnImagesDeleteTx(tx, ids)
@@ -22,7 +23,7 @@ func onImagesDelete(t *testing.T, database *db.DB, svc *Service, ids []int64) {
 	}
 }
 
-func setupTestDB(t *testing.T) (*db.DB, *Service) {
+func setupTestDB(t *testing.T) (*db.DB, *relations.Service) {
 	t.Helper()
 	dir := t.TempDir()
 	database, err := db.Open(dir + "/test.db")
@@ -33,7 +34,7 @@ func setupTestDB(t *testing.T) (*db.DB, *Service) {
 		t.Fatalf("Bootstrap: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	return database, New(database, tags.New(database, nil), nil)
+	return database, relations.New(database, tags.New(database, nil), nil)
 }
 
 func insertImage(t *testing.T, database *db.DB, sha string, fileSize int64) int64 {
@@ -93,7 +94,7 @@ func dupGroupSize(t *testing.T, database *db.DB, groupID int64) int {
 func TestAddDuplicateSelf(t *testing.T) {
 	database, svc := setupTestDB(t)
 	a := insertImage(t, database, "a", 100)
-	if err := svc.AddDuplicate(a, a); !errors.Is(err, ErrSelfRelation) {
+	if err := svc.AddDuplicate(a, a); !errors.Is(err, relations.ErrSelfRelation) {
 		t.Fatalf("AddDuplicate(self) = %v, want ErrSelfRelation", err)
 	}
 }
@@ -211,7 +212,7 @@ func TestAddDuplicateConflictsWithVersion(t *testing.T) {
 	a := insertImage(t, database, "a", 100)
 	b := insertImage(t, database, "b", 200)
 	mustAddVersionEdge(t, svc, a, b)
-	if err := svc.AddDuplicate(a, b); !errors.Is(err, ErrRelationConflict) {
+	if err := svc.AddDuplicate(a, b); !errors.Is(err, relations.ErrRelationConflict) {
 		t.Fatalf("AddDuplicate after version: got %v, want ErrRelationConflict", err)
 	}
 }
@@ -219,10 +220,10 @@ func TestAddDuplicateConflictsWithVersion(t *testing.T) {
 func TestAddRefusesPairsOnOneChainPath(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		link func(svc *Service, parent, child int64) error
+		link func(svc *relations.Service, parent, child int64) error
 	}{
-		{"derivative", func(svc *Service, parent, child int64) error { return svc.AddDerivativeEdge(parent, child) }},
-		{"version", func(svc *Service, parent, child int64) error { return svc.AddVersionEdge(parent, child) }},
+		{"derivative", func(svc *relations.Service, parent, child int64) error { return svc.AddDerivativeEdge(parent, child) }},
+		{"version", func(svc *relations.Service, parent, child int64) error { return svc.AddVersionEdge(parent, child) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database, svc := setupTestDB(t)
@@ -235,10 +236,10 @@ func TestAddRefusesPairsOnOneChainPath(t *testing.T) {
 			if err := tc.link(svc, b, c); err != nil {
 				t.Fatalf("link b-c: %v", err)
 			}
-			if err := svc.AddNotRelated(a, c); !errors.Is(err, ErrIndirectRelation) {
+			if err := svc.AddNotRelated(a, c); !errors.Is(err, relations.ErrIndirectRelation) {
 				t.Fatalf("AddNotRelated(a, c): got %v, want ErrIndirectRelation", err)
 			}
-			if err := svc.AddDuplicate(a, c); !errors.Is(err, ErrIndirectRelation) {
+			if err := svc.AddDuplicate(a, c); !errors.Is(err, relations.ErrIndirectRelation) {
 				t.Fatalf("AddDuplicate(a, c): got %v, want ErrIndirectRelation", err)
 			}
 			n := countRows(t, database, "not_related_pairs")
@@ -252,12 +253,12 @@ func TestAddRefusesPairsOnOneChainPath(t *testing.T) {
 func TestAddEdgeSweepsThePairsItAnswers(t *testing.T) {
 	queue := func(t *testing.T, database *db.DB, a, b int64) {
 		t.Helper()
-		lo, hi := canonicalPair(a, b)
-		mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at) VALUES (?, ?, 3, ?)`, lo, hi, nowISO())
+		lo, hi := relations.CanonicalPair(a, b)
+		mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at) VALUES (?, ?, 3, ?)`, lo, hi, relations.NowISO())
 	}
 	queued := func(t *testing.T, database *db.DB, a, b int64) bool {
 		t.Helper()
-		lo, hi := canonicalPair(a, b)
+		lo, hi := relations.CanonicalPair(a, b)
 		n := countRows(t, database, "potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?", lo, hi)
 		return n > 0
 	}
@@ -285,13 +286,13 @@ func TestAddEdgeSweepsThePairsItAnswers(t *testing.T) {
 func TestMergeGroupsSweepsThePairsItAnswers(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		add   func(*testing.T, *Service, int64, int64)
+		add   func(*testing.T, *relations.Service, int64, int64)
 		table string
-		merge func(*Service, []int64) error
+		merge func(*relations.Service, []int64) error
 	}{
 		{"duplicate", mustAddDuplicate, "dup_group_members",
-			func(svc *Service, ids []int64) error { return svc.MergeDupGroups(ids, 0) }},
-		{"alternate", mustAddAlternate, "alt_group_members", (*Service).MergeAltGroups},
+			func(svc *relations.Service, ids []int64) error { return svc.MergeDupGroups(ids, 0) }},
+		{"alternate", mustAddAlternate, "alt_group_members", (*relations.Service).MergeAltGroups},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database, svc := setupTestDB(t)
@@ -303,7 +304,7 @@ func TestMergeGroupsSweepsThePairsItAnswers(t *testing.T) {
 			tc.add(t, svc, a, b)
 			tc.add(t, svc, c, d)
 			for _, pair := range [][2]int64{{a, c}, {b, d}, {a, outside}} {
-				mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at) VALUES (?, ?, 3, ?)`, pair[0], pair[1], nowISO())
+				mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at) VALUES (?, ?, 3, ?)`, pair[0], pair[1], relations.NowISO())
 			}
 			groups, err := db.QueryIDs(database.Read, `SELECT DISTINCT group_id FROM `+tc.table)
 			if err != nil {
@@ -340,7 +341,7 @@ func TestAddAlternateConflictsWithDuplicate(t *testing.T) {
 	a := insertImage(t, database, "a", 100)
 	b := insertImage(t, database, "b", 200)
 	mustAddDuplicate(t, svc, a, b)
-	if err := svc.AddAlternate(a, b); !errors.Is(err, ErrRelationConflict) {
+	if err := svc.AddAlternate(a, b); !errors.Is(err, relations.ErrRelationConflict) {
 		t.Fatalf("AddAlternate after duplicate: got %v, want ErrRelationConflict", err)
 	}
 }
@@ -351,7 +352,7 @@ func TestAddVersionEdgeRefusesSecondParent(t *testing.T) {
 	parent2 := insertImage(t, database, "p2", 100)
 	child := insertImage(t, database, "c", 100)
 	mustAddVersionEdge(t, svc, parent1, child)
-	if err := svc.AddVersionEdge(parent2, child); !errors.Is(err, ErrVersionExists) {
+	if err := svc.AddVersionEdge(parent2, child); !errors.Is(err, relations.ErrVersionExists) {
 		t.Fatalf("second parent: got %v, want ErrVersionExists", err)
 	}
 }
@@ -362,7 +363,7 @@ func TestAddVersionEdgeRefusesSecondChild(t *testing.T) {
 	c1 := insertImage(t, database, "c1", 100)
 	c2 := insertImage(t, database, "c2", 100)
 	mustAddVersionEdge(t, svc, parent, c1)
-	if err := svc.AddVersionEdge(parent, c2); !errors.Is(err, ErrVersionExists) {
+	if err := svc.AddVersionEdge(parent, c2); !errors.Is(err, relations.ErrVersionExists) {
 		t.Fatalf("second child: got %v, want ErrVersionExists", err)
 	}
 }
@@ -378,14 +379,14 @@ func TestAddVersionEdgeAllowsSuccessiveChain(t *testing.T) {
 
 func TestAddVersionEdgeRejectsChainPastDepthCap(t *testing.T) {
 	database, svc := setupTestDB(t)
-	ids := make([]int64, MaxVersionChainDepth+2)
+	ids := make([]int64, relations.MaxVersionChainDepth+2)
 	for i := range ids {
 		ids[i] = insertImage(t, database, fmt.Sprintf("vd%02d", i), 100)
 	}
-	for i := 0; i < MaxVersionChainDepth; i++ {
+	for i := 0; i < relations.MaxVersionChainDepth; i++ {
 		mustAddVersionEdge(t, svc, ids[i], ids[i+1])
 	}
-	if err := svc.AddVersionEdge(ids[MaxVersionChainDepth], ids[MaxVersionChainDepth+1]); !errors.Is(err, ErrChainTooDeep) {
+	if err := svc.AddVersionEdge(ids[relations.MaxVersionChainDepth], ids[relations.MaxVersionChainDepth+1]); !errors.Is(err, relations.ErrChainTooDeep) {
 		t.Fatalf("edge past cap: got %v, want ErrChainTooDeep", err)
 	}
 }
@@ -404,21 +405,21 @@ func TestAddVersionEdgeRejectsJoiningChainsPastDepthCap(t *testing.T) {
 	}
 	a := build("ja", 9)
 	b := build("jb", 9)
-	if err := svc.AddVersionEdge(a[len(a)-1], b[0]); !errors.Is(err, ErrChainTooDeep) {
+	if err := svc.AddVersionEdge(a[len(a)-1], b[0]); !errors.Is(err, relations.ErrChainTooDeep) {
 		t.Fatalf("joining edge: got %v, want ErrChainTooDeep", err)
 	}
 }
 
 func TestAddDerivativeEdgeRejectsDepthPastCap(t *testing.T) {
 	database, svc := setupTestDB(t)
-	ids := make([]int64, MaxVersionChainDepth+2)
+	ids := make([]int64, relations.MaxVersionChainDepth+2)
 	for i := range ids {
 		ids[i] = insertImage(t, database, fmt.Sprintf("dd%02d", i), 100)
 	}
-	for i := 0; i < MaxVersionChainDepth; i++ {
+	for i := 0; i < relations.MaxVersionChainDepth; i++ {
 		mustAddDerivativeEdge(t, svc, ids[i], ids[i+1])
 	}
-	if err := svc.AddDerivativeEdge(ids[MaxVersionChainDepth], ids[MaxVersionChainDepth+1]); !errors.Is(err, ErrChainTooDeep) {
+	if err := svc.AddDerivativeEdge(ids[relations.MaxVersionChainDepth], ids[relations.MaxVersionChainDepth+1]); !errors.Is(err, relations.ErrChainTooDeep) {
 		t.Fatalf("edge past cap: got %v, want ErrChainTooDeep", err)
 	}
 }
@@ -458,7 +459,7 @@ func TestAddDerivativeEdge_OffAWideTree(t *testing.T) {
 	if err := svc.AddNotRelated(y, leafID(2)); err != nil {
 		t.Fatal(err)
 	}
-	var cross *CrossConflictError
+	var cross *relations.CrossConflictError
 	if err := svc.AddDerivativeEdge(y, src); !errors.As(err, &cross) {
 		t.Fatalf("AddDerivativeEdge over a not_related leaf = %v, want a CrossConflictError", err)
 	}
@@ -531,7 +532,7 @@ func TestAddDuplicateRefusesAJoinThatRelatesAnotherPairTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var cross *CrossConflictError
+	var cross *relations.CrossConflictError
 	if err := svc.AddDuplicate(y, z); !errors.As(err, &cross) {
 		t.Fatalf("AddDuplicate = %v, want a CrossConflictError", err)
 	}
@@ -552,7 +553,7 @@ func TestMergeDupGroupsRefusesAPairWithAnotherRelation(t *testing.T) {
 	g1, _ := dupGroupOf(t, database, a)
 	g2, _ := dupGroupOf(t, database, c)
 
-	var cross *CrossConflictError
+	var cross *relations.CrossConflictError
 	if err := svc.MergeDupGroups([]int64{g1.Int64, g2.Int64}, 0); !errors.As(err, &cross) {
 		t.Fatalf("MergeDupGroups = %v, want a CrossConflictError", err)
 	}
@@ -569,7 +570,7 @@ func TestAddVersionEdgeRefusesPuttingARelatedPairOnOnePath(t *testing.T) {
 	mustAddVersionEdge(t, svc, p, a)
 	mustAddAlternate(t, svc, p, c)
 
-	var cross *CrossConflictError
+	var cross *relations.CrossConflictError
 	if err := svc.AddVersionEdge(a, c); !errors.As(err, &cross) {
 		t.Fatalf("AddVersionEdge = %v, want a CrossConflictError", err)
 	}
@@ -584,14 +585,14 @@ func TestOverwriteRefusedKeepsTheOldRelation(t *testing.T) {
 	b := insertImage(t, database, "b", 100)
 
 	cur := a
-	for i := range MaxVersionChainDepth {
+	for i := range relations.MaxVersionChainDepth {
 		above := insertImage(t, database, fmt.Sprintf("above_%d", i), 100)
 		mustAddVersionEdge(t, svc, above, cur)
 		cur = above
 	}
 	mustAddAlternate(t, svc, a, b)
 
-	if err := svc.Overwrite("version", a, b); !errors.Is(err, ErrChainTooDeep) {
+	if err := svc.Overwrite("version", a, b); !errors.Is(err, relations.ErrChainTooDeep) {
 		t.Fatalf("Overwrite = %v, want ErrChainTooDeep", err)
 	}
 	if gA, gB := altGroupOf(t, database, a), altGroupOf(t, database, b); !gA.Valid || gA.Int64 != gB.Int64 {
@@ -606,7 +607,7 @@ func TestAddVersionEdgeRejectsCycle(t *testing.T) {
 	z := insertImage(t, database, "z", 100)
 	mustAddVersionEdge(t, svc, x, y)
 	mustAddVersionEdge(t, svc, y, z)
-	if err := svc.AddVersionEdge(z, x); !errors.Is(err, ErrVersionExists) {
+	if err := svc.AddVersionEdge(z, x); !errors.Is(err, relations.ErrVersionExists) {
 		t.Fatalf("z->x (cycle): got %v, want ErrVersionExists", err)
 	}
 }
@@ -682,7 +683,7 @@ func TestAddDerivativeEdgeAcrossADiamond(t *testing.T) {
 	} {
 		mustAddDerivativeEdge(t, svc, e.src, e.der)
 	}
-	if err := svc.AddDuplicate(top, bottom); !errors.Is(err, ErrIndirectRelation) {
+	if err := svc.AddDuplicate(top, bottom); !errors.Is(err, relations.ErrIndirectRelation) {
 		t.Fatalf("top/bottom: got %v, want ErrIndirectRelation", err)
 	}
 	if err := svc.DissolveDerivativeTree(bottom); err != nil {
@@ -700,7 +701,7 @@ func TestAddDerivativeEdgeRejectsCycle(t *testing.T) {
 	c := insertImage(t, database, "c", 100)
 	mustAddDerivativeEdge(t, svc, a, b)
 	mustAddDerivativeEdge(t, svc, b, c)
-	if err := svc.AddDerivativeEdge(c, a); !errors.Is(err, ErrDerivativeCycle) {
+	if err := svc.AddDerivativeEdge(c, a); !errors.Is(err, relations.ErrDerivativeCycle) {
 		t.Fatalf("c->a (cycle): got %v, want ErrDerivativeCycle", err)
 	}
 }
@@ -713,7 +714,7 @@ func TestAddDerivativeEdgeRejectsCycleThroughASecondSource(t *testing.T) {
 	for _, e := range []struct{ src, der int64 }{{a, mid}, {mid, b}} {
 		mustAddDerivativeEdge(t, svc, e.src, e.der)
 	}
-	if err := svc.AddDerivativeEdge(b, a); !errors.Is(err, ErrDerivativeCycle) {
+	if err := svc.AddDerivativeEdge(b, a); !errors.Is(err, relations.ErrDerivativeCycle) {
 		t.Fatalf("b->a (cycle): got %v, want ErrDerivativeCycle", err)
 	}
 }
@@ -732,7 +733,7 @@ func TestAddNotRelated(t *testing.T) {
 	if lo != a || hi != b {
 		t.Fatalf("not_related_pairs canonical = (%d, %d), want (%d, %d)", lo, hi, a, b)
 	}
-	if err := svc.AddDuplicate(a, b); !errors.Is(err, ErrRelationConflict) {
+	if err := svc.AddDuplicate(a, b); !errors.Is(err, relations.ErrRelationConflict) {
 		t.Fatalf("AddDuplicate after not_related: got %v, want ErrRelationConflict", err)
 	}
 }
@@ -986,7 +987,7 @@ func TestPromoteToOriginalNonMember(t *testing.T) {
 	c := insertImage(t, database, "c", 300)
 	mustAddDuplicate(t, svc, a, b)
 	gid, _ := dupGroupOf(t, database, a)
-	if err := svc.PromoteToOriginal(gid.Int64, c); !errors.Is(err, ErrNotInGroup) {
+	if err := svc.PromoteToOriginal(gid.Int64, c); !errors.Is(err, relations.ErrNotInGroup) {
 		t.Fatalf("Promote non-member: got %v, want ErrNotInGroup", err)
 	}
 }
@@ -1013,14 +1014,14 @@ func TestRemoveAltMember(t *testing.T) {
 func TestRemoveEdge(t *testing.T) {
 	for _, c := range []struct {
 		name, table string
-		add, remove func(svc *Service, a, b int64) error
+		add, remove func(svc *relations.Service, a, b int64) error
 	}{
 		{"version", "version_edges",
-			func(svc *Service, a, b int64) error { return svc.AddVersionEdge(a, b) },
-			func(svc *Service, a, b int64) error { return svc.RemoveVersionEdge(a, b) }},
+			func(svc *relations.Service, a, b int64) error { return svc.AddVersionEdge(a, b) },
+			func(svc *relations.Service, a, b int64) error { return svc.RemoveVersionEdge(a, b) }},
 		{"derivative", "derivative_edges",
-			func(svc *Service, a, b int64) error { return svc.AddDerivativeEdge(a, b) },
-			func(svc *Service, a, b int64) error { return svc.RemoveDerivativeEdge(a, b) }},
+			func(svc *relations.Service, a, b int64) error { return svc.AddDerivativeEdge(a, b) },
+			func(svc *relations.Service, a, b int64) error { return svc.RemoveDerivativeEdge(a, b) }},
 	} {
 		for _, swapped := range []bool{false, true} {
 			name := c.name
@@ -1063,7 +1064,7 @@ func TestReverseVersionEdgeMidChainRaisesTypedError(t *testing.T) {
 	mustAddVersionEdge(t, svc, b, c)
 
 	err := svc.ReverseVersionEdge(a, b)
-	if !errors.Is(err, ErrVersionExists) {
+	if !errors.Is(err, relations.ErrVersionExists) {
 		t.Fatalf("ReverseVersionEdge mid-chain expected ErrVersionExists, got %v", err)
 	}
 
@@ -1122,7 +1123,7 @@ func TestReverseDerivativeEdgeRefusesALoop(t *testing.T) {
 	for _, e := range []struct{ src, der int64 }{{a, b}, {a, mid}, {mid, b}} {
 		mustAddDerivativeEdge(t, svc, e.src, e.der)
 	}
-	if err := svc.ReverseDerivativeEdge(a, b); !errors.Is(err, ErrDerivativeCycle) {
+	if err := svc.ReverseDerivativeEdge(a, b); !errors.Is(err, relations.ErrDerivativeCycle) {
 		t.Fatalf("ReverseDerivativeEdge: got %v, want ErrDerivativeCycle", err)
 	}
 	if n := countRows(t, database, "derivative_edges"); n != 3 {
@@ -1143,7 +1144,7 @@ func TestReverseDerivativeEdgeRefusesACrossConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var cross *CrossConflictError
+	var cross *relations.CrossConflictError
 	if err := svc.ReverseDerivativeEdge(a, b); !errors.As(err, &cross) {
 		t.Fatalf("ReverseDerivativeEdge: got %v, want a CrossConflictError", err)
 	}
@@ -1845,44 +1846,44 @@ func queuedPairCount(t *testing.T, database *db.DB, a, b int64) int {
 	return n
 }
 
-func mustAddDuplicate(t *testing.T, svc *Service, a, b int64) {
+func mustAddDuplicate(t *testing.T, svc *relations.Service, a, b int64) {
 	t.Helper()
 	if err := svc.AddDuplicate(a, b); err != nil {
 		t.Fatalf("AddDuplicate(%d, %d): %v", a, b, err)
 	}
 }
 
-func mustAddAlternate(t *testing.T, svc *Service, a, b int64) {
+func mustAddAlternate(t *testing.T, svc *relations.Service, a, b int64) {
 	t.Helper()
 	if err := svc.AddAlternate(a, b); err != nil {
 		t.Fatalf("AddAlternate(%d, %d): %v", a, b, err)
 	}
 }
 
-func mustAddVersionEdge(t *testing.T, svc *Service, parent, child int64) {
+func mustAddVersionEdge(t *testing.T, svc *relations.Service, parent, child int64) {
 	t.Helper()
 	if err := svc.AddVersionEdge(parent, child); err != nil {
 		t.Fatalf("AddVersionEdge(%d -> %d): %v", parent, child, err)
 	}
 }
 
-func mustAddDerivativeEdge(t *testing.T, svc *Service, source, derivative int64) {
+func mustAddDerivativeEdge(t *testing.T, svc *relations.Service, source, derivative int64) {
 	t.Helper()
 	if err := svc.AddDerivativeEdge(source, derivative); err != nil {
 		t.Fatalf("AddDerivativeEdge(%d -> %d): %v", source, derivative, err)
 	}
 }
 
-func mustFindTagPairs(t *testing.T, ctx context.Context, database *db.DB, threshold float64, progress FindPairsProgress) int {
+func mustFindTagPairs(t *testing.T, ctx context.Context, database *db.DB, threshold float64, progress relations.FindPairsProgress) int {
 	t.Helper()
-	n, err := findTagPairs(ctx, database, visibleImages(t, database), threshold, progress)
+	n, err := relations.FindTagPairs(ctx, database, visibleImages(t, database), threshold, progress)
 	if err != nil {
 		t.Fatalf("findTagPairs: %v", err)
 	}
 	return n
 }
 
-func mustFindPairs(t *testing.T, ctx context.Context, database *db.DB, tree *BKTree, opts FindPairsOptions, progress FindPairsProgress) int {
+func mustFindPairs(t *testing.T, ctx context.Context, database *db.DB, tree *BKTree, opts relations.FindPairsOptions, progress relations.FindPairsProgress) int {
 	t.Helper()
 	n, err := FindPairs(ctx, database, tree, opts, progress)
 	if err != nil {

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire/loader"
 )

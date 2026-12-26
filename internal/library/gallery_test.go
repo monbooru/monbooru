@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monwire/booru"
 )
 
@@ -15,9 +16,9 @@ func TestIndexWorkflows_DropsCachedSearchesWhenDone(t *testing.T) {
 	id, _ := mustExec(t, cx.DB.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('s', ?, 'png', 1)`, filepath.Join(cx.GalleryPath, "a.png")).LastInsertId()
 	mustExec(t, cx.DB.Write, `INSERT INTO comfyui_metadata (image_id, raw_workflow) VALUES (?, ?)`, id, `{"1": {"class_type": "KSampler", "inputs": {}}}`)
 	q := search.Query{Cached: true, Text: "comfyui:KSampler", Sort: "newest", Order: "desc"}
-	cx.cache.Seed(q, []int64{id})
+	cx.Cache.Seed(q, []int64{id})
 
-	cx.indexWorkflows()
+	indexWorkflows(cx)
 
 	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if _, cached := search.PageOf(cx.Source(), q, id, 1); !cached {
@@ -31,12 +32,12 @@ func TestIndexWorkflows_DropsCachedSearchesWhenDone(t *testing.T) {
 
 func TestCeilingCached_StaleMapIsIgnored(t *testing.T) {
 	cx := openTestGallery(t)
-	ceiling := NewCeiling("general", cx)
-	before := cx.cacheGen.Load()
+	ceiling := gallery.NewCeiling("general", cx)
+	before := cx.CacheGen.Load()
 	seedRow(t, cx, "a.png", nil, false)
 	cx.InvalidateCaches()
 
-	storeByCeiling(&cx.inboxCountUnder, before, "general", 0)
+	gallery.StoreByCeiling(&cx.InboxUnder, before, "general", 0)
 
 	if n, err := cx.InboxCountUnder(ceiling); err != nil || n != 1 {
 		t.Fatalf("InboxCountUnder = (%d, %v), want (1, nil)", n, err)
@@ -63,7 +64,7 @@ func TestInboxCountUnder_MatchesTheCeilingSearch(t *testing.T) {
 	mustExec(t, cx.DB.Write, `UPDATE images SET is_inbox = 0 WHERE id = ?`, read)
 
 	for level, want := range map[string]int{"general": 2, "sensitive": 3, "questionable": 4} {
-		ceiling := NewCeiling(level, cx)
+		ceiling := gallery.NewCeiling(level, cx)
 		n, err := cx.InboxCountUnder(ceiling)
 		if err != nil {
 			t.Fatal(err)

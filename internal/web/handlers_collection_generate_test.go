@@ -8,7 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func TestSanitizeCollectionFilename(t *testing.T) {
@@ -122,7 +122,7 @@ func TestRunCollectionCBZ_FeedsABuiltBKTree(t *testing.T) {
 	}
 	tree := builtTree(t, srv)
 
-	if _, err := srv.runCollectionCBZ(context.Background(), cx, "set", "", gallery.Naming{}); err != nil {
+	if _, err := srv.runCollectionCBZ(context.Background(), cx, "set", "", files.Naming{}); err != nil {
 		t.Fatalf("generate: %v", err)
 	}
 	var archiveID int64

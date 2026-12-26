@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/app/shell"
@@ -136,7 +136,7 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 	var narrowed string
 	if ids := scope.ImageIDs; button.Media != "" && len(ids) > 0 {
 		all := len(ids)
-		ids = plugins.Fitting(ids, button.AppliesTo, func(ids []int64) (map[int64]string, error) { return gallery.FileTypes(s.db(), ids) })
+		ids = plugins.Fitting(ids, button.AppliesTo, func(ids []int64) (map[int64]string, error) { return files.FileTypes(s.db(), ids) })
 		if len(ids) == 0 {
 			relayRefused(w, "nothing selected that "+name+" handles")
 			return nil, false

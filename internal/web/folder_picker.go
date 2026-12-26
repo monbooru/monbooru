@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/api"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -55,7 +55,7 @@ func (s *Server) folderPicker(kind string) webui.FolderPicker {
 }
 
 // false once the request is answered.
-func (s *Server) folderPickerTree(w http.ResponseWriter, r *http.Request) (webui.FolderPicker, []gallery.FolderNode, bool) {
+func (s *Server) folderPickerTree(w http.ResponseWriter, r *http.Request) (webui.FolderPicker, []files.FolderNode, bool) {
 	p, ok := folderPickerKinds[r.URL.Query().Get("kind")]
 	if !ok {
 		http.NotFound(w, r)
@@ -82,7 +82,7 @@ func (s *Server) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	read := func(path string, page int) (webui.FolderPage, error) {
-		node := gallery.FindFolder(tree, path)
+		node := files.FindFolder(tree, path)
 		if node == nil {
 			return webui.FolderPage{}, errFolderGone
 		}
@@ -107,7 +107,7 @@ func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	found := gallery.SearchFolders(tree, r.FormValue(p.Name), wiresend.FolderSearchLimit)
+	found := files.SearchFolders(tree, r.FormValue(p.Name), wiresend.FolderSearchLimit)
 	rows := make([]webui.FolderRow, len(found))
 	for i, n := range found {
 		rows[i] = webui.FolderRowOf(folderEntry(api.FolderOf(n)), "")

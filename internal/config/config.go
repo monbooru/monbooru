@@ -8,15 +8,14 @@ import (
 	"maps"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/BurntSushi/toml"
-
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/pairing"
@@ -29,20 +28,20 @@ type Config struct {
 	DefaultGallery string `toml:"default_gallery"`
 	// SetupDone gates the desktop first-run wizard; a file without the
 	// key loads as true, so an upgrade skips it.
-	SetupDone bool              `toml:"setup_done"`
-	Galleries []Gallery         `toml:"galleries,omitempty"`
-	Server    ServerConfig      `toml:"server"`
-	Monloader MonloaderConfig   `toml:"monloader"`
-	Paths     PathsConfig       `toml:"paths"`
-	Gallery   GalleryConfig     `toml:"gallery"`
-	Tagger    TaggerConfig      `toml:"tagger"`
-	Auth      appconfig.Auth    `toml:"auth"`
-	UI        UIConfig          `toml:"ui"`
-	Log       appconfig.Log     `toml:"log"`
-	Schedule  ScheduleConfig    `toml:"schedule"`
-	Relations RelationsConfig   `toml:"relations"`
-	Desktop   appconfig.Desktop `toml:"desktop"`
-	API       APIConfig         `toml:"api"`
+	SetupDone bool                  `toml:"setup_done"`
+	Galleries []Gallery             `toml:"galleries,omitempty"`
+	Server    ServerConfig          `toml:"server"`
+	Monloader MonloaderConfig       `toml:"monloader"`
+	Paths     gallery.PathsConfig   `toml:"paths"`
+	Gallery   gallery.GalleryConfig `toml:"gallery"`
+	Tagger    TaggerConfig          `toml:"tagger"`
+	Auth      appconfig.Auth        `toml:"auth"`
+	UI        gallery.UIConfig      `toml:"ui"`
+	Log       appconfig.Log         `toml:"log"`
+	Schedule  ScheduleConfig        `toml:"schedule"`
+	Relations RelationsConfig       `toml:"relations"`
+	Desktop   appconfig.Desktop     `toml:"desktop"`
+	API       APIConfig             `toml:"api"`
 	// Omitted when empty: TOML refuses a hand-added [[plugin]] block once
 	// `plugin = []` is written.
 	Plugins []PluginConfig `toml:"plugin,omitempty"`
@@ -165,32 +164,6 @@ func (cfg *Config) FindPlugin(name string) *PluginConfig {
 	return &cfg.Plugins[i]
 }
 
-type PathsConfig struct {
-	DataPath  string `toml:"data_path"`
-	ModelPath string `toml:"model_path"`
-}
-
-type Gallery struct {
-	Name           string `toml:"name"`
-	GalleryPath    string `toml:"gallery_path"`
-	DBPath         string `toml:"-"`
-	ThumbnailsPath string `toml:"-"`
-	// Answers at its Danbooru compatible address; off until Settings turns
-	// it on.
-	Booru bool `toml:"booru,omitempty"`
-}
-
-type GalleryConfig struct {
-	WatchEnabled        bool   `toml:"watch_enabled"`
-	MaxFileSizeMB       int    `toml:"max_file_size_mb"`
-	DefaultUploadFolder string `toml:"default_upload_folder"`
-	DefaultUploadName   string `toml:"default_upload_name"`
-	RenameOnIngest      bool   `toml:"rename_on_ingest"`
-	AutoMetaTags        bool   `toml:"auto_meta_tags"`
-	// No omitempty: a saved `ignore = []` must not reload as the default list.
-	Ignore []string `toml:"ignore"`
-}
-
 type TaggerConfig struct {
 	// Read only to migrate old configs, and never written back.
 	UseCUDA           bool   `toml:"use_cuda,omitempty"`
@@ -288,42 +261,22 @@ func (t TaggerInstance) AppliesToGallery(name string) bool {
 
 var AllScopes = []string{monwire.ScopeRead, monwire.ScopeWrite, monwire.ScopeDelete}
 
-type UIConfig struct {
-	PageSize     int    `toml:"page_size"`
-	ThumbnailFit string `toml:"thumbnail_fit"`
-}
-
 type APIConfig struct {
 	// EventsRead is the day a client that is no plugin last read the event
 	// log, 2006-01-02: every type is logged until a week after.
 	EventsRead string `toml:"events_read,omitempty"`
 }
 
-// Off overrides every per-action flag without clearing them.
-const (
-	ScheduleAtTime        = "at_time"
-	ScheduleAtTimeCatchup = "at_time_catchup"
-	ScheduleOnStart       = "on_start"
-	ScheduleOff           = "off"
-)
-
-var ScheduleModes = []string{ScheduleAtTime, ScheduleAtTimeCatchup, ScheduleOnStart, ScheduleOff}
-
-func IsValidScheduleMode(v string) bool { return slices.Contains(ScheduleModes, v) }
-
 // Spelled as their [schedule] keys, which also key [schedule.galleries].
 const (
-	ActionSyncGallery       = "sync_gallery"
-	ActionRemoveOrphans     = "remove_orphans"
-	ActionRunAutoTaggers    = "run_auto_taggers"
-	ActionFindRelationPairs = "find_relation_pairs"
-	ActionLookupPTR         = "lookup_ptr"
-	ActionLookupBooru       = "lookup_booru"
+	ActionRunAutoTaggers = "run_auto_taggers"
+	ActionLookupPTR      = "lookup_ptr"
+	ActionLookupBooru    = "lookup_booru"
 )
 
 var ScheduleActions = []string{
-	ActionSyncGallery, ActionRemoveOrphans, ActionRunAutoTaggers,
-	ActionFindRelationPairs, ActionLookupPTR, ActionLookupBooru,
+	schedule.ActionSyncGallery, schedule.ActionRemoveOrphans, ActionRunAutoTaggers,
+	schedule.ActionFindRelationPairs, ActionLookupPTR, ActionLookupBooru,
 }
 
 type ScheduleConfig struct {
@@ -378,32 +331,42 @@ const LocalWorkerName = "local"
 // plugins'.
 func (cfg *Config) DropWorkerRefs(name string) {
 	for i := range cfg.Plugins {
-		cfg.Plugins[i].Workers = dropFrom(cfg.Plugins[i].Workers, name)
+		cfg.Plugins[i].Workers = gallery.DropFrom(cfg.Plugins[i].Workers, name)
 	}
 	o := cfg.Schedule.AutotagOptions()
 	if !slices.Contains(o.Workers, name) {
 		return
 	}
-	o.Workers = dropFrom(o.Workers, name)
+	o.Workers = gallery.DropFrom(o.Workers, name)
 	cfg.Schedule.SetAutotagOptions(o)
 }
 
-func (sc ScheduleConfig) EffectiveMode() string {
-	if IsValidScheduleMode(sc.Mode) {
-		return sc.Mode
+// Plan is what the daily pass reads of sc.
+func (sc ScheduleConfig) Plan() schedule.SchedulePlan {
+	actions := sc.Actions()
+	return schedule.SchedulePlan{
+		Time:      sc.Time,
+		Mode:      sc.Mode,
+		Actions:   actions,
+		On:        slices.DeleteFunc(slices.Clone(actions), func(a string) bool { return !sc.Enabled(a) }),
+		Plugins:   sc.Plugins,
+		Galleries: sc.Galleries,
 	}
-	return ScheduleAtTime
+}
+
+func (sc ScheduleConfig) EffectiveMode() string {
+	return schedule.SchedulePlan{Mode: sc.Mode}.EffectiveMode()
 }
 
 func (sc ScheduleConfig) Enabled(action string) bool {
 	switch action {
-	case ActionSyncGallery:
+	case schedule.ActionSyncGallery:
 		return sc.SyncGallery
-	case ActionRemoveOrphans:
+	case schedule.ActionRemoveOrphans:
 		return sc.RemoveOrphans
 	case ActionRunAutoTaggers:
 		return sc.RunAutoTaggers
-	case ActionFindRelationPairs:
+	case schedule.ActionFindRelationPairs:
 		return sc.FindRelationPairs
 	case ActionLookupPTR:
 		return sc.LookupPTR
@@ -415,11 +378,6 @@ func (sc ScheduleConfig) Enabled(action string) bool {
 
 // Actions are the built-in ones, then the plugins' that are ticked.
 func (sc ScheduleConfig) Actions() []string { return slices.Concat(ScheduleActions, sc.Plugins) }
-
-// PluginAction names a plugin's step among the schedule's actions.
-func PluginAction(name, slotID string) string { return name + "/" + slotID }
-
-var pluginActionRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}/[a-z][a-z0-9-]{0,31}$`)
 
 // KeepPluginActions drops a plugin's steps the keep func refuses, with their
 // gallery lists.
@@ -434,11 +392,7 @@ func (sc *ScheduleConfig) KeepPluginActions(name string, keep func(slotID string
 }
 
 func (sc ScheduleConfig) RunsOn(action, gallery string) bool {
-	if !sc.Enabled(action) {
-		return false
-	}
-	names, listed := sc.Galleries[action]
-	return !listed || slices.Contains(names, gallery)
+	return sc.Plan().RunsOn(action, gallery)
 }
 
 func (cfg *Config) MonloaderPaired() bool {
@@ -459,31 +413,26 @@ func (cfg *Config) LookupBackends(gallery string) []string {
 	return out
 }
 
-var defaultIgnore = []string{
-	"@eaDir", "#recycle", "#snapshot", "@Recycle", ".@__thumb", "$RECYCLE.BIN",
-	".Trash-*", ".Trashes", ".zfs", ".snapshots", ".stversions", ".thumbnails", "._*",
-}
-
 func Default() *Config {
 	return &Config{
 		DefaultGallery: "default",
-		Galleries: []Gallery{{
+		Galleries: []Gallery{{GalleryEntry: gallery.GalleryEntry{
 			Name:        "default",
 			GalleryPath: "/gallery",
-		}},
+		}}},
 		Server: ServerConfig{Server: appconfig.Server{
 			BindAddress: "127.0.0.1:" + monwire.PortMonbooru,
 			BaseURL:     "http://localhost:" + monwire.PortMonbooru,
 		}},
-		Paths: PathsConfig{
+		Paths: gallery.PathsConfig{
 			DataPath:  "/data",
 			ModelPath: "/models",
 		},
-		Gallery: GalleryConfig{
+		Gallery: gallery.GalleryConfig{
 			WatchEnabled:  true,
 			MaxFileSizeMB: 2048,
 			AutoMetaTags:  true,
-			Ignore:        slices.Clone(defaultIgnore),
+			Ignore:        slices.Clone(gallery.DefaultIgnore),
 		},
 		Tagger: TaggerConfig{
 			ExecutionProvider:       defaultExecutionProvider,
@@ -492,14 +441,14 @@ func Default() *Config {
 			Aggregation:             TaggerAggregationCfg{MinHitFraction: defaultMinHitFraction},
 		},
 		Auth: appconfig.DefaultAuth(),
-		UI: UIConfig{
-			PageSize:     defaultPageSize,
-			ThumbnailFit: defaultThumbnailFit,
+		UI: gallery.UIConfig{
+			PageSize:     gallery.DefaultPageSize,
+			ThumbnailFit: gallery.DefaultThumbnailFit,
 		},
 		Log: appconfig.DefaultLog(),
 		Schedule: ScheduleConfig{
-			Time:              defaultScheduleTime,
-			Mode:              ScheduleAtTime,
+			Time:              schedule.DefaultScheduleTime,
+			Mode:              schedule.ScheduleAtTime,
 			SyncGallery:       true,
 			RemoveOrphans:     true,
 			RunAutoTaggers:    false,
@@ -516,15 +465,6 @@ func Default() *Config {
 	}
 }
 
-var scheduleTimeRe = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
-
-func ValidateScheduleTime(v string) error {
-	if !scheduleTimeRe.MatchString(v) {
-		return fmt.Errorf("schedule.time %q must be HH:MM (00:00-23:59)", v)
-	}
-	return nil
-}
-
 var file appconfig.Loader[Config]
 
 // Set in init: Upgrade saves through it.
@@ -534,7 +474,7 @@ func init() {
 		Defaults: func(portable bool) *Config {
 			cfg := Default()
 			if portable {
-				portableDefaults(cfg)
+				gallery.PortableDefaults(&cfg.Paths, &cfg.Galleries[0].GalleryEntry)
 			}
 			return cfg
 		},
@@ -549,7 +489,7 @@ func init() {
 		Decoded: func(cfg *Config, _ toml.MetaData) {
 			if cfg.loaded.Base() != "" && len(cfg.Galleries) == 0 {
 				cfg.Galleries = Default().Galleries
-				cfg.Galleries[0].GalleryPath = portableGalleryDir
+				cfg.Galleries[0].GalleryPath = gallery.PortableGalleryDir
 			}
 			migrateTaggerProvider(cfg)
 		},
@@ -567,19 +507,6 @@ func upgrade(cfg *Config, path string) {
 	} else {
 		logx.Infof("config: local_worker = true written: the taggers now run on the local worker")
 	}
-}
-
-// Relative on purpose: a moved folder or a new drive letter must not
-// break them.
-const (
-	portableDataDir    = "data"
-	portableGalleryDir = "gallery"
-)
-
-func portableDefaults(cfg *Config) {
-	cfg.Paths.DataPath = portableDataDir
-	cfg.Paths.ModelPath = filepath.Join(portableDataDir, "models")
-	cfg.Galleries[0].GalleryPath = portableGalleryDir
 }
 
 func mapPaths(cfg *Config, f func(string) string) {
@@ -660,6 +587,23 @@ func (cfg *Config) Clone() *Config {
 // File reads and writes monbooru.toml.
 func File() *appconfig.Loader[Config] { return &file }
 
+// Gallery is a [[galleries]] entry: the library's part, and monbooru's.
+type Gallery struct {
+	gallery.GalleryEntry
+	// Answers at its Danbooru compatible address; off until Settings turns
+	// it on.
+	Booru bool `toml:"booru,omitempty"`
+}
+
+// Entries are the library's part of each gallery.
+func (cfg *Config) Entries() []gallery.GalleryEntry {
+	out := make([]gallery.GalleryEntry, len(cfg.Galleries))
+	for i, g := range cfg.Galleries {
+		out[i] = g.GalleryEntry
+	}
+	return out
+}
+
 func (cfg *Config) FindGallery(name string) *Gallery {
 	i := slices.IndexFunc(cfg.Galleries, func(g Gallery) bool { return g.Name == name })
 	if i < 0 {
@@ -669,11 +613,11 @@ func (cfg *Config) FindGallery(name string) *Gallery {
 }
 
 func (cfg *Config) RenameGalleryRefs(oldName, newName string) {
-	rename := func(names []string) []string { return renameIn(names, oldName, newName) }
+	rename := func(names []string) []string { return gallery.RenameIn(names, oldName, newName) }
 	for i := range cfg.Tagger.Taggers {
 		cfg.Tagger.Taggers[i].Galleries = rename(cfg.Tagger.Taggers[i].Galleries)
 	}
-	cfg.Schedule.Galleries = editLists(cfg.Schedule.Galleries, rename)
+	cfg.Schedule.Galleries = gallery.EditLists(cfg.Schedule.Galleries, rename)
 	for i := range cfg.Plugins {
 		p := &cfg.Plugins[i]
 		m, _ := p.Approved()
@@ -689,87 +633,11 @@ func (cfg *Config) RenameGalleryRefs(oldName, newName string) {
 // DropGalleryRefs leaves an emptied list empty, not nil, which would mean
 // every gallery.
 func (cfg *Config) DropGalleryRefs(name string) {
-	drop := func(names []string) []string { return dropFrom(names, name) }
+	drop := func(names []string) []string { return gallery.DropFrom(names, name) }
 	for i := range cfg.Tagger.Taggers {
 		cfg.Tagger.Taggers[i].Galleries = drop(cfg.Tagger.Taggers[i].Galleries)
 	}
-	cfg.Schedule.Galleries = editLists(cfg.Schedule.Galleries, drop)
-}
-
-func editLists(lists map[string][]string, edit func([]string) []string) map[string][]string {
-	if lists == nil {
-		return nil
-	}
-	out := make(map[string][]string, len(lists))
-	for key, names := range lists {
-		out[key] = edit(names)
-	}
-	return out
-}
-
-// renameIn and dropFrom return a new list: a config snapshot may still be
-// reading the old one.
-func renameIn(names []string, oldName, newName string) []string {
-	if !slices.Contains(names, oldName) {
-		return names
-	}
-	out := make([]string, 0, len(names))
-	for _, n := range names {
-		if n == oldName {
-			n = newName
-		}
-		if !slices.Contains(out, n) {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
-func dropFrom(names []string, name string) []string {
-	if !slices.Contains(names, name) {
-		return names
-	}
-	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == name })
-}
-
-func (cfg *Config) DerivePaths(name string) (dbPath, thumbnailsPath string) {
-	dir := filepath.Join(cfg.Paths.DataPath, name)
-	return filepath.Join(dir, "monbooru.db"), filepath.Join(dir, "thumbnails")
-}
-
-var folderNameRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-
-// ValidateFolderName guards a name that becomes a folder a removal deletes.
-func ValidateFolderName(kind, name string) error {
-	if name == "" {
-		return fmt.Errorf("%s name must not be empty", kind)
-	}
-	if !folderNameRe.MatchString(name) {
-		return fmt.Errorf("%s name %q must match [A-Za-z0-9_-]+", kind, name)
-	}
-	return nil
-}
-
-func ValidateGalleryName(name string) error { return ValidateFolderName("gallery", name) }
-
-// PluginDataDir is the folder of the data path where plugins keep their own.
-const PluginDataDir = "plugin-data"
-
-// ValidateNewGalleryName also refuses the name whose folder plugins keep
-// their data in: removing that gallery would take theirs.
-func ValidateNewGalleryName(name string) error {
-	if strings.EqualFold(name, PluginDataDir) {
-		return fmt.Errorf("gallery name %q is reserved", name)
-	}
-	return ValidateGalleryName(name)
-}
-
-func fillDerivedPaths(cfg *Config) {
-	for i := range cfg.Galleries {
-		db, th := cfg.DerivePaths(cfg.Galleries[i].Name)
-		cfg.Galleries[i].DBPath = db
-		cfg.Galleries[i].ThumbnailsPath = th
-	}
+	cfg.Schedule.Galleries = gallery.EditLists(cfg.Schedule.Galleries, drop)
 }
 
 func parseProvider(v string) (string, error) {
@@ -805,15 +673,8 @@ func applyEnvOverrides(e *appconfig.Env[Config]) {
 	appconfig.Var(e, "monloader.api_token", func(c *Config) *string { return &c.Monloader.APIToken }, appconfig.String)
 }
 
-// MaxPageSize stays well under SQLite's 32766-variable limit: a page binds
-// one SQL variable per row.
-const MaxPageSize = 1000
-
 const (
-	defaultScheduleTime       = "01:00"
 	defaultExecutionProvider  = "cpu"
-	defaultPageSize           = 40
-	defaultThumbnailFit       = "natural"
 	defaultTaggerParallel     = 4
 	defaultIdleReleaseMinutes = 15
 	defaultMinHitFraction     = 0.05
@@ -841,7 +702,7 @@ func validate(cfg *Config) error {
 	seen := map[string]bool{}
 	for i := range cfg.Galleries {
 		g := &cfg.Galleries[i]
-		if err := ValidateGalleryName(g.Name); err != nil {
+		if err := gallery.ValidateGalleryName(g.Name); err != nil {
 			return fmt.Errorf("invalid gallery: %w", err)
 		}
 		if seen[g.Name] {
@@ -862,10 +723,10 @@ func validate(cfg *Config) error {
 		cfg.DefaultGallery = cfg.Galleries[0].Name
 	}
 	if cfg.Schedule.Time == "" {
-		cfg.Schedule.Time = defaultScheduleTime
-	} else if err := ValidateScheduleTime(cfg.Schedule.Time); err != nil {
-		logx.Warnf("config: %v; using %s", err, defaultScheduleTime)
-		cfg.Schedule.Time = defaultScheduleTime
+		cfg.Schedule.Time = schedule.DefaultScheduleTime
+	} else if err := schedule.ValidateScheduleTime(cfg.Schedule.Time); err != nil {
+		logx.Warnf("config: %v; using %s", err, schedule.DefaultScheduleTime)
+		cfg.Schedule.Time = schedule.DefaultScheduleTime
 	}
 	cfg.Schedule.Mode = cfg.Schedule.EffectiveMode()
 	if cfg.Tagger.ExecutionProvider == "" {
@@ -876,12 +737,12 @@ func validate(cfg *Config) error {
 	}
 	// The API divides by it, so zero would panic.
 	if cfg.UI.PageSize <= 0 {
-		cfg.UI.PageSize = defaultPageSize
-	} else if cfg.UI.PageSize > MaxPageSize {
-		cfg.UI.PageSize = MaxPageSize
+		cfg.UI.PageSize = gallery.DefaultPageSize
+	} else if cfg.UI.PageSize > gallery.MaxPageSize {
+		cfg.UI.PageSize = gallery.MaxPageSize
 	}
 	if cfg.UI.ThumbnailFit != "square" {
-		cfg.UI.ThumbnailFit = defaultThumbnailFit
+		cfg.UI.ThumbnailFit = gallery.DefaultThumbnailFit
 	}
 	if cfg.Relations.DefaultDistance < 0 || cfg.Relations.DefaultDistance > MaxPhashDistance {
 		cfg.Relations.DefaultDistance = defaultRelationsDistance
@@ -902,11 +763,13 @@ func validate(cfg *Config) error {
 	normalizeTaggerThresholds(cfg)
 	dropInvalidPlugins(cfg)
 	dropInvalidCORSOrigins(cfg)
-	dropInvalidIgnorePatterns(cfg)
+	gallery.DropInvalidIgnorePatterns(&cfg.Gallery)
 	dropInvalidScheduleGalleries(cfg)
 	dropInvalidScheduleWorkers(cfg)
 	dropInvalidPluginWorkers(cfg)
-	fillDerivedPaths(cfg)
+	for i := range cfg.Galleries {
+		gallery.FillDerivedPaths(cfg.Paths, &cfg.Galleries[i].GalleryEntry)
+	}
 	return nil
 }
 
@@ -931,14 +794,14 @@ func normalizeTaggerThresholds(cfg *Config) {
 
 func dropInvalidScheduleGalleries(cfg *Config) {
 	cfg.Schedule.Plugins = slices.DeleteFunc(cfg.Schedule.Plugins, func(action string) bool {
-		bad := !pluginActionRe.MatchString(action)
+		bad := !schedule.PluginActionRe.MatchString(action)
 		if bad {
 			logx.Warnf("config: dropping schedule.plugins entry %q: not PLUGIN/SLOT", action)
 		}
 		return bad
 	})
 	for action := range cfg.Schedule.Galleries {
-		if !slices.Contains(ScheduleActions, action) && !pluginActionRe.MatchString(action) {
+		if !slices.Contains(ScheduleActions, action) && !schedule.PluginActionRe.MatchString(action) {
 			logx.Warnf("config: dropping schedule.galleries entry %q: not a schedule action", action)
 			delete(cfg.Schedule.Galleries, action)
 		}
@@ -991,48 +854,6 @@ func dropInvalidCORSOrigins(cfg *Config) {
 		logx.Warnf("config: dropping server.cors_origins entry %q - want a bare scheme://host[:port]", o)
 		return true
 	})
-}
-
-func dropInvalidIgnorePatterns(cfg *Config) {
-	valid := make([]string, 0, len(cfg.Gallery.Ignore))
-	for _, p := range cfg.Gallery.Ignore {
-		if _, err := normalizeIgnorePattern(p); err != nil {
-			logx.Warnf("config: dropping gallery.ignore entry: %v", err)
-			continue
-		}
-		valid = append(valid, p)
-	}
-	cfg.Gallery.Ignore, _ = NormalizeIgnore(valid)
-}
-
-func NormalizeIgnore(lines []string) ([]string, error) {
-	out := make([]string, 0, len(lines))
-	for _, l := range lines {
-		p, err := normalizeIgnorePattern(l)
-		if err != nil {
-			return nil, err
-		}
-		if p != "" && !slices.ContainsFunc(out, func(k string) bool { return strings.EqualFold(k, p) }) {
-			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
-func normalizeIgnorePattern(p string) (string, error) {
-	p = strings.TrimRight(strings.TrimSpace(p), "/")
-	if p == "" {
-		return "", nil
-	}
-	if _, err := path.Match(p, ""); err != nil {
-		return "", fmt.Errorf("%q is not a valid pattern", p)
-	}
-	for _, seg := range strings.Split(strings.TrimPrefix(p, "/"), "/") {
-		if strings.Trim(seg, "*?") != "" {
-			return p, nil
-		}
-	}
-	return "", fmt.Errorf("%q would leave out every file", p)
 }
 
 // Any scheme, so a browser extension's own origin qualifies.

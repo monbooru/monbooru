@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
@@ -45,7 +46,7 @@ func (s *Server) ownsToken(name string) bool {
 // pluginDataDir is the plugin's own folder for what it keeps, outside the
 // one its code is in. Absolute: the process has another working directory.
 func (s *Server) pluginDataDir(name string) (string, error) {
-	return filepath.Abs(filepath.Join(s.dataPath(), config.PluginDataDir, name))
+	return filepath.Abs(filepath.Join(s.dataPath(), gallery.PluginDataDir, name))
 }
 
 // startPlugins runs at boot, before any request: a token left by a monbooru

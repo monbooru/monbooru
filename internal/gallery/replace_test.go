@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func TestApplyReplacedFile_ClearsPhashWhenThumbnailRegenFails(t *testing.T) {
@@ -32,7 +33,7 @@ func TestApplyReplacedFile_ClearsPhashWhenThumbnailRegenFails(t *testing.T) {
 	mustWriteFile(t, blocked, []byte("not a directory"), 0o644)
 
 	sha, sum := mustDigests(t, staged)
-	if _, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), blocked), rec.ID, staged, sha, sum, "png"); err != nil {
+	if _, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), blocked), rec.ID, staged, sha, sum, "png"); err != nil {
 		t.Fatalf("ApplyReplacedFile: %v", err)
 	}
 
@@ -58,7 +59,7 @@ func TestApplyReplacedFile_ClearsTheAutoTagStamp(t *testing.T) {
 
 	staged := createTestPNGFileSize(t, t.TempDir(), "new.png", 60, 60)
 	sha, sum := mustDigests(t, staged)
-	if _, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err != nil {
+	if _, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err != nil {
 		t.Fatalf("ApplyReplacedFile: %v", err)
 	}
 
@@ -103,7 +104,7 @@ func TestApplyReplacedFile_KeepsTheOldFileWhenTheNewNameCannotBeCreated(t *testi
 	mustWriteFile(t, staged, append([]byte("RIFF\x00\x00\x00\x00WEBP"), make([]byte, 52)...), 0o600)
 	sha, sum := mustDigests(t, staged)
 
-	_, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "webp")
+	_, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "webp")
 
 	if err == nil {
 		t.Fatal("the replace was expected to fail")
@@ -131,7 +132,7 @@ func TestPutOldFileBack_RemovesTheReservedNewName(t *testing.T) {
 	mustExec(t, database.Write, `UPDATE images SET canonical_path = ? WHERE id = ?`, newPath, rec.ID)
 	mustExec(t, database.Write, `UPDATE image_paths SET path = ? WHERE image_id = ? AND is_canonical = 1`, newPath, rec.ID)
 
-	putOldFileBack(database, galleryDir, rec.ID, oldPath, newPath, backupPath, true)
+	files.PutOldFileBack(database, galleryDir, rec.ID, oldPath, newPath, backupPath, true)
 
 	if _, err := os.Stat(newPath); !os.IsNotExist(err) {
 		t.Errorf("the reserved %s is still there (stat err %v)", filepath.Base(newPath), err)
@@ -159,7 +160,7 @@ func TestMoveIntoPlace_OnlyFallsBackAcrossDevices(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 
-	if err := moveIntoPlace(src, dst); err == nil {
+	if err := files.MoveIntoPlace(src, dst); err == nil {
 		t.Fatal("a rename into an unwritable directory should surface, not copy")
 	}
 	if _, err := os.Stat(src); err != nil {
@@ -176,7 +177,7 @@ func TestApplyReplacedFile_RefusesASourceOutsideTheGallery(t *testing.T) {
 
 	staged := createTestPNGFileSize(t, t.TempDir(), "new.png", 60, 60)
 	sha, sum := mustDigests(t, staged)
-	if _, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err == nil {
+	if _, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err == nil {
 		t.Fatal("a replace onto a path outside the gallery root should refuse")
 	}
 	if _, err := os.Stat(outside); err != nil {
@@ -200,7 +201,7 @@ func TestApplyReplacedFile_LeavesTheFileGroupAndWorldReadable(t *testing.T) {
 	mustWriteFile(t, stagedPath, bytes, 0o600)
 
 	sha, sum := mustDigests(t, stagedPath)
-	if _, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, stagedPath, sha, sum, "png"); err != nil {
+	if _, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, stagedPath, sha, sum, "png"); err != nil {
 		t.Fatalf("ApplyReplacedFile: %v", err)
 	}
 	var storedMD5 string
@@ -233,7 +234,7 @@ func TestMoveIntoPlace_UndoesTheCopyWhenTheSourceCannotGo(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(srcDir, 0o755) })
 
-	if err := moveIntoPlace(src, dst); err == nil {
+	if err := files.MoveIntoPlace(src, dst); err == nil {
 		t.Fatal("a move that could not unlink its source reported success")
 	}
 	if _, err := os.Stat(dst); err == nil {
@@ -257,7 +258,7 @@ func TestApplyReplacedFile_ShowsAMissingRowWithItsTagCounts(t *testing.T) {
 	if err := tagSvc.AddTagToImage(rec.ID, tag.ID, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SetMissing(database, rec.ID, true); err != nil {
+	if _, err := files.SetMissing(database, rec.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if got := tagUsage(t, database, tag.ID); got != 0 {
@@ -266,7 +267,7 @@ func TestApplyReplacedFile_ShowsAMissingRowWithItsTagCounts(t *testing.T) {
 
 	staged := createTestPNGFileSize(t, t.TempDir(), "new.png", 60, 60)
 	sha, sum := mustDigests(t, staged)
-	if _, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err != nil {
+	if _, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err != nil {
 		t.Fatalf("ApplyReplacedFile: %v", err)
 	}
 	if got := imageMissing(t, database, rec.ID); got != 0 {
@@ -282,13 +283,13 @@ func TestApplyReplacedFile_ReplacesARowWhoseFileIsGone(t *testing.T) {
 	orig := createTestPNGFileSize(t, galleryDir, "orig.png", 40, 40)
 	rec, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, orig, "")
 	mustRemove(t, orig)
-	if _, err := SetMissing(database, rec.ID, true); err != nil {
+	if _, err := files.SetMissing(database, rec.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
 	staged := createTestPNGFileSize(t, t.TempDir(), "new.png", 60, 60)
 	sha, sum := mustDigests(t, staged)
-	if _, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err != nil {
+	if _, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "png"); err != nil {
 		t.Fatalf("ApplyReplacedFile: %v", err)
 	}
 	if got := mustReadFile(t, orig); len(got) == 0 {
@@ -307,9 +308,9 @@ func TestApplyReplacedFile_RefusesARekeyedNameOnTheIgnoreList(t *testing.T) {
 	staged := createTestGIF(t, t.TempDir(), "new.gif", 20, 20)
 	sha, sum := mustDigests(t, staged)
 
-	h := boundHandle(database, NewBoundary(galleryDir, nil, []string{"*.gif"}), env.thumbnailsPath)
-	_, err := ApplyReplacedFile(h, rec.ID, staged, sha, sum, "gif")
-	if _, ok := errors.AsType[Exclusion](err); !ok {
+	h := boundHandle(database, files.NewBoundary(galleryDir, nil, []string{"*.gif"}), env.thumbnailsPath)
+	_, err := files.ApplyReplacedFile(h, rec.ID, staged, sha, sum, "gif")
+	if _, ok := errors.AsType[files.Exclusion](err); !ok {
 		t.Fatalf("err = %v, want the ignore list's refusal", err)
 	}
 	if got := mustReadFile(t, oldPath); !bytes.Equal(got, oldBytes) {
@@ -337,7 +338,7 @@ func TestApplyReplacedFile_RefusesAnotherImagesStaleAlias(t *testing.T) {
 	staged := createTestGIF(t, t.TempDir(), "new.gif", 20, 20)
 	sha, sum := mustDigests(t, staged)
 
-	_, err := ApplyReplacedFile(boundHandle(database, NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "gif")
+	_, err := files.ApplyReplacedFile(boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath), rec.ID, staged, sha, sum, "gif")
 
 	if err == nil || !strings.Contains(err.Error(), "collides with an existing alias") {
 		t.Fatalf("err = %v, want the alias collision named", err)
@@ -352,7 +353,7 @@ func TestApplyReplacedFile_RefusesAnotherImagesStaleAlias(t *testing.T) {
 
 func mustDigests(t *testing.T, path string) (sha, sum string) {
 	t.Helper()
-	sha, sum, err := hashFileDigests(path)
+	sha, sum, err := files.HashFileDigests(path)
 	if err != nil {
 		t.Fatal(err)
 	}

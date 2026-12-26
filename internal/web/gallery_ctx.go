@@ -5,11 +5,12 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	coresearch "github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/session"
 )
@@ -32,7 +33,7 @@ func pageGalleryStale(w http.ResponseWriter, r *http.Request, active string) boo
 	return true
 }
 
-func (s *Server) requireActive(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
+func (s *Server) requireActive(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
 	cx := s.active()
 	if cx == nil || cx.DB == nil {
 		shell.HXRefuse(w, r, http.StatusServiceUnavailable, "No gallery is open.")
@@ -51,15 +52,14 @@ func (s *Server) db() *db.DB {
 	return nil
 }
 
-func (s *Server) source() search.Source {
+func (s *Server) source() coresearch.Source {
 	if cx := s.active(); cx != nil {
-		src := cx.Source()
 		s.cfgMu.RLock()
-		src.LookupBackends = s.cfg.LookupBackends(cx.Name)
+		backends := s.cfg.LookupBackends(cx.Name)
 		s.cfgMu.RUnlock()
-		return src
+		return search.WithLookups(cx.Source(), backends)
 	}
-	return search.Source{}
+	return coresearch.Source{}
 }
 
 func (s *Server) tagSvc() *tags.Service {
@@ -83,11 +83,11 @@ func (s *Server) categoryIDByName(name string) (int64, bool) {
 	return id, ok && err == nil
 }
 
-func (s *Server) boundary() *gallery.Boundary {
+func (s *Server) boundary() *files.Boundary {
 	if cx := s.active(); cx != nil {
 		return cx.Boundary()
 	}
-	return gallery.NewBoundary("", nil, nil)
+	return files.NewBoundary("", nil, nil)
 }
 
 func (s *Server) thumbnailsPath() string {
@@ -97,4 +97,4 @@ func (s *Server) thumbnailsPath() string {
 	return ""
 }
 
-type Ceiling = library.Ceiling
+type Ceiling = gallery.Ceiling

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/moncore/logx"
 )
@@ -24,7 +25,7 @@ func desktopSeed(l desktop.Layout) func(*config.Config) {
 			cfg.Paths.ModelPath = filepath.Join(l.DataDir, "models")
 			cfg.Galleries[0].GalleryPath = seedGalleryDir(l)
 		}
-		cfg.Schedule.Mode = config.ScheduleAtTimeCatchup
+		cfg.Schedule.Mode = schedule.ScheduleAtTimeCatchup
 		// A desktop bug report carries only the log, which warn leaves empty.
 		cfg.Log.Level = "info"
 	}

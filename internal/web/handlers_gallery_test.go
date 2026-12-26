@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/search"
 )
 
 func TestComputeInboxClusters_Empty(t *testing.T) {
@@ -26,7 +26,7 @@ func TestComputeInboxClusters_Empty(t *testing.T) {
 
 func TestComputeInboxClusters_Singleton(t *testing.T) {
 	base := time.Date(2026, 5, 22, 14, 32, 0, 0, time.Local)
-	imgs := []models.Image{{ID: 1, IngestedAt: base}}
+	imgs := []item.Image{{ID: 1, IngestedAt: base}}
 	got := computeInboxClusters(imgs, "", false, false)
 	if len(got) != 1 || got[0] == nil {
 		t.Fatalf("singleton: got %v, want one cluster marker", got)
@@ -39,7 +39,7 @@ func TestComputeInboxClusters_Singleton(t *testing.T) {
 func TestComputeInboxClusters_ExactBoundary(t *testing.T) {
 	base := time.Date(2026, 5, 22, 14, 32, 0, 0, time.UTC)
 	t.Run("equal-to-gap", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(time.Duration(batchGapMinutes) * time.Minute)},
 			{ID: 1, IngestedAt: base},
 		}
@@ -52,7 +52,7 @@ func TestComputeInboxClusters_ExactBoundary(t *testing.T) {
 		}
 	})
 	t.Run("one-second-under-gap", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(time.Duration(batchGapMinutes)*time.Minute - time.Second)},
 			{ID: 1, IngestedAt: base},
 		}
@@ -89,7 +89,7 @@ func TestComputeInboxClusters_MixedSizes(t *testing.T) {
 	at := func(day, hour, minute int) time.Time {
 		return time.Date(2026, 5, day, hour, minute, 0, 0, time.Local)
 	}
-	imgs := []models.Image{
+	imgs := []item.Image{
 		{ID: 1, IngestedAt: at(22, 14, 36)},
 		{ID: 2, IngestedAt: at(22, 14, 34)},
 		{ID: 3, IngestedAt: at(22, 14, 32)},
@@ -125,7 +125,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 	batch := func(v int64) *int64 { return &v }
 
 	t.Run("different batches within the gap split", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(time.Minute), UploadBatch: batch(200)},
 			{ID: 1, IngestedAt: base, UploadBatch: batch(100)},
 		}
@@ -136,7 +136,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 	})
 
 	t.Run("same batch beyond the gap stays one", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(30 * time.Minute), UploadBatch: batch(100)},
 			{ID: 1, IngestedAt: base, UploadBatch: batch(100)},
 		}
@@ -150,7 +150,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 	})
 
 	t.Run("upload row adjacent to a watcher row splits", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(time.Minute), UploadBatch: batch(100)},
 			{ID: 1, IngestedAt: base},
 		}
@@ -161,7 +161,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 	})
 
 	t.Run("the query names the batch, not the minute it landed in", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(time.Second), UploadBatch: batch(200)},
 			{ID: 1, IngestedAt: base, UploadBatch: batch(100)},
 		}
@@ -172,7 +172,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 	})
 
 	t.Run("a query flagged unreadable names no batch", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(time.Second), UploadBatch: batch(200)},
 			{ID: 1, IngestedAt: base},
 		}
@@ -193,14 +193,14 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 	})
 
 	t.Run("a tokenless cluster keeps the time range", func(t *testing.T) {
-		got := computeInboxClusters([]models.Image{{ID: 1, IngestedAt: base}}, "inbox:true", false, false)
+		got := computeInboxClusters([]item.Image{{ID: 1, IngestedAt: base}}, "inbox:true", false, false)
 		if !strings.Contains(got[0].RangeQuery, "date:") {
 			t.Fatalf("query = %q, want a date range", got[0].RangeQuery)
 		}
 	})
 
 	t.Run("tokenless rows still use the time gap", func(t *testing.T) {
-		imgs := []models.Image{
+		imgs := []item.Image{
 			{ID: 2, IngestedAt: base.Add(time.Minute)},
 			{ID: 1, IngestedAt: base},
 		}
@@ -214,7 +214,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 func TestComputeInboxClusters_Whole(t *testing.T) {
 	base := time.Date(2026, 5, 22, 14, 0, 0, 0, time.UTC)
 	gap := time.Duration(batchGapMinutes) * time.Minute
-	imgs := []models.Image{
+	imgs := []item.Image{
 		{ID: 3, IngestedAt: base.Add(2 * gap)},
 		{ID: 2, IngestedAt: base.Add(gap)},
 		{ID: 1, IngestedAt: base},
@@ -409,7 +409,7 @@ func TestBuildInboxCluster_LabelsAndBoundsLocal(t *testing.T) {
 		return
 	}
 
-	imgs := []models.Image{{ID: 1, IngestedAt: time.Date(2026, 5, 22, 1, 30, 0, 0, time.UTC)}}
+	imgs := []item.Image{{ID: 1, IngestedAt: time.Date(2026, 5, 22, 1, 30, 0, 0, time.UTC)}}
 	got := computeInboxClusters(imgs, "", false, false)
 	if len(got) != 1 || got[0] == nil {
 		t.Fatalf("got %v, want one cluster", got)
@@ -478,7 +478,7 @@ func TestGallery_AtMovesAPageThatDoesNotHoldTheImage(t *testing.T) {
 func TestAdjacentSearchQueryPinsTheCollectionBeforeTheCeiling(t *testing.T) {
 	srv := newTestServer(t)
 	ceiling := resolveCeiling(httptest.NewRequest("GET", "/", nil), srv.active())
-	sensitive := library.NewCeiling("sensitive", srv.active())
+	sensitive := gallery.NewCeiling("sensitive", srv.active())
 	cases := []struct {
 		q, sort, order, seed string
 		ceiling              *Ceiling

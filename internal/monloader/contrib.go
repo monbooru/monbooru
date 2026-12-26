@@ -9,14 +9,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/tagname"
 )
 
-func ContribTag(tagSvc func() *tags.Service, id int64) (*models.Tag, bool) {
+func ContribTag(tagSvc func() *tags.Service, id int64) (*tags.Tag, bool) {
 	tag, err := tagSvc().GetTag(id)
 	if err != nil || tag.IsAlias || tag.CategoryName == "rating" {
 		return nil, false
@@ -115,7 +114,7 @@ func foldAliasedPTRTags(preview *ContribPreview, byAlias map[string]string) {
 	}
 }
 
-func imageTagAliases(tagSvc func() *tags.Service, imageTags []models.ImageTag) (byTag map[string][]string, byAlias map[string]string) {
+func imageTagAliases(tagSvc func() *tags.Service, imageTags []tags.ImageTag) (byTag map[string][]string, byAlias map[string]string) {
 	ids := make([]int64, 0, len(imageTags))
 	for _, t := range imageTags {
 		ids = append(ids, t.TagID)
@@ -277,7 +276,7 @@ type TagContribDiff struct {
 	IdealElsewhere string
 }
 
-func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Service, id int64, tag *models.Tag) (*TagContribDiff, error) {
+func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Service, id int64, tag *tags.Tag) (*TagContribDiff, error) {
 	ctx, cancel := context.WithTimeout(rctx, 8*time.Second)
 	defer cancel()
 	tagForm := tagname.Form(tag.CategoryName, tag.Name)

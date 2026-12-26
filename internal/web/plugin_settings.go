@@ -11,10 +11,10 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
@@ -246,7 +246,7 @@ func (s *Server) settingExists(set plugin.Setting, text, in string) error {
 			return fmt.Errorf("there is no gallery %q", text)
 		}
 	case plugin.TypeFolder:
-		return s.heldIn(in, "folder", text, func(cx *library.Gallery) bool {
+		return s.heldIn(in, "folder", text, func(cx *gallery.Gallery) bool {
 			dir, err := cx.Boundary().ResolveSubdir(text)
 			if err != nil {
 				return false
@@ -255,7 +255,7 @@ func (s *Server) settingExists(set plugin.Setting, text, in string) error {
 			return err == nil && fi.IsDir()
 		})
 	case plugin.TypeCollection:
-		return s.heldIn(in, "collection", text, func(cx *library.Gallery) bool {
+		return s.heldIn(in, "collection", text, func(cx *gallery.Gallery) bool {
 			ids, err := db.QueryIDs(cx.DB.Read, `SELECT image_id FROM image_collections WHERE name = ? LIMIT 1`, text)
 			return err == nil && len(ids) > 0
 		})
@@ -263,7 +263,7 @@ func (s *Server) settingExists(set plugin.Setting, text, in string) error {
 	return nil
 }
 
-func (s *Server) heldIn(name, what, text string, held func(*library.Gallery) bool) error {
+func (s *Server) heldIn(name, what, text string, held func(*gallery.Gallery) bool) error {
 	if name == "" {
 		if slices.ContainsFunc(s.allContexts(), held) {
 			return nil

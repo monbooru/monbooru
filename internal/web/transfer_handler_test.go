@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func seedInto(t *testing.T, srv *Server, gallery, name string, w, h int) int64 {
@@ -119,7 +119,7 @@ func TestTransferMoves_SayHowManyChangedFilesTheyKept(t *testing.T) {
 			return w.Header().Get("HX-Trigger")
 		}},
 		{"a batch", func(t *testing.T, srv *Server, id int64) string {
-			mustStartJob(t, srv.jobs, models.JobTypeTransfer)
+			mustStartJob(t, srv.jobs, jobs.JobTypeTransfer)
 			srv.runBatchTransfer([]int64{id}, srv.get("stock"), true)
 			return srv.jobs.Get().Summary
 		}},

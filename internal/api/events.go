@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"

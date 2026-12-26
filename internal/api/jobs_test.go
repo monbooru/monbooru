@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func currentJobOf(t *testing.T, env *testEnv) currentJobResponse {
@@ -22,12 +22,12 @@ func TestCurrentJob_FollowsAJobFromStartToFinish(t *testing.T) {
 		t.Fatalf("idle = %+v, want nothing running and no job", got)
 	}
 
-	if err := env.handler.jobs.Start(models.JobTypeTag, "default"); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeTag, "default"); err != nil {
 		t.Fatal(err)
 	}
 	env.handler.jobs.Update(3, 10, "applying implication…")
 	got := currentJobOf(t, env)
-	if !got.Running || got.Job == nil || got.Job.Type != models.JobTypeTag || got.Job.Processed != 3 || got.Job.Total != 10 ||
+	if !got.Running || got.Job == nil || got.Job.Type != jobs.JobTypeTag || got.Job.Processed != 3 || got.Job.Total != 10 ||
 		got.Job.Message != "applying implication…" || got.Job.FinishedAt != nil || len(got.Job.Galleries) != 1 {
 		t.Fatalf("running = %+v (job %+v), want the tag job at 3/10", got, got.Job)
 	}

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/app/shell"
 )
@@ -22,7 +22,7 @@ func (s *Server) jobCancelPost(w http.ResponseWriter, r *http.Request) {
 }
 
 type jobStatusView struct {
-	Job       *models.JobState
+	Job       *jobs.JobState
 	Downloads []*activeDownload
 	Mascot    string
 	PairKey   string
@@ -73,7 +73,7 @@ func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
 		shell.HXRefuse(w, r, http.StatusServiceUnavailable, "Sync unavailable: gallery path is unreadable.")
 		return
 	}
-	if !s.startJob(w, models.JobTypeSync) {
+	if !s.startJob(w, jobs.JobTypeSync) {
 		return
 	}
 	// Resolved under the request's RLock; the gallery mutations refuse
@@ -89,7 +89,7 @@ func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
 }
 
-func (s *Server) goSync(cx *library.Gallery) {
+func (s *Server) goSync(cx *gallery.Gallery) {
 	maxFileSizeMB := s.maxFileSizeMB()
 	go func() {
 		ctx := s.jobs.Context()

@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -73,7 +73,7 @@ func (s *Server) pluginSorts(sort string) []pluginSort {
 	var out []pluginSort
 	for _, d := range s.peers.Declared(s.cfgSnapshot(), plugin.SlotSort) {
 		out = append(out, pluginSort{
-			Value: models.DataSortPrefix + d.Plugin.Name + "." + d.Slot.Key,
+			Value: item.DataSortPrefix + d.Plugin.Name + "." + d.Slot.Key,
 			Label: sortLabel(d.Slot.Label, d.Plugin.Name),
 		})
 	}

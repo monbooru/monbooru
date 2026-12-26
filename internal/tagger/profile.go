@@ -6,7 +6,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monwire/worker"
 )
 

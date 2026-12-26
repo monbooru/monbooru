@@ -8,8 +8,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/loader"
@@ -523,7 +522,7 @@ func (l *Link) ptrImpliedBySupport(ctx context.Context, svc *tags.Service, chunk
 // A redirected name is an alias here: storing the edge on its canonical
 // would assert one neither source declares, which the contribution dialog
 // would then offer back as new.
-func redirected(got *models.Tag, name string, categoryID int64) bool {
+func redirected(got *tags.Tag, name string, categoryID int64) bool {
 	return got.Name != name || got.CategoryID != categoryID
 }
 

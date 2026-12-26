@@ -13,7 +13,9 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/models"
 )
 
 func pngBytes(t *testing.T, shade uint8) []byte {
@@ -31,27 +33,27 @@ func pngBytes(t *testing.T, shade uint8) []byte {
 	return buf.Bytes()
 }
 
-func land(t *testing.T, cx *Gallery, name string, body []byte, spec LandSpec) (LandResult, error) {
+func land(t *testing.T, cx *gallery.Gallery, name string, body []byte, spec gallery.LandSpec) (gallery.LandResult, error) {
 	t.Helper()
-	return cx.Land(context.Background(), cx.GalleryPath, name, FromReader(bytes.NewReader(body)), spec)
+	return cx.Land(context.Background(), cx.GalleryPath, name, gallery.FromReader(bytes.NewReader(body)), spec)
 }
 
 func TestLand_IngestsAndFeedsABuiltTree(t *testing.T) {
 	cx := openTestGallery(t)
-	if err := cx.bkTree.EnsureBuilt(cx.DB); err != nil {
+	if err := own(cx).bkTree.EnsureBuilt(cx.DB); err != nil {
 		t.Fatal(err)
 	}
-	res, err := land(t, cx, "a.png", pngBytes(t, 10), LandSpec{Origin: "upload"})
+	res, err := land(t, cx, "a.png", pngBytes(t, 10), gallery.LandSpec{Origin: "upload"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if res.Image == nil || res.Duplicate || res.Path != filepath.Join(cx.GalleryPath, "a.png") || !exists(res.Path) {
 		t.Fatalf("landed %+v", res)
 	}
-	if res.Image.Phash == nil {
+	if models.PictureOf(*res.Image).Phash == nil {
 		t.Fatal("test premise broken: no phash for the landed image")
 	}
-	if ids, _ := cx.bkTree.SearchWithinDistance(*res.Image.Phash, 0); !slices.Contains(ids, res.Image.ID) {
+	if ids, _ := own(cx).bkTree.SearchWithinDistance(*models.PictureOf(*res.Image).Phash, 0); !slices.Contains(ids, res.Image.ID) {
 		t.Errorf("the built tree lacks image %d: %v", res.Image.ID, ids)
 	}
 }
@@ -59,11 +61,11 @@ func TestLand_IngestsAndFeedsABuiltTree(t *testing.T) {
 func TestLand_DropsTheCopyOfBytesAlreadyHeld(t *testing.T) {
 	cx := openTestGallery(t)
 	body := pngBytes(t, 20)
-	first, err := land(t, cx, "a.png", body, LandSpec{Origin: "upload"})
+	first, err := land(t, cx, "a.png", body, gallery.LandSpec{Origin: "upload"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := land(t, cx, "a.png", body, LandSpec{Origin: "upload"})
+	again, err := land(t, cx, "a.png", body, gallery.LandSpec{Origin: "upload"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,9 +81,9 @@ func TestLand_KeepsAFileTheIngestFailedOnOnlyWhenAsked(t *testing.T) {
 	for _, keep := range []bool{false, true} {
 		cx := openTestGallery(t)
 		mustExec(t, cx.DB.Write, `CREATE TRIGGER refuse BEFORE INSERT ON images BEGIN SELECT RAISE(ABORT, 'busy'); END`)
-		_, err := cx.Land(context.Background(), cx.GalleryPath, "a.png", FromReader(bytes.NewReader(pngBytes(t, 30))),
-			LandSpec{Origin: "upload", KeepOnFailure: keep})
-		if LandStageOf(err) != LandIngest {
+		_, err := cx.Land(context.Background(), cx.GalleryPath, "a.png", gallery.FromReader(bytes.NewReader(pngBytes(t, 30))),
+			gallery.LandSpec{Origin: "upload", KeepOnFailure: keep})
+		if gallery.LandStageOf(err) != gallery.LandIngest {
 			t.Fatalf("keep=%t: err %v, want an ingest failure", keep, err)
 		}
 		if got := exists(filepath.Join(cx.GalleryPath, "a.png")); got != keep {
@@ -93,8 +95,8 @@ func TestLand_KeepsAFileTheIngestFailedOnOnlyWhenAsked(t *testing.T) {
 func TestLand_RemovesAFileOfNoSupportedType(t *testing.T) {
 	for _, name := range []string{"notes.txt", "clip.mp4", "book.cbz"} {
 		cx := openTestGallery(t)
-		_, err := land(t, cx, name, []byte("not an image"), LandSpec{Origin: "upload", KeepOnFailure: true})
-		if LandStageOf(err) != LandType {
+		_, err := land(t, cx, name, []byte("not an image"), gallery.LandSpec{Origin: "upload", KeepOnFailure: true})
+		if gallery.LandStageOf(err) != gallery.LandType {
 			t.Errorf("%s: err %v, want a type failure", name, err)
 		}
 		if exists(filepath.Join(cx.GalleryPath, name)) {
@@ -109,9 +111,9 @@ func TestLand_RefusesAFolderTheGalleryLeavesOut(t *testing.T) {
 	if err := os.MkdirAll(inner, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cx.Bounds.Store(gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
-	_, err := cx.Land(context.Background(), inner, "a.png", FromReader(bytes.NewReader(pngBytes(t, 40))), LandSpec{Origin: "upload"})
-	if LandStageOf(err) != LandPlace {
+	cx.Bounds.Store(files.NewBoundary(cx.GalleryPath, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
+	_, err := cx.Land(context.Background(), inner, "a.png", gallery.FromReader(bytes.NewReader(pngBytes(t, 40))), gallery.LandSpec{Origin: "upload"})
+	if gallery.LandStageOf(err) != gallery.LandPlace {
 		t.Fatalf("err %v, want the place refused", err)
 	}
 	if exists(filepath.Join(inner, "a.png")) {
@@ -125,10 +127,10 @@ func TestLand_RefusesALeftOutFolderBeforeCreatingIt(t *testing.T) {
 	if err := os.MkdirAll(inner, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cx.Bounds.Store(gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	cx.Bounds.Store(files.NewBoundary(cx.GalleryPath, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 	sub := filepath.Join(inner, "sub")
-	_, err := cx.Land(context.Background(), sub, "a.png", FromReader(bytes.NewReader(pngBytes(t, 40))), LandSpec{Origin: "merge"})
-	if LandStageOf(err) != LandPlace {
+	_, err := cx.Land(context.Background(), sub, "a.png", gallery.FromReader(bytes.NewReader(pngBytes(t, 40))), gallery.LandSpec{Origin: "merge"})
+	if gallery.LandStageOf(err) != gallery.LandPlace {
 		t.Fatalf("err %v, want the place refused", err)
 	}
 	if exists(sub) {
@@ -142,8 +144,8 @@ func TestLand_RefusesAnUnreadableRootBeforeCreatingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	sub := filepath.Join(cx.GalleryPath, "sub")
-	_, err := cx.Land(context.Background(), sub, "a.png", FromReader(bytes.NewReader(pngBytes(t, 40))), LandSpec{Origin: "upload"})
-	if !errors.Is(err, gallery.ErrRootUnreadable) {
+	_, err := cx.Land(context.Background(), sub, "a.png", gallery.FromReader(bytes.NewReader(pngBytes(t, 40))), gallery.LandSpec{Origin: "upload"})
+	if !errors.Is(err, files.ErrRootUnreadable) {
 		t.Fatalf("err = %v, want ErrRootUnreadable", err)
 	}
 	if exists(cx.GalleryPath) {
@@ -154,23 +156,23 @@ func TestLand_RefusesAnUnreadableRootBeforeCreatingIt(t *testing.T) {
 func TestLand_ALandingInsideAnothersWriteKeepsBoth(t *testing.T) {
 	cx := openTestGallery(t)
 	outerBody, innerBody := pngBytes(t, 30), pngBytes(t, 31)
-	var inner LandResult
+	var inner gallery.LandResult
 	outer, err := cx.Land(context.Background(), cx.GalleryPath, "a.png", func(dst string) error {
 		var err error
-		inner, err = land(t, cx, "a.png", innerBody, LandSpec{Origin: "upload"})
+		inner, err = land(t, cx, "a.png", innerBody, gallery.LandSpec{Origin: "upload"})
 		if err != nil {
 			return err
 		}
 		return os.WriteFile(dst, outerBody, 0o644)
-	}, LandSpec{Origin: "upload"})
+	}, gallery.LandSpec{Origin: "upload"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if inner.Image == nil || outer.Image == nil || inner.Image.ID == outer.Image.ID || inner.Path == outer.Path {
 		t.Fatalf("inner %+v, outer %+v: want two rows on two paths", inner, outer)
 	}
-	for _, r := range []LandResult{inner, outer} {
-		sha, err := gallery.HashFile(r.Path)
+	for _, r := range []gallery.LandResult{inner, outer} {
+		sha, err := files.HashFile(r.Path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,8 +189,8 @@ func TestLand_ALandingInsideAnothersWriteKeepsBoth(t *testing.T) {
 func TestLand_RefusesAFileOverTheCap(t *testing.T) {
 	cx := openTestGallery(t)
 	body := pngBytes(t, 50)
-	_, err := land(t, cx, "big.png", body, LandSpec{Origin: "upload", MaxBytes: int64(len(body) - 1)})
-	if LandStageOf(err) != LandSize {
+	_, err := land(t, cx, "big.png", body, gallery.LandSpec{Origin: "upload", MaxBytes: int64(len(body) - 1)})
+	if gallery.LandStageOf(err) != gallery.LandSize {
 		t.Fatalf("err %v, want the size refused", err)
 	}
 	if exists(filepath.Join(cx.GalleryPath, "big.png")) {
@@ -199,20 +201,20 @@ func TestLand_RefusesAFileOverTheCap(t *testing.T) {
 func TestLandInPlace_LeavesTheOperatorsFileAlone(t *testing.T) {
 	cx := openTestGallery(t)
 	body := pngBytes(t, 60)
-	held, err := land(t, cx, "held.png", body, LandSpec{Origin: "upload"})
+	held, err := land(t, cx, "held.png", body, gallery.LandSpec{Origin: "upload"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	second := filepath.Join(cx.GalleryPath, "second.png")
 	mustWriteFile(t, second, body, 0o644)
 	refused := errors.New("refused")
-	if _, err := cx.LandInPlace(context.Background(), second, LandSpec{Origin: "ingest", Check: func(string, string) error { return refused }}); !errors.Is(err, refused) {
+	if _, err := cx.LandInPlace(context.Background(), second, gallery.LandSpec{Origin: "ingest", Check: func(string, string) error { return refused }}); !errors.Is(err, refused) {
 		t.Fatalf("err %v, want the check's refusal", err)
 	}
 	if !exists(second) {
 		t.Fatal("a refused in-place file was removed")
 	}
-	res, err := cx.LandInPlace(context.Background(), second, LandSpec{Origin: "ingest"})
+	res, err := cx.LandInPlace(context.Background(), second, gallery.LandSpec{Origin: "ingest"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +235,7 @@ func TestLand_AGalleryNamedByARelativePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cx, err := Open(cfg.Galleries[0])
+	cx, err := gallery.Open(cfg.Galleries[0].GalleryEntry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,28 +245,13 @@ func TestLand_AGalleryNamedByARelativePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := cx.Land(context.Background(), sub, "a.png", FromFile(writeTemp(t, pngBytes(t, 10))), LandSpec{Origin: "upload"}); err != nil {
+	if _, err := cx.Land(context.Background(), sub, "a.png", gallery.FromFile(writeTemp(t, pngBytes(t, 10))), gallery.LandSpec{Origin: "upload"}); err != nil {
 		t.Errorf("landing into a subfolder: %v", err)
 	}
 	inPlace := filepath.Join(dir, "gallery", "sub", "b.png")
 	mustWriteFile(t, inPlace, pngBytes(t, 200), 0o644)
-	if _, err := cx.LandInPlace(context.Background(), inPlace, LandSpec{Origin: "api"}); err != nil {
+	if _, err := cx.LandInPlace(context.Background(), inPlace, gallery.LandSpec{Origin: "api"}); err != nil {
 		t.Errorf("landing a file in place by its absolute path: %v", err)
-	}
-}
-
-func TestLandStageString(t *testing.T) {
-	for _, tc := range []struct {
-		stage LandStage
-		want  string
-	}{
-		{LandWrite, "write"},
-		{LandIngest, "ingest"},
-		{LandStageOf(errors.New("not a landing")), "LandStage(-1)"},
-	} {
-		if got := tc.stage.String(); got != tc.want {
-			t.Errorf("LandStage(%d).String() = %q, want %q", int(tc.stage), got, tc.want)
-		}
 	}
 }
 

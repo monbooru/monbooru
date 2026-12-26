@@ -127,7 +127,7 @@ func (b *variantBody) Close() error {
 var variantTypes = func() []string {
 	var out []string
 	for _, ft := range models.FileTypes {
-		if ft.PageImage {
+		if models.PictureTypeOf(ft).PageImage {
 			out = append(out, ft.MIME)
 		}
 	}

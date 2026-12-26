@@ -3,7 +3,7 @@ package relations
 import (
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 )
 
 func addTagRow(t *testing.T, database *db.DB, imageID int64, name string, implied bool) {

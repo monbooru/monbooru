@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
 )
 
 func seedDupGroup(t *testing.T, srv *Server, salt string) {

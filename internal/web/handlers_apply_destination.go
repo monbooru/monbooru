@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 )
@@ -22,10 +22,10 @@ const applyDestinationScan = 1000
 const noDestination = `Set "Where received files go" in General first.`
 
 // The watcher's naming whether or not it applies it to found files.
-func (s *Server) applyDestination() (n gallery.Naming, folder, name string) {
+func (s *Server) applyDestination() (n files.Naming, folder, name string) {
 	g := s.cfgSnapshot().Gallery
 	folder, name = strings.TrimSpace(g.DefaultUploadFolder), strings.TrimSpace(g.DefaultUploadName)
-	return gallery.IngestNaming(s.activeGallery(), folder, name), folder, name
+	return files.IngestNaming(s.activeGallery(), folder, name), folder, name
 }
 
 // The ids a run walks, oldest first, leaving out what a sync would set
@@ -52,13 +52,13 @@ func (s *Server) applyDestinationIDs(limit int) ([]int64, error) {
 	return ids, rows.Err()
 }
 
-func existingDestination(ctx context.Context, cx *library.Gallery, b *gallery.Boundary, n gallery.Naming, id, md5Cap int64) (facts gallery.NameFacts, folder, name *string, follows bool, err error) {
+func existingDestination(ctx context.Context, cx *gallery.Gallery, b *files.Boundary, n files.Naming, id, md5Cap int64) (facts files.NameFacts, folder, name *string, follows bool, err error) {
 	facts, err = cx.NameFacts(ctx, id, md5Cap, n.Folder, n.Name)
 	if err != nil {
 		return facts, nil, nil, false, err
 	}
 	folder, name = n.Existing(facts)
-	follows, err = gallery.Follows(cx.DB, b, id, folder, name)
+	follows, err = files.Follows(cx.DB, b, id, folder, name)
 	return facts, folder, name, follows, err
 }
 
@@ -103,7 +103,7 @@ func (s *Server) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
 		if follows {
 			continue
 		}
-		dest, _, err := gallery.PlannedPath(cx.DB, b, id, folder, name, planned)
+		dest, _, err := files.PlannedPath(cx.DB, b, id, folder, name, planned)
 		if err != nil {
 			rowErr = err
 			continue
@@ -112,7 +112,7 @@ func (s *Server) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, namePreviewRow{
 			From:     elideMiddle(from, namePreviewFrom),
 			FromFull: from,
-			To:       namePath(gallery.FolderPath(cx.GalleryPath, dest), filepath.Base(dest)),
+			To:       namePath(files.FolderPath(cx.GalleryPath, dest), filepath.Base(dest)),
 		})
 	}
 
@@ -144,7 +144,7 @@ func (s *Server) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "partials/apply_destination.html", data)
 }
 
-func applyDestinationNotes(n gallery.Naming, rawFolder string) string {
+func applyDestinationNotes(n files.Naming, rawFolder string) string {
 	var notes []string
 	switch {
 	case n.Folder == nil:
@@ -156,7 +156,7 @@ func applyDestinationNotes(n gallery.Naming, rawFolder string) string {
 	if n.Name.Uses("name") {
 		notes = append(notes, "{name} is the name an image has now: a second run applies the template to it again.")
 	}
-	for _, t := range []*gallery.NameTemplate{n.Folder, n.Name} {
+	for _, t := range []*files.NameTemplate{n.Folder, n.Name} {
 		if t.Uses("source") || t.Uses("post_id") {
 			notes = append(notes, "{source} and {post_id} are empty for images already in the gallery.")
 			break
@@ -186,17 +186,17 @@ func (s *Server) applyDestinationPost(w http.ResponseWriter, r *http.Request) {
 	// The check takes its own job type: nothing is written, so the watcher
 	// has nothing to suppress.
 	if r.FormValue("check") == "1" {
-		s.goJob(w, models.JobTypeCheck, "Checking the whole gallery...", func(context.Context) {
+		s.goJob(w, jobs.JobTypeCheck, "Checking the whole gallery...", func(context.Context) {
 			s.runApplyDestinationCheck(n, ids)
 		})
 		return
 	}
-	s.goJob(w, models.JobTypeMove, "Apply destination started.", func(context.Context) {
+	s.goJob(w, jobs.JobTypeMove, "Apply destination started.", func(context.Context) {
 		s.runApplyDestination(n, ids)
 	})
 }
 
-func (s *Server) runApplyDestination(n gallery.Naming, ids []int64) {
+func (s *Server) runApplyDestination(n files.Naming, ids []int64) {
 	ctx := s.jobs.Context()
 	cx := s.active()
 	b := s.boundary()
@@ -232,7 +232,7 @@ func (s *Server) runApplyDestination(n gallery.Naming, ids []int64) {
 	s.jobs.Finish(nil, cancelled, fmt.Sprintf("apply destination cancelled (%d/%d done)", done, len(ids)), summary)
 }
 
-func (s *Server) runApplyDestinationCheck(n gallery.Naming, ids []int64) {
+func (s *Server) runApplyDestinationCheck(n files.Naming, ids []int64) {
 	ctx := s.jobs.Context()
 	cx := s.active()
 	b := s.boundary()
@@ -247,7 +247,7 @@ func (s *Server) runApplyDestinationCheck(n gallery.Naming, ids []int64) {
 			followed++
 			return nil
 		}
-		_, numbered, err := gallery.PlannedPath(cx.DB, b, id, folder, name, planned)
+		_, numbered, err := files.PlannedPath(cx.DB, b, id, folder, name, planned)
 		if err != nil {
 			return err
 		}

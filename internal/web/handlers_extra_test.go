@@ -29,11 +29,16 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
 )
 
 func TestMoveImage_RejectsAbsolutePath(t *testing.T) {
@@ -840,7 +845,7 @@ func TestSavedSearch_RoundtripsSortAndSeed(t *testing.T) {
 		t.Errorf("sort/order/seed = %+v, want {random asc 42}", got)
 	}
 
-	ss := models.SavedSearch{Query: "bulk", Sort: "random", Order: "asc", Seed: "42"}
+	ss := search.SavedSearch{Query: "bulk", Sort: "random", Order: "asc", Seed: "42"}
 	want := "/?q=bulk&sort=random&order=asc&seed=42"
 	if got := ss.HRef(); got != want {
 		t.Errorf("HRef = %q, want %q", got, want)
@@ -2528,7 +2533,7 @@ func TestBatchTag_SummaryNamesTheRefusedTokens(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "brt_one.png", 10, 10)
 
-	batchAdd := func(tags string) *models.JobState {
+	batchAdd := func(tags string) *jobs.JobState {
 		t.Helper()
 		w := postForm(t, srv, "/internal/batch-tag", url.Values{
 			"scope": {"selection"}, "op": {"add"},
@@ -2707,7 +2712,7 @@ func TestServeImageView_NegotiatesAVIFAndJPEGXL(t *testing.T) {
 			cx := srv.active()
 			src := filepath.Join(cx.GalleryPath, tc.name)
 			generateStill(t, src, 64, 48)
-			img, _, err := gallery.Ingest(cx.Handle, src, "")
+			img, _, err := files.Ingest(cx.Handle, src, "")
 			if err != nil {
 				t.Fatalf("Ingest: %v", err)
 			}
@@ -2749,13 +2754,13 @@ func TestServeImageView_FFmpegStillPastTheCeiling(t *testing.T) {
 			cx := srv.active()
 			src := filepath.Join(cx.GalleryPath, name)
 			generateStill(t, src, 4100, 64)
-			img, _, err := gallery.Ingest(cx.Handle, src, "")
+			img, _, err := files.Ingest(cx.Handle, src, "")
 			if err != nil {
 				t.Fatalf("Ingest: %v", err)
 			}
 			mustExec(t, cx.DB.Write, `UPDATE images SET width = 20000, height = 5001 WHERE id = ?`, img.ID)
 
-			w := getView(t, srv, img.ID, gallery.MIMEForFileType(img.FileType))
+			w := getView(t, srv, img.ID, item.MIMEForFileType(img.FileType))
 			if ct := w.Header().Get("Content-Type"); ct != "image/jpeg" {
 				t.Fatalf("Content-Type = %q, want image/jpeg", ct)
 			}
@@ -2801,7 +2806,7 @@ func TestServeThumbnail_InvalidatesOnIDReuse(t *testing.T) {
 		t.Fatalf("stat first thumbnail: %v", err)
 	}
 
-	if _, err := cx.DeleteImages(context.Background(), []int64{id}, library.DeleteOptions{}, nil); err != nil {
+	if _, err := cx.DeleteImages(context.Background(), []int64{id}, coregallery.DeleteOptions{}, nil); err != nil {
 		t.Fatalf("DeleteImages: %v", err)
 	}
 	newID := seedImage(t, srv, "second.png", 12, 12)
@@ -2961,7 +2966,7 @@ func TestSetCollection_RejectsEmptyLabel(t *testing.T) {
 
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "collection label required")
-	if cols, _ := gallery.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
+	if cols, _ := collections.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
 		t.Errorf("no membership should be created, got %#v", cols)
 	}
 }
@@ -2992,7 +2997,7 @@ func TestRemoveCollection_ClearsHome(t *testing.T) {
 	if ord.Valid {
 		t.Errorf("collection_order = %d (valid=true), want NULL", ord.Int64)
 	}
-	if cols, _ := gallery.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
+	if cols, _ := collections.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
 		t.Errorf("memberships = %#v, want none", cols)
 	}
 }
@@ -3011,7 +3016,7 @@ func TestSetCollection_RejectsZeroOrNegativeOrder(t *testing.T) {
 			t.Errorf("collection_order=%q body missing validation message: %s", raw, w.Body.String())
 		}
 	}
-	if cols, _ := gallery.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
+	if cols, _ := collections.CollectionsForImage(srv.active().DB, id); len(cols) != 0 {
 		t.Errorf("no membership should be created, got %#v", cols)
 	}
 }
@@ -3458,7 +3463,7 @@ func TestBatchTagAliasAndImply_CreateNothingWhenRefusedOrEmpty(t *testing.T) {
 		}
 	}
 
-	mustStartJob(t, srv.jobs, models.JobTypeDelete)
+	mustStartJob(t, srv.jobs, jobs.JobTypeDelete)
 	for _, p := range posts(ids, "busy_canon", "busy_target") {
 		mustCode(t, postForm(t, srv, p.path, p.form), http.StatusConflict)
 	}

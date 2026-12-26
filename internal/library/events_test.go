@@ -7,14 +7,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monwire/plugin"
 )
 
-func loggedGallery(t *testing.T) *Gallery {
+func loggedGallery(t *testing.T) *gallery.Gallery {
 	t.Helper()
 	cx := openTestGallery(t)
 	for i := range 3 {
@@ -27,7 +28,7 @@ func loggedGallery(t *testing.T) *Gallery {
 	return cx
 }
 
-func wantEvents(t *testing.T, cx *Gallery, what string, want ...string) {
+func wantEvents(t *testing.T, cx *gallery.Gallery, what string, want ...string) {
 	t.Helper()
 	got, err := db.QueryStrings(cx.DB.Read, `SELECT type || ' ' || COALESCE(image_id, '-') || ' ' || COALESCE(source, '-') || ' ' || data FROM events ORDER BY seq`)
 	if err != nil {
@@ -49,7 +50,7 @@ func must(t *testing.T, err error) {
 func TestEvents_OfCollections(t *testing.T) {
 	cx := loggedGallery(t)
 	as := cx.As("ci")
-	must(t, as.Edit(func(d *db.DB) error { return gallery.AddCollectionToImages(d, []int64{1, 2}, "Old") }))
+	must(t, as.Edit(func(d *db.DB) error { return collections.AddCollectionToImages(d, []int64{1, 2}, "Old") }))
 	wantEvents(t, cx, "a new collection",
 		`collection.created - ci {"id":1,"name":"Old"}`,
 		`collection.members - ci {"id":1,"name":"Old","ids":[1]}`,
@@ -62,7 +63,7 @@ func TestEvents_OfCollections(t *testing.T) {
 	must(t, err)
 	wantEvents(t, cx, "a recase", `collection.renamed - - {"id":1,"name":"new","from":"New"}`)
 
-	must(t, gallery.RenameCollectionMembership(cx.DB, 2, "new", "Part", nil))
+	must(t, collections.RenameCollectionMembership(cx.DB, 2, "new", "Part", nil))
 	wantEvents(t, cx, "a split",
 		`collection.members - - {"id":1,"name":"new","ids":[2],"removed":true}`,
 		`collection.created - - {"id":2,"name":"Part"}`,
@@ -85,7 +86,7 @@ func TestEvents_OfCollections(t *testing.T) {
 
 func TestEvents_OfACancelledCollectionRename(t *testing.T) {
 	cx := openTestGallery(t)
-	ids, id := seedCollection(t, cx, "Old", collectionChunk+1)
+	ids, id := seedCollection(t, cx, "Old", gallery.CollectionChunk+1)
 	must(t, cx.DB.SetEventTypes([]string{plugin.EventCollectionCreated, plugin.EventCollectionRenamed, plugin.EventCollectionMembers}))
 	_, cancelled, err := cx.RenameCollection(&afterFirstChunk{Context: context.Background()}, jobs.NewManager(), ids, "Old", "New")
 	if !cancelled || err != nil {
@@ -176,9 +177,9 @@ func TestEvents_OfRelations(t *testing.T) {
 	}
 
 	must(t, rel.AddVersionEdge(1, 2))
-	must(t, gallery.AddCollectionToImages(cx.DB, []int64{2, 3}, "Set"))
+	must(t, collections.AddCollectionToImages(cx.DB, []int64{2, 3}, "Set"))
 	mustExec(t, cx.DB.Write, `DELETE FROM events`)
-	mustDelete(t, cx, []int64{2}, DeleteOptions{})
+	mustDelete(t, cx, []int64{2}, gallery.DeleteOptions{})
 	var sha string
 	must(t, cx.DB.Read.QueryRow(`SELECT COALESCE(MAX(json_extract(data, '$.sha256')), '') FROM events WHERE type = 'image.deleted'`).Scan(&sha))
 	wantEvents(t, cx, "an image deleted", `image.deleted 2 - {"path":"`+cx.GalleryPath+`/1.png","sha256":"`+sha+`"}`)

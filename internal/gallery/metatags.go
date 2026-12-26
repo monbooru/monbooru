@@ -16,10 +16,11 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
 )
 
 // MetaTagsEnabled gates only the automatic derivation; the Maintenance
@@ -94,7 +95,7 @@ func metaTagsFor(f metaFacts) []string {
 	return out
 }
 
-func ApplyMetaTags(h Handle, imageID int64) error {
+func ApplyMetaTags(h files.Handle, imageID int64) error {
 	if !MetaTagsEnabled.Load() {
 		return nil
 	}
@@ -106,7 +107,7 @@ func ApplyMetaTags(h Handle, imageID int64) error {
 	return err
 }
 
-func BackfillMetaTags(ctx context.Context, h Handle, progress func(processed, total int, message string)) (processed, updated int, err error) {
+func BackfillMetaTags(ctx context.Context, h files.Handle, progress func(processed, total int, message string)) (processed, updated int, err error) {
 	metaCat, err := metaCategoryID(h.DB)
 	if err != nil {
 		return 0, 0, err
@@ -116,7 +117,7 @@ func BackfillMetaTags(ctx context.Context, h Handle, progress func(processed, to
 		return 0, 0, err
 	}
 	changed := 0
-	processed, _, err = BackfillWalk(ctx, ids, progress, "meta tags", "Meta tags…", func(id int64) error {
+	processed, _, err = files.BackfillWalk(ctx, ids, progress, "meta tags", "Meta tags…", func(id int64) error {
 		moved, err := applyMetaTags(h.DB, h.TagSvc, metaCat, h.ThumbnailsPath, id)
 		if moved {
 			changed++
@@ -126,15 +127,15 @@ func BackfillMetaTags(ctx context.Context, h Handle, progress func(processed, to
 	return processed, changed, err
 }
 
-func RemoveMetaTags(ctx context.Context, h Handle, progress func(processed, total int, message string)) (processed, removed int, err error) {
+func RemoveMetaTags(ctx context.Context, h files.Handle, progress func(processed, total int, message string)) (processed, removed int, err error) {
 	ids, err := db.QueryIDs(h.DB.Read,
-		`SELECT DISTINCT image_id FROM image_tag_sources WHERE source = ? ORDER BY image_id`, models.TagSourceMonbooru)
+		`SELECT DISTINCT image_id FROM image_tag_sources WHERE source = ? ORDER BY image_id`, tags.AppSource())
 	if err != nil {
 		return 0, 0, err
 	}
 	dropped := 0
-	processed, _, err = BackfillWalk(ctx, ids, progress, "removing meta tags", "Meta tags…", func(id int64) error {
-		_, n, err := h.TagSvc.DropSourceFromImageTags(id, models.TagSourceMonbooru, nil)
+	processed, _, err = files.BackfillWalk(ctx, ids, progress, "removing meta tags", "Meta tags…", func(id int64) error {
+		_, n, err := h.TagSvc.DropSourceFromImageTags(id, tags.AppSource(), nil)
 		dropped += n
 		return err
 	})
@@ -143,13 +144,13 @@ func RemoveMetaTags(ctx context.Context, h Handle, progress func(processed, tota
 
 // DropSource withdraws a tag source from every image: a tag another source
 // also gives stays.
-func DropSource(ctx context.Context, h Handle, source string, progress func(processed, total int, message string)) (removed int, err error) {
+func DropSource(ctx context.Context, h files.Handle, source string, progress func(processed, total int, message string)) (removed int, err error) {
 	ids, err := db.QueryIDs(h.DB.Read,
 		`SELECT DISTINCT image_id FROM image_tag_sources WHERE source = ? ORDER BY image_id`, source)
 	if err != nil {
 		return 0, err
 	}
-	_, _, err = BackfillWalk(ctx, ids, progress, "removing "+source, "", func(id int64) error {
+	_, _, err = files.BackfillWalk(ctx, ids, progress, "removing "+source, "", func(id int64) error {
 		_, n, err := h.TagSvc.DropSourceFromImageTags(id, source, nil)
 		removed += n
 		return err
@@ -203,7 +204,7 @@ func applyMetaTags(database *db.DB, tagSvc *tags.Service, metaCatID int64, thumb
 	}
 	var added []int64
 	if len(add) > 0 {
-		ids, err := tagSvc.GetOrCreateTagsFrom(add, metaCatID, models.TagSourceMonbooru)
+		ids, err := tagSvc.GetOrCreateTagsFrom(add, metaCatID, tags.AppSource())
 		if err != nil {
 			return false, err
 		}
@@ -216,12 +217,12 @@ func applyMetaTags(database *db.DB, tagSvc *tags.Service, metaCatID int64, thumb
 	if len(added) > 0 {
 		// Reconcile off: a derived tag is re-asserted or withdrawn, never
 		// left stale like a source's dropped tag.
-		if _, err := tagSvc.SyncSourceTags(imageID, added, models.TagSourceMonbooru, false); err != nil {
+		if _, err := tagSvc.SyncSourceTags(imageID, added, tags.AppSource(), false); err != nil {
 			return false, err
 		}
 	}
 	if len(drop) > 0 {
-		if _, _, err := tagSvc.DropSourceFromImageTags(imageID, models.TagSourceMonbooru, drop); err != nil {
+		if _, _, err := tagSvc.DropSourceFromImageTags(imageID, tags.AppSource(), drop); err != nil {
 			return false, err
 		}
 	}
@@ -232,7 +233,7 @@ func applyMetaTags(database *db.DB, tagSvc *tags.Service, metaCatID int64, thumb
 // is the whole claim.
 func heldMetaTags(database *db.DB, imageID int64) (map[int64]bool, error) {
 	ids, err := db.QueryIDs(database.Read,
-		`SELECT tag_id FROM image_tag_sources WHERE image_id = ? AND source = ?`, imageID, models.TagSourceMonbooru)
+		`SELECT tag_id FROM image_tag_sources WHERE image_id = ? AND source = ?`, imageID, tags.AppSource())
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +269,7 @@ func SilentVideos(database *db.DB, ids []int64) ([]int64, error) {
 		got, err := db.QueryIDs(database.Read,
 			`SELECT s.image_id FROM image_tag_sources s WHERE s.source = ? AND s.tag_id = ? AND s.image_id IN (`+in+`)
 			 AND NOT EXISTS (SELECT 1 FROM image_tags it WHERE it.tag_id = ? AND it.image_id = s.image_id)`,
-			append([]any{models.TagSourceMonbooru, video}, append(args, resolved["sound"])...)...)
+			append([]any{tags.AppSource(), video}, append(args, resolved["sound"])...)...)
 		out = append(out, got...)
 		return err
 	})

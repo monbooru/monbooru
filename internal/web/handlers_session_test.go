@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	corerelations "github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/monbooru/internal/relations"
 )
 
@@ -51,7 +52,7 @@ func TestSessionLoadNextPair_RatingCeilingFiltersBothSides(t *testing.T) {
 
 	queueRow(t, srv.db(), a, bID, 4)
 
-	ceiling := library.NewCeiling("sensitive", cx)
+	ceiling := gallery.NewCeiling("sensitive", cx)
 	excludeIDs := ceiling.ExcludedTagIDs()
 	if len(excludeIDs) != 2 {
 		t.Fatalf("excludeIDs len = %d, want 2 (questionable + explicit)", len(excludeIDs))
@@ -74,7 +75,7 @@ func TestSessionLoadNextPair_RatingCeilingFiltersBothSides(t *testing.T) {
 		t.Errorf("returned pair includes the explicit-rated image: A=%d B=%d", pair.A.ID, pair.B.ID)
 	}
 
-	none := library.NewCeiling("", cx)
+	none := gallery.NewCeiling("", cx)
 	if got := none.ExcludedTagIDs(); len(got) != 0 {
 		t.Errorf("ExcludedTagIDs(empty) returned %d ids, want 0", len(got))
 	}
@@ -100,7 +101,7 @@ func TestSessionLoadNextPair_PinsRequestedPair(t *testing.T) {
 
 	queueRow(t, srv.db(), a, c, 0)
 	queueRow(t, srv.db(), a, b, 5)
-	none := library.NewCeiling("", cx)
+	none := gallery.NewCeiling("", cx)
 
 	top, _ := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if !pairHas(top, a, c) {
@@ -127,7 +128,7 @@ func TestSessionLoadNextPair_SkippedLeaveTheWalk(t *testing.T) {
 
 	queueRow(t, srv.db(), a, b, 0)
 	queueRow(t, srv.db(), a, c, 5)
-	none := library.NewCeiling("", cx)
+	none := gallery.NewCeiling("", cx)
 
 	skip := func(x, y int64) {
 		t.Helper()
@@ -438,7 +439,7 @@ func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	}
 	queueRow(t, srv.db(), a, bID, 2)
 
-	none := library.NewCeiling("", cx)
+	none := gallery.NewCeiling("", cx)
 	pair, counts := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if pair != nil || counts.Open != 0 {
 		t.Fatalf("same-collection pair surfaced by default: pair=%v open=%d", pair, counts.Open)
@@ -488,7 +489,7 @@ func TestSessionLoadNextPair_LeftSlotBySource(t *testing.T) {
 
 	mustExec(t, srv.db().Write, `UPDATE images SET file_size = 100 WHERE id = ?`, older)
 	mustExec(t, srv.db().Write, `UPDATE images SET file_size = 900 WHERE id = ?`, newer)
-	none := library.NewCeiling("", cx)
+	none := gallery.NewCeiling("", cx)
 
 	queueTagRow(t, srv.db(), older, newer, 3, relations.SourcePhash, 0)
 	phashPair, _ := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
@@ -500,7 +501,7 @@ func TestSessionLoadNextPair_LeftSlotBySource(t *testing.T) {
 	}
 
 	mustExec(t, srv.db().Write, `DELETE FROM potential_relation_pairs`)
-	queueTagRow(t, srv.db(), older, newer, 18, relations.SourceTags, 0.91)
+	queueTagRow(t, srv.db(), older, newer, 18, corerelations.SourceTags, 0.91)
 	tagPair, _ := mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if tagPair.LeftID != older {
 		t.Fatalf("tag pair left = %d, want the older image %d", tagPair.LeftID, older)
@@ -521,10 +522,10 @@ func TestSessionLoadNextPair_DetectorScope(t *testing.T) {
 	c := insertRawImage(t, srv, "det_c.png", "")
 	d := insertRawImage(t, srv, "det_d.png", "")
 	queueTagRow(t, srv.db(), a, b, 3, relations.SourcePhash, 0)
-	queueTagRow(t, srv.db(), a, c, 18, relations.SourceTags, 0.9)
-	queueTagRow(t, srv.db(), a, d, 4, relations.SourceBoth, 0.9)
-	queueTagRow(t, srv.db(), b, c, 0, relations.SourceReview, 0)
-	none := library.NewCeiling("", cx)
+	queueTagRow(t, srv.db(), a, c, 18, corerelations.SourceTags, 0.9)
+	queueTagRow(t, srv.db(), a, d, 4, corerelations.SourceBoth, 0.9)
+	queueTagRow(t, srv.db(), b, c, 0, corerelations.SourceReview, 0)
+	none := gallery.NewCeiling("", cx)
 
 	for _, tc := range []struct {
 		detector string

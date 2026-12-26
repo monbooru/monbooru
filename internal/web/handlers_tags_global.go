@@ -11,9 +11,9 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/monbooru/monbooru/internal/globaltags"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/globaltags"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 )
@@ -101,7 +101,7 @@ func (s *Server) applyGlobalChanges(afterJob bool) {
 		}
 		lead = prev.Summary + " "
 	}
-	if err := s.jobs.Start(models.JobTypeTag, sideNames(sides, "")...); err != nil {
+	if err := s.jobs.Start(jobs.JobTypeTag, sideNames(sides, "")...); err != nil {
 		return
 	}
 	if lead != "" {
@@ -174,7 +174,7 @@ func (s *Server) makeTagsGlobalPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	merge := r.FormValue("merge") == "1"
-	s.startIDsJob(w, models.JobTypeTag, ids, func(ids []int64) {
+	s.startIDsJob(w, jobs.JobTypeTag, ids, func(ids []int64) {
 		ctx := s.jobs.Context()
 		s.jobs.Update(0, 0, "making tags global…")
 		rep, skipped, err := globaltags.MakeGlobal(ctx, sides, from, ids, merge)

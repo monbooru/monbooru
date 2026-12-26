@@ -5,8 +5,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/galleryio"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -20,7 +20,7 @@ func (s *Server) importDir() string {
 		return ""
 	}
 	for _, g := range cfg.Galleries {
-		if gallery.SameFolder(filepath.Dir(g.DBPath), dir) {
+		if files.SameFolder(filepath.Dir(g.DBPath), dir) {
 			return ""
 		}
 	}

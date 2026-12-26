@@ -6,17 +6,17 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/searchkw"
+	"github.com/monbooru/monbooru/internal/core/search/keys"
 	"github.com/monbooru/monwire/booru"
 )
 
 func TestRatingLevelsAgreeEverywhere(t *testing.T) {
-	if got := searchkw.Expansions["rating"]; !slices.Equal(got, booru.RatingLevels) {
+	if got := keys.Expansions["rating"]; !slices.Equal(got, booru.RatingLevels) {
 		t.Errorf("rating: offers %v, want %v", got, booru.RatingLevels)
 	}
 	for file, pattern := range map[string]string{
-		"../db/schema.sql":   `\('(\w+)',\s+\(SELECT id FROM tag_categories WHERE name = 'rating'\)\)`,
-		"../db/bootstrap.go": `WHEN '(\w+)' THEN \d`,
+		"../db/schema.sql":  `\('(\w+)',\s+\(SELECT id FROM tag_categories WHERE name = 'rating'\)\)`,
+		"../db/appsteps.go": `WHEN '(\w+)' THEN \d`,
 	} {
 		src, err := os.ReadFile(file)
 		if err != nil {

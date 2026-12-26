@@ -11,8 +11,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monwire/loader"
@@ -207,7 +208,7 @@ type imageResponse struct {
 	ScheduledLookupPTR *bool                 `json:"scheduled_lookup_ptr,omitempty"`
 	Lookup             map[string]lookupJSON `json:"lookup,omitempty"`
 
-	Data map[string]models.DataValue `json:"data,omitempty"`
+	Data map[string]item.DataValue `json:"data,omitempty"`
 }
 
 type lookupJSON struct {
@@ -298,13 +299,14 @@ type imageTagJSON struct {
 	TaggerName *string  `json:"tagger_name"`
 }
 
-func makeImageResponse(g *library.Gallery, img models.Image, tags []imageTagJSON, aliases []string) imageResponse {
+func makeImageResponse(g *coregallery.Gallery, img item.Image, tags []imageTagJSON, aliases []string) imageResponse {
 	if tags == nil {
 		tags = []imageTagJSON{}
 	}
 	if aliases == nil {
 		aliases = []string{}
 	}
+	pic := models.PictureOf(img)
 	return imageResponse{
 		ID:             img.ID,
 		SHA256:         img.SHA256,
@@ -312,23 +314,23 @@ func makeImageResponse(g *library.Gallery, img models.Image, tags []imageTagJSON
 		CanonicalPath:  img.CanonicalPath,
 		Aliases:        aliases,
 		FileType:       img.FileType,
-		Width:          img.Width,
-		Height:         img.Height,
+		Width:          pic.Width,
+		Height:         pic.Height,
 		FileSize:       img.FileSize,
 		IsFavorited:    img.IsFavorited,
 		IsInbox:        img.IsInbox,
 		IsMissing:      img.IsMissing,
-		AutoTaggedAt:   img.AutoTaggedAt,
-		SourceType:     img.SourceType,
+		AutoTaggedAt:   pic.AutoTaggedAt,
+		SourceType:     pic.SourceType,
 		Origin:         img.Origin,
-		Source:         img.Source,
-		URL:            img.URL,
+		Source:         pic.Source,
+		URL:            pic.URL,
 		Note:           img.Note,
-		OriginalSource: img.OriginalSource,
+		OriginalSource: pic.OriginalSource,
 		PageCount:      img.PageCount,
 		Series:         img.Series,
 		SeriesOrder:    img.SeriesOrder,
-		Phash:          phashHexPtr(img.Phash),
+		Phash:          phashHexPtr(pic.Phash),
 		IngestedAt:     img.IngestedAt,
 		ThumbnailURL:   "/thumbnails/" + g.Name + "/" + strconv.FormatInt(img.ID, 10) + ".jpg",
 		Tags:           tags,

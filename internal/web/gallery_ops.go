@@ -12,8 +12,8 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
@@ -95,14 +95,14 @@ func (s *Server) repointGallery(name, galleryPath string) error {
 	return nil
 }
 
-func (s *Server) galleryList() []config.Gallery {
+func (s *Server) galleryList() []gallery.GalleryEntry {
 	out := s.galleries()
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
 type galleryRow struct {
-	config.Gallery
+	gallery.GalleryEntry
 	Images    int
 	Tags      int
 	LeavesOut []string
@@ -114,7 +114,7 @@ func (s *Server) galleryRowsWithSnapshot(activeName string, activeImages, active
 	galleries := s.galleryList()
 	out := make([]galleryRow, len(galleries))
 	for i, g := range galleries {
-		out[i].Gallery = g
+		out[i].GalleryEntry = g
 		cx := s.get(g.Name)
 		if cx != nil {
 			for _, e := range cx.Boundary().Fenced() {
@@ -272,7 +272,7 @@ func (s *Server) settingsGalleryDeletePost(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if len(kept) > 0 {
-		shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Deleted %s. Kept what it leaves out: %s.", name, library.KeptList(kept)))
+		shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Deleted %s. Kept what it leaves out: %s.", name, gallery.KeptList(kept)))
 		return
 	}
 	shell.SetFlashHeader(w, "Deleted "+name+".", "ok", nil)
@@ -291,28 +291,28 @@ func (s *Server) settingsGalleryDefaultPost(w http.ResponseWriter, r *http.Reque
 
 type setHost struct{ s *Server }
 
-func (h setHost) Layout() library.Layout {
+func (h setHost) Layout() gallery.Layout {
 	s := h.s
 	c := s.cfgSnapshot()
-	return library.Layout{
-		Galleries:   c.Galleries,
+	return gallery.Layout{
+		Galleries:   c.Entries(),
 		DataPath:    c.Paths.DataPath,
 		ModelPath:   c.Paths.ModelPath,
 		ThemesDir:   s.ThemesDir(),
 		PluginsDir:  s.pluginsDir(),
 		ImportDir:   s.importDir(),
 		Ignore:      slices.Clone(c.Gallery.Ignore),
-		DerivePaths: c.DerivePaths,
+		DerivePaths: c.Paths.DerivePaths,
 	}
 }
 
-func (h setHost) Background(name string) library.Background { return h.s.background(name) }
+func (h setHost) Background(name string) gallery.Background { return h.s.background(name) }
 
 func (h setHost) DefaultGallery() string { return h.s.defaultGallery() }
 
-func (h setHost) Added(g config.Gallery) error {
+func (h setHost) Added(g gallery.GalleryEntry) error {
 	return h.s.WithConfig(func(cfg *config.Config) error {
-		cfg.Galleries = append(cfg.Galleries, g)
+		cfg.Galleries = append(cfg.Galleries, config.Gallery{GalleryEntry: g})
 		return nil
 	})
 }

@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
@@ -419,7 +419,7 @@ func TestTagRulesPanel_ATaggerRuleThatMovesTheLabelNamesTheCategory(t *testing.T
 
 func TestTagPathSVG_GalleryFrameStaysInsideTheDrawing(t *testing.T) {
 	frame := regexp.MustCompile(`<rect x="([0-9.]+)" y="[0-9.]+" width="([0-9.]+)" height="[0-9.]+" fill="none" class="tp-slink" stroke-dasharray="2 3"`)
-	tag := &models.Tag{Name: "watermark", CategoryName: "general"}
+	tag := &tags.Tag{Name: "watermark", CategoryName: "general"}
 	for _, ml := range []string{"live", "unpaired"} {
 		for _, avail := range []float64{0, 1700} {
 			svg := string(tagPathSVG(tag, tagPath{Monloader: ml, GalleryName: "default", Category: "general"}, avail))
@@ -631,7 +631,7 @@ func TestTagPathSVG_AStepOneRunIsNotCutWithMonloaderBeside(t *testing.T) {
 		{Parts: []pathPart{part("copyright ≥ 0.35", "fg")}},
 	}}
 	p := tagPath{Monloader: "live", GalleryName: "default", Category: "copyright", Bands: []pathBand{{Label: "as english_text", Lanes: []pathLane{lane}}}}
-	svg := string(tagPathSVG(&models.Tag{Name: "english_text", CategoryName: "copyright"}, p, 1150))
+	svg := string(tagPathSVG(&tags.Tag{Name: "english_text", CategoryName: "copyright"}, p, 1150))
 	wantNotIn(t, svg, "<title>")
 	wantIn(t, svg, ">set verify-two<")
 }

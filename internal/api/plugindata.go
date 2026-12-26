@@ -6,10 +6,9 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
@@ -23,16 +22,16 @@ func dataKey(w http.ResponseWriter, r *http.Request) (plugin, key string, ok boo
 		httpx.WriteError(w, http.StatusForbidden, "no_plugin", "plugin data is a plugin's: this token is not one")
 		return "", "", false
 	}
-	if key = r.PathValue("key"); !models.ValidDataKey(key) {
+	if key = r.PathValue("key"); !item.ValidDataKey(key) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, monwire.CodeInvalidRequest, "a key is a lower-case letter, then up to 31 of a-z, 0-9 and _")
 		return "", "", false
 	}
 	return plugin, key, true
 }
 
-func writePluginData(w http.ResponseWriter, g *library.Gallery, plugin, key string, values map[int64]models.DataValue) (written int, ok bool) {
+func writePluginData(w http.ResponseWriter, g *gallery.Gallery, plugin, key string, values map[int64]item.DataValue) (written int, ok bool) {
 	written, err := g.SetPluginData(plugin, key, values)
-	if errors.Is(err, gallery.ErrTooManyDataKeys) {
+	if errors.Is(err, item.ErrTooManyDataKeys) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "too_many_keys", err.Error())
 		return 0, false
 	}
@@ -49,7 +48,7 @@ func (h *Handler) putPluginData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Values map[string]models.DataValue `json:"values"`
+		Values map[string]item.DataValue `json:"values"`
 	}
 	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
@@ -62,7 +61,7 @@ func (h *Handler) putPluginData(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "too_many_values", fmt.Sprintf("a call takes at most %d values", maxDataValues))
 		return
 	}
-	values := make(map[int64]models.DataValue, len(body.Values))
+	values := make(map[int64]item.DataValue, len(body.Values))
 	for name, v := range body.Values {
 		id, err := strconv.ParseInt(name, 10, 64)
 		if err != nil {
@@ -91,7 +90,7 @@ func (h *Handler) putImageData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Value models.DataValue `json:"value"`
+		Value item.DataValue `json:"value"`
 	}
 	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
@@ -100,7 +99,7 @@ func (h *Handler) putImageData(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, monwire.CodeInvalidRequest, err.Error())
 		return
 	}
-	if _, ok := writePluginData(w, g, plugin, key, map[int64]models.DataValue{id: body.Value}); ok {
+	if _, ok := writePluginData(w, g, plugin, key, map[int64]item.DataValue{id: body.Value}); ok {
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -114,7 +113,7 @@ func (h *Handler) deleteImageData(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if serverError(w, g.Edit(func(d *db.DB) error { return gallery.DeletePluginData(d, plugin, key, id) })) {
+	if serverError(w, g.Edit(func(d *db.DB) error { return item.DeletePluginData(d, plugin, key, id) })) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

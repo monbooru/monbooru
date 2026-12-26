@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func patchCategoryColor(t *testing.T, srv *Server, id int64, color string) *httptest.ResponseRecorder {
@@ -331,7 +331,7 @@ func TestCategoryCleanup_RemovesTheImplicationsDeclaredThereAndSweeps(t *testing
 	w := do(srv, "GET", "/tags/categories/"+strconv.FormatInt(character, 10)+"/count")
 	wantIn(t, w.Body.String(), `"implications":1`)
 
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
+	mustStartJob(t, srv.jobs, jobs.JobTypeTag)
 	mustCode(t, postForm(t, srv, "/tags/categories/"+strconv.FormatInt(character, 10)+"/remove-implications", url.Values{}), http.StatusConflict)
 	srv.jobs.Complete("")
 
@@ -354,7 +354,7 @@ func TestCategoryCleanup_RemovesTheImplicationsDeclaredThereAndSweeps(t *testing
 func TestCategoryCleanup_NothingToRemoveKeepsThePreviousJobState(t *testing.T) {
 	srv := newTestServer(t)
 	character := categoryIDByName(t, srv, "character")
-	mustStartJob(t, srv.jobs, models.JobTypeDelete)
+	mustStartJob(t, srv.jobs, jobs.JobTypeDelete)
 	srv.jobs.Fail("boom")
 	finished := srv.jobs.Finished()
 

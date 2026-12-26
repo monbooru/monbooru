@@ -9,12 +9,12 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func placeInFolder(database *db.DB, galleryPath string, id int64, folder string) error {
-	_, err := gallery.PlaceImage(database, gallery.NewBoundary(galleryPath, nil, nil), id, &folder, nil)
+	_, err := files.PlaceImage(database, files.NewBoundary(galleryPath, nil, nil), id, &folder, nil)
 	return err
 }
 

@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func TestUnlinkAliasFiles_LeavesAReplacedCopy(t *testing.T) {
@@ -27,14 +28,14 @@ func TestUnlinkAliasFiles_LeavesAReplacedCopy(t *testing.T) {
 	}
 	mustWriteFile(t, replaced, append(body, "trailing"...), 0o644)
 
-	copies, err := AliasPathsFor(database.Read, []int64{img.ID})
+	copies, err := files.AliasPathsFor(database.Read, []int64{img.ID})
 	if err != nil {
 		t.Fatalf("alias paths: %v", err)
 	}
 	if len(copies[img.ID]) != 2 {
 		t.Fatalf("alias copies = %d, want 2", len(copies[img.ID]))
 	}
-	UnlinkAliasFiles(NewBoundary(galleryDir, nil, nil), img.ID, copies[img.ID])
+	files.UnlinkAliasFiles(files.NewBoundary(galleryDir, nil, nil), img.ID, copies[img.ID])
 
 	if _, err := os.Stat(sameBytes); !os.IsNotExist(err) {
 		t.Error("the copy still holding the row's bytes survived the delete")
@@ -46,20 +47,20 @@ func TestUnlinkAliasFiles_LeavesAReplacedCopy(t *testing.T) {
 
 func TestUnlinkImageFile_LeavesACanonicalWrittenOverSince(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
-	b := NewBoundary(galleryDir, nil, nil)
+	b := files.NewBoundary(galleryDir, nil, nil)
 	kept := createTestPNGFile(t, galleryDir, "kept.png")
 	rewritten, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, kept, "")
 	mustWriteFile(t, kept, append(mustReadFile(t, kept), "trailing"...), 0o644)
 	gone := createTestPNGFileSize(t, galleryDir, "gone.png", 12, 12)
 	same, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, gone, "")
 
-	if !UnlinkImageFile(b, kept, indexedAt(t, database, kept), rewritten.ID) {
+	if !files.UnlinkImageFile(b, kept, indexedAt(t, database, kept), rewritten.ID) {
 		t.Error("the rewritten canonical was not reported kept")
 	}
 	if _, err := os.Stat(kept); err != nil {
 		t.Errorf("the rewritten canonical was unlinked: %v", err)
 	}
-	if UnlinkImageFile(b, gone, indexedAt(t, database, gone), same.ID) {
+	if files.UnlinkImageFile(b, gone, indexedAt(t, database, gone), same.ID) {
 		t.Error("the unchanged canonical was reported kept")
 	}
 	if _, err := os.Stat(gone); !os.IsNotExist(err) {
@@ -69,8 +70,8 @@ func TestUnlinkImageFile_LeavesACanonicalWrittenOverSince(t *testing.T) {
 
 func TestUnlinkImageFile_ComparesMoreThanTheLength(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
-	b := NewBoundary(galleryDir, nil, nil)
-	ingest := func(name string, w int) (string, int64, Indexed) {
+	b := files.NewBoundary(galleryDir, nil, nil)
+	ingest := func(name string, w int) (string, int64, files.Indexed) {
 		t.Helper()
 		p := createTestPNGFileSize(t, galleryDir, name, w, 10)
 		img, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, p, "")
@@ -87,13 +88,13 @@ func TestUnlinkImageFile_ComparesMoreThanTheLength(t *testing.T) {
 	touched, touchedID, touchedRec := ingest("touched.png", 11)
 	mustChtimes(t, touched, later, later)
 
-	if !UnlinkImageFile(b, swapped, swappedRec, swappedID) {
+	if !files.UnlinkImageFile(b, swapped, swappedRec, swappedID) {
 		t.Error("a file of the same length written over since was not reported kept")
 	}
 	if _, err := os.Stat(swapped); err != nil {
 		t.Errorf("a file of the same length written over since was unlinked: %v", err)
 	}
-	if UnlinkImageFile(b, touched, touchedRec, touchedID) {
+	if files.UnlinkImageFile(b, touched, touchedRec, touchedID) {
 		t.Error("a file only touched since was reported kept")
 	}
 	if _, err := os.Stat(touched); !os.IsNotExist(err) {
@@ -101,9 +102,9 @@ func TestUnlinkImageFile_ComparesMoreThanTheLength(t *testing.T) {
 	}
 }
 
-func indexedAt(t *testing.T, database *db.DB, path string) Indexed {
+func indexedAt(t *testing.T, database *db.DB, path string) files.Indexed {
 	t.Helper()
-	var rec Indexed
+	var rec files.Indexed
 	if err := database.Read.QueryRow(
 		`SELECT i.file_size, i.sha256, ip.mtime_unix, ip.mtime_nsec
 		   FROM image_paths ip JOIN images i ON i.id = ip.image_id WHERE ip.path = ?`, path,
@@ -117,54 +118,54 @@ func TestRemoveCopy(t *testing.T) {
 	body := []byte("the image's bytes")
 	for _, tc := range []struct {
 		name   string
-		setup  func(t *testing.T, root, canonical string) (path string, fences []Fence)
-		want   CopyOutcome
+		setup  func(t *testing.T, root, canonical string) (path string, fences []files.Fence)
+		want   files.CopyOutcome
 		reason error
 		onDisk bool
 	}{
-		{"a true copy", func(t *testing.T, root, _ string) (string, []Fence) {
+		{"a true copy", func(t *testing.T, root, _ string) (string, []files.Fence) {
 			p := filepath.Join(root, "copy.png")
 			mustWriteFile(t, p, body, 0o644)
 			return p, nil
-		}, CopyRemoved, nil, false},
-		{"a copy already gone, the canonical too", func(t *testing.T, root, canonical string) (string, []Fence) {
+		}, files.CopyRemoved, nil, false},
+		{"a copy already gone, the canonical too", func(t *testing.T, root, canonical string) (string, []files.Fence) {
 			mustRemove(t, canonical)
 			return filepath.Join(root, "gone.png"), nil
-		}, CopyRemoved, nil, false},
-		{"a copy outside the root", func(t *testing.T, _, _ string) (string, []Fence) {
+		}, files.CopyRemoved, nil, false},
+		{"a copy outside the root", func(t *testing.T, _, _ string) (string, []files.Fence) {
 			p := filepath.Join(t.TempDir(), "elsewhere.png")
 			mustWriteFile(t, p, body, 0o644)
 			return p, nil
-		}, CopyForgotten, nil, true},
-		{"a copy in a fenced folder", func(t *testing.T, root, _ string) (string, []Fence) {
+		}, files.CopyForgotten, nil, true},
+		{"a copy in a fenced folder", func(t *testing.T, root, _ string) (string, []files.Fence) {
 			inner := filepath.Join(root, ".H")
 			p := filepath.Join(inner, "copy.png")
 			mustMkdirAll(t, inner, 0o755)
 			mustWriteFile(t, p, body, 0o644)
-			return p, []Fence{{Path: inner, Owner: "H", Kind: FenceGallery}}
-		}, CopyForgotten, nil, true},
-		{"the canonical file reached through a linked folder", func(t *testing.T, root, canonical string) (string, []Fence) {
+			return p, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}
+		}, files.CopyForgotten, nil, true},
+		{"the canonical file reached through a linked folder", func(t *testing.T, root, canonical string) (string, []files.Fence) {
 			if err := os.Symlink(root, filepath.Join(root, "again")); err != nil {
 				t.Skipf("symlinks unavailable: %v", err)
 			}
 			return filepath.Join(root, "again", filepath.Base(canonical)), nil
-		}, CopyForgotten, nil, true},
-		{"a copy written over since", func(t *testing.T, root, _ string) (string, []Fence) {
+		}, files.CopyForgotten, nil, true},
+		{"a copy written over since", func(t *testing.T, root, _ string) (string, []files.Fence) {
 			p := filepath.Join(root, "swapped.png")
 			mustWriteFile(t, p, append(body, "trailing"...), 0o644)
 			return p, nil
-		}, CopyKept, ErrChangedSinceIndexed, true},
-		{"a copy of the same length written over since", func(t *testing.T, root, _ string) (string, []Fence) {
+		}, files.CopyKept, files.ErrChangedSinceIndexed, true},
+		{"a copy of the same length written over since", func(t *testing.T, root, _ string) (string, []files.Fence) {
 			p := filepath.Join(root, "swapped.png")
 			mustWriteFile(t, p, []byte("other image's bytes"[:len(body)]), 0o644)
 			return p, nil
-		}, CopyKept, ErrChangedSinceIndexed, true},
-		{"the only copy left", func(t *testing.T, root, canonical string) (string, []Fence) {
+		}, files.CopyKept, files.ErrChangedSinceIndexed, true},
+		{"the only copy left", func(t *testing.T, root, canonical string) (string, []files.Fence) {
 			p := filepath.Join(root, "copy.png")
 			mustWriteFile(t, p, body, 0o644)
 			mustRemove(t, canonical)
 			return p, nil
-		}, CopyKept, ErrCanonicalGone, true},
+		}, files.CopyKept, files.ErrCanonicalGone, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -173,8 +174,8 @@ func TestRemoveCopy(t *testing.T) {
 			path, fences := tc.setup(t, root, canonical)
 
 			sum := sha256.Sum256(body)
-			rec := Indexed{Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])}
-			got, err := RemoveCopy(NewBoundary(root, fences, nil), path, canonical, rec)
+			rec := files.Indexed{Size: int64(len(body)), SHA256: hex.EncodeToString(sum[:])}
+			got, err := files.RemoveCopy(files.NewBoundary(root, fences, nil), path, canonical, rec)
 			if got != tc.want {
 				t.Errorf("outcome = %d (%v), want %d", got, err, tc.want)
 			}

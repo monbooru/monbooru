@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func mustWriteFile(t *testing.T, path string, data []byte, perm os.FileMode) {
@@ -48,14 +48,14 @@ func countRows(t *testing.T, database *db.DB, from string, args ...any) int {
 	return n
 }
 
-func openTestGallery(t *testing.T) *Gallery {
+func openTestGallery(t *testing.T) *gallery.Gallery {
 	t.Helper()
 	dir := t.TempDir()
 	galleryDir := filepath.Join(dir, "gallery")
 	if err := os.MkdirAll(galleryDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cx, err := Open(config.Gallery{
+	cx, err := gallery.Open(gallery.GalleryEntry{
 		Name: "del", GalleryPath: galleryDir,
 		DBPath: filepath.Join(dir, "data", "monbooru.db"), ThumbnailsPath: filepath.Join(dir, "data", "thumbnails"),
 	})
@@ -66,7 +66,7 @@ func openTestGallery(t *testing.T) *Gallery {
 	return cx
 }
 
-func seedRow(t *testing.T, cx *Gallery, rel string, body []byte, missing bool) int64 {
+func seedRow(t *testing.T, cx *gallery.Gallery, rel string, body []byte, missing bool) int64 {
 	t.Helper()
 	path := filepath.Join(cx.GalleryPath, rel)
 	if body != nil {
@@ -93,7 +93,7 @@ func seedRow(t *testing.T, cx *Gallery, rel string, body []byte, missing bool) i
 	return id
 }
 
-func addAlias(t *testing.T, cx *Gallery, id int64, path string, body []byte) {
+func addAlias(t *testing.T, cx *gallery.Gallery, id int64, path string, body []byte) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func exists(path string) bool {
 	return err == nil
 }
 
-func mustDelete(t *testing.T, cx *Gallery, ids []int64, opts DeleteOptions) DeleteResult {
+func mustDelete(t *testing.T, cx *gallery.Gallery, ids []int64, opts gallery.DeleteOptions) gallery.DeleteResult {
 	t.Helper()
 	res, err := cx.DeleteImages(context.Background(), ids, opts, nil)
 	if err != nil {
@@ -123,7 +123,7 @@ func TestDeleteImages_UnlinksTheCopiesItOwns(t *testing.T) {
 	copyPath := filepath.Join(cx.GalleryPath, "copy.png")
 	addAlias(t, cx, id, copyPath, body)
 
-	res := mustDelete(t, cx, []int64{id}, DeleteOptions{})
+	res := mustDelete(t, cx, []int64{id}, gallery.DeleteOptions{})
 	if len(res.Deleted) != 1 {
 		t.Fatalf("deleted %d rows, want 1", len(res.Deleted))
 	}
@@ -141,9 +141,9 @@ func TestDeleteImages_LeavesACopyInAFencedFolder(t *testing.T) {
 	inner := filepath.Join(cx.GalleryPath, ".H")
 	theirs := filepath.Join(inner, "copy.png")
 	addAlias(t, cx, id, theirs, body)
-	cx.Bounds.Store(gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	cx.Bounds.Store(files.NewBoundary(cx.GalleryPath, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 
-	mustDelete(t, cx, []int64{id}, DeleteOptions{})
+	mustDelete(t, cx, []int64{id}, gallery.DeleteOptions{})
 	if exists(filepath.Join(cx.GalleryPath, "original.png")) {
 		t.Error("the image's own file survived the delete")
 	}
@@ -167,7 +167,7 @@ func TestDeleteImages_KeepsTagCountsExact(t *testing.T) {
 		}
 	}
 
-	mustDelete(t, cx, []int64{visible, missing}, DeleteOptions{})
+	mustDelete(t, cx, []int64{visible, missing}, gallery.DeleteOptions{})
 	if n, err := tags.RecalcDBCount(cx.DB); err != nil || n != 0 {
 		t.Errorf("the recount changed %d tags (%v), want none", n, err)
 	}
@@ -184,7 +184,7 @@ func TestDeleteImages_FilesGoneTakesOnlyRowsWhoseFileIsGone(t *testing.T) {
 	addAlias(t, cx, gone, copyPath, []byte("x"))
 	present := seedRow(t, cx, "present.png", []byte("still here"), true)
 
-	res := mustDelete(t, cx, []int64{gone, present}, DeleteOptions{FilesGone: true})
+	res := mustDelete(t, cx, []int64{gone, present}, gallery.DeleteOptions{FilesGone: true})
 	if len(res.Deleted) != 1 || res.Deleted[0].ID != gone || res.Kept != 1 {
 		t.Fatalf("deleted %+v kept %d, want only %d deleted and 1 kept", res.Deleted, res.Kept, gone)
 	}
@@ -212,7 +212,7 @@ func TestDeleteImages_FilesGoneRefusesAnUnreadableOrEmptyRoot(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			res, err := cx.DeleteImages(context.Background(), []int64{id}, DeleteOptions{FilesGone: true}, nil)
+			res, err := cx.DeleteImages(context.Background(), []int64{id}, gallery.DeleteOptions{FilesGone: true}, nil)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
@@ -234,8 +234,8 @@ func TestDeleteImages_RefusesAnUnreadableRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := cx.DeleteImages(context.Background(), []int64{id}, DeleteOptions{}, nil)
-	if !errors.Is(err, gallery.ErrRootUnreadable) {
+	res, err := cx.DeleteImages(context.Background(), []int64{id}, gallery.DeleteOptions{}, nil)
+	if !errors.Is(err, files.ErrRootUnreadable) {
 		t.Fatalf("err = %v, want ErrRootUnreadable", err)
 	}
 	if len(res.Deleted) != 0 {
@@ -253,7 +253,7 @@ func TestDeleteImages_AnEmptyRootStillDeletesRowsWhoseFileIsGone(t *testing.T) {
 	cx := openTestGallery(t)
 	id := seedRow(t, cx, "gone.png", nil, true)
 
-	if res := mustDelete(t, cx, []int64{id}, DeleteOptions{}); len(res.Deleted) != 1 {
+	if res := mustDelete(t, cx, []int64{id}, gallery.DeleteOptions{}); len(res.Deleted) != 1 {
 		t.Errorf("deleted %+v, want the one row", res.Deleted)
 	}
 }
@@ -273,7 +273,7 @@ func TestDeleteCopies_RefusesAnUnreadableRoot(t *testing.T) {
 	}
 
 	res, err := cx.DeleteCopies(context.Background(), []int64{pathID}, nil)
-	if !errors.Is(err, gallery.ErrRootUnreadable) {
+	if !errors.Is(err, files.ErrRootUnreadable) {
 		t.Fatalf("err = %v, want ErrRootUnreadable", err)
 	}
 	if res.Removed != 0 {
@@ -296,7 +296,7 @@ func TestDeleteImages_ContinuePastFailureSkipsTheImageThatFails(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			res, err := cx.DeleteImages(context.Background(), []int64{a, stuck, b}, DeleteOptions{ContinuePastFailure: carryOn}, nil)
+			res, err := cx.DeleteImages(context.Background(), []int64{a, stuck, b}, gallery.DeleteOptions{ContinuePastFailure: carryOn}, nil)
 			if !carryOn {
 				if err == nil || len(res.Deleted) != 0 {
 					t.Fatalf("without the option: err %v, deleted %d; want the error and nothing deleted", err, len(res.Deleted))
@@ -320,7 +320,7 @@ func TestDeleteImages_RemovesAnEmptiedFolderOnlyWhenAsked(t *testing.T) {
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "shared", "other.txt"), []byte("x"), 0o644)
 	unasked := seedRow(t, cx, "kept/a.png", []byte("c"), false)
 
-	res := mustDelete(t, cx, []int64{solo, shared}, DeleteOptions{RemoveEmptyFolder: true})
+	res := mustDelete(t, cx, []int64{solo, shared}, gallery.DeleteOptions{RemoveEmptyFolder: true})
 	removed := map[int64]bool{}
 	for _, d := range res.Deleted {
 		removed[d.ID] = d.FolderRemoved
@@ -331,7 +331,7 @@ func TestDeleteImages_RemovesAnEmptiedFolderOnlyWhenAsked(t *testing.T) {
 	if removed[shared] || !exists(filepath.Join(cx.GalleryPath, "shared")) {
 		t.Error("a folder with other content went")
 	}
-	mustDelete(t, cx, []int64{unasked}, DeleteOptions{})
+	mustDelete(t, cx, []int64{unasked}, gallery.DeleteOptions{})
 	if !exists(filepath.Join(cx.GalleryPath, "kept")) {
 		t.Error("a delete that did not ask removed its folder")
 	}
@@ -349,7 +349,7 @@ func TestDeleteImages_PromotesAGroupOriginalTheChunkDeletes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mustDelete(t, cx, []int64{orig}, DeleteOptions{})
+	mustDelete(t, cx, []int64{orig}, gallery.DeleteOptions{})
 	var original int64
 	if err := cx.DB.Read.QueryRow(`SELECT original_image_id FROM dup_groups`).Scan(&original); err != nil {
 		t.Fatal(err)
@@ -361,19 +361,19 @@ func TestDeleteImages_PromotesAGroupOriginalTheChunkDeletes(t *testing.T) {
 
 func TestDeleteImages_StopsBetweenChunksOnCancel(t *testing.T) {
 	cx := openTestGallery(t)
-	ids := make([]int64, deleteChunk+100)
+	ids := make([]int64, gallery.DeleteChunk+100)
 	for i := range ids {
 		ids[i] = seedRow(t, cx, fmt.Sprintf("r%04d.png", i), nil, true)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	res, err := cx.DeleteImages(ctx, ids, DeleteOptions{}, func(int, int) { cancel() })
+	res, err := cx.DeleteImages(ctx, ids, gallery.DeleteOptions{}, func(int, int) { cancel() })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Cancelled || len(res.Deleted) != deleteChunk {
-		t.Fatalf("cancelled %v after %d deletes, want the first chunk of %d only", res.Cancelled, len(res.Deleted), deleteChunk)
+	if !res.Cancelled || len(res.Deleted) != gallery.DeleteChunk {
+		t.Fatalf("cancelled %v after %d deletes, want the first chunk of %d only", res.Cancelled, len(res.Deleted), gallery.DeleteChunk)
 	}
 	if left := countRows(t, cx.DB, "images"); left != 100 {
 		t.Errorf("rows left = %d, want 100", left)
@@ -382,7 +382,7 @@ func TestDeleteImages_StopsBetweenChunksOnCancel(t *testing.T) {
 
 func TestDeleteImages_AnUnknownIDDeletesNothing(t *testing.T) {
 	cx := openTestGallery(t)
-	if res := mustDelete(t, cx, []int64{404}, DeleteOptions{}); len(res.Deleted) != 0 {
+	if res := mustDelete(t, cx, []int64{404}, gallery.DeleteOptions{}); len(res.Deleted) != 0 {
 		t.Errorf("deleted %+v, want nothing", res.Deleted)
 	}
 }
@@ -405,9 +405,9 @@ func TestDeleteImages_KeepsAFileWhoseBytesChanged(t *testing.T) {
 			for p, body := range map[string][]byte{a: bodyA, b: bodyB} {
 				mustWriteFile(t, p, body, 0o644)
 			}
-			sync := func() gallery.SyncResult {
+			sync := func() files.SyncResult {
 				t.Helper()
-				r, err := cx.Sync(context.Background(), 0, gallery.Naming{}, func(int, int, string) {}, func() {})
+				r, err := cx.Sync(context.Background(), 0, files.Naming{}, func(int, int, string) {}, func() {})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -433,7 +433,7 @@ func TestDeleteImages_KeepsAFileWhoseBytesChanged(t *testing.T) {
 				t.Fatalf("test premise broken: sync = %+v, want the rename refused as a conflict", r)
 			}
 
-			res := mustDelete(t, cx, []int64{idA}, DeleteOptions{})
+			res := mustDelete(t, cx, []int64{idA}, gallery.DeleteOptions{})
 			if len(res.Deleted) != 1 || res.Changed != 1 {
 				t.Errorf("deleted %d, changed %d, want 1 deleted and its file reported kept", len(res.Deleted), res.Changed)
 			}
@@ -459,7 +459,7 @@ func TestDeleteCopies_RemovesATrueCopyAndDropsTheCaches(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := search.Query{Cached: true, Text: "name:copy", Sort: "newest", Order: "desc"}
-	cx.cache.Seed(q, []int64{id})
+	cx.Cache.Seed(q, []int64{id})
 
 	res, err := cx.DeleteCopies(context.Background(), []int64{pathID}, nil)
 	if err != nil {
@@ -497,7 +497,7 @@ func TestDeleteCopies_KeepsTheOnlyCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Removed != 0 || len(res.Kept) != 1 || !errors.Is(res.Kept[0].Reason, gallery.ErrCanonicalGone) {
+	if res.Removed != 0 || len(res.Kept) != 1 || !errors.Is(res.Kept[0].Reason, files.ErrCanonicalGone) {
 		t.Errorf("result = %+v, want the copy kept as the only one left", res)
 	}
 	if !exists(copyPath) {
@@ -513,15 +513,15 @@ func TestDeleteImages_RolledBackChunkKeepsTreeEntries(t *testing.T) {
 	id := seedRow(t, cx, "a.png", []byte("a"), false)
 	const phash = 0x0f0f
 	mustExec(t, cx.DB.Write, `UPDATE images SET phash = ? WHERE id = ?`, phash, id)
-	if err := cx.bkTree.EnsureBuilt(cx.DB); err != nil {
+	if err := own(cx).bkTree.EnsureBuilt(cx.DB); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, cx.DB.Write, `CREATE TRIGGER boom BEFORE DELETE ON images BEGIN SELECT RAISE(ABORT, 'boom'); END`)
 
-	if _, err := cx.DeleteImages(context.Background(), []int64{id}, DeleteOptions{}, nil); err == nil {
+	if _, err := cx.DeleteImages(context.Background(), []int64{id}, gallery.DeleteOptions{}, nil); err == nil {
 		t.Fatal("DeleteImages succeeded through an aborting trigger")
 	}
-	if ids, _ := cx.bkTree.SearchWithinDistance(phash, 0); !slices.Contains(ids, id) {
+	if ids, _ := own(cx).bkTree.SearchWithinDistance(phash, 0); !slices.Contains(ids, id) {
 		t.Errorf("the rolled-back delete left image %d out of the tree: %v", id, ids)
 	}
 }
@@ -549,7 +549,7 @@ func TestSyncReportsChangesOnlyWhenRowsChanged(t *testing.T) {
 	changes := 0
 	sync := func() {
 		t.Helper()
-		if _, err := cx.Sync(context.Background(), 0, gallery.Naming{}, func(int, int, string) {}, func() { changes++ }); err != nil {
+		if _, err := cx.Sync(context.Background(), 0, files.Naming{}, func(int, int, string) {}, func() { changes++ }); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/galleryio"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 )
 
 func TestBatchDistinct_MarksThePairAndTheFiltersFollow(t *testing.T) {

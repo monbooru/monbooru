@@ -20,8 +20,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
 )
 
 func seedManga(t *testing.T, srv *Server, name string, pages [][]byte) int64 {
@@ -358,7 +360,7 @@ func TestSetCollection_Adds(t *testing.T) {
 	if got != "Naruto" {
 		t.Errorf("home collection (DB col 'series') = %q, want %q", got, "Naruto")
 	}
-	cols, err := gallery.CollectionsForImage(cx.DB, id)
+	cols, err := collections.CollectionsForImage(cx.DB, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,16 +385,16 @@ func TestCollectionMembership_PromoteHomeOnRemove(t *testing.T) {
 	if home() != "First" {
 		t.Errorf("home = %q, want First", home())
 	}
-	if cols, _ := gallery.CollectionsForImage(d, id); len(cols) != 2 {
+	if cols, _ := collections.CollectionsForImage(d, id); len(cols) != 2 {
 		t.Fatalf("memberships = %d, want 2", len(cols))
 	}
-	if err := gallery.RemoveCollectionMembership(d, id, "First"); err != nil {
+	if err := collections.RemoveCollectionMembership(d, id, "First"); err != nil {
 		t.Fatal(err)
 	}
 	if home() != "Second" {
 		t.Errorf("after removing home, series = %q, want Second", home())
 	}
-	if err := gallery.RemoveCollectionMembership(d, id, "Second"); err != nil {
+	if err := collections.RemoveCollectionMembership(d, id, "Second"); err != nil {
 		t.Fatal(err)
 	}
 	if home() != "" {
@@ -516,7 +518,7 @@ func TestBatchCollection_AddsKeepingExisting(t *testing.T) {
 		t.Errorf("home = %q, want Original (unchanged)", home)
 	}
 	names := map[string]bool{}
-	cols, err := gallery.CollectionsForImage(srv.active().DB, id)
+	cols, err := collections.CollectionsForImage(srv.active().DB, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,7 +545,7 @@ func TestBatchCollection_RemoveMode(t *testing.T) {
 	w := postForm(t, srv, "/internal/batch-collection", form)
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	cols, err := gallery.CollectionsForImage(d, id)
+	cols, err := collections.CollectionsForImage(d, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -749,7 +751,7 @@ func TestExtractMangaPage_RejectsOutOfRangeAndNonManga(t *testing.T) {
 	}
 }
 
-func unmountedManga(t *testing.T, srv *Server) *models.Image {
+func unmountedManga(t *testing.T, srv *Server) *item.Image {
 	t.Helper()
 	cx := srv.active()
 	id := seedManga(t, srv, "away.cbz", blankPages(t, 2))
@@ -787,7 +789,7 @@ func TestMangaCollection_RefusedIntoAnUnreadableRoot(t *testing.T) {
 	srv := newTestServer(t)
 	img := unmountedManga(t, srv)
 
-	if _, _, err := srv.runMangaCollection(context.Background(), srv.active(), img, "set", "", gallery.Naming{}); !errors.Is(err, gallery.ErrRootUnreadable) {
+	if _, _, err := srv.runMangaCollection(context.Background(), srv.active(), img, "set", "", files.Naming{}); !errors.Is(err, files.ErrRootUnreadable) {
 		t.Errorf("generate = %v, want ErrRootUnreadable", err)
 	}
 	if _, err := os.Stat(srv.active().GalleryPath); !os.IsNotExist(err) {

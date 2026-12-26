@@ -3,12 +3,12 @@ package web
 import (
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func TestGroupTagsByOrigin_FreshGroupsFirstThenStaleInFirstSeenOrder(t *testing.T) {
-	group := templateFuncs()["groupTagsByOrigin"].(func([]models.Tag) []originTagGroup)
-	list := []models.Tag{
+	group := templateFuncs()["groupTagsByOrigin"].(func([]tags.Tag) []originTagGroup)
+	list := []tags.Tag{
 		{Name: "t1", Origin: "a"},
 		{Name: "t2", Origin: "a", Stale: true},
 		{Name: "t3", Origin: "b"},

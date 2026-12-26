@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/galleryio"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/link"
 )
 

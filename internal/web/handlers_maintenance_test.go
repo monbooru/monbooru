@@ -19,9 +19,12 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/models"
 )
 
@@ -37,7 +40,7 @@ func TestRebuildThumbsJob_KeepsRefusalsOutOfTheTally(t *testing.T) {
 	undecodable := filepath.Join(cx.GalleryPath, "broken.png")
 
 	mustWriteFile(t, undecodable, full.Bytes()[:33], 0o644)
-	if _, _, err := gallery.Ingest(cx.Handle, undecodable, ""); err != nil {
+	if _, _, err := files.Ingest(cx.Handle, undecodable, ""); err != nil {
 		t.Fatalf("Ingest: %v", err)
 	}
 
@@ -84,7 +87,7 @@ func TestRebuildThumbsJob_FillsAStillsMissingSize(t *testing.T) {
 	cx := srv.active()
 	src := filepath.Join(cx.GalleryPath, "pic.avif")
 	generateStill(t, src, 64, 48)
-	img, _, err := gallery.Ingest(cx.Handle, src, "")
+	img, _, err := files.Ingest(cx.Handle, src, "")
 	if err != nil {
 		t.Fatalf("Ingest: %v", err)
 	}
@@ -175,7 +178,7 @@ func TestRebuildThumbsJob_RecomputesThePhash(t *testing.T) {
 	src := filepath.Join(cx.GalleryPath, "phone.jpg")
 	mustWriteFile(t, src, sidewaysJPEG(t), 0o644)
 	img, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, src, "")
-	if old := unturnThumbnail(t, cx.DB, cx.ThumbnailsPath, src, img.ID); old == *img.Phash {
+	if old := unturnThumbnail(t, cx.DB, cx.ThumbnailsPath, src, img.ID); old == *models.PictureOf(*img).Phash {
 		t.Fatal("the fixture hashes the same turned and unturned")
 	}
 
@@ -184,15 +187,15 @@ func TestRebuildThumbsJob_RecomputesThePhash(t *testing.T) {
 	}
 	drainJob(t, srv)
 
-	if got := storedPhash(t, cx.DB, img.ID); got != *img.Phash {
-		t.Errorf("phash = %x after the rebuild, want the turned thumbnail's %x", got, *img.Phash)
+	if got := storedPhash(t, cx.DB, img.ID); got != *models.PictureOf(*img).Phash {
+		t.Errorf("phash = %x after the rebuild, want the turned thumbnail's %x", got, *models.PictureOf(*img).Phash)
 	}
 }
 
 func TestStartWatchers_TurnsAnUpgradedLibrarysThumbnails(t *testing.T) {
 	dir := t.TempDir()
 	dataPath := filepath.Join(dir, "data")
-	g := config.Gallery{
+	g := coregallery.GalleryEntry{
 		Name:           "default",
 		GalleryPath:    filepath.Join(dir, "gallery"),
 		DBPath:         filepath.Join(dataPath, "default", "monbooru.db"),
@@ -208,7 +211,7 @@ func TestStartWatchers_TurnsAnUpgradedLibrarysThumbnails(t *testing.T) {
 	src := filepath.Join(g.GalleryPath, "phone.jpg")
 	mustWriteFile(t, src, sidewaysJPEG(t), 0o644)
 	img, _ := mustIngest(t, database, g.GalleryPath, g.ThumbnailsPath, src, "")
-	if old := unturnThumbnail(t, database, g.ThumbnailsPath, src, img.ID); old == *img.Phash {
+	if old := unturnThumbnail(t, database, g.ThumbnailsPath, src, img.ID); old == *models.PictureOf(*img).Phash {
 		t.Fatal("the fixture hashes the same turned and unturned")
 	}
 	mustExec(t, database.Write, `UPDATE images SET width = 40, height = 20 WHERE id = ?`, img.ID)
@@ -219,7 +222,7 @@ func TestStartWatchers_TurnsAnUpgradedLibrarysThumbnails(t *testing.T) {
 
 	srv := newTestServerWith(t, false, func(c *config.Config) {
 		c.Paths.DataPath = dataPath
-		c.Galleries = []config.Gallery{g}
+		c.Galleries = []config.Gallery{{GalleryEntry: g}}
 		c.DefaultGallery = g.Name
 	})
 	srv.StartWatchers()
@@ -237,8 +240,8 @@ func TestStartWatchers_TurnsAnUpgradedLibrarysThumbnails(t *testing.T) {
 	if w, h := thumbnailSize(t, gallery.ThumbnailPath(g.ThumbnailsPath, img.ID)); w != 20 || h != 40 {
 		t.Errorf("thumbnail %dx%d, want it turned to 20x40", w, h)
 	}
-	if got := storedPhash(t, srv.active().DB, img.ID); got != *img.Phash {
-		t.Errorf("phash = %x, want a fresh ingest's %x", got, *img.Phash)
+	if got := storedPhash(t, srv.active().DB, img.ID); got != *models.PictureOf(*img).Phash {
+		t.Errorf("phash = %x, want a fresh ingest's %x", got, *models.PictureOf(*img).Phash)
 	}
 	if w, h := storedSize(t, srv.active().DB, img.ID); w != 20 || h != 40 {
 		t.Errorf("size = %dx%d, want the shown 20x40", w, h)
@@ -459,7 +462,7 @@ func TestUnusedTags_DeletesWhatNoImageCarriesAndKeepsTheCuratedOnRequest(t *test
 	wantIn(t, w.Body.String(), "4 more unused tags carry aliases, implications or a note and are kept.")
 	wantIn(t, w.Body.String(), `<p class="unused-tags-all dlg-title" hidden>Delete 5 unused tags?`)
 
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
+	mustStartJob(t, srv.jobs, jobs.JobTypeTag)
 	w = postForm(t, srv, "/settings/maintenance/unused-tags", url.Values{})
 	mustCode(t, w, http.StatusConflict)
 	wantIn(t, w.Body.String(), "A job is already running.")

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/app/shell"

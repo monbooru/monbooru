@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/apitoken"
 )
 
@@ -48,7 +48,7 @@ func TestDeleteSource_TakesOffWhatItAloneHeld(t *testing.T) {
 	}
 	mustCode(t, env.do("DELETE", "/api/v1/sources/plugin:quality"), http.StatusForbidden)
 	mustCode(t, env.addPeer("simple-edit", "")("DELETE", "/api/v1/sources/plugin:simple-edit", ""), http.StatusForbidden)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	mustCode(t, quality("DELETE", "/api/v1/sources/plugin:quality", ""), http.StatusConflict)

@@ -5,7 +5,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/moncore/app/shell"
@@ -72,7 +73,7 @@ func (v lookupBackendView) Status() lookupStatus {
 	return lookupStatus{Text: "due now"}
 }
 
-func (s *Server) lookupViewFor(cx *library.Gallery, imageID int64) lookupView {
+func (s *Server) lookupViewFor(cx *gallery.Gallery, imageID int64) lookupView {
 	v := lookupView{ImageID: imageID}
 	s.cfgMu.RLock()
 	sched := s.cfg.Schedule
@@ -121,7 +122,7 @@ func (s *Server) scheduledLookupPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := cx.SetScheduledLookup([]int64{id}, []string{scheduledLookupBackend(r)}, r.FormValue("on") == "1"); err != nil {
+	if err := library.SetScheduledLookup(cx, []int64{id}, []string{scheduledLookupBackend(r)}, r.FormValue("on") == "1"); err != nil {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -140,7 +141,7 @@ func (s *Server) scheduledLookupResetPost(w http.ResponseWriter, r *http.Request
 	s.renderScheduledLookup(w, r, cx, id)
 }
 
-func (s *Server) renderScheduledLookup(w http.ResponseWriter, r *http.Request, cx *library.Gallery, id int64) {
+func (s *Server) renderScheduledLookup(w http.ResponseWriter, r *http.Request, cx *gallery.Gallery, id int64) {
 	view := s.lookupViewFor(cx, id)
 	s.RenderTemplate(w, "partials/scheduled_lookup.html", map[string]any{
 		"Lookup": view,

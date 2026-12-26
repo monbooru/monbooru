@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func writeThumbFiles(t *testing.T, dir string, names ...string) {
@@ -26,7 +28,7 @@ func TestPruneOrphanThumbnails_KeepsTheLiveAndDropsTheOrphans(t *testing.T) {
 	writeThumbFiles(t, thumbs, liveFiles...)
 	writeThumbFiles(t, thumbs, "9999.jpg", "9999_hover.webp", "9999_view.jpg", "9999_mid.jpg", "notes.txt")
 	var last int
-	removed, processed, total, err := PruneOrphanThumbnails(context.Background(), database, thumbs, func(done, _ int) { last = done })
+	removed, processed, total, err := files.PruneOrphanThumbnails(context.Background(), database, thumbs, func(done, _ int) { last = done })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestPruneOrphanThumbnails_RemovesTheMangaCacheOfAGoneRow(t *testing.T) {
 		writeThumbFiles(t, dir, "page_0001_thumb.jpg")
 	}
 
-	removed, _, _, err := PruneOrphanThumbnails(context.Background(), database, thumbs, nil)
+	removed, _, _, err := files.PruneOrphanThumbnails(context.Background(), database, thumbs, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,7 @@ func TestPruneOrphanThumbnails_RemovesAStaleAutoTagPageFolder(t *testing.T) {
 	mustMkdirAll(t, stale, 0o755)
 	writeThumbFiles(t, stale, "0001.jpg")
 
-	removed, _, _, err := PruneOrphanThumbnails(context.Background(), database, thumbs, nil)
+	removed, _, _, err := files.PruneOrphanThumbnails(context.Background(), database, thumbs, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestPruneOrphanThumbnails_AFailedIDReadFailsTheSweep(t *testing.T) {
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := PruneOrphanThumbnails(context.Background(), database, thumbs, nil); err == nil {
+	if _, _, _, err := files.PruneOrphanThumbnails(context.Background(), database, thumbs, nil); err == nil {
 		t.Fatal("the sweep ran without the ids")
 	}
 	if !fileExists(filepath.Join(thumbs, "9999.jpg")) {
@@ -126,7 +128,7 @@ func TestSweepStaleTemps_RemovesOnlyTheTempsOlderThanTheCutoff(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	SweepStaleTemps(dir, cutoff)
+	files.SweepStaleTemps(dir, cutoff)
 
 	for _, gone := range []string{"export-1.db", "import-2.db-wal", "merge-3.upload", "thumbnails-import-5"} {
 		if _, err := os.Stat(filepath.Join(dir, gone)); !os.IsNotExist(err) {

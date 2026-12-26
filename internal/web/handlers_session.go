@@ -12,11 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	corerelations "github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
@@ -55,7 +56,7 @@ type sessionPairView struct {
 func (v sessionPairView) ScorePercent() int { return int(math.Round(v.Score * 100)) }
 
 func (v sessionPairView) FromTags() bool {
-	return v.Source == relations.SourceTags || v.Source == relations.SourceBoth
+	return v.Source == corerelations.SourceTags || v.Source == corerelations.SourceBoth
 }
 
 type sessionImageView struct {
@@ -123,7 +124,7 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 			}
 			sharedTags, sharedTotal = shared, total
 		}
-		if src, ok, sErr := relations.CommonDerivativeAncestor(cx.DB, pair.A.ID, pair.B.ID); sErr != nil {
+		if src, ok, sErr := corerelations.CommonDerivativeAncestor(cx.DB, pair.A.ID, pair.B.ID); sErr != nil {
 			logx.Debugf("session shared ancestor: %v", sErr)
 		} else if ok {
 			pair.SharedAncestor = src
@@ -203,7 +204,7 @@ type sessionPageData struct {
 	Plugins         pluginSlotView
 }
 
-func loadNextPair(cx *library.Gallery, order, detector string, ceiling *Ceiling, pinA, pinB int64) (*sessionPairView, relations.QueueCounts, error) {
+func loadNextPair(cx *gallery.Gallery, order, detector string, ceiling *Ceiling, pinA, pinB int64) (*sessionPairView, corerelations.QueueCounts, error) {
 	var rank *int
 	if r, active := ceiling.RankCeiling(); active {
 		rank = &r
@@ -221,15 +222,17 @@ func loadNextPair(cx *library.Gallery, order, detector string, ceiling *Ceiling,
 		return nil, counts, err
 	}
 
+	picA, _ := pair.A.Ext.(relations.PairPicture)
+	picB, _ := pair.B.Ext.(relations.PairPicture)
 	view := sessionPairView{
 		Distance: pair.Distance, Source: pair.Source, Score: pair.Score,
 		A: sessionImageView{
-			ID: pair.A.ID, Width: pair.A.Width, Height: pair.A.Height,
+			ID: pair.A.ID, Width: picA.Width, Height: picA.Height,
 			FileSize: pair.A.FileSize, FileType: pair.A.FileType,
 			Filename: filepath.Base(pair.A.CanonicalPath),
 		},
 		B: sessionImageView{
-			ID: pair.B.ID, Width: pair.B.Width, Height: pair.B.Height,
+			ID: pair.B.ID, Width: picB.Width, Height: picB.Height,
 			FileSize: pair.B.FileSize, FileType: pair.B.FileType,
 			Filename: filepath.Base(pair.B.CanonicalPath),
 		},
@@ -238,7 +241,7 @@ func loadNextPair(cx *library.Gallery, order, detector string, ceiling *Ceiling,
 	// likely a derivative, so the older image leads - A, as the queue
 	// stores a pair in id order.
 	view.LeftID = view.A.ID
-	if view.Source != relations.SourceTags &&
+	if view.Source != corerelations.SourceTags &&
 		(view.B.FileSize > view.A.FileSize ||
 			(view.B.FileSize == view.A.FileSize && view.B.ID < view.A.ID)) {
 		view.LeftID = view.B.ID
@@ -267,7 +270,7 @@ type compareTag struct {
 	Color    string
 }
 
-func loadCompareFacts(cx *library.Gallery, leftID, rightID int64) (relationCompareFacts, relationCompareFacts, error) {
+func loadCompareFacts(cx *gallery.Gallery, leftID, rightID int64) (relationCompareFacts, relationCompareFacts, error) {
 	left := relationCompareFacts{ImageID: leftID}
 	right := relationCompareFacts{ImageID: rightID}
 	if err := scanCompareFacts(cx, leftID, &left); err != nil {
@@ -282,7 +285,7 @@ func loadCompareFacts(cx *library.Gallery, leftID, rightID int64) (relationCompa
 	return left, right, err
 }
 
-func scanCompareFacts(cx *library.Gallery, id int64, dst *relationCompareFacts) error {
+func scanCompareFacts(cx *gallery.Gallery, id int64, dst *relationCompareFacts) error {
 	var addedAt, canonical string
 	if err := cx.DB.Read.QueryRow(
 		`SELECT COALESCE(width, 0), COALESCE(height, 0), file_size, ingested_at, canonical_path, series, COALESCE(page_count, 0)
@@ -300,7 +303,7 @@ func scanCompareFacts(cx *library.Gallery, id int64, dst *relationCompareFacts) 
 }
 
 // limit caps each side's list; the totals count every tag the side holds alone.
-func loadTagDelta(cx *library.Gallery, leftID, rightID int64, limit int) (left, right []compareTag, leftTotal, rightTotal int, err error) {
+func loadTagDelta(cx *gallery.Gallery, leftID, rightID int64, limit int) (left, right []compareTag, leftTotal, rightTotal int, err error) {
 	type deltaRow struct {
 		owner int64
 		total int
@@ -347,7 +350,7 @@ func loadTagDelta(cx *library.Gallery, leftID, rightID int64, limit int) (left, 
 	return left, right, leftTotal, rightTotal, nil
 }
 
-func countTags(cx *library.Gallery, id int64) int {
+func countTags(cx *gallery.Gallery, id int64) int {
 	var n int
 	if err := cx.DB.Read.QueryRow(`SELECT COUNT(*) FROM image_tags WHERE image_id = ?`, id).Scan(&n); err != nil {
 		return 0
@@ -402,7 +405,7 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		err = cx.RelationsSvc.Add(decision, left, right)
 	}
-	if errors.Is(err, relations.ErrUnknownKind) {
+	if errors.Is(err, corerelations.ErrUnknownKind) {
 		shell.ExternalErr(w, r, "Unknown decision.", http.StatusBadRequest)
 		return
 	}
@@ -419,7 +422,7 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	sessionRedirect(w, r)
 }
 
-func writeDuplicatePostDecideHeaders(w http.ResponseWriter, cx *library.Gallery, left, right int64) bool {
+func writeDuplicatePostDecideHeaders(w http.ResponseWriter, cx *gallery.Gallery, left, right int64) bool {
 	var gid int64
 	if err := cx.DB.Read.QueryRow(`
 		SELECT g.id

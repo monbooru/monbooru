@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -141,7 +141,7 @@ func generateImageThumbFromAny(srcPath, dstPath string) error {
 	if err := os.MkdirAll(filepath.Dir(dstPath), 0o755); err != nil {
 		return fmt.Errorf("create thumb dir: %w", err)
 	}
-	fileType := models.ExtFileType(srcPath)
+	fileType := item.ExtFileType(srcPath)
 	if IsFFmpegStill(fileType) {
 		return renderStill(srcPath, dstPath, thumbMaxDim)
 	}

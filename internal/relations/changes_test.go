@@ -4,13 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func TestService_SignalsAfterEveryCommit(t *testing.T) {
 	database, _ := setupTestDB(t)
 	calls := 0
-	svc := New(database, tags.New(database, nil), func() { calls++ })
+	svc := relations.New(database, tags.New(database, nil), func() { calls++ })
 	img := make([]int64, 12)
 	for i := range img {
 		img[i] = insertImage(t, database, "chg-"+string(rune('a'+i)), int64(100+i))
@@ -43,7 +44,7 @@ func TestService_SignalsAfterEveryCommit(t *testing.T) {
 			return err
 		}},
 		{name: "CopySourcesFromDuplicatesToOriginal", run: func() error {
-			_, err := svc.CopySourcesFromDuplicatesToOriginal(dupGroup(img[0]))
+			_, err := CopySourcesFromDuplicatesToOriginal(svc, dupGroup(img[0]))
 			return err
 		}},
 		{name: "RemoveDupMember", run: func() error { return svc.RemoveDupMember(img[3]) }},
@@ -68,7 +69,7 @@ func TestService_SignalsAfterEveryCommit(t *testing.T) {
 		{name: "AddNotRelated", run: func() error { return svc.AddNotRelated(img[0], img[5]) }},
 		{name: "RemoveNotRelated", run: func() error { return svc.RemoveNotRelated(img[0], img[5]) }},
 		{name: "QueueForReview", quiet: true, run: func() error { return svc.QueueForReview(img[1], img[6]) }},
-		{name: "SkipPair", quiet: true, run: func() error { return svc.SkipPair(img[1], img[6], nowISO()) }},
+		{name: "SkipPair", quiet: true, run: func() error { return svc.SkipPair(img[1], img[6], relations.NowISO()) }},
 		{name: "ResetSkipped", quiet: true, run: func() error { _, err := svc.ResetSkipped(context.Background()); return err }},
 		{name: "DropQueuedPair", quiet: true, run: func() error { return svc.DropQueuedPair(img[1], img[6]) }},
 		{name: "SetSessionOrder", quiet: true, run: func() error { svc.SetSessionOrder("random"); return nil }},

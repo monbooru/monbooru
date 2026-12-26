@@ -3,7 +3,9 @@ package gallery
 import (
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func insertTag(t *testing.T, database *db.DB, name, category string, usage int) int64 {
@@ -30,7 +32,7 @@ func TestResolveTagRefs(t *testing.T) {
 	alias := insertTag(t, database, "lapis", "general", 0)
 	mustExec(t, database.Write, `UPDATE tags SET is_alias = 1, canonical_tag_id = ? WHERE id = ?`, canonical, alias)
 
-	got := ResolveTagRefs(database, []string{"hulk", "shared", "character:shared", "lapis", "nowhere"})
+	got := tags.ResolveTagRefs(database, []string{"hulk", "shared", "character:shared", "lapis", "nowhere"})
 
 	if !got["hulk"].Found || got["hulk"].Color != "#00aa00" {
 		t.Errorf("hulk = %+v", got["hulk"])
@@ -54,7 +56,7 @@ func TestResolveTagRefs_ACategoryPrefixWinsOverTheLiteralName(t *testing.T) {
 	insertTag(t, database, "artist:foo", "general", 50)
 	insertTag(t, database, "foo", "artist", 1)
 
-	got := ResolveTagRefs(database, []string{"artist:foo", "Artist:foo", "artist:nowhere"})
+	got := tags.ResolveTagRefs(database, []string{"artist:foo", "Artist:foo", "artist:nowhere"})
 
 	for _, ref := range []string{"artist:foo", "Artist:foo"} {
 		if got[ref].Color != "#cc0000" {
@@ -69,11 +71,11 @@ func TestResolveTagRefs_ACategoryPrefixWinsOverTheLiteralName(t *testing.T) {
 func TestExistingImageIDs(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
-	got := ExistingImageIDs(database, []int64{id, id + 999})
+	got := item.ExistingImageIDs(database, []int64{id, id + 999})
 	if !got[id] || got[id+999] {
 		t.Fatalf("got %v", got)
 	}
-	if len(ExistingImageIDs(database, nil)) != 0 {
+	if len(item.ExistingImageIDs(database, nil)) != 0 {
 		t.Fatal("empty input should query nothing")
 	}
 }

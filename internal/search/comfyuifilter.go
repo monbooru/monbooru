@@ -5,14 +5,16 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/monbooru/monbooru/internal/core/search"
 )
 
 // ComfyTermRange is the [lo, hi) bound of a prefix scan over comfyui_terms.
 func ComfyTermRange(prefix string) (string, string) {
-	return prefix, prefix + prefixCeil
+	return prefix, prefix + search.PrefixCeil
 }
 
-func (b *whereBuilder) buildComfyUIFilter(e FilterExpr) string {
+func buildComfyUIFilter(b *search.WhereBuilder, e search.FilterExpr) string {
 	val := strings.TrimSpace(e.Val)
 	// Off comfyui_metadata: finding distinct images in the terms means
 	// walking every row.
@@ -27,25 +29,25 @@ func (b *whereBuilder) buildComfyUIFilter(e FilterExpr) string {
 		if strings.ContainsRune(name, '*') {
 			return "1=0"
 		}
-		return b.comfyNumericTerm(name, op, value)
+		return comfyNumericTerm(b, name, op, value)
 	}
 	// No prefix to seek: the whole index is scanned.
 	if strings.ContainsRune(name, '*') {
-		b.args = append(b.args, globPattern(name)+"="+globPattern(cmp.Or(value, "*")))
+		b.Args = append(b.Args, search.GlobPattern(name)+"="+search.GlobPattern(cmp.Or(value, "*")))
 		return comfyTermsIn(`term LIKE ? ESCAPE '\'`)
 	}
 	prefix := name + "="
 	switch {
 	case value == "":
-		return b.comfyPrefixSeek(prefix, "")
+		return comfyPrefixSeek(b, prefix, "")
 	case !strings.ContainsRune(value, '*'):
-		b.args = append(b.args, prefix+value)
+		b.Args = append(b.Args, prefix+value)
 		return comfyTermsIn("term = ? COLLATE NOCASE")
 	}
 	if stem, ok := strings.CutSuffix(value, "*"); ok && !strings.ContainsRune(stem, '*') {
-		return b.comfyPrefixSeek(prefix+stem, "")
+		return comfyPrefixSeek(b, prefix+stem, "")
 	}
-	return b.comfyPrefixSeek(prefix, globPattern(prefix+value))
+	return comfyPrefixSeek(b, prefix, search.GlobPattern(prefix+value))
 }
 
 // Uncorrelated, so the term index is sought once instead of probed per
@@ -54,17 +56,17 @@ func comfyTermsIn(pred string) string {
 	return "i.id IN (SELECT image_id FROM comfyui_terms WHERE " + pred + ")"
 }
 
-func (b *whereBuilder) comfyPrefixSeek(prefix, like string) string {
-	b.args = append(b.args, prefix, prefix+prefixCeil)
+func comfyPrefixSeek(b *search.WhereBuilder, prefix, like string) string {
+	b.Args = append(b.Args, prefix, prefix+search.PrefixCeil)
 	pred := "term >= ? COLLATE NOCASE AND term < ? COLLATE NOCASE"
 	if like != "" {
-		b.args = append(b.args, like)
+		b.Args = append(b.Args, like)
 		pred += ` AND term LIKE ? ESCAPE '\'`
 	}
 	return comfyTermsIn(pred)
 }
 
-func (b *whereBuilder) comfyNumericTerm(name, op, value string) string {
+func comfyNumericTerm(b *search.WhereBuilder, name, op, value string) string {
 	comparison := value
 	if op != "=" {
 		comparison = op + value
@@ -74,14 +76,14 @@ func (b *whereBuilder) comfyNumericTerm(name, op, value string) string {
 	off := strconv.Itoa(utf8.RuneCountInString(name) + 2)
 	// A throwaway builder: a rejected value must not leave args behind
 	// for a clause never emitted.
-	sub := &whereBuilder{}
-	clause := sub.buildCompFilter(`CAST(substr(term, `+off+`) AS REAL) %s ?`, comparison, parseFloatValue)
+	sub := &search.WhereBuilder{}
+	clause := sub.BuildCompFilter(`CAST(substr(term, `+off+`) AS REAL) %s ?`, comparison, search.ParseFloatValue)
 	if clause == "1=0" {
 		return "1=0"
 	}
 	prefix := name + "="
-	b.args = append(b.args, prefix, prefix+prefixCeil)
-	b.args = append(b.args, sub.args...)
+	b.Args = append(b.Args, prefix, prefix+search.PrefixCeil)
+	b.Args = append(b.Args, sub.Args...)
 	// CAST reads a non-numeric value as 0.0, so without the GLOB every
 	// word in the slice would answer `<=`.
 	return comfyTermsIn(`term >= ? COLLATE NOCASE AND term < ? COLLATE NOCASE` +

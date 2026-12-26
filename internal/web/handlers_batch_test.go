@@ -14,9 +14,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monwire/loader"
 )
@@ -100,7 +100,7 @@ func TestDeleteRemovesTheRowsOtherCopies(t *testing.T) {
 
 			if tc.batch {
 				srv.runBulkDelete([]int64{id})
-			} else if _, err := cx.DeleteImages(context.Background(), []int64{id}, library.DeleteOptions{}, nil); err != nil {
+			} else if _, err := cx.DeleteImages(context.Background(), []int64{id}, coregallery.DeleteOptions{}, nil); err != nil {
 				t.Fatalf("DeleteImages: %v", err)
 			}
 

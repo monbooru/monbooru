@@ -13,9 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -23,9 +22,9 @@ import (
 
 type tagsPageData struct {
 	baseData
-	Tags         []models.Tag
-	Categories   []models.TagCategory
-	Implications map[int64][]models.Implication
+	Tags         []tags.Tag
+	Categories   []tags.TagCategory
+	Implications map[int64][]tags.Implication
 	Total        int
 	Page         int
 	TotalPages   int
@@ -548,7 +547,7 @@ func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
 				existing = append(existing, s.existingTagNote(name, catID, t))
 				continue
 			}
-			var tag *models.Tag
+			var tag *tags.Tag
 			if tag, err = s.tagSvc().GetOrCreateTag(name, catID); err == nil {
 				created = append(created, tag.Name)
 				continue
@@ -591,7 +590,7 @@ func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) existingTagNote(typed string, catID int64, existing *models.Tag) string {
+func (s *Server) existingTagNote(typed string, catID int64, existing *tags.Tag) string {
 	if typed = tags.NormalizeTagName(typed); typed != existing.Name || existing.CategoryID != catID {
 		return typed + " is an alias of " + s.qualifiedTagName(existing.ID) + "."
 	}
@@ -619,7 +618,7 @@ func (s *Server) createAliasPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var alias *models.Tag
+	var alias *tags.Tag
 	if canon.id != 0 {
 		alias, err = s.tagSvc().CreateAlias(name, catID, canon.id)
 	} else {

@@ -15,9 +15,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func TestMetaTagsFor_Vocabulary(t *testing.T) {
@@ -78,8 +77,8 @@ func TestMetaTagsFor_StayWithinTheUntaggedBound(t *testing.T) {
 			}
 		}
 	}
-	if len(names) > models.MaxDerivedMetaTags {
-		t.Errorf("metaTagsFor can write %d names, models.MaxDerivedMetaTags is %d", len(names), models.MaxDerivedMetaTags)
+	if len(names) > tags.MaxDerivedMetaTags {
+		t.Errorf("metaTagsFor can write %d names, models.MaxDerivedMetaTags is %d", len(names), tags.MaxDerivedMetaTags)
 	}
 }
 
@@ -336,11 +335,11 @@ func TestApplyMetaTags_AttributesTheDerivation(t *testing.T) {
 	).Scan(&category, &tagger); err != nil {
 		t.Fatal(err)
 	}
-	if category != "meta" || tagger != models.TagSourceMonbooru {
-		t.Errorf("highres filed as %s/%s, want meta/%s", category, tagger, models.TagSourceMonbooru)
+	if category != "meta" || tagger != tags.AppSource() {
+		t.Errorf("highres filed as %s/%s, want meta/%s", category, tagger, tags.AppSource())
 	}
 	if n := countRows(t, database, "image_tag_sources WHERE image_id = ? AND source = ?",
-		rec.ID, models.TagSourceMonbooru); n == 0 {
+		rec.ID, tags.AppSource()); n == 0 {
 		t.Error("the derivation left no ledger row")
 	}
 	var auto, stale int
@@ -453,7 +452,7 @@ func TestApplyMetaTags_LeavesWhatASourceAlsoVouchesFor(t *testing.T) {
 		t.Errorf("tags = %v, want highres kept for danbooru", got)
 	}
 	if n := countRows(t, database, "image_tag_sources WHERE image_id = ? AND source = ? AND tag_id = ?",
-		rec.ID, models.TagSourceMonbooru, highres.ID); n != 0 {
+		rec.ID, tags.AppSource(), highres.ID); n != 0 {
 		t.Error("the derivation kept a claim it no longer makes")
 	}
 }
@@ -655,8 +654,8 @@ func TestSilentVideos_OnlyWhatTheDerivationTaggedVideoAndNotSound(t *testing.T) 
 		}
 	}
 	silent, sound, untagged, byHand := ingest("silent.png", 10), ingest("sound.png", 11), ingest("untagged.png", 12), ingest("hand.png", 13)
-	claim(silent, models.TagSourceMonbooru, "video")
-	claim(sound, models.TagSourceMonbooru, "video", "sound")
+	claim(silent, tags.AppSource(), "video")
+	claim(sound, tags.AppSource(), "video", "sound")
 	claim(byHand, "user", "video")
 
 	got, err := SilentVideos(database, []int64{silent, sound, untagged, byHand})

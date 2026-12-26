@@ -9,9 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/counts"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 type tagPairFixture struct {
@@ -30,16 +31,16 @@ func setupTagPairFixture(t *testing.T, database *db.DB) tagPairFixture {
 	for i := 0; i < 20; i++ {
 		fillers = append(fillers, insertImage(t, database, fmt.Sprintf("tp_filler_%02d", i), 90))
 	}
-	for i := 0; i < tagPairMinShared; i++ {
+	for i := 0; i < relations.TagPairMinShared; i++ {
 		id := insertTagRow(t, database, fmt.Sprintf("shared_%02d", i))
 		attachTagRow(t, database, f.seed, id)
 		attachTagRow(t, database, f.near, id)
 	}
 	attachTagRow(t, database, f.far, insertTagRow(t, database, "shared_00"))
-	for i := 0; i < tagPairMinShared; i++ {
+	for i := 0; i < relations.TagPairMinShared; i++ {
 		attachTagRow(t, database, f.far, insertTagRow(t, database, fmt.Sprintf("far_%02d", i)))
 	}
-	for i := 0; i < tagPairMinShared; i++ {
+	for i := 0; i < relations.TagPairMinShared; i++ {
 		attachTagRow(t, database, f.stranger, insertTagRow(t, database, fmt.Sprintf("lone_%02d", i)))
 	}
 	everywhere := insertTagRow(t, database, "everywhere")
@@ -81,7 +82,7 @@ func attachImpliedTagRow(t *testing.T, database *db.DB, imageID, tagID int64) {
 
 func queueRow(t *testing.T, database *db.DB, a, b int64) (source string, score *float64, distance int, found bool) {
 	t.Helper()
-	lo, hi := canonicalPair(a, b)
+	lo, hi := relations.CanonicalPair(a, b)
 	err := database.Read.QueryRow(
 		`SELECT source, score, distance FROM potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?`,
 		lo, hi,
@@ -90,21 +91,6 @@ func queueRow(t *testing.T, database *db.DB, a, b int64) (source string, score *
 		return "", nil, 0, false
 	}
 	return source, score, distance, true
-}
-
-func TestTagPairDistance_BandedAbovePhash(t *testing.T) {
-	if got := TagPairDistance(1); got != tagPairDistanceBase {
-		t.Fatalf("perfect score maps to %d, want %d", got, tagPairDistanceBase)
-	}
-	if got := TagPairDistance(0.85); got <= tagPairDistanceBase {
-		t.Fatalf("0.85 maps to %d, want above the band floor", got)
-	}
-	if TagPairDistance(1) <= 12 {
-		t.Fatal("tag band overlaps the phash distance range")
-	}
-	if got := TagPairDistance(2); got != tagPairDistanceBase {
-		t.Fatalf("out-of-range score maps to %d, want the band floor", got)
-	}
 }
 
 func TestFindTagPairs_QueuesStrongMatchesOnly(t *testing.T) {
@@ -119,14 +105,14 @@ func TestFindTagPairs_QueuesStrongMatchesOnly(t *testing.T) {
 	if !found {
 		t.Fatal("the strong pair never reached the queue")
 	}
-	if source != SourceTags {
-		t.Fatalf("source = %q, want %q", source, SourceTags)
+	if source != relations.SourceTags {
+		t.Fatalf("source = %q, want %q", source, relations.SourceTags)
 	}
 	if score == nil || *score < 0.85 {
 		t.Fatalf("stored score = %v, want the admission score", score)
 	}
-	if distance != TagPairDistance(*score) {
-		t.Fatalf("distance = %d, want %d", distance, TagPairDistance(*score))
+	if distance != relations.TagPairDistance(*score) {
+		t.Fatalf("distance = %d, want %d", distance, relations.TagPairDistance(*score))
 	}
 	if _, _, _, ok := queueRow(t, database, f.seed, f.far); ok {
 		t.Fatal("the weak match was queued")
@@ -224,7 +210,7 @@ func TestFindTagPairs_SubsetScoresByNormRatio(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		insertImage(t, database, fmt.Sprintf("asym_filler_%02d", i), 90)
 	}
-	for i := 0; i < tagPairMinShared; i++ {
+	for i := 0; i < relations.TagPairMinShared; i++ {
 		id := insertTagRow(t, database, fmt.Sprintf("sh_%02d", i))
 		attachTagRow(t, database, dense, id)
 		attachTagRow(t, database, sparse, id)
@@ -259,8 +245,8 @@ func TestFindTagPairs_SubsetScoresByNormRatio(t *testing.T) {
 	if !found {
 		t.Fatal("the subset pair never reached the queue")
 	}
-	if source != SourceTags {
-		t.Fatalf("source = %q, want %q", source, SourceTags)
+	if source != relations.SourceTags {
+		t.Fatalf("source = %q, want %q", source, relations.SourceTags)
 	}
 	if score == nil || math.Abs(*score-want) > 1e-9 {
 		t.Fatalf("stored score = %v, want the size-ratio score %v", score, want)
@@ -274,7 +260,7 @@ func TestFindTagPairs_MetaPaddedImageIsStillACandidate(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		insertImage(t, database, fmt.Sprintf("meta_filler_%02d", i), 90)
 	}
-	for i := 0; i < tagPairMinShared; i++ {
+	for i := 0; i < relations.TagPairMinShared; i++ {
 		id := insertTagRow(t, database, fmt.Sprintf("mp_%02d", i))
 		attachTagRow(t, database, seed, id)
 		attachTagRow(t, database, padded, id)
@@ -300,8 +286,8 @@ func TestFindTagPairs_MetaPaddedImageIsStillACandidate(t *testing.T) {
 	if !found {
 		t.Fatal("the meta-padded pair never reached the queue")
 	}
-	if source != SourceTags {
-		t.Fatalf("source = %q, want %q", source, SourceTags)
+	if source != relations.SourceTags {
+		t.Fatalf("source = %q, want %q", source, relations.SourceTags)
 	}
 	if score == nil || *score <= 0.75 || *score >= 1 {
 		t.Fatalf("stored score = %v, want inside (0.75, 1)", score)
@@ -317,7 +303,7 @@ func TestFindTagPairs_HalfOverlapStaysBelowDefault(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		insertImage(t, database, fmt.Sprintf("ho_filler_%02d", i), 90)
 	}
-	for i := 0; i < tagPairMinShared; i++ {
+	for i := 0; i < relations.TagPairMinShared; i++ {
 		id := insertTagRow(t, database, fmt.Sprintf("ho_shared_%02d", i))
 		attachTagRow(t, database, a, id)
 		attachTagRow(t, database, b, id)
@@ -326,7 +312,7 @@ func TestFindTagPairs_HalfOverlapStaysBelowDefault(t *testing.T) {
 		attachTagRow(t, database, a, insertTagRow(t, database, fmt.Sprintf("ho_a_%02d", i)))
 		attachTagRow(t, database, b, insertTagRow(t, database, fmt.Sprintf("ho_b_%02d", i)))
 	}
-	for i := 0; i < tagPairMinShared; i++ {
+	for i := 0; i < relations.TagPairMinShared; i++ {
 		id := insertTagRow(t, database, fmt.Sprintf("tw_%02d", i))
 		attachTagRow(t, database, twinA, id)
 		attachTagRow(t, database, twinB, id)
@@ -359,15 +345,15 @@ func TestFindTagPairs_RespectsDeclaredRelations(t *testing.T) {
 func TestFindTagPairs_UpgradesAPhashPairToBoth(t *testing.T) {
 	database, _ := setupTestDB(t)
 	f := setupTagPairFixture(t, database)
-	lo, hi := canonicalPair(f.seed, f.near)
+	lo, hi := relations.CanonicalPair(f.seed, f.near)
 	mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at, source) VALUES (?, ?, 3, '2026-01-01T00:00:00Z', ?)`, lo, hi, SourcePhash)
 	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0: the pair was already queued", added)
 	}
 	source, score, distance, _ := queueRow(t, database, f.seed, f.near)
-	if source != SourceBoth {
-		t.Fatalf("source = %q, want %q", source, SourceBoth)
+	if source != relations.SourceBoth {
+		t.Fatalf("source = %q, want %q", source, relations.SourceBoth)
 	}
 	if score == nil {
 		t.Fatal("the upgrade dropped the tag score")
@@ -399,71 +385,18 @@ func TestFindPairs_TagPassIsOptIn(t *testing.T) {
 	f := setupTagPairFixture(t, database)
 	tree := NewBKTree()
 
-	if _, err := FindPairs(context.Background(), database, tree, FindPairsOptions{Distance: 2}, nil); err != nil {
+	if _, err := FindPairs(context.Background(), database, tree, relations.FindPairsOptions{Distance: 2}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, ok := queueRow(t, database, f.seed, f.near); ok {
 		t.Fatal("the tag pass ran with TagPairs off")
 	}
-	added := mustFindPairs(t, context.Background(), database, tree, FindPairsOptions{Distance: 2, TagPairs: true, TagPairThreshold: 0.85, VisibleCount: counts.New(database).VisibleCount}, nil)
+	added := mustFindPairs(t, context.Background(), database, tree, relations.FindPairsOptions{Distance: 2, TagPairs: true, TagPairThreshold: 0.85, VisibleCount: search.New(database).VisibleCount}, nil)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 with the tag pass on", added)
 	}
 	if _, _, _, ok := queueRow(t, database, f.seed, f.near); !ok {
 		t.Fatal("the tag pass queued nothing")
-	}
-}
-
-func TestQueueTagPair_KeepsTheStrongerDirection(t *testing.T) {
-	database, _ := setupTestDB(t)
-	a := insertImage(t, database, "qtp_a", 100)
-	b := insertImage(t, database, "qtp_b", 110)
-
-	queue := func(seed, other int64, score float64) bool {
-		t.Helper()
-		p, ok, err := admitTagPair(context.Background(), database, seed, tagPairCandidate{imageID: other, score: score})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !ok {
-			t.Fatal("the pair was refused admission")
-		}
-		tx, err := database.Write.Begin()
-		if err != nil {
-			t.Fatal(err)
-		}
-		landed, err := storeTagPairTx(tx, p)
-		if err != nil {
-			_ = tx.Rollback()
-			t.Fatal(err)
-		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		return landed
-	}
-
-	if !queue(a, b, 0.86) {
-		t.Fatal("the first direction should have filed a new row")
-	}
-	if queue(b, a, 0.94) {
-		t.Error("the second direction must not count as a new row")
-	}
-
-	_, score, distance, found := queueRow(t, database, a, b)
-	if !found {
-		t.Fatal("the pair left the queue")
-	}
-	if score == nil || math.Abs(*score-0.94) > 1e-9 {
-		t.Errorf("stored score = %v, want the stronger 0.94", score)
-	}
-	if want := TagPairDistance(0.94); distance != want {
-		t.Errorf("distance = %d, want %d (derived from the stored score)", distance, want)
-	}
-
-	queue(a, b, 0.87)
-	if _, score, _, _ = queueRow(t, database, a, b); score == nil || math.Abs(*score-0.94) > 1e-9 {
-		t.Errorf("stored score = %v after a weaker pass, want 0.94 kept", score)
 	}
 }
 
@@ -475,7 +408,7 @@ type cancelAfter struct {
 }
 
 func (c *cancelAfter) Err() error {
-	if pc, _, _, ok := runtime.Caller(1); ok && strings.HasSuffix(runtime.FuncForPC(pc).Name(), ".findTagPairs") {
+	if pc, _, _, ok := runtime.Caller(1); ok && strings.HasSuffix(runtime.FuncForPC(pc).Name(), ".FindTagPairs") {
 		c.calls++
 		if c.calls == c.n {
 			c.cancel()
@@ -494,7 +427,7 @@ func TestFindTagPairs_CancelKeepsTheAdmittedPairs(t *testing.T) {
 	for p := range pairs {
 		a := insertImage(t, database, fmt.Sprintf("cp_%d_a", p), 100)
 		b := insertImage(t, database, fmt.Sprintf("cp_%d_b", p), 100)
-		for i := range tagPairMinShared {
+		for i := range relations.TagPairMinShared {
 			id := insertTagRow(t, database, fmt.Sprintf("cp_%d_%02d", p, i))
 			attachTagRow(t, database, a, id)
 			attachTagRow(t, database, b, id)
@@ -503,7 +436,7 @@ func TestFindTagPairs_CancelKeepsTheAdmittedPairs(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	added, err := findTagPairs(&cancelAfter{Context: ctx, cancel: cancel, n: 2*pairs + 4}, database, visibleImages(t, database), 0.85, nil)
+	added, err := relations.FindTagPairs(&cancelAfter{Context: ctx, cancel: cancel, n: 2*pairs + 4}, database, visibleImages(t, database), 0.85, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}

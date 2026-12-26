@@ -20,13 +20,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/image/draw"
-	"golang.org/x/image/webp"
-
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/moncore/logx"
+	"golang.org/x/image/draw"
+	"golang.org/x/image/webp"
 )
 
 const thumbMaxDim = 300
@@ -383,10 +382,6 @@ func decodeANMF(frame []byte, cfg image.Config) (image.Image, error) {
 	canvas := image.NewNRGBA(image.Rect(0, 0, cfg.Width, cfg.Height))
 	draw.Draw(canvas, image.Rect(x, y, x+w, y+h), img, img.Bounds().Min, draw.Src)
 	return canvas, nil
-}
-
-func ThumbnailPath(dir string, imageID int64) string {
-	return filepath.Join(dir, fmt.Sprintf("%d.jpg", imageID))
 }
 
 func hoverPath(dir string, imageID int64) string {

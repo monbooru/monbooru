@@ -13,10 +13,11 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -91,10 +92,10 @@ func TestARelayCarriesTheScopeOfItsSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 	tag := made.ID
-	if err := gallery.AddCollectionMembership(srv.db(), a, "my set", nil); err != nil {
+	if err := collections.AddCollectionMembership(srv.db(), a, "my set", nil); err != nil {
 		t.Fatal(err)
 	}
-	list, err := gallery.ListCollections(srv.db(), "", "", 1, 0, gallery.RankCeiling{})
+	list, err := collections.ListCollections(srv.db(), "", "", 1, 0, item.RankCeiling{})
 	if err != nil || len(list) != 1 {
 		t.Fatalf("collections = %+v, %v", list, err)
 	}

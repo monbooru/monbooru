@@ -7,6 +7,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func TestCommitRename_CopiesAcrossFilesystemsWithoutHoldingTheWriter(t *testing.T) {
@@ -32,7 +34,7 @@ func TestCommitRename_CopiesAcrossFilesystemsWithoutHoldingTheWriter(t *testing.
 	}
 	t.Cleanup(release)
 	done := make(chan error, 1)
-	go func() { done <- commitRename(database, rec.ID, src, filepath.Join(elsewhere, "a.png"), nil) }()
+	go func() { done <- files.CommitRename(database, rec.ID, src, filepath.Join(elsewhere, "a.png"), nil) }()
 
 	time.Sleep(300 * time.Millisecond)
 

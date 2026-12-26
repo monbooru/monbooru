@@ -17,10 +17,11 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monwire/worker"
 	"github.com/monbooru/monwire/worker/workertest"
 )
@@ -110,7 +111,7 @@ func runScope(t *testing.T, database *db.DB, ids []int64, rec *callRecorder, slo
 
 	cfg.Tagger.CPUThreads = slots
 	_, err := RunOn(context.Background(),
-		gallery.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: thumbs},
+		files.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: thumbs},
 		cfg, ids, taggers, nil, mgr)
 	return err
 }
@@ -276,7 +277,7 @@ func TestRunOn_SendsAnArchivesReadyPagesTogetherInOrder(t *testing.T) {
 	cfg.Paths.DataPath = t.TempDir()
 	cfg.Tagger.PrepareParallel = 4
 	if _, err := RunOn(context.Background(),
-		gallery.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: t.TempDir()},
+		files.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: t.TempDir()},
 		cfg, []int64{id}, taggers, nil, mgr); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -307,7 +308,7 @@ func runOn(t *testing.T, database *db.DB, ids []int64, only []string, names ...s
 	for _, name := range names {
 		taggers = append(taggers, TaggerStatus{TaggerInstance: config.TaggerInstance{Name: name, Enabled: true, ConfidenceThreshold: 0.35}})
 	}
-	return RunOn(context.Background(), gallery.Handle{DB: database, TagSvc: tags.New(database, nil)}, cfg, ids, taggers, only, mgr)
+	return RunOn(context.Background(), files.Handle{DB: database, TagSvc: tags.New(database, nil)}, cfg, ids, taggers, only, mgr)
 }
 
 func autoTags(t *testing.T, database *db.DB) []string {

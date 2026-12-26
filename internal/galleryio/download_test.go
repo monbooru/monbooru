@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 )
 
 func readZip(t *testing.T, buf *bytes.Buffer) *zip.Reader {
@@ -42,7 +44,7 @@ func TestWriteDownload_StoresEachFileUnderItsName(t *testing.T) {
 
 	var buf bytes.Buffer
 	var progress []int
-	written, skipped, err := WriteDownload(context.Background(), &buf, nil, []DownloadEntry{
+	written, skipped, err := galleryio.WriteDownload(context.Background(), &buf, nil, []galleryio.DownloadEntry{
 		{Path: second.CanonicalPath, Name: "01-b.png"},
 		{Path: first.CanonicalPath, Name: "02-a.png"},
 	}, func(n int) { progress = append(progress, n) })
@@ -84,7 +86,7 @@ func TestWriteDownload_SkipsAFileThatVanished(t *testing.T) {
 	kept := writeImage(t, cx, "kept.png", makeUniquePNG(t, 3))
 
 	var buf bytes.Buffer
-	written, skipped, err := WriteDownload(context.Background(), &buf, nil, []DownloadEntry{
+	written, skipped, err := galleryio.WriteDownload(context.Background(), &buf, nil, []galleryio.DownloadEntry{
 		{Path: filepath.Join(cx.GalleryPath, "gone.png"), Name: "gone.png"},
 		{Path: kept.CanonicalPath, Name: "kept.png"},
 	}, nil)
@@ -102,7 +104,7 @@ func TestWriteDownload_PutsTheManifestFirst(t *testing.T) {
 	manifest := []byte(`{"version":1,"images":[]}`)
 
 	var buf bytes.Buffer
-	if _, _, err := WriteDownload(context.Background(), &buf, manifest, []DownloadEntry{
+	if _, _, err := galleryio.WriteDownload(context.Background(), &buf, manifest, []galleryio.DownloadEntry{
 		{Path: img.CanonicalPath, Name: "one.png"},
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -122,7 +124,7 @@ func TestWriteDownload_StopsWhenCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	written, _, err := WriteDownload(ctx, io.Discard, nil, []DownloadEntry{
+	written, _, err := galleryio.WriteDownload(ctx, io.Discard, nil, []galleryio.DownloadEntry{
 		{Path: img.CanonicalPath, Name: "one.png"},
 	}, nil)
 	if err == nil || written != 0 {
@@ -137,7 +139,7 @@ func TestDownloadManifest_NamesEachImageAsTheZipDoes(t *testing.T) {
 	left := writeImage(t, cx, "left_out.png", makeUniquePNG(t, 8))
 	for id, tag := range map[int64]int64{
 		solo.ID: mustTag(t, cx.TagSvc, "solo", generalCategoryID(t, cx)).ID,
-		pair.ID: mustTag(t, cx.TagSvc, "hakurei_reimu", LookupCategoryID(cx.DB, "character")).ID,
+		pair.ID: mustTag(t, cx.TagSvc, "hakurei_reimu", galleryio.LookupCategoryID(cx.DB, "character")).ID,
 		left.ID: mustTag(t, cx.TagSvc, "unseen", generalCategoryID(t, cx)).ID,
 	} {
 		if err := cx.TagSvc.AddTagToImage(id, tag, false, nil); err != nil {
@@ -145,16 +147,16 @@ func TestDownloadManifest_NamesEachImageAsTheZipDoes(t *testing.T) {
 		}
 	}
 
-	b, err := DownloadManifest(cx, map[int64]string{solo.ID: "01-solo.png", pair.ID: "02-pair.png"})
+	b, err := galleryio.DownloadManifest(cx, map[int64]string{solo.ID: "01-solo.png", pair.ID: "02-pair.png"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var mf LightManifest
+	var mf galleryio.LightManifest
 	if err := json.Unmarshal(b, &mf); err != nil {
 		t.Fatalf("decode: %v (%s)", err, b)
 	}
-	if mf.Version != LightManifestVersion || len(mf.Images) != 2 {
-		t.Fatalf("manifest = %+v, want version %d with two images", mf, LightManifestVersion)
+	if mf.Version != galleryio.LightManifestVersion || len(mf.Images) != 2 {
+		t.Fatalf("manifest = %+v, want version %d with two images", mf, galleryio.LightManifestVersion)
 	}
 	got := map[string][]string{}
 	for _, img := range mf.Images {

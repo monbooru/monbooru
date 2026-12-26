@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -26,9 +26,9 @@ const (
 
 // Each surface's submit parses with these same scopes, so the preview
 // refuses what the submit would.
-var namePreviewScopes = map[string]struct{ folder, name gallery.Scope }{
-	"place":       {gallery.ScopeMove, gallery.ScopeRename},
-	"place-batch": {gallery.ScopeMoveBatch, gallery.ScopeRenameBatch},
+var namePreviewScopes = map[string]struct{ folder, name files.Scope }{
+	"place":       {files.ScopeMove, files.ScopeRename},
+	"place-batch": {files.ScopeMoveBatch, files.ScopeRenameBatch},
 }
 
 // An empty body, not a 204, when there is nothing to show: htmx does not
@@ -45,18 +45,18 @@ func (s *Server) namePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	rawFolder, wantFolder := strings.TrimSpace(q.Get("folder")), q.Has("folder")
 	rawName := strings.TrimSpace(q.Get("name"))
-	folderTmpl, err := gallery.ParseNameTemplate(rawFolder, scope.folder)
+	folderTmpl, err := files.ParseNameTemplate(rawFolder, scope.folder)
 	if err != nil {
 		s.renderNamePreviewError(w, "folder", err.Error())
 		return
 	}
-	var nameTmpl *gallery.NameTemplate
-	if scope.name == gallery.ScopeRenameBatch {
+	var nameTmpl *files.NameTemplate
+	if scope.name == files.ScopeRenameBatch {
 		// The job's own parser, so a plain base name gets the implicit
 		// {n} here too.
-		nameTmpl, err = gallery.ParseBatchRenameTemplate(rawName)
+		nameTmpl, err = files.ParseBatchRenameTemplate(rawName)
 	} else {
-		nameTmpl, err = gallery.ParseNameTemplate(rawName, scope.name)
+		nameTmpl, err = files.ParseNameTemplate(rawName, scope.name)
 	}
 	if err != nil {
 		s.renderNamePreviewError(w, "name", err.Error())
@@ -124,13 +124,13 @@ func (s *Server) namePreview(w http.ResponseWriter, r *http.Request) {
 			}
 			name = &rendered
 		}
-		dest, _, destErr := gallery.PlannedPath(s.db(), s.boundary(), id, folder, name, planned)
+		dest, _, destErr := files.PlannedPath(s.db(), s.boundary(), id, folder, name, planned)
 		if destErr != nil {
 			rowErr = destErr
 			continue
 		}
 		from := namePath(facts.Folder, facts.Base)
-		to := namePath(gallery.FolderPath(cx.GalleryPath, dest), filepath.Base(dest))
+		to := namePath(files.FolderPath(cx.GalleryPath, dest), filepath.Base(dest))
 		changed = changed || from != to
 		rows = append(rows, namePreviewRow{From: elideMiddle(from, namePreviewFrom), FromFull: from, To: to})
 	}
@@ -165,7 +165,7 @@ func elideMiddle(s string, max int) string {
 	return string(r[:head]) + "..." + string(r[len(r)-(max-head-3):])
 }
 
-func renderOrLiteral(tmpl *gallery.NameTemplate, literal string, facts gallery.NameFacts) (string, error) {
+func renderOrLiteral(tmpl *files.NameTemplate, literal string, facts files.NameFacts) (string, error) {
 	if !tmpl.HasTokens() {
 		return literal, nil
 	}
@@ -203,12 +203,12 @@ func (s *Server) renderNamePreviewError(w http.ResponseWriter, field, msg string
 }
 
 func (s *Server) uploadDestPreview(ctx context.Context, w http.ResponseWriter, folder, name string) {
-	folderTmpl, err := gallery.ParseNameTemplate(folder, gallery.ScopeUploadFolder)
+	folderTmpl, err := files.ParseNameTemplate(folder, files.ScopeUploadFolder)
 	if err != nil {
 		s.renderNamePreviewError(w, "folder", err.Error())
 		return
 	}
-	nameTmpl, err := gallery.ParseNameTemplate(name, gallery.ScopeUploadName)
+	nameTmpl, err := files.ParseNameTemplate(name, files.ScopeUploadName)
 	if err != nil {
 		s.renderNamePreviewError(w, "name", err.Error())
 		return
@@ -245,23 +245,23 @@ func (s *Server) uploadDestPreview(ctx context.Context, w http.ResponseWriter, f
 	s.renderNamePreview(w, "a file arriving now", "", []namePreviewRow{{From: facts.Base, FromFull: facts.Base, To: to}}, false)
 }
 
-func (s *Server) ingestNaming(galleryName string) gallery.Naming {
+func (s *Server) ingestNaming(galleryName string) files.Naming {
 	s.cfgMu.RLock()
 	on, folder, name := s.cfg.Gallery.RenameOnIngest, s.cfg.Gallery.DefaultUploadFolder, s.cfg.Gallery.DefaultUploadName
 	s.cfgMu.RUnlock()
 	if !on {
-		return gallery.Naming{}
+		return files.Naming{}
 	}
-	return gallery.IngestNaming(galleryName, folder, name)
+	return files.IngestNaming(galleryName, folder, name)
 }
 
 // No name half: the extract, the generated pages and the cbz name their
 // own output, carrying page order or generation time.
-func (s *Server) receivedNaming(galleryName string) (writeDir string, n gallery.Naming) {
+func (s *Server) receivedNaming(galleryName string) (writeDir string, n files.Naming) {
 	s.cfgMu.RLock()
 	folder := s.cfg.Gallery.DefaultUploadFolder
 	s.cfgMu.RUnlock()
-	return gallery.ReceivedNaming(galleryName, "", strings.TrimSpace(folder), "")
+	return files.ReceivedNaming(galleryName, "", strings.TrimSpace(folder), "")
 }
 
 // A search scope is read from its first match in view order, as the run

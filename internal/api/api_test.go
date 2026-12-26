@@ -30,17 +30,21 @@ import (
 	"unicode/utf8"
 
 	"github.com/fsnotify/fsnotify"
-
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	corerelations "github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/upgrade"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/shell"
@@ -49,8 +53,8 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-func fixedResolver(g *library.Gallery) ResolverFunc {
-	return func(name string) (*library.Gallery, bool) {
+func fixedResolver(g *coregallery.Gallery) ResolverFunc {
+	return func(name string) (*coregallery.Gallery, bool) {
 		if name == "" || name == g.Name {
 			return g, true
 		}
@@ -58,8 +62,8 @@ func fixedResolver(g *library.Gallery) ResolverFunc {
 	}
 }
 
-func testGallery(name string, database *db.DB) *library.Gallery {
-	g, err := library.New(gallery.Handle{Name: name, DB: database})
+func testGallery(name string, database *db.DB) *coregallery.Gallery {
+	g, err := coregallery.New(files.Handle{Name: name, DB: database})
 	if err != nil {
 		panic(err)
 	}
@@ -73,11 +77,11 @@ type testEnv struct {
 	cfg        *config.Config
 	galleryDir string
 	thumbDir   string
-	bounds     *atomic.Pointer[gallery.Boundary]
-	gallery    *library.Gallery
+	bounds     *atomic.Pointer[files.Boundary]
+	gallery    *coregallery.Gallery
 }
 
-func newBareEnv(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *library.Gallery)) http.Handler {
+func newBareEnv(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *coregallery.Gallery)) http.Handler {
 	t.Helper()
 	return mount(t, newBareHandler(t, cfgMu, mutate))
 }
@@ -97,7 +101,7 @@ func mount(t *testing.T, h *Handler) *shell.Routes {
 	return rt
 }
 
-func newBareHandler(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *library.Gallery)) *Handler {
+func newBareHandler(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *coregallery.Gallery)) *Handler {
 	t.Helper()
 	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -160,7 +164,7 @@ func doJSON(mux http.Handler, method, target string, body []byte) *httptest.Resp
 	return w
 }
 
-func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *models.Tag {
+func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *tags.Tag {
 	t.Helper()
 	tag, err := svc.GetOrCreateTag(name, categoryID)
 	if err != nil {
@@ -223,7 +227,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	cfg.Gallery.MaxFileSizeMB = 100
 	cfg.Auth.Tokens = []apitoken.Token{{ID: "test", Name: "test", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
 
-	bounds := new(atomic.Pointer[gallery.Boundary])
+	bounds := new(atomic.Pointer[files.Boundary])
 	g := testGallery(cfg.DefaultGallery, database)
 	g.GalleryPath, g.ThumbnailsPath, g.Bounds = galleryDir, thumbDir, bounds
 	h := New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), fixedResolver(g), "v-test")
@@ -266,7 +270,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 	}
 	first, second := testGallery("default", open()), testGallery("second", open())
 	mustExec(t, second.DB.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('second-sha', '/second/a.png', 'png', 1)`)
-	named := ResolverFunc(func(name string) (*library.Gallery, bool) {
+	named := ResolverFunc(func(name string) (*coregallery.Gallery, bool) {
 		switch name {
 		case "", "default":
 			return first, true
@@ -315,7 +319,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 	mustCode(t, w, http.StatusBadRequest)
 	wantIn(t, w.Body.String(), `"invalid_gallery"`)
 
-	none := ResolverFunc(func(string) (*library.Gallery, bool) { return nil, false })
+	none := ResolverFunc(func(string) (*coregallery.Gallery, bool) { return nil, false })
 	w = serve(none, "/api/v1/images/search?q=", "")
 	mustCode(t, w, http.StatusServiceUnavailable)
 	wantIn(t, w.Body.String(), `"api_disabled"`)
@@ -520,7 +524,7 @@ func TestListTagsReturnsEnvelope(t *testing.T) {
 }
 
 func TestAPIDisabledWhenNoToken(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *coregallery.Gallery) {
 		cfg.Auth.Tokens = nil
 	})
 
@@ -533,7 +537,7 @@ func TestAPIDisabledWhenNoToken(t *testing.T) {
 }
 
 func TestBearerAuth(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *coregallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("secret-token"), Scopes: config.AllScopes}}
 	})
 	for _, tc := range []struct {
@@ -554,7 +558,7 @@ func TestBearerAuth(t *testing.T) {
 }
 
 func TestBearerAuthEnforcesScopes(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *coregallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{monwire.ScopeRead}}}
 	})
 
@@ -577,7 +581,7 @@ func TestBearerAuthTokenReadRaceFree(t *testing.T) {
 	var mu sync.RWMutex
 
 	var cfg *config.Config
-	mux := newBareEnv(t, &mu, func(c *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, &mu, func(c *config.Config, g *coregallery.Gallery) {
 		c.Auth.Tokens = []apitoken.Token{tok}
 		cfg = c
 	})
@@ -609,7 +613,7 @@ func TestBearerAuthTokenReadRaceFree(t *testing.T) {
 func TestSettingsChurnReadRaceFree(t *testing.T) {
 	var mu sync.RWMutex
 	var cfg *config.Config
-	h := newBareHandler(t, &mu, func(c *config.Config, g *library.Gallery) {
+	h := newBareHandler(t, &mu, func(c *config.Config, g *coregallery.Gallery) {
 		c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
 		cfg = c
 	})
@@ -665,11 +669,11 @@ func TestGetImage_ValidID(t *testing.T) {
 func TestGetImage_IncludesCollectionsArray(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "collections_api.png", 10, 10)
-	if err := gallery.AddCollectionMembership(env.database, id, "Alpha", nil); err != nil {
+	if err := collections.AddCollectionMembership(env.database, id, "Alpha", nil); err != nil {
 		t.Fatal(err)
 	}
 	order := 4
-	if err := gallery.AddCollectionMembership(env.database, id, "Beta", &order); err != nil {
+	if err := collections.AddCollectionMembership(env.database, id, "Beta", &order); err != nil {
 		t.Fatal(err)
 	}
 
@@ -832,7 +836,7 @@ func TestCreateImage_DuplicateMergesTagsAndSource(t *testing.T) {
 
 func TestCreateImage_ADuplicateKeepsItsIndexEntry(t *testing.T) {
 	env := newTestEnv(t)
-	tree := env.gallery.Source().Tree
+	tree := env.gallery.Source().Ext.(search.AppExt).Tree
 	id := env.createTestImage(t, "indexed.png", 20, 20)
 	var canonPath string
 	var phash sql.NullInt64
@@ -1222,7 +1226,7 @@ func TestEnrichImage_ParentLinkLeavesADeclaredSourceAlone(t *testing.T) {
 	declared := env.createTestImage(t, "declared_source.png", 12, 12)
 	parent := env.createTestImage(t, "booru_parent.png", 14, 14)
 	child := env.createTestImage(t, "sourced_child.png", 16, 16)
-	if err := relations.New(env.database, tags.New(env.database, nil), nil).AddDerivativeEdge(declared, child); err != nil {
+	if err := corerelations.New(env.database, tags.New(env.database, nil), nil).AddDerivativeEdge(declared, child); err != nil {
 		t.Fatalf("seed the operator's source: %v", err)
 	}
 
@@ -1245,7 +1249,7 @@ func TestEnrichImage_ParentLinkSkipsConflictedPair(t *testing.T) {
 	parent := env.createTestImage(t, "conflict_parent.png", 12, 12)
 	child := env.createTestImage(t, "conflict_child.png", 14, 14)
 
-	if err := relations.New(env.database, tags.New(env.database, nil), nil).AddNotRelated(parent, child); err != nil {
+	if err := corerelations.New(env.database, tags.New(env.database, nil), nil).AddNotRelated(parent, child); err != nil {
 		t.Fatal(err)
 	}
 	env.enrichOK(t, child, map[string]any{"source": "danbooru", "url": "https://danbooru.donmai.us/posts/32",
@@ -1398,7 +1402,7 @@ func TestEnrichImage_RefreshesASourceCopiedFromADuplicate(t *testing.T) {
 	env := newTestEnv(t)
 	orig := env.createTestImage(t, "copy_orig.png", 20, 20)
 	dup := env.createTestImage(t, "copy_dup.png", 12, 12)
-	svc := relations.New(env.database, tags.New(env.database, nil), nil)
+	svc := corerelations.New(env.database, tags.New(env.database, nil), nil)
 	if err := svc.AddDuplicateOf(orig, dup); err != nil {
 		t.Fatal(err)
 	}
@@ -1409,7 +1413,7 @@ func TestEnrichImage_RefreshesASourceCopiedFromADuplicate(t *testing.T) {
 
 	dupMD5 := strings.Repeat("d", 32)
 	mustExec(t, env.database.Write, `INSERT INTO image_sources (image_id, site, post_id, url, md5) VALUES (?, 'site_b', '7', 'https://b.example/7', ?)`, dup, dupMD5)
-	if added, err := svc.CopySourcesFromDuplicatesToOriginal(gid); err != nil || added != 1 {
+	if added, err := relations.CopySourcesFromDuplicatesToOriginal(svc, gid); err != nil || added != 1 {
 		t.Fatalf("copy = %d, %v", added, err)
 	}
 
@@ -1469,7 +1473,7 @@ func TestEnrichImage_VerifyTrimsTheSourceHash(t *testing.T) {
 		`SELECT canonical_path FROM images WHERE id = ?`, id).Scan(&path); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := gallery.Md5File(path)
+	sum, err := files.Md5File(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1556,7 +1560,7 @@ func TestEnrichImage_AdoptsLegacyOriginByURL(t *testing.T) {
 func TestFetchStatusReport_RecordsOutcome(t *testing.T) {
 	var gotID int64
 	var gotState, gotMsg string
-	mux := mount(t, newBareHandler(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := mount(t, newBareHandler(t, nil, func(cfg *config.Config, _ *coregallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
 	}).WithFetchStatus(func(_ string, id int64, state, msg string) { gotID, gotState, gotMsg = id, state, msg }))
 
@@ -1689,7 +1693,7 @@ func TestCreateImage_RefusesAFolderAnotherGalleryOwns(t *testing.T) {
 	env := newTestEnv(t)
 	inner := filepath.Join(env.galleryDir, ".H")
 	mustMkdirAll(t, inner, 0o755)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 	imgPath := filepath.Join(inner, "theirs.png")
 	mustWriteFile(t, imgPath, pngFileBytes(t, 8, 8), 0o644)
 
@@ -2326,7 +2330,7 @@ func TestParsePage(t *testing.T) {
 }
 
 func TestCORSRefusesBeforeTheTokenCheck(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *coregallery.Gallery) {
 		cfg.Server.BaseURL = "https://myapp.example.com"
 	})
 	req := httptest.NewRequest("GET", "/api/v1/tags", nil)
@@ -2340,7 +2344,7 @@ func TestCORSRefusesBeforeTheTokenCheck(t *testing.T) {
 
 func corsRequest(t *testing.T, base, method, target, origin string, allowed ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *coregallery.Gallery) {
 		cfg.Server.BaseURL = base
 		cfg.Server.CORSOrigins = allowed
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("tok"), Scopes: config.AllScopes}}
@@ -2459,7 +2463,7 @@ func TestCORSUnlistedOriginStillRefused(t *testing.T) {
 }
 
 func TestBearerAuth_MissingHeader(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *coregallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("required-token"), Scopes: config.AllScopes}}
 	})
 
@@ -2485,7 +2489,7 @@ func TestCreateImage_Multipart(t *testing.T) {
 
 func TestCreateImage_Multipart_RefusesANameOnTheIgnoreList(t *testing.T) {
 	env := newTestEnv(t)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, nil, []string{"._*"}))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, nil, []string{"._*"}))
 	imgBytes := pngFileBytes(t, 12, 12)
 
 	w := env.postUpload(t, "._shot.png", imgBytes, nil)
@@ -3017,11 +3021,11 @@ func TestPatchImage_UpdatesFields(t *testing.T) {
 func TestPatchImage_RefreshesTheSourceCounts(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "patch_counts.png", 10, 10)
-	if _, err := env.gallery.SourceLabelCounts(); err != nil {
+	if _, err := library.SourceLabelCounts(env.gallery); err != nil {
 		t.Fatal(err)
 	}
 	patchImage(t, env, id, map[string]any{"source": "booru", "url": "https://example.com/x"}, http.StatusOK)
-	labels, err := env.gallery.SourceLabelCounts()
+	labels, err := library.SourceLabelCounts(env.gallery)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3251,7 +3255,7 @@ func TestReplaceImageFile_SwapsBytesAndRederives(t *testing.T) {
 	if newPath != oldPath || fileType != "png" || width != 20 {
 		t.Errorf("row = (%q, %q, %d), want same path, png, width 20", newPath, fileType, width)
 	}
-	if got, err := gallery.HashFile(newPath); err != nil || got != newSHA {
+	if got, err := files.HashFile(newPath); err != nil || got != newSHA {
 		t.Errorf("disk sha = %q (%v), want %q", got, err, newSHA)
 	}
 
@@ -3259,7 +3263,7 @@ func TestReplaceImageFile_SwapsBytesAndRederives(t *testing.T) {
 	if err != nil || len(srcs) != 1 {
 		t.Fatalf("sources = %+v (%v)", srcs, err)
 	}
-	wantMD5, _ := gallery.Md5File(newPath)
+	wantMD5, _ := files.Md5File(newPath)
 	if srcs[0].Similarity != 0 || srcs[0].MD5Match != "match" || srcs[0].MD5 != wantMD5 {
 		t.Errorf("origin = %+v, want similarity 0, match, md5 %q", srcs[0], wantMD5)
 	}
@@ -3371,7 +3375,7 @@ func TestReplaceImageFile_AFailedThumbnailLeavesNoStaleHash(t *testing.T) {
 	if err := env.database.Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&oldPhash); err != nil {
 		t.Fatal(err)
 	}
-	tree := env.gallery.Source().Tree
+	tree := env.gallery.Source().Ext.(search.AppExt).Tree
 	if err := tree.BuildFromDB(env.database); err != nil {
 		t.Fatal(err)
 	}
@@ -3416,7 +3420,7 @@ func TestReplaceImageFile_CollisionRecordsDuplicate(t *testing.T) {
 	if curSHA != shaA {
 		t.Error("target row changed on a refused replace")
 	}
-	if got, err := gallery.HashFile(pathA); err != nil || got != shaA {
+	if got, err := files.HashFile(pathA); err != nil || got != shaA {
 		t.Error("target file changed on a refused replace")
 	}
 	var groups int
@@ -3649,7 +3653,7 @@ func TestReplaceImageFile_RefusesAFileAnotherGalleryOwns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 
 	w := env.postReplace(t, id, "new.png", pngFileBytes(t, 12, 12), nil)
 	wantCode(t, w, http.StatusConflict)
@@ -3667,7 +3671,7 @@ func TestReplaceImageFile_RefusesANewTypeWhoseNameTheGalleryIgnores(t *testing.T
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "pic.png", 10, 10)
 	oldSHA, oldPath, _, _, _ := env.imageRow(t, id)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, nil, []string{"*.jpg"}))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, nil, []string{"*.jpg"}))
 
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
@@ -3715,7 +3719,7 @@ func TestEnrichImage_RecordsMd5Verdict(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "verdict.png", 10, 10)
 	_, path, _, _, _ := env.imageRow(t, id)
-	localMD5, err := gallery.Md5File(path)
+	localMD5, err := files.Md5File(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4196,9 +4200,9 @@ func mustCreate(t *testing.T, path string) *os.File {
 	return f
 }
 
-func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*models.Image, bool) {
+func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*item.Image, bool) {
 	t.Helper()
-	img, dup, err := gallery.Ingest(gallery.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}, path, origin)
+	img, dup, err := files.Ingest(files.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}, path, origin)
 	if err != nil {
 		t.Fatalf("Ingest %s: %v", path, err)
 	}
@@ -4315,7 +4319,7 @@ func TestReplaceImageFile_RecordsRefusalOnFetchStatus(t *testing.T) {
 
 func TestCreateImage_ARefusedNameCreatesNoFolder(t *testing.T) {
 	env := newTestEnv(t)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, nil, []string{"._*"}))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, nil, []string{"._*"}))
 
 	w := env.postUpload(t, "._x.png", paddedPNG(t, 200), map[string]string{"folder": "newdir"})
 

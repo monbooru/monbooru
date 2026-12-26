@@ -12,6 +12,7 @@ import (
 )
 
 var sharedWordAliases = []string{
+	"galleryio.DiskUsage",
 	"monloader.App",
 	"monloader.StateAlreadyExists",
 	"monloader.StateCanceled",

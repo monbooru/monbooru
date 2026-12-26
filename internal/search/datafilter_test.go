@@ -3,10 +3,10 @@ package search
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/search"
 )
 
 func seedData(t *testing.T) *db.DB {
@@ -22,7 +22,7 @@ func seedData(t *testing.T) *db.DB {
 
 func dataIDs(t *testing.T, database *db.DB, query, sort, order string) []int64 {
 	t.Helper()
-	res, err := Execute(context.Background(), testSource(database), Query{Expr: Parse(query), Sort: sort, Order: order, Limit: 10})
+	res, err := search.Execute(context.Background(), testSource(database), search.Query{Expr: search.Parse(query), Sort: sort, Order: order, Limit: 10})
 	if err != nil {
 		t.Fatalf("%s: %v", query, err)
 	}
@@ -73,8 +73,8 @@ func TestDataFilter(t *testing.T) {
 		}
 	}
 	for query, want := range map[string]bool{"data:p.k:>1": false, "data:p.k": false, "data:p.v:text": false, "data:p.k:>abc": true, "data:p.k:": true} {
-		if got := len(Unreadable(query)) > 0; got != want {
-			t.Errorf("Unreadable(%s) = %v", query, Unreadable(query))
+		if got := len(search.Unreadable(query)) > 0; got != want {
+			t.Errorf("Unreadable(%s) = %v", query, search.Unreadable(query))
 		}
 	}
 }
@@ -85,9 +85,9 @@ func TestDataSort_PutsAnImageWithoutAValueLast(t *testing.T) {
 		if got := dataIDs(t, database, "", "data:p.k", order); !slices.Equal(got, want) {
 			t.Errorf("%s = %v, want %v", order, got, want)
 		}
-		q := Query{Sort: "data:p.k", Order: order}
+		q := search.Query{Sort: "data:p.k", Order: order}
 		for i, id := range want {
-			prev, next, err := ExecuteAdjacent(context.Background(), testSource(database), q, id)
+			prev, next, err := search.ExecuteAdjacent(context.Background(), testSource(database), q, id)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -101,12 +101,12 @@ func TestDataSort_PutsAnImageWithoutAValueLast(t *testing.T) {
 			if (prev == nil) != (wantPrev == 0) || prev != nil && *prev != wantPrev || (next == nil) != (wantNext == 0) || next != nil && *next != wantNext {
 				t.Errorf("%s: around %d = %v, %v, want %d, %d", order, id, deref(prev), deref(next), wantPrev, wantNext)
 			}
-			if rank, err := RankInQuery(context.Background(), testSource(database), q, id); err != nil || rank != i {
+			if rank, err := search.RankInQuery(context.Background(), testSource(database), q, id); err != nil || rank != i {
 				t.Errorf("%s: rank of %d = %d, %v, want %d", order, id, rank, err, i)
 			}
 		}
 	}
-	res, err := Execute(context.Background(), testSource(database), Query{Sort: "data:p.k", Order: "desc", Limit: 2, Page: 2})
+	res, err := search.Execute(context.Background(), testSource(database), search.Query{Sort: "data:p.k", Order: "desc", Limit: 2, Page: 2})
 	if err != nil || len(res.Results) != 2 || res.Results[0].ID != 1 || res.Total != 5 {
 		t.Errorf("page 2 = %+v, %v", res, err)
 	}
@@ -129,18 +129,6 @@ func TestDataFilter_ACategoryNamedDataKeepsItsTags(t *testing.T) {
 	} {
 		if got := dataIDs(t, database, query, "id", "asc"); !slices.Equal(got, want) {
 			t.Errorf("%s = %v, want %v", query, got, want)
-		}
-	}
-}
-
-func TestDataSort_OnlyReadsAReference(t *testing.T) {
-	for sort, want := range map[string]string{"data:p.k": "p/k", "data:Simple-Edit.a_1": "Simple-Edit/a_1", "data:": "/", "data:p": "/", "data:p.": "/", "data:p.k'": "/", "newest": "/"} {
-		plugin, key, ok := DataSort(sort)
-		if !ok {
-			plugin, key = "", ""
-		}
-		if got := strings.Join([]string{plugin, key}, "/"); got != want {
-			t.Errorf("DataSort(%q) = %s, want %s", sort, got, want)
 		}
 	}
 }

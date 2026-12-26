@@ -8,7 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/logx"
@@ -23,20 +24,8 @@ func init() {
 	IncrementalProbeEnabled.Store(true)
 }
 
-type FindPairsOptions struct {
-	Distance         int
-	Replace          bool
-	ThumbnailsPath   string
-	TagPairs         bool
-	TagPairThreshold float64
-	// VisibleCount is the gallery's, read when the tag-pair pass starts.
-	VisibleCount func() (int, bool)
-}
-
-type FindPairsProgress func(processed, total int, phase string)
-
 // FindPairs also computes missing phashes, so it doubles as a phash backfill.
-func FindPairs(ctx context.Context, database *db.DB, tree *BKTree, opts FindPairsOptions, progress FindPairsProgress) (added int, err error) {
+func FindPairs(ctx context.Context, database *db.DB, tree *BKTree, opts relations.FindPairsOptions, progress relations.FindPairsProgress) (added int, err error) {
 	if tree == nil {
 		return 0, errors.New("relations: nil bk-tree")
 	}
@@ -193,7 +182,7 @@ func FindPairs(ctx context.Context, database *db.DB, tree *BKTree, opts FindPair
 		if !ok {
 			return added, errors.New("load tag-pair corpus: visible image count unavailable")
 		}
-		tagAdded, err := findTagPairs(ctx, database, visible, opts.TagPairThreshold, progress)
+		tagAdded, err := relations.FindTagPairs(ctx, database, visible, opts.TagPairThreshold, progress)
 		added += tagAdded
 		if err != nil {
 			return added, err
@@ -213,12 +202,12 @@ func pairAlreadyKnown(ctx context.Context, database *db.DB, a, b int64) (bool, e
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if got, err := pairSettledTx(tx, a, b); err != nil {
+	if got, err := relations.PairSettledTx(tx, a, b); err != nil {
 		return false, err
 	} else if got {
 		return true, nil
 	}
-	lo, hi := canonicalPair(a, b)
+	lo, hi := relations.CanonicalPair(a, b)
 	var n int
 	err = tx.QueryRow(`SELECT COUNT(*) FROM potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?`, lo, hi).Scan(&n)
 	return n > 0, err
@@ -264,7 +253,7 @@ func incrementalProbe(database *db.DB, tree *BKTree, id, phash int64, distance i
 		} else if unqueued {
 			continue
 		}
-		lo, hi := canonicalPair(id, c.id)
+		lo, hi := relations.CanonicalPair(id, c.id)
 		known, err := pairAlreadyKnown(ctx, database, lo, hi)
 		if err != nil {
 			return err

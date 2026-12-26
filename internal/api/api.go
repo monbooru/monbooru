@@ -13,9 +13,9 @@ import (
 	"sync"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/shell"
@@ -25,7 +25,7 @@ import (
 )
 
 // ResolverFunc resolves an empty name to the active gallery.
-type ResolverFunc func(name string) (*library.Gallery, bool)
+type ResolverFunc func(name string) (*gallery.Gallery, bool)
 
 type Handler struct {
 	// Must return a snapshot: settings rewrites the live config under a
@@ -59,13 +59,13 @@ func (h *Handler) WithFetchStatus(record func(galleryName string, imageID int64,
 	return h
 }
 
-func (h *Handler) recordFetch(g *library.Gallery, imageID int64, state, message string) {
+func (h *Handler) recordFetch(g *gallery.Gallery, imageID int64, state, message string) {
 	if h.fetchStatus != nil {
 		h.fetchStatus(g.Name, imageID, state, message)
 	}
 }
 
-func (h *Handler) refuse(w http.ResponseWriter, g *library.Gallery, imageID int64, fetchMsg string, status int, code, msg string) {
+func (h *Handler) refuse(w http.ResponseWriter, g *gallery.Gallery, imageID int64, fetchMsg string, status int, code, msg string) {
 	h.recordFetch(g, imageID, "error", fetchMsg)
 	httpx.WriteError(w, status, code, msg)
 }
@@ -147,7 +147,7 @@ func (h *Handler) uploadDestination() (folder, name string) {
 	return cfg.Gallery.DefaultUploadFolder, cfg.Gallery.DefaultUploadName
 }
 
-func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
+func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
 	name := cmp.Or(strings.TrimSpace(r.URL.Query().Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery")))
 	g, ok := h.resolver(name)
 	if !ok {
@@ -161,7 +161,7 @@ func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*libra
 	return g.As(plugins.EventSource(apitoken.Of(r))), true
 }
 
-func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*library.Gallery, int64, bool) {
+func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, int64, bool) {
 	g, ok := h.resolveGallery(w, r)
 	if !ok {
 		return nil, 0, false
@@ -174,7 +174,7 @@ func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*library
 }
 
 // imagesExist answers 404 for the first of ids that names no image.
-func imagesExist(w http.ResponseWriter, g *library.Gallery, ids []int64) bool {
+func imagesExist(w http.ResponseWriter, g *gallery.Gallery, ids []int64) bool {
 	placeholders, args := db.InPlaceholders(ids)
 	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
 	if serverError(w, err) {
@@ -191,7 +191,7 @@ func imagesExist(w http.ResponseWriter, g *library.Gallery, ids []int64) bool {
 
 // Without the probe, a tag add on a missing id still creates its tags
 // before failing.
-func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (*library.Gallery, int64, bool) {
+func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, int64, bool) {
 	g, id, ok := h.galleryAndID(w, r)
 	if !ok {
 		return nil, 0, false

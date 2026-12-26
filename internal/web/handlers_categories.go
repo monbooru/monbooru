@@ -8,9 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
@@ -18,8 +17,8 @@ import (
 // Galleries shadows the layout's list with the config rows the picker renders.
 type categoriesData struct {
 	baseData
-	Galleries    []config.Gallery
-	Categories   []models.TagCategory
+	Galleries    []gallery.GalleryEntry
+	Categories   []tags.TagCategory
 	DefaultOrder []int64
 }
 

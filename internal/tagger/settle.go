@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/webui"
 )
 

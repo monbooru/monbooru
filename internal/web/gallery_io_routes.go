@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -40,15 +40,15 @@ type importResult struct {
 var importAnswerWait = 5 * time.Second
 
 func (s *Server) startImport(req importRequest) (<-chan importResult, error) {
-	jobType := models.JobTypeMerge
+	jobType := jobs.JobTypeMerge
 	if !req.merge {
-		jobType = models.JobTypeImport
+		jobType = jobs.JobTypeImport
 		if err := s.set.CanReplace(req.name); err != nil {
 			return nil, err
 		}
 	}
 	if err := s.jobs.Start(jobType, req.name); err != nil {
-		return nil, library.ErrJobRunning
+		return nil, gallery.ErrJobRunning
 	}
 	s.jobs.KeepResult()
 	cx := s.set.Get(req.name)
@@ -157,7 +157,7 @@ func (s *Server) storeImport(dataDir string, upload io.Reader, size int64, verb 
 func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
 	ctx := s.jobs.Context()
 	var leftOut int
-	cx, err := s.set.Replace(req.name, func(dbPath, thumbnailsPath string, bound *gallery.Boundary, quiesce func() error) error {
+	cx, err := s.set.Replace(req.name, func(dbPath, thumbnailsPath string, bound *files.Boundary, quiesce func() error) error {
 		var err error
 		leftOut, err = galleryio.ApplyImport(req.format, tmpPath, dbPath, thumbnailsPath, bound, s.maxFileSizeMB(), galleryio.ReplaceRun{
 			Ctx: ctx,
@@ -254,15 +254,15 @@ func (s *Server) settingsGalleryExport(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch {
 	case format == "light" && withImages:
-		err = s.exportGallery(name, func(cx *library.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, w) })
+		err = s.exportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, w) })
 	case format == "light":
-		err = s.exportGallery(name, func(cx *library.Gallery) error { return galleryio.ExportGalleryLightManifest(cx.Handle, w) })
+		err = s.exportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLightManifest(cx.Handle, w) })
 	case withImages:
-		err = s.exportGallery(name, func(cx *library.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, format, w) })
+		err = s.exportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, format, w) })
 	case format == "db":
-		err = s.exportGallery(name, func(cx *library.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, w) })
+		err = s.exportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, w) })
 	case format == "json":
-		err = s.exportGallery(name, func(cx *library.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, w, nil) })
+		err = s.exportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, w, nil) })
 	}
 	if err != nil {
 		logx.Warnf("gallery export %q: %v", name, err)
@@ -382,7 +382,7 @@ func (s *Server) batchTransfer(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.startScopedJob(w, r, "batch-transfer", models.JobTypeTransfer, false, func(ids []int64) {
+	s.startScopedJob(w, r, "batch-transfer", jobs.JobTypeTransfer, false, func(ids []int64) {
 		s.runBatchTransfer(ids, dstCx, removeAfter)
 	}, dstCx.Name)
 }
@@ -396,7 +396,7 @@ func (s *Server) transferImage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.startJob(w, models.JobTypeTransfer, dstCx.Name) {
+	if !s.startJob(w, jobs.JobTypeTransfer, dstCx.Name) {
 		return
 	}
 	srcCx := s.active()
@@ -424,7 +424,7 @@ func (s *Server) transferImage(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
-func (s *Server) transferTarget(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool, bool) {
+func (s *Server) transferTarget(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool, bool) {
 	target := strings.TrimSpace(r.FormValue("target"))
 	msg := ""
 	switch target {
@@ -446,7 +446,7 @@ func (s *Server) transferTarget(w http.ResponseWriter, r *http.Request) (*librar
 	return nil, false, false
 }
 
-func (s *Server) runBatchTransfer(ids []int64, dstCx *library.Gallery, removeAfter bool) {
+func (s *Server) runBatchTransfer(ids []int64, dstCx *gallery.Gallery, removeAfter bool) {
 	srcCx := s.active()
 	dstCx.WaitIngests(s.jobs.Context())
 	total := len(ids)
@@ -466,7 +466,7 @@ func (s *Server) runBatchTransfer(ids []int64, dstCx *library.Gallery, removeAft
 // Streams without the set's lock, which would stall a queued switch and
 // every request behind it; the pin is taken under the lock so nothing
 // closes the gallery first.
-func (s *Server) exportGallery(name string, write func(*library.Gallery) error) error {
+func (s *Server) exportGallery(name string, write func(*gallery.Gallery) error) error {
 	s.set.RLock()
 	cx := s.get(name)
 	if cx != nil {
@@ -480,7 +480,7 @@ func (s *Server) exportGallery(name string, write func(*library.Gallery) error) 
 	return write(cx)
 }
 
-func (s *Server) runMerge(cx *library.Gallery, format, tmpPath string) importResult {
+func (s *Server) runMerge(cx *gallery.Gallery, format, tmpPath string) importResult {
 	ctx := s.jobs.Context()
 	cx.WaitIngests(ctx)
 	total := 0

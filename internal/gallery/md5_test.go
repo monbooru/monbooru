@@ -3,13 +3,15 @@ package gallery
 import (
 	"context"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func TestIngestStoresBothDigests(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	path := createTestPNGFileSize(t, galleryDir, "a.png", 20, 20)
 	rec, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, path, "")
-	wantSHA, wantMD5, err := hashFileDigests(path)
+	wantSHA, wantMD5, err := files.HashFileDigests(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,14 +36,14 @@ func TestBackfillMD5s(t *testing.T) {
 	mustExec(t, database.Write, `UPDATE images SET md5 = ''`)
 	mustExec(t, database.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, recB.ID)
 
-	processed, updated, err := BackfillMD5s(context.Background(), database, nil)
+	processed, updated, err := files.BackfillMD5s(context.Background(), database, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if processed != 1 || updated != 1 {
 		t.Errorf("backfill = %d processed / %d updated, want 1/1 (the missing row is skipped)", processed, updated)
 	}
-	wantA, _ := Md5File(a)
+	wantA, _ := files.Md5File(a)
 	var gotA, gotB string
 	if err := database.Read.QueryRow(`SELECT md5 FROM images WHERE id = ?`, recA.ID).Scan(&gotA); err != nil {
 		t.Fatal(err)
@@ -56,7 +58,7 @@ func TestBackfillMD5s(t *testing.T) {
 		t.Errorf("missing row md5 = %q, want it left empty", gotB)
 	}
 
-	processed, updated, err = BackfillMD5s(context.Background(), database, nil)
+	processed, updated, err = files.BackfillMD5s(context.Background(), database, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +74,7 @@ func TestBackfillMD5s_SkipsUnreadable(t *testing.T) {
 	mustExec(t, database.Write, `UPDATE images SET md5 = ''`)
 	mustRemove(t, path)
 
-	processed, updated, err := BackfillMD5s(context.Background(), database, nil)
+	processed, updated, err := files.BackfillMD5s(context.Background(), database, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,13 +93,13 @@ func TestBackfillMD5s_SkipsUnreadable(t *testing.T) {
 func TestBackfillMD5s_HonoursCancellation(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	path := createTestPNGFileSize(t, galleryDir, "a.png", 20, 20)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, database.Write, `UPDATE images SET md5 = ''`)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := BackfillMD5s(ctx, database, nil); err != context.Canceled {
+	if _, _, err := files.BackfillMD5s(ctx, database, nil); err != context.Canceled {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
@@ -110,11 +112,11 @@ func TestInPlaceEditMovesBothDigests(t *testing.T) {
 	edited := createTestPNGFileSize(t, t.TempDir(), "edited.png", 44, 44)
 	bytes := mustReadFile(t, edited)
 	mustWriteFile(t, path, bytes, 0o644)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	wantSHA, wantMD5, err := hashFileDigests(path)
+	wantSHA, wantMD5, err := files.HashFileDigests(path)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,15 +12,19 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/search"
 )
 
-func newGallery(t *testing.T, dir, name string) gallery.Handle {
+func newGallery(t *testing.T, dir, name string) files.Handle {
 	t.Helper()
 	root := filepath.Join(dir, name)
 	thumbs := filepath.Join(dir, "data", name, "thumbnails")
@@ -36,7 +40,7 @@ func newGallery(t *testing.T, dir, name string) gallery.Handle {
 		t.Fatalf("bootstrap %s: %v", name, err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
-	return gallery.Handle{
+	return files.Handle{
 		Name:           name,
 		GalleryPath:    root,
 		ThumbnailsPath: thumbs,
@@ -46,13 +50,13 @@ func newGallery(t *testing.T, dir, name string) gallery.Handle {
 	}
 }
 
-func newGalleryPair(t *testing.T) (src, dst gallery.Handle) {
+func newGalleryPair(t *testing.T) (src, dst files.Handle) {
 	t.Helper()
 	dir := t.TempDir()
 	return newGallery(t, dir, "stock"), newGallery(t, dir, "spare")
 }
 
-func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *models.Tag {
+func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *tags.Tag {
 	t.Helper()
 	tag, err := svc.GetOrCreateTag(name, categoryID)
 	if err != nil {
@@ -61,12 +65,12 @@ func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *mo
 	return tag
 }
 
-func writeImage(t *testing.T, h gallery.Handle, rel string, body []byte) *models.Image {
+func writeImage(t *testing.T, h files.Handle, rel string, body []byte) *item.Image {
 	t.Helper()
 	path := filepath.Join(h.GalleryPath, rel)
 	mustMkdirAll(t, filepath.Dir(path), 0o755)
 	mustWriteFile(t, path, body, 0o644)
-	img, _, err := gallery.Ingest(h, path, models.OriginIngest)
+	img, _, err := files.Ingest(h, path, item.OriginIngest)
 	if err != nil {
 		t.Fatalf("ingest %s: %v", rel, err)
 	}
@@ -98,8 +102,8 @@ func makeUniquePNG(t *testing.T, marker uint8) []byte {
 
 const testMaxFileSizeMB = 2048
 
-func ingestAt(h gallery.Handle, path string) (*models.Image, bool, error) {
-	return gallery.Ingest(h, path, models.OriginIngest)
+func ingestAt(h files.Handle, path string) (*item.Image, bool, error) {
+	return files.Ingest(h, path, item.OriginIngest)
 }
 
 func ratingTagID(t *testing.T, database *db.DB, name string) int64 {
@@ -114,12 +118,12 @@ func ratingTagID(t *testing.T, database *db.DB, name string) int64 {
 	return id
 }
 
-func seedRichImage(t *testing.T, cx gallery.Handle) *models.Image {
+func seedRichImage(t *testing.T, cx files.Handle) *item.Image {
 	t.Helper()
 	p := filepath.Join(cx.GalleryPath, "sub", "seed.png")
 	mustMkdirAll(t, filepath.Dir(p), 0o755)
 	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 5, 6, 7), 0o644)
-	img, _, err := gallery.Ingest(cx, p, "upload")
+	img, _, err := files.Ingest(cx, p, "upload")
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
@@ -134,7 +138,7 @@ func seedRichImage(t *testing.T, cx gallery.Handle) *models.Image {
 	if _, err := cx.TagSvc.AddTagsToImageFromTaggerConf(img.ID, []int64{tg.ID, ratingTagID(t, cx.DB, "explicit")}, nil, false, ""); err != nil {
 		t.Fatalf("add tags: %v", err)
 	}
-	srcTag, err := cx.TagSvc.GetOrCreateTag("fromdanbooru", LookupCategoryID(cx.DB, "general"))
+	srcTag, err := cx.TagSvc.GetOrCreateTag("fromdanbooru", galleryio.LookupCategoryID(cx.DB, "general"))
 	if err != nil {
 		t.Fatalf("create source tag: %v", err)
 	}
@@ -166,7 +170,7 @@ func seedRichImage(t *testing.T, cx gallery.Handle) *models.Image {
 	return img
 }
 
-func seedExportFixture(t *testing.T, cx gallery.Handle) {
+func seedExportFixture(t *testing.T, cx files.Handle) {
 	t.Helper()
 	if _, err := cx.DB.Write.Exec(
 		`INSERT INTO images (sha256, canonical_path, file_type, file_size, ingested_at)
@@ -191,61 +195,61 @@ func seedExportFixture(t *testing.T, cx gallery.Handle) {
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "hello.txt"), []byte("hi"), 0o644)
 }
 
-func generalCategoryID(t *testing.T, h gallery.Handle) int64 {
+func generalCategoryID(t *testing.T, h files.Handle) int64 {
 	t.Helper()
-	id := LookupCategoryID(h.DB, "general")
+	id := galleryio.LookupCategoryID(h.DB, "general")
 	if id == 0 {
 		t.Fatal("no general category")
 	}
 	return id
 }
 
-func mustExportDB(t *testing.T, cx gallery.Handle) *bytes.Buffer {
+func mustExportDB(t *testing.T, cx files.Handle) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := ExportGalleryDB(cx, &buf); err != nil {
+	if err := galleryio.ExportGalleryDB(cx, &buf); err != nil {
 		t.Fatalf("export db: %v", err)
 	}
 	return &buf
 }
 
-func mustExportJSON(t *testing.T, cx gallery.Handle) *bytes.Buffer {
+func mustExportJSON(t *testing.T, cx files.Handle) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := ExportGalleryJSON(cx, &buf, nil); err != nil {
+	if err := galleryio.ExportGalleryJSON(cx, &buf, nil); err != nil {
 		t.Fatalf("export json: %v", err)
 	}
 	return &buf
 }
 
-func mustExportArchive(t *testing.T, cx gallery.Handle, format string) *bytes.Buffer {
+func mustExportArchive(t *testing.T, cx files.Handle, format string) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
-	if err := ExportGalleryArchive(cx, format, &buf); err != nil {
+	if err := galleryio.ExportGalleryArchive(cx, format, &buf); err != nil {
 		t.Fatalf("export archive %s: %v", format, err)
 	}
 	return &buf
 }
 
-var noQuiesce = ReplaceRun{Quiesce: func() error { return nil }}
+var noQuiesce = galleryio.ReplaceRun{Quiesce: func() error { return nil }}
 
-func mergeUpload(ctx context.Context, cx *library.Gallery, format string, upload io.Reader) (MergeResult, error) {
+func mergeUpload(ctx context.Context, cx *coregallery.Gallery, format string, upload io.Reader) (galleryio.MergeResult, error) {
 	return mergeUploadCapped(ctx, cx, format, upload, testMaxFileSizeMB)
 }
 
-func mergeUploadCapped(ctx context.Context, cx *library.Gallery, format string, upload io.Reader, maxFileSizeMB int) (MergeResult, error) {
+func mergeUploadCapped(ctx context.Context, cx *coregallery.Gallery, format string, upload io.Reader, maxFileSizeMB int) (galleryio.MergeResult, error) {
 	tmp, err := os.CreateTemp(filepath.Dir(cx.DBPath), "merge-*.upload")
 	if err != nil {
-		return MergeResult{}, err
+		return galleryio.MergeResult{}, err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }()
 	if _, err := io.Copy(tmp, upload); err != nil {
-		return MergeResult{}, err
+		return galleryio.MergeResult{}, err
 	}
 	if err := tmp.Close(); err != nil {
-		return MergeResult{}, err
+		return galleryio.MergeResult{}, err
 	}
-	return MergeGallery(ctx, cx, format, tmp.Name(), maxFileSizeMB, nil)
+	return galleryio.MergeGallery(ctx, cx, format, tmp.Name(), maxFileSizeMB, nil)
 }
 
 func countRows(t *testing.T, database *db.DB, from string, args ...any) int {
@@ -280,24 +284,24 @@ func mustMkdirAll(t *testing.T, path string, perm os.FileMode) {
 	}
 }
 
-func libGallery(h gallery.Handle) *library.Gallery {
-	g, err := library.New(h)
+func libGallery(h files.Handle) *coregallery.Gallery {
+	g, err := coregallery.New(h)
 	if err != nil {
 		panic(err)
 	}
 	return g
 }
 
-func builtTree(t *testing.T, g *library.Gallery) *relations.BKTree {
+func builtTree(t *testing.T, g *coregallery.Gallery) *relations.BKTree {
 	t.Helper()
-	tree := g.Source().Tree
+	tree := g.Source().Ext.(search.AppExt).Tree
 	if err := tree.EnsureBuilt(g.DB); err != nil {
 		t.Fatal(err)
 	}
 	return tree
 }
 
-func treeHoldsImage(t *testing.T, h gallery.Handle, tree *relations.BKTree, id int64) bool {
+func treeHoldsImage(t *testing.T, h files.Handle, tree *relations.BKTree, id int64) bool {
 	t.Helper()
 	var phash sql.NullInt64
 	if err := h.DB.Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&phash); err != nil || !phash.Valid {

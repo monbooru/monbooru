@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func mkdirs(t *testing.T, root string, dirs ...string) {
@@ -22,7 +24,7 @@ func writeFile(t *testing.T, root, rel string) {
 
 func scanPaths(t *testing.T, root string) []string {
 	t.Helper()
-	dirs, err := ScanEmptyDirs(NewBoundary(root, nil, nil))
+	dirs, err := files.ScanEmptyDirs(files.NewBoundary(root, nil, nil))
 	if err != nil {
 		t.Fatalf("ScanEmptyDirs: %v", err)
 	}
@@ -86,17 +88,11 @@ func TestScanEmptyDirs_ASymlinkedDirCountsAsContent(t *testing.T) {
 	}
 }
 
-func TestScanEmptyDirs_RefusesAnUnreadableRoot(t *testing.T) {
-	if _, err := ScanEmptyDirs(NewBoundary(filepath.Join(t.TempDir(), "absent"), nil, nil)); err == nil {
-		t.Error("scanning a root that is not there should surface the error")
-	}
-}
-
 func TestRemoveEmptyDirs_CollapsesAChainInOnePass(t *testing.T) {
 	root := t.TempDir()
 	mkdirs(t, root, "deep/a/b")
 
-	if n := RemoveEmptyDirs(NewBoundary(root, nil, nil), []string{"deep", "deep/a", "deep/a/b"}); n != 3 {
+	if n := files.RemoveEmptyDirs(files.NewBoundary(root, nil, nil), []string{"deep", "deep/a", "deep/a/b"}); n != 3 {
 		t.Errorf("removed %d, want 3", n)
 	}
 	if _, err := os.Stat(filepath.Join(root, "deep")); !os.IsNotExist(err) {
@@ -109,7 +105,7 @@ func TestRemoveEmptyDirs_KeepsWhatIsNoLongerEmpty(t *testing.T) {
 	mkdirs(t, root, "empty")
 	writeFile(t, root, "refilled/landed.png")
 
-	if n := RemoveEmptyDirs(NewBoundary(root, nil, nil), []string{"empty", "refilled"}); n != 1 {
+	if n := files.RemoveEmptyDirs(files.NewBoundary(root, nil, nil), []string{"empty", "refilled"}); n != 1 {
 		t.Errorf("removed %d, want 1", n)
 	}
 	if _, err := os.Stat(filepath.Join(root, "refilled", "landed.png")); err != nil {
@@ -121,7 +117,7 @@ func TestRemoveEmptyDirs_DoesNotCountAFolderThatWasAlreadyGone(t *testing.T) {
 	root := t.TempDir()
 	mkdirs(t, root, "here")
 
-	if n := RemoveEmptyDirs(NewBoundary(root, nil, nil), []string{"here", "vanished"}); n != 1 {
+	if n := files.RemoveEmptyDirs(files.NewBoundary(root, nil, nil), []string{"here", "vanished"}); n != 1 {
 		t.Errorf("removed %d, want only the folder that was there", n)
 	}
 }
@@ -131,7 +127,7 @@ func TestRemoveEmptyDirs_RefusesTheRootAndAnythingOutsideIt(t *testing.T) {
 	root, outside := filepath.Join(parent, "gallery"), filepath.Join(parent, "outside")
 	mkdirs(t, parent, "gallery", "outside")
 
-	if n := RemoveEmptyDirs(NewBoundary(root, nil, nil), []string{"", ".", "../outside", outside, "/tmp"}); n != 0 {
+	if n := files.RemoveEmptyDirs(files.NewBoundary(root, nil, nil), []string{"", ".", "../outside", outside, "/tmp"}); n != 0 {
 		t.Errorf("removed %d, want 0", n)
 	}
 	for _, p := range []string{root, outside} {
@@ -145,7 +141,7 @@ func TestRemoveEmptyDirs_RefusesAFile(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "keeper.png")
 
-	if n := RemoveEmptyDirs(NewBoundary(root, nil, nil), []string{"keeper.png"}); n != 0 {
+	if n := files.RemoveEmptyDirs(files.NewBoundary(root, nil, nil), []string{"keeper.png"}); n != 0 {
 		t.Errorf("removed %d, want 0", n)
 	}
 	if _, err := os.Stat(filepath.Join(root, "keeper.png")); err != nil {
@@ -156,16 +152,16 @@ func TestRemoveEmptyDirs_RefusesAFile(t *testing.T) {
 func TestScanEmptyDirs_LeavesAFencedFolderAlone(t *testing.T) {
 	root := t.TempDir()
 	mkdirs(t, root, "wall/deep", "empty")
-	b := NewBoundary(root, []Fence{{Path: filepath.Join(root, "wall"), Owner: "wall", Kind: FenceGallery}}, nil)
+	b := files.NewBoundary(root, []files.Fence{{Path: filepath.Join(root, "wall"), Owner: "wall", Kind: files.FenceGallery}}, nil)
 
-	dirs, err := ScanEmptyDirs(b)
+	dirs, err := files.ScanEmptyDirs(b)
 	if err != nil {
 		t.Fatalf("ScanEmptyDirs: %v", err)
 	}
 	if len(dirs) != 1 || dirs[0].Path != "empty" {
 		t.Errorf("listed %v, want only empty", dirs)
 	}
-	if n := RemoveEmptyDirs(b, []string{"wall/deep", "wall"}); n != 0 {
+	if n := files.RemoveEmptyDirs(b, []string{"wall/deep", "wall"}); n != 0 {
 		t.Errorf("removed %d fenced folder(s), want 0", n)
 	}
 	if _, err := os.Stat(filepath.Join(root, "wall", "deep")); err != nil {

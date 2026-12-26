@@ -9,7 +9,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 )
@@ -73,7 +73,7 @@ func Fitting(ids []int64, applies func(kind string) bool, fileTypes func([]int64
 	}
 	return slices.DeleteFunc(ids, func(id int64) bool {
 		fileType, ok := types[id]
-		return !ok || !applies(models.MediaKind(fileType))
+		return !ok || !applies(item.MediaKind(fileType))
 	})
 }
 

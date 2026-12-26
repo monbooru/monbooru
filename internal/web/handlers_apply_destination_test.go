@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func setDestination(srv *Server, folder, name string) {
@@ -191,7 +191,7 @@ func TestApplyDestinationNotes(t *testing.T) {
 		{"{folder}", "{id}", nil, []string{nests, "subfolders included"}},
 		{"", "{name}-{source}", []string{"{name} is the name", "{source} and {post_id}"}, []string{nests}},
 	} {
-		got := applyDestinationNotes(gallery.IngestNaming("default", tc.folder, tc.name), tc.folder)
+		got := applyDestinationNotes(files.IngestNaming("default", tc.folder, tc.name), tc.folder)
 		for _, want := range tc.want {
 			if !strings.Contains(got, want) {
 				t.Errorf("folder %q name %q: notes = %q, want %q", tc.folder, tc.name, got, want)

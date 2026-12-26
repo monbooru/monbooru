@@ -1,3 +1,5 @@
+// Package relations is monbooru's side of the relations: the phash pairs,
+// their BK-tree, and a duplicate's sources.
 package relations
 
 import (
@@ -7,8 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -45,7 +47,7 @@ func PhashCleared(tree *BKTree, id int64) {
 	}
 }
 
-func PhashSink(database *db.DB, tree *BKTree) gallery.PhashSink {
+func PhashSink(database *db.DB, tree *BKTree) files.DerivedSink {
 	return func(id int64, phash *int64) {
 		if phash == nil {
 			PhashCleared(tree, id)

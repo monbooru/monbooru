@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func mustSymlink(t *testing.T, target, name string) {
@@ -17,18 +19,18 @@ func mustSymlink(t *testing.T, target, name string) {
 
 func walkedFiles(t *testing.T, root string) []string {
 	t.Helper()
-	return walkedFilesIn(t, NewBoundary(root, nil, nil))
+	return walkedFilesIn(t, files.NewBoundary(root, nil, nil))
 }
 
-func walkedFilesIn(t *testing.T, b *Boundary) []string {
+func walkedFilesIn(t *testing.T, b *files.Boundary) []string {
 	t.Helper()
 	return walkedFilesUnder(t, b.Root(), b.Root(), b)
 }
 
-func walkedFilesUnder(t *testing.T, start, base string, b *Boundary) []string {
+func walkedFilesUnder(t *testing.T, start, base string, b *files.Boundary) []string {
 	t.Helper()
 	var out []string
-	if err := walkTreeUnder(start, b, func(path string, d fs.DirEntry, err error) error {
+	if err := files.WalkTreeUnder(start, b, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -114,7 +116,7 @@ func TestWalkTreeUnder_JudgesLinksAgainstTheBoundaryNotTheStart(t *testing.T) {
 	mustWriteFile(t, filepath.Join(home, "taxes.pdf"), []byte("private"), 0o644)
 	mustSymlink(t, home, filepath.Join(sub, "everything"))
 
-	got := walkedFilesUnder(t, sub, sub, NewBoundary(root, nil, nil))
+	got := walkedFilesUnder(t, sub, sub, files.NewBoundary(root, nil, nil))
 	if !slices.Equal(got, []string{"a.png"}) {
 		t.Errorf("walked %v, want [a.png]", got)
 	}
@@ -128,7 +130,7 @@ func TestWalkTreeUnder_AWalkFromALinkSkipsAFenceInItsTarget(t *testing.T) {
 	mustWriteFile(t, filepath.Join(outside, "y.png"), []byte("y"), 0o644)
 	ext := filepath.Join(root, "ext")
 	mustSymlink(t, outside, ext)
-	b := NewBoundary(root, []Fence{{Path: filepath.Join(outside, "B"), Owner: "b", Kind: FenceGallery}}, nil)
+	b := files.NewBoundary(root, []files.Fence{{Path: filepath.Join(outside, "B"), Owner: "b", Kind: files.FenceGallery}}, nil)
 
 	got := walkedFilesUnder(t, ext, root, b)
 	if !slices.Equal(got, []string{"ext/y.png"}) {
@@ -216,7 +218,7 @@ func TestWalkTree_ALinkedFileCarriesItsTargetsSize(t *testing.T) {
 	mustSymlink(t, target, filepath.Join(root, "linked.png"))
 
 	var size int64 = -1
-	if err := WalkTree(NewBoundary(root, nil, nil), func(path string, d fs.DirEntry, err error) error {
+	if err := files.WalkTree(files.NewBoundary(root, nil, nil), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -243,7 +245,7 @@ func TestWalkTree_SkipAllStopsTheWalkThroughALink(t *testing.T) {
 	mustSymlink(t, elsewhere, filepath.Join(root, "linked"))
 
 	seen := 0
-	if err := WalkTree(NewBoundary(root, nil, nil), func(path string, d fs.DirEntry, err error) error {
+	if err := files.WalkTree(files.NewBoundary(root, nil, nil), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -274,7 +276,7 @@ func TestWalkTree_SkipDirOnAnUnreadableDirectorySkipsOnlyIt(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 
 	var out []string
-	if err := WalkTree(NewBoundary(root, nil, nil), func(path string, d fs.DirEntry, err error) error {
+	if err := files.WalkTree(files.NewBoundary(root, nil, nil), func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return fs.SkipDir
 		}
@@ -295,27 +297,13 @@ func TestWalkTree_SkipDirOnAnUnreadableDirectorySkipsOnlyIt(t *testing.T) {
 	}
 }
 
-func TestWalkTree_AnUnreadableRootIsReportedToTheCallback(t *testing.T) {
-	var got error
-	err := WalkTree(NewBoundary(filepath.Join(t.TempDir(), "absent"), nil, nil), func(path string, d fs.DirEntry, err error) error {
-		got = err
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("WalkTree = %v, want nil: the callback swallowed the error", err)
-	}
-	if got == nil {
-		t.Error("a root that is not there should reach the callback as an error")
-	}
-}
-
 func TestWalkTree_SkipsAFencedFolderWhole(t *testing.T) {
 	root := t.TempDir()
 	mustMkdirAll(t, filepath.Join(root, "wall", "deep"), 0o755)
 	mustWriteFile(t, filepath.Join(root, "a.png"), []byte("a"), 0o644)
 	mustWriteFile(t, filepath.Join(root, "wall", "b.png"), []byte("b"), 0o644)
 	mustWriteFile(t, filepath.Join(root, "wall", "deep", "c.png"), []byte("c"), 0o644)
-	b := NewBoundary(root, []Fence{{Path: filepath.Join(root, "wall"), Owner: "wall", Kind: FenceGallery}}, nil)
+	b := files.NewBoundary(root, []files.Fence{{Path: filepath.Join(root, "wall"), Owner: "wall", Kind: files.FenceGallery}}, nil)
 
 	if got, want := walkedFilesIn(t, b), []string{"a.png"}; !slices.Equal(got, want) {
 		t.Errorf("walked %v, want %v", got, want)
@@ -330,7 +318,7 @@ func TestWalkTree_SkipsALinkIntoAnotherGallery(t *testing.T) {
 	shared := t.TempDir()
 	mustWriteFile(t, filepath.Join(shared, "x.png"), []byte("x"), 0o644)
 	mustSymlink(t, shared, filepath.Join(root, "shared"))
-	b := NewBoundary(root, []Fence{{Path: stock, Owner: "stock", Kind: FenceGallery}}, nil)
+	b := files.NewBoundary(root, []files.Fence{{Path: stock, Owner: "stock", Kind: files.FenceGallery}}, nil)
 
 	if got, want := walkedFilesIn(t, b), []string{"shared/x.png"}; !slices.Equal(got, want) {
 		t.Errorf("walked %v, want %v", got, want)

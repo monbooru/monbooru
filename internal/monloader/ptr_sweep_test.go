@@ -8,9 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monwire/loader"
 )
 
@@ -60,7 +59,7 @@ func sweepEnv(t *testing.T, stub *sweepStub, onChange func()) (*Link, *tags.Serv
 	return l, svc
 }
 
-func sweepGallery(t *testing.T, stub *sweepStub, onChange func()) (*Link, *tags.Service, *library.Gallery) {
+func sweepGallery(t *testing.T, stub *sweepStub, onChange func()) (*Link, *tags.Service, *gallery.Gallery) {
 	t.Helper()
 	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -100,7 +99,7 @@ func carries(t *testing.T, svc *tags.Service, imageID int64, name string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.ContainsFunc(rows, func(r models.ImageTag) bool { return r.TagName == name })
+	return slices.ContainsFunc(rows, func(r tags.ImageTag) bool { return r.TagName == name })
 }
 
 func sweepTag(t *testing.T, svc *tags.Service, form string) int64 {

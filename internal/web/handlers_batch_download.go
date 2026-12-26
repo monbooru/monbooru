@@ -11,11 +11,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
@@ -119,7 +119,7 @@ func (s *Server) nameDownload(plan *downloadPlan, withTags bool) error {
 	if withTags {
 		reserved = append(reserved, "tags.json")
 	}
-	namer := gallery.NewZipNamer(reserved...)
+	namer := files.NewZipNamer(reserved...)
 	names := make(map[int64]string, len(plan.rows))
 	plan.entries = make([]galleryio.DownloadEntry, len(plan.rows))
 	for i, row := range plan.rows {
@@ -169,10 +169,10 @@ func scanDownloadRow(r *sql.Rows) (downloadRow, error) {
 }
 
 // A path outside the gallery root is left out, as the byte routes refuse it.
-func downloadable(cx *library.Gallery, ids []int64, rows map[int64]downloadRow) (kept []downloadRow, left int) {
+func downloadable(cx *gallery.Gallery, ids []int64, rows map[int64]downloadRow) (kept []downloadRow, left int) {
 	for _, id := range ids {
 		row, found := rows[id]
-		if !found || row.missing || !gallery.NamedInside(cx.GalleryPath, row.path) {
+		if !found || row.missing || !files.NamedInside(cx.GalleryPath, row.path) {
 			left++
 			continue
 		}

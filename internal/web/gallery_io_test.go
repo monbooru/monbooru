@@ -3,8 +3,10 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -17,22 +19,50 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	coregalleryio "github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/search"
 )
+
+func editExport(t *testing.T, doc []byte, edit map[string]func(json.RawMessage) json.RawMessage) []byte {
+	t.Helper()
+	out := []byte{'{'}
+	err := coregalleryio.DecodeSections(bytes.NewReader(doc), func(key string, dec *json.Decoder) error {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return err
+		}
+		if f, ok := edit[key]; ok {
+			if raw = f(raw); raw == nil {
+				return nil
+			}
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		out = append(append(append(out, mustMarshal(t, key)...), ':'), raw...)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(out, '}')
+}
 
 func mustExport(t *testing.T, srv *Server, name, format string) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
-	write := map[string]func(*library.Gallery) error{
-		"db":    func(cx *library.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, &buf) },
-		"json":  func(cx *library.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, &buf, nil) },
-		"zip":   func(cx *library.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, "db", &buf) },
-		"light": func(cx *library.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, &buf) },
+	write := map[string]func(*coregallery.Gallery) error{
+		"db":    func(cx *coregallery.Gallery) error { return coregalleryio.ExportGalleryDB(cx.Handle, &buf) },
+		"json":  func(cx *coregallery.Gallery) error { return coregalleryio.ExportGalleryJSON(cx.Handle, &buf, nil) },
+		"zip":   func(cx *coregallery.Gallery) error { return coregalleryio.ExportGalleryArchive(cx.Handle, "db", &buf) },
+		"light": func(cx *coregallery.Gallery) error { return coregalleryio.ExportGalleryLight(cx.Handle, &buf) },
 	}[format]
 	if write == nil {
 		t.Fatalf("no export format %q", format)
@@ -290,7 +320,7 @@ func TestLeftOutNote_AgreesWithItsCount(t *testing.T) {
 func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedMergeTarget(t, srv, "stock")
-	body := mustMarshal(t, galleryio.LightManifest{Version: galleryio.LightManifestVersion})
+	body := mustMarshal(t, coregalleryio.LightManifest{Version: coregalleryio.LightManifestVersion})
 	gate := &gateReader{r: bytes.NewReader(body), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
@@ -304,7 +334,7 @@ func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 		t.Fatalf("mergeGallery: %v", err)
 	}
 
-	if running == nil || !running.Running || running.JobType != models.JobTypeMerge || !slices.Equal(running.Galleries, []string{"stock"}) {
+	if running == nil || !running.Running || running.JobType != jobs.JobTypeMerge || !slices.Equal(running.Galleries, []string{"stock"}) {
 		t.Errorf("job while merging = %+v, want a running merge naming stock", running)
 	}
 	if after := srv.jobs.Get(); after == nil || after.Running || !strings.Contains(after.Summary, "merged") {
@@ -315,9 +345,9 @@ func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 func TestMergeGallery_CancelStopsBeforeTheNextRecord(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	_, sha, _ := seedMergeTarget(t, srv, "stock")
-	body := mustMarshal(t, galleryio.LightManifest{
-		Version: galleryio.LightManifestVersion,
-		Images:  []galleryio.LightManifestImage{{SHA256: sha, Tags: []string{"never_applied"}}},
+	body := mustMarshal(t, coregalleryio.LightManifest{
+		Version: coregalleryio.LightManifestVersion,
+		Images:  []coregalleryio.LightManifestImage{{SHA256: sha, Tags: []string{"never_applied"}}},
 	})
 	gate := &gateReader{r: bytes.NewReader(body), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
@@ -373,13 +403,13 @@ func TestGalleriesOpenedAtRuntimeReclaimTheirPageCache(t *testing.T) {
 	if err := srv.addGallery("added", added); err != nil {
 		t.Fatalf("AddGallery: %v", err)
 	}
-	if !srv.get("added").ReclaimerRunning() {
+	if !library.ReclaimerRunning(srv.get("added")) {
 		t.Error("a gallery added at runtime runs no page-cache reclaimer")
 	}
 
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
-	if !srv.get("stock").ReclaimerRunning() {
+	if !library.ReclaimerRunning(srv.get("stock")) {
 		t.Error("a gallery reopened by an import runs no page-cache reclaimer")
 	}
 }
@@ -474,11 +504,10 @@ func TestImportGalleryJSON_SeedsCollectionsFromSeriesOnOldExports(t *testing.T) 
 	cx := srv.get("stock")
 	mustExec(t, cx.DB.Write, `UPDATE images SET series = 'oldbook', series_order = 3 WHERE sha256 = 'seed-sha'`)
 	buf := mustExport(t, srv, "stock", "json")
-	var exp galleryio.Export
-	mustUnmarshal(t, buf.Bytes(), &exp)
-	exp.Version = 2
-	exp.ImageCollections = nil
-	old := mustMarshal(t, exp)
+	old := editExport(t, buf.Bytes(), map[string]func(json.RawMessage) json.RawMessage{
+		"version":           func(json.RawMessage) json.RawMessage { return json.RawMessage("2") },
+		"image_collections": func(json.RawMessage) json.RawMessage { return nil },
+	})
 	mustImport(t, srv, "stock", "json", bytes.NewReader(old))
 	cx = srv.get("stock")
 	var name string
@@ -498,11 +527,10 @@ func TestImportGalleryJSON_DerivesTagSourcesOnOldExports(t *testing.T) {
 	seedImportExportFixture(t, srv)
 
 	buf := mustExport(t, srv, "stock", "json")
-	var exp galleryio.Export
-	mustUnmarshal(t, buf.Bytes(), &exp)
-	exp.Version = 10
-	exp.ImageTagSources = nil
-	old := mustMarshal(t, exp)
+	old := editExport(t, buf.Bytes(), map[string]func(json.RawMessage) json.RawMessage{
+		"version":           func(json.RawMessage) json.RawMessage { return json.RawMessage("10") },
+		"image_tag_sources": func(json.RawMessage) json.RawMessage { return nil },
+	})
 	mustImport(t, srv, "stock", "json", bytes.NewReader(old))
 
 	cx := srv.get("stock")
@@ -550,12 +578,15 @@ func TestImportGalleryJSON_FailedLoadLeavesTargetIntact(t *testing.T) {
 
 	buf := mustExport(t, srv, "stock", "json")
 
-	var exp galleryio.Export
-	mustUnmarshal(t, buf.Bytes(), &exp)
-	row := exp.ImageTags[0]
-	row.TagID = 999999
-	exp.ImageTags = append(exp.ImageTags, row)
-	bad := mustMarshal(t, exp)
+	bad := editExport(t, buf.Bytes(), map[string]func(json.RawMessage) json.RawMessage{
+		"image_tags": func(raw json.RawMessage) json.RawMessage {
+			var rows []map[string]any
+			mustUnmarshal(t, raw, &rows)
+			row := maps.Clone(rows[0])
+			row["tag_id"] = 999999
+			return mustMarshal(t, append(rows, row))
+		},
+	})
 
 	if err := importNow(srv, "stock", "json", bytes.NewReader(bad)); err == nil {
 		t.Fatal("import of a bad export succeeded, want error")
@@ -753,7 +784,7 @@ func TestImportGallery_MakesTheThumbnailsInItsJob(t *testing.T) {
 	mustImport(t, srv, "stock", "zip", mustExport(t, srv, "stock", "zip"))
 
 	state := srv.jobs.Get()
-	if state == nil || state.JobType != models.JobTypeImport || state.Running || !state.Keep || !strings.Contains(state.Summary, "imported and now active") {
+	if state == nil || state.JobType != jobs.JobTypeImport || state.Running || !state.Keep || !strings.Contains(state.Summary, "imported and now active") {
 		t.Fatalf("job after the import = %+v, want a kept import", state)
 	}
 	cx := srv.get("stock")
@@ -771,7 +802,7 @@ func writeImportedImage(t *testing.T, srv *Server, name string) string {
 	cx := srv.get(name)
 	p := filepath.Join(cx.GalleryPath, "one.png")
 	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 9, 8, 7), 0o644)
-	if _, _, err := gallery.Ingest(cx.Handle, p, models.OriginIngest); err != nil {
+	if _, _, err := files.Ingest(cx.Handle, p, item.OriginIngest); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -975,7 +1006,7 @@ func TestImportHandler_MergeKeepsTheActiveGallery(t *testing.T) {
 	body, ct := buildMultipart(t, map[string]string{
 		"_csrf": srv.Sessions.CSRFToken("anon"),
 		"mode":  "merge",
-	}, "file", "light.json", mustMarshal(t, galleryio.LightManifest{Version: galleryio.LightManifestVersion}))
+	}, "file", "light.json", mustMarshal(t, coregalleryio.LightManifest{Version: coregalleryio.LightManifestVersion}))
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
 
 	mustCode(t, w, http.StatusOK)

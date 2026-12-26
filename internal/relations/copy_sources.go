@@ -4,10 +4,31 @@ import (
 	"database/sql"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monwire/loader"
 )
+
+// SourcePhash names the pairs the phash walk queues.
+const SourcePhash = "phash"
+
+// App names the phash walk's pairs, checks a duplicate's own sources
+// before it is merged, and reads a pair's pixel size.
+func App() relations.App {
+	return relations.App{Detector: SourcePhash, UniqueSources: hasSourcesToCopy,
+		PairCols: pairPictureColumns, PairRow: func() item.RowExt { return &PairPicture{} }}
+}
+
+func hasSourcesToCopy(read *sql.DB, ids []int64, original int64) (has bool, err error) {
+	placeholders, args := db.InPlaceholders(ids)
+	err = read.QueryRow(`SELECT EXISTS (SELECT 1 FROM image_sources s
+		WHERE s.image_id IN (`+placeholders+`)
+		  AND `+copyableSourceRule("?")+`)`,
+		append(args, original, original)...).Scan(&has)
+	return has, err
+}
 
 func copyableSourceRule(originalColOrPlaceholder string) string {
 	return `lower(s.site) != '` + loader.SourcePTR + `'
@@ -61,25 +82,25 @@ func sourcesToCopy(q db.Querier, groupID int64) ([]SourceToCopy, error) {
 }
 
 // SourcesToCopy is what a copy to the group's original would add.
-func (s *Service) SourcesToCopy(groupID int64) ([]SourceToCopy, error) {
-	return sourcesToCopy(s.db.Read, groupID)
+func SourcesToCopy(s *relations.Service, groupID int64) ([]SourceToCopy, error) {
+	return sourcesToCopy(s.Db.Read, groupID)
 }
 
-func (s *Service) GroupsWithSourcesToCopy(groupIDs []int64) (map[int64]bool, error) {
+func GroupsWithSourcesToCopy(s *relations.Service, groupIDs []int64) (map[int64]bool, error) {
 	out := map[int64]bool{}
 	if len(groupIDs) == 0 {
 		return out, nil
 	}
 	placeholders, args := db.InPlaceholders(groupIDs)
-	err := db.QueryIDsFunc(s.db.Read, func(id int64) bool { out[id] = true; return true },
+	err := db.QueryIDsFunc(s.Db.Read, func(id int64) bool { out[id] = true; return true },
 		`SELECT DISTINCT g.id`+sourcesToCopyFrom+` AND g.id IN (`+placeholders+`)`, args...)
 	return out, err
 }
 
-func (s *Service) CopySourcesFromDuplicatesToOriginal(groupID int64) (int, error) {
+func CopySourcesFromDuplicatesToOriginal(s *relations.Service, groupID int64) (int, error) {
 	var added int
-	err := s.inWriteTx(func(tx *sql.Tx) error {
-		original, err := GroupOriginal(tx, groupID)
+	err := s.InWriteTx(func(tx *sql.Tx) error {
+		original, err := relations.GroupOriginal(tx, groupID)
 		if err != nil {
 			return err
 		}

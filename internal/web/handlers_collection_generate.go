@@ -11,9 +11,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/fsx"
@@ -44,7 +48,7 @@ func (s *Server) generateMangaCollection(w http.ResponseWriter, r *http.Request)
 // JobTypeTag on purpose: the watcher skips ingests during a tag job, so
 // the files this job writes are not ingested twice. The snapshot holds:
 // switchGallery refuses while a job runs.
-func (s *Server) collectionJobPrologue(w http.ResponseWriter, r *http.Request) (name string, cx *library.Gallery, writeDir string, naming gallery.Naming, ok bool) {
+func (s *Server) collectionJobPrologue(w http.ResponseWriter, r *http.Request) (name string, cx *coregallery.Gallery, writeDir string, naming files.Naming, ok bool) {
 	if !shell.ParseFormOK(w, r) {
 		return "", nil, "", naming, false
 	}
@@ -61,7 +65,7 @@ func (s *Server) collectionJobPrologue(w http.ResponseWriter, r *http.Request) (
 		shell.FlashStatus(w, http.StatusServiceUnavailable, "Generation unavailable: gallery path is unreadable.")
 		return "", nil, "", naming, false
 	}
-	if !s.startJob(w, models.JobTypeTag) {
+	if !s.startJob(w, jobs.JobTypeTag) {
 		return "", nil, "", naming, false
 	}
 	cx = s.active()
@@ -70,7 +74,7 @@ func (s *Server) collectionJobPrologue(w http.ResponseWriter, r *http.Request) (
 }
 
 func (s *Server) goGenerationJob(run func(ctx context.Context) (string, error)) {
-	s.goJobWork(models.JobTypeTag, func(ctx context.Context) {
+	s.goJobWork(jobs.JobTypeTag, func(ctx context.Context) {
 		summary, err := run(ctx)
 		_ = s.jobs.Settle(ctx, err, "generation cancelled", summary)
 	})
@@ -78,7 +82,7 @@ func (s *Server) goGenerationJob(run func(ctx context.Context) (string, error)) 
 
 // Returns the pages walked and those that landed as new rows; a page the
 // gallery already holds folds onto its row.
-func (s *Server) runMangaCollection(ctx context.Context, cx *library.Gallery, img *models.Image, name, writeDir string, naming gallery.Naming) (int, int, error) {
+func (s *Server) runMangaCollection(ctx context.Context, cx *coregallery.Gallery, img *item.Image, name, writeDir string, naming files.Naming) (int, int, error) {
 	destDir, err := cx.Boundary().ResolveSubdir(writeDir)
 	if err != nil {
 		return 0, 0, err
@@ -100,7 +104,7 @@ func (s *Server) runMangaCollection(ctx context.Context, cx *library.Gallery, im
 		if ctx.Err() != nil {
 			return done, created, ctx.Err()
 		}
-		pageID, filed, err := s.extractMangaPageToGallery(ctx, cx, img, n, destDir, "p", gallery.Naming{})
+		pageID, filed, err := s.extractMangaPageToGallery(ctx, cx, img, n, destDir, "p", files.Naming{})
 		if err != nil {
 			return done, created, fmt.Errorf("page %d/%d: %w", n, total, err)
 		}
@@ -122,7 +126,7 @@ func (s *Server) runMangaCollection(ctx context.Context, cx *library.Gallery, im
 			}
 		}
 		pos := n
-		if err := cx.Edit(func(d *db.DB) error { return gallery.AddCollectionMembership(d, pageID, name, &pos) }); err != nil {
+		if err := cx.Edit(func(d *db.DB) error { return collections.AddCollectionMembership(d, pageID, name, &pos) }); err != nil {
 			return done, created, fmt.Errorf("page %d/%d membership: %w", n, total, err)
 		}
 		done = n
@@ -161,7 +165,7 @@ func (r collectionCBZResult) summary() string {
 	return msg
 }
 
-func (s *Server) runCollectionCBZ(ctx context.Context, cx *library.Gallery, name, writeDir string, naming gallery.Naming) (collectionCBZResult, error) {
+func (s *Server) runCollectionCBZ(ctx context.Context, cx *coregallery.Gallery, name, writeDir string, naming files.Naming) (collectionCBZResult, error) {
 	var res collectionCBZResult
 	members, err := gallery.CollectionCBZMembers(cx.DB, name)
 	if err != nil {
@@ -180,9 +184,9 @@ func (s *Server) runCollectionCBZ(ctx context.Context, cx *library.Gallery, name
 		res.Pages, res.Skipped, werr = gallery.WriteCollectionCBZ(ctx, dst, members, name,
 			func(processed, total int, message string) { s.jobs.Update(processed, total, message) })
 		return werr
-	}, library.LandSpec{Origin: models.OriginGenerate, Naming: naming, KeepOnFailure: true})
+	}, coregallery.LandSpec{Origin: models.OriginGenerate, Naming: naming, KeepOnFailure: true})
 	if err != nil {
-		if library.LandStageOf(err) == library.LandIngest {
+		if coregallery.LandStageOf(err) == coregallery.LandIngest {
 			return collectionCBZResult{}, fmt.Errorf("ingest %q: %w", filename, err)
 		}
 		return collectionCBZResult{}, err
@@ -209,7 +213,7 @@ func shortHash(hash string) string { return hash[:min(8, len(hash))] }
 const maxCBZStemBytes = 180
 
 func sanitizeCollectionFilename(name string) string {
-	out := gallery.TruncateFilename(fsx.SanitizeFilename(name), maxCBZStemBytes)
+	out := files.TruncateFilename(fsx.SanitizeFilename(name), maxCBZStemBytes)
 	if out == "" {
 		return "collection"
 	}
@@ -217,7 +221,7 @@ func sanitizeCollectionFilename(name string) string {
 }
 
 // The bool is false when the page folded onto a row the gallery already held.
-func (s *Server) extractMangaPageToGallery(ctx context.Context, cx *library.Gallery, img *models.Image, n int, destDir, prefix string, naming gallery.Naming) (int64, bool, error) {
+func (s *Server) extractMangaPageToGallery(ctx context.Context, cx *coregallery.Gallery, img *item.Image, n int, destDir, prefix string, naming files.Naming) (int64, bool, error) {
 	pagePath, err := gallery.EnsureMangaPage(cx.ThumbnailsPath, img.CanonicalPath, img.ID, n)
 	if err != nil {
 		return 0, false, err
@@ -225,7 +229,7 @@ func (s *Server) extractMangaPageToGallery(ctx context.Context, cx *library.Gall
 	// Copied, not moved: the manga reclaim can unlink the cache file
 	// anytime. No size cap: the bytes are already in the library.
 	landed, err := cx.Land(ctx, destDir, fmt.Sprintf("%s%04d", prefix, n)+filepath.Ext(pagePath),
-		library.FromFile(pagePath), library.LandSpec{Origin: models.OriginExtract, Naming: naming})
+		coregallery.FromFile(pagePath), coregallery.LandSpec{Origin: models.OriginExtract, Naming: naming})
 	if err != nil {
 		return 0, false, err
 	}

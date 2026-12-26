@@ -13,15 +13,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/search/keys"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/searchkw"
 	"github.com/monbooru/monbooru/internal/tagger"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -47,11 +49,11 @@ type galleryData struct {
 	PageSize          int
 	PageSizeChoices   []PageSizeChoice
 	StatusOOB         bool
-	Result            *models.SearchResult
-	SidebarTags       []models.Tag
+	Result            *search.SearchResult
+	SidebarTags       []tags.Tag
 	Folders           *folderLevel
 	SourceLabelCounts []gallery.SourceLabelCount
-	SavedSearches     []models.SavedSearch
+	SavedSearches     []search.SavedSearch
 	SidebarURL        string
 	EnabledTaggers    []tagger.TaggerStatus
 	TaggersPresent    bool
@@ -193,7 +195,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 	// The detail back link's page is a slot counted from the grid, which a
 	// walk off the listing or a changed result set leaves pointing elsewhere.
 	if at, err := strconv.ParseInt(q.Get("at"), 10, 64); err == nil && pageStr != "" && pageSize > 0 && !shell.IsHTMXRequest(r) &&
-		!slices.ContainsFunc(result.Results, func(img models.Image) bool { return img.ID == at }) {
+		!slices.ContainsFunc(result.Results, func(img item.Image) bool { return img.ID == at }) {
 		if held := s.pageHoldingImage(r.Context(), sq, at, page, pageSize); held > 0 && held != page {
 			movedQ := r.URL.Query()
 			movedQ.Set("page", strconv.Itoa(held))
@@ -336,7 +338,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if inboxFilterActive(expr) {
 		data.InboxUploadActive = true
-		data.AcceptFileTypes = gallery.SupportedMIMETypes
+		data.AcceptFileTypes = item.SupportedMIMETypes()
 		data.UploadMaxBytes = uploadMaxBytes(s.maxFileSizeMB())
 		data.UploadFolder = s.folderPicker("upload")
 	}
@@ -370,7 +372,7 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// The batch-strip dialog needs source labels the lazy sidebar won't bring.
 	if cx := s.active(); cx != nil {
-		data.SourceLabelCounts, _ = cx.SourceLabelCounts()
+		data.SourceLabelCounts, _ = library.SourceLabelCounts(cx)
 	}
 	s.RenderTemplate(w, "gallery.html", data)
 }
@@ -451,7 +453,7 @@ func (s *Server) galleryCount(w http.ResponseWriter, r *http.Request) {
 			shell.HXRefuse(w, r, http.StatusInternalServerError, "The match count failed.")
 			return
 		}
-		data.Result = &models.SearchResult{Total: total}
+		data.Result = &search.SearchResult{Total: total}
 		if pageSize := s.pageSize(r); pageSize > 0 {
 			data.TotalPages = (total + pageSize - 1) / pageSize
 		}
@@ -474,10 +476,10 @@ func (s *Server) galleryCount(w http.ResponseWriter, r *http.Request) {
 }
 
 type sidebarBundle struct {
-	Tags         []models.Tag
+	Tags         []tags.Tag
 	Folders      *folderLevel
 	SourceLabels []gallery.SourceLabelCount
-	Saved        []models.SavedSearch
+	Saved        []search.SavedSearch
 }
 
 func (s *Server) pageHoldingImage(ctx context.Context, sq search.Query, id int64, arrived, pageSize int) int {
@@ -512,7 +514,7 @@ func (s *Server) sidebarLoad(r *http.Request, query string, pageImageIDs []int64
 	})
 	if cx := s.active(); cx != nil {
 		sb.Folders = folderSection(r, cx, ceiling, query)
-		sb.SourceLabels, _ = cx.SourceLabelCountsUnder(ceiling)
+		sb.SourceLabels, _ = library.SourceLabelCountsUnder(cx, ceiling)
 	}
 	wg.Wait()
 	return sb
@@ -567,7 +569,7 @@ type folderLevel struct {
 }
 
 type folderRow struct {
-	gallery.FolderNode
+	files.FolderNode
 	Sub *folderLevel
 }
 
@@ -589,13 +591,13 @@ func (o folderOpen) onPath(path string) bool {
 
 // A closed section reads no tree: on a {hash:4} layout it holds tens of
 // thousands of rows.
-func folderSection(r *http.Request, cx *library.Gallery, ceiling *Ceiling, query string) *folderLevel {
+func folderSection(r *http.Request, cx *coregallery.Gallery, ceiling *Ceiling, query string) *folderLevel {
 	o := readFolderOpen(r, query)
 	if !o.keys["__tree__"] && o.current == "" {
 		return &folderLevel{Query: query}
 	}
 	tree, err := cx.FolderTreeUnder(ceiling)
-	root := gallery.FindFolder(tree, "")
+	root := files.FindFolder(tree, "")
 	if err != nil || root == nil {
 		return &folderLevel{Query: query}
 	}
@@ -605,7 +607,7 @@ func folderSection(r *http.Request, cx *library.Gallery, ceiling *Ceiling, query
 
 // The folder the search names stays among the first page's rows past the
 // cap, so the later pages leave it out.
-func (o folderOpen) level(node *gallery.FolderNode, offset int, query string, budget *int) *folderLevel {
+func (o folderOpen) level(node *files.FolderNode, offset int, query string, budget *int) *folderLevel {
 	lv := &folderLevel{Path: node.Path, Query: query, Loaded: true}
 	if node.Path == "" && offset == 0 {
 		lv.Root, lv.Count = true, node.Count
@@ -613,7 +615,7 @@ func (o folderOpen) level(node *gallery.FolderNode, offset int, query string, bu
 	kids := node.Children
 	pin := -1
 	if o.current != "" {
-		pin = slices.IndexFunc(kids, func(c gallery.FolderNode) bool { return o.onPath(c.Path) })
+		pin = slices.IndexFunc(kids, func(c files.FolderNode) bool { return o.onPath(c.Path) })
 	}
 	end := min(offset+folderLevelRows, len(kids))
 	var shown []int
@@ -645,7 +647,7 @@ func (o folderOpen) level(node *gallery.FolderNode, offset int, query string, bu
 	return lv
 }
 
-func (o folderOpen) row(n *gallery.FolderNode, query string, budget *int) folderRow {
+func (o folderOpen) row(n *files.FolderNode, query string, budget *int) folderRow {
 	row := folderRow{FolderNode: *n}
 	switch {
 	case len(n.Children) == 0:
@@ -671,7 +673,7 @@ func (s *Server) folderChildren(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	node := gallery.FindFolder(tree, q.Get("path"))
+	node := files.FindFolder(tree, q.Get("path"))
 	if node == nil {
 		return
 	}
@@ -803,7 +805,7 @@ func unknownFilterValues(expr search.Expr) []string {
 	var out []string
 	seen := map[string]bool{}
 	search.WalkLeaves(expr, func(e search.Expr) bool {
-		if v, ok := e.(search.FilterExpr); ok && !searchkw.ValueKnown(v.Key, v.Val) {
+		if v, ok := e.(search.FilterExpr); ok && !keys.ValueKnown(v.Key, v.Val) {
 			token := v.Key + ":" + v.Val
 			if !seen[token] {
 				seen[token] = true
@@ -823,7 +825,7 @@ func inboxClustersActive(sort, order string, expr search.Expr) bool {
 	return inboxFilterActive(expr)
 }
 
-func computeInboxClusters(images []models.Image, queryStr string, moreAbove, moreBelow bool) []*inboxCluster {
+func computeInboxClusters(images []item.Image, queryStr string, moreAbove, moreBelow bool) []*inboxCluster {
 	if len(images) == 0 {
 		return nil
 	}
@@ -857,7 +859,7 @@ func computeInboxClusters(images []models.Image, queryStr string, moreAbove, mor
 
 func sameBatch(a, b *int64) bool { return a != nil && b != nil && *a == *b }
 
-func buildInboxCluster(rows []models.Image, queryStr string, whole bool) *inboxCluster {
+func buildInboxCluster(rows []item.Image, queryStr string, whole bool) *inboxCluster {
 	// Local time: the date: filter reads its bounds in the local zone.
 	newest := rows[0].IngestedAt.In(time.Local)
 	oldest := rows[len(rows)-1].IngestedAt.In(time.Local)

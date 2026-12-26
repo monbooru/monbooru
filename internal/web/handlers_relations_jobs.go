@@ -7,8 +7,9 @@ import (
 	"strconv"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -41,8 +42,8 @@ func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
 		TagPairs:         tagPairs,
 		TagPairThreshold: config.ClampTagPairThreshold(tagPairThreshold),
 	}
-	s.goJob(w, models.JobTypeRelations, "Find-pairs started.", func(ctx context.Context) {
-		added, err := cx.FindPairs(ctx, opts, func(processed, total int, phase string) {
+	s.goJob(w, jobs.JobTypeRelations, "Find-pairs started.", func(ctx context.Context) {
+		added, err := library.FindPairs(ctx, cx, opts, func(processed, total int, phase string) {
 			s.jobs.Update(processed, total, fmt.Sprintf("find-pairs: %s", phase))
 		})
 		_ = s.jobs.Settle(ctx, err,

@@ -5,7 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monwire/plugin"
 	"github.com/monbooru/monwire/tagname"
@@ -35,7 +36,7 @@ func (s *Server) pluginSubject(r *http.Request, slot string) (plugins.Place, plu
 		scope.Tag = &plugins.TagScope{ID: tag.ID, Name: tag.Name, Category: tag.CategoryName}
 		at.Values[plugin.VarTag] = tagname.Form(tag.CategoryName, tag.Name)
 	case plugin.SlotCollectionActions:
-		c, err := gallery.CollectionByID(d, number("collection"))
+		c, err := collections.CollectionByID(d, number("collection"))
 		if err != nil {
 			return at, scope, errors.New("no such collection")
 		}
@@ -43,7 +44,7 @@ func (s *Server) pluginSubject(r *http.Request, slot string) (plugins.Place, plu
 		at.Values[plugin.VarCollection] = c.Name
 	case plugin.SlotRelationsActions, plugin.SlotRelationsPanel:
 		pair := []int64{number("a"), number("b")}
-		if held, err := gallery.FileTypes(d, pair); err != nil || len(held) != 2 {
+		if held, err := files.FileTypes(d, pair); err != nil || len(held) != 2 {
 			return at, scope, errors.New("no such pair")
 		}
 		scope.Pair = &plugins.PairScope{A: pair[0], B: pair[1]}
@@ -55,7 +56,7 @@ func (s *Server) pluginSubject(r *http.Request, slot string) (plugins.Place, plu
 			return at, scope, errors.New("no images selected")
 		case 1:
 			id := scope.ImageIDs[0]
-			sha, fileType, err := gallery.ImageSHAAndType(d.Read, id)
+			sha, fileType, err := files.ImageSHAAndType(d.Read, id)
 			if err != nil {
 				return at, scope, errors.New("no such image")
 			}

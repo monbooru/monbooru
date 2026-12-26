@@ -16,14 +16,14 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/plugin"
 )
 
-func allEvents(t *testing.T, cx *library.Gallery) {
+func allEvents(t *testing.T, cx *gallery.Gallery) {
 	t.Helper()
 	if err := cx.DB.SetEventTypes(plugin.Events); err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func allEvents(t *testing.T, cx *library.Gallery) {
 	mustExec(t, cx.DB.Write, `DELETE FROM events`)
 }
 
-func takeEvents(t *testing.T, cx *library.Gallery) []string {
+func takeEvents(t *testing.T, cx *gallery.Gallery) []string {
 	t.Helper()
 	out, err := db.QueryStrings(cx.DB.Read, `SELECT type || ' ' || COALESCE(image_id, '-') || ' ' || COALESCE(source, '-') || ' ' || data FROM events
 		WHERE type != 'image.tags' OR json_extract(data, '$.category') != 'meta' ORDER BY seq`)
@@ -82,7 +82,7 @@ func sendFile(t *testing.T, srv *Server, target, bearer, name string, data []byt
 	return w
 }
 
-func shaOf(t *testing.T, cx *library.Gallery, id int64) string {
+func shaOf(t *testing.T, cx *gallery.Gallery, id int64) string {
 	t.Helper()
 	var sha string
 	if err := cx.DB.Read.QueryRow(`SELECT sha256 FROM images WHERE id = ?`, id).Scan(&sha); err != nil {

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
@@ -89,7 +89,7 @@ func (s *Server) planVariant(w http.ResponseWriter, r *http.Request) (variantPla
 	}
 	at, _, err := s.pluginSubject(r, slot.Slot)
 	base := s.pluginBase(p)
-	if err != nil || base == "" || at.Values[plugin.VarSHA256] == "" || !slot.AppliesTo(models.MediaKind(at.FileType)) {
+	if err != nil || base == "" || at.Values[plugin.VarSHA256] == "" || !slot.AppliesTo(item.MediaKind(at.FileType)) {
 		w.WriteHeader(http.StatusNoContent)
 		return variantPlan{}, false
 	}

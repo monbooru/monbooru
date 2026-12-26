@@ -21,15 +21,17 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/app/shell"
@@ -186,7 +188,7 @@ func postHTMXForm(t *testing.T, srv *Server, path string, form url.Values) *http
 	return postForm(t, srv, path, form, [2]string{"HX-Request", "true"})
 }
 
-func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *models.Tag {
+func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *tags.Tag {
 	t.Helper()
 	tag, err := svc.GetOrCreateTag(name, categoryID)
 	if err != nil {
@@ -657,7 +659,7 @@ func TestGalleryFragmentMidSyncCountsWhatTheGridShows(t *testing.T) {
 	resultCount := regexp.MustCompile(`id="result-count" class="result-count">(\d+)<`)
 	footerCount := regexp.MustCompile(`id="footer-count-images" hx-swap-oob="true">(\d+) img<`)
 	ticks := 0
-	_, err := cx.Sync(t.Context(), 100, gallery.Naming{}, func(processed, _ int, _ string) {
+	_, err := cx.Sync(t.Context(), 100, files.Naming{}, func(processed, _ int, _ string) {
 		if processed == 0 {
 			return
 		}
@@ -1485,7 +1487,7 @@ func TestPruneMissingImages_KeepsARowWhoseFileIsStillOnDisk(t *testing.T) {
 func TestPruneMissingImages_RejectsConcurrentRun(t *testing.T) {
 	srv := newTestServer(t)
 
-	mustStartJob(t, srv.jobs, models.JobTypeVacuum)
+	mustStartJob(t, srv.jobs, jobs.JobTypeVacuum)
 	defer srv.jobs.Complete("test cleanup")
 
 	mustExec(t, srv.db().Write, ` INSERT INTO images (canonical_path, file_type, file_size, sha256, is_missing, ingested_at) VALUES ('/nonexistent/conflict.jpg', 'jpg', 1024, 'conflict_hash', 1, datetime('now'))`)
@@ -1580,11 +1582,11 @@ func newMultiGalleryServer(t *testing.T) *Server {
 	return newTestServerWith(t, false, func(c *config.Config) {
 		g2 := filepath.Join(filepath.Dir(c.Paths.DataPath), "g2")
 		mustMkdirAll(t, g2, 0o755)
-		c.Galleries = append(c.Galleries, config.Gallery{
+		c.Galleries = append(c.Galleries, config.Gallery{GalleryEntry: coregallery.GalleryEntry{
 			Name: "stock", GalleryPath: g2,
 			DBPath:         filepath.Join(c.Paths.DataPath, "stock", "monbooru.db"),
 			ThumbnailsPath: filepath.Join(c.Paths.DataPath, "stock", "thumbnails"),
-		})
+		}})
 	})
 }
 
@@ -1699,21 +1701,21 @@ func mustMarshal(t *testing.T, v any) []byte {
 
 func mustSetHome(t *testing.T, database *db.DB, imageID int64, name string, order *int) {
 	t.Helper()
-	if err := gallery.SetHomeCollection(database, imageID, name, order); err != nil {
+	if err := collections.SetHomeCollection(database, imageID, name, order); err != nil {
 		t.Fatalf("SetHomeCollection(%d, %q): %v", imageID, name, err)
 	}
 }
 
 func mustAddCollection(t *testing.T, database *db.DB, imageID int64, name string, order *int) {
 	t.Helper()
-	if err := gallery.AddCollectionMembership(database, imageID, name, order); err != nil {
+	if err := collections.AddCollectionMembership(database, imageID, name, order); err != nil {
 		t.Fatalf("AddCollectionMembership(%d, %q): %v", imageID, name, err)
 	}
 }
 
-func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*models.Image, bool) {
+func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*item.Image, bool) {
 	t.Helper()
-	img, dup, err := gallery.Ingest(gallery.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}, path, origin)
+	img, dup, err := files.Ingest(files.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}, path, origin)
 	if err != nil {
 		t.Fatalf("Ingest %s: %v", path, err)
 	}
@@ -1759,7 +1761,7 @@ func mustAddImply(t *testing.T, svc *tags.Service, parentID, impliedID int64) bo
 	return created
 }
 
-func mustCreateAlias(t *testing.T, svc *tags.Service, name string, categoryID, canonicalID int64) *models.Tag {
+func mustCreateAlias(t *testing.T, svc *tags.Service, name string, categoryID, canonicalID int64) *tags.Tag {
 	t.Helper()
 	tag, err := svc.CreateAlias(name, categoryID, canonicalID)
 	if err != nil {
@@ -1791,7 +1793,7 @@ func mustStartJob(t *testing.T, m *jobs.Manager, jobType string) {
 	}
 }
 
-func mustLoadNextPair(t *testing.T, cx *library.Gallery, order, detector string, ceiling *Ceiling, pinA, pinB int64) (*sessionPairView, relations.QueueCounts) {
+func mustLoadNextPair(t *testing.T, cx *coregallery.Gallery, order, detector string, ceiling *Ceiling, pinA, pinB int64) (*sessionPairView, relations.QueueCounts) {
 	t.Helper()
 	pair, counts, err := loadNextPair(cx, order, detector, ceiling, pinA, pinB)
 	if err != nil {

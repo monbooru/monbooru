@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monwire/loader"
 )
 
@@ -130,7 +130,7 @@ func TestCollectionByID_RenamesAndDissolvesAsJobs(t *testing.T) {
 	env.call(t, "PATCH", "", `{"name":" "}`, http.StatusBadRequest)
 	env.call(t, "PATCH", "", `{"name":"`+strings.Repeat("a", loader.MaxCollection+1)+`"}`, http.StatusBadRequest)
 
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	env.call(t, "PATCH", "", `{"name":"Other"}`, http.StatusConflict)

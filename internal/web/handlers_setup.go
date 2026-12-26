@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
@@ -39,7 +39,7 @@ func (s *Server) firstRun() shell.FirstRun[config.Config] {
 		},
 		Done: func(*http.Request, shell.SetupForm) string {
 			if cx := s.get(s.defaultGallery()); cx != nil && !cx.Degraded {
-				if err := s.jobs.Start(models.JobTypeSync, cx.Name); err != nil {
+				if err := s.jobs.Start(jobs.JobTypeSync, cx.Name); err != nil {
 					logx.Warnf("setup: could not sync %s: %v", cx.Name, err)
 				} else {
 					s.goSync(cx)

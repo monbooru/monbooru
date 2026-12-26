@@ -3,10 +3,10 @@ package search
 import (
 	"context"
 	"fmt"
-	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/search"
 )
 
 func seedWalkFixture(t *testing.T, database *db.DB) {
@@ -67,185 +67,23 @@ func seedWalkFixture(t *testing.T, database *db.DB) {
 	}
 }
 
-func sqlOrderIDs(t *testing.T, database *db.DB, q Query) []int64 {
+func sqlOrderIDs(t *testing.T, database *db.DB, q search.Query) []int64 {
 	t.Helper()
-	where, args, _, _ := visibleWhere(testSource(database), q.Expr, nil)
+	where, args, _, _ := search.VisibleWhere(testSource(database), q.Expr, nil)
 	ids, err := db.QueryIDsContext(context.Background(), database.Read,
-		"SELECT i.id FROM images i WHERE "+where+" "+buildOrder(q.Sort, q.Order, 0), args...)
+		"SELECT i.id FROM images i WHERE "+where+" "+search.BuildOrder(q.Sort, q.Order, 0), args...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return ids
 }
 
-func TestExecute_TheTagWalkPagesAsTheSortIndexDoes(t *testing.T) {
-	database, _ := setupSearchDB(t)
-	seedWalkFixture(t, database)
-	queries := map[string]Expr{
-		"one tag":          Parse("walk_a"),
-		"two tags":         Parse("walk_a walk_b"),
-		"three tags":       Parse("walk_a walk_b walk_c"),
-		"a negation":       Parse("walk_a -walk_b"),
-		"an alias":         Parse("walk_d walk_c"),
-		"a category tag":   Parse("character:walk_x walk_a"),
-		"a column filter":  Parse("walk_b width:>20"),
-		"a rating keyword": Parse("walk_c rating:explicit"),
-		"the ceiling":      ApplyCeiling(Parse("walk_a"), "general"),
-		"no such tag":      Parse("walk_a walk_none"),
-		"an OR":            Parse("walk_b OR walk_c"),
-		"a wildcard":       Parse("walk_* -walk_a"),
-		"a suffix":         Parse("*_c walk_b"),
-		"a category":       Parse("cat:character walk_b"),
-		"a tag count":      Parse("walk_a tagcount:character>=1"),
-		"a zero tag count": Parse("walk_b tagcount:character<1"),
-	}
-	const limit = 4
-	for name, expr := range queries {
-		for _, order := range []string{"desc", "asc"} {
-			t.Run(name+" "+order, func(t *testing.T) {
-				q := Query{Expr: expr, Sort: "newest", Order: order, Page: 1, Limit: limit, SkipCount: true}
-				if _, ok := tagWalkLegs(testSource(database), q); !ok {
-					t.Fatal("not a walk")
-				}
-				full := sqlOrderIDs(t, database, q)
-				page := func(lo int) []int64 { return full[min(lo, len(full)):min(lo+limit, len(full))] }
-				if got := pageIDs(mustExecute(t, database, q)); !slices.Equal(got, page(0)) && len(got)+len(page(0)) > 0 {
-					t.Errorf("page 1 = %v, want %v", got, page(0))
-				}
-				if len(full) < 3*limit {
-					return
-				}
-				q.Page, q.After = 2, full[limit-1]
-				if got := pageIDs(mustExecute(t, database, q)); !slices.Equal(got, page(limit)) {
-					t.Errorf("after=%d: %v, want %v", q.After, got, page(limit))
-				}
-				q.After, q.Before = 0, full[2*limit]
-				if got := pageIDs(mustExecute(t, database, q)); !slices.Equal(got, page(limit)) {
-					t.Errorf("before=%d: %v, want %v", q.Before, got, page(limit))
-				}
-			})
-		}
-	}
-}
-
-func TestExecute_TheTagWalkPagesByIDAsSQLDoes(t *testing.T) {
-	database, _ := setupSearchDB(t)
-	seedWalkFixture(t, database)
-	var mid int64
-	if err := database.Read.QueryRow(`SELECT id FROM images ORDER BY id LIMIT 1 OFFSET 45`).Scan(&mid); err != nil {
-		t.Fatal(err)
-	}
-	m := fmt.Sprint(mid)
-	cases := []struct {
-		query, order string
-	}{
-		{"walk_a", "desc"},
-		{"walk_a", "asc"},
-		{"walk_a id:<" + m, "desc"},
-		{"walk_a id:<=" + m, "desc"},
-		{"walk_a walk_b id:>" + m, "asc"},
-		{"walk_a id:>=" + m, "asc"},
-
-		{"walk_b id:>" + m, "desc"},
-		{"walk_b id:<" + m, "asc"},
-		{"walk_c -id:<" + m, "desc"},
-	}
-	for _, tc := range cases {
-		q := Query{Expr: Parse(tc.query), Sort: "id", Order: tc.order, Page: 1, Limit: 4, SkipCount: true}
-		if _, ok := tagWalkLegs(testSource(database), q); !ok {
-			t.Fatalf("%s: not a walk", tc.query)
-		}
-		full := sqlOrderIDs(t, database, q)
-		want := full[:min(4, len(full))]
-		if got := pageIDs(mustExecute(t, database, q)); !slices.Equal(got, want) {
-			t.Errorf("%s %s = %v, want %v", tc.query, tc.order, got, want)
-		}
-	}
-}
-
-func TestIDBoundStart(t *testing.T) {
-	cases := []struct {
-		query string
-		up    bool
-		want  int64
-	}{
-		{"walk_a", false, 100},
-		{"walk_a id:<50", false, 49},
-		{"walk_a id:<=50", false, 50},
-		{"walk_a id:<500", false, 100},
-		{"walk_a id:>50", true, 51},
-		{"walk_a id:>=50", true, 50},
-		{`walk_a id:"> 50"`, true, 51},
-		{"walk_a id:>5", true, 10},
-		{"walk_a id:>50", false, 100},
-		{"walk_a -id:<50", false, 100},
-		{"walk_a id:<x", false, 100},
-		{"walk_a id:<60 id:<50", false, 49},
-	}
-	for _, tc := range cases {
-		from := int64(100)
-		if tc.up {
-			from = 10
-		}
-		if got := idBoundStart(Parse(tc.query), tc.up, from); got != tc.want {
-			t.Errorf("%s up=%v from %d = %d, want %d", tc.query, tc.up, from, got, tc.want)
-		}
-	}
-}
-
-func TestTagWalkLegs_LeavesOtherShapesToSQL(t *testing.T) {
-	database, _ := setupSearchDB(t)
-	seedWalkFixture(t, database)
-	for _, q := range []Query{
-		{Expr: Parse("walk_a"), Sort: "filesize"},
-		{Expr: Parse("walk_a"), Sort: "random", RandomSeed: 3},
-		{Expr: Parse("walk_a missing:true"), Sort: "newest"},
-		{Expr: Parse("width:>5"), Sort: "newest"},
-		{Expr: Parse("-walk_a"), Sort: "newest"},
-		{Expr: Parse("walk_a OR -walk_b"), Sort: "newest"},
-	} {
-		if _, ok := tagWalkLegs(testSource(database), q); ok {
-			t.Errorf("%s under %s walks", q.Expr, q.Sort)
-		}
-	}
-}
-
-func TestWalkPage_GivesUpOnAWalkTheRestOfTheQueryKeepsRejecting(t *testing.T) {
-	database, _ := setupSearchDB(t)
-	seedWalkFixture(t, database)
-	old := walkMaxCandidates
-	walkMaxCandidates = 10
-	t.Cleanup(func() { walkMaxCandidates = old })
-	q := Query{Expr: Parse("walk_a width:>100"), Sort: "newest", Page: 1, Limit: 4, SkipCount: true}
-	legs, _ := tagWalkLegs(testSource(database), q)
-	where, args, _, _ := visibleWhere(testSource(database), q.Expr, nil)
-	if _, ok, err := walkPage(context.Background(), database, newTagWalk(database, legs, false, walkStart(0, false)), where, args, 4); err != nil || ok {
-		t.Errorf("ok=%v err=%v, want a walk that gives up", ok, err)
-	}
-	if res := mustExecute(t, database, q); len(res.Results) != 0 {
-		t.Errorf("the SQL path should still answer: %d rows", len(res.Results))
-	}
-}
-
-func TestTagWalkLegs_LeavesADenseUnionToTheSortIndex(t *testing.T) {
-	database, _ := setupSearchDB(t)
-	seedWalkFixture(t, database)
-	mustExec(t, database.Write, `UPDATE tags SET usage_count = 60 WHERE name IN ('walk_a', 'walk_b')`)
-	src := testSource(database)
-	if _, ok := tagWalkLegs(src, Query{Expr: Parse("walk_a OR walk_b"), Sort: "newest"}); ok {
-		t.Error("an OR whose usage covers the library walks")
-	}
-	if _, ok := tagWalkLegs(src, Query{Expr: Parse("walk_a"), Sort: "newest"}); !ok {
-		t.Error("a lone tag stays a walk however common")
-	}
-}
-
 func TestExecuteAdjacent_TheTagWalkStepsAsTheSortIndexDoes(t *testing.T) {
 	database, _ := setupSearchDB(t)
 	seedWalkFixture(t, database)
-	for _, expr := range []Expr{Parse("walk_a walk_b"), Parse("( walk_b OR walk_c ) -walk_a"), ApplyCeiling(Parse("character:walk_x"), "general")} {
+	for _, expr := range []search.Expr{search.Parse("walk_a walk_b"), search.Parse("( walk_b OR walk_c ) -walk_a"), search.ApplyCeiling(search.Parse("character:walk_x"), "general")} {
 		for _, order := range []string{"desc", "asc"} {
-			q := Query{Expr: expr, Sort: "newest", Order: order}
+			q := search.Query{Expr: expr, Sort: "newest", Order: order}
 			assertAdjacencyChain(t, database, q, sqlOrderIDs(t, database, q))
 		}
 	}

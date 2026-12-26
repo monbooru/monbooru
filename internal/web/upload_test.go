@@ -20,8 +20,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/search"
 )
 
 func makeUploadReq(t *testing.T, srv *Server, files map[string][]byte, folder string) *http.Request {
@@ -435,7 +436,7 @@ func TestCSRFMiddleware_RejectsMultipartWithoutHeader(t *testing.T) {
 func builtTree(t *testing.T, srv *Server) *relations.BKTree {
 	t.Helper()
 	cx := srv.active()
-	tree := cx.Source().Tree
+	tree := cx.Source().Ext.(search.AppExt).Tree
 	if err := tree.EnsureBuilt(cx.DB); err != nil {
 		t.Fatalf("build BK-tree: %v", err)
 	}

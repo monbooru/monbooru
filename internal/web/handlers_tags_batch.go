@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -89,7 +89,7 @@ func (s *Server) startTagScopeRun(w http.ResponseWriter, r *http.Request, run fu
 		shell.FlashStatus(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.startIDsJob(w, models.JobTypeTag, ids, run)
+	s.startIDsJob(w, jobs.JobTypeTag, ids, run)
 }
 
 // op returns true for a changed row, false for a skip; an error is a refusal.
@@ -383,7 +383,7 @@ type cleanStep struct {
 
 // planClean decides one tag's fate against the catalog as it stands, plus
 // planned, the names earlier steps of a dry run would have taken.
-func (s *Server) planClean(t *models.Tag, chars string, planned map[string]int64) cleanStep {
+func (s *Server) planClean(t *tags.Tag, chars string, planned map[string]int64) cleanStep {
 	step := cleanStep{ID: t.ID, Name: t.Name}
 	cleaned := cleanTagName(t.Name, chars)
 	if cleaned == t.Name {

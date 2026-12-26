@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 )
 
 func postServerImport(t *testing.T, srv *Server, path string, fields map[string]string) string {
@@ -95,9 +96,9 @@ func TestImportFolder_StaysOffAGalleryOfThatName(t *testing.T) {
 	taken := newTestServerWith(t, false, func(c *config.Config) {
 		g := filepath.Join(filepath.Dir(c.Paths.DataPath), "g2")
 		mustMkdirAll(t, g, 0o755)
-		c.Galleries = append(c.Galleries, config.Gallery{Name: "import", GalleryPath: g,
+		c.Galleries = append(c.Galleries, config.Gallery{GalleryEntry: gallery.GalleryEntry{Name: "import", GalleryPath: g,
 			DBPath:         filepath.Join(c.Paths.DataPath, "import", "monbooru.db"),
-			ThumbnailsPath: filepath.Join(c.Paths.DataPath, "import", "thumbnails")})
+			ThumbnailsPath: filepath.Join(c.Paths.DataPath, "import", "thumbnails")}})
 	})
 	if dir := taken.importDir(); dir != "" {
 		t.Errorf("import folder = %q beside a gallery named import, want none", dir)

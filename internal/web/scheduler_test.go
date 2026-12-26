@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/search"
 )
 
 func seedImage(t *testing.T, srv *Server, name string, w, h int) int64 {
@@ -225,8 +227,8 @@ func TestScheduledRunTakesEachActionToItsGalleries(t *testing.T) {
 	srv.cfg.Schedule = config.ScheduleConfig{
 		Time: "01:00", SyncGallery: true, RemoveOrphans: true,
 		Galleries: map[string][]string{
-			config.ActionSyncGallery:   {"default"},
-			config.ActionRemoveOrphans: {"photos"},
+			schedule.ActionSyncGallery:   {"default"},
+			schedule.ActionRemoveOrphans: {"photos"},
 		},
 	}
 	srv.cfgMu.Unlock()
@@ -314,7 +316,7 @@ func TestScheduledRun_FindPairsQueuesANearDuplicate(t *testing.T) {
 	b := seedImage(t, srv, "pair_b.png", 12, 12)
 	mustExec(t, cx.DB.Write, `UPDATE images SET phash = 0 WHERE id = ?`, a)
 	mustExec(t, cx.DB.Write, `UPDATE images SET phash = 1 WHERE id = ?`, b)
-	cx.Source().Tree.Reset()
+	cx.Source().Ext.(search.AppExt).Tree.Reset()
 
 	srv.sched.RunNow()
 
@@ -330,6 +332,6 @@ func TestScheduleStatusShowsThePersistedLastRun(t *testing.T) {
 	srv := newTestServer(t)
 	at := time.Date(2026, 9, 20, 3, 17, 0, 0, time.UTC)
 	mustWriteFile(t, filepath.Join(filepath.Dir(srv.ConfigPath), "state.toml"), []byte("last_scheduled_run = "+at.Format(time.RFC3339)+"\n"), 0o644)
-	html := srv.RenderHTML("partials/schedule_status.html", map[string]any{"Status": srv.sched.Status()})
+	html := srv.RenderHTML("partials/schedule_status.html", map[string]any{"Status": srv.schedSteps.Status()})
 	wantIn(t, string(html), "Last run: "+at.Local().Format("2006-01-02 15:04:05")+".")
 }

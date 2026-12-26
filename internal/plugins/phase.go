@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -20,7 +21,7 @@ const (
 	phasePoll = 250 * time.Millisecond
 )
 
-func (d Declared) Action() string { return config.PluginAction(d.Plugin.Name, d.Slot.ID) }
+func (d Declared) Action() string { return schedule.PluginAction(d.Plugin.Name, d.Slot.ID) }
 
 type phaseRequest struct {
 	Gallery string `json:"gallery"`

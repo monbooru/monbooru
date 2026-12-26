@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func TestMoveImage_MovesAndRenames(t *testing.T) {
@@ -48,7 +48,7 @@ func TestMoveImage_MovesAndRenames(t *testing.T) {
 		move(body, http.StatusUnprocessableEntity)
 	}
 	move(`{}`, http.StatusBadRequest)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	move(`{"folder":"x"}`, http.StatusConflict)
@@ -102,7 +102,7 @@ func TestMoveImages_RunsOneJob(t *testing.T) {
 	post(`{"ids":[`+list+`]}`, http.StatusBadRequest)
 	post(`{"ids":[],"folder":"x"}`, http.StatusBadRequest)
 	post(`{"ids":[`+strings.Repeat("1,", maxBatchIDs)+`1],"folder":"x"}`, http.StatusBadRequest)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	post(`{"ids":[`+list+`],"folder":"x"}`, http.StatusConflict)

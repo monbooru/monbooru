@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monwire/loader"
@@ -38,11 +38,11 @@ func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not a tag name", http.StatusBadRequest)
 		return
 	}
-	if !s.startJob(w, models.JobTypeTag) {
+	if !s.startJob(w, jobs.JobTypeTag) {
 		return
 	}
 	svc := s.tagSvc()
-	s.goJobWork(models.JobTypeTag, func(context.Context) {
+	s.goJobWork(jobs.JobTypeTag, func(context.Context) {
 		if merge {
 			s.ml.PTRMergeSweep(svc, id, as)
 		} else {

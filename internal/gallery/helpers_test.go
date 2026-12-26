@@ -12,9 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func countRows(t *testing.T, database *db.DB, from string, args ...any) int {
@@ -95,9 +96,9 @@ func mustCreate(t *testing.T, path string) *os.File {
 	return f
 }
 
-func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*models.Image, bool) {
+func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*item.Image, bool) {
 	t.Helper()
-	img, dup, err := Ingest(testHandle(database, galleryPath, thumbnailsPath), path, origin)
+	img, dup, err := files.Ingest(testHandle(database, galleryPath, thumbnailsPath), path, origin)
 	if err != nil {
 		t.Fatalf("Ingest %s: %v", path, err)
 	}
@@ -113,18 +114,18 @@ func imageIDByPath(t *testing.T, database *db.DB, path string) int64 {
 	return id
 }
 
-func mustParseNameTemplate(t *testing.T, s string, sc Scope) *NameTemplate {
+func mustParseNameTemplate(t *testing.T, s string, sc files.Scope) *files.NameTemplate {
 	t.Helper()
-	tmpl, err := ParseNameTemplate(s, sc)
+	tmpl, err := files.ParseNameTemplate(s, sc)
 	if err != nil {
 		t.Fatalf("ParseNameTemplate(%q): %v", s, err)
 	}
 	return tmpl
 }
 
-func mustPlaceImage(t *testing.T, database *db.DB, galleryPath string, id int64, targetFolder, newName *string) *MoveImageResult {
+func mustPlaceImage(t *testing.T, database *db.DB, galleryPath string, id int64, targetFolder, newName *string) *files.MoveImageResult {
 	t.Helper()
-	res, err := PlaceImage(database, NewBoundary(galleryPath, nil, nil), id, targetFolder, newName)
+	res, err := files.PlaceImage(database, files.NewBoundary(galleryPath, nil, nil), id, targetFolder, newName)
 	if err != nil {
 		t.Fatalf("PlaceImage(%d): %v", id, err)
 	}
@@ -156,13 +157,13 @@ func mustExec(t *testing.T, ex db.Execer, query string, args ...any) sql.Result 
 	return res
 }
 
-func testHandle(database *db.DB, galleryPath, thumbnailsPath string) Handle {
-	return Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}
+func testHandle(database *db.DB, galleryPath, thumbnailsPath string) files.Handle {
+	return files.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}
 }
 
-func boundHandle(database *db.DB, b *Boundary, thumbnailsPath string) Handle {
+func boundHandle(database *db.DB, b *files.Boundary, thumbnailsPath string) files.Handle {
 	h := testHandle(database, b.Root(), thumbnailsPath)
-	h.Bounds = new(atomic.Pointer[Boundary])
+	h.Bounds = new(atomic.Pointer[files.Boundary])
 	h.Bounds.Store(b)
 	return h
 }

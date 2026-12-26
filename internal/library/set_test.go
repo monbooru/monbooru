@@ -9,15 +9,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/search"
 )
 
 type testHost struct {
 	root      string
-	galleries []config.Gallery
+	galleries []gallery.GalleryEntry
 	def       string
 	saveErr   error
 
@@ -29,8 +29,8 @@ type testHost struct {
 
 func (h *testHost) dataDir(name string) string { return filepath.Join(h.root, "data", name) }
 
-func (h *testHost) Layout() Layout {
-	return Layout{
+func (h *testHost) Layout() gallery.Layout {
+	return gallery.Layout{
 		Galleries: slices.Clone(h.galleries),
 		DataPath:  filepath.Join(h.root, "data"),
 		DerivePaths: func(name string) (string, string) {
@@ -42,15 +42,15 @@ func (h *testHost) Layout() Layout {
 	}
 }
 
-func (h *testHost) Background(string) Background {
+func (h *testHost) Background(string) gallery.Background {
 	if h.started != nil {
 		h.started()
 	}
-	return Background{}
+	return gallery.Background{}
 }
 func (h *testHost) DefaultGallery() string { return h.def }
 
-func (h *testHost) Added(g config.Gallery) error {
+func (h *testHost) Added(g gallery.GalleryEntry) error {
 	if h.saveErr != nil {
 		return h.saveErr
 	}
@@ -62,7 +62,7 @@ func (h *testHost) Removed(name string) error {
 	if h.saveErr != nil {
 		return h.saveErr
 	}
-	h.galleries = slices.DeleteFunc(h.galleries, func(g config.Gallery) bool { return g.Name == name })
+	h.galleries = slices.DeleteFunc(h.galleries, func(g gallery.GalleryEntry) bool { return g.Name == name })
 	return nil
 }
 
@@ -102,20 +102,20 @@ func (h *testHost) folder(t *testing.T, rel string) string {
 	return dir
 }
 
-func (h *testHost) gallery(t *testing.T, name string) config.Gallery {
+func (h *testHost) gallery(t *testing.T, name string) gallery.GalleryEntry {
 	t.Helper()
 	db, thumbs := h.Layout().DerivePaths(name)
-	return config.Gallery{Name: name, GalleryPath: h.folder(t, name), DBPath: db, ThumbnailsPath: thumbs}
+	return gallery.GalleryEntry{Name: name, GalleryPath: h.folder(t, name), DBPath: db, ThumbnailsPath: thumbs}
 }
 
-func openTestSet(t *testing.T, names ...string) (*Set, *testHost, *jobs.Manager) {
+func openTestSet(t *testing.T, names ...string) (*gallery.Set, *testHost, *jobs.Manager) {
 	t.Helper()
 	h := &testHost{root: t.TempDir(), def: names[0]}
 	for _, n := range names {
 		h.galleries = append(h.galleries, h.gallery(t, n))
 	}
 	jm := jobs.NewManager()
-	s, err := OpenSet(h, jm, h.galleries, names[0])
+	s, err := gallery.OpenSet(h, jm, h.galleries, names[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestOpenSet_FailsOnAnUnopenableGallery(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustWriteFile(t, bad.ThumbnailsPath, []byte("not a folder"), 0o644)
-	if s, err := OpenSet(h, jobs.NewManager(), []config.Gallery{ok, bad}, "ok"); err == nil {
+	if s, err := gallery.OpenSet(h, jobs.NewManager(), []gallery.GalleryEntry{ok, bad}, "ok"); err == nil {
 		s.Close()
 		t.Fatal("a set with an unopenable gallery opened")
 	}
@@ -144,9 +144,9 @@ func TestSet_PublishLeavesEarlierReadersTheirSnapshot(t *testing.T) {
 	if s.ActiveName() != "b" || s.Active() != s.Get("b") {
 		t.Fatalf("active = %q, want b", s.ActiveName())
 	}
-	before := s.state.Load()
+	before := s.State.Load()
 	s.Lock()
-	s.publish(func(members map[string]*Gallery, active *string) {
+	s.Publish(func(members map[string]*gallery.Gallery, active *string) {
 		delete(members, "b")
 		*active = "a"
 	})
@@ -154,10 +154,10 @@ func TestSet_PublishLeavesEarlierReadersTheirSnapshot(t *testing.T) {
 	if s.Get("b") != nil || s.ActiveName() != "a" {
 		t.Errorf("after the change: members %v, active %q", s.Names(), s.ActiveName())
 	}
-	if before.members["b"] == nil || before.active != "b" {
+	if before.Members["b"] == nil || before.Active != "b" {
 		t.Error("the change reached a snapshot published before it")
 	}
-	before.members["b"].Close()
+	before.Members["b"].Close()
 }
 
 func TestSet_ChangesRefuseWhileAJobHoldsTheLane(t *testing.T) {
@@ -176,7 +176,7 @@ func TestSet_ChangesRefuseWhileAJobHoldsTheLane(t *testing.T) {
 		},
 	}
 	for name, change := range checks {
-		if err := change(); !errors.Is(err, ErrJobRunning) {
+		if err := change(); !errors.Is(err, gallery.ErrJobRunning) {
 			t.Errorf("%s: err %v, want ErrJobRunning", name, err)
 		}
 	}
@@ -191,7 +191,7 @@ func TestSet_AddFencesTheNewMemberOffAnEnclosingOne(t *testing.T) {
 	if err := s.Add("inner", inner); err != nil {
 		t.Fatal(err)
 	}
-	if s.Get("inner") == nil || !slices.ContainsFunc(h.galleries, func(g config.Gallery) bool { return g.Name == "inner" }) {
+	if s.Get("inner") == nil || !slices.ContainsFunc(h.galleries, func(g gallery.GalleryEntry) bool { return g.Name == "inner" }) {
 		t.Fatal("the added gallery is missing from the set or the host")
 	}
 	if err := s.Get("outer").Boundary().Check(filepath.Join(inner, "a.png")); err == nil {
@@ -214,7 +214,7 @@ func TestSet_RemoveRefusesTheActiveTheDefaultAndTheLast(t *testing.T) {
 	if _, err := s.Remove("c", false); err != nil {
 		t.Fatal(err)
 	}
-	if s.Get("c") != nil || slices.ContainsFunc(h.galleries, func(g config.Gallery) bool { return g.Name == "c" }) {
+	if s.Get("c") != nil || slices.ContainsFunc(h.galleries, func(g gallery.GalleryEntry) bool { return g.Name == "c" }) {
 		t.Error("the removed gallery is still in the set or the host")
 	}
 	if _, err := os.Stat(dataDir); !os.IsNotExist(err) {
@@ -233,8 +233,8 @@ func TestSet_RemoveKeepsAFolderAnotherGalleryShares(t *testing.T) {
 	h := &testHost{root: t.TempDir(), def: "a"}
 	a, b, c := h.gallery(t, "a"), h.gallery(t, "b"), h.gallery(t, "c")
 	c.GalleryPath = b.GalleryPath
-	h.galleries = []config.Gallery{a, b, c}
-	s, err := OpenSet(h, jobs.NewManager(), h.galleries, "a")
+	h.galleries = []gallery.GalleryEntry{a, b, c}
+	s, err := gallery.OpenSet(h, jobs.NewManager(), h.galleries, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +361,7 @@ func TestSet_ReplaceReopensAfterAFailedApply(t *testing.T) {
 	cx := s.Get("b")
 	applied := errors.New("bad archive")
 	reopened, err := s.Replace("b",
-		func(_, _ string, _ *gallery.Boundary, quiesce func() error) error {
+		func(_, _ string, _ *files.Boundary, quiesce func() error) error {
 			if err := quiesce(); err != nil {
 				return err
 			}
@@ -383,7 +383,7 @@ func TestSet_ReplaceLeavesTheGalleryOpenWhenApplyRefusesBeforeQuiescing(t *testi
 	cx := s.Get("b")
 	refused := errors.New("rejecting archive entry")
 	got, err := s.Replace("b",
-		func(string, string, *gallery.Boundary, func() error) error { return refused })
+		func(string, string, *files.Boundary, func() error) error { return refused })
 	if !errors.Is(err, refused) {
 		t.Fatalf("err %v, want the refusal", err)
 	}
@@ -409,7 +409,7 @@ func TestSetChanges_StartTheWatcherOutsideTheLock(t *testing.T) {
 		{"add", func() error { return s.Add("c", h.folder(t, "c")) }},
 		{"repoint", func() error { _, err := s.Repoint("c", h.folder(t, "moved")); return err }},
 		{"replace", func() error {
-			_, err := s.Replace("c", func(_, _ string, _ *gallery.Boundary, quiesce func() error) error { return quiesce() })
+			_, err := s.Replace("c", func(_, _ string, _ *files.Boundary, quiesce func() error) error { return quiesce() })
 			return err
 		}},
 		{"rename", func() error { return s.Rename("c", "d") }},
@@ -444,14 +444,14 @@ func TestSetChanges_AShutdownCloseBeforeTheStartLeavesNothingRunning(t *testing.
 		t.Fatal(err)
 	}
 	<-closed
-	if cx := s.Get("b"); cx.ReclaimerRunning() || cx.WatcherRunning() {
+	if cx := s.Get("b"); ReclaimerRunning(cx) || cx.WatcherRunning() {
 		t.Error("the gallery's background work started after the set closed")
 	}
 }
 
 func TestReplace_AGalleryWhoseReopenFailedCannotBeSwitchedTo(t *testing.T) {
 	s, _, _ := openTestSet(t, "a", "b")
-	_, err := s.Replace("b", func(_, thumbnailsPath string, _ *gallery.Boundary, quiesce func() error) error {
+	_, err := s.Replace("b", func(_, thumbnailsPath string, _ *files.Boundary, quiesce func() error) error {
 		if err := quiesce(); err != nil {
 			return err
 		}
@@ -571,8 +571,8 @@ func TestSet_ARenameWhoseDataCannotGoBackReopensWhereTheDataSits(t *testing.T) {
 func TestSet_SwitchDropsTheOutgoingGallerysLists(t *testing.T) {
 	s, _, _ := openTestSet(t, "a", "b")
 	q := search.Query{Cached: true, Sort: "newest", Order: "desc"}
-	s.Get("a").cache.Seed(q, []int64{1})
-	s.Get("b").cache.Seed(q, []int64{2})
+	s.Get("a").Cache.Seed(q, []int64{1})
+	s.Get("b").Cache.Seed(q, []int64{2})
 	if err := s.Switch("b"); err != nil {
 		t.Fatal(err)
 	}

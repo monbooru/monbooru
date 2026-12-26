@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
@@ -23,7 +23,7 @@ type BatchLookupOpts struct {
 
 // Hash lookups take the background lane, being bulk work, but no budget: the
 // operator asked for them, so the nightly budget must not refuse them.
-func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchLookupOpts, ids []int64) {
+func (l *Link) BatchLookup(ctx context.Context, cx *gallery.Gallery, opts BatchLookupOpts, ids []int64) {
 	if opts.Mode == "hash" && opts.Unsourced {
 		ids = unsourcedOnly(cx, ids)
 	}
@@ -145,7 +145,7 @@ func authRefused(err error) bool {
 	return errors.As(err, &se) && (strings.HasPrefix(se.Status, "401") || strings.HasPrefix(se.Status, "403"))
 }
 
-func unsourcedOnly(cx *library.Gallery, ids []int64) []int64 {
+func unsourcedOnly(cx *gallery.Gallery, ids []int64) []int64 {
 	var out []int64
 	for start := 0; start < len(ids); start += 500 {
 		chunk := ids[start:min(start+500, len(ids))]
@@ -162,7 +162,7 @@ func unsourcedOnly(cx *library.Gallery, ids []int64) []int64 {
 	return out
 }
 
-func (l *Link) batchPTRLookup(ctx context.Context, cx *library.Gallery, ids []int64) (int, error) {
+func (l *Link) batchPTRLookup(ctx context.Context, cx *gallery.Gallery, ids []int64) (int, error) {
 	matched := 0
 	for start := 0; start < len(ids) && ctx.Err() == nil; start += loader.MaxPTRHashes {
 		chunk := ids[start:min(start+loader.MaxPTRHashes, len(ids))]
@@ -193,7 +193,7 @@ func (l *Link) batchPTRLookup(ctx context.Context, cx *library.Gallery, ids []in
 	return matched, nil
 }
 
-func (l *Link) enqueueSourceFetches(ctx context.Context, cx *library.Gallery, id int64, sha string) (int, error) {
+func (l *Link) enqueueSourceFetches(ctx context.Context, cx *gallery.Gallery, id int64, sha string) (int, error) {
 	galleryName := cx.Name
 	type origin struct{ site, url string }
 	// All or nothing: queueing what a partial read reached would go unreported.

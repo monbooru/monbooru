@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
@@ -24,7 +24,7 @@ func (h *Handler) deleteSource(w http.ResponseWriter, r *http.Request) {
 		defer h.lock()()
 	}
 	g, ok := h.resolveGallery(w, r)
-	if !ok || !h.startJob(w, g, models.JobTypeTag) {
+	if !ok || !h.startJob(w, g, jobs.JobTypeTag) {
 		return
 	}
 	h.goJob(g, func(ctx context.Context) {

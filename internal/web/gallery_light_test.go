@@ -16,8 +16,9 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/galleryio"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/monbooru/internal/library"
 )
 
@@ -150,12 +151,12 @@ func newServerWithGalleryUnderData(t *testing.T, name string) (*Server, string) 
 	srv := newTestServerWith(t, false, func(cfg *config.Config) {
 		folder = filepath.Join(cfg.Paths.DataPath, name)
 		mustMkdirAll(t, folder, 0o755)
-		cfg.Galleries = append(cfg.Galleries, config.Gallery{
+		cfg.Galleries = append(cfg.Galleries, config.Gallery{GalleryEntry: gallery.GalleryEntry{
 			Name:           name,
 			GalleryPath:    folder,
 			DBPath:         filepath.Join(folder, "monbooru.db"),
 			ThumbnailsPath: filepath.Join(folder, "thumbnails"),
-		})
+		}})
 	})
 	return srv, folder
 }
@@ -238,7 +239,7 @@ func TestRenameGalleryRestoresTheGalleryWhenTheMoveFails(t *testing.T) {
 	if !after.WatcherRunning() {
 		t.Error("the gallery came back without its watcher")
 	}
-	if !after.ReclaimerRunning() {
+	if !library.ReclaimerRunning(after) {
 		t.Error("the gallery came back without its manga reclaimer")
 	}
 }
@@ -362,7 +363,7 @@ func TestAClosedGalleryIsAbsentToItsReaders(t *testing.T) {
 			t.Errorf("export of a closed gallery: status %d, want 404", resp.StatusCode)
 		}
 	}
-	if slices.ContainsFunc(srv.allContexts(), func(cx *library.Gallery) bool { return cx.Name == "other" }) {
+	if slices.ContainsFunc(srv.allContexts(), func(cx *gallery.Gallery) bool { return cx.Name == "other" }) {
 		t.Error("the every-gallery readers still see the closed gallery")
 	}
 	srv.sched.RunNow()
@@ -426,12 +427,12 @@ func TestRemoveGalleryLeavesWhatItsDataDirHoldsForOthers(t *testing.T) {
 			{"guest", filepath.Join(dataPath, "host", "pics")},
 		} {
 			mustMkdirAll(t, g.folder, 0o755)
-			cfg.Galleries = append(cfg.Galleries, config.Gallery{
+			cfg.Galleries = append(cfg.Galleries, config.Gallery{GalleryEntry: gallery.GalleryEntry{
 				Name:           g.name,
 				GalleryPath:    g.folder,
 				DBPath:         filepath.Join(dataPath, g.name, "monbooru.db"),
 				ThumbnailsPath: filepath.Join(dataPath, g.name, "thumbnails"),
-			})
+			}})
 		}
 	})
 	ownImage := filepath.Join(dataPath, "own", "held.png")

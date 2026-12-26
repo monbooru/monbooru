@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
 )
@@ -52,7 +52,7 @@ func (h *Handler) currentJob(w http.ResponseWriter, _ *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *Handler) startJob(w http.ResponseWriter, g *library.Gallery, jobType string) bool {
+func (h *Handler) startJob(w http.ResponseWriter, g *gallery.Gallery, jobType string) bool {
 	if err := h.jobs.Start(jobType, g.Name); err != nil {
 		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, "a job is already running")
 		return false
@@ -62,7 +62,7 @@ func (h *Handler) startJob(w http.ResponseWriter, g *library.Gallery, jobType st
 
 // goJob runs a started job's work once a watcher ingest already running has
 // ended.
-func (h *Handler) goJob(g *library.Gallery, work func(ctx context.Context)) {
+func (h *Handler) goJob(g *gallery.Gallery, work func(ctx context.Context)) {
 	go func(ctx context.Context) {
 		g.WaitIngests(ctx)
 		work(ctx)

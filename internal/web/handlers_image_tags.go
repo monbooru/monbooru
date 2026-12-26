@@ -11,10 +11,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -122,7 +121,7 @@ func (s *Server) addTagToImage(w http.ResponseWriter, r *http.Request) {
 	catTags, unknownCats, parseErrMsg := s.parseTagInput(tagInput)
 
 	var added, rejected, dupes []string
-	var rejectedRows []*models.Tag
+	var rejectedRows []*tags.Tag
 	var promotedTokens []string
 	var displacedRatings []string
 	mutated := false
@@ -130,7 +129,7 @@ func (s *Server) addTagToImage(w http.ResponseWriter, r *http.Request) {
 	// Resolved first so the inserts share one transaction.
 	type resolved struct {
 		name string
-		tag  *models.Tag
+		tag  *tags.Tag
 	}
 	prepared := make([]resolved, 0, len(catTags))
 	seen := make(map[int64]bool, len(catTags))
@@ -243,7 +242,7 @@ func (s *Server) renderTagListWithSidebar(w http.ResponseWriter, r *http.Request
 }
 
 // A non-nil input replaces the add box's text; nil leaves it as typed.
-func (s *Server) renderTagList(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string, rejectedRows []*models.Tag) {
+func (s *Server) renderTagList(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string, rejectedRows []*tags.Tag) {
 	folderPath, imageTags, _ := s.tagSvc().GetImageTags(id)
 	tagMode := tagModePref.resolve(w, r, "tagmode")
 	impliedMode := impliedModePref.resolve(w, r, "implied")
@@ -297,7 +296,7 @@ func (s *Server) renderTagList(w http.ResponseWriter, r *http.Request, id int64,
 		"CurrentFolder":    folderPath,
 		"Filename":         filename,
 		"ExtraPaths":       extraPaths,
-		"RewrittenBy":      gallery.RewrittenBy(s.db().Read, id),
+		"RewrittenBy":      files.RewrittenBy(s.db().Read, id),
 		"TagCount":         tagCount,
 	})
 }

@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/moncore/webui"
@@ -18,7 +20,7 @@ func (s *Server) resolveMarkup(refs markup.Refs) markup.Resolver {
 	if len(refs.Tags) > 0 {
 		names := slices.Collect(maps.Keys(refs.Tags))
 		res.Tags = make(map[string]markup.TagRef, len(names))
-		for name, target := range gallery.ResolveTagRefs(s.db(), names) {
+		for name, target := range tags.ResolveTagRefs(s.db(), names) {
 			ref := markup.TagRef{
 				Href:  "/?q=" + url.QueryEscape(name),
 				Known: target.Found,
@@ -30,7 +32,7 @@ func (s *Server) resolveMarkup(refs markup.Refs) markup.Resolver {
 		}
 	}
 	if len(refs.Images) > 0 {
-		res.Images = gallery.ExistingImageIDs(s.db(), slices.Collect(maps.Keys(refs.Images)))
+		res.Images = item.ExistingImageIDs(s.db(), slices.Collect(maps.Keys(refs.Images)))
 	}
 	if len(refs.URLs) > 0 {
 		res.Links = gallery.ImageIDsBySourceURL(s.db(), slices.Collect(maps.Keys(refs.URLs)))

@@ -8,7 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monwire/loader"
@@ -32,12 +35,12 @@ func TestToggleFlag_ReportsTheNewValue(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
 	for _, want := range []bool{true, false} {
-		got, err := ToggleFlag(database, id, FlagFavorited)
+		got, err := item.ToggleFlag(database, id, item.FlagFavorited)
 		if err != nil || got != want {
 			t.Fatalf("toggle = %v (%v), want %v", got, err, want)
 		}
 	}
-	if _, err := ToggleFlag(database, 404, FlagFavorited); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := item.ToggleFlag(database, 404, item.FlagFavorited); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("unknown id err = %v, want sql.ErrNoRows", err)
 	}
 }
@@ -45,13 +48,13 @@ func TestToggleFlag_ReportsTheNewValue(t *testing.T) {
 func TestToggleFlagsAndSetFlag_CoverIDsOverOneChunk(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	ids := seedRows(t, database, 600)
-	if err := ToggleFlags(database, ids, FlagFavorited); err != nil {
+	if err := item.ToggleFlags(database, ids, item.FlagFavorited); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "is_favorited = 1"); n != 600 {
 		t.Fatalf("favorited after the toggle = %d, want 600", n)
 	}
-	if err := SetFlag(database, ids, FlagInbox, false); err != nil {
+	if err := item.SetFlag(database, ids, item.FlagInbox, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "is_inbox = 0"); n != 600 {
@@ -62,13 +65,13 @@ func TestToggleFlagsAndSetFlag_CoverIDsOverOneChunk(t *testing.T) {
 func TestSetNote_RefusesAnUnknownID(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
-	if err := SetNote(database, id, "kept"); err != nil {
+	if err := item.SetNote(database, id, "kept"); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "note = 'kept'"); n != 1 {
 		t.Errorf("rows with the note = %d, want 1", n)
 	}
-	if err := SetNote(database, 404, "x"); !errors.Is(err, sql.ErrNoRows) {
+	if err := item.SetNote(database, 404, "x"); !errors.Is(err, sql.ErrNoRows) {
 		t.Errorf("unknown id err = %v, want sql.ErrNoRows", err)
 	}
 }
@@ -76,13 +79,13 @@ func TestSetNote_RefusesAnUnknownID(t *testing.T) {
 func TestSetReadPage_ClearsOnPageZero(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
-	if err := SetReadPage(database, id, 7); err != nil {
+	if err := item.SetReadPage(database, id, 7); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "last_read_page = 7"); n != 1 {
 		t.Fatalf("rows at page 7 = %d, want 1", n)
 	}
-	if err := SetReadPage(database, id, 0); err != nil {
+	if err := item.SetReadPage(database, id, 0); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "last_read_page IS NULL"); n != 1 {
@@ -140,7 +143,7 @@ func TestSetScheduledLookup_OptOutKeepsARunningLadderFromReadingExhausted(t *tes
 func TestStampUploadBatch_CoversIDsOverOneChunk(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	ids := seedRows(t, database, 600)
-	if err := StampUploadBatch(database, ids, 42); err != nil {
+	if err := item.StampUploadBatch(database, ids, 42); err != nil {
 		t.Fatal(err)
 	}
 	if n := countWhere(t, database, "upload_batch = 42"); n != 600 {
@@ -195,25 +198,25 @@ func TestRenameCollectionFindRelations(t *testing.T) {
 	flagged := func(name string) bool {
 		return countRows(t, database, "collection_find_relations WHERE name = ?", name) == 1
 	}
-	if err := SetCollectionFindRelations(database, "Old", true); err != nil {
+	if err := collections.SetCollectionFindRelations(database, "Old", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := RenameCollectionFindRelations(database, "Old", "New", true); err != nil {
+	if err := collections.RenameCollectionFindRelations(database, "Old", "New", true); err != nil {
 		t.Fatal(err)
 	}
 	if !flagged("New") || flagged("Old") {
 		t.Fatalf("after a rename: new %t, old %t; want only the new label flagged", flagged("New"), flagged("Old"))
 	}
-	if err := SetCollectionFindRelations(database, "Other", true); err != nil {
+	if err := collections.SetCollectionFindRelations(database, "Other", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := RenameCollectionFindRelations(database, "New", "Other", true); err != nil {
+	if err := collections.RenameCollectionFindRelations(database, "New", "Other", true); err != nil {
 		t.Fatal(err)
 	}
 	if !flagged("Other") || flagged("New") {
 		t.Errorf("after a merge: target %t, source %t; want the target kept and the source gone", flagged("Other"), flagged("New"))
 	}
-	if err := RenameCollectionFindRelations(database, "Other", "OTHER", false); err != nil {
+	if err := collections.RenameCollectionFindRelations(database, "Other", "OTHER", false); err != nil {
 		t.Fatal(err)
 	}
 	if !flagged("OTHER") {
@@ -225,7 +228,7 @@ func TestFileTypes_LeavesOutIDsWithNoRow(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	ids := seedRows(t, database, 2)
 	mustExec(t, database.Write, `UPDATE images SET file_type = 'cbz' WHERE id = ?`, ids[1])
-	got, err := FileTypes(database, append(ids, 404))
+	got, err := files.FileTypes(database, append(ids, 404))
 	if err != nil {
 		t.Fatal(err)
 	}

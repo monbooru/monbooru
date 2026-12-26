@@ -20,6 +20,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
@@ -157,7 +159,7 @@ func TestDetailPage_HoldsTheMangaCoverBoxAndDrawsItsThumbnail(t *testing.T) {
 
 func TestBuildAnnotationViews_ClampsToImageBounds(t *testing.T) {
 	w, h := 40, 30
-	img := &models.Image{Width: &w, Height: &h}
+	img := &item.Image{Ext: models.Picture{Width: &w, Height: &h}}
 	views := buildAnnotationViews(img, []models.Annotation{
 		{X: 10, Y: 20, W: 100, H: 40, Body: "overflow"},
 		{X: -5, Y: -5, W: 10, H: 10, Body: "negative"},
@@ -238,7 +240,7 @@ func TestDetailPage_TitlesARootFileByItsNameAlone(t *testing.T) {
 
 	foldered := seedImage(t, srv, "in-folder.png", 12, 12)
 	folder := "misc"
-	if _, err := gallery.PlaceImage(srv.active().DB, srv.active().Boundary(), foldered, &folder, nil); err != nil {
+	if _, err := files.PlaceImage(srv.active().DB, srv.active().Boundary(), foldered, &folder, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(detailBody(t, srv, foldered), "<title>misc/in-folder.png - ") {

@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	corefiles "github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
@@ -102,11 +104,11 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err != nil {
-			library.LogLandFailure(fmt.Sprintf("upload %q", fh.Filename), err)
-			switch library.LandStageOf(err) {
-			case library.LandPlace:
+			coregallery.LogLandFailure(fmt.Sprintf("upload %q", fh.Filename), err)
+			switch coregallery.LandStageOf(err) {
+			case coregallery.LandPlace:
 				ignored++
-			case library.LandType:
+			case coregallery.LandType:
 				unsupported++
 			default:
 				unsaved++
@@ -185,7 +187,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 
 // The body is read and parsed before the gallery lock, which a slow upload
 // would otherwise hold with every request queued behind a gallery switch.
-func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *config.Config) (cx *library.Gallery, destDir string, naming gallery.Naming, ok bool) {
+func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *config.Config) (cx *coregallery.Gallery, destDir string, naming corefiles.Naming, ok bool) {
 	s.set.RLock()
 	defer s.set.RUnlock()
 	if pageGalleryStale(w, r, s.activeGallery()) {
@@ -196,7 +198,7 @@ func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *confi
 		shell.FlashStatus(w, http.StatusServiceUnavailable, "Upload unavailable: gallery path is unreadable.")
 		return nil, "", naming, false
 	}
-	folderInput, naming := gallery.ReceivedNaming(cx.Name,
+	folderInput, naming := corefiles.ReceivedNaming(cx.Name,
 		strings.TrimSpace(r.FormValue("folder")),
 		strings.TrimSpace(cfg.Gallery.DefaultUploadFolder),
 		strings.TrimSpace(cfg.Gallery.DefaultUploadName))
@@ -215,7 +217,7 @@ func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *confi
 // The read lock is held for one file, so a gallery switch waits for at
 // most one ingest; current is false once cx is no longer the member by its
 // name (removed, repointed or replaced).
-func (s *Server) landUploadFile(ctx context.Context, cx *library.Gallery, destDir string, naming gallery.Naming, fh *multipart.FileHeader) (landed library.LandResult, current bool, err error) {
+func (s *Server) landUploadFile(ctx context.Context, cx *coregallery.Gallery, destDir string, naming corefiles.Naming, fh *multipart.FileHeader) (landed coregallery.LandResult, current bool, err error) {
 	s.set.RLock()
 	defer s.set.RUnlock()
 	if s.set.Get(cx.Name) != cx {
@@ -226,8 +228,8 @@ func (s *Server) landUploadFile(ctx context.Context, cx *library.Gallery, destDi
 		return landed, true, err
 	}
 	defer func() { _ = file.Close() }()
-	landed, err = cx.Land(ctx, destDir, gallery.SanitizeReceivedName(fh.Filename), library.FromReader(file),
-		library.LandSpec{Origin: models.OriginUpload, Naming: naming, KeepOnFailure: true})
+	landed, err = cx.Land(ctx, destDir, corefiles.SanitizeReceivedName(fh.Filename), coregallery.FromReader(file),
+		coregallery.LandSpec{Origin: item.OriginUpload, Naming: naming, KeepOnFailure: true})
 	return landed, true, err
 }
 

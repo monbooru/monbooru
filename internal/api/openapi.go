@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/moncore/httpx"
@@ -1702,7 +1703,7 @@ func inferJobGone() map[string]any {
 const dataKeyDescription = "A key of the calling plugin's own: a lower-case letter, then up to 31 of a-z, 0-9 and _"
 
 func dataValueSchema() map[string]any {
-	return map[string]any{"oneOf": []map[string]any{{"type": "number"}, {"type": "string", "maxLength": models.MaxDataText}}}
+	return map[string]any{"oneOf": []map[string]any{{"type": "number"}, {"type": "string", "maxLength": item.MaxDataText}}}
 }
 
 func idListSchema(desc string) map[string]any {

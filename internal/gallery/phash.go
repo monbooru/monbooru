@@ -10,8 +10,7 @@ import (
 	"os"
 	"sort"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/db"
 )
 
 // The standard pHash settings: a 32x32 greyscale input and an 8x8 DCT block.
@@ -157,23 +156,6 @@ func init() {
 		for k := 0; k < phashBlock; k++ {
 			dctCosTable[n][k] = math.Cos(float64(2*n+1) * float64(k) * math.Pi / float64(2*phashSize))
 		}
-	}
-}
-
-// A nil phash reports one cleared, so an index drops the old bytes' entry.
-type PhashSink func(imageID int64, phash *int64)
-
-func (s PhashSink) Stored(imageID int64, phash *int64) {
-	if s != nil {
-		s(imageID, phash)
-	}
-}
-
-// Landed skips a nil phash: Ingest returns a duplicate or a revived row
-// without one, and passing it on would clear a valid entry.
-func (s PhashSink) Landed(img *models.Image) {
-	if img != nil && img.Phash != nil {
-		s.Stored(img.ID, img.Phash)
 	}
 }
 

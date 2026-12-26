@@ -4,7 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/gallery"
 )
 
@@ -109,12 +110,12 @@ func TestComfyUIFilter_ComposesWithRatingCeiling(t *testing.T) {
 	seedComfyWorkflow(t, database, adult, `{"1": {"class_type": "KSampler", "inputs": {}}}`)
 	attachTag(t, database, adult, ratingTagID(t, database, "explicit"))
 
-	ceiling := AndExpr{
-		Left:  NotExpr{Expr: FilterExpr{Key: "rating", Val: "questionable"}},
-		Right: NotExpr{Expr: FilterExpr{Key: "rating", Val: "explicit"}},
+	ceiling := search.AndExpr{
+		Left:  search.NotExpr{Expr: search.FilterExpr{Key: "rating", Val: "questionable"}},
+		Right: search.NotExpr{Expr: search.FilterExpr{Key: "rating", Val: "explicit"}},
 	}
-	expr := AndExpr{Left: Parse("comfyui:KSampler"), Right: ceiling}
-	res := mustExecute(t, database, Query{Expr: expr, Sort: "newest", Page: 1, Limit: 40})
+	expr := search.AndExpr{Left: search.Parse("comfyui:KSampler"), Right: ceiling}
+	res := mustExecute(t, database, search.Query{Expr: expr, Sort: "newest", Page: 1, Limit: 40})
 	if res.Total != 1 || len(res.Results) != 1 || res.Results[0].ID != safe {
 		t.Fatalf("under a SFW ceiling = %d matches %+v, want just image %d", res.Total, res.Results, safe)
 	}
@@ -123,7 +124,7 @@ func TestComfyUIFilter_ComposesWithRatingCeiling(t *testing.T) {
 func TestComfyUIFilter_ScopeStreamHonoursTerm(t *testing.T) {
 	database, a, _, _ := comfyFixture(t)
 	var got []int64
-	if err := NewScope(Parse("comfyui:lora_name=elong_style.safetensors"), "").
+	if err := search.NewScope(search.Parse("comfyui:lora_name=elong_style.safetensors"), "").
 		Stream(testSource(database), func(id int64) error {
 			got = append(got, id)
 			return nil

@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -15,7 +15,7 @@ type schedHost struct{ s *Server }
 // Unpaired, the lookup phases are off in this copy only, and so are the steps
 // of a plugin that is off; the saved switches wait for the next pairing and
 // the next Enable.
-func (h schedHost) View() (config.ScheduleConfig, []string) {
+func (h schedHost) View() (schedule.SchedulePlan, []string) {
 	h.s.cfgMu.RLock()
 	defer h.s.cfgMu.RUnlock()
 	sched := h.s.cfg.Schedule
@@ -28,7 +28,7 @@ func (h schedHost) View() (config.ScheduleConfig, []string) {
 			return !slices.ContainsFunc(on, func(d plugins.Declared) bool { return d.Action() == action })
 		})
 	}
-	return sched, galleryNames(h.s.cfg.Galleries)
+	return sched.Plan(), galleryNames(h.s.cfg.Entries())
 }
 
 func (h schedHost) PhaseLabel(action string) string {
@@ -44,8 +44,8 @@ func (h schedHost) RunPhase(ctx context.Context, action, gallery, run string, pr
 	return h.s.peers.RunPhase(ctx, h.s.cfgSnapshot, action, gallery, run, func(t plugins.Task) { progress(t.Done, t.Total, t.Message) })
 }
 
-func (h schedHost) Config() *config.Config { return h.s.cfgSnapshot() }
+func (h schedHost) MaxFileSizeMB() int { return h.s.cfgSnapshot().Gallery.MaxFileSizeMB }
 
-func (h schedHost) Naming(name string) gallery.Naming { return h.s.ingestNaming(name) }
+func (h schedHost) Naming(name string) files.Naming { return h.s.ingestNaming(name) }
 
 func (h schedHost) MemoryMark() func(scope string) { return autotagMemoryMark() }

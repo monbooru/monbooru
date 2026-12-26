@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/search"
 )
 
 func TestTagSuggest_TargetParam(t *testing.T) {

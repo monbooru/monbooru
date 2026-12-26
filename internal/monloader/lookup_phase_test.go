@@ -14,17 +14,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monwire/loader"
 )
 
-func testGallery(t *testing.T) *library.Gallery {
+func testGallery(t *testing.T) *gallery.Gallery {
 	t.Helper()
 	dir := t.TempDir()
-	cx, err := library.Open(config.Gallery{Name: "default", GalleryPath: dir, ThumbnailsPath: filepath.Join(dir, "thumbs"), DBPath: filepath.Join(dir, "g.db")})
+	cx, err := gallery.Open(gallery.GalleryEntry{Name: "default", GalleryPath: dir, ThumbnailsPath: filepath.Join(dir, "thumbs"), DBPath: filepath.Join(dir, "g.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +90,7 @@ func (p *ptrStubHandler) handle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func seedPhaseImage(t *testing.T, cx *library.Gallery, id int64, sha string) {
+func seedPhaseImage(t *testing.T, cx *gallery.Gallery, id int64, sha string) {
 	t.Helper()
 	mustExec(t, cx.DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, ?, 'png', 1)`, id, sha, "/g/img"+sha+".png")
 }

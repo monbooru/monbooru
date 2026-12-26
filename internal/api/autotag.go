@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/httpx"
@@ -68,7 +68,7 @@ func canAutotag(cfg *config.Config, gallery, taggerName string) error {
 	return err
 }
 
-func (h *Handler) startAutotag(w http.ResponseWriter, g *library.Gallery, taggerName string, ids []int64) {
+func (h *Handler) startAutotag(w http.ResponseWriter, g *gallery.Gallery, taggerName string, ids []int64) {
 	cfg := h.cfg()
 	if !tagger.IsAvailable(cfg) {
 		httpx.WriteError(w, http.StatusServiceUnavailable, "tagger_unavailable", "auto-tagging not available: "+tagger.UnavailableReason(cfg))

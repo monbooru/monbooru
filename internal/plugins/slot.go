@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -64,7 +64,7 @@ func (p *Peers) Slots(c *config.Config, at Place, mount func(name string) string
 
 func (p *SlotPeer) offered(buttons []plugin.Button, at Place, mount string, slots []string) {
 	for i, b := range buttons {
-		if !slices.Contains(slots, b.Slot) || at.FileType != "" && !b.AppliesTo(models.MediaKind(at.FileType)) {
+		if !slices.Contains(slots, b.Slot) || at.FileType != "" && !b.AppliesTo(item.MediaKind(at.FileType)) {
 			continue
 		}
 		v := SlotButton{Key: strconv.Itoa(i), Label: b.Label, Mode: b.Mode}
@@ -79,7 +79,7 @@ func (p *SlotPeer) offered(buttons []plugin.Button, at Place, mount string, slot
 
 func (p *SlotPeer) declared(m plugin.Manifest, at Place, mount string, slots []string) {
 	for _, s := range m.Slots {
-		if !slices.Contains(slots, s.Slot) || at.FileType != "" && !s.AppliesTo(models.MediaKind(at.FileType)) {
+		if !slices.Contains(slots, s.Slot) || at.FileType != "" && !s.AppliesTo(item.MediaKind(at.FileType)) {
 			continue
 		}
 		if IsPanel(s.Slot) {

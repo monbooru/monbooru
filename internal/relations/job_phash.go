@@ -3,7 +3,8 @@ package relations
 import (
 	"context"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/gallery"
 )
 
@@ -18,7 +19,7 @@ func BackfillPhashes(ctx context.Context, database *db.DB, tree *BKTree, thumbna
 		return 0, 0, err
 	}
 
-	return gallery.BackfillWalk(ctx, ids, progress, "phash", "", func(id int64) error {
+	return files.BackfillWalk(ctx, ids, progress, "phash", "", func(id int64) error {
 		h, err := gallery.RecomputeAndStorePhash(ctx, database, id, thumbnailsPath)
 		if err != nil {
 			return err

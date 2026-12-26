@@ -11,10 +11,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
@@ -253,7 +252,7 @@ func (s *Server) startPluginWrites(lane *jobs.Reservation, name string, what plu
 	for _, cx := range s.allContexts() {
 		names = append(names, cx.Name)
 	}
-	if err := lane.Start(models.JobTypeTag, names...); err != nil {
+	if err := lane.Start(jobs.JobTypeTag, names...); err != nil {
 		return err
 	}
 	go s.removePluginWrites(s.jobs.Context(), name, what)

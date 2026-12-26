@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func drainJob(t *testing.T, srv *Server) {
@@ -68,7 +68,7 @@ func TestImplicationRoutes_RefuseWhileAJobHoldsTheLane(t *testing.T) {
 	mustAddImply(t, srv.tagSvc(), parent.ID, implied.ID)
 	edgeCount := countRows(t, srv.db(), "tag_implications")
 
-	mustStartJob(t, srv.jobs, models.JobTypeDelete)
+	mustStartJob(t, srv.jobs, jobs.JobTypeDelete)
 	t.Cleanup(func() { srv.jobs.Complete("done") })
 
 	parentPath := "/tags/" + strconv.FormatInt(parent.ID, 10)
@@ -266,7 +266,7 @@ func TestImplicationRoutes_NothingToPropagateKeepsThePreviousJobState(t *testing
 	parent := mustTag(t, srv.tagSvc(), "p", srv.active().GeneralCategoryID)
 	child := mustTag(t, srv.tagSvc(), "c", srv.active().GeneralCategoryID)
 	mustAddImply(t, srv.tagSvc(), parent.ID, child.ID)
-	mustStartJob(t, srv.jobs, models.JobTypeDelete)
+	mustStartJob(t, srv.jobs, jobs.JobTypeDelete)
 	srv.jobs.Fail("boom")
 	finished := srv.jobs.Finished()
 
@@ -353,7 +353,7 @@ func TestDeleteImplication_SkipsMissingImagesInTheUsageDrop(t *testing.T) {
 	for _, id := range []int64{present, missing} {
 		mustAddTag(t, srv.tagSvc(), id, root, false, nil)
 	}
-	if _, err := gallery.SetMissing(srv.db(), missing, true); err != nil {
+	if _, err := files.SetMissing(srv.db(), missing, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -476,8 +476,8 @@ func TestRunImplicationEdges_ChunkedAcrossBoundary(t *testing.T) {
 	}
 	implied := mustTag(t, srv.tagSvc(), "implied", srv.active().GeneralCategoryID)
 	mustAddImply(t, srv.tagSvc(), parent.ID, implied.ID)
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
-	go srv.runImplicationEdges([]models.Implication{{ParentID: parent.ID, ImpliedID: implied.ID}}, "add")
+	mustStartJob(t, srv.jobs, jobs.JobTypeTag)
+	go srv.runImplicationEdges([]tags.Implication{{ParentID: parent.ID, ImpliedID: implied.ID}}, "add")
 	drainJob(t, srv)
 
 	rowCount := countRows(t, srv.db(), "image_tags WHERE tag_id = ? AND is_implied = 1", implied.ID)
@@ -499,7 +499,7 @@ func TestRunImplicationEdges_ChunkedAcrossBoundary(t *testing.T) {
 		summary = st.Message
 	}
 	wantIn(t, summary, fmt.Sprintf("%d image", carriers))
-	if st.JobType != models.JobTypeTag {
+	if st.JobType != jobs.JobTypeTag {
 		t.Errorf("job type = %q", st.JobType)
 	}
 }
@@ -521,7 +521,7 @@ func TestRunImplicationEdges_CancelledMidRun(t *testing.T) {
 	implied := mustTag(t, srv.tagSvc(), "implied", srv.active().GeneralCategoryID)
 	mustAddImply(t, srv.tagSvc(), parent.ID, implied.ID)
 
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
+	mustStartJob(t, srv.jobs, jobs.JobTypeTag)
 
 	hold, err := srv.db().Write.Begin()
 	if err != nil {
@@ -529,7 +529,7 @@ func TestRunImplicationEdges_CancelledMidRun(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		srv.runImplicationEdges([]models.Implication{{ParentID: parent.ID, ImpliedID: implied.ID}}, "add")
+		srv.runImplicationEdges([]tags.Implication{{ParentID: parent.ID, ImpliedID: implied.ID}}, "add")
 		close(done)
 	}()
 

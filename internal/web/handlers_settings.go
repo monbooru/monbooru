@@ -17,6 +17,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	coreschedule "github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
@@ -142,7 +145,7 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 		Taggers:            taggers,
 		TaggerRows:         taggerRows,
 		OtherModels:        s.otherModelRows(),
-		ScheduleStatus:     s.sched.Status(),
+		ScheduleStatus:     s.schedSteps.Status(),
 		Schedule:           s.scheduleTable(cfg, taggers),
 		Stats:              s.gatherStats(),
 		DataFree:           dataFree(cfg.Paths.DataPath),
@@ -185,13 +188,13 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeVal := cmp.Or(strings.TrimSpace(r.FormValue("time")), "01:00")
-	if err := config.ValidateScheduleTime(timeVal); err != nil {
+	if err := coreschedule.ValidateScheduleTime(timeVal); err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	mode := strings.TrimSpace(r.FormValue("mode"))
-	if !config.IsValidScheduleMode(mode) {
-		mode = config.ScheduleAtTime
+	if !coreschedule.IsValidScheduleMode(mode) {
+		mode = coreschedule.ScheduleAtTime
 	}
 	autotag, refusal := scheduleAutotagForm(r)
 	if refusal != "" {
@@ -212,7 +215,7 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 			c.Schedule.LookupBooru = r.FormValue("lookup_booru") == "on"
 		}
 		c.Schedule.Plugins = schedulePluginsForm(r, c.Schedule.Plugins, s.peers.Declared(c, plugin.SlotSchedule))
-		c.Schedule.Galleries = scheduleGalleriesForm(r, c.Schedule.Galleries, c.Galleries, s.peers.Declared(c, plugin.SlotSchedule))
+		c.Schedule.Galleries = scheduleGalleriesForm(r, c.Schedule.Galleries, c.Entries(), s.peers.Declared(c, plugin.SlotSchedule))
 		autotag(c)
 		return nil
 	}); err != nil {
@@ -223,14 +226,14 @@ func (s *Server) settingsSchedulePost(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("settings: schedule updated (time=%s mode=%s)", timeVal, mode)
 	shell.WriteInlineFlash(w, "ok", "Saved.")
 	s.RenderTemplate(w, "partials/schedule_status.html", map[string]any{
-		"Status": s.sched.Status(),
+		"Status": s.schedSteps.Status(),
 		"OOB":    true,
 	})
 }
 
 // Only the columns the table drew are read: a box never on the page was
 // not unticked.
-func scheduleGalleriesForm(r *http.Request, lists map[string][]string, galleries []config.Gallery, steps []plugins.Declared) map[string][]string {
+func scheduleGalleriesForm(r *http.Request, lists map[string][]string, galleries []coregallery.GalleryEntry, steps []plugins.Declared) map[string][]string {
 	out := maps.Clone(lists)
 	names := galleryNames(galleries)
 	for _, action := range r.Form["scope_action"] {
@@ -424,7 +427,7 @@ func (s *Server) renderScheduleOOB(w http.ResponseWriter) {
 	v := s.scheduleTable(cfg, tagger.DiscoverTaggers(cfg))
 	v.OOB = true
 	s.RenderTemplate(w, "schedule_table", v)
-	s.RenderTemplate(w, "partials/schedule_status.html", map[string]any{"Status": s.sched.Status(), "OOB": true})
+	s.RenderTemplate(w, "partials/schedule_status.html", map[string]any{"Status": s.schedSteps.Status(), "OOB": true})
 }
 
 const unsourcedOnly = "unsourced images only"
@@ -436,10 +439,10 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 		Lookups: s.pairedWith(monloader.App),
 	}
 	rows := []scheduleRow{
-		{Action: config.ActionSyncGallery, Label: "Sync gallery"},
-		{Action: config.ActionRemoveOrphans, Label: "Remove orphaned thumbnails"},
+		{Action: coreschedule.ActionSyncGallery, Label: "Sync gallery"},
+		{Action: coreschedule.ActionRemoveOrphans, Label: "Remove orphaned thumbnails"},
 		{Action: config.ActionRunAutoTaggers, Label: "Run enabled taggers", Accent: "tagger-accent", Options: v.Autotag.Show},
-		{Action: config.ActionFindRelationPairs, Label: "Find relation pairs"},
+		{Action: coreschedule.ActionFindRelationPairs, Label: "Find relation pairs"},
 	}
 	if v.Lookups {
 		ptr, booru := scheduleRow{Action: config.ActionLookupPTR, Label: "Look up in the Public Tag Repository", Accent: "peer-accent", Hint: unsourcedOnly},
@@ -467,7 +470,7 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 		}
 		rows = append(rows, row)
 	}
-	names := galleryNames(cfg.Galleries)
+	names := galleryNames(cfg.Entries())
 	// Shown with one gallery too while a list is set, or that list would
 	// restrict it unseen.
 	if len(names) > 1 || len(sched.Galleries) > 0 {
@@ -490,7 +493,7 @@ func (s *Server) scheduleTable(cfg *config.Config, taggers []tagger.TaggerStatus
 	return v
 }
 
-func galleryNames(galleries []config.Gallery) []string {
+func galleryNames(galleries []coregallery.GalleryEntry) []string {
 	names := make([]string, len(galleries))
 	for i, g := range galleries {
 		names[i] = g.Name
@@ -520,10 +523,10 @@ type scheduleModeRow struct {
 
 func scheduleModeRows() []scheduleModeRow {
 	return []scheduleModeRow{
-		{config.ScheduleAtTime, "Every day at this time"},
-		{config.ScheduleAtTimeCatchup, "Every day at this time, and later if that run was missed"},
-		{config.ScheduleOnStart, "At startup only, at most once a day"},
-		{config.ScheduleOff, "Never"},
+		{coreschedule.ScheduleAtTime, "Every day at this time"},
+		{coreschedule.ScheduleAtTimeCatchup, "Every day at this time, and later if that run was missed"},
+		{coreschedule.ScheduleOnStart, "At startup only, at most once a day"},
+		{coreschedule.ScheduleOff, "Never"},
 	}
 }
 
@@ -532,7 +535,7 @@ func (s *Server) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uploadFolder := strings.TrimSpace(r.FormValue("default_upload_folder"))
-	folderTmpl, err := gallery.ParseNameTemplate(uploadFolder, gallery.ScopeUploadFolder)
+	folderTmpl, err := files.ParseNameTemplate(uploadFolder, files.ScopeUploadFolder)
 	if err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error())
 		return
@@ -546,7 +549,7 @@ func (s *Server) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	uploadName := strings.TrimSpace(r.FormValue("default_upload_name"))
-	if _, err := gallery.ParseNameTemplate(uploadName, gallery.ScopeUploadName); err != nil {
+	if _, err := files.ParseNameTemplate(uploadName, files.ScopeUploadName); err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
@@ -565,7 +568,7 @@ func (s *Server) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
 			c.Gallery.AutoMetaTags = r.FormValue("auto_meta_tags") == "on"
 		}
 		if n, err := strconv.Atoi(r.FormValue("page_size")); err == nil && n > 0 {
-			c.UI.PageSize = min(n, config.MaxPageSize)
+			c.UI.PageSize = min(n, coregallery.MaxPageSize)
 		}
 		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
 			c.UI.ThumbnailFit = fit
@@ -585,13 +588,13 @@ func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	ignore, err := config.NormalizeIgnore(strings.Split(r.FormValue("ignore"), "\n"))
+	ignore, err := coregallery.NormalizeIgnore(strings.Split(r.FormValue("ignore"), "\n"))
 	if err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error()+".")
 		return
 	}
 	uploadFolder := s.cfgSnapshot().Gallery.DefaultUploadFolder
-	if tmpl, err := gallery.ParseNameTemplate(uploadFolder, gallery.ScopeUploadFolder); err == nil && !tmpl.HasTokens() {
+	if tmpl, err := files.ParseNameTemplate(uploadFolder, files.ScopeUploadFolder); err == nil && !tmpl.HasTokens() {
 		if _, err := s.set.Draw(ignore)[s.activeGallery()].ResolveSubdir(uploadFolder); err != nil {
 			shell.WriteInlineFlash(w, "err", "Received files go to a folder this list leaves out: "+err.Error()+".")
 			return

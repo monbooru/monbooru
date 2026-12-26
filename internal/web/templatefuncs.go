@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monbooru/internal/upgrade"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/webui"
@@ -26,13 +27,13 @@ import (
 type originTagGroup struct {
 	Origin string
 	Stale  bool
-	Tags   []models.Tag
+	Tags   []tags.Tag
 }
 
 type originImplicationGroup struct {
 	Origin       string
 	Stale        bool
-	Implications []models.Implication
+	Implications []tags.Implication
 }
 
 func templateFuncs() template.FuncMap {
@@ -85,11 +86,11 @@ func templateFuncs() template.FuncMap {
 		},
 		"pct":  func(f float64) int { return int(math.Round(f * 100)) },
 		"list": func(vs ...any) []any { return vs },
-		"groupByCategory": func(tagList []models.Tag) []tagGroup {
+		"groupByCategory": func(tagList []tags.Tag) []tagGroup {
 			return groupOrdered(tagList, nil,
-				func(t models.Tag) string { return t.CategoryName },
-				func(t models.Tag) *tagGroup { return &tagGroup{Name: t.CategoryName, Color: t.CategoryColor} },
-				func(g *tagGroup, t models.Tag) { g.Tags = append(g.Tags, t) })
+				func(t tags.Tag) string { return t.CategoryName },
+				func(t tags.Tag) *tagGroup { return &tagGroup{Name: t.CategoryName, Color: t.CategoryColor} },
+				func(g *tagGroup, t tags.Tag) { g.Tags = append(g.Tags, t) })
 		},
 		"deref":    derefOr[int],
 		"deref64":  derefOr[int64],
@@ -113,21 +114,21 @@ func templateFuncs() template.FuncMap {
 		"isPTRSite": func(site string) bool {
 			return strings.EqualFold(strings.TrimSpace(site), "ptr")
 		},
-		"groupTagsByOrigin": func(list []models.Tag) []originTagGroup {
+		"groupTagsByOrigin": func(list []tags.Tag) []originTagGroup {
 			return groupByOriginStale(list,
-				func(t models.Tag) string { return t.Origin },
-				func(t models.Tag) bool { return t.Stale },
-				func(t models.Tag) *originTagGroup { return &originTagGroup{Origin: t.Origin, Stale: t.Stale} },
-				func(g *originTagGroup, t models.Tag) { g.Tags = append(g.Tags, t) })
+				func(t tags.Tag) string { return t.Origin },
+				func(t tags.Tag) bool { return t.Stale },
+				func(t tags.Tag) *originTagGroup { return &originTagGroup{Origin: t.Origin, Stale: t.Stale} },
+				func(g *originTagGroup, t tags.Tag) { g.Tags = append(g.Tags, t) })
 		},
-		"groupImplicationsByOrigin": func(list []models.Implication) []originImplicationGroup {
+		"groupImplicationsByOrigin": func(list []tags.Implication) []originImplicationGroup {
 			return groupByOriginStale(list,
-				func(im models.Implication) string { return im.Origin },
-				func(im models.Implication) bool { return im.Stale },
-				func(im models.Implication) *originImplicationGroup {
+				func(im tags.Implication) string { return im.Origin },
+				func(im tags.Implication) bool { return im.Stale },
+				func(im tags.Implication) *originImplicationGroup {
 					return &originImplicationGroup{Origin: im.Origin, Stale: im.Stale}
 				},
-				func(g *originImplicationGroup, im models.Implication) { g.Implications = append(g.Implications, im) })
+				func(g *originImplicationGroup, im tags.Implication) { g.Implications = append(g.Implications, im) })
 		},
 		"originLabel": func(kinds map[string]string, origin string) string {
 			switch {
@@ -309,7 +310,7 @@ var tokenHints = map[string]string{
 func tokenHint(token string) string { return tokenHints[token] }
 
 var addedViaLabels = map[string]string{
-	models.OriginIngest:   "found on disk",
+	item.OriginIngest:     "found on disk",
 	models.OriginExtract:  "extracted from an archive",
 	models.OriginGenerate: "built from a collection",
 }
@@ -357,15 +358,16 @@ func groupByOriginStale[T, G any](items []T, origin func(T) string, stale func(T
 
 // The result carries its own separator: a bare space when the post
 // published nothing.
-func upgradeCompare(s models.ImageSource, img models.Image) string {
+func upgradeCompare(s models.ImageSource, img item.Image) string {
 	post := fileFacts(s.PostWidth, s.PostHeight, s.PostExt, s.PostSize)
 	if post == "" {
 		return " "
 	}
 	label := cmp.Or(s.Site, "the post")
 	pad := max(len("yours"), len(label)) + 2
+	pic := models.PictureOf(img)
 	return fmt.Sprintf("\n\n%-*s%s\n%-*s%s\n\n",
-		pad, "yours", fileFacts(derefOr(img.Width), derefOr(img.Height), strings.ToLower(img.FileType), img.FileSize),
+		pad, "yours", fileFacts(derefOr(pic.Width), derefOr(pic.Height), strings.ToLower(img.FileType), img.FileSize),
 		pad, label, post)
 }
 

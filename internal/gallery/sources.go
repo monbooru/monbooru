@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 )
 
@@ -141,48 +142,6 @@ func setSourceFieldIfSet(database *db.DB, imageID int64, site, postID, col, val 
 	return updateSourceField(database, imageID, site, postID, col, val)
 }
 
-func ImageSHAAndType(q db.RowQuerier, id int64) (sha, fileType string, err error) {
-	err = q.QueryRow(`SELECT sha256, file_type FROM images WHERE id = ?`, id).Scan(&sha, &fileType)
-	return sha, fileType, err
-}
-
-// FileTypes leaves out the ids with no row.
-func FileTypes(database *db.DB, ids []int64) (map[int64]string, error) {
-	return fileTypes(database, ids, "")
-}
-
-func PresentFileTypes(database *db.DB, ids []int64) (map[int64]string, error) {
-	return fileTypes(database, ids, "is_missing = 0 AND ")
-}
-
-func fileTypes(database *db.DB, ids []int64, filter string) (map[int64]string, error) {
-	type typeRow struct {
-		id       int64
-		fileType string
-	}
-	types := make(map[int64]string, len(ids))
-	err := db.Chunked(ids, 500, func(chunk []int64) error {
-		in, args := db.InPlaceholders(chunk)
-		rows, err := db.QueryAll(database.Read, db.ScanRow(func(r *typeRow) []any { return []any{&r.id, &r.fileType} }),
-			`SELECT id, file_type FROM images WHERE `+filter+`id IN (`+in+`)`, args...)
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			types[r.id] = r.fileType
-		}
-		return nil
-	})
-	return types, err
-}
-
-// ImageIDBySHA answers sql.ErrNoRows when no row holds the bytes.
-func ImageIDBySHA(q db.RowQuerier, sha string) (int64, error) {
-	var id int64
-	err := q.QueryRow(`SELECT id FROM images WHERE sha256 = ?`, sha).Scan(&id)
-	return id, err
-}
-
 func ImageIDBySourceURL(database *db.DB, url string) (int64, bool) {
 	var id int64
 	err := database.Read.QueryRow(
@@ -283,7 +242,7 @@ func SetSourceUpgradeKept(database *db.DB, imageID int64, site, postID string, k
 	res, err := database.Write.Exec(
 		`UPDATE image_sources SET upgrade_kept = ? WHERE image_id = ? AND site = ? AND post_id = ?`,
 		kept, imageID, strings.TrimSpace(site), strings.TrimSpace(postID))
-	return requireAffected(res, err, ErrSourceNotFound)
+	return item.RequireAffected(res, err, ErrSourceNotFound)
 }
 
 func SourceSimilarityMatched(database *db.DB, imageID int64, site, postID string) bool {
@@ -363,7 +322,7 @@ func RemoveSourceMembership(database *db.DB, imageID int64, site, postID string)
 	return sourceTx(database, imageID, func(tx *sql.Tx) error {
 		res, err := tx.Exec(`DELETE FROM image_sources WHERE image_id = ? AND site = ? AND post_id = ?`,
 			imageID, site, postID)
-		if err := requireAffected(res, err, ErrSourceNotFound); err != nil {
+		if err := item.RequireAffected(res, err, ErrSourceNotFound); err != nil {
 			return err
 		}
 		return deletePulledAnnotationsTx(tx, imageID, site, postID)
@@ -473,7 +432,7 @@ func MakeSourcePrimary(database *db.DB, imageID int64, site, postID string) erro
 			`UPDATE image_sources SET rowid = (SELECT MIN(rowid) - 1 FROM image_sources)
 			 WHERE image_id = ? AND site = ? AND post_id = ?`,
 			imageID, site, postID)
-		return requireAffected(res, err, ErrSourceNotFound)
+		return item.RequireAffected(res, err, ErrSourceNotFound)
 	})
 }
 

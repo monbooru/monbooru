@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -19,7 +19,7 @@ import (
 
 type readerData struct {
 	baseData
-	Image       models.Image
+	Image       item.Image
 	Page        int
 	PageCount   int
 	NextPage    int
@@ -30,7 +30,7 @@ type readerData struct {
 
 type pagesGridData struct {
 	baseData
-	Image        models.Image
+	Image        item.Image
 	Filename     string
 	PageCount    int
 	LastReadPage int
@@ -42,7 +42,7 @@ type pagesGridData struct {
 
 // The stored page is re-checked: a re-ingested archive can shrink, and
 // the first or last page means unstarted or finished.
-func resumePage(img *models.Image) int {
+func resumePage(img *item.Image) int {
 	if img.LastReadPage == nil || img.PageCount == nil {
 		return 0
 	}
@@ -54,7 +54,7 @@ func resumePage(img *models.Image) int {
 }
 
 // On false the 404 is already written.
-func (s *Server) loadMangaImage(w http.ResponseWriter, r *http.Request) (*models.Image, bool) {
+func (s *Server) loadMangaImage(w http.ResponseWriter, r *http.Request) (*item.Image, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		s.NotFoundHandler(w, r)
@@ -114,7 +114,7 @@ func (s *Server) readerHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // A write on GET is safe: prefetch fetches page bytes, never this render.
-func (s *Server) recordReaderPosition(img *models.Image, page, pageCount int) {
+func (s *Server) recordReaderPosition(img *item.Image, page, pageCount int) {
 	next := 0
 	if page > 1 && page < pageCount {
 		next = page
@@ -122,7 +122,7 @@ func (s *Server) recordReaderPosition(img *models.Image, page, pageCount int) {
 	if next == derefOr(img.LastReadPage) {
 		return
 	}
-	if err := gallery.SetReadPage(s.db(), img.ID, next); err != nil {
+	if err := item.SetReadPage(s.db(), img.ID, next); err != nil {
 		logx.Warnf("record reader position for image %d: %v", img.ID, err)
 	}
 }

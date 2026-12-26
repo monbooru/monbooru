@@ -10,10 +10,11 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -29,7 +30,7 @@ type sha256DuplicateRow struct {
 // A copy the gallery leaves out is another gallery's file, and only Go can
 // tell, so every row is scanned; total counts the kept ones and only the
 // window [offset, offset+limit) is held.
-func duplicatePaths(r *http.Request, cx *library.Gallery, offset, limit int) (window []sha256DuplicateRow, total int, err error) {
+func duplicatePaths(r *http.Request, cx *gallery.Gallery, offset, limit int) (window []sha256DuplicateRow, total int, err error) {
 	query := `SELECT i.id, i.canonical_path, ip.id, ip.path FROM images i
 		JOIN image_paths ip ON ip.image_id = i.id AND ip.is_canonical = 0`
 	args := []any{}
@@ -180,19 +181,19 @@ func (s *Server) markedWalkerPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // The flag misses a file removed while the watcher was off.
-func originalsGone(cx *library.Gallery) func(id int64, missing bool, path string) bool {
+func originalsGone(cx *gallery.Gallery) func(id int64, missing bool, path string) bool {
 	seen := map[int64]bool{}
 	return func(id int64, missing bool, path string) bool {
 		gone, ok := seen[id]
 		if !ok {
-			gone = missing || gallery.CanonicalGone(cx.Boundary(), path)
+			gone = missing || files.CanonicalGone(cx.Boundary(), path)
 			seen[id] = gone
 		}
 		return gone
 	}
 }
 
-func annotateCopyable(cx *library.Gallery, rows []markedDuplicateRow) error {
+func annotateCopyable(cx *gallery.Gallery, rows []markedDuplicateRow) error {
 	var groupIDs []int64
 	for _, dr := range rows {
 		if !slices.Contains(groupIDs, dr.GroupID) {
@@ -203,7 +204,7 @@ func annotateCopyable(cx *library.Gallery, rows []markedDuplicateRow) error {
 	if err != nil {
 		return err
 	}
-	withSources, err := cx.RelationsSvc.GroupsWithSourcesToCopy(groupIDs)
+	withSources, err := relations.GroupsWithSourcesToCopy(cx.RelationsSvc, groupIDs)
 	if err != nil {
 		return err
 	}
@@ -275,11 +276,11 @@ func (s *Server) markedWalkerDeleteOnePost(w http.ResponseWriter, r *http.Reques
 	case originalID == imageID:
 		shell.FlashStatus(w, http.StatusConflict, fmt.Sprintf("Image #%d is its group's original, so it was kept.", imageID))
 		return
-	case originalMissing || gallery.CanonicalGone(cx.Boundary(), originalPath):
+	case originalMissing || files.CanonicalGone(cx.Boundary(), originalPath):
 		shell.FlashStatus(w, http.StatusConflict, fmt.Sprintf("Image #%d's original #%d is missing, so it was kept.", imageID, originalID))
 		return
 	}
-	res, err := cx.DeleteImages(context.Background(), []int64{imageID}, library.DeleteOptions{}, nil)
+	res, err := cx.DeleteImages(context.Background(), []int64{imageID}, gallery.DeleteOptions{}, nil)
 	if err != nil {
 		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -311,7 +312,7 @@ func (s *Server) markedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Reques
 		shell.WriteInlineFlash(w, "ok", "Removed 0 marked duplicates.")
 		return
 	}
-	s.goJob(w, models.JobTypeDelete, "Marked duplicate removal started.", func(ctx context.Context) {
+	s.goJob(w, jobs.JobTypeDelete, "Marked duplicate removal started.", func(ctx context.Context) {
 		gone := originalsGone(cx)
 		var victims []int64
 		for _, m := range members {
@@ -322,7 +323,7 @@ func (s *Server) markedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Reques
 		kept := len(members) - len(victims)
 		total := len(victims)
 		s.jobs.Update(0, total, "removing…")
-		res, err := cx.DeleteImages(ctx, victims, library.DeleteOptions{ContinuePastFailure: true}, func(done, total int) {
+		res, err := cx.DeleteImages(ctx, victims, gallery.DeleteOptions{ContinuePastFailure: true}, func(done, total int) {
 			s.jobs.Update(done, total, "removing…")
 		})
 		removed := len(res.Deleted)
@@ -341,7 +342,7 @@ type markedMember struct {
 	originalPath        string
 }
 
-func queryMarkedMembers(cx *library.Gallery, q string, args ...any) ([]markedMember, error) {
+func queryMarkedMembers(cx *gallery.Gallery, q string, args ...any) ([]markedMember, error) {
 	return db.QueryAll(cx.DB.Read, db.ScanRow(func(m *markedMember) []any {
 		return []any{&m.imageID, &m.originalID, &m.originalMissing, &m.originalPath}
 	}), q, args...)

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/fsx"
@@ -33,7 +34,7 @@ var errEmptyManga = errors.New("archive contains no recognised image entries")
 var pageImageExts = func() map[string]struct{} {
 	exts := map[string]struct{}{}
 	for _, ft := range models.FileTypes {
-		if ft.PageImage {
+		if models.PictureTypeOf(ft).PageImage {
 			for _, e := range ft.Exts {
 				exts[e] = struct{}{}
 			}
@@ -80,7 +81,7 @@ func OpenManga(path string) (*Manga, error) {
 		pages = append(pages, MangaPage{Path: name, OriginalName: filepath.Base(name), file: f})
 	}
 	sort.SliceStable(pages, func(i, j int) bool {
-		return NaturalLess(strings.ToLower(pages[i].Path), strings.ToLower(pages[j].Path))
+		return item.NaturalLess(strings.ToLower(pages[i].Path), strings.ToLower(pages[j].Path))
 	})
 	if len(pages) == 0 {
 		_ = zr.Close()
@@ -116,7 +117,7 @@ func (m *Manga) pageOrientation(n int) int {
 		return 1
 	}
 	defer func() { _ = rc.Close() }()
-	o, _ := metadata.EXIFOrientationFrom(rc, models.ExtFileType(m.Pages[n].OriginalName))
+	o, _ := metadata.EXIFOrientationFrom(rc, item.ExtFileType(m.Pages[n].OriginalName))
 	return o
 }
 
@@ -183,7 +184,7 @@ func (m *Manga) coverDimensions() (int, int, error) {
 }
 
 func (m *Manga) ffmpegPage(n int) bool {
-	return IsFFmpegStill(models.ExtFileType(m.Pages[n].OriginalName))
+	return IsFFmpegStill(item.ExtFileType(m.Pages[n].OriginalName))
 }
 
 // ffmpeg reads a file, not the zip stream, so the page goes to a temp file.
@@ -205,48 +206,4 @@ func (m *Manga) pageCacheExt(n int) string {
 		return ""
 	}
 	return strings.ToLower(filepath.Ext(m.Pages[n].OriginalName))
-}
-
-// NaturalLess does not fold case; callers lowercase both sides.
-func NaturalLess(a, b string) bool {
-	i, j := 0, 0
-	for i < len(a) && j < len(b) {
-		ai, aj := a[i], b[j]
-		ad := ai >= '0' && ai <= '9'
-		bd := aj >= '0' && aj <= '9'
-		if ad && bd {
-			as, bs := i, j
-			for i < len(a) && a[i] >= '0' && a[i] <= '9' {
-				i++
-			}
-			for j < len(b) && b[j] >= '0' && b[j] <= '9' {
-				j++
-			}
-			as2 := as
-			for as2 < i && a[as2] == '0' {
-				as2++
-			}
-			bs2 := bs
-			for bs2 < j && b[bs2] == '0' {
-				bs2++
-			}
-			la, lb := i-as2, j-bs2
-			if la != lb {
-				return la < lb
-			}
-			if cmp := strings.Compare(a[as2:i], b[bs2:j]); cmp != 0 {
-				return cmp < 0
-			}
-			if i-as != j-bs {
-				return i-as < j-bs
-			}
-			continue
-		}
-		if ai != aj {
-			return ai < aj
-		}
-		i++
-		j++
-	}
-	return len(a) < len(b)
 }

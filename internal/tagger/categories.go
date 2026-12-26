@@ -3,7 +3,7 @@ package tagger
 import (
 	"cmp"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monwire/worker"
 )
 

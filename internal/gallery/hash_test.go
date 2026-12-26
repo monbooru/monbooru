@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
+
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 func TestHashFile(t *testing.T) {
@@ -21,51 +21,12 @@ func TestHashFile(t *testing.T) {
 	want := sha256.Sum256(content)
 	wantHex := hex.EncodeToString(want[:])
 
-	got, err := HashFile(path)
+	got, err := files.HashFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != wantHex {
 		t.Errorf("hash = %q, want %q", got, wantHex)
-	}
-}
-
-func TestDetectFileType_Extensions(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		wantType string
-	}{
-		{"image.jpg", "jpeg"},
-		{"image.jpeg", "jpeg"},
-		{"IMAGE.JPG", "jpeg"},
-		{"image.png", "png"},
-		{"image.webp", "webp"},
-		{"image.avif", "avif"},
-		{"image.JXL", "jxl"},
-		{"image.gif", "gif"},
-		{"video.mp4", "mp4"},
-		{"video.M4V", "mp4"},
-		{"video.webm", "webm"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := DetectFileType(tt.name)
-			if err != nil {
-				t.Fatalf("DetectFileType error: %v", err)
-			}
-			if got != tt.wantType {
-				t.Errorf("DetectFileType(%q) = %q, want %q", tt.name, got, tt.wantType)
-			}
-		})
-	}
-}
-
-func TestDetectFileType_Unknown(t *testing.T) {
-	_, err := DetectFileType("file.xyz")
-	if err != ErrUnsupportedType {
-		t.Errorf("expected ErrUnsupportedType, got %v", err)
 	}
 }
 
@@ -112,7 +73,7 @@ func TestDetectMagic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := detectMagic(tc.buf)
 			if tc.want == "" {
-				if err != ErrUnsupportedType {
+				if err != files.ErrUnsupportedType {
 					t.Errorf("got %q, %v; want ErrUnsupportedType", got, err)
 				}
 				return
@@ -133,28 +94,15 @@ func TestHashFileDigests(t *testing.T) {
 	for _, content := range [][]byte{[]byte("hello monbooru"), {}} {
 		path := filepath.Join(dir, fmt.Sprintf("f%d.bin", len(content)))
 		mustWriteFile(t, path, content, 0644)
-		sha, sum, err := hashFileDigests(path)
+		sha, sum, err := files.HashFileDigests(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantSHA, _ := HashFile(path)
-		wantMD5, _ := Md5File(path)
+		wantSHA, _ := files.HashFile(path)
+		wantMD5, _ := files.Md5File(path)
 		if sha != wantSHA || sum != wantMD5 {
 			t.Errorf("hashFileDigests(%d bytes) = %q/%q, want %q/%q", len(content), sha, sum, wantSHA, wantMD5)
 		}
-	}
-}
-
-func TestHashFileDigests_NonExistent(t *testing.T) {
-	if _, _, err := hashFileDigests("/nonexistent/path/file.bin"); err == nil {
-		t.Error("expected error for non-existent file")
-	}
-}
-
-func TestHashFile_NonExistent(t *testing.T) {
-	_, err := HashFile("/nonexistent/path/file.bin")
-	if err == nil {
-		t.Error("expected error for non-existent file")
 	}
 }
 
@@ -162,7 +110,7 @@ func TestDetectFileType_MagicFallback(t *testing.T) {
 	dir := t.TempDir()
 	path := dir + "/noext"
 	mustWriteFile(t, path, []byte{0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0}, 0644)
-	got, err := DetectFileType(path)
+	got, err := files.DetectFileType(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +133,7 @@ func TestIsVideoType(t *testing.T) {
 
 func mustCreateUnique(t *testing.T, dir, filename string) string {
 	t.Helper()
-	got, err := CreateUnique(dir, filename)
+	got, err := files.CreateUnique(dir, filename)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,98 +185,6 @@ func TestCreateUnique_PreservesExtension(t *testing.T) {
 	}
 }
 
-func TestCreateUnique_ReturnsTheErrorOfANameTheFilesystemRefuses(t *testing.T) {
-	dir := t.TempDir()
-	long := strings.Repeat("a", 5000) + ".png"
-
-	done := make(chan error, 1)
-	go func() {
-		_, err := CreateUnique(dir, long)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil {
-			t.Error("a name the filesystem refuses was reserved")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("CreateUnique did not return: the numbering loop has no exit")
-	}
-}
-
-func TestResolveSubdir(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	cases := []struct {
-		folder string
-		want   string
-		errIs  string
-	}{
-		{folder: "", want: ""},
-		{folder: "photos", want: "photos"},
-		{folder: "photos/2024", want: "photos/2024"},
-		{folder: "/photos", errIs: "must be relative"},
-		{folder: "photos/", want: "photos"},
-		{folder: "photos//2024", want: "photos/2024"},
-		{folder: "./photos", want: "photos"},
-		{folder: "ok/../ok2", want: "ok2"},
-		{folder: "a/b/../../c", want: "c"},
-		{folder: "..", errIs: "escapes the gallery root"},
-		{folder: "../escape", errIs: "escapes the gallery root"},
-		{folder: "a/../../escape", errIs: "escapes the gallery root"},
-		{folder: "/abs/path", errIs: "must be relative"},
-	}
-	for _, tc := range cases {
-		got, err := resolveSubdir(root, tc.folder)
-		if tc.errIs != "" {
-			if err == nil || !strings.Contains(err.Error(), tc.errIs) {
-				t.Errorf("ResolveSubdir(%q) err = %v, want one carrying %q", tc.folder, err, tc.errIs)
-			}
-			continue
-		}
-		if err != nil {
-			t.Errorf("ResolveSubdir(%q) unexpected error: %v", tc.folder, err)
-			continue
-		}
-		want := root
-		if tc.want != "" {
-			want = filepath.Join(root, filepath.FromSlash(tc.want))
-		}
-		if got != want {
-			t.Errorf("ResolveSubdir(%q) = %q, want %q", tc.folder, got, want)
-		}
-	}
-}
-
-func TestPathInside(t *testing.T) {
-	cases := []struct {
-		root, target string
-		want         bool
-	}{
-		{"/data/gallery", "/data/gallery", true},
-		{"/data/gallery", "/data/gallery/photo.png", true},
-		{"/data/gallery", "/data/gallery/sub/photo.png", true},
-		{"/data/gallery", "/data/gallery_backup/leak.png", false},
-		{"/data/gallery", "/data/gallery/../escape.png", false},
-		{"/data/gallery", "/etc/passwd", false},
-		{"/data/gallery", "/data/galleryX/photo.png", false},
-
-		{"/data/gallery", "/data/gallery/foo/../bar.png", true},
-
-		{"/data/gallery", "/data/gallery/..drafts/photo.png", true},
-		{"/data/gallery", "/data/gallery/...", true},
-		{"/data/gallery", "/data/gallery/..", false},
-	}
-	for _, tc := range cases {
-
-		root := filepath.Clean(tc.root)
-		target := filepath.Clean(tc.target)
-		if got := PathInside(root, target); got != tc.want {
-			t.Errorf("PathInside(%q, %q) = %v, want %v", root, target, got, tc.want)
-		}
-	}
-}
-
 func TestNamedInside_AFileBehindALinkedFolderIsInside(t *testing.T) {
 	root := t.TempDir()
 	elsewhere := filepath.Join(t.TempDir(), "photos")
@@ -336,90 +192,41 @@ func TestNamedInside_AFileBehindALinkedFolderIsInside(t *testing.T) {
 	mustWriteFile(t, filepath.Join(elsewhere, "a.png"), []byte("a"), 0o644)
 	mustSymlink(t, elsewhere, filepath.Join(root, "linked"))
 
-	if !NamedInside(root, filepath.Join(root, "linked", "a.png")) {
+	if !files.NamedInside(root, filepath.Join(root, "linked", "a.png")) {
 		t.Error("a file the gallery reaches through a link is inside it")
 	}
-	if storedInside(root, filepath.Join(root, "linked", "a.png")) {
+	if files.StoredInside(root, filepath.Join(root, "linked", "a.png")) {
 		t.Error("the same file is not stored inside it - the two checks must not agree here")
 	}
 }
 
-func TestNamedInside_RefusesWhatEscapesTheRoot(t *testing.T) {
-	cases := []struct {
-		root, target string
-		want         bool
-	}{
-		{"/data/gallery", "/data/gallery/photo.png", true},
-		{"/data/gallery", "/data/gallery", true},
-		{"/data/gallery", "/data/gallery_backup/leak.png", false},
-		{"/data/gallery", "/data/gallery/../escape.png", false},
-		{"/data/gallery", "/etc/passwd", false},
-	}
-	for _, tc := range cases {
-		if got := NamedInside(tc.root, tc.target); got != tc.want {
-			t.Errorf("NamedInside(%q, %q) = %v, want %v", tc.root, tc.target, got, tc.want)
-		}
-	}
-}
-
-func TestNamedInside_TakesARootThatIsNotAbsoluteYet(t *testing.T) {
-	root := t.TempDir()
-	t.Chdir(filepath.Dir(root))
-	target := filepath.Join(root, "a.png")
-
-	if !NamedInside(filepath.Base(root), target) {
-		t.Error("a relative root names the same directory and must answer the same")
-	}
-	if PathInside(filepath.Base(root), target) {
-		t.Error("PathInside compares the two as given; that is what NamedInside is for")
-	}
-}
-
-func TestMIMEForFileType(t *testing.T) {
+func TestDetectFileType_Extensions(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		fileType string
-		want     string
+		name     string
+		wantType string
 	}{
-		{"jpeg", "image/jpeg"},
-		{"png", "image/png"},
-		{"webp", "image/webp"},
-		{"avif", "image/avif"},
-		{"jxl", "image/jxl"},
-		{"gif", "image/gif"},
-		{"mp4", "video/mp4"},
-		{"webm", "video/webm"},
-		{"cbz", "application/zip"},
-		{"", ""},
-		{"heic", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.fileType, func(t *testing.T) {
-			t.Parallel()
-			if got := MIMEForFileType(tt.fileType); got != tt.want {
-				t.Errorf("MIMEForFileType(%q) = %q, want %q", tt.fileType, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestContentDispositionFor(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		path string
-		want string
-	}{
-		{"cbz", "/gallery/vol 1.cbz", `inline; filename="vol 1.cbz"`},
-		{"token", "/gallery/plain.png", "inline; filename=plain.png"},
-		{"non_ascii", "/gallery/café.png", "inline; filename*=utf-8''caf%C3%A9.png"},
-		{"quote", `/gallery/a".png`, `inline; filename="a\".png"`},
+		{"image.jpg", "jpeg"},
+		{"image.jpeg", "jpeg"},
+		{"IMAGE.JPG", "jpeg"},
+		{"image.png", "png"},
+		{"image.webp", "webp"},
+		{"image.avif", "avif"},
+		{"image.JXL", "jxl"},
+		{"image.gif", "gif"},
+		{"video.mp4", "mp4"},
+		{"video.M4V", "mp4"},
+		{"video.webm", "webm"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ContentDispositionFor(tt.path); got != tt.want {
-				t.Errorf("ContentDispositionFor(%q) = %q, want %q", tt.path, got, tt.want)
+			got, err := files.DetectFileType(tt.name)
+			if err != nil {
+				t.Fatalf("files.DetectFileType error: %v", err)
+			}
+			if got != tt.wantType {
+				t.Errorf("files.DetectFileType(%q) = %q, want %q", tt.name, got, tt.wantType)
 			}
 		})
 	}

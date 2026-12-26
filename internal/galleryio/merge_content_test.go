@@ -16,8 +16,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -27,13 +28,13 @@ func sha256OfBytes(t *testing.T, b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func seedMergeTarget(t *testing.T, h gallery.Handle) (int64, string, string) {
+func seedMergeTarget(t *testing.T, h files.Handle) (int64, string, string) {
 	t.Helper()
 	img := writeImage(t, h, "seed.png", makePNGBytes(t, 8, 8, 1, 2, 3))
 	return img.ID, img.SHA256, filepath.Join(h.GalleryPath, "seed.png")
 }
 
-func imageTagNames(t *testing.T, h gallery.Handle, imgID int64) []string {
+func imageTagNames(t *testing.T, h files.Handle, imgID int64) []string {
 	t.Helper()
 	out, err := db.QueryStrings(h.DB.Read, `
 		SELECT t.name FROM image_tags it
@@ -71,7 +72,7 @@ func TestMergeGallery_JSON_ApplyTagsOnExistingImage(t *testing.T) {
 	imgID, sha, _ := seedMergeTarget(t, stock)
 
 	exp := Export{
-		Version:     ExportVersion,
+		Version:     galleryio.ExportVersion,
 		GalleryName: "anywhere",
 		TagCategories: []tagCategoryRow{{
 			ID: 1, Name: "general", Color: "#3d90e3", IsBuiltin: 1,
@@ -107,7 +108,7 @@ func TestStripScratchSchema_LeavesNoTriggerOrSecondaryIndex(t *testing.T) {
 	if n := countRows(t, database, schema); n == 0 {
 		t.Fatal("the bootstrapped schema has no trigger or index to strip")
 	}
-	if err := stripScratchSchema(database); err != nil {
+	if err := galleryio.StripScratchSchema(database); err != nil {
 		t.Fatal(err)
 	}
 	if n := countRows(t, database, schema); n != 0 {
@@ -119,7 +120,7 @@ func TestMergeGallery_JSON_CarriesNoTagNotes(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	_, sha, _ := seedMergeTarget(t, stock)
 	exp := Export{
-		Version:       ExportVersion,
+		Version:       galleryio.ExportVersion,
 		TagCategories: []tagCategoryRow{{ID: 1, Name: "general", Color: "#3d90e3", IsBuiltin: 1}},
 		Tags:          []tagRow{{ID: 100, Name: "noted_elsewhere", CategoryID: 1}},
 		TagNotes:      []tagNoteRow{{TagID: 100, Body: "written in another gallery"}},
@@ -155,7 +156,7 @@ func TestMergeGallery_DB_ApplyTagsOnExistingImage(t *testing.T) {
 	tgtImg := writeImage(t, stock, "src.png", pngBytes)
 
 	var snap bytes.Buffer
-	if err := ExportGalleryDB(src, &snap); err != nil {
+	if err := galleryio.ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mergeUpload(context.Background(), libGallery(stock), "db", &snap); err != nil {
@@ -168,7 +169,7 @@ func TestMergeGallery_DB_ApplyTagsOnExistingImage(t *testing.T) {
 	}
 }
 
-func assertMergedIntoPose(t *testing.T, stock gallery.Handle) {
+func assertMergedIntoPose(t *testing.T, stock files.Handle) {
 	t.Helper()
 	var color string
 	if err := stock.DB.Read.QueryRow(`SELECT color FROM tag_categories WHERE name = 'pose'`).Scan(&color); err != nil {
@@ -200,7 +201,7 @@ func TestMergeGallery_DB_CreatesTheUploadsMissingCategory(t *testing.T) {
 	writeImage(t, stock, "src.png", pngBytes)
 
 	var snap bytes.Buffer
-	if err := ExportGalleryDB(src, &snap); err != nil {
+	if err := galleryio.ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mergeUpload(context.Background(), libGallery(stock), "db", &snap); err != nil {
@@ -213,7 +214,7 @@ func TestMergeGallery_JSON_CreatesTheUploadsMissingCategory(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	_, sha, _ := seedMergeTarget(t, stock)
 	exp := Export{
-		Version: ExportVersion,
+		Version: galleryio.ExportVersion,
 		TagCategories: []tagCategoryRow{
 			{ID: 1, Name: "general", Color: "#3d90e3", IsBuiltin: 1},
 			{ID: 9, Name: "pose", Color: "#aa5500"},
@@ -240,9 +241,9 @@ func TestMergeGallery_Zip_IngestsNewImage(t *testing.T) {
 	existingID, _, _ := seedMergeTarget(t, stock)
 
 	imgBytes := makeUniquePNG(t, 77)
-	manifest := LightManifest{
-		Version: LightManifestVersion,
-		Images: []LightManifestImage{{
+	manifest := galleryio.LightManifest{
+		Version: galleryio.LightManifestVersion,
+		Images: []galleryio.LightManifestImage{{
 			SHA256: sha256OfBytes(t, imgBytes),
 			Path:   "merged_subdir/new.png",
 			Tags:   []string{"new_tag", "general:other_tag"},
@@ -279,9 +280,9 @@ func TestMergeGallery_Zip_IngestsNewImage(t *testing.T) {
 func TestMergeGallery_Zip_LeavesNoPartialFileForAnOversizeEntry(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	big := bytes.Repeat([]byte("x"), 1<<20+1)
-	manifestJSON, err := json.Marshal(LightManifest{
-		Version: LightManifestVersion,
-		Images:  []LightManifestImage{{SHA256: sha256OfBytes(t, big), Path: "big.png", Tags: []string{"t"}}},
+	manifestJSON, err := json.Marshal(galleryio.LightManifest{
+		Version: galleryio.LightManifestVersion,
+		Images:  []galleryio.LightManifestImage{{SHA256: sha256OfBytes(t, big), Path: "big.png", Tags: []string{"t"}}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -330,7 +331,7 @@ func TestMergeGallery_StopsWhenCancelled(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
-	if res != (MergeResult{}) {
+	if res != (galleryio.MergeResult{}) {
 		t.Errorf("result = %+v, want nothing done", res)
 	}
 	if n := countRows(t, stock.DB, "images"); n != 0 {
@@ -342,7 +343,7 @@ func TestMergeGallery_Zip_ACompatArchiveMergedTwiceLeavesOneCopy(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	upload := zipOf(t, [][2]string{{"pic.png", string(makeUniquePNG(t, 93))}, {"pic.png.txt", "blue_sky\n"}})
 
-	var results []MergeResult
+	var results []galleryio.MergeResult
 	for range 3 {
 		res, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(upload))
 		if err != nil {
@@ -351,7 +352,7 @@ func TestMergeGallery_Zip_ACompatArchiveMergedTwiceLeavesOneCopy(t *testing.T) {
 		results = append(results, res)
 	}
 
-	want := []MergeResult{{Added: 1}, {Unchanged: 1}, {Unchanged: 1}}
+	want := []galleryio.MergeResult{{Added: 1}, {Unchanged: 1}, {Unchanged: 1}}
 	if !slices.Equal(results, want) {
 		t.Errorf("results = %+v, want %+v", results, want)
 	}
@@ -395,7 +396,7 @@ func TestMergeGallery_LogsTheSummaryTheFlashShows(t *testing.T) {
 	}
 }
 
-func mergeHydrusSidecar(t *testing.T, h gallery.Handle, seed uint8, sidecar string) map[string]string {
+func mergeHydrusSidecar(t *testing.T, h files.Handle, seed uint8, sidecar string) map[string]string {
 	t.Helper()
 	zipBytes := zipOf(t, [][2]string{{"img.png", string(makeUniquePNG(t, seed))}, {"img.png.txt", sidecar}})
 	if _, err := mergeUpload(context.Background(), libGallery(h), "zip", bytes.NewReader(zipBytes)); err != nil {
@@ -492,9 +493,9 @@ func TestMergeGallery_Zip_BlombooruKeepsAColonInATagName(t *testing.T) {
 
 func TestMergeGallery_Zip_RejectsTraversalEntry(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
-	manifest := LightManifest{
-		Version: LightManifestVersion,
-		Images: []LightManifestImage{{
+	manifest := galleryio.LightManifest{
+		Version: galleryio.LightManifestVersion,
+		Images: []galleryio.LightManifestImage{{
 			SHA256: "doesnotmatter",
 			Path:   "../escape.png",
 			Tags:   []string{"trying_to_escape"},
@@ -519,7 +520,7 @@ func TestMergeGallery_JSON_ReportsWhatItLanded(t *testing.T) {
 	_, sha, _ := seedMergeTarget(t, stock)
 
 	exp := Export{
-		Version:     ExportVersion,
+		Version:     galleryio.ExportVersion,
 		GalleryName: "anywhere",
 		TagCategories: []tagCategoryRow{{
 			ID: 1, Name: "general", Color: "#3d90e3", IsBuiltin: 1,
@@ -562,8 +563,8 @@ func TestMergeGallery_Zip_LeavesAFileForAFencedFolderUnextracted(t *testing.T) {
 	writeImage(t, src, ".H/in.png", makePNGBytes(t, 8, 8, 9, 8, 7))
 	buf := mustExportArchive(t, src, "db")
 	inner := filepath.Join(dst.GalleryPath, ".H")
-	dst.Bounds = new(atomic.Pointer[gallery.Boundary])
-	dst.Bounds.Store(gallery.NewBoundary(dst.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	dst.Bounds = new(atomic.Pointer[files.Boundary])
+	dst.Bounds.Store(files.NewBoundary(dst.GalleryPath, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 
 	res, err := mergeUpload(context.Background(), libGallery(dst), "zip", buf)
 	if err != nil {
@@ -583,15 +584,15 @@ func TestMergeGallery_Zip_LeavesAFileForAFencedFolderUnextracted(t *testing.T) {
 func TestMergeGallery_Zip_LeavesAnEntryBehindALinkOutUnextracted(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	other := t.TempDir()
-	stock.Bounds = new(atomic.Pointer[gallery.Boundary])
-	stock.Bounds.Store(gallery.NewBoundary(stock.GalleryPath, []gallery.Fence{{Path: other, Owner: "other", Kind: gallery.FenceGallery}}, nil))
+	stock.Bounds = new(atomic.Pointer[files.Boundary])
+	stock.Bounds.Store(files.NewBoundary(stock.GalleryPath, []files.Fence{{Path: other, Owner: "other", Kind: files.FenceGallery}}, nil))
 	if err := os.Symlink(other, filepath.Join(stock.GalleryPath, "lnk")); err != nil {
 		t.Fatal(err)
 	}
 	pic := makeUniquePNG(t, 94)
-	manifestJSON, err := json.Marshal(LightManifest{
-		Version: LightManifestVersion,
-		Images:  []LightManifestImage{{SHA256: sha256OfBytes(t, pic), Path: "lnk/x.png"}},
+	manifestJSON, err := json.Marshal(galleryio.LightManifest{
+		Version: galleryio.LightManifestVersion,
+		Images:  []galleryio.LightManifestImage{{SHA256: sha256OfBytes(t, pic), Path: "lnk/x.png"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -625,7 +626,7 @@ func TestMergeGallery_DB_CarriesTheTagsOfMissingRows(t *testing.T) {
 	dstImg := writeImage(t, dst, "here.png", pngBytes)
 
 	var snap bytes.Buffer
-	if err := ExportGalleryDB(src, &snap); err != nil {
+	if err := galleryio.ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
 	res, err := mergeUpload(context.Background(), libGallery(dst), "db", &snap)
@@ -644,7 +645,7 @@ func TestMergeGallery_JSON_CarriesTheTagsOfMissingRows(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	imgID, sha, _ := seedMergeTarget(t, stock)
 	exp := Export{
-		Version:     ExportVersion,
+		Version:     galleryio.ExportVersion,
 		GalleryName: "anywhere",
 		TagCategories: []tagCategoryRow{{
 			ID: 1, Name: "general", Color: "#3d90e3", IsBuiltin: 1,
@@ -674,7 +675,7 @@ func TestMergeGallery_JSON_CarriesTheTagsOfMissingRows(t *testing.T) {
 func TestMergeGallery_Zip_AMissingRowTakesNoFileAtItsPath(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	exp := Export{
-		Version:     ExportVersion,
+		Version:     galleryio.ExportVersion,
 		GalleryName: "anywhere",
 		TagCategories: []tagCategoryRow{{
 			ID: 1, Name: "general", Color: "#3d90e3", IsBuiltin: 1,
@@ -706,9 +707,9 @@ func TestMergeGallery_Zip_AMissingRowTakesNoFileAtItsPath(t *testing.T) {
 func TestMergeGallery_ZipFeedsTheLandedPhash(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	imgBytes := makeUniquePNG(t, 91)
-	manifestJSON, err := json.Marshal(LightManifest{
-		Version: LightManifestVersion,
-		Images:  []LightManifestImage{{SHA256: sha256OfBytes(t, imgBytes), Path: "landed.png"}},
+	manifestJSON, err := json.Marshal(galleryio.LightManifest{
+		Version: galleryio.LightManifestVersion,
+		Images:  []galleryio.LightManifestImage{{SHA256: sha256OfBytes(t, imgBytes), Path: "landed.png"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -729,12 +730,12 @@ func TestMergeGallery_ZipFeedsTheLandedPhash(t *testing.T) {
 	}
 }
 
-func seedImpliedPair(t *testing.T, src, dst gallery.Handle) int64 {
+func seedImpliedPair(t *testing.T, src, dst files.Handle) int64 {
 	t.Helper()
 	body := makePNGBytes(t, 8, 8, 70, 80, 90)
 	srcImg := writeImage(t, src, "pair.png", body)
 	dstImg := writeImage(t, dst, "pair.png", body)
-	for _, h := range []gallery.Handle{src, dst} {
+	for _, h := range []files.Handle{src, dst} {
 		a, b := mustTag(t, h.TagSvc, "a", 1), mustTag(t, h.TagSvc, "b", 1)
 		if _, err := h.TagSvc.AddImplication(a.ID, b.ID); err != nil {
 			t.Fatal(err)
@@ -749,7 +750,7 @@ func seedImpliedPair(t *testing.T, src, dst gallery.Handle) int64 {
 	return dstImg.ID
 }
 
-func impliedFlag(t *testing.T, h gallery.Handle, imageID int64, name string) int {
+func impliedFlag(t *testing.T, h files.Handle, imageID int64, name string) int {
 	t.Helper()
 	var implied int
 	if err := h.DB.Read.QueryRow(`SELECT it.is_implied FROM image_tags it JOIN tags t ON t.id = it.tag_id
@@ -763,7 +764,7 @@ func TestMergeGallery_DB_LeavesImpliedTagsImplied(t *testing.T) {
 	src, stock := newGalleryPair(t)
 	tgtID := seedImpliedPair(t, src, stock)
 	var snap bytes.Buffer
-	if err := ExportGalleryDB(src, &snap); err != nil {
+	if err := galleryio.ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mergeUpload(context.Background(), libGallery(stock), "db", &snap); err != nil {
@@ -778,7 +779,7 @@ func TestMergeGallery_JSON_LeavesImpliedTagsImplied(t *testing.T) {
 	src, stock := newGalleryPair(t)
 	tgtID := seedImpliedPair(t, src, stock)
 	var doc bytes.Buffer
-	if err := ExportGalleryJSON(src, &doc, nil); err != nil {
+	if err := galleryio.ExportGalleryJSON(src, &doc, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := mergeUpload(context.Background(), libGallery(stock), "json", &doc); err != nil {
@@ -793,7 +794,7 @@ func TestMergeGallery_DB_ReadsAFileWithoutTheImpliedColumn(t *testing.T) {
 	src, stock := newGalleryPair(t)
 	tgtID := seedImpliedPair(t, src, stock)
 	var snap bytes.Buffer
-	if err := ExportGalleryDB(src, &snap); err != nil {
+	if err := galleryio.ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
 	oldPath := filepath.Join(t.TempDir(), "old.db")
@@ -841,14 +842,14 @@ func TestMergeGallery_DB_KeepsAnAutoTagsConfidence(t *testing.T) {
 		t.Fatal(err)
 	}
 	var snap bytes.Buffer
-	if err := ExportGalleryDB(src, &snap); err != nil {
+	if err := galleryio.ExportGalleryDB(src, &snap); err != nil {
 		t.Fatal(err)
 	}
 	upload := snap.Bytes()
 
 	for _, tc := range []struct {
 		name    string
-		target  gallery.Handle
+		target  files.Handle
 		imageID int64
 	}{
 		{"into a gallery without the tag", stock, stockImg.ID},

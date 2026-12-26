@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func apiJSON(t *testing.T, env *testEnv, method, path string, body map[string]any, wantStatus int) map[string]any {

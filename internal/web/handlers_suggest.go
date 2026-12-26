@@ -9,11 +9,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/db"
+	coresearch "github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/search/keys"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/searchkw"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -21,7 +21,7 @@ import (
 
 const tagSuggestRoute = "/internal/tags/suggest"
 
-func tagSuggestItems(ts []models.Tag) []webui.SuggestItem {
+func tagSuggestItems(ts []tags.Tag) []webui.SuggestItem {
 	items := make([]webui.SuggestItem, len(ts))
 	for i, t := range ts {
 		items[i] = webui.SuggestItem{Name: t.Name, Alias: t.ViaAlias, Color: t.CategoryColor, UsageCount: t.UsageCount, ShowCount: true}
@@ -230,7 +230,7 @@ func (s *Server) querySDStringField(sdField, comfyField, prefix string, limit in
 	return out
 }
 
-func (s *Server) ambiguousGeneralNames(suggestions []models.Tag) map[string]bool {
+func (s *Server) ambiguousGeneralNames(suggestions []tags.Tag) map[string]bool {
 	var names []string
 	for _, t := range suggestions {
 		if t.CategoryName == "general" {
@@ -268,7 +268,7 @@ func (s *Server) tagSuggest(w http.ResponseWriter, r *http.Request) {
 		logx.Warnf("tag suggest: %v", err)
 	}
 	if q.Has("name") {
-		suggestions = slices.DeleteFunc(suggestions, func(t models.Tag) bool {
+		suggestions = slices.DeleteFunc(suggestions, func(t tags.Tag) bool {
 			return t.CategoryName == "rating" || t.ViaAlias != ""
 		})
 	}
@@ -291,7 +291,7 @@ var errSearchIDsFull = errors.New("search ids: cap reached")
 
 // With ids, the answer is no longer than the ask, so the cap does not apply.
 func (s *Server) searchIDs(w http.ResponseWriter, r *http.Request) {
-	sc := search.NewScope(search.Parse(r.FormValue("q")), readRatingCookie(r))
+	sc := coresearch.NewScope(coresearch.Parse(r.FormValue("q")), readRatingCookie(r))
 	picks := parseIDList(r.Form["ids"])
 	if len(picks) > 0 {
 		sc = sc.Among(picks)
@@ -338,7 +338,7 @@ func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
 		if colonIdx := strings.IndexByte(last, ':'); colonIdx >= 0 {
 			key := strings.ToLower(last[:colonIdx])
 			val := last[colonIdx+1:]
-			if searchkw.IsKeyword(key) {
+			if keys.IsKeyword(key) {
 				rows := s.systemSuggestLevel2(key, suggestValuePrefix(key, val))
 				if len(rows) == 0 {
 					w.WriteHeader(http.StatusNoContent)
@@ -362,9 +362,9 @@ func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contextExpr := search.SuggestContext(strings.Join(contextTokens, " "))
+	contextExpr := coresearch.SuggestContext(strings.Join(contextTokens, " "))
 
-	suggestions, _ := search.SuggestTagsWithFilter(s.source(), contextExpr, prefix, catFilter, 10)
+	suggestions, _ := coresearch.SuggestTagsWithFilter(s.source(), contextExpr, prefix, catFilter, 10)
 
 	qualifySearchSuggestions(suggestions, catFilter)
 
@@ -382,7 +382,7 @@ func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
 	s.renderSearchSuggest(w, tagSuggestItems(suggestions))
 }
 
-func qualifySearchSuggestions(ts []models.Tag, typedCategory string) {
+func qualifySearchSuggestions(ts []tags.Tag, typedCategory string) {
 	bare := make([]string, len(ts))
 	for i := range ts {
 		bare[i] = ts[i].Name
@@ -390,7 +390,7 @@ func qualifySearchSuggestions(ts []models.Tag, typedCategory string) {
 	tags.QualifySuggestions(ts, typedCategory, nil)
 	for i := range ts {
 		if ts[i].Name == bare[i] {
-			ts[i].Name = search.QuoteTag(bare[i])
+			ts[i].Name = coresearch.QuoteTag(bare[i])
 		}
 	}
 }
@@ -424,17 +424,17 @@ func (s *Server) renderSystemSuggest(w http.ResponseWriter, rest string) {
 
 func (s *Server) systemSuggestLevel1(prefix string) []webui.SuggestItem {
 	var rows []webui.SuggestItem
-	for _, kw := range searchkw.Keywords {
+	for _, kw := range keys.Keywords() {
 		if !strings.HasPrefix(kw, prefix) {
 			continue
 		}
 		rows = append(rows, webui.SuggestItem{
 			Name:        kw + ":",
-			Description: searchkw.Descriptions[kw],
+			Description: keys.Descriptions[kw],
 		})
 	}
 	for _, cat := range s.systemCategoryRows() {
-		if searchkw.IsKeyword(cat.Name) {
+		if keys.IsKeyword(cat.Name) {
 			continue
 		}
 		if !strings.HasPrefix(cat.Name, prefix) {
@@ -450,9 +450,9 @@ func (s *Server) systemSuggestLevel1(prefix string) []webui.SuggestItem {
 }
 
 func expansionRows(key, valPrefix string) []webui.SuggestItem {
-	descs := searchkw.ExpansionDescriptions[key]
+	descs := keys.ExpansionDescriptions[key]
 	var rows []webui.SuggestItem
-	for _, exp := range searchkw.Expansions[key] {
+	for _, exp := range keys.Expansions[key] {
 		if !strings.HasPrefix(exp, valPrefix) {
 			continue
 		}
@@ -469,7 +469,7 @@ func quotedSDLabelRows(key string, labels []string) []webui.SuggestItem {
 	rows := make([]webui.SuggestItem, 0, len(labels))
 	for _, lbl := range labels {
 		rows = append(rows, webui.SuggestItem{
-			Name: key + `:"` + search.QuoteValue(lbl) + `"`,
+			Name: key + `:"` + coresearch.QuoteValue(lbl) + `"`,
 		})
 	}
 	return rows
@@ -494,7 +494,7 @@ func (s *Server) systemSuggestLevel2(key, valPrefix string) []webui.SuggestItem 
 	case "tagged", "autotagged":
 		labels := s.queryTaggerLabels(valPrefix, 10, key == "autotagged")
 		labels = slices.DeleteFunc(labels, func(l string) bool {
-			return slices.Contains(searchkw.Expansions[key], strings.ToLower(l))
+			return slices.Contains(keys.Expansions[key], strings.ToLower(l))
 		})
 		return append(expansionRows(key, valPrefix), quotedSDLabelRows(key, labels)...)
 	case "name":
@@ -515,14 +515,14 @@ func (s *Server) systemSuggestLevel2(key, valPrefix string) []webui.SuggestItem 
 		}
 		return quotedSDLabelRows("prompt", s.querySDStringField("prompt", "prompt", valPrefix, 10, true))
 	}
-	if _, ok := searchkw.Expansions[key]; ok {
+	if _, ok := keys.Expansions[key]; ok {
 		return expansionRows(key, valPrefix)
 	}
-	if searchkw.IsKeyword(key) {
+	if keys.IsKeyword(key) {
 		return nil
 	}
 	if s.categoryExists(key) {
-		suggestions, _ := search.SuggestTagsWithFilter(s.source(), nil, valPrefix, key, 10)
+		suggestions, _ := coresearch.SuggestTagsWithFilter(s.source(), nil, valPrefix, key, 10)
 		qualifySearchSuggestions(suggestions, key)
 		return tagSuggestItems(suggestions)
 	}
@@ -569,7 +569,7 @@ func alreadyTypedTags(contextTokens []string) map[string]struct{} {
 			continue
 		}
 		if colonIdx := strings.IndexByte(t, ':'); colonIdx > 0 {
-			if searchkw.IsKeyword(strings.ToLower(t[:colonIdx])) {
+			if keys.IsKeyword(strings.ToLower(t[:colonIdx])) {
 				continue
 			}
 		}

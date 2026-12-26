@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 )
 
 func TestOpen_RespellsRowsAGalleryWroteWithARelativeRoot(t *testing.T) {
@@ -20,16 +20,16 @@ func TestOpen_RespellsRowsAGalleryWroteWithARelativeRoot(t *testing.T) {
 		}
 		mustWriteFile(t, rel, pngBytes(t, shade), 0o644)
 	}
-	g := config.Gallery{Name: "rel", GalleryPath: "gallery", DBPath: filepath.Join(dir, "data", "monbooru.db"), ThumbnailsPath: filepath.Join(dir, "data", "thumbnails")}
-	sync := func(cx *Gallery) gallery.SyncResult {
+	g := gallery.GalleryEntry{Name: "rel", GalleryPath: "gallery", DBPath: filepath.Join(dir, "data", "monbooru.db"), ThumbnailsPath: filepath.Join(dir, "data", "thumbnails")}
+	sync := func(cx *gallery.Gallery) files.SyncResult {
 		t.Helper()
-		r, err := cx.Sync(context.Background(), 0, gallery.Naming{}, func(int, int, string) {}, func() {})
+		r, err := cx.Sync(context.Background(), 0, files.Naming{}, func(int, int, string) {}, func() {})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
-	relative, err := Open(g)
+	relative, err := gallery.Open(g)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestOpen_RespellsRowsAGalleryWroteWithARelativeRoot(t *testing.T) {
 	relative.Close()
 
 	g.GalleryPath = filepath.Join(dir, "gallery")
-	cx, err := Open(g)
+	cx, err := gallery.Open(g)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,12 +73,12 @@ func TestOpen_GivesARowLandedUnderARelativeRootItsFolder(t *testing.T) {
 		}
 		mustWriteFile(t, rel, pngBytes(t, shade), 0o644)
 	}
-	g := config.Gallery{Name: "rel", GalleryPath: "gallery", DBPath: filepath.Join(dir, "data", "monbooru.db"), ThumbnailsPath: filepath.Join(dir, "data", "thumbnails")}
-	relative, err := Open(g)
+	g := gallery.GalleryEntry{Name: "rel", GalleryPath: "gallery", DBPath: filepath.Join(dir, "data", "monbooru.db"), ThumbnailsPath: filepath.Join(dir, "data", "thumbnails")}
+	relative, err := gallery.Open(g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := relative.Sync(context.Background(), 0, gallery.Naming{}, func(int, int, string) {}, func() {}); err != nil || r.Added != 2 {
+	if r, err := relative.Sync(context.Background(), 0, files.Naming{}, func(int, int, string) {}, func() {}); err != nil || r.Added != 2 {
 		t.Fatalf("test premise broken: the relative-root sync gave %+v, %v", r, err)
 	}
 
@@ -94,7 +94,7 @@ func TestOpen_GivesARowLandedUnderARelativeRootItsFolder(t *testing.T) {
 	g.GalleryPath = filepath.Join(dir, "gallery")
 	folders := func() map[string]string {
 		t.Helper()
-		cx, err := Open(g)
+		cx, err := gallery.Open(g)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,12 +129,12 @@ func TestOpen_RespellsARelativeRowBesideRowsUnderAnotherRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustWriteFile(t, filepath.Join("gallery", "a.png"), pngBytes(t, 40), 0o644)
-	g := config.Gallery{Name: "rel", GalleryPath: "gallery", DBPath: filepath.Join(dir, "data", "monbooru.db"), ThumbnailsPath: filepath.Join(dir, "data", "thumbnails")}
-	relative, err := Open(g)
+	g := gallery.GalleryEntry{Name: "rel", GalleryPath: "gallery", DBPath: filepath.Join(dir, "data", "monbooru.db"), ThumbnailsPath: filepath.Join(dir, "data", "thumbnails")}
+	relative, err := gallery.Open(g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, err := relative.Sync(context.Background(), 0, gallery.Naming{}, func(int, int, string) {}, func() {}); err != nil || r.Added != 1 {
+	if r, err := relative.Sync(context.Background(), 0, files.Naming{}, func(int, int, string) {}, func() {}); err != nil || r.Added != 1 {
 		t.Fatalf("test premise broken: the relative-root sync gave %+v, %v", r, err)
 	}
 	other := filepath.Join(dir, "elsewhere", "c.png")
@@ -146,7 +146,7 @@ func TestOpen_RespellsARelativeRowBesideRowsUnderAnotherRoot(t *testing.T) {
 	relative.Close()
 
 	g.GalleryPath = filepath.Join(dir, "gallery")
-	cx, err := Open(g)
+	cx, err := gallery.Open(g)
 	if err != nil {
 		t.Fatal(err)
 	}

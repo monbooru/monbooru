@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func TestSettleMessages(t *testing.T) {

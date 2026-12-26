@@ -26,22 +26,24 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/globaltags"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	coreschedule "github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/globaltags"
 	"github.com/monbooru/monbooru/internal/infer"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/metadata"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/schedule"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger"
-	"github.com/monbooru/monbooru/internal/tags"
 	webFS "github.com/monbooru/monbooru/web"
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
@@ -81,7 +83,7 @@ func groupOrdered[T, G any](items []T, skip func(T) bool, key func(T) string, ne
 type tagGroup struct {
 	Name  string
 	Color string
-	Tags  []models.Tag
+	Tags  []tags.Tag
 }
 
 type Server struct {
@@ -97,9 +99,10 @@ type Server struct {
 	syncMu   sync.Mutex // held by syncWorkers, so the last config written is the last applied
 	eventsMu sync.Mutex // held by syncEventTypes, likewise
 
-	set *library.Set
+	set *coregallery.Set
 
-	sched *schedule.Scheduler
+	sched      *coreschedule.Scheduler
+	schedSteps *schedule.Steps
 
 	ml    *monloader.Link
 	tsets taggerSets
@@ -161,11 +164,12 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 	applyRelationsConfig(cfg.Relations)
 	gallery.MetaTagsEnabled.Store(cfg.Gallery.AutoMetaTags)
 
-	if s.set, err = library.OpenSet(setHost{s}, jobManager, cfg.Galleries, cfg.DefaultGallery); err != nil {
+	if s.set, err = coregallery.OpenSet(setHost{s}, jobManager, cfg.Entries(), cfg.DefaultGallery); err != nil {
 		return nil, err
 	}
 	s.syncEventTypes()
-	s.sched = schedule.New(s.set, jobManager, schedHost{s}, s.ml, filepath.Join(filepath.Dir(configPath), "state.toml"), s.Done())
+	s.sched = coreschedule.New(s.set, jobManager, schedHost{s}, filepath.Join(filepath.Dir(configPath), "state.toml"), s.Done())
+	s.schedSteps = schedule.AddSteps(s.sched, s.ml, s.cfgSnapshot)
 
 	if cfg.Server.ThemeColor != "" && !tags.IsValidCategoryColor(cfg.Server.ThemeColor) {
 		logx.Warnf("server.theme_color %q is not a #rgb / #rrggbb colour; the bundled palette is used", cfg.Server.ThemeColor)
@@ -333,11 +337,11 @@ func (s *Server) runMemoryReclaim() {
 
 func (s *Server) activeGallery() string { return s.set.ActiveName() }
 
-func (s *Server) active() *library.Gallery { return s.set.Active() }
+func (s *Server) active() *coregallery.Gallery { return s.set.Active() }
 
 // get answers a member an import or a refused rename closed and could not
 // reopen as it does an unknown name.
-func (s *Server) get(name string) *library.Gallery {
+func (s *Server) get(name string) *coregallery.Gallery {
 	if cx := s.set.Get(name); cx != nil && !cx.Closed() {
 		return cx
 	}
@@ -373,9 +377,9 @@ func (s *Server) StartWatchers() {
 	s.applyGlobalChanges(false)
 }
 
-func (s *Server) background(name string) library.Background {
+func (s *Server) background(name string) coregallery.Background {
 	watch, maxMB := s.watcherSettings()
-	return library.Background{Watch: watch, MaxFileSizeMB: maxMB, Naming: s.ingestNaming(name)}
+	return coregallery.Background{Watch: watch, MaxFileSizeMB: maxMB, Naming: s.ingestNaming(name)}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -726,11 +730,11 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("GET "+api.BooruPrefix, apiRoutes.ServeHTTP)
 }
 
-func (s *Server) allContexts() []*library.Gallery {
-	return slices.DeleteFunc(s.set.All(), (*library.Gallery).Closed)
+func (s *Server) allContexts() []*coregallery.Gallery {
+	return slices.DeleteFunc(s.set.All(), (*coregallery.Gallery).Closed)
 }
 
-func (s *Server) apiResolver(name string) (*library.Gallery, bool) {
+func (s *Server) apiResolver(name string) (*coregallery.Gallery, bool) {
 	if name == "" {
 		cx := s.active()
 		return cx, cx != nil
@@ -782,7 +786,7 @@ type baseData struct {
 	shell.Page
 	Degraded            bool
 	ActiveGallery       string
-	Galleries           []config.Gallery
+	Galleries           []coregallery.GalleryEntry
 	VisibleCount        int
 	InboxCount          int
 	TagCount            int
@@ -998,10 +1002,10 @@ func (s *Server) cfgSnapshot() *config.Config {
 	return s.cfg.Clone()
 }
 
-func (s *Server) galleries() []config.Gallery {
+func (s *Server) galleries() []coregallery.GalleryEntry {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	return slices.Clone(s.cfg.Galleries)
+	return s.cfg.Entries()
 }
 
 var assetVersion = webui.AssetVersion(webFS.FS, webui.Static, shell.Static)
@@ -1036,7 +1040,7 @@ func (s *Server) resolveMangaImage(idStr string) (string, bool) {
 	if fileType != "cbz" {
 		return "", false
 	}
-	if !gallery.NamedInside(cx.GalleryPath, canonPath) {
+	if !files.NamedInside(cx.GalleryPath, canonPath) {
 		return "", false
 	}
 	return canonPath, true
@@ -1097,9 +1101,9 @@ func (s *Server) planMangaPage(
 		http.NotFound(w, r)
 		return "", false
 	}
-	if fileType := models.ExtFileType(page); negotiate && gallery.IsFFmpegStill(fileType) {
+	if fileType := item.ExtFileType(page); negotiate && gallery.IsFFmpegStill(fileType) {
 		w.Header().Add("Vary", "Accept")
-		if !acceptsMediaType(r.Header.Get("Accept"), gallery.MIMEForFileType(fileType)) {
+		if !acceptsMediaType(r.Header.Get("Accept"), item.MIMEForFileType(fileType)) {
 			if view, err := gallery.EnsureMangaPageView(s.thumbnailsPath(), canonPath, id, n); err != nil {
 				logx.Warnf("view copy for page %d of image %s: %v", n, idStr, err)
 			} else {
@@ -1140,7 +1144,7 @@ func (s *Server) planImageBytes(w http.ResponseWriter, r *http.Request, scaled b
 		http.NotFound(w, r)
 		return "", false
 	}
-	if !gallery.NamedInside(cx.GalleryPath, canonPath) {
+	if !files.NamedInside(cx.GalleryPath, canonPath) {
 		http.NotFound(w, r)
 		return "", false
 	}
@@ -1152,7 +1156,7 @@ func (s *Server) planImageBytes(w http.ResponseWriter, r *http.Request, scaled b
 		if negotiated {
 			w.Header().Add("Vary", "Accept")
 		}
-		if past || (negotiated && !acceptsMediaType(r.Header.Get("Accept"), gallery.MIMEForFileType(fileType))) {
+		if past || (negotiated && !acceptsMediaType(r.Header.Get("Accept"), item.MIMEForFileType(fileType))) {
 			rendition, err := gallery.ViewRenditionFor(r.Context(), canonPath, cx.ThumbnailsPath, id, fileType, int(width.Int64), int(height.Int64))
 			switch {
 			case r.Context().Err() != nil:
@@ -1167,10 +1171,10 @@ func (s *Server) planImageBytes(w http.ResponseWriter, r *http.Request, scaled b
 		}
 	}
 	httpx.SetFileETag(w, s.activeGallery()+"-"+idStr, canonPath)
-	if ct := gallery.MIMEForFileType(fileType); ct != "" {
+	if ct := item.MIMEForFileType(fileType); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
-	w.Header().Set("Content-Disposition", gallery.ContentDispositionFor(canonPath))
+	w.Header().Set("Content-Disposition", files.ContentDispositionFor(canonPath))
 	return canonPath, true
 }
 

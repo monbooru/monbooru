@@ -4,17 +4,17 @@ import (
 	"cmp"
 	"net/http"
 
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire/booru"
 )
 
 const ratingCeilingCookieName = "monbooru_rating_ceiling"
 
-func resolveCeiling(r *http.Request, cx *library.Gallery) *Ceiling {
-	return library.NewCeiling(readRatingCookie(r), cx)
+func resolveCeiling(r *http.Request, cx *gallery.Gallery) *Ceiling {
+	return gallery.NewCeiling(readRatingCookie(r), cx)
 }
 
 func forViewer(r *http.Request) *http.Request {

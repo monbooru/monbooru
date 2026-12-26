@@ -79,7 +79,7 @@ func TestScheduledLookupsReachOnlyTheirGalleries(t *testing.T) {
 	if n := countRows(t, srv.get("photos").DB, "image_lookups"); n != 0 {
 		t.Errorf("photos has %d lookup row(s), want none", n)
 	}
-	lines := srv.sched.Status().LookupInfo
+	lines := srv.schedSteps.Status().LookupInfo
 	if len(lines) != 1 || !strings.HasPrefix(lines[0], "[default] PTR lookup") {
 		t.Errorf("status lines = %q, want the default gallery's PTR line alone", lines)
 	}
@@ -112,7 +112,7 @@ func TestScheduledOnlineLookupQueuesOnTheBudgetAndReportsItsLine(t *testing.T) {
 	if len(posted) != 1 || posted[0]["image_id"] != float64(1) || posted[0]["background"] != true || posted[0]["budgeted"] != true {
 		t.Errorf("posted = %v, want image 1 on the background lane and the budget", posted)
 	}
-	lines := srv.sched.Status().LookupInfo
+	lines := srv.schedSteps.Status().LookupInfo
 	if want := []string{"[default] Online lookup: 1 queued on monloader."}; !slices.Equal(lines, want) {
 		t.Errorf("status lines = %q, want %q", lines, want)
 	}
@@ -132,7 +132,7 @@ func TestScheduledLookupSkipLinesNameOnlyTheirGalleries(t *testing.T) {
 
 	srv.sched.RunNow()
 
-	if lines := srv.sched.Status().LookupInfo; len(lines) != 1 || !strings.HasPrefix(lines[0], "[photos] Lookup skipped") {
+	if lines := srv.schedSteps.Status().LookupInfo; len(lines) != 1 || !strings.HasPrefix(lines[0], "[photos] Lookup skipped") {
 		t.Errorf("status lines = %q, want one skip line for photos", lines)
 	}
 }
@@ -144,7 +144,7 @@ func TestLookupPhasesSleepWhileMonloaderIsUnpaired(t *testing.T) {
 	srv.cfgMu.Unlock()
 
 	srv.sched.RunNow()
-	if lines := srv.sched.Status().LookupInfo; len(lines) != 0 {
+	if lines := srv.schedSteps.Status().LookupInfo; len(lines) != 0 {
 		t.Errorf("status lines = %q, want none while unpaired", lines)
 	}
 	wantIn(t, srv.sched.Status().NextRunNote, "every action is off")

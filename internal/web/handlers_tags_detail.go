@@ -10,11 +10,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
@@ -22,16 +21,16 @@ import (
 
 type tagDetailData struct {
 	baseData
-	Tag            *models.Tag
-	Categories     []models.TagCategory
+	Tag            *tags.Tag
+	Categories     []tags.TagCategory
 	IsRating       bool
 	OtherGalleries []string
-	Canonical      *models.Tag
-	Aliases        []models.Tag
-	SameName       []models.Tag
+	Canonical      *tags.Tag
+	Aliases        []tags.Tag
+	SameName       []tags.Tag
 	DistinctFrom   map[int64]bool
-	Implications   []models.Implication
-	ImpliedBy      []models.Implication
+	Implications   []tags.Implication
+	ImpliedBy      []tags.Implication
 	RecentImageIDs []int64
 	NoteBody       string
 	NoteHTML       template.HTML

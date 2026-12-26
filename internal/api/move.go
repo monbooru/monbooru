@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -16,7 +16,7 @@ import (
 
 // refusedPlacement writes the refusal of a folder or a name monbooru
 // cannot use, or of a call that names neither.
-func refusedPlacement(w http.ResponseWriter, g *library.Gallery, p library.Placement, err error) bool {
+func refusedPlacement(w http.ResponseWriter, g *gallery.Gallery, p gallery.Placement, err error) bool {
 	if err == nil {
 		err = p.CheckFolder(g.Boundary())
 	}
@@ -43,8 +43,8 @@ func (h *Handler) moveImage(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
 		return
 	}
-	p, err := library.ParsePlacement(body.Folder, body.Name, false)
-	if refusedPlacement(w, g, p, err) || !h.startJob(w, g, models.JobTypeMove) {
+	p, err := gallery.ParsePlacement(body.Folder, body.Name, false)
+	if refusedPlacement(w, g, p, err) || !h.startJob(w, g, jobs.JobTypeMove) {
 		return
 	}
 	ctx := h.jobs.Context()
@@ -59,7 +59,7 @@ func (h *Handler) moveImage(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"path": path})
 }
 
-func (h *Handler) placeOne(ctx context.Context, g *library.Gallery, p library.Placement, i, total int, id int64) (string, error) {
+func (h *Handler) placeOne(ctx context.Context, g *gallery.Gallery, p gallery.Placement, i, total int, id int64) (string, error) {
 	folder, name, err := g.Destination(ctx, p, i, total, id)
 	if err != nil {
 		return "", err
@@ -90,15 +90,15 @@ func (h *Handler) moveImages(w http.ResponseWriter, r *http.Request) {
 			ids = append(ids, id)
 		}
 	}
-	p, err := library.ParsePlacement(body.Folder, body.Template, true)
-	if refusedPlacement(w, g, p, err) || !imagesExist(w, g, ids) || !h.startJob(w, g, models.JobTypeMove) {
+	p, err := gallery.ParsePlacement(body.Folder, body.Template, true)
+	if refusedPlacement(w, g, p, err) || !imagesExist(w, g, ids) || !h.startJob(w, g, jobs.JobTypeMove) {
 		return
 	}
 	h.goJob(g, func(ctx context.Context) { h.runMove(ctx, g, p, ids) })
 	writeJob(w, "move started")
 }
 
-func (h *Handler) runMove(ctx context.Context, g *library.Gallery, p library.Placement, ids []int64) {
+func (h *Handler) runMove(ctx context.Context, g *gallery.Gallery, p gallery.Placement, ids []int64) {
 	total := len(ids)
 	h.jobs.Update(0, total, "moving…")
 	done, failed := 0, 0

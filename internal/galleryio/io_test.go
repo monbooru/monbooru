@@ -15,14 +15,13 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	corefiles "github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/moncore/logx"
-
-	"github.com/monbooru/monbooru/internal/gallery"
 )
 
 func openIOTestDB(t *testing.T) *db.DB {
@@ -56,7 +55,7 @@ func TestSanitizeImportedAliasChains_DanglingCanonical(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := sanitizeImportedAliasChains(cx); err != nil {
+	if err := galleryio.SanitizeImportedAliasChains(cx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,7 +118,7 @@ func archivesWithADocumentPastOneMiB(t *testing.T, dir string) map[string][]byte
 		t.Fatal(err)
 	}
 	var manifest bytes.Buffer
-	if err := ExportGalleryLightManifest(src, &manifest); err != nil {
+	if err := galleryio.ExportGalleryLightManifest(src, &manifest); err != nil {
 		t.Fatal(err)
 	}
 	manifest.WriteString(strings.Repeat(" ", 1<<20+1))
@@ -139,8 +138,8 @@ func TestApplyImport_AnArchivesOwnDatabaseIsNotHeldToTheMediaCap(t *testing.T) {
 			mustWriteFile(t, path, archive, 0o644)
 			closeDB(t, cx.DB)
 
-			b := gallery.NewBoundary(cx.GalleryPath, nil, nil)
-			if _, err := ApplyImport("zip", path, cx.DBPath, cx.ThumbnailsPath, b, 1, noQuiesce); err != nil {
+			b := corefiles.NewBoundary(cx.GalleryPath, nil, nil)
+			if _, err := galleryio.ApplyImport("zip", path, cx.DBPath, cx.ThumbnailsPath, b, 1, noQuiesce); err != nil {
 				t.Fatalf("ApplyImport: %v", err)
 			}
 			database := reopen(t, cx.DBPath)
@@ -179,12 +178,12 @@ func TestCopyZipEntry_RejectsOversizedEntry(t *testing.T) {
 	entry := zr.File[0]
 
 	var sink bytes.Buffer
-	if err := copyZipEntry(&sink, entry, 1024); err == nil {
+	if err := galleryio.CopyZipEntry(&sink, entry, 1024); err == nil {
 		t.Errorf("expected oversize error for 4 KiB entry against 1 KiB cap")
 	}
 
 	sink.Reset()
-	if err := copyZipEntry(&sink, entry, 0); err != nil {
+	if err := galleryio.CopyZipEntry(&sink, entry, 0); err != nil {
 		t.Errorf("maxBytes=0 should disable the cap, got %v", err)
 	}
 	if sink.Len() != 4096 {
@@ -192,7 +191,7 @@ func TestCopyZipEntry_RejectsOversizedEntry(t *testing.T) {
 	}
 
 	sink.Reset()
-	if err := copyZipEntry(&sink, entry, 8192); err != nil {
+	if err := galleryio.CopyZipEntry(&sink, entry, 8192); err != nil {
 		t.Errorf("entry inside the cap should copy clean, got %v", err)
 	}
 }
@@ -200,7 +199,7 @@ func TestCopyZipEntry_RejectsOversizedEntry(t *testing.T) {
 func TestExportGalleryJSONScopedToAnIDSet(t *testing.T) {
 	cx := openIOTestDB(t)
 	if err := loadExport(t, cx, Export{
-		Version:       ExportVersion,
+		Version:       galleryio.ExportVersion,
 		TagCategories: []tagCategoryRow{{ID: 1, Name: "general", Color: "#888888", IsBuiltin: 1}},
 		Tags: []tagRow{
 			{ID: 1, Name: "kept", CategoryID: 1},
@@ -220,11 +219,11 @@ func TestExportGalleryJSONScopedToAnIDSet(t *testing.T) {
 	}
 
 	var scoped, whole bytes.Buffer
-	handle := gallery.Handle{Name: "t", DB: cx}
-	if err := ExportGalleryJSON(handle, &scoped, []int64{10, 11}); err != nil {
+	handle := corefiles.Handle{Name: "t", DB: cx}
+	if err := galleryio.ExportGalleryJSON(handle, &scoped, []int64{10, 11}); err != nil {
 		t.Fatal(err)
 	}
-	if err := ExportGalleryJSON(handle, &whole, nil); err != nil {
+	if err := galleryio.ExportGalleryJSON(handle, &whole, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -261,14 +260,14 @@ func loadExport(t *testing.T, database *db.DB, exp Export) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return loadExportStream(database, bytes.NewReader(body))
+	return galleryio.LoadExportStream(database, bytes.NewReader(body))
 }
 
 func TestLoadExportStopsAtTheFirstBadRow(t *testing.T) {
 	cx := openIOTestDB(t)
 
 	err := loadExport(t, cx, Export{
-		Version: ExportVersion,
+		Version: galleryio.ExportVersion,
 		Tags: []tagRow{
 			{ID: 7, Name: "first", CategoryID: 1},
 			{ID: 7, Name: "collides", CategoryID: 1},
@@ -294,7 +293,7 @@ func TestLoadExportReportsTheFirstBadRow(t *testing.T) {
 	cx := openIOTestDB(t)
 
 	err := loadExport(t, cx, Export{
-		Version: ExportVersion,
+		Version: galleryio.ExportVersion,
 		Tags: []tagRow{
 			{ID: 7, Name: "first", CategoryID: 1},
 			{ID: 7, Name: "collides", CategoryID: 1},
@@ -314,7 +313,7 @@ func keysMoved(t *testing.T, body []byte, first, last []string) []byte {
 	t.Helper()
 	var keys []string
 	values := map[string]json.RawMessage{}
-	if err := decodeSections(bytes.NewReader(body), func(key string, dec *json.Decoder) error {
+	if err := galleryio.DecodeSections(bytes.NewReader(body), func(key string, dec *json.Decoder) error {
 		var v json.RawMessage
 		keys = append(keys, key)
 		values[key] = v
@@ -388,7 +387,7 @@ func TestImportGalleryJSON_ReadsSectionsInAnyOrder(t *testing.T) {
 	}
 	body := mustExportJSON(t, cx).Bytes()
 	inOrder := openIOTestDB(t)
-	if err := loadExportStream(inOrder, bytes.NewReader(body)); err != nil {
+	if err := galleryio.LoadExportStream(inOrder, bytes.NewReader(body)); err != nil {
 		t.Fatal(err)
 	}
 	if names := tableRows(t, inOrder, "collections"); len(names) != 1 || !strings.Contains(names[0], "set") {
@@ -406,7 +405,7 @@ func TestImportGalleryJSON_ReadsSectionsInAnyOrder(t *testing.T) {
 	moved := keysMoved(t, body,
 		[]string{"image_tags", "image_collections", "image_tag_sources", "image_paths", "image_sources"},
 		[]string{"images", "tags", "tag_categories", "version"})
-	if err := loadExportStream(shuffled, bytes.NewReader(moved)); err != nil {
+	if err := galleryio.LoadExportStream(shuffled, bytes.NewReader(moved)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -431,7 +430,7 @@ func TestImportGalleryJSON_PreV10WithTheVersionLast(t *testing.T) {
 	}
 	cx := openIOTestDB(t)
 
-	if err := loadExportStream(cx, bytes.NewReader(keysMoved(t, body, nil, []string{"version"}))); err != nil {
+	if err := galleryio.LoadExportStream(cx, bytes.NewReader(keysMoved(t, body, nil, []string{"version"}))); err != nil {
 		t.Fatal(err)
 	}
 
@@ -483,7 +482,7 @@ func TestLoadExportCanonicalisesNotRelatedPairs(t *testing.T) {
 	cx := openIOTestDB(t)
 
 	if err := loadExport(t, cx, Export{
-		Version: ExportVersion,
+		Version: galleryio.ExportVersion,
 		Images: []imageRow{
 			{ID: 1, SHA256: "a", CanonicalPath: "a.png", FileType: "image/png"},
 			{ID: 2, SHA256: "b", CanonicalPath: "b.png", FileType: "image/png"},
@@ -533,8 +532,8 @@ func TestApplyImport_AReplaceLeavesANestedGallerysFilesAlone(t *testing.T) {
 	mustWriteFile(t, nested, []byte("the nested gallery's own bytes"), 0o644)
 	closeDB(t, cx.DB)
 
-	b := gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil)
-	leftOut, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce)
+	b := corefiles.NewBoundary(cx.GalleryPath, []corefiles.Fence{{Path: inner, Owner: "H", Kind: corefiles.FenceGallery}}, nil)
+	leftOut, err := galleryio.ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce)
 	if err != nil {
 		t.Fatalf("ApplyImport: %v", err)
 	}
@@ -562,9 +561,9 @@ func TestApplyImport_ALightReplaceFlagsAFileBehindALinkIntoAFence(t *testing.T) 
 	}
 	pic := makeUniquePNG(t, 77)
 	mustWriteFile(t, filepath.Join(other, "x.png"), pic, 0o644)
-	manifestJSON, err := json.Marshal(LightManifest{
-		Version: LightManifestVersion,
-		Images:  []LightManifestImage{{SHA256: sha256OfBytes(t, pic), Path: "lnk/x.png"}},
+	manifestJSON, err := json.Marshal(galleryio.LightManifest{
+		Version: galleryio.LightManifestVersion,
+		Images:  []galleryio.LightManifestImage{{SHA256: sha256OfBytes(t, pic), Path: "lnk/x.png"}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -573,8 +572,8 @@ func TestApplyImport_ALightReplaceFlagsAFileBehindALinkIntoAFence(t *testing.T) 
 	mustWriteFile(t, manifest, manifestJSON, 0o644)
 	closeDB(t, cx.DB)
 
-	b := gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: other, Owner: "other", Kind: gallery.FenceGallery}}, nil)
-	if _, err := ApplyImport("json", manifest, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err != nil {
+	b := corefiles.NewBoundary(cx.GalleryPath, []corefiles.Fence{{Path: other, Owner: "other", Kind: corefiles.FenceGallery}}, nil)
+	if _, err := galleryio.ApplyImport("json", manifest, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err != nil {
 		t.Fatalf("ApplyImport: %v", err)
 	}
 	database := reopen(t, cx.DBPath)
@@ -596,7 +595,7 @@ func TestApplyImport_ALightJSONReplaceHoldsOneRowAtATime(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := bufio.NewWriter(f)
-	fmt.Fprintf(w, `{"version":%d,"images":[`, LightManifestVersion)
+	fmt.Fprintf(w, `{"version":%d,"images":[`, galleryio.LightManifestVersion)
 	tagList := `"` + strings.Repeat("a_rather_long_tag_name_for_the_heap_", 40) + `"`
 	const rows = 12000
 	for i := range rows {
@@ -638,7 +637,7 @@ func TestApplyImport_ALightJSONReplaceHoldsOneRowAtATime(t *testing.T) {
 			}
 		}
 	}()
-	_, err = ApplyImport("json", manifest, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), 0, noQuiesce)
+	_, err = galleryio.ApplyImport("json", manifest, cx.DBPath, cx.ThumbnailsPath, corefiles.NewBoundary(cx.GalleryPath, nil, nil), 0, noQuiesce)
 	close(done)
 	if err != nil {
 		t.Fatalf("ApplyImport: %v", err)
@@ -662,8 +661,8 @@ func TestApplyImport_AReplaceRefusesAFolderAnotherGalleryShares(t *testing.T) {
 	mustWriteFile(t, twins, []byte("the other gallery's file"), 0o644)
 	closeDB(t, cx.DB)
 
-	b := gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: cx.GalleryPath, Owner: "twin", Kind: gallery.FenceGallery}}, nil)
-	if _, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err == nil || !strings.Contains(err.Error(), "indexes the same folder") {
+	b := corefiles.NewBoundary(cx.GalleryPath, []corefiles.Fence{{Path: cx.GalleryPath, Owner: "twin", Kind: corefiles.FenceGallery}}, nil)
+	if _, err := galleryio.ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err == nil || !strings.Contains(err.Error(), "indexes the same folder") {
 		t.Fatalf("ApplyImport err = %v, want a refusal naming the shared folder", err)
 	}
 	if _, err := os.Stat(twins); err != nil {
@@ -698,7 +697,7 @@ func TestApplyImport_ACompatibilityReplaceRebuildsTheGallery(t *testing.T) {
 			mustWriteFile(t, archive, zipOf(t, tc.entries), 0o644)
 			closeDB(t, cx.DB)
 
-			leftOut, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), 0, noQuiesce)
+			leftOut, err := galleryio.ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, corefiles.NewBoundary(cx.GalleryPath, nil, nil), 0, noQuiesce)
 			if err != nil {
 				t.Fatalf("ApplyImport: %v", err)
 			}
@@ -739,8 +738,8 @@ func refusedArchiveLeavesTheGallery(t *testing.T, archive []byte, maxMB int, wan
 	mustWriteFile(t, path, archive, 0o644)
 	closeDB(t, cx.DB)
 
-	b := gallery.NewBoundary(cx.GalleryPath, nil, nil)
-	if _, err := ApplyImport("zip", path, cx.DBPath, cx.ThumbnailsPath, b, maxMB, noQuiesce); err == nil || !strings.Contains(err.Error(), wantErr) {
+	b := corefiles.NewBoundary(cx.GalleryPath, nil, nil)
+	if _, err := galleryio.ApplyImport("zip", path, cx.DBPath, cx.ThumbnailsPath, b, maxMB, noQuiesce); err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Fatalf("err = %v, want %q", err, wantErr)
 	}
 	if _, err := os.Stat(kept); err != nil {
@@ -830,9 +829,9 @@ func TestApplyImport_TwoEntriesNamingOneFileLeaveTheGalleryAsItWas(t *testing.T)
 }
 
 func TestApplyImport_EntriesDifferingInCaseOnAFoldingFilesystemLeaveTheGalleryAsItWas(t *testing.T) {
-	saved := foldsCase
-	foldsCase = func(string) bool { return true }
-	t.Cleanup(func() { foldsCase = saved })
+	saved := galleryio.FoldsCase
+	galleryio.FoldsCase = func(string) bool { return true }
+	t.Cleanup(func() { galleryio.FoldsCase = saved })
 	for _, inner := range replaceInners {
 		for _, tc := range []struct {
 			name    string
@@ -851,7 +850,7 @@ func TestApplyImport_EntriesDifferingInCaseOnAFoldingFilesystemLeaveTheGalleryAs
 
 func TestPlanExtraction_KeepsEntriesDifferingInCaseWhereTheFilesystemTellsThemApart(t *testing.T) {
 	root := t.TempDir()
-	if foldsCase(root) {
+	if galleryio.FoldsCase(root) {
 		t.Skip("this filesystem folds case")
 	}
 	archive := zipOf(t, [][2]string{{"X.png", "one picture"}, {"x.png", "another picture"}})
@@ -859,8 +858,8 @@ func TestPlanExtraction_KeepsEntriesDifferingInCaseWhereTheFilesystemTellsThemAp
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := []translatedFile{{rel: "X.png", file: zr.File[0]}, {rel: "x.png", file: zr.File[1]}}
-	if _, err := planExtraction(gallery.NewBoundary(root, nil, nil), files, 0, noQuiesce); err != nil {
+	files := []galleryio.TranslatedFile{{Rel: "X.png", File: zr.File[0]}, {Rel: "x.png", File: zr.File[1]}}
+	if _, err := galleryio.PlanExtraction(corefiles.NewBoundary(root, nil, nil), files, 0, noQuiesce); err != nil {
 		t.Fatalf("refused two names a case-sensitive folder holds apart: %v", err)
 	}
 	if entries, _ := os.ReadDir(root); len(entries) != 0 {
@@ -884,10 +883,10 @@ func TestApplyImport_AFailureAfterTheWipeStillReconciles(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
-		export func(gallery.Handle, io.Writer) error
+		export func(corefiles.Handle, io.Writer) error
 	}{
-		{"native", func(cx gallery.Handle, w io.Writer) error { return ExportGalleryArchive(cx, "json", w) }},
-		{"light", ExportGalleryLight},
+		{"native", func(cx corefiles.Handle, w io.Writer) error { return galleryio.ExportGalleryArchive(cx, "json", w) }},
+		{"light", galleryio.ExportGalleryLight},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -917,8 +916,8 @@ func TestApplyImport_AFailureAfterTheWipeStillReconciles(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
 
-			b := gallery.NewBoundary(cx.GalleryPath, nil, nil)
-			if _, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err == nil {
+			b := corefiles.NewBoundary(cx.GalleryPath, nil, nil)
+			if _, err := galleryio.ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, b, 0, noQuiesce); err == nil {
 				t.Fatal("an extraction that failed reported success")
 			}
 			database := reopen(t, cx.DBPath)
@@ -951,7 +950,7 @@ func TestLoadThenInstall_AFailedRenameKeepsTheLiveDatabase(t *testing.T) {
 
 	newPath := filepath.Join(dir, "import-1.db")
 
-	err = loadThenInstall(newPath, dbPath, filepath.Join(dir, "thumbnails"), "", noQuiesce.quiesce, func(*db.DB) error {
+	err = galleryio.LoadThenInstall(newPath, dbPath, filepath.Join(dir, "thumbnails"), "", noQuiesce.CheckedQuiesce, func(*db.DB) error {
 		return os.Remove(newPath)
 	})
 	if err == nil {
@@ -995,7 +994,7 @@ func TestRebaseImagePaths_RebasesMoreRowsThanOneChunk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := rebaseImagePaths(database, gallery.NewBoundary(root, nil, nil)); err != nil {
+	if err := galleryio.RebaseImagePaths(database, corefiles.NewBoundary(root, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if got := countRows(t, database, "images WHERE canonical_path = ? || '/f/img-' || (id - 1) || '.png'", root); got != n {
@@ -1028,7 +1027,7 @@ func TestRebaseImagePaths_SlashesAWindowsFolderAndKeepsAPosixBackslash(t *testin
 		t.Fatal(err)
 	}
 
-	if err := rebaseImagePaths(database, gallery.NewBoundary(root, nil, nil)); err != nil {
+	if err := galleryio.RebaseImagePaths(database, corefiles.NewBoundary(root, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	want := map[int64][2]string{
@@ -1069,7 +1068,7 @@ func TestRebaseImagePaths_FlagsAFolderOutsideTheRootMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := rebaseImagePaths(database, gallery.NewBoundary(root, nil, nil)); err != nil {
+	if err := galleryio.RebaseImagePaths(database, corefiles.NewBoundary(root, nil, nil)); err != nil {
 		t.Fatal(err)
 	}
 	if n := countRows(t, database, "images WHERE id = 1 AND is_missing = 1"); n != 1 {
@@ -1093,7 +1092,7 @@ func TestLoadExportKeepsTheCategoryOrderAndOrdersAnOlderDocument(t *testing.T) {
 	}
 
 	current := openIOTestDB(t)
-	if err := loadExport(t, current, Export{Version: ExportVersion, TagCategories: cats}); err != nil {
+	if err := loadExport(t, current, Export{Version: galleryio.ExportVersion, TagCategories: cats}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := order(current), []string{"general", "mine", "artist"}; !slices.Equal(got, want) {
@@ -1115,7 +1114,7 @@ func TestLoadExportRoundTripsEveryTableByteForByte(t *testing.T) {
 	f64 := func(f float64) sql.NullFloat64 { return sql.NullFloat64{Float64: f, Valid: true} }
 	const at = "2024-01-02T03:04:05Z"
 	doc := Export{
-		Version: ExportVersion,
+		Version: galleryio.ExportVersion,
 		TagCategories: []tagCategoryRow{
 			{ID: 1, Name: "general", Color: "#888888", IsBuiltin: 1, Position: 0},
 			{ID: 5, Name: "mycat", Color: "#123456", Position: 1},
@@ -1192,13 +1191,13 @@ func TestLoadExportRoundTripsEveryTableByteForByte(t *testing.T) {
 	if err := loadExport(t, first, doc); err != nil {
 		t.Fatal(err)
 	}
-	want := mustExportJSON(t, gallery.Handle{Name: "g", GalleryPath: "/g", DB: first}).Bytes()
+	want := mustExportJSON(t, corefiles.Handle{Name: "g", GalleryPath: "/g", DB: first}).Bytes()
 
 	second := openIOTestDB(t)
-	if err := loadExportStream(second, bytes.NewReader(want)); err != nil {
+	if err := galleryio.LoadExportStream(second, bytes.NewReader(want)); err != nil {
 		t.Fatal(err)
 	}
-	got := mustExportJSON(t, gallery.Handle{Name: "g", GalleryPath: "/g", DB: second}).Bytes()
+	got := mustExportJSON(t, corefiles.Handle{Name: "g", GalleryPath: "/g", DB: second}).Bytes()
 
 	if !bytes.Equal(got, want) {
 		t.Errorf("re-export differs:\n got %s\nwant %s", got, want)
@@ -1212,10 +1211,10 @@ func TestLoadExportRoundTripsEveryTableByteForByte(t *testing.T) {
 		t.Errorf("export = %+v\nwant the loaded document %+v", exported, doc)
 	}
 	var sections int
-	if err := decodeSections(bytes.NewReader(want), func(key string, dec *json.Decoder) error {
+	if err := galleryio.DecodeSections(bytes.NewReader(want), func(key string, dec *json.Decoder) error {
 		var rows []json.RawMessage
-		if _, ok := tableByKey[key]; !ok {
-			return skipValue(dec)
+		if _, ok := galleryio.TableByKey[key]; !ok {
+			return galleryio.SkipValue(dec)
 		}
 		if err := dec.Decode(&rows); err != nil {
 			return err
@@ -1228,8 +1227,8 @@ func TestLoadExportRoundTripsEveryTableByteForByte(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if sections != len(exportTables) {
-		t.Errorf("document holds %d table sections, want %d", sections, len(exportTables))
+	if sections != len(galleryio.ExportTables) {
+		t.Errorf("document holds %d table sections, want %d", sections, len(galleryio.ExportTables))
 	}
 }
 
@@ -1242,9 +1241,9 @@ func TestFileMissingFlag_ALinkIntoAFencedFolderReadsMissing(t *testing.T) {
 	if err := os.Symlink(filepath.Join(other, "sub"), filepath.Join(root, "link")); err != nil {
 		t.Fatal(err)
 	}
-	b := gallery.NewBoundary(root, []gallery.Fence{{Path: other, Owner: "b", Kind: gallery.FenceGallery}}, nil)
+	b := corefiles.NewBoundary(root, []corefiles.Fence{{Path: other, Owner: "b", Kind: corefiles.FenceGallery}}, nil)
 
-	if got := fileMissingFlag(b, "link", filepath.Join(root, "link", "x.png")); got != 1 {
+	if got := galleryio.FileMissingFlag(b, "link", filepath.Join(root, "link", "x.png")); got != 1 {
 		t.Errorf("fileMissingFlag = %d, want 1 for a file reached through a link into another gallery's folder", got)
 	}
 }
@@ -1252,16 +1251,16 @@ func TestFileMissingFlag_ALinkIntoAFencedFolderReadsMissing(t *testing.T) {
 func TestReplace_AnArchiveTheDiskHasNoRoomForLeavesTheGallery(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	kept := writeImage(t, cx, "kept.png", makePNGBytes(t, 8, 8, 1, 2, 3))
-	old := diskUsage
-	diskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
-	t.Cleanup(func() { diskUsage = old })
+	old := galleryio.DiskUsage
+	galleryio.DiskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
+	t.Cleanup(func() { galleryio.DiskUsage = old })
 	archive := filepath.Join(t.TempDir(), "in.zip")
 	body := zipOf(t, [][2]string{{"tags.json", `{"version":1,"images":[]}`}, {"gallery/new.png", strings.Repeat("x", 1<<20)}})
 	if err := os.WriteFile(archive, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	_, err := ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, cx.Boundary(), 0, ReplaceRun{Quiesce: func() error {
+	_, err := galleryio.ApplyImport("zip", archive, cx.DBPath, cx.ThumbnailsPath, cx.Boundary(), 0, galleryio.ReplaceRun{Quiesce: func() error {
 		t.Error("the gallery was closed for a replace that cannot fit")
 		return nil
 	}})
@@ -1277,34 +1276,14 @@ func TestReplace_AnArchiveTheDiskHasNoRoomForLeavesTheGallery(t *testing.T) {
 func TestReplace_WhatTheWipeFreesCountsAsRoom(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "old.bin"), make([]byte, 2<<20), 0o644)
-	old := diskUsage
-	diskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
-	t.Cleanup(func() { diskUsage = old })
+	old := galleryio.DiskUsage
+	galleryio.DiskUsage = func(string) (uint64, uint64, error) { return 1 << 30, 0, nil }
+	t.Cleanup(func() { galleryio.DiskUsage = old })
 
-	if err := checkRoom(cx.Boundary(), 1<<20); err != nil {
+	if err := galleryio.CheckRoom(cx.Boundary(), 1<<20); err != nil {
 		t.Errorf("1 MiB over a 2 MiB gallery: %v", err)
 	}
-	if err := checkRoom(cx.Boundary(), 3<<20); err == nil {
+	if err := galleryio.CheckRoom(cx.Boundary(), 3<<20); err == nil {
 		t.Error("3 MiB over a 2 MiB gallery on a full disk passed")
-	}
-}
-
-type codedError int
-
-func (e codedError) Error() string { return "coded" }
-func (e codedError) Code() int     { return int(e) }
-
-func TestIsDiskFull(t *testing.T) {
-	if !isDiskFull(fmt.Errorf("insert: %w", codedError(sqliteFull))) {
-		t.Error("a full database file is not read as a full disk")
-	}
-	if isDiskFull(codedError(5)) {
-		t.Error("a busy database is read as a full disk")
-	}
-	if !isDiskFull(fmt.Errorf("write: %w", &os.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC})) {
-		t.Error("a wrapped ENOSPC is not read as a full disk")
-	}
-	if isDiskFull(os.ErrPermission) {
-		t.Error("a refused write is read as a full disk")
 	}
 }

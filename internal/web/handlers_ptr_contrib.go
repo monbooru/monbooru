@@ -8,10 +8,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/monwire/loader"
 )
@@ -26,7 +26,7 @@ func ptrRefuse(w http.ResponseWriter, msg string, code int) {
 	http.Error(w, msg, code)
 }
 
-func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, *models.Tag, bool) {
+func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, *tags.Tag, bool) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return 0, nil, false
@@ -54,7 +54,7 @@ func (s *Server) ptrImageTarget(w http.ResponseWriter, r *http.Request, open fun
 		ptrRefuse(w, refusal, http.StatusConflict)
 		return 0, "", false
 	}
-	sha, fileType, err := gallery.ImageSHAAndType(s.db().Read, id)
+	sha, fileType, err := files.ImageSHAAndType(s.db().Read, id)
 	if err != nil || fileType == models.FileTypeCBZ {
 		ptrRefuse(w, ptrMissText(refusal), http.StatusNotFound)
 		return 0, "", false

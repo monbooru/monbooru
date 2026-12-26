@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
@@ -176,8 +178,8 @@ func TestPageSizeClampsAboveMax(t *testing.T) {
 page_size = 50000
 `)
 	cfg := mustLoad(t, path)
-	if cfg.UI.PageSize != MaxPageSize {
-		t.Errorf("PageSize = %d, want %d (clamped)", cfg.UI.PageSize, MaxPageSize)
+	if cfg.UI.PageSize != gallery.MaxPageSize {
+		t.Errorf("PageSize = %d, want %d (clamped)", cfg.UI.PageSize, gallery.MaxPageSize)
 	}
 }
 
@@ -347,7 +349,7 @@ func TestGalleryRefsFollowARenameAndARemoval(t *testing.T) {
 		{Name: "one", Galleries: []string{"anime"}},
 		{Name: "stale", Galleries: []string{"anime", "art"}},
 	}
-	cfg.Schedule.Galleries = map[string][]string{ActionSyncGallery: {"anime", "stock"}, ActionLookupPTR: {"anime"}}
+	cfg.Schedule.Galleries = map[string][]string{schedule.ActionSyncGallery: {"anime", "stock"}, ActionLookupPTR: {"anime"}}
 	old, oldLists := cfg.Tagger.Taggers[1].Galleries, cfg.Schedule.Galleries
 	check := func(step string, want [][]string, wantLists map[string][]string) {
 		t.Helper()
@@ -366,14 +368,14 @@ func TestGalleryRefsFollowARenameAndARemoval(t *testing.T) {
 
 	cfg.RenameGalleryRefs("anime", "art")
 	check("rename", [][]string{nil, {"art", "stock"}, {"art"}, {"art"}},
-		map[string][]string{ActionSyncGallery: {"art", "stock"}, ActionLookupPTR: {"art"}})
+		map[string][]string{schedule.ActionSyncGallery: {"art", "stock"}, ActionLookupPTR: {"art"}})
 	if !slices.Equal(old, []string{"anime", "stock"}) || !slices.Equal(oldLists[ActionLookupPTR], []string{"anime"}) {
 		t.Errorf("the rename wrote through the lists a snapshot holds: %q, %q", old, oldLists)
 	}
 
 	cfg.DropGalleryRefs("art")
 	check("removal", [][]string{nil, {"stock"}, {}, {}},
-		map[string][]string{ActionSyncGallery: {"stock"}, ActionLookupPTR: {}})
+		map[string][]string{schedule.ActionSyncGallery: {"stock"}, ActionLookupPTR: {}})
 }
 
 func TestScheduleRunsOnFollowsTheSwitchAndTheList(t *testing.T) {
@@ -382,22 +384,22 @@ func TestScheduleRunsOnFollowsTheSwitchAndTheList(t *testing.T) {
 		RemoveOrphans: true,
 		LookupBooru:   true,
 		Galleries: map[string][]string{
-			ActionRemoveOrphans: {"anime"},
-			ActionLookupBooru:   {},
-			ActionLookupPTR:     {"anime"},
+			schedule.ActionRemoveOrphans: {"anime"},
+			ActionLookupBooru:            {},
+			ActionLookupPTR:              {"anime"},
 		},
 	}
 	for _, c := range []struct {
 		action, gallery string
 		want            bool
 	}{
-		{ActionSyncGallery, "anime", true},
-		{ActionSyncGallery, "added-tomorrow", true},
-		{ActionRemoveOrphans, "anime", true},
-		{ActionRemoveOrphans, "photos", false},
+		{schedule.ActionSyncGallery, "anime", true},
+		{schedule.ActionSyncGallery, "added-tomorrow", true},
+		{schedule.ActionRemoveOrphans, "anime", true},
+		{schedule.ActionRemoveOrphans, "photos", false},
 		{ActionLookupBooru, "anime", false},
 		{ActionLookupPTR, "anime", false},
-		{ActionFindRelationPairs, "anime", false},
+		{schedule.ActionFindRelationPairs, "anime", false},
 		{"vacuum", "anime", false},
 	} {
 		if got := sc.RunsOn(c.action, c.gallery); got != c.want {
@@ -493,34 +495,12 @@ gallery_path = "/gallery2"
 
 func TestDerivePaths(t *testing.T) {
 	cfg := Default()
-	db, thumbs := cfg.DerivePaths("stock")
+	db, thumbs := cfg.Paths.DerivePaths("stock")
 	if db != "/data/stock/monbooru.db" {
 		t.Errorf("DerivePaths db = %q", db)
 	}
 	if thumbs != "/data/stock/thumbnails" {
 		t.Errorf("DerivePaths thumbs = %q", thumbs)
-	}
-}
-
-func TestValidateGalleryName(t *testing.T) {
-	t.Parallel()
-	valid := []string{"default", "a", "stock_1", "StockSet-2"}
-	invalid := []string{"", "with space", "weird/slash", "dot.name", "accénté"}
-	for _, n := range valid {
-		t.Run("valid/"+n, func(t *testing.T) {
-			t.Parallel()
-			if err := ValidateGalleryName(n); err != nil {
-				t.Errorf("ValidateGalleryName(%q) = %v, want nil", n, err)
-			}
-		})
-	}
-	for _, n := range invalid {
-		t.Run("invalid/"+n, func(t *testing.T) {
-			t.Parallel()
-			if err := ValidateGalleryName(n); err == nil {
-				t.Errorf("ValidateGalleryName(%q) = nil, want error", n)
-			}
-		})
 	}
 }
 
@@ -937,7 +917,7 @@ func TestLoadWithDefaultsSeedsOnlyAFreshFile(t *testing.T) {
 }
 
 func TestIgnoreDefaultsAndAnEmptyListRoundTrips(t *testing.T) {
-	if got := mustLoad(t, writeConfig(t, baseTOML)).Gallery.Ignore; !slices.Equal(got, defaultIgnore) {
+	if got := mustLoad(t, writeConfig(t, baseTOML)).Gallery.Ignore; !slices.Equal(got, gallery.DefaultIgnore) {
 		t.Errorf("absent ignore = %q, want the default list", got)
 	}
 
@@ -962,18 +942,6 @@ ignore = ["@eaDir", " drafts/ ", "[abc", "*", "*/?", "@EADIR", "", "/wip", "2024
 	want := []string{"@eaDir", "drafts", "/wip", "2024/*/raw"}
 	if got := mustLoad(t, path).Gallery.Ignore; !slices.Equal(got, want) {
 		t.Errorf("ignore = %q, want %q", got, want)
-	}
-}
-
-func TestNormalizeIgnoreNamesTheEntryItRefuses(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"[abc", `"[abc" is not a valid pattern`},
-		{"*", `"*" would leave out every file`},
-		{"/**/", `"/**" would leave out every file`},
-	} {
-		if _, err := NormalizeIgnore([]string{"ok", c.in}); err == nil || err.Error() != c.want {
-			t.Errorf("NormalizeIgnore(%q) = %v, want %q", c.in, err, c.want)
-		}
 	}
 }
 
@@ -1307,14 +1275,6 @@ func TestAGalleryRenameFollowsIntoPluginSettings(t *testing.T) {
 	}
 	if before["where"] != "old" {
 		t.Error("a snapshot's settings were written into")
-	}
-}
-
-func TestANewGalleryCannotTakeThePluginsDataFolder(t *testing.T) {
-	for name, ok := range map[string]bool{"plugin-data": false, "Plugin-Data": false, "plugins": true, "a b": false} {
-		if err := ValidateNewGalleryName(name); (err == nil) != ok {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }
 

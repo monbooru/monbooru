@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func newTag(t *testing.T, env *testEnv, name string) int64 {
@@ -163,7 +163,7 @@ func TestImplication_WithoutPropagateLeavesExistingImages(t *testing.T) {
 func TestImplication_PropagateBehindARunningJobWritesNothing(t *testing.T) {
 	env := newTestEnv(t)
 	parent, child := newTag(t, env, "cat"), newTag(t, env, "animal")
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 
@@ -176,7 +176,7 @@ func TestImplication_PropagateBehindARunningJobWritesNothing(t *testing.T) {
 
 	apiJSON(t, env, "POST", fmt.Sprintf("/api/v1/tags/%d/implications", parent),
 		map[string]any{"implied_id": child}, http.StatusCreated)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	apiJSON(t, env, "DELETE", fmt.Sprintf("/api/v1/tags/%d/implications/%d?propagate=true", parent, child), nil, http.StatusConflict)
@@ -201,7 +201,7 @@ func TestImplication_RefusedPropagateKeepsThePreviousJobState(t *testing.T) {
 	env := newTestEnv(t)
 	parent := newTag(t, env, "cat")
 	m := env.handler.jobs
-	if err := m.Start(models.JobTypeTag); err != nil {
+	if err := m.Start(jobs.JobTypeTag); err != nil {
 		t.Fatal(err)
 	}
 	m.Fail("boom")

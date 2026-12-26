@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
@@ -44,7 +44,7 @@ func (s *Server) startReserved(res *jobs.Reservation, jobType string) bool {
 func (s *Server) goJobWork(jobType string, work func(ctx context.Context)) {
 	cx := s.active()
 	go func(ctx context.Context) {
-		if gallery.SuppressesIngest(jobType) {
+		if files.SuppressesIngest(jobType) {
 			cx.WaitIngests(ctx)
 		}
 		work(ctx)

@@ -5,9 +5,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/monwire/loader"
 )
 
@@ -75,7 +76,7 @@ func ApplyCreateProvenance(database *db.DB, imageID int64, source, postID, url, 
 		return err
 	}
 	if collection != "" {
-		return SetHomeCollection(database, imageID, collection, order)
+		return collections.SetHomeCollection(database, imageID, collection, order)
 	}
 	return nil
 }
@@ -176,7 +177,7 @@ func ResolveTagNames(database *db.DB, tagSvc *tags.Service, rawTags []string, or
 	}
 	seen := map[arrival]bool{}
 	for _, tagName := range rawTags {
-		var tag *models.Tag
+		var tag *tags.Tag
 		catID, bareName, err := ResolveCategoryTag(database, tagName)
 		if err == nil {
 			key := arrival{catID, tags.NormalizeTagName(bareName)}

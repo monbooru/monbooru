@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/fsx"
@@ -25,7 +26,7 @@ type CBZMember struct {
 // rather than dropping it, so the operator hears about it.
 func WriteCollectionCBZ(ctx context.Context, dstPath string, members []CBZMember, title string, progress func(processed, total int, message string)) (pages, skipped int, err error) {
 	for _, m := range members {
-		if ft, _ := models.LookupFileType(m.FileType); !ft.PageImage {
+		if ft, _ := item.LookupFileType(m.FileType); !models.PictureTypeOf(ft).PageImage {
 			return 0, 0, fmt.Errorf("%s has file type %q, which cannot be a cbz page", filepath.Base(m.Path), m.FileType)
 		}
 	}

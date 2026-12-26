@@ -15,8 +15,8 @@
   {{if and (not .Relations.HasAny) (not .Collection)}}
   <p class="field-hint">
     This image has no declared relations.
-    {{if .Image.Phash}}
-      <a href="/?q=phash:{{phashHex .Image.Phash}}~4">Find similar images via phash.</a>
+    {{if .Image.Ext.Phash}}
+      <a href="/?q=phash:{{phashHex .Image.Ext.Phash}}~4">Find similar images via phash.</a>
     {{else}}
       <span class="field-hint">(no phash computed)</span>
       <form hx-post="/relations/phash/{{.Image.ID}}/recompute" hx-swap="none"

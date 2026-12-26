@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
-func twoGalleries(t *testing.T) (*Server, *library.Gallery, *library.Gallery) {
+func twoGalleries(t *testing.T) (*Server, *gallery.Gallery, *gallery.Gallery) {
 	t.Helper()
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
@@ -32,7 +32,7 @@ func settleJobs(t *testing.T, srv *Server) {
 	}
 }
 
-func tagNamed(t *testing.T, g *library.Gallery, name string) int64 {
+func tagNamed(t *testing.T, g *gallery.Gallery, name string) int64 {
 	t.Helper()
 	tag, err := g.TagSvc.GetOrCreateTag(name, g.GeneralCategoryID)
 	if err != nil {
@@ -41,7 +41,7 @@ func tagNamed(t *testing.T, g *library.Gallery, name string) int64 {
 	return tag.ID
 }
 
-func aliasNames(t *testing.T, g *library.Gallery, of string) []string {
+func aliasNames(t *testing.T, g *gallery.Gallery, of string) []string {
 	t.Helper()
 	id := tagNamed(t, g, of)
 	byCanonical, err := g.TagSvc.AliasesForTagIDs([]int64{id})
@@ -56,7 +56,7 @@ func aliasNames(t *testing.T, g *library.Gallery, of string) []string {
 	return names
 }
 
-func isGlobal(t *testing.T, g *library.Gallery, name string) bool {
+func isGlobal(t *testing.T, g *gallery.Gallery, name string) bool {
 	t.Helper()
 	tag, err := g.TagSvc.GetTag(tagNamed(t, g, name))
 	if err != nil {

@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/galleryio"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/moncore/webui"
 )
 

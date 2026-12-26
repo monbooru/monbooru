@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/wiring"
 )
 
 func main() {
+	wiring.Monbooru()
 	if err := run(os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "sql-schema-dump: %v\n", err)
 		os.Exit(1)

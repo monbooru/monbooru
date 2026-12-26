@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/infer"
 	"github.com/monbooru/monbooru/internal/plugins"
@@ -127,7 +128,7 @@ func (s *Server) inferImage(name string, id int64) (path, fileType string, err e
 		return "", "", &refusal{http.StatusBadRequest, "invalid_gallery", "unknown gallery: " + name}
 	}
 	err = cx.DB.Read.QueryRow(`SELECT canonical_path, file_type FROM images WHERE id = ?`, id).Scan(&path, &fileType)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !gallery.NamedInside(cx.GalleryPath, path) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !files.NamedInside(cx.GalleryPath, path) {
 		err = &refusal{http.StatusNotFound, monwire.CodeNotFound, "image not found"}
 	}
 	if err == nil {

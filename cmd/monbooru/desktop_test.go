@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/moncore/desktop"
 )
 
@@ -92,7 +93,7 @@ func TestDesktopSeedLeavesThePortableLayoutAlone(t *testing.T) {
 	if cfg.Log.Level != "info" {
 		t.Errorf("log.level = %q, want info", cfg.Log.Level)
 	}
-	if cfg.Schedule.Mode != config.ScheduleAtTimeCatchup {
+	if cfg.Schedule.Mode != schedule.ScheduleAtTimeCatchup {
 		t.Errorf("schedule.mode = %q, want the catchup mode", cfg.Schedule.Mode)
 	}
 }

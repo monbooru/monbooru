@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/send"
@@ -35,7 +35,7 @@ func (h *Handler) listGalleries(w http.ResponseWriter, r *http.Request) {
 
 // Folders come from the images, so an empty folder on disk is not listed;
 // a send to a folder that does not exist yet still creates it.
-func (h *Handler) folderTree(w http.ResponseWriter, r *http.Request) ([]gallery.FolderNode, bool) {
+func (h *Handler) folderTree(w http.ResponseWriter, r *http.Request) ([]files.FolderNode, bool) {
 	g, ok := h.resolveGallery(w, r)
 	if !ok {
 		return nil, false
@@ -48,7 +48,7 @@ func (h *Handler) folderTree(w http.ResponseWriter, r *http.Request) ([]gallery.
 	return tree, true
 }
 
-func FolderOf(n *gallery.FolderNode) send.Folder {
+func FolderOf(n *files.FolderNode) send.Folder {
 	return send.Folder{Path: n.Path, Name: n.Name, Images: n.Count, Folders: len(n.Children)}
 }
 
@@ -58,7 +58,7 @@ func (h *Handler) listFolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.Trim(r.URL.Query().Get("path"), "/")
-	node := gallery.FindFolder(tree, path)
+	node := files.FindFolder(tree, path)
 	if node == nil {
 		httpx.WriteError(w, http.StatusNotFound, send.CodeFolderNotFound, "folder not found: "+path)
 		return
@@ -79,7 +79,7 @@ func (h *Handler) searchFolders(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	_, limit := httpx.PageParams("", q.Get("limit"), send.FolderSearchLimit, send.FolderSearchMax)
-	found := gallery.SearchFolders(tree, q.Get("q"), limit)
+	found := files.SearchFolders(tree, q.Get("q"), limit)
 	out := make([]send.Folder, len(found))
 	for i, n := range found {
 		out[i] = FolderOf(n)

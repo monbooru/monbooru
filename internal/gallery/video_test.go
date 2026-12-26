@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/desktop"
 )
@@ -274,7 +275,7 @@ func TestEnsureViewRendition_FFmpegStills(t *testing.T) {
 			dir := t.TempDir()
 			src := filepath.Join(dir, tc.name)
 			generateStill(t, src, 640, 360)
-			got, err := EnsureViewRendition(context.Background(), src, filepath.Join(dir, "thumbs"), 1, models.ExtFileType(tc.name), tc.maxDim)
+			got, err := EnsureViewRendition(context.Background(), src, filepath.Join(dir, "thumbs"), 1, item.ExtFileType(tc.name), tc.maxDim)
 			if err != nil {
 				t.Fatalf("EnsureViewRendition: %v", err)
 			}
@@ -366,12 +367,12 @@ func TestIngest_FFmpegStillsPopulateWidthHeight(t *testing.T) {
 			src := filepath.Join(galleryDir, name)
 			generateStill(t, src, 640, 360)
 
-			img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, models.OriginIngest)
-			if want := models.ExtFileType(name); img.FileType != want {
+			img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, item.OriginIngest)
+			if want := item.ExtFileType(name); img.FileType != want {
 				t.Errorf("file_type = %q, want %q", img.FileType, want)
 			}
-			if img.Width == nil || img.Height == nil || *img.Width != 640 || *img.Height != 360 {
-				t.Errorf("width/height = %v/%v, want 640/360", img.Width, img.Height)
+			if models.PictureOf(*img).Width == nil || models.PictureOf(*img).Height == nil || *models.PictureOf(*img).Width != 640 || *models.PictureOf(*img).Height != 360 {
+				t.Errorf("width/height = %v/%v, want 640/360", models.PictureOf(*img).Width, models.PictureOf(*img).Height)
 			}
 			if _, err := os.Stat(ThumbnailPath(env.thumbnailsPath, img.ID)); err != nil {
 				t.Errorf("no thumbnail: %v", err)
@@ -385,9 +386,9 @@ func TestIngest_FFmpegStillIndexedWithoutADecode(t *testing.T) {
 	src := filepath.Join(galleryDir, "broken.avif")
 	mustWriteFile(t, src, append([]byte{0x00, 0x00, 0x00, 0x1C, 'f', 't', 'y', 'p', 'a', 'v', 'i', 'f', 0, 0, 0, 0}, make([]byte, 64)...), 0o644)
 
-	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, models.OriginIngest)
-	if img.FileType != models.FileTypeAVIF || img.Width != nil {
-		t.Errorf("row = %q with width %v, want avif with none", img.FileType, img.Width)
+	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, item.OriginIngest)
+	if img.FileType != models.FileTypeAVIF || models.PictureOf(*img).Width != nil {
+		t.Errorf("row = %q with width %v, want avif with none", img.FileType, models.PictureOf(*img).Width)
 	}
 	if _, err := os.Stat(ThumbnailPath(env.thumbnailsPath, img.ID)); err == nil {
 		t.Error("a thumbnail was written for bytes nothing can decode")
@@ -401,9 +402,9 @@ func TestIngest_CBZWithAnAVIFCover(t *testing.T) {
 		"02.png":  solidPNG(t, 16, 16, [3]uint8{0, 0, 0}),
 	})
 
-	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, models.OriginIngest)
-	if img.Width == nil || img.Height == nil || *img.Width != 640 || *img.Height != 360 {
-		t.Errorf("width/height = %v/%v, want the cover's 640/360", img.Width, img.Height)
+	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, item.OriginIngest)
+	if models.PictureOf(*img).Width == nil || models.PictureOf(*img).Height == nil || *models.PictureOf(*img).Width != 640 || *models.PictureOf(*img).Height != 360 {
+		t.Errorf("width/height = %v/%v, want the cover's 640/360", models.PictureOf(*img).Width, models.PictureOf(*img).Height)
 	}
 	if w, h := imageSize(t, ThumbnailPath(env.thumbnailsPath, img.ID), "jpeg"); w != 300 || h != 169 {
 		t.Errorf("thumbnail = %dx%d, want 300x169", w, h)
@@ -420,9 +421,9 @@ func TestIngest_CBZWithAnUndecodableCover(t *testing.T) {
 		"02.png": solidPNG(t, 16, 16, [3]uint8{0, 0, 0}),
 	})
 
-	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, models.OriginIngest)
-	if img.FileType != models.FileTypeCBZ || img.Width != nil {
-		t.Errorf("row = %q with width %v, want cbz with none", img.FileType, img.Width)
+	img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, cbz, item.OriginIngest)
+	if img.FileType != models.FileTypeCBZ || models.PictureOf(*img).Width != nil {
+		t.Errorf("row = %q with width %v, want cbz with none", img.FileType, models.PictureOf(*img).Width)
 	}
 	if _, err := os.Stat(ThumbnailPath(env.thumbnailsPath, img.ID)); err == nil {
 		t.Error("a thumbnail was written for a cover nothing can decode")
@@ -434,15 +435,15 @@ func TestIngest_VideoPopulatesWidthHeight(t *testing.T) {
 	mp4 := filepath.Join(galleryDir, "clip.mp4")
 	generateTinyMP4(t, mp4)
 
-	img, dup := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, mp4, models.OriginIngest)
+	img, dup := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, mp4, item.OriginIngest)
 	if dup {
 		t.Fatalf("expected non-duplicate")
 	}
-	if img.Width == nil || img.Height == nil {
-		t.Fatalf("expected populated width/height, got width=%v height=%v", img.Width, img.Height)
+	if models.PictureOf(*img).Width == nil || models.PictureOf(*img).Height == nil {
+		t.Fatalf("expected populated width/height, got width=%v height=%v", models.PictureOf(*img).Width, models.PictureOf(*img).Height)
 	}
-	if *img.Width != 32 || *img.Height != 18 {
-		t.Errorf("ingest returned width/height = %d/%d, want 32/18", *img.Width, *img.Height)
+	if *models.PictureOf(*img).Width != 32 || *models.PictureOf(*img).Height != 18 {
+		t.Errorf("ingest returned width/height = %d/%d, want 32/18", *models.PictureOf(*img).Width, *models.PictureOf(*img).Height)
 	}
 
 	var dbW, dbH sql.NullInt64
@@ -485,9 +486,9 @@ func TestIngest_VideoReadsComfyUITags(t *testing.T) {
 			t.Skipf("ffmpeg cannot build the fixture: %v\n%s", err, out)
 		}
 
-		img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, models.OriginIngest)
-		if img.SourceType != models.SourceTypeComfyUI {
-			t.Errorf("%s: source type = %q, want comfyui", tc.name, img.SourceType)
+		img, _ := mustIngest(t, database, env.galleryPath, env.thumbnailsPath, src, item.OriginIngest)
+		if models.PictureOf(*img).SourceType != models.SourceTypeComfyUI {
+			t.Errorf("%s: source type = %q, want comfyui", tc.name, models.PictureOf(*img).SourceType)
 		}
 		var prompt, model, raw string
 		var seed int64

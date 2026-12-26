@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func TestResolveTagNames_ReadsTheSpellingAsTheAddBoxDoes(t *testing.T) {

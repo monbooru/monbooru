@@ -4,7 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
 )
 
 func addSourceRow(t *testing.T, database *db.DB, imageID int64, site, postID, url string) {
@@ -13,7 +14,7 @@ func addSourceRow(t *testing.T, database *db.DB, imageID int64, site, postID, ur
 		imageID, site, postID, url)
 }
 
-func dupTrio(t *testing.T) (database *db.DB, svc *Service, orig, b, c, gid int64) {
+func dupTrio(t *testing.T) (database *db.DB, svc *relations.Service, orig, b, c, gid int64) {
 	t.Helper()
 	database, svc = setupTestDB(t)
 	orig = insertImage(t, database, "src-orig", 10000)
@@ -44,7 +45,7 @@ func TestCopySourcesFromDuplicatesToOriginal(t *testing.T) {
 	addSourceRow(t, database, c, "site_b", "7", "https://b.example/7")
 	addSourceRow(t, database, c, "site_c", "3", "https://c.example/3")
 
-	preview, err := svc.SourcesToCopy(gid)
+	preview, err := SourcesToCopy(svc, gid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,11 +56,11 @@ func TestCopySourcesFromDuplicatesToOriginal(t *testing.T) {
 	if strings.Join(got, " ") != "site_b/7 site_c/3" {
 		t.Errorf("preview = %v, want site_b/7 and site_c/3 (the original's post and url skipped, the shared post once)", got)
 	}
-	if with, _ := svc.GroupsWithSourcesToCopy([]int64{gid}); !with[gid] {
+	if with, _ := GroupsWithSourcesToCopy(svc, []int64{gid}); !with[gid] {
 		t.Error("the group is not offered a copy")
 	}
 
-	added, err := svc.CopySourcesFromDuplicatesToOriginal(gid)
+	added, err := CopySourcesFromDuplicatesToOriginal(svc, gid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +93,10 @@ func TestCopySourcesFromDuplicatesToOriginal(t *testing.T) {
 		}
 	}
 
-	if again, err := svc.CopySourcesFromDuplicatesToOriginal(gid); err != nil || again != 0 {
+	if again, err := CopySourcesFromDuplicatesToOriginal(svc, gid); err != nil || again != 0 {
 		t.Errorf("second run added %d, %v; want 0", again, err)
 	}
-	if with, _ := svc.GroupsWithSourcesToCopy([]int64{gid}); with[gid] {
+	if with, _ := GroupsWithSourcesToCopy(svc, []int64{gid}); with[gid] {
 		t.Error("the group is still offered a copy after it ran")
 	}
 }
@@ -121,7 +122,7 @@ func TestCopySourcesMarksASimilarityMatch(t *testing.T) {
 			mustExec(t, database.Write, `UPDATE images SET md5 = ? WHERE id = ?`, tc.origMD5, orig)
 			addSourceRow(t, database, b, "site_b", "7", "https://b.example/7")
 			mustExec(t, database.Write, `UPDATE image_sources SET md5 = ?, similarity = ? WHERE image_id = ?`, tc.sourceMD5, tc.score, b)
-			if _, err := svc.CopySourcesFromDuplicatesToOriginal(gid); err != nil {
+			if _, err := CopySourcesFromDuplicatesToOriginal(svc, gid); err != nil {
 				t.Fatal(err)
 			}
 			var got float64
@@ -151,14 +152,14 @@ func TestCopySourcesLeavesPTRSources(t *testing.T) {
 			for i, site := range tc.sources {
 				addSourceRow(t, database, b, site, string(rune('1'+i)), "")
 			}
-			with, err := svc.GroupsWithSourcesToCopy([]int64{gid})
+			with, err := GroupsWithSourcesToCopy(svc, []int64{gid})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if with[gid] != (tc.want != "") {
 				t.Errorf("offered a copy = %v, want %v", with[gid], tc.want != "")
 			}
-			if _, err := svc.CopySourcesFromDuplicatesToOriginal(gid); err != nil {
+			if _, err := CopySourcesFromDuplicatesToOriginal(svc, gid); err != nil {
 				t.Fatal(err)
 			}
 			var got []string
@@ -185,7 +186,7 @@ func TestCopySourcesGivesASourcelessOriginalItsPrimary(t *testing.T) {
 	database, svc, orig, b, _, gid := dupTrio(t)
 	addSourceRow(t, database, b, "site_b", "7", "https://b.example/7")
 
-	if _, err := svc.CopySourcesFromDuplicatesToOriginal(gid); err != nil {
+	if _, err := CopySourcesFromDuplicatesToOriginal(svc, gid); err != nil {
 		t.Fatal(err)
 	}
 	var source, url string
@@ -219,7 +220,7 @@ func TestCopySourcesScalesNotesToTheOriginal(t *testing.T) {
 			mustExec(t, database.Write, `INSERT INTO image_annotations (image_id, site, post_id, x, y, w, h, body)
 				VALUES (?, 'site_b', '7', 10, 20, 30, 40, 'pulled')`, b)
 
-			if _, err := svc.CopySourcesFromDuplicatesToOriginal(gid); err != nil {
+			if _, err := CopySourcesFromDuplicatesToOriginal(svc, gid); err != nil {
 				t.Fatal(err)
 			}
 			got := ""

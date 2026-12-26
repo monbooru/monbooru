@@ -15,12 +15,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	corerelations "github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
@@ -43,13 +45,13 @@ func (s *Server) relatedEntriesGet(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	rels, err := relations.LoadImageRelations(cx.DB, id)
+	rels, err := corerelations.LoadImageRelations(cx.DB, id)
 	if err != nil {
 		logx.Warnf("related entries load %d: %v", id, err)
 		http.Error(w, "load relations", http.StatusInternalServerError)
 		return
 	}
-	navs, nErr := gallery.CollectionNavs(cx.DB, id, resolveCeiling(r, cx).RankFilter(), relatedPanelCap)
+	navs, nErr := collections.CollectionNavs(cx.DB, id, resolveCeiling(r, cx).RankFilter(), relatedPanelCap)
 	if nErr != nil {
 		logx.Warnf("collection navs load %d: %v", id, nErr)
 	}
@@ -85,14 +87,14 @@ type collectionTileView struct {
 
 // Every link opens in the collection's own search, placed on the gallery
 // page that holds it, so prev / next then walk the collection.
-func collectionNavViews(navs []gallery.CollectionNav, self int64, pageSize int) []collectionNavView {
+func collectionNavViews(navs []collections.CollectionNav, self int64, pageSize int) []collectionNavView {
 	var views []collectionNavView
 	for _, nav := range navs {
 		if nav.Total < 2 {
 			continue
 		}
 		q := `collection:"` + search.QuoteValue(nav.Name) + `"`
-		selfAt := slices.IndexFunc(nav.Window, func(m gallery.CollectionSample) bool { return m.ID == self })
+		selfAt := slices.IndexFunc(nav.Window, func(m collections.CollectionSample) bool { return m.ID == self })
 		v := collectionNavView{Name: nav.Name, Query: q, Rank: nav.Rank, Total: nav.Total}
 		for i, m := range nav.Window {
 			u := collectionStepURL(m.ID, q, nav.Rank-selfAt+i, pageSize)
@@ -127,7 +129,7 @@ type collectionSibling struct {
 
 const collectionSiblingCap = 200
 
-func loadCollectionSiblings(cx *library.Gallery, imageID int64, ceiling *Ceiling) ([]collectionSibling, error) {
+func loadCollectionSiblings(cx *gallery.Gallery, imageID int64, ceiling *Ceiling) ([]collectionSibling, error) {
 	under, args := "", []any{imageID, imageID}
 	if rank, active := ceiling.RankCeiling(); active {
 		under, args = " AND i.rating_rank <= ?", append(args, rank)
@@ -149,7 +151,7 @@ func loadCollectionSiblings(cx *library.Gallery, imageID int64, ceiling *Ceiling
 		append(args, collectionSiblingCap)...)
 }
 
-func flattenRelationsForPanel(rels *relations.ImageRelations, self int64) []relatedTile {
+func flattenRelationsForPanel(rels *corerelations.ImageRelations, self int64) []relatedTile {
 	var tiles []relatedTile
 	seen := map[int64]bool{self: true}
 	add := func(t relatedTile) {
@@ -206,7 +208,7 @@ func (s *Server) imageRelationsPage(w http.ResponseWriter, r *http.Request) {
 		s.NotFoundHandler(w, r)
 		return
 	}
-	rels, err := relations.LoadImageRelations(cx.DB, id)
+	rels, err := corerelations.LoadImageRelations(cx.DB, id)
 	if err != nil {
 		logx.Warnf("relations page load %d: %v", id, err)
 		http.Error(w, "load relations", http.StatusInternalServerError)
@@ -272,14 +274,14 @@ func reorderSelfFirst(members []int64, self int64) []int64 {
 	return out
 }
 
-func versionChainGensForImage(cx *library.Gallery, imageID int64) ([][]int64, error) {
-	root, err := relations.ChainRoot(cx.DB.Read, "version_edges", "parent_image_id", "child_image_id", imageID)
+func versionChainGensForImage(cx *gallery.Gallery, imageID int64) ([][]int64, error) {
+	root, err := corerelations.ChainRoot(cx.DB.Read, "version_edges", "parent_image_id", "child_image_id", imageID)
 	if err != nil {
 		return nil, err
 	}
 	members := []int64{root}
 	cur := root
-	for i := 0; i < relations.MaxVersionChainDepth; i++ {
+	for i := 0; i < corerelations.MaxVersionChainDepth; i++ {
 		var c int64
 		err := cx.DB.Read.QueryRow(`SELECT child_image_id FROM version_edges WHERE parent_image_id = ?`, cur).Scan(&c)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -301,8 +303,8 @@ func versionChainGensForImage(cx *library.Gallery, imageID int64) ([][]int64, er
 	return gens, nil
 }
 
-func derivativeGraphForImage(cx *library.Gallery, imageID int64) (*derivGraph, error) {
-	members, err := relations.DerivativeComponent(cx.DB.Read, imageID)
+func derivativeGraphForImage(cx *gallery.Gallery, imageID int64) (*derivGraph, error) {
+	members, err := corerelations.DerivativeComponent(cx.DB.Read, imageID)
 	if err != nil || len(members) < 2 {
 		return nil, err
 	}
@@ -318,7 +320,7 @@ func derivativeGraphForImage(cx *library.Gallery, imageID int64) (*derivGraph, e
 	return layOutDerivatives(members, sourcesOf), nil
 }
 
-func collectionWithSelf(siblings []collectionSibling, self models.Image) []collectionSibling {
+func collectionWithSelf(siblings []collectionSibling, self item.Image) []collectionSibling {
 	if len(siblings) == 0 {
 		return siblings
 	}
@@ -369,8 +371,8 @@ func markCollectionCuts(rows []collectionSibling) {
 
 type relationsImagePageData struct {
 	baseData
-	Image                          models.Image
-	Relations                      *relations.ImageRelations
+	Image                          item.Image
+	Relations                      *corerelations.ImageRelations
 	Self                           int64
 	Collection                     []collectionSibling
 	NextOriginalIfOriginalUnlinked int64
@@ -383,7 +385,7 @@ type relationsImagePageData struct {
 	BackQS                         template.URL
 }
 
-func derivativeActionMap(self int64, rels *relations.ImageRelations) map[int64]string {
+func derivativeActionMap(self int64, rels *corerelations.ImageRelations) map[int64]string {
 	m := map[int64]string{self: "this"}
 	for _, s := range rels.DerivativeSources {
 		m[s] = "source"
@@ -394,7 +396,7 @@ func derivativeActionMap(self int64, rels *relations.ImageRelations) map[int64]s
 	return m
 }
 
-func versionActionMap(self int64, rels *relations.ImageRelations) map[int64]string {
+func versionActionMap(self int64, rels *corerelations.ImageRelations) map[int64]string {
 	m := map[int64]string{self: "this"}
 	if rels.VersionParent != nil {
 		m[*rels.VersionParent] = "earlier"
@@ -414,7 +416,7 @@ func (s *Server) recomputePhashPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if _, err := cx.RecomputePhash(r.Context(), id); err != nil {
+	if _, err := library.RecomputePhash(r.Context(), cx, id); err != nil {
 		logx.Warnf("recompute phash %d: %v", id, err)
 		shell.SetFlashHeader(w, "phash recompute failed (is the thumbnail present?)", "err", nil)
 		return
@@ -422,7 +424,7 @@ func (s *Server) recomputePhashPost(w http.ResponseWriter, r *http.Request) {
 	shell.HXDone(w, r, "phash recomputed.", "", "/images/"+strconv.FormatInt(id, 10))
 }
 
-func (s *Server) relationsForm(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
+func (s *Server) relationsForm(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
 	if !shell.ParseFormOK(w, r) {
 		return nil, false
 	}
@@ -460,7 +462,7 @@ func (s *Server) addRelationPost(w http.ResponseWriter, r *http.Request) {
 	} else {
 		err = cx.RelationsSvc.Add(relType, a, b)
 	}
-	if errors.Is(err, relations.ErrUnknownKind) {
+	if errors.Is(err, corerelations.ErrUnknownKind) {
 		shell.FlashStatus(w, http.StatusBadRequest, "Unknown relation type.")
 		return
 	}
@@ -475,25 +477,25 @@ func (s *Server) addRelationPost(w http.ResponseWriter, r *http.Request) {
 type relationRemoveOp struct {
 	field string
 	msg   string
-	run   func(svc *relations.Service, a, b int64) error
+	run   func(svc *corerelations.Service, a, b int64) error
 }
 
 var relationRemoveOps = map[string]relationRemoveOp{
 	"duplicate": {field: "image_id", msg: "Relation removed.",
-		run: func(svc *relations.Service, id, _ int64) error { return svc.RemoveDupMember(id) }},
+		run: func(svc *corerelations.Service, id, _ int64) error { return svc.RemoveDupMember(id) }},
 	"alternate": {field: "image_id", msg: "Relation removed.",
-		run: func(svc *relations.Service, id, _ int64) error { return svc.RemoveAltMember(id) }},
-	"version":     {msg: "Relation removed.", run: (*relations.Service).RemoveVersionEdge},
-	"derivative":  {msg: "Relation removed.", run: (*relations.Service).RemoveDerivativeEdge},
-	"not_related": {msg: "Relation removed.", run: (*relations.Service).RemoveNotRelated},
+		run: func(svc *corerelations.Service, id, _ int64) error { return svc.RemoveAltMember(id) }},
+	"version":     {msg: "Relation removed.", run: (*corerelations.Service).RemoveVersionEdge},
+	"derivative":  {msg: "Relation removed.", run: (*corerelations.Service).RemoveDerivativeEdge},
+	"not_related": {msg: "Relation removed.", run: (*corerelations.Service).RemoveNotRelated},
 	"dissolve-dup": {field: "group_id", msg: "Group dissolved.",
-		run: func(svc *relations.Service, gid, _ int64) error { return svc.DissolveDupGroup(gid) }},
+		run: func(svc *corerelations.Service, gid, _ int64) error { return svc.DissolveDupGroup(gid) }},
 	"dissolve-alt": {field: "group_id", msg: "Group dissolved.",
-		run: func(svc *relations.Service, gid, _ int64) error { return svc.DissolveAltGroup(gid) }},
+		run: func(svc *corerelations.Service, gid, _ int64) error { return svc.DissolveAltGroup(gid) }},
 	"dissolve-version": {field: "root_id", msg: "Version chain dissolved.",
-		run: func(svc *relations.Service, rid, _ int64) error { return svc.DissolveVersionChain(rid) }},
+		run: func(svc *corerelations.Service, rid, _ int64) error { return svc.DissolveVersionChain(rid) }},
 	"dissolve-derivative": {field: "root_id", msg: "Derivative tree dissolved.",
-		run: func(svc *relations.Service, rid, _ int64) error { return svc.DissolveDerivativeTree(rid) }},
+		run: func(svc *corerelations.Service, rid, _ int64) error { return svc.DissolveDerivativeTree(rid) }},
 }
 
 func (s *Server) removeRelationPost(w http.ResponseWriter, r *http.Request) {
@@ -545,7 +547,7 @@ func (s *Server) removeRelationPost(w http.ResponseWriter, r *http.Request) {
 	shell.WriteInlineFlash(w, "ok", msg)
 }
 
-func reviewAgainPost(w http.ResponseWriter, r *http.Request, cx *library.Gallery) {
+func reviewAgainPost(w http.ResponseWriter, r *http.Request, cx *gallery.Gallery) {
 	subkind := r.FormValue("kind")
 	var a, b int64
 	switch subkind {
@@ -622,7 +624,7 @@ func (s *Server) copyTagsToOriginalPreview(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	original, err := relations.GroupOriginal(cx.DB.Read, gid)
+	original, err := corerelations.GroupOriginal(cx.DB.Read, gid)
 	if err != nil {
 		http.NotFound(w, r)
 		return
@@ -826,14 +828,14 @@ func parsePairValue(raw string) (int64, int64, bool) {
 }
 
 func (s *Server) copyTagsToOriginalPost(w http.ResponseWriter, r *http.Request) {
-	s.copyToOriginal(w, r, "tag", (*relations.Service).CopyTagsFromDuplicatesToOriginal)
+	s.copyToOriginal(w, r, "tag", (*corerelations.Service).CopyTagsFromDuplicatesToOriginal)
 }
 
 func (s *Server) copySourcesToOriginalPost(w http.ResponseWriter, r *http.Request) {
-	s.copyToOriginal(w, r, "source", (*relations.Service).CopySourcesFromDuplicatesToOriginal)
+	s.copyToOriginal(w, r, "source", relations.CopySourcesFromDuplicatesToOriginal)
 }
 
-func (s *Server) copyToOriginal(w http.ResponseWriter, r *http.Request, noun string, copyFrom func(*relations.Service, int64) (int, error)) {
+func (s *Server) copyToOriginal(w http.ResponseWriter, r *http.Request, noun string, copyFrom func(*corerelations.Service, int64) (int, error)) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return
@@ -859,12 +861,12 @@ func (s *Server) copySourcesToOriginalPreview(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
-	original, err := relations.GroupOriginal(cx.DB.Read, gid)
+	original, err := corerelations.GroupOriginal(cx.DB.Read, gid)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	sources, err := cx.RelationsSvc.SourcesToCopy(gid)
+	sources, err := relations.SourcesToCopy(cx.RelationsSvc, gid)
 	if err != nil {
 		http.Error(w, "load preview", http.StatusInternalServerError)
 		return
@@ -898,7 +900,7 @@ func parseRelationPair(w http.ResponseWriter, r *http.Request) (int64, int64, bo
 // into the target.
 func writeRelationError(w http.ResponseWriter, err error) {
 	msg := err.Error()
-	if fe := relations.FriendlyErrorFor(err); fe != nil {
+	if fe := corerelations.FriendlyErrorFor(err); fe != nil {
 		msg = fe.Message
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
 	"github.com/monbooru/moncore/apitoken"
@@ -437,7 +437,7 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 	t.Helper()
 	srv := pluginServer(t)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
-	galleries := []*library.Gallery{srv.get(srv.activeGallery()), srv.get("second")}
+	galleries := []*gallery.Gallery{srv.get(srv.activeGallery()), srv.get("second")}
 	for _, cx := range galleries {
 		id, _, _ := seedMergeTarget(t, srv, cx.Name)
 		own, both := tagNamed(t, cx, "low_quality"), tagNamed(t, cx, "kept")
@@ -473,7 +473,7 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 	}
 }
 
-func rowsIn(t *testing.T, cx *library.Gallery, query string, args ...any) int {
+func rowsIn(t *testing.T, cx *gallery.Gallery, query string, args ...any) int {
 	t.Helper()
 	var n int
 	if err := cx.DB.Read.QueryRow(query, args...).Scan(&n); err != nil {

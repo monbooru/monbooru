@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/worker"
 )
@@ -103,7 +105,7 @@ func (r Result) Workers() string {
 // only, all of them sharing the images; nil leaves the choice to the pool. A
 // handle with no thumbnails path extracts pages under the system temp
 // directory.
-func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, only []string, mgr *jobs.Manager) (Result, error) {
+func RunOn(ctx context.Context, h files.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, only []string, mgr *jobs.Manager) (Result, error) {
 	if len(taggers) == 0 {
 		return Result{}, fmt.Errorf("no tagger is enabled or available")
 	}
@@ -571,7 +573,7 @@ func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) 
 				logx.Warnf("tagger: extract page %d of %q: %v", i, canonPath, err)
 				continue
 			}
-			if gallery.IsFFmpegStill(models.ExtFileType(path)) {
+			if gallery.IsFFmpegStill(item.ExtFileType(path)) {
 				frame, err := gallery.RenderStillFrame(path, tempDir, gallery.ViewMaxDim)
 				if err != nil {
 					logx.Warnf("tagger: render page %d of %q: %v", i, canonPath, err)

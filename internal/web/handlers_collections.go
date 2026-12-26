@@ -7,9 +7,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
@@ -28,7 +28,7 @@ const collectionOrderMax = 25 * collectionOrderWindow
 
 type collectionsPageData struct {
 	baseData
-	Collections []gallery.CollectionSummary
+	Collections []collections.CollectionSummary
 	Total       int
 	Page        int
 	TotalPages  int
@@ -52,7 +52,7 @@ func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	ceiling := resolveCeiling(r, s.active()).RankFilter()
 
-	total, err := gallery.CountCollections(s.db(), prefix, ceiling)
+	total, err := collections.CountCollections(s.db(), prefix, ceiling)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -62,7 +62,7 @@ func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 		page = totalPages
 	}
 
-	list, err := gallery.ListCollections(s.db(), prefix, sortStr, collectionsPerPage, (page-1)*collectionsPerPage, ceiling)
+	list, err := collections.ListCollections(s.db(), prefix, sortStr, collectionsPerPage, (page-1)*collectionsPerPage, ceiling)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -71,7 +71,7 @@ func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 	for i := range list {
 		names[i] = list[i].Name
 	}
-	samples, err := gallery.CollectionSamples(s.db(), names, collectionPreviewSamples, ceiling)
+	samples, err := collections.CollectionSamples(s.db(), names, collectionPreviewSamples, ceiling)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -125,7 +125,7 @@ func (s *Server) collectionFindRelationsPost(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	enabled := r.FormValue("enabled") == "1"
-	if err := s.active().Edit(func(d *db.DB) error { return gallery.SetCollectionFindRelations(d, name, enabled) }); err != nil {
+	if err := s.active().Edit(func(d *db.DB) error { return collections.SetCollectionFindRelations(d, name, enabled) }); err != nil {
 		shell.FlashStatus(w, http.StatusInternalServerError, "Could not update the collection.")
 		return
 	}
@@ -155,7 +155,7 @@ func (s *Server) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
 		limit = min(n, collectionOrderMax)
 	}
 	ceiling := resolveCeiling(r, s.active()).RankFilter()
-	members, err := gallery.CollectionMembers(s.db(), name, ceiling, limit+1, 0)
+	members, err := collections.CollectionMembers(s.db(), name, ceiling, limit+1, 0)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -164,7 +164,7 @@ func (s *Server) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
 	if hasMore {
 		members = members[:limit]
 	}
-	ceilingHidden, _ := gallery.CollectionCeilingHidden(s.db(), name, ceiling)
+	ceilingHidden, _ := collections.CollectionCeilingHidden(s.db(), name, ceiling)
 	s.RenderTemplate(w, "partials/collection_order.html", map[string]any{
 		"Name":          name,
 		"Members":       members,
@@ -185,7 +185,7 @@ func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.FormValue("mode") == "filename" {
-		if err := s.active().Edit(func(d *db.DB) error { return gallery.SortCollectionByFilename(d, name) }); err != nil {
+		if err := s.active().Edit(func(d *db.DB) error { return collections.SortCollectionByFilename(d, name) }); err != nil {
 			shell.FlashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
 			return
 		}
@@ -206,13 +206,13 @@ func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, id)
 	}
 	clicked := len(ids)
-	hidden, err := gallery.CollectionHiddenOrderedIDs(s.db(), name, resolveCeiling(r, s.active()).RankFilter())
+	hidden, err := collections.CollectionHiddenOrderedIDs(s.db(), name, resolveCeiling(r, s.active()).RankFilter())
 	if err != nil {
 		shell.FlashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
 		return
 	}
 	ids = append(ids, hidden...)
-	if err := s.active().Edit(func(d *db.DB) error { return gallery.ReorderCollection(d, name, ids) }); err != nil {
+	if err := s.active().Edit(func(d *db.DB) error { return collections.ReorderCollection(d, name, ids) }); err != nil {
 		shell.FlashStatus(w, http.StatusInternalServerError, "Could not reorder the collection.")
 		return
 	}
@@ -220,7 +220,7 @@ func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startCollectionJob(w http.ResponseWriter, name string, run func([]int64)) {
-	ids, err := gallery.CollectionMemberIDs(s.db(), name)
+	ids, err := collections.CollectionMemberIDs(s.db(), name)
 	if err != nil {
 		shell.FlashStatus(w, http.StatusInternalServerError, "Could not read the collection.")
 		return
@@ -229,7 +229,7 @@ func (s *Server) startCollectionJob(w http.ResponseWriter, name string, run func
 		shell.FlashStatus(w, http.StatusBadRequest, "That collection no longer exists.")
 		return
 	}
-	s.startIDsJob(w, models.JobTypeTag, ids, run)
+	s.startIDsJob(w, jobs.JobTypeTag, ids, run)
 }
 
 func (s *Server) dissolveCollectionPost(w http.ResponseWriter, r *http.Request) {

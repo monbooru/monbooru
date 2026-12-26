@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/moncore/apitoken"
 )
 
@@ -124,8 +124,8 @@ func TestPatchCategory_Rename(t *testing.T) {
 func TestPatchCategory_RenameDropsCachedSearches(t *testing.T) {
 	var catID int64
 	var q search.Query
-	var gal *library.Gallery
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
+	var gal *gallery.Gallery
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *gallery.Gallery) {
 		gal = g
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("secret-token"), Scopes: config.AllScopes}}
 		cat, err := g.TagSvc.CreateCategory("oldcat", "#123456")

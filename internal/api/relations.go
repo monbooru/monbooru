@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
 )

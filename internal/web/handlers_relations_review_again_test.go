@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/core/relations"
 )
 
 func insertRawImage(t *testing.T, srv *Server, path, sha string) int64 {

@@ -10,15 +10,18 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
@@ -73,7 +76,7 @@ func (s *Server) batchDelete(w http.ResponseWriter, r *http.Request) {
 		shell.FlashStatus(w, http.StatusInternalServerError, "Could not load the selected images.")
 		return
 	}
-	s.startIDsJob(w, models.JobTypeDelete, known, s.runBulkDelete)
+	s.startIDsJob(w, jobs.JobTypeDelete, known, s.runBulkDelete)
 }
 
 func (s *Server) deleteSearchPost(w http.ResponseWriter, r *http.Request) {
@@ -84,13 +87,13 @@ func (s *Server) deleteSearchPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.startIDsJob(w, models.JobTypeDelete, ids, s.runBulkDelete)
+	s.startIDsJob(w, jobs.JobTypeDelete, ids, s.runBulkDelete)
 }
 
 func (s *Server) runBulkDelete(ids []int64) {
 	total := len(ids)
 	s.jobs.Update(0, total, "deleting…")
-	res, err := s.active().DeleteImages(s.jobs.Context(), ids, library.DeleteOptions{}, func(done, total int) {
+	res, err := s.active().DeleteImages(s.jobs.Context(), ids, coregallery.DeleteOptions{}, func(done, total int) {
 		s.jobs.Update(done, total, "deleting…")
 	})
 	deleted := len(res.Deleted)
@@ -115,7 +118,7 @@ func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
 		raw := r.FormValue("folder")
 		folder = &raw
 	}
-	p, err := library.ParsePlacement(folder, r.FormValue("name"), true)
+	p, err := coregallery.ParsePlacement(folder, r.FormValue("name"), true)
 	if err == nil {
 		err = p.CheckFolder(s.boundary())
 	}
@@ -132,12 +135,12 @@ func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
 	// grid and drop the selection behind the open dialog. It walks the
 	// run's display order, so {n} matches.
 	if r.FormValue("check") == "1" {
-		s.startScopedJob(w, r, "batch-place-check", models.JobTypeCheck, true, func(ids []int64) {
+		s.startScopedJob(w, r, "batch-place-check", jobs.JobTypeCheck, true, func(ids []int64) {
 			s.runBatchPlaceCheck(ids, p)
 		})
 		return
 	}
-	s.startScopedJob(w, r, "batch-place", models.JobTypeMove, true, func(ids []int64) {
+	s.startScopedJob(w, r, "batch-place", jobs.JobTypeMove, true, func(ids []int64) {
 		s.runBatchPlace(ids, p)
 	})
 }
@@ -163,7 +166,7 @@ func (s *Server) perImageLoop(ids []int64, verb, gerund string, op func(i int, i
 	return done, failed, false
 }
 
-func (s *Server) runBatchPlace(ids []int64, p library.Placement) {
+func (s *Server) runBatchPlace(ids []int64, p coregallery.Placement) {
 	total := len(ids)
 	verb, gerund, _ := placeVerbs(p.Folder != nil, p.Renames())
 	cx := s.active()
@@ -194,7 +197,7 @@ type placeTally struct {
 
 func newPlaceTally() *placeTally { return &placeTally{sources: map[string]struct{}{}} }
 
-func (t *placeTally) place(cx *library.Gallery, id int64, folder, name *string) error {
+func (t *placeTally) place(cx *coregallery.Gallery, id int64, folder, name *string) error {
 	res, err := cx.PlaceImage(id, folder, name)
 	if err != nil {
 		return err
@@ -240,7 +243,7 @@ func countEmptiedDirs(dirs map[string]struct{}) int {
 	return n
 }
 
-func (s *Server) runBatchPlaceCheck(ids []int64, p library.Placement) {
+func (s *Server) runBatchPlaceCheck(ids []int64, p coregallery.Placement) {
 	total := len(ids)
 	planned := make(map[string]bool, total)
 	collisions := 0
@@ -249,7 +252,7 @@ func (s *Server) runBatchPlaceCheck(ids []int64, p library.Placement) {
 		if err != nil {
 			return err
 		}
-		_, numbered, err := gallery.PlannedPath(s.db(), s.boundary(), id, folder, name, planned)
+		_, numbered, err := files.PlannedPath(s.db(), s.boundary(), id, folder, name, planned)
 		if err != nil {
 			return err
 		}
@@ -293,7 +296,7 @@ func (s *Server) batchTag(w http.ResponseWriter, r *http.Request) {
 	}
 
 	note := unknownCategoryNote(unknownCats)
-	s.startScopedJob(w, r, "batch-tag", models.JobTypeTag, false, func(ids []int64) {
+	s.startScopedJob(w, r, "batch-tag", jobs.JobTypeTag, false, func(ids []int64) {
 		s.runBatchTag(ids, op, catTags, note)
 	})
 }
@@ -386,7 +389,7 @@ func (s *Server) batchStrip(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.startScopedJob(w, r, "batch-strip", models.JobTypeTag, false, func(ids []int64) {
+	s.startScopedJob(w, r, "batch-strip", jobs.JobTypeTag, false, func(ids []int64) {
 		s.runBatchStrip(ids, mode, filterName)
 	})
 }
@@ -427,14 +430,14 @@ func (s *Server) runBatchStrip(ids []int64, mode, filterName string) {
 }
 
 func (s *Server) batchInbox(w http.ResponseWriter, r *http.Request) {
-	s.startScopedJob(w, r, "batch-inbox", models.JobTypeTag, false, func(ids []int64) {
-		s.runBulkToggle(ids, gallery.FlagInbox, "inbox state", "inbox toggle", "Toggled inbox state")
+	s.startScopedJob(w, r, "batch-inbox", jobs.JobTypeTag, false, func(ids []int64) {
+		s.runBulkToggle(ids, item.FlagInbox, "inbox state", "inbox toggle", "Toggled inbox state")
 	})
 }
 
 func (s *Server) batchFavorite(w http.ResponseWriter, r *http.Request) {
-	s.startScopedJob(w, r, "batch-favorite", models.JobTypeTag, false, func(ids []int64) {
-		s.runBulkToggle(ids, gallery.FlagFavorited, "favorite state", "favorite toggle", "Toggled favorite state")
+	s.startScopedJob(w, r, "batch-favorite", jobs.JobTypeTag, false, func(ids []int64) {
+		s.runBulkToggle(ids, item.FlagFavorited, "favorite state", "favorite toggle", "Toggled favorite state")
 	})
 }
 
@@ -449,7 +452,7 @@ func (s *Server) startScopedJob(w http.ResponseWriter, r *http.Request, scopeLab
 	s.startIDsJob(w, jobType, ids, run, others...)
 }
 
-func (s *Server) runBulkToggle(ids []int64, flag gallery.ImageFlag, progressNoun, cancelNoun, successNoun string) {
+func (s *Server) runBulkToggle(ids []int64, flag item.ImageFlag, progressNoun, cancelNoun, successNoun string) {
 	ctx := s.jobs.Context()
 	const chunkSize = 500
 	total := len(ids)
@@ -478,7 +481,7 @@ func (s *Server) batchCollection(w http.ResponseWriter, r *http.Request) {
 		mode = "add"
 	}
 
-	s.startScopedJob(w, r, "batch-collection", models.JobTypeTag, false, func(ids []int64) {
+	s.startScopedJob(w, r, "batch-collection", jobs.JobTypeTag, false, func(ids []int64) {
 		s.runBatchCollection(ids, collectionVal, mode)
 	})
 }
@@ -497,9 +500,9 @@ func (s *Server) runBatchCollection(ids []int64, label, mode string) {
 	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, chunkSize, verb, func(chunk []int64) error {
 		return cx.Edit(func(d *db.DB) error {
 			if remove {
-				return gallery.RemoveCollectionFromImages(d, chunk, label)
+				return collections.RemoveCollectionFromImages(d, chunk, label)
 			}
-			return gallery.AddCollectionToImages(d, chunk, label)
+			return collections.AddCollectionToImages(d, chunk, label)
 		})
 	})
 	done := fmt.Sprintf("Added %d image%s to collection.", processed, webui.Plural(processed, "", "s"))
@@ -534,7 +537,7 @@ func (s *Server) batchSource(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	s.startScopedJob(w, r, "batch-source", models.JobTypeTag, false, func(ids []int64) {
+	s.startScopedJob(w, r, "batch-source", jobs.JobTypeTag, false, func(ids []int64) {
 		s.runBatchSource(ids, site, url)
 	})
 }
@@ -589,7 +592,7 @@ func (s *Server) batchLookup(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown lookup mode", http.StatusBadRequest)
 		return
 	}
-	s.startScopedJob(w, r, "batch-lookup", models.JobTypeTag, false, func(ids []int64) {
+	s.startScopedJob(w, r, "batch-lookup", jobs.JobTypeTag, false, func(ids []int64) {
 		s.runBatchLookup(opts, on, ids)
 	})
 }
@@ -633,9 +636,9 @@ func (s *Server) runBatchLookup(opts monloader.BatchLookupOpts, on bool, ids []i
 	s.ml.BatchLookup(ctx, cx, opts, ids)
 }
 
-func (s *Server) runBatchSchedule(ctx context.Context, cx *library.Gallery, on bool, ids []int64) {
+func (s *Server) runBatchSchedule(ctx context.Context, cx *coregallery.Gallery, on bool, ids []int64) {
 	processed, cancelled, err := jobs.Chunked(ctx, s.jobs, ids, 500, "setting scheduled lookup", func(chunk []int64) error {
-		return cx.SetScheduledLookup(chunk, []string{loader.LookupBooru, loader.LookupPTR}, on)
+		return library.SetScheduledLookup(cx, chunk, []string{loader.LookupBooru, loader.LookupPTR}, on)
 	})
 	onOff := "off"
 	if on {

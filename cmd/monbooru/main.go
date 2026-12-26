@@ -10,8 +10,9 @@ import (
 	_ "time/tzdata"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	internalweb "github.com/monbooru/monbooru/internal/web"
+	"github.com/monbooru/monbooru/internal/wiring"
 	"github.com/monbooru/moncore/app"
 	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/app/shell"
@@ -19,7 +20,10 @@ import (
 	"github.com/monbooru/monwire"
 )
 
-func main() { app.Run(describe()) }
+func main() {
+	wiring.Monbooru()
+	app.Run(describe())
+}
 
 func describe() *app.App[config.Config] {
 	return &app.App[config.Config]{

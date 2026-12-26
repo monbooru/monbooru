@@ -18,7 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/logx"
 )
 
@@ -26,11 +28,11 @@ type syncEnv struct {
 	galleryPath    string
 	thumbnailsPath string
 	maxFileSizeMB  int
-	naming         Naming
-	fences         []Fence
+	naming         files.Naming
+	fences         []files.Fence
 }
 
-func (e *syncEnv) boundary() *Boundary { return NewBoundary(e.galleryPath, e.fences, nil) }
+func (e *syncEnv) boundary() *files.Boundary { return files.NewBoundary(e.galleryPath, e.fences, nil) }
 
 func setupSyncTest(t *testing.T) (*db.DB, *syncEnv, string) {
 	t.Helper()
@@ -50,9 +52,9 @@ func setupSyncTest(t *testing.T) (*db.DB, *syncEnv, string) {
 	return database, env, galleryDir
 }
 
-func (e *syncEnv) sync(t *testing.T, database *db.DB) SyncResult {
+func (e *syncEnv) sync(t *testing.T, database *db.DB) files.SyncResult {
 	t.Helper()
-	r, err := Sync(context.Background(), boundHandle(database, e.boundary(), e.thumbnailsPath), e.maxFileSizeMB, e.naming, func(int, int, string) {}, nil, nil)
+	r, err := files.Sync(context.Background(), boundHandle(database, e.boundary(), e.thumbnailsPath), e.maxFileSizeMB, e.naming, func(int, int, string) {}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +96,7 @@ func TestSyncSignalsAChangeOnlyWhenRowsChanged(t *testing.T) {
 	signals := 0
 	run := func() {
 		t.Helper()
-		if _, err := Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, func(int, int, string) {}, func() { signals++ }, nil); err != nil {
+		if _, err := files.Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, func(int, int, string) {}, func() { signals++ }, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -141,7 +143,7 @@ func TestIngest_RefusesBytesThatAreNotMedia(t *testing.T) {
 
 	path := filepath.Join(galleryDir, "not_really_a_png.png")
 	mustWriteFile(t, path, []byte("not an image"), 0o644)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err == nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err == nil {
 		t.Fatal("ingest of non-media bytes should fail")
 	}
 	rows := countRows(t, database, "images")
@@ -160,7 +162,7 @@ func TestIngest_RederivesAFileRewrittenInPlace(t *testing.T) {
 
 	_ = os.Remove(path)
 	createTestPNGFileSize(t, galleryDir, "edited.png", 40, 25)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
 		t.Fatalf("re-ingest after the edit: %v", err)
 	}
 
@@ -191,13 +193,13 @@ func TestIngest_AMissingRowRewrittenInPlaceIsShownAgain(t *testing.T) {
 
 	tagID := insertTag(t, database, "back_tag", "general", 1)
 	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, is_implied) VALUES (?, ?, 0, 0)`, rec.ID, tagID)
-	if _, err := SetMissing(database, rec.ID, true); err != nil {
+	if _, err := files.SetMissing(database, rec.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
 	mustRemove(t, path)
 	createTestPNGFileSize(t, galleryDir, "back.png", 40, 25)
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
 		t.Fatalf("ingest of the rewritten file: %v", err)
 	}
 
@@ -332,7 +334,7 @@ func TestIngest_AcceptsMP4BrandedOnlyAsCompatible(t *testing.T) {
 	}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
 	rows := countRows(t, database, "images")
@@ -352,7 +354,7 @@ func TestIngest_ReactivationRestoresUsageCount(t *testing.T) {
 	mustExec(t, database.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, rec.ID)
 	mustExec(t, database.Write, `UPDATE tags SET usage_count = 0 WHERE id = ?`, tagID)
 
-	if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
+	if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, ""); err != nil {
 		t.Fatalf("re-Ingest: %v", err)
 	}
 	if got := tagUsage(t, database, tagID); got != 1 {
@@ -368,12 +370,12 @@ func TestIngest_ReactivatesAnImportPlaceholderWithItsSizeAndDimensions(t *testin
 			path := filepath.Join(galleryDir, name)
 			mustWriteFile(t, path, body, 0o644)
 
-			img, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, "")
+			img, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), path, "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if img.ID != id || img.FileSize != int64(len(body)) || img.Phash == nil {
-				t.Errorf("Ingest = id %d, size %d, phash %v; want id %d, size %d and a phash", img.ID, img.FileSize, img.Phash, id, len(body))
+			if img.ID != id || img.FileSize != int64(len(body)) || models.PictureOf(*img).Phash == nil {
+				t.Errorf("Ingest = id %d, size %d, phash %v; want id %d, size %d and a phash", img.ID, img.FileSize, models.PictureOf(*img).Phash, id, len(body))
 			}
 			checkPlaceholderRead(t, database, env, id, path, body)
 		})
@@ -407,7 +409,7 @@ func TestIngest_PromotesAliasWhenCanonicalGone(t *testing.T) {
 	mustWriteFile(t, newPath, bytes, 0o644)
 	mustRemove(t, oldPath)
 
-	if _, isDup, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), newPath, ""); err != nil {
+	if _, isDup, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), newPath, ""); err != nil {
 		t.Fatalf("re-Ingest: %v", err)
 	} else if isDup {
 		t.Errorf("expected promotion (not isDup) when canonical was gone")
@@ -460,7 +462,7 @@ func TestIngest_AFileRenamedOverAnotherIsAConflict(t *testing.T) {
 				mustRename(t, b, a)
 			}
 
-			if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), a, ""); err == nil {
+			if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), a, ""); err == nil {
 				t.Error("Ingest(a.png) = nil error, want the conflict refused")
 			}
 
@@ -520,7 +522,7 @@ func TestDropDuplicateCopy_KeepsTheRowsOwnFile(t *testing.T) {
 	canonical := createTestPNGFile(t, galleryDir, "kept.png")
 	rec, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, canonical, "")
 
-	DropDuplicateCopy(database, rec.ID, canonical, "test")
+	files.DropDuplicateCopy(database, rec.ID, canonical, "test")
 	if _, err := os.Stat(canonical); err != nil {
 		t.Fatalf("canonical file was unlinked: %v", err)
 	}
@@ -534,7 +536,7 @@ func TestDropDuplicateCopy_KeepsTheRowsOwnFile(t *testing.T) {
 		t.Fatal("expected the copy to ingest as a duplicate")
 	}
 
-	DropDuplicateCopy(database, rec.ID, copyPath, "test")
+	files.DropDuplicateCopy(database, rec.ID, copyPath, "test")
 	if _, err := os.Stat(copyPath); !os.IsNotExist(err) {
 		t.Errorf("duplicate copy survived (err=%v)", err)
 	}
@@ -557,7 +559,7 @@ func TestDropDuplicateCopy_KeepsTheOnlyCopyWhenTheCanonicalIsGone(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	DropDuplicateCopy(database, rec.ID, copyPath, "test")
+	files.DropDuplicateCopy(database, rec.ID, copyPath, "test")
 
 	if _, err := os.Stat(copyPath); err != nil {
 		t.Errorf("the only copy was deleted: %v", err)
@@ -592,7 +594,7 @@ func TestSync_ARewrittenCopyBecomesAnImageOfItsOwn(t *testing.T) {
 	if n := countRows(t, database, "images WHERE sha256 = ? AND canonical_path = ?", sha, original); n != 1 {
 		t.Error("the original's row no longer describes its own file")
 	}
-	if again := env.sync(t, database); again != (SyncResult{}) {
+	if again := env.sync(t, database); again != (files.SyncResult{}) {
 		t.Errorf("the next sync = %+v, want nothing to do", again)
 	}
 }
@@ -610,7 +612,7 @@ func TestSync_ACanonicalAndItsCopyRewrittenAlikeStayOneImage(t *testing.T) {
 	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, id, tagID)
 	createTestPNGFileSize(t, galleryDir, "z.png", 12, 12)
 	mustWriteFile(t, copyPath, mustReadFile(t, canonical), 0o644)
-	sha, err := HashFile(canonical)
+	sha, err := files.HashFile(canonical)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -631,7 +633,7 @@ func TestSync_ACanonicalAndItsCopyRewrittenAlikeStayOneImage(t *testing.T) {
 	if n := countRows(t, database, "image_paths WHERE path = ? AND image_id = ? AND is_canonical = 0", copyPath, id); n != 1 {
 		t.Error("a.png is not recorded as the copy of the rewritten image")
 	}
-	if again := env.sync(t, database); again != (SyncResult{}) {
+	if again := env.sync(t, database); again != (files.SyncResult{}) {
 		t.Errorf("the next sync = %+v, want nothing to do", again)
 	}
 }
@@ -654,10 +656,10 @@ func TestSync_AFileRenamedOverAnotherIsAConflict(t *testing.T) {
 		t.Error("the renamed image's row is not left missing at its own path")
 	}
 	aID := imageIDByPath(t, database, a)
-	if got := RewrittenBy(database.Read, aID); got != bID {
+	if got := files.RewrittenBy(database.Read, aID); got != bID {
 		t.Errorf("RewrittenBy(a) = %d, want %d, whose bytes a.png now holds", got, bID)
 	}
-	if got := RewrittenBy(database.Read, bID); got != 0 {
+	if got := files.RewrittenBy(database.Read, bID); got != 0 {
 		t.Errorf("RewrittenBy(missing b) = %d, want 0", got)
 	}
 }
@@ -707,7 +709,7 @@ func TestSync_AnAliasSplitOffAnEditedCanonicalGetsItsMD5(t *testing.T) {
 
 	env.sync(t, database)
 
-	want, err := Md5File(b)
+	want, err := files.Md5File(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,7 +805,7 @@ func TestSync_ACanonicalBehindALinkIntoAnotherGalleryMovesOntoItsCopy(t *testing
 	copyPath := filepath.Join(galleryDir, "copy.png")
 	mustWriteFile(t, copyPath, mustReadFile(t, filepath.Join(other, "pic.png")), 0o644)
 	env.sync(t, database)
-	env.fences = []Fence{{Path: other, Owner: "other", Kind: FenceGallery}}
+	env.fences = []files.Fence{{Path: other, Owner: "other", Kind: files.FenceGallery}}
 
 	if res := env.sync(t, database); res.Moved != 1 {
 		t.Errorf("result = %+v, want the row moved onto its copy", res)
@@ -811,7 +813,7 @@ func TestSync_ACanonicalBehindALinkIntoAnotherGalleryMovesOntoItsCopy(t *testing
 	if n := countRows(t, database, "images WHERE canonical_path = ? AND is_missing = 0", copyPath); n != 1 {
 		t.Error("the row does not stand on its copy")
 	}
-	if again := env.sync(t, database); again != (SyncResult{}) {
+	if again := env.sync(t, database); again != (files.SyncResult{}) {
 		t.Errorf("the next sync = %+v, want nothing to do", again)
 	}
 }
@@ -826,7 +828,7 @@ func TestSync_DropsACopyBehindALinkIntoAnotherGallery(t *testing.T) {
 	if n := countRows(t, database, "image_paths"); n != 2 {
 		t.Fatalf("image_paths = %d, want the copy recorded", n)
 	}
-	env.fences = []Fence{{Path: other, Owner: "other", Kind: FenceGallery}}
+	env.fences = []files.Fence{{Path: other, Owner: "other", Kind: files.FenceGallery}}
 
 	env.sync(t, database)
 
@@ -863,7 +865,7 @@ func TestSync_RunsPastADanglingLinkOnTheIgnoreList(t *testing.T) {
 	env.sync(t, database)
 	mustRemoveAll(t, elsewhere)
 
-	_, err := Sync(context.Background(), boundHandle(database, NewBoundary(galleryDir, nil, []string{"linked"}), env.thumbnailsPath), env.maxFileSizeMB, Naming{}, func(int, int, string) {}, nil, nil)
+	_, err := files.Sync(context.Background(), boundHandle(database, files.NewBoundary(galleryDir, nil, []string{"linked"}), env.thumbnailsPath), env.maxFileSizeMB, files.Naming{}, func(int, int, string) {}, nil, nil)
 
 	if err != nil {
 		t.Fatalf("a dangling link the gallery ignores stopped the sync: %v", err)
@@ -980,7 +982,7 @@ func TestPruneStaleAliasPaths_KeepsPresentButUnwalked(t *testing.T) {
 	}
 
 	foundPaths := map[string]struct{}{canonical: {}}
-	if err := pruneStaleAliasPaths(context.Background(), database, env.boundary(), foundPaths); err != nil {
+	if err := files.PruneStaleAliasPaths(context.Background(), database, env.boundary(), foundPaths); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1125,12 +1127,12 @@ func TestInPlaceEdit_AFailedThumbnailClearsThePhash(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(thumb, "blocker"), 0o755)
 
 	var reported []*int64
-	sink := PhashSink(func(imageID int64, phash *int64) {
+	sink := files.DerivedSink(func(imageID int64, phash *int64) {
 		if imageID == id {
 			reported = append(reported, phash)
 		}
 	})
-	if _, err := Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, func(int, int, string) {}, nil, sink); err != nil {
+	if _, err := files.Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, func(int, int, string) {}, nil, sink); err != nil {
 		t.Fatal(err)
 	}
 	var after sql.NullInt64
@@ -1388,7 +1390,7 @@ func TestSync_RefusesAnUnreadableRoot(t *testing.T) {
 	env.sync(t, database)
 
 	mustRemoveAll(t, galleryDir)
-	if _, err := Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, Naming{}, func(int, int, string) {}, nil, nil); err == nil {
+	if _, err := files.Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, files.Naming{}, func(int, int, string) {}, nil, nil); err == nil {
 		t.Fatal("sync over a vanished root should fail")
 	}
 
@@ -1410,7 +1412,7 @@ func TestSync_RefusesALinkedFolderThatStoppedResolving(t *testing.T) {
 	}
 
 	mustRemoveAll(t, elsewhere)
-	if _, err := Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, Naming{}, func(int, int, string) {}, nil, nil); err == nil {
+	if _, err := files.Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, files.Naming{}, func(int, int, string) {}, nil, nil); err == nil {
 		t.Fatal("sync behind a link that stopped resolving should fail")
 	}
 	if missing := countRows(t, database, "images WHERE is_missing = 1"); missing != 0 {
@@ -1482,7 +1484,7 @@ func TestSync_ReactivatesAnImportPlaceholderWithItsSizeAndDimensions(t *testing.
 			mustWriteFile(t, path, body, 0o644)
 
 			var stored *int64
-			r, err := Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming,
+			r, err := files.Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming,
 				func(int, int, string) {}, nil, func(imageID int64, phash *int64) {
 					if imageID == id {
 						stored = phash
@@ -1550,7 +1552,7 @@ func TestSync_AMovedImageRecordsTheMtimeOfItsNewPath(t *testing.T) {
 func insertImportPlaceholder(t *testing.T, database *db.DB, galleryDir, name string) ([]byte, int64) {
 	t.Helper()
 	src := createTestPNGFileSize(t, t.TempDir(), name, 12, 9)
-	sha, _, err := hashFileDigests(src)
+	sha, _, err := files.HashFileDigests(src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1583,7 +1585,7 @@ func checkPlaceholderRead(t *testing.T, database *db.DB, env *syncEnv, id int64,
 	if _, err := os.Stat(ThumbnailPath(env.thumbnailsPath, id)); err != nil {
 		t.Errorf("no thumbnail for the restored row: %v", err)
 	}
-	if UnlinkImageFile(NewBoundary(env.galleryPath, nil, nil), path, indexedAt(t, database, path), id) {
+	if files.UnlinkImageFile(files.NewBoundary(env.galleryPath, nil, nil), path, indexedAt(t, database, path), id) {
 		t.Error("the restored file was reported changed since indexing")
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -1608,32 +1610,6 @@ func TestSync_SkipsLargeFile(t *testing.T) {
 	r2 := env.sync(t, database)
 	if r2.Added != 1 {
 		t.Errorf("after raising cap expected 1 new add (big), got %d", r2.Added)
-	}
-}
-
-func TestFolderPath(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		galleryPath string
-		filePath    string
-		want        string
-	}{
-		{"root", "/gallery", "/gallery/image.png", ""},
-		{"nested", "/gallery", "/gallery/2024/jan/x.png", "2024/jan"},
-		{"one level", "/gallery", "/gallery/sub/image.png", "sub"},
-		{"trailing separator on the root", "/gallery/", "/gallery/sub/image.png", "sub"},
-		{"outside the root", "/gallery", "/elsewhere/image.png", ""},
-		{"unset root", "", "/gallery/sub/image.png", ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := FolderPath(tt.galleryPath, tt.filePath)
-			if got != tt.want {
-				t.Errorf("FolderPath(%q, %q) = %q, want %q", tt.galleryPath, tt.filePath, got, tt.want)
-			}
-		})
 	}
 }
 
@@ -1666,11 +1642,11 @@ func TestSync_AFileIngestedDuringTheWalkStaysVisible(t *testing.T) {
 			return
 		}
 		landed = createTestPNGFileSize(t, galleryDir, "pushed.png", 12, 12)
-		if _, _, err := Ingest(testHandle(database, galleryDir, env.thumbnailsPath), landed, ""); err != nil {
+		if _, _, err := files.Ingest(testHandle(database, galleryDir, env.thumbnailsPath), landed, ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	r, err := Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, progress, nil, nil)
+	r, err := files.Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, progress, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1736,15 +1712,15 @@ func TestSync_AFileFinishedAfterTheWalkStoresItsFinalHash(t *testing.T) {
 		}
 	}
 
-	if _, err := Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, progress, nil, nil); err != nil {
+	if _, err := files.Sync(context.Background(), boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, env.naming, progress, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	want, err := HashFile(path)
+	want, err := files.HashFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantMD5, err := Md5File(path)
+	wantMD5, err := files.Md5File(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1832,7 +1808,7 @@ func TestSync_MoveTwinSameSHAKeepsBothPaths(t *testing.T) {
 func TestFolderTree_Empty(t *testing.T) {
 	database, _, _ := setupSyncTest(t)
 
-	nodes, err := FolderTree(database)
+	nodes, err := files.FolderTree(database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1858,7 +1834,7 @@ func TestFolderTree_WithImages(t *testing.T) {
 
 	env.sync(t, database)
 
-	nodes, err := FolderTree(database)
+	nodes, err := files.FolderTree(database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1902,7 +1878,7 @@ func TestFolderTree_RecursiveCount(t *testing.T) {
 
 	env.sync(t, database)
 
-	nodes, err := FolderTree(database)
+	nodes, err := files.FolderTree(database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1910,7 +1886,7 @@ func TestFolderTree_RecursiveCount(t *testing.T) {
 	if root.Count != 2 {
 		t.Errorf("root count = %d, want 2", root.Count)
 	}
-	var parent *FolderNode
+	var parent *files.FolderNode
 	for i := range root.Children {
 		if root.Children[i].Name == "parent" {
 			parent = &root.Children[i]
@@ -1937,7 +1913,7 @@ func TestSync_ContextCanceled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := Sync(ctx, boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, Naming{}, func(int, int, string) {}, nil, nil)
+	_, err := files.Sync(ctx, boundHandle(database, env.boundary(), env.thumbnailsPath), env.maxFileSizeMB, files.Naming{}, func(int, int, string) {}, nil, nil)
 	if err == nil {
 		t.Fatal("Sync with a pre-cancelled ctx should surface the cancellation, got nil err")
 	}
@@ -2010,8 +1986,8 @@ func TestSync_NamesOnlyWhatItIngests(t *testing.T) {
 	createTestPNGFile(t, galleryDir, "first.png")
 	env.sync(t, database)
 
-	tmpl := mustParseNameTemplate(t, "{gallery}-{id}", ScopeUploadName)
-	env.naming = Naming{Name: tmpl, Gallery: "default"}
+	tmpl := mustParseNameTemplate(t, "{gallery}-{id}", files.ScopeUploadName)
+	env.naming = files.Naming{Name: tmpl, Gallery: "default"}
 	createTestPNGFileSize(t, galleryDir, "second.png", 14, 9)
 	result := env.sync(t, database)
 
@@ -2041,9 +2017,9 @@ func TestSync_NamesOnlyWhatItIngests(t *testing.T) {
 	}
 }
 
-func ingestNamingFor(t *testing.T, folder, name string) Naming {
+func ingestNamingFor(t *testing.T, folder, name string) files.Naming {
 	t.Helper()
-	return IngestNaming("default", folder, name)
+	return files.IngestNaming("default", folder, name)
 }
 
 func TestSync_FirstSyncAdoptsAnExistingTreeUntouched(t *testing.T) {
@@ -2327,7 +2303,7 @@ func TestSync_ACanonicalRespelledThroughALinkIsRepointedNotAliased(t *testing.T)
 			if first.Removed != 0 || first.Duplicates != 0 {
 				t.Errorf("first sync after the re-spelling = %+v, want no missing and no alias", first)
 			}
-			if second != (SyncResult{}) {
+			if second != (files.SyncResult{}) {
 				t.Errorf("second sync = %+v, want an idle pass", second)
 			}
 			var canonical string
@@ -2373,7 +2349,7 @@ func TestSync_LeavesANestedGallerysFolderOut(t *testing.T) {
 		t.Fatalf("Added = %d, want 2", got)
 	}
 
-	env.fences = []Fence{{Path: inner, Owner: "H", Kind: FenceGallery}}
+	env.fences = []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}
 	r := env.sync(t, database)
 	if r.Removed != 1 || r.Excluded != 1 {
 		t.Fatalf("Removed = %d, Excluded = %d, want 1 and 1", r.Removed, r.Excluded)
@@ -2400,7 +2376,7 @@ func TestSync_MovesOntoACopyWhenTheCanonicalIsFencedOff(t *testing.T) {
 	copyPath := createTestPNGFile(t, galleryDir, "copy.png")
 	env.sync(t, database)
 
-	env.fences = []Fence{{Path: inner, Owner: "H", Kind: FenceGallery}}
+	env.fences = []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}
 	if r := env.sync(t, database); r.Removed != 0 {
 		t.Fatalf("Removed = %d, want 0", r.Removed)
 	}
@@ -2428,7 +2404,7 @@ func TestSync_DropsACopyPathInAFencedFolder(t *testing.T) {
 		t.Fatalf("%d copy path(s) recorded, want 1", n)
 	}
 
-	env.fences = []Fence{{Path: wall, Owner: "wall", Kind: FenceGallery}}
+	env.fences = []files.Fence{{Path: wall, Owner: "wall", Kind: files.FenceGallery}}
 	env.sync(t, database)
 	if n := countRows(t, database, "image_paths WHERE is_canonical = 0"); n != 0 {
 		t.Errorf("%d copy path(s) left in the fenced folder, want 0", n)

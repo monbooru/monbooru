@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/moncore/logx"
 )
@@ -15,7 +15,7 @@ import (
 const lookupGrace = 6 * time.Hour
 
 // Only logs a history failure: the job is already queued on monloader.
-func (l *Link) EnqueueLookup(ctx context.Context, cx *library.Gallery, imageID int64, backend, md5, sha256 string, background, budgeted bool) error {
+func (l *Link) EnqueueLookup(ctx context.Context, cx *gallery.Gallery, imageID int64, backend, md5, sha256 string, background, budgeted bool) error {
 	jobID, err := l.enqueueHashLookup(ctx, imageID, cx.Name, backend, md5, sha256, background, budgeted)
 	if err != nil {
 		return err
@@ -30,7 +30,7 @@ func (l *Link) EnqueueLookup(ctx context.Context, cx *library.Gallery, imageID i
 
 // Never from a render path: a monloader round trip there would spend the
 // page's latency budget on a link that may be down.
-func (l *Link) reconcileLookups(ctx context.Context, cx *library.Gallery) (resolved, inconclusive int) {
+func (l *Link) reconcileLookups(ctx context.Context, cx *gallery.Gallery) (resolved, inconclusive int) {
 	waiting, err := lookup.Waiting(cx.DB, time.Now().Add(-lookupGrace))
 	if err != nil {
 		logx.Warnf("lookup reconcile %q: %v", cx.Name, err)
@@ -59,7 +59,7 @@ func (l *Link) reconcileLookups(ctx context.Context, cx *library.Gallery) (resol
 	return resolved, inconclusive
 }
 
-func (l *Link) ReconcileAll(galleries []*library.Gallery) {
+func (l *Link) ReconcileAll(galleries []*gallery.Gallery) {
 	if !l.Usable() {
 		return
 	}

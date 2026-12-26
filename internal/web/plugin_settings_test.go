@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/plugins/plugintest"
 )
 
@@ -151,7 +151,7 @@ func TestASettingIsRefusedByItsName(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(cx.GalleryPath, "sub"), 0o755)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
 	id := seedImage(t, srv, "one.png", 4, 4)
-	if err := gallery.AddCollectionMembership(cx.DB, id, "Pages", nil); err != nil {
+	if err := collections.AddCollectionMembership(cx.DB, id, "Pages", nil); err != nil {
 		t.Fatal(err)
 	}
 	name := srv.activeGallery()

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/gallery"
 )
 
 func portableDir(t *testing.T, marker string) (dir, path string) {
@@ -103,7 +105,7 @@ func TestPortableSaveKeepsThePathsUnderTheFolderRelative(t *testing.T) {
 		t.Fatalf("LoadPortable: %v", err)
 	}
 	outside := filepath.Join(t.TempDir(), "archive")
-	cfg.Galleries = append(cfg.Galleries, Gallery{Name: "stock", GalleryPath: outside})
+	cfg.Galleries = append(cfg.Galleries, Gallery{GalleryEntry: gallery.GalleryEntry{Name: "stock", GalleryPath: outside}})
 	if err := Save(cfg, path); err != nil {
 		t.Fatalf("Save: %v", err)
 	}

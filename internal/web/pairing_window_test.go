@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/link"

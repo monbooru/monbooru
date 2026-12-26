@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
@@ -15,7 +15,7 @@ import (
 
 func scopedRequest(t *testing.T, scopes []string, method, target, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *gallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{
 			ID: "scoped", Name: "scoped", TokenHash: apitoken.Hash("scoped-token"), Scopes: scopes,
 		}}
@@ -53,7 +53,7 @@ func TestBearerAuthEnforcesEachScopeArm(t *testing.T) {
 }
 
 func TestAuthHandsTheHandlerItsToken(t *testing.T) {
-	h := newBareHandler(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	h := newBareHandler(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{
 			{ID: "own", Name: "own", TokenHash: apitoken.Hash("own-token"), Scopes: []string{monwire.ScopeRead}},
 			{ID: "peer", Name: "simple-edit (paired)", TokenHash: apitoken.Hash("peer-token"), Scopes: []string{monwire.ScopeRead}, Paired: "simple-edit"},

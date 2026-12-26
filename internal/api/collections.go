@@ -7,10 +7,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire"
@@ -32,11 +33,11 @@ func (h *Handler) listCollections(w http.ResponseWriter, r *http.Request) {
 	filter := q.Get("q")
 	offset, limit := parsePage(r, 100, 500)
 
-	total, err := gallery.CountCollections(g.DB, filter, gallery.RankCeiling{})
+	total, err := collections.CountCollections(g.DB, filter, item.RankCeiling{})
 	if serverError(w, err) {
 		return
 	}
-	list, err := gallery.ListCollections(g.DB, filter, q.Get("sort"), limit, offset, gallery.RankCeiling{})
+	list, err := collections.ListCollections(g.DB, filter, q.Get("sort"), limit, offset, item.RankCeiling{})
 	if serverError(w, err) {
 		return
 	}
@@ -47,13 +48,13 @@ func (h *Handler) listCollections(w http.ResponseWriter, r *http.Request) {
 	writePage(w, offset/limit+1, limit, total, results)
 }
 
-func (h *Handler) galleryAndCollection(w http.ResponseWriter, r *http.Request) (*library.Gallery, gallery.CollectionSummary, bool) {
+func (h *Handler) galleryAndCollection(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, collections.CollectionSummary, bool) {
 	g, id, ok := h.galleryAndID(w, r)
 	if !ok {
-		return nil, gallery.CollectionSummary{}, false
+		return nil, collections.CollectionSummary{}, false
 	}
-	c, err := gallery.CollectionByID(g.DB, id)
-	if errors.Is(err, gallery.ErrNoCollection) {
+	c, err := collections.CollectionByID(g.DB, id)
+	if errors.Is(err, collections.ErrNoCollection) {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, err.Error())
 		return nil, c, false
 	}
@@ -111,11 +112,11 @@ func (h *Handler) deleteCollection(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) collectionJob(w http.ResponseWriter, g *library.Gallery, name, started string, run func(ctx context.Context, ids []int64)) {
-	if !h.startJob(w, g, models.JobTypeTag) {
+func (h *Handler) collectionJob(w http.ResponseWriter, g *gallery.Gallery, name, started string, run func(ctx context.Context, ids []int64)) {
+	if !h.startJob(w, g, jobs.JobTypeTag) {
 		return
 	}
-	ids, err := gallery.CollectionMemberIDs(g.DB, name)
+	ids, err := collections.CollectionMemberIDs(g.DB, name)
 	if err != nil {
 		h.jobs.Fail(err.Error())
 		serverError(w, err)
@@ -156,9 +157,9 @@ func (h *Handler) addCollectionImages(w http.ResponseWriter, r *http.Request) {
 	}
 	if serverError(w, g.Edit(func(d *db.DB) error {
 		if body.Position != nil {
-			return gallery.PlaceInCollection(d, body.IDs, c.Name, *body.Position)
+			return collections.PlaceInCollection(d, body.IDs, c.Name, *body.Position)
 		}
-		return gallery.AddCollectionToImages(d, body.IDs, c.Name)
+		return collections.AddCollectionToImages(d, body.IDs, c.Name)
 	})) {
 		return
 	}
@@ -176,7 +177,7 @@ func (h *Handler) removeCollectionImages(w http.ResponseWriter, r *http.Request)
 	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) || !checkBatchIDs(w, body.IDs) {
 		return
 	}
-	if serverError(w, g.Edit(func(d *db.DB) error { return gallery.RemoveCollectionFromImages(d, body.IDs, c.Name) })) {
+	if serverError(w, g.Edit(func(d *db.DB) error { return collections.RemoveCollectionFromImages(d, body.IDs, c.Name) })) {
 		return
 	}
 	writeCollectionCount(w, g, c)
@@ -197,16 +198,16 @@ func (h *Handler) orderCollection(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "ids is required")
 		return
 	}
-	if serverError(w, g.Edit(func(d *db.DB) error { return gallery.ReorderCollection(d, c.Name, body.IDs) })) {
+	if serverError(w, g.Edit(func(d *db.DB) error { return collections.ReorderCollection(d, c.Name, body.IDs) })) {
 		return
 	}
 	writeCollectionCount(w, g, c)
 }
 
 // A collection whose last member just left answers count 0 under its old id.
-func writeCollectionCount(w http.ResponseWriter, g *library.Gallery, c gallery.CollectionSummary) {
-	now, err := gallery.CollectionByID(g.DB, c.ID)
-	if err != nil && !errors.Is(err, gallery.ErrNoCollection) {
+func writeCollectionCount(w http.ResponseWriter, g *gallery.Gallery, c collections.CollectionSummary) {
+	now, err := collections.CollectionByID(g.DB, c.ID)
+	if err != nil && !errors.Is(err, collections.ErrNoCollection) {
 		serverError(w, err)
 		return
 	}

@@ -5,23 +5,25 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
-func seedCollection(t *testing.T, cx *Gallery, name string, n int) (ids []int64, collection int64) {
+func seedCollection(t *testing.T, cx *gallery.Gallery, name string, n int) (ids []int64, collection int64) {
 	t.Helper()
 	for i := range n {
 		file := fmt.Sprintf("%s%d.png", name, i)
 		ids = append(ids, seedRow(t, cx, file, []byte(file), false))
 	}
-	if err := gallery.AddCollectionToImages(cx.DB, ids, name); err != nil {
+	if err := collections.AddCollectionToImages(cx.DB, ids, name); err != nil {
 		t.Fatal(err)
 	}
 	return ids, collectionID(t, cx, name)
 }
 
-func collectionID(t *testing.T, cx *Gallery, name string) int64 {
+func collectionID(t *testing.T, cx *gallery.Gallery, name string) int64 {
 	t.Helper()
 	var id int64
 	if err := cx.DB.Read.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM collections WHERE name = ?`, name).Scan(&id); err != nil {
@@ -46,7 +48,7 @@ func TestRenameCollection_KeepsTheID(t *testing.T) {
 	if _, _, err := cx.RenameCollection(context.Background(), nil, ids, "New", "NEW"); err != nil {
 		t.Fatal(err)
 	}
-	list, err := gallery.ListCollections(cx.DB, "", "", 10, 0, gallery.RankCeiling{})
+	list, err := collections.ListCollections(cx.DB, "", "", 10, 0, item.RankCeiling{})
 	if err != nil || len(list) != 1 || list[0].ID != id || list[0].Name != "NEW" || list[0].Count != 3 {
 		t.Errorf("after a recase the list = %+v, %v", list, err)
 	}
@@ -66,7 +68,7 @@ func TestRenameCollection_AMergeKeepsTheTargetsID(t *testing.T) {
 
 func TestRenameCollection_ACancelSplits(t *testing.T) {
 	cx := openTestGallery(t)
-	ids, id := seedCollection(t, cx, "Old", collectionChunk+1)
+	ids, id := seedCollection(t, cx, "Old", gallery.CollectionChunk+1)
 
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -78,7 +80,7 @@ func TestRenameCollection_ACancelSplits(t *testing.T) {
 	}
 
 	half := &afterFirstChunk{Context: context.Background()}
-	if n, cancelled, err := cx.RenameCollection(half, jobs.NewManager(), ids, "Old", "New"); n != collectionChunk || !cancelled || err != nil {
+	if n, cancelled, err := cx.RenameCollection(half, jobs.NewManager(), ids, "Old", "New"); n != gallery.CollectionChunk || !cancelled || err != nil {
 		t.Fatalf("rename = %d, %v, %v", n, cancelled, err)
 	}
 	if got := collectionID(t, cx, "New"); got != id {

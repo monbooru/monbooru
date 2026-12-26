@@ -3,6 +3,8 @@ package relations
 import (
 	"slices"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/relations"
 )
 
 func TestLoadImageRelationsIncludesSelf(t *testing.T) {
@@ -14,7 +16,7 @@ func TestLoadImageRelationsIncludesSelf(t *testing.T) {
 	altB := insertImage(t, database, "altB", 100)
 	mustAddAlternate(t, svc, altA, altB)
 
-	rels, err := LoadImageRelations(database, altA)
+	rels, err := relations.LoadImageRelations(database, altA)
 	if err != nil {
 		t.Fatalf("LoadImageRelations(altA): %v", err)
 	}
@@ -22,7 +24,7 @@ func TestLoadImageRelationsIncludesSelf(t *testing.T) {
 		t.Fatalf("AltGroupMembers = %v, want self %d and peer %d", rels.AltGroupMembers, altA, altB)
 	}
 
-	relsDup, err := LoadImageRelations(database, dupA)
+	relsDup, err := relations.LoadImageRelations(database, dupA)
 	if err != nil {
 		t.Fatalf("LoadImageRelations(dupA): %v", err)
 	}
@@ -63,7 +65,7 @@ func TestCommonDerivativeAncestor(t *testing.T) {
 		{"different trees", sibA, loner, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok, err := CommonDerivativeAncestor(database, tc.a, tc.b)
+			got, ok, err := relations.CommonDerivativeAncestor(database, tc.a, tc.b)
 			if err != nil {
 				t.Fatalf("CommonDerivativeAncestor: %v", err)
 			}

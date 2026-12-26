@@ -6,9 +6,8 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/tagname"
@@ -93,13 +92,13 @@ func (h *Handler) resolveTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i, ids := range implied {
-		names := make([]*models.Tag, 0, len(ids))
+		names := make([]*tags.Tag, 0, len(ids))
 		for _, id := range ids {
 			if t := byID[id]; t != nil {
 				names = append(names, t)
 			}
 		}
-		slices.SortFunc(names, func(a, b *models.Tag) int { return cmp.Compare(a.Name, b.Name) })
+		slices.SortFunc(names, func(a, b *tags.Tag) int { return cmp.Compare(a.Name, b.Name) })
 		for _, t := range names {
 			results[i].Implies = append(results[i].Implies, tagname.Form(t.CategoryName, t.Name))
 		}

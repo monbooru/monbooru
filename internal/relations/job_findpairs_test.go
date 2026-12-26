@@ -11,7 +11,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
 )
 
 func TestFindPairsBasic(t *testing.T) {
@@ -25,7 +26,7 @@ func TestFindPairsBasic(t *testing.T) {
 		c: 0xF0,
 	})
 	tree := NewBKTree()
-	added := mustFindPairs(t, context.Background(), database, tree, FindPairsOptions{Distance: 2}, nil)
+	added := mustFindPairs(t, context.Background(), database, tree, relations.FindPairsOptions{Distance: 2}, nil)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 (only a-b within distance 2)", added)
 	}
@@ -47,7 +48,7 @@ func TestFindPairsSkipsAlreadyRelated(t *testing.T) {
 		t.Fatal(err)
 	}
 	tree := NewBKTree()
-	added := mustFindPairs(t, context.Background(), database, tree, FindPairsOptions{Distance: 5}, nil)
+	added := mustFindPairs(t, context.Background(), database, tree, relations.FindPairsOptions{Distance: 5}, nil)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 (only b-c is fresh)", added)
 	}
@@ -63,7 +64,7 @@ func TestFindPairsCancelKeepsTheCountedPairs(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	added, err := FindPairs(ctx, database, NewBKTree(), FindPairsOptions{Distance: 0}, func(processed, _ int, phase string) {
+	added, err := FindPairs(ctx, database, NewBKTree(), relations.FindPairsOptions{Distance: 0}, func(processed, _ int, phase string) {
 		if phase == "probing" && processed == 64 {
 			cancel()
 		}
@@ -86,7 +87,7 @@ func TestFindPairsReplaceWipesQueue(t *testing.T) {
 	setPhash(t, database, map[int64]int64{a: 0, b: 1})
 	mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at) VALUES (?, ?, ?, 'stale')`, a, b, 99)
 	tree := NewBKTree()
-	if _, err := FindPairs(context.Background(), database, tree, FindPairsOptions{Distance: 2, Replace: true}, nil); err != nil {
+	if _, err := FindPairs(context.Background(), database, tree, relations.FindPairsOptions{Distance: 2, Replace: true}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var dist int
@@ -104,7 +105,7 @@ func TestFindPairsLazyPhashCompute(t *testing.T) {
 	b := insertImage(t, database, "b", 200)
 	mustExec(t, database.Write, `UPDATE images SET phash = NULL WHERE id IN (?, ?)`, a, b)
 	tree := NewBKTree()
-	added := mustFindPairs(t, context.Background(), database, tree, FindPairsOptions{Distance: 4, ThumbnailsPath: "/no/such/path"}, nil)
+	added := mustFindPairs(t, context.Background(), database, tree, relations.FindPairsOptions{Distance: 4, ThumbnailsPath: "/no/such/path"}, nil)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0 (no decodable thumbnails, lazy compute fails)", added)
 	}
@@ -123,7 +124,7 @@ func TestFindPairsSkipsArchives(t *testing.T) {
 	markArchive(t, database, c)
 	setPhash(t, database, map[int64]int64{a: 0, b: 0, c: 0})
 	tree := NewBKTree()
-	added := mustFindPairs(t, context.Background(), database, tree, FindPairsOptions{Distance: 2}, nil)
+	added := mustFindPairs(t, context.Background(), database, tree, relations.FindPairsOptions{Distance: 2}, nil)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 (only the a-b image pair; the archive is excluded)", added)
 	}
@@ -165,7 +166,7 @@ func TestFindPairsSkipsMissingImages(t *testing.T) {
 	setPhash(t, database, map[int64]int64{missingLow: 0, a: 0, b: 0, missingHigh: 0})
 	mustExec(t, database.Write, `UPDATE images SET is_missing = 1 WHERE id IN (?, ?)`, missingLow, missingHigh)
 
-	added := mustFindPairs(t, context.Background(), database, NewBKTree(), FindPairsOptions{Distance: 2}, nil)
+	added := mustFindPairs(t, context.Background(), database, NewBKTree(), relations.FindPairsOptions{Distance: 2}, nil)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 (only the a-b pair; missing images stay out)", added)
 	}
@@ -224,7 +225,7 @@ func TestFindPairsLazyComputeFindsPair(t *testing.T) {
 	writeTestThumb(t, thumbs, a)
 	writeTestThumb(t, thumbs, b)
 	tree := NewBKTree()
-	added := mustFindPairs(t, context.Background(), database, tree, FindPairsOptions{Distance: 4, ThumbnailsPath: thumbs}, nil)
+	added := mustFindPairs(t, context.Background(), database, tree, relations.FindPairsOptions{Distance: 4, ThumbnailsPath: thumbs}, nil)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 (identical lazily-phashed thumbnails are a pair)", added)
 	}
@@ -234,10 +235,10 @@ func TestFindPairsLazyComputeFindsPair(t *testing.T) {
 func TestFindPairsSkipsIndirectChainPairs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		link func(svc *Service, parent, child int64) error
+		link func(svc *relations.Service, parent, child int64) error
 	}{
-		{"derivative", func(svc *Service, parent, child int64) error { return svc.AddDerivativeEdge(parent, child) }},
-		{"version", func(svc *Service, parent, child int64) error { return svc.AddVersionEdge(parent, child) }},
+		{"derivative", func(svc *relations.Service, parent, child int64) error { return svc.AddDerivativeEdge(parent, child) }},
+		{"version", func(svc *relations.Service, parent, child int64) error { return svc.AddVersionEdge(parent, child) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database, svc := setupTestDB(t)
@@ -251,7 +252,7 @@ func TestFindPairsSkipsIndirectChainPairs(t *testing.T) {
 			if err := tc.link(svc, b, c); err != nil {
 				t.Fatalf("link b-c: %v", err)
 			}
-			added := mustFindPairs(t, context.Background(), database, NewBKTree(), FindPairsOptions{Distance: 5}, nil)
+			added := mustFindPairs(t, context.Background(), database, NewBKTree(), relations.FindPairsOptions{Distance: 5}, nil)
 			if added != 0 {
 				t.Fatalf("added = %d, want 0 (every pair sits on one path)", added)
 			}
@@ -267,7 +268,7 @@ func TestFindPairsKeepsSiblingPairs(t *testing.T) {
 	setPhash(t, database, map[int64]int64{parent: 0, sibA: 1, sibB: 3})
 	mustAddDerivativeEdge(t, svc, parent, sibA)
 	mustAddDerivativeEdge(t, svc, parent, sibB)
-	added := mustFindPairs(t, context.Background(), database, NewBKTree(), FindPairsOptions{Distance: 5}, nil)
+	added := mustFindPairs(t, context.Background(), database, NewBKTree(), relations.FindPairsOptions{Distance: 5}, nil)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 (the sibling pair)", added)
 	}

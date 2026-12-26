@@ -8,10 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire"
@@ -19,7 +18,7 @@ import (
 
 // t must carry its category name and color, which GetTag fills and
 // GetOrCreateTag does not.
-func toTagResponse(t *models.Tag) tagResponse {
+func toTagResponse(t *tags.Tag) tagResponse {
 	resp := tagResponse{
 		ID:         t.ID,
 		Name:       t.Name,
@@ -37,7 +36,7 @@ func toTagResponse(t *models.Tag) tagResponse {
 	return resp
 }
 
-func resolveCategoryID(w http.ResponseWriter, g *library.Gallery, name string) (int64, bool) {
+func resolveCategoryID(w http.ResponseWriter, g *gallery.Gallery, name string) (int64, bool) {
 	id, found, err := tags.CategoryIDByName(g.DB, cmp.Or(strings.TrimSpace(name), "general"))
 	if serverError(w, err) {
 		return 0, false
@@ -49,7 +48,7 @@ func resolveCategoryID(w http.ResponseWriter, g *library.Gallery, name string) (
 	return id, true
 }
 
-func splitTypedName(w http.ResponseWriter, g *library.Gallery, name string, catID int64) (string, int64, bool) {
+func splitTypedName(w http.ResponseWriter, g *gallery.Gallery, name string, catID int64) (string, int64, bool) {
 	f, err := tags.SplitForm(g.DB, name)
 	switch {
 	case serverError(w, err):
@@ -401,15 +400,15 @@ func (h *Handler) reserveImplicationJob(w http.ResponseWriter) *jobs.Reservation
 	return res
 }
 
-func startImplicationJob(w http.ResponseWriter, res *jobs.Reservation, g *library.Gallery) bool {
-	if err := res.Start(models.JobTypeTag, g.Name); err != nil {
+func startImplicationJob(w http.ResponseWriter, res *jobs.Reservation, g *gallery.Gallery) bool {
+	if err := res.Start(jobs.JobTypeTag, g.Name); err != nil {
 		httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, "a job is already running")
 		return false
 	}
 	return true
 }
 
-func (h *Handler) propagateImplication(g *library.Gallery, parentID, impliedID int64, remove bool) {
+func (h *Handler) propagateImplication(g *gallery.Gallery, parentID, impliedID int64, remove bool) {
 	ctx := h.jobs.Context()
 	g.WaitIngests(ctx)
 	verb, done := "applying implication", "Implication applied to %d %s."

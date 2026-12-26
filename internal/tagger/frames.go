@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
@@ -47,7 +48,7 @@ func prepareFrame(path, fileType string, inputs []worker.Input) ([][]byte, error
 func frameOrientation(path, fileType string) int {
 	switch fileType {
 	case "", models.FileTypeMP4, models.FileTypeWEBM, models.FileTypeAVIF, models.FileTypeJXL, models.FileTypeCBZ:
-		fileType = models.ExtFileType(path)
+		fileType = item.ExtFileType(path)
 	}
 	o, _ := metadata.EXIFOrientation(path, fileType)
 	return o

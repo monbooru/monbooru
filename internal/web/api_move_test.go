@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/apitoken"
 )
 
@@ -29,7 +29,7 @@ func TestAPIMove_TheWatcherReportsNothing(t *testing.T) {
 
 	time.Sleep(2500 * time.Millisecond)
 
-	if st := srv.jobs.Get(); st == nil || st.JobType != models.JobTypeMove {
+	if st := srv.jobs.Get(); st == nil || st.JobType != jobs.JobTypeMove {
 		t.Errorf("the status bar says %+v, want the move", st)
 	}
 	want := filepath.Join(cx.GalleryPath, "other", "a.png")

@@ -12,7 +12,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monbooru/internal/tagger"
 )
 
@@ -29,7 +30,7 @@ func TestScheduleTableShowsOnceThereIsAChoice(t *testing.T) {
 	}
 
 	srv.cfgMu.Lock()
-	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionSyncGallery: {}}
+	srv.cfg.Schedule.Galleries = map[string][]string{schedule.ActionSyncGallery: {}}
 	srv.cfgMu.Unlock()
 	wantIn(t, settings(), `name="every_sync_gallery"`)
 
@@ -53,7 +54,7 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "photos", filepath.Join(t.TempDir(), "photos"))
 	srv.cfgMu.Lock()
-	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionLookupPTR: {"photos"}, config.ActionSyncGallery: {"photos"}}
+	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionLookupPTR: {"photos"}, schedule.ActionSyncGallery: {"photos"}}
 	srv.cfgMu.Unlock()
 	saveConfigFile(srv)
 
@@ -68,9 +69,9 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 		"on_vacuum":              {"default"},
 	}), http.StatusOK)
 	want := map[string][]string{
-		config.ActionRemoveOrphans:     {"photos"},
-		config.ActionFindRelationPairs: {},
-		config.ActionLookupPTR:         {"photos"},
+		schedule.ActionRemoveOrphans:     {"photos"},
+		schedule.ActionFindRelationPairs: {},
+		config.ActionLookupPTR:           {"photos"},
 	}
 	got := srv.cfgSnapshot().Schedule
 	if !maps.EqualFunc(got.Galleries, want, slices.Equal) {

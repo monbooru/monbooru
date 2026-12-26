@@ -4,18 +4,19 @@ import (
 	"context"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
 )
 
 func insertQueuePairRow(t *testing.T, database *db.DB, a, b int64) {
 	t.Helper()
-	lo, hi := canonicalPair(a, b)
+	lo, hi := relations.CanonicalPair(a, b)
 	mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at) VALUES (?, ?, 3, '2026-01-01T00:00:00Z')`, lo, hi)
 }
 
 func hiddenOf(t *testing.T, database *db.DB, a, b int64) int {
 	t.Helper()
-	lo, hi := canonicalPair(a, b)
+	lo, hi := relations.CanonicalPair(a, b)
 	var hidden int
 	if err := database.Read.QueryRow(
 		`SELECT collection_hidden FROM potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?`,
@@ -106,7 +107,7 @@ func TestQueuePairHidden_TracksRelabel(t *testing.T) {
 
 func rankOf(t *testing.T, database *db.DB, a, b int64) int {
 	t.Helper()
-	lo, hi := canonicalPair(a, b)
+	lo, hi := relations.CanonicalPair(a, b)
 	var rank int
 	if err := database.Read.QueryRow(
 		`SELECT max_rating_rank FROM potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?`,

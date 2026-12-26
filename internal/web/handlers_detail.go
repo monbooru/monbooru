@@ -17,12 +17,16 @@ import (
 	"sync"
 	"time"
 
+	corecollections "github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/markup"
 	meta "github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -73,17 +77,18 @@ func buildOriginalLines(original string) []originalLine {
 	return out
 }
 
-func buildAnnotationViews(img *models.Image, anns []models.Annotation, refs markup.Refs) []annotationView {
-	if img.Width == nil || img.Height == nil || *img.Width <= 0 || *img.Height <= 0 || len(anns) == 0 {
+func buildAnnotationViews(img *item.Image, anns []models.Annotation, refs markup.Refs) []annotationView {
+	pic := models.PictureOf(*img)
+	if pic.Width == nil || pic.Height == nil || *pic.Width <= 0 || *pic.Height <= 0 || len(anns) == 0 {
 		return nil
 	}
-	fw, fh := float64(*img.Width), float64(*img.Height)
+	fw, fh := float64(*pic.Width), float64(*pic.Height)
 	out := make([]annotationView, 0, len(anns))
 	for _, a := range anns {
-		x := min(max(a.X, 0), *img.Width)
-		y := min(max(a.Y, 0), *img.Height)
-		w := min(max(a.W, 0), *img.Width-x)
-		h := min(max(a.H, 0), *img.Height-y)
+		x := min(max(a.X, 0), *pic.Width)
+		y := min(max(a.Y, 0), *pic.Height)
+		w := min(max(a.W, 0), *pic.Width-x)
+		h := min(max(a.H, 0), *pic.Height-y)
 		style := fmt.Sprintf("left:%.4f%%;top:%.4f%%;width:%.4f%%;height:%.4f%%",
 			float64(x)/fw*100, float64(y)/fh*100, float64(w)/fw*100, float64(h)/fh*100)
 		doc := markup.Parse(a.Body)
@@ -106,9 +111,9 @@ func buildAnnotationEntries(anns []models.Annotation) []annotationEntry {
 
 type detailData struct {
 	baseData
-	Image             models.Image
+	Image             item.Image
 	Filename          string
-	ImageTags         []models.ImageTag
+	ImageTags         []tags.ImageTag
 	SDMeta            *models.SDMetadata
 	ComfyMeta         *models.ComfyUIMetadata
 	ComfyNodes        []models.ComfyNode
@@ -119,7 +124,7 @@ type detailData struct {
 	MisnamedExt       string
 	ResumePage        int
 	MangaHint         string
-	Collections       []models.Collection
+	Collections       []corecollections.Collection
 	Sources           []models.ImageSource
 	Annotations       []annotationView
 	SourcePanels      []sourcePanelView
@@ -177,7 +182,7 @@ type detailData struct {
 func (s *Server) imageByHashHandler(w http.ResponseWriter, r *http.Request) {
 	sha := r.PathValue("sha")
 	if d := s.db(); d != nil {
-		if id, err := gallery.ImageIDBySHA(d.Read, sha); err == nil {
+		if id, err := files.ImageIDBySHA(d.Read, sha); err == nil {
 			http.Redirect(w, r, "/images/"+strconv.FormatInt(id, 10), http.StatusFound)
 			return
 		}
@@ -187,7 +192,7 @@ func (s *Server) imageByHashHandler(w http.ResponseWriter, r *http.Request) {
 		if cx.DB == nil {
 			continue
 		}
-		id, err := gallery.ImageIDBySHA(cx.DB.Read, sha)
+		id, err := files.ImageIDBySHA(cx.DB.Read, sha)
 		if err != nil {
 			continue
 		}
@@ -292,13 +297,13 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Related images load lazily; their tag join would dominate this render.
 	var (
-		imageTags   []models.ImageTag
+		imageTags   []tags.ImageTag
 		sdMeta      *models.SDMetadata
 		comfyMeta   *models.ComfyUIMetadata
 		genericMeta []models.SDParam
 		mangaMeta   *models.MangaMetadata
-		imagePaths  []models.ImagePath
-		collections []models.Collection
+		imagePaths  []item.ImagePath
+		collections []corecollections.Collection
 		sources     []models.ImageSource
 		annotations []models.Annotation
 		sidebar     tagSidebar
@@ -310,7 +315,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	tagMode := tagModePref.read(r)
 	isManga := img.FileType == models.FileTypeCBZ
 	misnamedExt := ""
-	if claimed := models.ExtFileType(img.CanonicalPath); claimed != "" && claimed != img.FileType {
+	if claimed := item.ExtFileType(img.CanonicalPath); claimed != "" && claimed != img.FileType {
 		misnamedExt = strings.ToLower(filepath.Ext(img.CanonicalPath))
 	}
 	var wg sync.WaitGroup
@@ -321,7 +326,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	wg.Go(func() { sdMeta = loadSDMeta(ctx, s.db(), id) })
 	wg.Go(func() { comfyMeta = loadComfyMeta(ctx, s.db(), id) })
 	wg.Go(func() { imagePaths = loadImagePaths(ctx, s.db(), s.boundary(), id) })
-	wg.Go(func() { collections, _ = gallery.CollectionsForImage(s.db(), id) })
+	wg.Go(func() { collections, _ = corecollections.CollectionsForImage(s.db(), id) })
 	wg.Go(func() { sources, _ = gallery.SourcesForImage(s.db(), id) })
 	wg.Go(func() { lookupState = s.lookupViewFor(s.active(), id) })
 	wg.Go(func() { annotations, _ = gallery.AnnotationsForImage(s.db(), id) })
@@ -424,8 +429,8 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		previewNote = gallery.PreviewRefusal(img.CanonicalPath, img.FileType)
 	}
 	var pxW, pxH int
-	if img.Width != nil && img.Height != nil {
-		pxW, pxH = *img.Width, *img.Height
+	if pic := models.PictureOf(*img); pic.Width != nil && pic.Height != nil {
+		pxW, pxH = *pic.Width, *pic.Height
 	}
 	previewScaled := !isManga && !gallery.IsVideoType(img.FileType) && gallery.NeedsViewRendition(pxW, pxH)
 	boxW, boxH := pxW, pxH
@@ -510,7 +515,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		BoxW:              boxW,
 		BoxH:              boxH,
 		Placeholder:       placeholder,
-		RewrittenBy:       gallery.RewrittenBy(s.db().Read, img.ID),
+		RewrittenBy:       files.RewrittenBy(s.db().Read, img.ID),
 		OnDisk:            onDisk,
 		LeftOut:           leftOut,
 		PluginSorts:       s.pluginSorts(backSort),
@@ -547,7 +552,7 @@ func (s *Server) relatedImagesHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // A source row's tagger_name is its source label, so auto=false lists sources.
-func distinctTaggerNames(tags []models.ImageTag, auto bool) []string {
+func distinctTaggerNames(tags []tags.ImageTag, auto bool) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, t := range tags {
@@ -577,7 +582,7 @@ func (s *Server) pageHoldingMatch(ctx context.Context, sq search.Query, id int64
 		if err != nil {
 			return 0, false
 		}
-		if slices.ContainsFunc(res.Results, func(img models.Image) bool { return img.ID == id }) {
+		if slices.ContainsFunc(res.Results, func(img item.Image) bool { return img.ID == id }) {
 			return page, true
 		}
 	}

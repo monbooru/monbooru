@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	corerelations "github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/moncore/app/shell"
@@ -94,7 +96,7 @@ func (s *Server) settingsRelationsPost(w http.ResponseWriter, r *http.Request) {
 // each gallery keeps its own queue.
 func (s *Server) pruneRelationQueues(ctx context.Context, rc config.RelationsConfig) int {
 	ctxs := s.allContexts()
-	opts := relations.FindPairsOptions{
+	opts := corerelations.FindPairsOptions{
 		Distance:         rc.DefaultDistance,
 		TagPairs:         rc.TagPairs,
 		TagPairThreshold: config.ClampTagPairThreshold(rc.TagPairThreshold),
@@ -104,7 +106,7 @@ func (s *Server) pruneRelationQueues(ctx context.Context, rc config.RelationsCon
 		if cx.DB == nil {
 			continue
 		}
-		n, err := relations.PruneQueue(ctx, cx.DB, opts)
+		n, err := corerelations.PruneQueue(ctx, cx.DB, opts)
 		if err != nil {
 			logx.Warnf("prune pair queue %q: %v", cx.Name, err)
 			continue
@@ -133,12 +135,12 @@ type queueSourceCount struct {
 
 var queueSourceLabels = []struct{ source, label string }{
 	{relations.SourcePhash, "image similarity"},
-	{relations.SourceTags, "rare tag similarity"},
-	{relations.SourceBoth, "both"},
-	{relations.SourceReview, "reopened"},
+	{corerelations.SourceTags, "rare tag similarity"},
+	{corerelations.SourceBoth, "both"},
+	{corerelations.SourceReview, "reopened"},
 }
 
-func queueCounts(cx *library.Gallery, ceiling *Ceiling) (open, skipped int, bySource []queueSourceCount) {
+func queueCounts(cx *gallery.Gallery, ceiling *Ceiling) (open, skipped int, bySource []queueSourceCount) {
 	var rank *int
 	if r, active := ceiling.RankCeiling(); active {
 		rank = &r
@@ -198,7 +200,7 @@ func (s *Server) browseGroupsRedirect(w http.ResponseWriter, r *http.Request) {
 
 // The skipKind count (version or derivative) is left at zero for the
 // caller to fill from its own card walk.
-func loadRelationsCounts(cx *library.Gallery, ceiling *Ceiling, skipKind string) relationsCounts {
+func loadRelationsCounts(cx *gallery.Gallery, ceiling *Ceiling, skipKind string) relationsCounts {
 	var c relationsCounts
 	count := func(table, where string, args []any, dst *int) {
 		if where != "" {
@@ -209,7 +211,7 @@ func loadRelationsCounts(cx *library.Gallery, ceiling *Ceiling, skipKind string)
 			logx.Debugf("relations counts %q: %v", q, err)
 		}
 	}
-	if n, err := cx.PhashMissingUnder(ceiling); err == nil {
+	if n, err := library.PhashMissingUnder(cx, ceiling); err == nil {
 		c.PhashMissing = n
 	}
 	c.QueueOpen, c.QueueSkipped, c.QueueBySource = queueCounts(cx, ceiling)
@@ -238,7 +240,7 @@ func loadRelationsCounts(cx *library.Gallery, ceiling *Ceiling, skipKind string)
 
 // The int is the version or derivative total past the ceiling and before
 // the limit; 0 for the other kinds.
-func loadBrowseCardsByKind(cx *library.Gallery, kind, sort string, limit, offset int, ceiling *Ceiling) ([]browseCard, int, error) {
+func loadBrowseCardsByKind(cx *gallery.Gallery, kind, sort string, limit, offset int, ceiling *Ceiling) ([]browseCard, int, error) {
 	groupCardsWhere := func(membersTable, groupCol string) (string, []any) {
 		w, a := ceiling.WhereGroupClean(membersTable, groupCol)
 		if w == "" {
@@ -371,7 +373,7 @@ func sliceWindow(cards []browseCard, offset, limit int) []browseCard {
 	return cards[offset:min(offset+limit, len(cards))]
 }
 
-func annotateBrowseCardIngestedAt(cx *library.Gallery, cards []browseCard) error {
+func annotateBrowseCardIngestedAt(cx *gallery.Gallery, cards []browseCard) error {
 	if len(cards) == 0 {
 		return nil
 	}
@@ -452,7 +454,7 @@ func finalizeCards(cards []browseCard) ([]browseCard, int) {
 
 // A chain with any member above the ceiling is dropped whole, so a hidden
 // image's relations never show.
-func loadVersionChainCards(cx *library.Gallery, ceiling *Ceiling) ([]browseCard, int, error) {
+func loadVersionChainCards(cx *gallery.Gallery, ceiling *Ceiling) ([]browseCard, int, error) {
 	type edgeMeta struct {
 		child, parent int64
 		createdAt     string
@@ -505,7 +507,7 @@ func loadVersionChainCards(cx *library.Gallery, ceiling *Ceiling) ([]browseCard,
 
 // One card per component, which has several roots when an image was made
 // from several sources.
-func loadDerivativeTreeCards(cx *library.Gallery, ceiling *Ceiling) ([]browseCard, map[int64][]int64, int, error) {
+func loadDerivativeTreeCards(cx *gallery.Gallery, ceiling *Ceiling) ([]browseCard, map[int64][]int64, int, error) {
 	type edgeRow struct {
 		derivative, source int64
 		createdAt          string
@@ -600,7 +602,7 @@ func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph
 		row[id] = 0
 	}
 	// Repeated until nothing moves: members are not in dependency order.
-	for pass := 0; pass <= relations.MaxVersionChainDepth; pass++ {
+	for pass := 0; pass <= corerelations.MaxVersionChainDepth; pass++ {
 		moved := false
 		for _, id := range members {
 			want := 0
@@ -707,7 +709,7 @@ func componentOf(start int64, derivativesOf, sourcesOf map[int64][]int64) (membe
 	return members, roots
 }
 
-func scanGroupMembers(cx *library.Gallery, table string, groupID int64) ([]int64, error) {
+func scanGroupMembers(cx *gallery.Gallery, table string, groupID int64) ([]int64, error) {
 	return db.QueryIDs(cx.DB.Read, `SELECT image_id FROM `+table+` WHERE group_id = ? ORDER BY image_id`, groupID)
 }
 

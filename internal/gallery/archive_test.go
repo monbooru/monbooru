@@ -50,28 +50,6 @@ func writeTestZip(t *testing.T, dir, name string, entries map[string][]byte) str
 	return path
 }
 
-func TestNaturalLess(t *testing.T) {
-	cases := []struct {
-		a, b string
-		want bool
-	}{
-		{"page1.jpg", "page2.jpg", true},
-		{"page2.jpg", "page10.jpg", true},
-		{"page10.jpg", "page2.jpg", false},
-		{"page001.jpg", "page2.jpg", true},
-		{"a.jpg", "b.jpg", true},
-		{"chapter1/01.jpg", "chapter1/10.jpg", true},
-		{"chapter1/10.jpg", "chapter2/01.jpg", true},
-		{"ch1/p01.jpg", "ch01/p1.jpg", true},
-		{"ch01/p1.jpg", "ch1/p01.jpg", false},
-	}
-	for _, c := range cases {
-		if got := NaturalLess(c.a, c.b); got != c.want {
-			t.Errorf("NaturalLess(%q,%q)=%v want %v", c.a, c.b, got, c.want)
-		}
-	}
-}
-
 func TestOpenManga_PageListNaturalSort(t *testing.T) {
 	dir := t.TempDir()
 	pic := solidPNG(t, 4, 4, [3]uint8{1, 2, 3})

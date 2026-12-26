@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
@@ -311,7 +312,7 @@ func TestBooruPosts(t *testing.T) {
 	mustExec(t, env.database.Write, `UPDATE images SET is_favorited = 1 WHERE id = ?`, id)
 	for i, img := range []int64{id, other} {
 		pos := i + 1
-		if err := gallery.AddCollectionMembership(env.database, img, "trip a", &pos); err != nil {
+		if err := collections.AddCollectionMembership(env.database, img, "trip a", &pos); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -952,7 +953,7 @@ func TestBooruDuration(t *testing.T) {
 		{"none measured", nil, `"duration":null`},
 	}
 	for _, tc := range cases {
-		b, err := json.Marshal(booruPostOf("http://a.example", models.Image{ID: 1, FileType: models.FileTypeMP4, DurationSec: tc.dur}, nil, false))
+		b, err := json.Marshal(booruPostOf("http://a.example", item.Image{ID: 1, FileType: models.FileTypeMP4, DurationSec: tc.dur}, nil, false))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -978,7 +979,7 @@ func TestBooruPostListsANameOnce(t *testing.T) {
 			"cat dog", "cat dog", 2},
 	}
 	for _, tc := range cases {
-		p := booruPostOf("http://a.example", models.Image{ID: 1, FileType: models.FileTypePNG}, tc.tags, false)
+		p := booruPostOf("http://a.example", item.Image{ID: 1, FileType: models.FileTypePNG}, tc.tags, false)
 		if p.TagString != tc.all || p.TagStringGeneral != tc.general || p.TagCount != tc.count {
 			t.Errorf("%s: tag_string %q, general %q, count %d; want %q, %q, %d",
 				tc.name, p.TagString, p.TagStringGeneral, p.TagCount, tc.all, tc.general, tc.count)

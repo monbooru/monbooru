@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/library"
 )
 
 func TestFindRelationPairsPost_ReplaceNeedsTheConfirm(t *testing.T) {
@@ -56,14 +57,14 @@ func TestFindPairsJob_DropsThePhashMissingCount(t *testing.T) {
 	cx := srv.active()
 	mustExec(t, srv.db().Write, `UPDATE images SET phash = NULL`)
 	cx.InvalidateCaches()
-	if n, err := cx.PhashMissingUnder(nil); err != nil || n != 1 {
+	if n, err := library.PhashMissingUnder(cx, nil); err != nil || n != 1 {
 		t.Fatalf("test premise broken: %d missing (%v), want 1", n, err)
 	}
 
 	mustCode(t, postForm(t, srv, "/relations/find-pairs", url.Values{}), http.StatusOK)
 	awaitJobsDrain(t, srv)
 
-	if n, err := cx.PhashMissingUnder(nil); err != nil || n != 0 {
+	if n, err := library.PhashMissingUnder(cx, nil); err != nil || n != 0 {
 		t.Errorf("phash missing after find-pairs = %d (%v), want 0", n, err)
 	}
 }

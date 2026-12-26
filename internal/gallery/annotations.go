@@ -4,7 +4,8 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 )
 
@@ -49,12 +50,12 @@ func UpdateAnnotation(database *db.DB, imageID, id int64, x, y, w, h int, body s
 	res, err := database.Write.Exec(
 		`UPDATE image_annotations SET x = ?, y = ?, w = ?, h = ?, body = ? WHERE id = ? AND image_id = ?`,
 		x, y, w, h, body, id, imageID)
-	return requireAffected(res, err, ErrAnnotationNotFound)
+	return item.RequireAffected(res, err, ErrAnnotationNotFound)
 }
 
 func DeleteAnnotation(database *db.DB, imageID, id int64) error {
 	res, err := database.Write.Exec(`DELETE FROM image_annotations WHERE id = ? AND image_id = ?`, id, imageID)
-	return requireAffected(res, err, ErrAnnotationNotFound)
+	return item.RequireAffected(res, err, ErrAnnotationNotFound)
 }
 
 func deletePulledAnnotationsTx(tx *sql.Tx, imageID int64, site, postID string) error {
@@ -72,13 +73,3 @@ func rekeyPulledAnnotationsTx(tx *sql.Tx, imageID int64, site, postID, toSite, t
 }
 
 var ErrAnnotationNotFound = errors.New("annotation not found")
-
-func requireAffected(res sql.Result, err, notFound error) error {
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return notFound
-	}
-	return nil
-}
