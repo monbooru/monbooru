@@ -13,7 +13,7 @@
 {{define "plugin_row_fault"}}{{with .}}<div class="plugin-fault">failed {{.At.Format "15:04:05"}} {{.Call}}: {{.Text}}</div>{{end}}{{end}}
 {{define "plugin_row_summary"}}<summary>{{range $i, $s := .}}{{if $i}} · {{end}}<span class="pm-seg">{{$s}}</span>{{else}}details{{end}}</summary>{{end}}
 {{define "plugin_row_peer"}}
-  <tbody data-plugin="{{.Name}}"{{if .Companion}} id="plugins-monloader"{{end}}><tr class="pl-head">
+  <tbody data-plugin="{{.Name}}"{{template "slot/plugin_companion_id" .}}><tr class="pl-head">
     {{template "plugin_row_name" .}}
     <td class="pl-status" rowspan="2">{{if .Companion}}<span class="status-badge status-ok">companion</span>
       {{else if .Refused}}<span class="status-badge status-warn">refused</span>
@@ -25,7 +25,7 @@
       {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
       {{template "plugin_row_fault" .Exit}}
       {{if .Awaiting}}<div class="field-hint">Approved. Waiting for {{.Name}} to finish.</div>
-      {{else if and (not .Paired) .Companion}}<div class="field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>
+      {{else if and (not .Paired) .Companion}}{{template "slot/plugin_companion_hint" .}}
       {{else if and (not .Paired) (not .Refused)}}<div class="field-hint">Not paired yet. Approve it above when it asks.</div>{{end}}
     </td>
     <td class="cell-action"><div class="worker-actions">
@@ -56,27 +56,7 @@
       <details class="pl-more">{{template "plugin_row_summary" .Summary}}
         <div class="pm-body">
           {{if .Address}}<div class="pm-line"><span class="peer-label">address</span><code class="peer-address">{{.Address}}</code></div>{{end}}
-          {{if .Companion}}
-          <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#action-flash" hx-swap="innerHTML">
-            <div class="field">
-              <label for="monloader_api_url">API URL</label>
-              <input type="text" name="api_url" id="monloader_api_url" value="{{.APIURL}}" placeholder="auto-detected from pairing"{{if .APIURLPinned}} disabled{{end}}>
-              {{if .APIURLPinned}}<span class="field-hint">Set by {{.APIURLPinned}} in the environment.</span>{{end}}
-            </div>
-            <div class="field">
-              <label for="monloader_url">Web URL</label>
-              <input type="text" name="monloader_url" id="monloader_url" value="{{.WebURL}}" placeholder="{{.WebURLHint}}"{{if .WebURLPinned}} disabled{{end}}>
-              {{if .WebURLPinned}}<span class="field-hint">Set by {{.WebURLPinned}} in the environment.</span>{{end}}
-            </div>
-            <div class="pm-save">
-              {{if and .Paired .InstallOffered}}
-              <input type="hidden" name="install_drawn" value="1">
-              <label><input type="checkbox" name="allow_install" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> can install plugins, themes and models from the monbooru registry</label>
-              {{end}}
-              <button type="submit" class="btn-sm">Save</button>
-            </div>
-          </form>
-          {{end}}
+{{template "slot/plugin_companion" .}}
           {{if .Buttons}}<div class="pm-line"><span class="peer-label">buttons</span><span>{{template "partials/plugin_button_decl.html" .Buttons}}</span></div>{{end}}
           {{with .Command}}<div class="pm-line"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}
           {{if .TokenName}}<div class="pm-line"><span class="peer-label">token</span><span>{{.TokenName}} - {{range $i, $s := .Scopes}}{{if $i}}, {{end}}{{$s}}{{end}}</span></div>{{end}}
@@ -98,7 +78,7 @@
       {{with .V2.Description}}<div class="pl-desc">{{.}}</div>{{end}}
       {{with .Refused}}<div class="plugin-fault">{{.}}</div>{{end}}
       {{with .V2.StateNote}}<div class="plugin-fault">{{.}}</div>{{end}}
-      {{range .V2.Unheld}}<div class="plugin-fault">{{if .Elsewhere}}{{.Name}} is on {{.Elsewhere}}, which this plugin does not use: pick it under workers below{{else}}runs {{.Name}}, on no worker{{with $.V2.Registry}}: install it in <a href="{{.}}?view=plugins" target="_blank" rel="noopener">monloader's Registry ↗</a>{{end}}{{end}}</div>{{end}}
+{{template "slot/plugin_models" .}}
       {{if .Withdrawn}}<div class="plugin-fault">Withdrawn by the registry.</div>{{end}}
       {{if .V2.NoHello}}<div class="plugin-fault">not started yet</div>{{end}}
       {{template "plugin_row_fault" .Exit}}
@@ -136,18 +116,7 @@
           {{with .V2.Asks}}{{$asks := .}}{{range .Lines}}
           {{if eq .Label "shows"}}<div class="pm-line"><span class="peer-label">shows</span><span class="pm-shows">{{range $asks.Places}}<span class="pm-place">{{.Name}}</span><span>{{range $i, $s := .Items}}{{if $i}}, {{end}}{{$s}}{{end}}</span>{{end}}</span></div>
           {{else}}<div class="pm-line"><span class="peer-label">{{.Label}}</span><span>{{.Text}}</span></div>{{end}}
-          {{if and (eq .Label "runs") $.V2.Infer (not $.V2.Gone)}}
-          <form hx-post="/settings/plugins/{{$.Name}}/workers" hx-target="#plugin-rows" hx-swap="outerHTML" class="pm-line pm-workers">
-            <span class="peer-label">workers</span>
-            <span class="pm-choice">
-              <label><input type="radio" name="mode" value="any"{{if $.V2.AnyWorker}} checked{{end}}> Any worker{{if $.V2.OnDemand}} <span class="field-hint">except on demand</span>{{end}}</label>
-              <label><input type="radio" name="mode" value="named"{{if not $.V2.AnyWorker}} checked{{end}}> These workers</label>
-              {{range $.V2.Workers}}<label class="pm-sub"><input type="checkbox" name="worker" value="{{.Name}}"{{if .On}} checked{{end}}{{if $.V2.AnyWorker}} disabled{{end}}> <span class="pm-worker">{{.Name}}</span> <span class="field-hint">{{.Hint}}</span></label>
-              {{end}}
-            </span>
-            <button type="submit" class="btn-sm">Save</button>
-          </form>
-          {{end}}
+{{template "slot/plugin_workers" (dict "Label" .Label "V2" $.V2 "Name" $.Name)}}
           {{end}}{{end}}
           {{with .V2.Command}}<div class="pm-line"><span class="peer-label">command</span><code>{{.}}</code></div>{{end}}
           {{with .Address}}<div class="pm-line"><span class="peer-label">address</span><code class="peer-address">{{.}}</code></div>{{end}}

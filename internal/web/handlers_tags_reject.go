@@ -13,7 +13,7 @@ import (
 	"github.com/monbooru/moncore/webui"
 )
 
-func (s *Server) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -76,7 +76,7 @@ func (s *Server) rejectTagsPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) rejectTagPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) rejectTagPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -98,7 +98,7 @@ func (s *Server) rejectTagPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) unrejectTagPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) unrejectTagPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -124,11 +124,11 @@ func (s *Server) unrejectTagPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) rejectTagsSearchPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) rejectTagsSearchPost(w http.ResponseWriter, r *http.Request) {
 	s.startTagScopeRun(w, r, s.runRejectTagsByIDs)
 }
 
-func (s *Server) runRejectTagsByIDs(ids []int64) {
+func (s *Library[C]) runRejectTagsByIDs(ids []int64) {
 	rejected, skipped, reasons, cancelled := s.runTagScopeLoop(ids, "rejecting tags…", 50, func(id int64) (bool, error) {
 		if err := s.tagSvc().RejectTag(id); err != nil {
 			logx.Warnf("reject tag %d: %v", id, err)

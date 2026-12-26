@@ -39,7 +39,7 @@ type importResult struct {
 
 var importAnswerWait = 5 * time.Second
 
-func (s *Server) startImport(req importRequest) (<-chan importResult, error) {
+func (s *Library[C]) startImport(req importRequest) (<-chan importResult, error) {
 	jobType := jobs.JobTypeMerge
 	if !req.merge {
 		jobType = jobs.JobTypeImport
@@ -86,7 +86,7 @@ const createdOnly = "Gallery created. Import failed: "
 
 const noServerFile = " is not in the import folder any more: open this again to see what is."
 
-func (s *Server) importSource(req importRequest, dataDir string) (string, error) {
+func (s *Library[C]) importSource(req importRequest, dataDir string) (string, error) {
 	if req.path == "" {
 		return s.storeImport(dataDir, req.upload, req.size, "receiving")
 	}
@@ -128,7 +128,7 @@ func (u *uploadReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *Server) storeImport(dataDir string, upload io.Reader, size int64, verb string) (string, error) {
+func (s *Library[C]) storeImport(dataDir string, upload io.Reader, size int64, verb string) (string, error) {
 	tmp, err := os.CreateTemp(dataDir, "import-*.upload")
 	if err != nil {
 		return "", fmt.Errorf("create temp: %w", err)
@@ -154,7 +154,7 @@ func (s *Server) storeImport(dataDir string, upload io.Reader, size int64, verb 
 	return "", fmt.Errorf("store the file: %w", err)
 }
 
-func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
+func (s *Library[C]) runReplace(req importRequest, tmpPath string) importResult {
 	ctx := s.jobs.Context()
 	var leftOut int
 	cx, err := s.set.Replace(req.name, func(dbPath, thumbnailsPath string, bound *files.Boundary, quiesce func() error) error {
@@ -187,28 +187,32 @@ func (s *Server) runReplace(req importRequest, tmpPath string) importResult {
 	logx.Infof("gallery: imported %q (format=%s)", req.name, req.format)
 
 	// The import wiped the thumbnails directory.
-	thumbs, err := rebuildThumbs(ctx, cx, func(processed, total int) {
-		s.jobs.Update(processed, total, "making thumbnails")
-	})
-	if err != nil {
-		logx.Warnf("gallery %q: post-import thumbnails: %v", req.name, err)
+	var rebuilt, failed, total int
+	if s.o.RedrawThumbs != nil {
+		var err error
+		rebuilt, failed, total, err = s.o.RedrawThumbs(ctx, cx, func(processed, total int) {
+			s.jobs.Update(processed, total, "making thumbnails")
+		})
+		if err != nil {
+			logx.Warnf("gallery %q: post-import thumbnails: %v", req.name, err)
+		}
 	}
 	msg := "Gallery " + req.name + " imported and now active."
 	if req.added != "" {
 		msg = req.added
 	}
 	msg += leftOutNote(leftOut)
-	if made := thumbs.rebuilt + thumbs.failed; made < thumbs.total {
-		msg += fmt.Sprintf(" Thumbnails stopped at %d of %d: Maintenance rebuilds them.", made, thumbs.total)
-	} else if thumbs.failed > 0 {
-		msg += fmt.Sprintf(" %d thumbnail%s failed.", thumbs.failed, webui.Plural(thumbs.failed, "", "s"))
+	if made := rebuilt + failed; made < total {
+		msg += fmt.Sprintf(" Thumbnails stopped at %d of %d: Maintenance rebuilds them.", made, total)
+	} else if failed > 0 {
+		msg += fmt.Sprintf(" %d thumbnail%s failed.", failed, webui.Plural(failed, "", "s"))
 	}
 	s.queueGlobalPull(req.name)
 	s.jobs.Complete(msg)
 	return importResult{msg: msg}
 }
 
-func (s *Server) answerImport(w http.ResponseWriter, name string, done <-chan importResult) {
+func (s *Library[C]) answerImport(w http.ResponseWriter, name string, done <-chan importResult) {
 	select {
 	case res := <-done:
 		if res.err != nil {
@@ -231,7 +235,7 @@ func leftOutNote(leftOut int) string {
 	return fmt.Sprintf(" %d files in the archive sit in folders this gallery leaves out and were not extracted.", leftOut)
 }
 
-func (s *Server) settingsGalleryExport(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsGalleryExport(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 	withImages := r.URL.Query().Get("with_images") == "true"
@@ -318,7 +322,7 @@ func readFieldsToFile(mr *multipart.Reader) (map[string]string, *multipart.Part,
 
 // Parts are read in order so the name check runs before the file is
 // consumed: the form must put mode and confirm_name ahead of the file.
-func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
 	mr, err := r.MultipartReader()
@@ -374,7 +378,7 @@ func (s *Server) settingsGalleryImport(w http.ResponseWriter, r *http.Request) {
 	s.answerImport(w, name, done)
 }
 
-func (s *Server) batchTransfer(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchTransfer(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -387,7 +391,7 @@ func (s *Server) batchTransfer(w http.ResponseWriter, r *http.Request) {
 	}, dstCx.Name)
 }
 
-func (s *Server) transferImage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) transferImage(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -424,7 +428,7 @@ func (s *Server) transferImage(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
-func (s *Server) transferTarget(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool, bool) {
+func (s *Library[C]) transferTarget(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool, bool) {
 	target := strings.TrimSpace(r.FormValue("target"))
 	msg := ""
 	switch target {
@@ -446,7 +450,7 @@ func (s *Server) transferTarget(w http.ResponseWriter, r *http.Request) (*galler
 	return nil, false, false
 }
 
-func (s *Server) runBatchTransfer(ids []int64, dstCx *gallery.Gallery, removeAfter bool) {
+func (s *Library[C]) runBatchTransfer(ids []int64, dstCx *gallery.Gallery, removeAfter bool) {
 	srcCx := s.active()
 	dstCx.WaitIngests(s.jobs.Context())
 	total := len(ids)
@@ -466,7 +470,7 @@ func (s *Server) runBatchTransfer(ids []int64, dstCx *gallery.Gallery, removeAft
 // Streams without the set's lock, which would stall a queued switch and
 // every request behind it; the pin is taken under the lock so nothing
 // closes the gallery first.
-func (s *Server) exportGallery(name string, write func(*gallery.Gallery) error) error {
+func (s *Library[C]) exportGallery(name string, write func(*gallery.Gallery) error) error {
 	s.set.RLock()
 	cx := s.get(name)
 	if cx != nil {
@@ -480,7 +484,7 @@ func (s *Server) exportGallery(name string, write func(*gallery.Gallery) error) 
 	return write(cx)
 }
 
-func (s *Server) runMerge(cx *gallery.Gallery, format, tmpPath string) importResult {
+func (s *Library[C]) runMerge(cx *gallery.Gallery, format, tmpPath string) importResult {
 	ctx := s.jobs.Context()
 	cx.WaitIngests(ctx)
 	total := 0

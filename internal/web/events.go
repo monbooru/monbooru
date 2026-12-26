@@ -4,10 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/logx"
-	"github.com/monbooru/monwire/plugin"
 )
 
 const (
@@ -15,11 +13,12 @@ const (
 	eventsTrimEvery = 6 * time.Hour
 )
 
-func (s *Server) wantedEvents() []string {
-	if clientReads(s.cfgSnapshot().API.EventsRead, time.Now()) {
-		return plugin.Events
+func (s *Library[C]) wantedEvents() []string {
+	c := s.conf()
+	if clientReads(*c.EventsRead, time.Now()) {
+		return plugins.Host().Events
 	}
-	return plugins.Heard(s.cfgSnapshot())
+	return plugins.Heard(c.Plugins)
 }
 
 // The day kept has no hour: 8 days leave a full week after any read of it.
@@ -29,13 +28,13 @@ func clientReads(day string, now time.Time) bool {
 }
 
 // The caller holds no gallery lock.
-func (s *Server) clientReadsEvents() {
+func (s *Library[C]) clientReadsEvents() {
 	today := time.Now().Format(time.DateOnly)
-	if s.cfgSnapshot().API.EventsRead == today {
+	if *s.conf().EventsRead == today {
 		return
 	}
-	if err := s.WriteConfig(func(c *config.Config) error {
-		c.API.EventsRead = today
+	if err := s.WriteConfig(func(c *C) error {
+		*s.o.Sections(c).EventsRead = today
 		return nil
 	}, true); err != nil {
 		logx.Warnf("events: the day of a client's read is kept for this run only: %v", err)
@@ -44,13 +43,13 @@ func (s *Server) clientReadsEvents() {
 }
 
 // The caller holds no gallery lock.
-func (s *Server) syncEventTypes() {
+func (s *Library[C]) syncEventTypes() {
 	s.eventsMu.Lock()
 	defer s.eventsMu.Unlock()
 	s.set.SetEventTypes(s.wantedEvents())
 }
 
-func (s *Server) trimEvents(ctx context.Context) {
+func (s *Library[C]) trimEvents(ctx context.Context) {
 	for _, cx := range s.allContexts() {
 		n, err := cx.DB.TrimEvents(ctx, time.Now().Add(-eventsKept))
 		if err != nil {
@@ -61,7 +60,7 @@ func (s *Server) trimEvents(ctx context.Context) {
 	}
 }
 
-func (s *Server) runEventTrim() {
+func (s *Library[C]) runEventTrim() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ticker := time.NewTicker(eventsTrimEvery)

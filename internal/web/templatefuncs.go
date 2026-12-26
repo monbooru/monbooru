@@ -11,15 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/tagger"
-	"github.com/monbooru/monbooru/internal/upgrade"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/webui"
 )
@@ -56,7 +52,6 @@ func templateFuncs() template.FuncMap {
 		},
 		"linkedNotice": func(text string) template.HTML { return template.HTML(linkedText(text, plugins.MaxNotice)) },
 		"catDefault":   tags.DefaultCategoryColor,
-		"isVideo":      gallery.IsVideoType,
 		// template.URL, or html/template would re-escape each % and
 		// double-encode the link.
 		"urlQ": func(s string) template.URL {
@@ -103,17 +98,6 @@ func templateFuncs() template.FuncMap {
 			}
 			return h[:8] + "..." + h[len(h)-8:]
 		},
-		"phashHex": func(p *int64) string {
-			if p == nil {
-				return ""
-			}
-			return fmt.Sprintf("%016x", uint64(*p))
-		},
-		"upgradable":     upgrade.Eligible,
-		"upgradeCompare": upgradeCompare,
-		"isPTRSite": func(site string) bool {
-			return strings.EqualFold(strings.TrimSpace(site), "ptr")
-		},
 		"groupTagsByOrigin": func(list []tags.Tag) []originTagGroup {
 			return groupByOriginStale(list,
 				func(t tags.Tag) string { return t.Origin },
@@ -153,8 +137,7 @@ func templateFuncs() template.FuncMap {
 			}
 			return t.In(time.Local).Format("2006-01-02 15:04:05")
 		},
-		"localDate":          localDay,
-		"monloaderOffReason": monloaderOffReason,
+		"localDate": localDay,
 		"lookupResultLabel": func(result string) string {
 			if result == "hit" {
 				return "tags applied"
@@ -163,7 +146,6 @@ func templateFuncs() template.FuncMap {
 		},
 		"browseSortLabel": browseSortLabel,
 		"tokenHint":       tokenHint,
-		"addedViaLabel":   addedViaLabel,
 		"isLongValue": func(s string) bool {
 			return len(s) > 200 || strings.ContainsAny(s, "\n\r")
 		},
@@ -177,19 +159,7 @@ func templateFuncs() template.FuncMap {
 		"joinAnd":      joinAnd,
 		"globalCounts": globalCounts,
 		"searchTime":   searchTime,
-		// Always quoted: a term may carry spaces the parser would split on.
-		"comfySearch": func(term string) string {
-			if term == "" {
-				return ""
-			}
-			return `comfyui:"` + search.QuoteValue(term) + `"`
-		},
-		"comfyRefTarget": func(s string) string {
-			return strings.TrimPrefix(s, "→ ")
-		},
-		"hasPrefix":     strings.HasPrefix,
-		"providerLabel": config.ExecutionProviderLabel,
-		"taggerCall":    tagger.CallKey,
+		"hasPrefix":    strings.HasPrefix,
 		"urlDomain": func(s string) string {
 			u, err := url.Parse(s)
 			if err != nil || u.Host == "" {
@@ -308,14 +278,6 @@ var tokenHints = map[string]string{
 }
 
 func tokenHint(token string) string { return tokenHints[token] }
-
-var addedViaLabels = map[string]string{
-	item.OriginIngest:     "found on disk",
-	models.OriginExtract:  "extracted from an archive",
-	models.OriginGenerate: "built from a collection",
-}
-
-func addedViaLabel(origin string) string { return cmp.Or(addedViaLabels[origin], origin) }
 
 var monloaderOffReasons = map[string]string{
 	link.ConnPaused:   "monloader is paused",

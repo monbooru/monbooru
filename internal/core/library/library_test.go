@@ -15,7 +15,7 @@ func refusal(wire func()) (msg string) {
 }
 
 func TestWireNamesEveryPartAnAppLacks(t *testing.T) {
-	want := "library: the app lacks DB.Name, DB.RatingRank, Document.CopyProvenance, FileTypes, Medium"
+	want := "library: the app lacks DB.EventTypes, DB.Name, DB.RatingRank, Document.CopyProvenance, FileTypes, Medium"
 	if got := refusal(func() { library.Wire(library.App{}) }); got != want {
 		t.Errorf("an empty app: %q, want %q", got, want)
 	}

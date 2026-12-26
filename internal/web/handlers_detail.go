@@ -20,16 +20,16 @@ import (
 	corecollections "github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/markup"
 	meta "github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/markup"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -567,7 +567,7 @@ func distinctTaggerNames(tags []tags.ImageTag, auto bool) []string {
 
 // One prev/next step reaches at most a neighbour page, and a page-sized
 // read costs the same at any depth, where a rank COUNT grows with it.
-func (s *Server) pageHoldingMatch(ctx context.Context, sq search.Query, id int64, arrived, pageSize int) (int, bool) {
+func (s *Library[C]) pageHoldingMatch(ctx context.Context, sq search.Query, id int64, arrived, pageSize int) (int, bool) {
 	if arrived < 1 || pageSize < 1 {
 		return 0, false
 	}
@@ -589,7 +589,7 @@ func (s *Server) pageHoldingMatch(ctx context.Context, sq search.Query, id int64
 	return 0, false
 }
 
-func (s *Server) findAdjacentImages(ctx context.Context, currentID int64, queryStr, sortStr, orderStr, seedStr string, ceiling *Ceiling) (prevID, nextID *int64) {
+func (s *Library[C]) findAdjacentImages(ctx context.Context, currentID int64, queryStr, sortStr, orderStr, seedStr string, ceiling *Ceiling) (prevID, nextID *int64) {
 	sq := adjacentSearchQuery(queryStr, sortStr, orderStr, seedStr, ceiling)
 	prevID, nextID, err := search.ExecuteAdjacent(ctx, s.source(), sq, currentID)
 	if err != nil {

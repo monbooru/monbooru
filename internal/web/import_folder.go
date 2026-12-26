@@ -10,16 +10,16 @@ import (
 	"github.com/monbooru/moncore/logx"
 )
 
-func (s *Server) importDir() string {
-	cfg := s.cfgSnapshot()
-	if cfg.Paths.DataPath == "" {
+func (s *Library[C]) importDir() string {
+	sec := s.conf()
+	if sec.Paths.DataPath == "" {
 		return ""
 	}
-	dir, err := filepath.Abs(filepath.Join(cfg.Paths.DataPath, "import"))
+	dir, err := filepath.Abs(filepath.Join(sec.Paths.DataPath, "import"))
 	if err != nil {
 		return ""
 	}
-	for _, g := range cfg.Galleries {
+	for _, g := range sec.Galleries {
 		if files.SameFolder(filepath.Dir(g.DBPath), dir) {
 			return ""
 		}
@@ -27,7 +27,7 @@ func (s *Server) importDir() string {
 	return dir
 }
 
-func (s *Server) ensureImportDir() {
+func (s *Library[C]) ensureImportDir() {
 	if dir := s.importDir(); dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			logx.Warnf("import folder: %v", err)
@@ -40,7 +40,7 @@ type importFile struct {
 	Size int64
 }
 
-func (s *Server) importFiles() (string, []importFile) {
+func (s *Library[C]) importFiles() (string, []importFile) {
 	dir := s.importDir()
 	if dir == "" {
 		return "", nil
@@ -62,7 +62,7 @@ func (s *Server) importFiles() (string, []importFile) {
 	return dir, files
 }
 
-func (s *Server) importFilePath(name string) (string, int64, bool) {
+func (s *Library[C]) importFilePath(name string) (string, int64, bool) {
 	dir, files := s.importFiles()
 	for _, f := range files {
 		if f.Name == name {
@@ -72,7 +72,7 @@ func (s *Server) importFilePath(name string) (string, int64, bool) {
 	return "", 0, false
 }
 
-func (s *Server) importFilesGet(w http.ResponseWriter, _ *http.Request) {
+func (s *Library[C]) importFilesGet(w http.ResponseWriter, _ *http.Request) {
 	dir, files := s.importFiles()
 	s.RenderTemplate(w, "partials/import_files.html", map[string]any{"Dir": dir, "Files": files})
 }

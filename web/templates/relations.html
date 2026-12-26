@@ -41,7 +41,7 @@
       </div>
       <p class="field-hint">
         <strong>{{.Counts.QueueOpen}}</strong> {{plural .Counts.QueueOpen "pair" "pairs"}} to review · <strong>{{.Counts.QueueSkipped}}</strong> skipped
-        {{if gt .Counts.PhashMissing 0}}· <a href="/?q=-phash:" title="Search images without a perceptual hash"><strong>{{.Counts.PhashMissing}}</strong></a> {{plural .Counts.PhashMissing "image" "images"}} without a perceptual hash{{end}}
+        {{template "slot/relations_counts" .}}
       </p>
       {{if .Counts.QueueBySource}}
       <p class="field-hint">

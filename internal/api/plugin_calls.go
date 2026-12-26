@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/monwire/pair"
 	"github.com/monbooru/monwire/plugin"
@@ -176,10 +176,10 @@ func pluginCalls() map[string]any {
 	for name, call := range calls {
 		headers := []map[string]any{headerParam("Authorization", "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls")}
 		if slices.Contains(forViewer, name) {
-			headers = append(headers, headerParam(plugins.CeilingHeader, "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out"))
+			headers = append(headers, headerParam(plugin.Monbooru.Header(plugin.HeaderCeiling), "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out"))
 		}
 		if name == "page" {
-			headers = append(headers, headerParam("X-Monbooru-Plugin-Base", "The mount the page is served under, for the links it writes"))
+			headers = append(headers, headerParam(plugin.Monbooru.Header(plugin.HeaderPluginBase), "The mount the page is served under, for the links it writes"))
 		}
 		call.(map[string]any)["parameters"] = headers
 	}

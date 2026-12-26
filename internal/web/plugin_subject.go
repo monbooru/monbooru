@@ -7,7 +7,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/files"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monwire/plugin"
 	"github.com/monbooru/monwire/tagname"
 )

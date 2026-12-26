@@ -31,14 +31,7 @@
           </select>
         </div>
         {{end}}
-        {{if .ImageTaggers}}
-        <label><input type="radio" name="mode" value="tagger"> Tags from one tagger</label>
-        <div class="field" style="margin: 4px 0 8px 22px">
-          <select id="remove-tags-tagger" class="upload-wide-input">
-            {{range .ImageTaggers}}<option value="{{.}}">{{.}}</option>{{end}}
-          </select>
-        </div>
-        {{end}}
+{{template "slot/label_sources_item" .}}
         {{if .HasUserTags}}<label><input type="radio" name="mode" value="user"> All tags you added</label>{{end}}
         {{if .HasStaleTags}}<label><input type="radio" name="mode" value="stale"> Stale tags (dropped by their source)</label>{{end}}
         <label><input type="radio" name="mode" value="all"> All tags</label>

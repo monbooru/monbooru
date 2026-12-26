@@ -468,6 +468,7 @@ type App struct {
 	RatingLevels                []string
 	RatingRank                  func(imageIDCol string) string
 	Events                      []Trigger
+	EventTypes                  EventTypes
 	CategoryOrder               []string
 }
 
@@ -490,6 +491,9 @@ func theApp() *App {
 }
 
 func AppName() string { return theApp().Name }
+
+// EventType is what the app calls each event the core logs.
+func EventType() EventTypes { return theApp().EventTypes }
 
 func RatingLevels() []string { return theApp().RatingLevels }
 

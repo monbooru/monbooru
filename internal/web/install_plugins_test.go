@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monwire/plugin"
@@ -208,7 +208,7 @@ func TestTheAnswerListsNoPluginOfItsOwn(t *testing.T) {
 func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
 	srv, tok := installServer(t, true)
 	dir := installPluginFolder(t, srv, "flaky", "command = \"./run.sh\"\n", "exit 1\n")
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "flaky", Enabled: true}}
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "flaky", Enabled: true}}
 	srv.peers.StartManaged(srv.effectivePlugins())
 	defer srv.peers.Stop("flaky")
 	waitForManaged(t, srv, "flaky", "restarting (1)")
@@ -262,7 +262,7 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 			srv.cfg.Auth.Tokens[i].PeerURL = stub.URL
 		}
 	}
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
 		Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
 	if srv.pairedWith("monedit") {
@@ -283,7 +283,7 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", Enabled: true}}
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", Enabled: true}}
 	srv.peers.StartManaged(srv.effectivePlugins())
 	defer srv.peers.Stop("monedit")
 	waitForManaged(t, srv, "monedit", "running")

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
@@ -12,13 +13,13 @@ import (
 
 func (h *Handler) listGalleries(w http.ResponseWriter, r *http.Request) {
 	activeName := ""
-	if active, ok := h.resolver(""); ok {
+	if active, ok := h.Resolver(""); ok {
 		activeName = active.Name
 	}
 	configured := h.cfg().Galleries
 	out := make([]send.Gallery, 0, len(configured))
 	for _, gc := range configured {
-		g, ok := h.resolver(gc.Name)
+		g, ok := h.Resolver(gc.Name)
 		if !ok {
 			continue
 		}
@@ -36,7 +37,7 @@ func (h *Handler) listGalleries(w http.ResponseWriter, r *http.Request) {
 // Folders come from the images, so an empty folder on disk is not listed;
 // a send to a folder that does not exist yet still creates it.
 func (h *Handler) folderTree(w http.ResponseWriter, r *http.Request) ([]files.FolderNode, bool) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return nil, false
 	}
@@ -48,7 +49,7 @@ func (h *Handler) folderTree(w http.ResponseWriter, r *http.Request) ([]files.Fo
 	return tree, true
 }
 
-func FolderOf(n *files.FolderNode) send.Folder {
+func folderOf(n *files.FolderNode) send.Folder {
 	return send.Folder{Path: n.Path, Name: n.Name, Images: n.Count, Folders: len(n.Children)}
 }
 
@@ -63,13 +64,13 @@ func (h *Handler) listFolders(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, send.CodeFolderNotFound, "folder not found: "+path)
 		return
 	}
-	offset, limit := parsePage(r, send.FolderPageSize, send.FolderPageSize)
+	offset, limit := api.ParsePage(r, send.FolderPageSize, send.FolderPageSize)
 	page := node.ChildrenPage(offset, limit)
 	out := make([]send.Folder, len(page))
 	for i := range page {
-		out[i] = FolderOf(&page[i])
+		out[i] = folderOf(&page[i])
 	}
-	writePage(w, offset/limit+1, limit, len(node.Children), out)
+	api.WritePage(w, offset/limit+1, limit, len(node.Children), out)
 }
 
 func (h *Handler) searchFolders(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +83,7 @@ func (h *Handler) searchFolders(w http.ResponseWriter, r *http.Request) {
 	found := files.SearchFolders(tree, q.Get("q"), limit)
 	out := make([]send.Folder, len(found))
 	for i, n := range found {
-		out[i] = FolderOf(n)
+		out[i] = folderOf(n)
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
 }

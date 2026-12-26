@@ -25,26 +25,27 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/files"
 	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/relations"
 	coresearch "github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/markup"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/send"
@@ -97,7 +98,7 @@ func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "enrich writes under a site's source, and a plugin's tags go under its own: POST /images/{id}/tags")
 		return
 	}
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}
@@ -107,22 +108,22 @@ func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return
 	case err != nil:
-		serverError(w, err)
+		api.ServerError(w, err)
 		return
 	}
 	var body loader.EnrichRequest
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	prov, err := provenanceJSON{body.PostFields}.read()
-	if badRequest(w, err) {
+	if api.BadRequest(w, err) {
 		return
 	}
 	if _, ok := tagVia(w, r, prov.source); !ok {
 		return
 	}
 	sourceMD5 := strings.TrimSpace(body.SourceMD5)
-	if err := validateMaxLen("source_md5", sourceMD5, loader.MaxMD5); badRequest(w, err) {
+	if err := api.ValidateMaxLen("source_md5", sourceMD5, loader.MaxMD5); api.BadRequest(w, err) {
 		return
 	}
 	verified := true
@@ -219,7 +220,7 @@ func fetchSummary(sum gallery.MergeSummary, tagsSent int) string {
 }
 
 func (h *Handler) fetchStatusReport(w http.ResponseWriter, r *http.Request) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}
@@ -229,7 +230,7 @@ func (h *Handler) fetchStatusReport(w http.ResponseWriter, r *http.Request) {
 		Kind    string `json:"kind"`
 		Backend string `json:"backend"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if strings.TrimSpace(body.State) == "" {
@@ -275,7 +276,7 @@ func recordLookupTerminal(g *coregallery.Gallery, imageID int64, kind, backend, 
 }
 
 func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}
@@ -289,7 +290,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return
 	case err != nil:
-		serverError(w, err)
+		api.ServerError(w, err)
 		return
 	}
 	if gallery.IsVideoType(fileType) || fileType == models.FileTypeCBZ {
@@ -324,7 +325,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prov, err := provenanceFromForm(r).read()
-	if badRequest(w, err) {
+	if api.BadRequest(w, err) {
 		return
 	}
 	via, ok := tagVia(w, r, "api", prov.source)
@@ -332,7 +333,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	claimedMD5 := strings.TrimSpace(r.FormValue(loader.FieldMD5))
-	if err := validateMaxLen("md5", claimedMD5, loader.MaxMD5); badRequest(w, err) {
+	if err := api.ValidateMaxLen("md5", claimedMD5, loader.MaxMD5); api.BadRequest(w, err) {
 		return
 	}
 	var tags []string
@@ -658,7 +659,7 @@ func addLookupState(g *coregallery.Gallery, scheduled []string, imageID int64, r
 }
 
 func (h *Handler) getImage(w http.ResponseWriter, r *http.Request) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}
@@ -668,7 +669,7 @@ func (h *Handler) getImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, resp)
@@ -690,19 +691,19 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 		ScheduledLookup    *bool   `json:"scheduled_lookup"`
 		ScheduledLookupPTR *bool   `json:"scheduled_lookup_ptr"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 
 	setSrc := false
 	var srcSite, srcURL string
 	if body.Source != nil || body.URL != nil {
-		if err := g.DB.Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id).Scan(&srcSite, &srcURL); serverError(w, err) {
+		if err := g.DB.Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id).Scan(&srcSite, &srcURL); api.ServerError(w, err) {
 			return
 		}
 		if body.Source != nil {
 			s := strings.TrimSpace(*body.Source)
-			if err := validateImageSource(s); badRequest(w, err) {
+			if err := validateImageSource(s); api.BadRequest(w, err) {
 				return
 			}
 			if _, ok := tagVia(w, r, "", s); !ok {
@@ -712,7 +713,7 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.URL != nil {
 			u := strings.TrimSpace(*body.URL)
-			if err := validateImageURL(u); badRequest(w, err) {
+			if err := validateImageURL(u); api.BadRequest(w, err) {
 				return
 			}
 			srcURL = u
@@ -725,13 +726,13 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 	if body.Collection != nil || body.CollectionOrder != nil {
 		var curSeries string
 		var curOrder sql.NullInt64
-		if err := g.DB.Read.QueryRow(`SELECT series, series_order FROM images WHERE id = ?`, id).Scan(&curSeries, &curOrder); serverError(w, err) {
+		if err := g.DB.Read.QueryRow(`SELECT series, series_order FROM images WHERE id = ?`, id).Scan(&curSeries, &curOrder); api.ServerError(w, err) {
 			return
 		}
 		homeName = curSeries
 		if body.Collection != nil {
 			c := strings.TrimSpace(*body.Collection)
-			if err := validateCollectionName(c); badRequest(w, err) {
+			if err := api.ValidateCollectionName(c); api.BadRequest(w, err) {
 				return
 			}
 			homeName = c
@@ -767,26 +768,26 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 				httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, err.Error())
 				return
 			}
-			serverError(w, err)
+			api.ServerError(w, err)
 			return
 		}
 	}
 	for flag, want := range flags {
 		if want != nil {
-			if err := g.SetFlag([]int64{id}, flag, *want); serverError(w, err) {
+			if err := g.SetFlag([]int64{id}, flag, *want); api.ServerError(w, err) {
 				return
 			}
 		}
 	}
 	for backend, want := range lookups {
 		if want != nil {
-			if err := library.SetScheduledLookup(g, []int64{id}, []string{backend}, *want); serverError(w, err) {
+			if err := library.SetScheduledLookup(g, []int64{id}, []string{backend}, *want); api.ServerError(w, err) {
 				return
 			}
 		}
 	}
 	if setHome {
-		if err := g.Edit(func(d *db.DB) error { return collections.SetHomeCollection(d, id, homeName, homeOrder) }); serverError(w, err) {
+		if err := g.Edit(func(d *db.DB) error { return collections.SetHomeCollection(d, id, homeName, homeOrder) }); api.ServerError(w, err) {
 			return
 		}
 	}
@@ -796,7 +797,7 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, resp)
@@ -812,14 +813,14 @@ func atoiOrZero(v string) int {
 
 func checkCreateProvenance(w http.ResponseWriter, in *createInput, p provenanceJSON) bool {
 	prov, err := p.read()
-	if badRequest(w, err) {
+	if api.BadRequest(w, err) {
 		return false
 	}
 	in.provenance = prov
-	if err := validateMaxLen("md5", in.md5, loader.MaxMD5); badRequest(w, err) {
+	if err := api.ValidateMaxLen("md5", in.md5, loader.MaxMD5); api.BadRequest(w, err) {
 		return false
 	}
-	return !badRequest(w, validateCollection(in.collection, in.collectionOrder))
+	return !api.BadRequest(w, validateCollection(in.collection, in.collectionOrder))
 }
 
 func postFileFrom(w, h int, size int64, ext string) gallery.PostFile {
@@ -870,7 +871,7 @@ func (h *Handler) parseCreateMultipart(w http.ResponseWriter, r *http.Request, g
 	in.autotag = isTrue(r.FormValue("autotag"))
 	in.taggerName = strings.TrimSpace(r.FormValue("tagger_name"))
 	in.via = strings.TrimSpace(r.FormValue(loader.FieldVia))
-	if badRequest(w, loader.ValidateVia(in.via)) {
+	if api.BadRequest(w, loader.ValidateVia(in.via)) {
 		return in, false
 	}
 	in.md5 = strings.TrimSpace(r.FormValue(loader.FieldMD5))
@@ -904,7 +905,7 @@ func (h *Handler) parseCreateMultipart(w http.ResponseWriter, r *http.Request, g
 	in.naming = naming
 
 	destDir, destErr := g.Boundary().ResolveSubdir(writeDir)
-	if badRequest(w, destErr) {
+	if api.BadRequest(w, destErr) {
 		return in, false
 	}
 
@@ -944,7 +945,7 @@ func (h *Handler) parseCreateJSON(w http.ResponseWriter, r *http.Request, g *cor
 		Collection      string   `json:"collection"`
 		CollectionOrder *int     `json:"collection_order"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return in, false
 	}
 	if body.Path == "" {
@@ -958,7 +959,7 @@ func (h *Handler) parseCreateJSON(w http.ResponseWriter, r *http.Request, g *cor
 	in.autotag = body.Autotag
 	in.taggerName = strings.TrimSpace(body.TaggerName)
 	in.via = strings.TrimSpace(body.Via)
-	if badRequest(w, loader.ValidateVia(in.via)) {
+	if api.BadRequest(w, loader.ValidateVia(in.via)) {
 		return in, false
 	}
 	in.md5 = strings.TrimSpace(body.MD5)
@@ -970,7 +971,7 @@ func (h *Handler) parseCreateJSON(w http.ResponseWriter, r *http.Request, g *cor
 
 	if in.folder != "" && !filepath.IsAbs(imgPath) {
 		destDir, destErr := g.Boundary().ResolveSubdir(in.folder)
-		if badRequest(w, destErr) {
+		if api.BadRequest(w, destErr) {
 			return in, false
 		}
 		imgPath = filepath.Join(destDir, imgPath)
@@ -1024,7 +1025,7 @@ func saveFailure(err error) string {
 }
 
 func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
@@ -1066,7 +1067,7 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		landed, err = g.Land(r.Context(), in.destDir, in.uploadName, coregallery.FromReader(in.upload), spec)
 	} else {
 		if err := g.DB.Read.QueryRow(`SELECT image_id FROM image_paths WHERE path = ?`, in.imgPath).Scan(&knownID); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			serverError(w, err)
+			api.ServerError(w, err)
 			return
 		}
 		landed, err = g.LandInPlace(r.Context(), in.imgPath, spec)
@@ -1229,7 +1230,7 @@ func isTrue(v string) bool {
 }
 
 func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}
@@ -1241,7 +1242,7 @@ func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusServiceUnavailable, "gallery_unavailable", "gallery path is unreadable")
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	if len(res.Deleted) == 0 {
@@ -1270,7 +1271,7 @@ func (h *Handler) searchSource(g *coregallery.Gallery) coresearch.Source {
 }
 
 func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
@@ -1279,7 +1280,7 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 	sortStr := cmp.Or(q.Get("sort"), "newest")
 	orderStr := cmp.Or(q.Get("order"), coresearch.DefaultOrder(sortStr))
 
-	offset, limit := parsePage(r, h.cfg().UI.PageSize, 200)
+	offset, limit := api.ParsePage(r, h.cfg().UI.PageSize, 200)
 	pageNum := offset/limit + 1
 
 	expr := coresearch.Parse(queryStr)
@@ -1308,7 +1309,7 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 
@@ -1338,7 +1339,7 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 		images = append(images, resp)
 	}
 
-	writePage(w, result.Page, result.Limit, result.Total, images)
+	api.WritePage(w, result.Page, result.Limit, result.Total, images)
 }
 
 // searchAfter makes sq read the page past the image named after. An image
@@ -1355,7 +1356,7 @@ func searchAfter(w http.ResponseWriter, g *coregallery.Gallery, sq *coresearch.Q
 		return false
 	}
 	known, err := imageExists(g, id)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return false
 	}
 	if !known {
@@ -1462,7 +1463,7 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 		Remove []string  `json:"remove"`
 		Via    string    `json:"via"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if len(body.Tags)+len(body.Items)+len(body.Remove) == 0 {
@@ -1481,7 +1482,7 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	via := strings.TrimSpace(body.Via)
-	if err := loader.ValidateVia(via); badRequest(w, err) {
+	if err := loader.ValidateVia(via); api.BadRequest(w, err) {
 		return
 	}
 	if via, ok = tagVia(w, r, via); !ok {
@@ -1495,18 +1496,18 @@ func (h *Handler) addImageTags(w http.ResponseWriter, r *http.Request) {
 		}
 		// None at all would mean every tag of the source.
 		if len(tagIDs) > 0 {
-			if _, _, err := g.TagSvc.DropSourceFromImageTags(id, via, tagIDs); serverError(w, err) {
+			if _, _, err := g.TagSvc.DropSourceFromImageTags(id, via, tagIDs); api.ServerError(w, err) {
 				return
 			}
 		}
 	}
 	_, tagWarnings, rejected, err := h.applyInitialTags(g, id, body.Tags, via)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	if len(body.Items) > 0 {
 		warnings, dropped, err := h.applyTagItems(g, id, body.Items, via)
-		if serverError(w, err) {
+		if api.ServerError(w, err) {
 			return
 		}
 		tagWarnings, rejected = append(tagWarnings, warnings...), append(rejected, dropped...)
@@ -1641,7 +1642,7 @@ func (h *Handler) removeImageTags(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Tags []string `json:"tags"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if len(body.Tags) == 0 {
@@ -1660,7 +1661,7 @@ func (h *Handler) removeImageTags(w http.ResponseWriter, r *http.Request) {
 			httpx.WriteError(w, http.StatusConflict, "tag_implied", err.Error())
 			return
 		}
-		if serverError(w, err) {
+		if api.ServerError(w, err) {
 			return
 		}
 	}
@@ -1676,7 +1677,7 @@ func (h *Handler) resolveImageTagIDs(w http.ResponseWriter, g *coregallery.Galle
 			httpx.WriteError(w, http.StatusConflict, monwire.CodeConflict, err.Error())
 			return nil, false
 		}
-		if serverError(w, err) {
+		if api.ServerError(w, err) {
 			return nil, false
 		}
 		if id != 0 {

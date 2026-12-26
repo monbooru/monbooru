@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
@@ -59,7 +60,7 @@ func TestRevokeKeepsAPIURL(t *testing.T) {
 
 func TestRevokeDropsAPluginsBlock(t *testing.T) {
 	c := pairedConfig("monedit")
-	c.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "sek"}}
+	c.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "sek"}}
 
 	Revoke(c, "monedit")
 	if c.Auth.Tokens.Paired("monedit") != nil || len(c.Plugins) != 0 {
@@ -69,7 +70,7 @@ func TestRevokeDropsAPluginsBlock(t *testing.T) {
 
 func TestRevokeKeepsAPluginBlocksOperatorLines(t *testing.T) {
 	c := &config.Config{}
-	c.Plugins = []config.PluginConfig{{
+	c.Plugins = []plugins.PluginConfig{{
 		Name: "monedit", PeerToken: "sek", Version: "0.3.1", Enabled: true,
 		Buttons: []plugin.Button{{Slot: plugin.SlotBatchBar, Label: "rotate", Mode: plugin.ModeRelay}},
 	}}

@@ -1,4 +1,3 @@
-{{define "manga_pill"}}{{if eq .FileType "cbz"}}{{if .PageCount}}<span class="manga-pill">{{deref .PageCount}} pages</span>{{else}}<span class="manga-pill">manga</span>{{end}}{{end}}{{end}}
 {{define "gallery_pager"}}{{$d := .D}}{{$seed := ""}}{{if $d.RandomSeed}}{{$seed = printf "&seed=%d" $d.RandomSeed}}{{end}}
 <div id="gallery-pager-{{.Pos}}"{{if .OOB}} hx-swap-oob="true"{{end}}>{{template "partials/pagination.html" (dict "Base" (printf "/?q=%s&sort=%s&order=%s%s&page=" (urlQ $d.Query) (urlQ $d.Sort) (urlQ $d.Order) $seed) "Page" $d.Page "Total" $d.TotalPages "Unknown" $d.Result.TotalUnknown "PrevArg" $d.PagerPrev "NextArg" $d.PagerNext "MorePrev" $d.PagerMorePrev "MoreNext" $d.PagerMoreNext "Class" .Class "HX" "#gallery-grid")}}</div>
 {{end}}
@@ -46,7 +45,7 @@
   </div>
   {{end}}{{end}}
   <div class="thumb-card" data-id="{{.ID}}"
-       {{if or (isVideo .FileType) (eq .FileType "gif")}}data-hover="/thumbnails/{{$.ActiveGallery}}/{{.ID}}_hover.webp"{{end}}>
+       {{template "slot/item_card_hover" (dict "Item" . "ActiveGallery" $.ActiveGallery)}}>
     <input type="checkbox" class="thumb-checkbox" name="ids" value="{{.ID}}" aria-label="Select image {{.ID}}">
     <a href="/images/{{.ID}}?back_q={{urlQ $.Query}}&back_sort={{$.Sort}}&back_order={{$.Order}}&back_page={{$.Page}}&back_idx={{$i}}{{if $.RandomSeed}}&back_seed={{$.RandomSeed}}{{end}}" class="thumb-link">
       <img src="/thumbnails/{{$.ActiveGallery}}/{{.ID}}.jpg" alt="image {{.ID}}" loading="lazy"
@@ -59,9 +58,7 @@
         <span class="badge badge-similarity" title="Tag similarity to the seed image">{{.}}%</span>
       {{end}}
       <div class="thumb-overlay">
-        {{if isVideo .FileType}}
-          <span class="badge badge-video" title="Video"></span>
-        {{end}}
+{{template "slot/item_card_badges" .}}
         {{if .IsFavorited}}
           <span class="badge fav-heart" title="Favorited"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 11 L1.2 6.4 a2.6 2.6 0 0 1 3.7 -3.7 L6 3.7 l1.1 -1 a2.6 2.6 0 0 1 3.7 3.7 Z"/></svg></span>
         {{end}}
@@ -92,7 +89,7 @@
     {{else if eq $.Query "inbox:true"}}Inbox zero. (－ω－) zzZ
     <p class="field-hint">New images land here. Press <kbd>Y</kbd> to sync now.</p>
     {{else if $.Query}}No images found. (￣～￣;)
-    <p class="field-hint">Try fewer tags{{if ne $.ActiveRating "explicit"}}, or raise the rating ceiling in the footer{{end}}.</p>
+    <p class="field-hint">Try fewer tags{{template "slot/empty_hint" $}}.</p>
     {{else}}No images found.
     <p class="field-hint empty-gallery-hint">
       <button type="button" class="btn-link-accent" onclick="document.getElementById('sync-form').requestSubmit()">[sync gallery]</button>

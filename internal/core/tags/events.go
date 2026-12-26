@@ -4,7 +4,6 @@ import (
 	"database/sql"
 
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monwire/plugin"
 )
 
 // quiet is s for an operation on a tag, which logs itself once in place of
@@ -59,29 +58,29 @@ func logPair(tx *sql.Tx, eventType string, id, otherID int64, e tagEvent, where 
 }
 
 func logAlias(tx *sql.Tx, canonicalID, aliasID int64) error {
-	return logPair(tx, plugin.EventTagAliased, canonicalID, aliasID, tagEvent{}, func(e *tagEvent, o *eventTag) { e.Alias = o })
+	return logPair(tx, db.EventType().TagAliased, canonicalID, aliasID, tagEvent{}, func(e *tagEvent, o *eventTag) { e.Alias = o })
 }
 
 func logImplication(tx *sql.Tx, parentID, impliedID int64, removed bool) error {
-	return logPair(tx, plugin.EventTagImplied, parentID, impliedID, tagEvent{Removed: removed}, func(e *tagEvent, o *eventTag) { e.Implied = o })
+	return logPair(tx, db.EventType().TagImplied, parentID, impliedID, tagEvent{Removed: removed}, func(e *tagEvent, o *eventTag) { e.Implied = o })
 }
 
 // logMerge runs before the merge, while the images still carry mergedID.
 func logMerge(tx *sql.Tx, canonicalID, mergedID int64) error {
-	if on, err := db.EventWanted(tx, plugin.EventTagMerged); !on || err != nil {
+	if on, err := db.EventWanted(tx, db.EventType().TagMerged); !on || err != nil {
 		return err
 	}
 	n, err := countCarriers(tx, mergedID)
 	if err != nil {
 		return err
 	}
-	return logPair(tx, plugin.EventTagMerged, canonicalID, mergedID, tagEvent{Count: n}, func(e *tagEvent, o *eventTag) { e.Merged = o })
+	return logPair(tx, db.EventType().TagMerged, canonicalID, mergedID, tagEvent{Count: n}, func(e *tagEvent, o *eventTag) { e.Merged = o })
 }
 
 // logDeletes runs before the tags go, aliases left out: they follow their
 // tag.
 func logDeletes(tx *sql.Tx, ids []int64) error {
-	if on, err := db.EventWanted(tx, plugin.EventTagDeleted); !on || err != nil {
+	if on, err := db.EventWanted(tx, db.EventType().TagDeleted); !on || err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -96,7 +95,7 @@ func logDeletes(tx *sql.Tx, ids []int64) error {
 		if err != nil {
 			return err
 		}
-		if err := db.LogEvent(tx, plugin.EventTagDeleted, tagEvent{eventTag: tag, Count: n}); err != nil {
+		if err := db.LogEvent(tx, db.EventType().TagDeleted, tagEvent{eventTag: tag, Count: n}); err != nil {
 			return err
 		}
 	}
@@ -106,7 +105,7 @@ func logDeletes(tx *sql.Tx, ids []int64) error {
 // renamesTx logs each tag of ids that work left under another name or
 // category.
 func renamesTx(tx *sql.Tx, ids []int64, work func() error) error {
-	on, err := db.EventWanted(tx, plugin.EventTagRenamed)
+	on, err := db.EventWanted(tx, db.EventType().TagRenamed)
 	if err != nil {
 		return err
 	}
@@ -132,7 +131,7 @@ func renamesTx(tx *sql.Tx, ids []int64, work func() error) error {
 			continue
 		}
 		old.ID = 0
-		if err := db.LogEvent(tx, plugin.EventTagRenamed, tagEvent{eventTag: now, From: &old}); err != nil {
+		if err := db.LogEvent(tx, db.EventType().TagRenamed, tagEvent{eventTag: now, From: &old}); err != nil {
 			return err
 		}
 	}

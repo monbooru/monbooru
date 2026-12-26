@@ -8,7 +8,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/gallery"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
 )
@@ -43,6 +43,12 @@ func TestBearerAuthEnforcesEachScopeArm(t *testing.T) {
 		{"read token cannot delete", []string{monwire.ScopeRead}, "DELETE", "/api/v1/tags/1", "", http.StatusForbidden},
 		{"write token writes", []string{monwire.ScopeRead, monwire.ScopeWrite}, "POST", "/api/v1/tags", `{"name":"yes"}`, http.StatusCreated},
 		{"write token cannot delete", []string{monwire.ScopeRead, monwire.ScopeWrite}, "DELETE", "/api/v1/tags/1", "", http.StatusForbidden},
+		{"delete token deletes", []string{monwire.ScopeRead, monwire.ScopeDelete}, "DELETE", "/api/v1/tags/1", "", http.StatusNoContent},
+		{"read token searches images", []string{monwire.ScopeRead}, "GET", "/api/v1/images/search", "", http.StatusOK},
+		{"read token cannot tag an image", []string{monwire.ScopeRead}, "POST", "/api/v1/images/1/tags", `{"tags":["nope"]}`, http.StatusForbidden},
+		{"write token tags past the scope check", []string{monwire.ScopeRead, monwire.ScopeWrite}, "POST", "/api/v1/images/1/tags", `{"tags":["yes"]}`, http.StatusNotFound},
+		{"write token cannot delete an image", []string{monwire.ScopeRead, monwire.ScopeWrite}, "DELETE", "/api/v1/images/1", "", http.StatusForbidden},
+		{"delete token deletes an image past the scope check", []string{monwire.ScopeRead, monwire.ScopeDelete}, "DELETE", "/api/v1/images/1", "", http.StatusNotFound},
 	} {
 		w := scopedRequest(t, tc.scopes, tc.method, tc.target, tc.body)
 		wantCode(t, w, tc.want)

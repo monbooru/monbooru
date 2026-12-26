@@ -9,7 +9,7 @@ import (
 	"github.com/monbooru/moncore/logx"
 )
 
-func (s *Server) deleteSavedSearch(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) deleteSavedSearch(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -24,7 +24,7 @@ func (s *Server) deleteSavedSearch(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (s *Server) createSavedSearch(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) createSavedSearch(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}

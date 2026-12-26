@@ -75,7 +75,7 @@ func TestAutotag_AnOnDemandWorkerIsNeverStarted(t *testing.T) {
 			t.Errorf("%s: %s", path, w.Body.String())
 		}
 	}
-	if st := env.handler.jobs.Get(); st != nil || worker.Calls() != 0 {
+	if st := env.handler.Jobs.Get(); st != nil || worker.Calls() != 0 {
 		t.Errorf("job %+v and %d calls, want neither", st, worker.Calls())
 	}
 }
@@ -87,7 +87,7 @@ func TestCreateImage_AutotagReportsASkippedImage(t *testing.T) {
 	id, _ := uploadForAutotag(t, env, "skip-me.png", 15)
 	awaitIdle(t, env)
 
-	st := env.handler.jobs.Get()
+	st := env.handler.Jobs.Get()
 	if want := fmt.Sprintf("auto-tagger skipped image #%d", id); st == nil || st.Running || st.Summary != want || st.JobType != models.JobTypeAutotag {
 		t.Errorf("job = %+v, want an autotag job completed with %q", st, want)
 	}
@@ -122,9 +122,9 @@ func TestCreateImage_AutotagCancelReportsCancelled(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the auto-tagger never ran")
 	}
-	env.handler.jobs.Cancel()
+	env.handler.Jobs.Cancel()
 	awaitIdle(t, env)
-	st := env.handler.jobs.Get()
+	st := env.handler.Jobs.Get()
 	if st == nil || st.Running || st.Error != "" || st.Summary != "auto-tagging cancelled" {
 		t.Errorf("job = %+v, want it completed as cancelled", st)
 	}
@@ -162,7 +162,7 @@ func awaitQueueDrained(t *testing.T, env *testEnv) {
 func TestCreateImage_AutotagBehindARunningJobIsQueuedAndRunsOnceTheSlotFrees(t *testing.T) {
 	env := newTestEnv(t)
 	b := enableStubTagger(t, env)
-	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 
@@ -171,10 +171,10 @@ func TestCreateImage_AutotagBehindARunningJobIsQueuedAndRunsOnceTheSlotFrees(t *
 	if note1 != "autotag queued" || note2 != "autotag queued" {
 		t.Fatalf("notes = %q, %q, want both queued", note1, note2)
 	}
-	env.handler.jobs.Complete("synced")
+	env.handler.Jobs.Complete("synced")
 	awaitQueueDrained(t, env)
 
-	st := env.handler.jobs.Get()
+	st := env.handler.Jobs.Get()
 	if st == nil || st.JobType != models.JobTypeAutotag || st.Summary != "auto-tagged 2 images" {
 		t.Errorf("job = %+v, want one autotag job over both uploads", st)
 	}
@@ -206,13 +206,13 @@ func TestCreateImage_AutotagCancelDropsTheQueuedUploads(t *testing.T) {
 	if _, note := uploadForAutotag(t, env, "second.png", 16); note != "autotag queued" {
 		t.Fatalf("second note = %q, want queued", note)
 	}
-	env.handler.jobs.Cancel()
+	env.handler.Jobs.Cancel()
 	awaitQueueDrained(t, env)
 
 	if got := b.Calls(); got != 1 {
 		t.Errorf("backend ran %d times, want the queued upload dropped", got)
 	}
-	if st := env.handler.jobs.Get(); st == nil || st.Running || st.Summary != "auto-tagging cancelled" {
+	if st := env.handler.Jobs.Get(); st == nil || st.Running || st.Summary != "auto-tagging cancelled" {
 		t.Errorf("job = %+v, want it completed as cancelled", st)
 	}
 }
@@ -223,7 +223,7 @@ func TestCreateImage_AutotagQueueStartsNothingOnceDoneCloses(t *testing.T) {
 	b.Block()
 	done := make(chan struct{})
 	env.handler.WithDone(done)
-	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 
@@ -232,12 +232,12 @@ func TestCreateImage_AutotagQueueStartsNothingOnceDoneCloses(t *testing.T) {
 	}
 	close(done)
 	awaitQueueDrained(t, env)
-	env.handler.jobs.Complete("synced")
+	env.handler.Jobs.Complete("synced")
 
 	if got := b.Calls(); got != 0 {
 		t.Errorf("backend ran %d times after done closed, want 0", got)
 	}
-	if env.handler.jobs.IsRunning() {
+	if env.handler.Jobs.IsRunning() {
 		t.Error("a job holds the slot after done closed")
 	}
 }
@@ -276,7 +276,7 @@ func TestAutotagImages_RunsTheIDsAsOneJob(t *testing.T) {
 	if got := b.Calls(); got != 2 {
 		t.Errorf("backend ran %d times, want 2", got)
 	}
-	if st := env.handler.jobs.Get(); st == nil || st.Summary != "auto-tagged 2 images" {
+	if st := env.handler.Jobs.Get(); st == nil || st.Summary != "auto-tagged 2 images" {
 		t.Errorf("job = %+v, want one autotag job over both images", st)
 	}
 	for _, id := range []int64{first, second} {
@@ -293,7 +293,7 @@ func TestAutotagImages_RefusesWhatNoTaggerCanRun(t *testing.T) {
 
 	w := doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/autotag", id), []byte(`{"tagger_name":"nope"}`))
 	mustCode(t, w, http.StatusBadRequest)
-	if env.handler.jobs.Get() != nil {
+	if env.handler.Jobs.Get() != nil {
 		t.Error("a refused call started a job")
 	}
 }

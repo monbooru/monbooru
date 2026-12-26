@@ -6,10 +6,11 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
 )
@@ -35,7 +36,7 @@ func writePluginData(w http.ResponseWriter, g *gallery.Gallery, plugin, key stri
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "too_many_keys", err.Error())
 		return 0, false
 	}
-	return written, !serverError(w, err)
+	return written, !api.ServerError(w, err)
 }
 
 func (h *Handler) putPluginData(w http.ResponseWriter, r *http.Request) {
@@ -43,14 +44,14 @@ func (h *Handler) putPluginData(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
 	var body struct {
 		Values map[string]item.DataValue `json:"values"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if len(body.Values) == 0 {
@@ -92,7 +93,7 @@ func (h *Handler) putImageData(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Value item.DataValue `json:"value"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if err := body.Value.Check(); err != nil {
@@ -113,7 +114,7 @@ func (h *Handler) deleteImageData(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if serverError(w, g.Edit(func(d *db.DB) error { return item.DeletePluginData(d, plugin, key, id) })) {
+	if api.ServerError(w, g.Edit(func(d *db.DB) error { return item.DeletePluginData(d, plugin, key, id) })) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

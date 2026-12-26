@@ -52,7 +52,7 @@ func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) resetSkippedPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) resetSkippedPost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return

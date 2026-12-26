@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/moncore/logx"

@@ -11,13 +11,7 @@
       <td class="cmp-path">{{$L.Path}}</td>
       <td class="cmp-path">{{$R.Path}}</td>
     </tr>
-    {{- $lwin := and (gt $L.ResolutionW 0) (or (gt $L.ResolutionW $R.ResolutionW) (and (eq $L.ResolutionW $R.ResolutionW) (gt $L.ResolutionH $R.ResolutionH))) -}}
-    {{- $rwin := and (gt $R.ResolutionW 0) (or (gt $R.ResolutionW $L.ResolutionW) (and (eq $R.ResolutionW $L.ResolutionW) (gt $R.ResolutionH $L.ResolutionH))) -}}
-    <tr>
-      <th>Resolution</th>
-      <td{{if $lwin}} class="cmp-win" title="Higher resolution"{{end}}>{{$L.ResolutionW}}×{{$L.ResolutionH}}{{if $lwin}} ←{{end}}</td>
-      <td{{if $rwin}} class="cmp-win" title="Higher resolution"{{end}}>{{$R.ResolutionW}}×{{$R.ResolutionH}}{{if $rwin}} ←{{end}}</td>
-    </tr>
+    {{- template "slot/compare_size" (dict "Left" $L "Right" $R)}}
     {{if ne $L.FileSize $R.FileSize}}
     <tr>
       <th>File size</th>
@@ -32,15 +26,7 @@
       <td>{{if $R.AddedAt}}{{$R.AddedAt}}{{else}}—{{end}}</td>
     </tr>
     {{end}}
-    {{if ne $L.PageCount $R.PageCount}}
-    {{- $lmore := and (gt $R.PageCount 0) (gt $L.PageCount $R.PageCount) -}}
-    {{- $rmore := and (gt $L.PageCount 0) (gt $R.PageCount $L.PageCount) -}}
-    <tr>
-      <th>Page count</th>
-      <td{{if $lmore}} class="cmp-win" title="More pages"{{end}}>{{if $L.PageCount}}{{$L.PageCount}}{{else}}—{{end}}{{if $lmore}} ←{{end}}</td>
-      <td{{if $rmore}} class="cmp-win" title="More pages"{{end}}>{{if $R.PageCount}}{{$R.PageCount}}{{else}}—{{end}}{{if $rmore}} ←{{end}}</td>
-    </tr>
-    {{end}}
+{{template "slot/compare_pages" (dict "Left" $L "Right" $R)}}
     {{if ne $L.TagCount $R.TagCount}}
     <tr>
       <th>Tag count</th>
@@ -72,13 +58,7 @@
       </td>
     </tr>
     {{end}}
-    {{if ne $L.Format $R.Format}}
-    <tr>
-      <th>Format</th>
-      <td>{{if $L.Format}}{{$L.Format}}{{else}}—{{end}}</td>
-      <td>{{if $R.Format}}{{$R.Format}}{{else}}—{{end}}</td>
-    </tr>
-    {{end}}
+{{template "slot/compare_format" (dict "Left" $L "Right" $R)}}
     {{if or $L.Collection $R.Collection}}
     {{- $same := and (ne $L.Collection "") (eq $L.Collection $R.Collection) -}}
     <tr>

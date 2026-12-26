@@ -2,8 +2,6 @@
 package api
 
 import (
-	"cmp"
-	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -13,26 +11,20 @@ import (
 	"sync"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/jobs"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
-	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
 )
 
-// ResolverFunc resolves an empty name to the active gallery.
-type ResolverFunc func(name string) (*gallery.Gallery, bool)
-
 type Handler struct {
+	*api.Library
 	// Must return a snapshot: settings rewrites the live config under a
 	// lock this package does not hold.
 	cfg         func() *config.Config
-	jobs        *jobs.Manager
-	resolver    ResolverFunc
 	version     string
 	lock        func() (unlock func())
 	fetchStatus func(galleryName string, imageID int64, state, message string)
@@ -50,8 +42,16 @@ type Handler struct {
 	eventWaits   map[string]int
 }
 
-func New(cfg func() *config.Config, jobManager *jobs.Manager, resolver ResolverFunc, version string) *Handler {
-	return &Handler{cfg: cfg, jobs: jobManager, resolver: resolver, version: version}
+func New(cfg func() *config.Config, jobManager *jobs.Manager, resolver api.ResolverFunc, version string) *Handler {
+	h := &Handler{cfg: cfg, version: version}
+	h.Library = api.NewLibrary(jobManager, resolver, "X-Monbooru-Gallery").WithQueued(h.queuedAutotags)
+	return h
+}
+
+func (h *Handler) queuedAutotags() int {
+	h.autotagMu.Lock()
+	defer h.autotagMu.Unlock()
+	return len(h.autotagQueue)
 }
 
 func (h *Handler) WithFetchStatus(record func(galleryName string, imageID int64, state, message string)) *Handler {
@@ -116,8 +116,6 @@ func (h *Handler) WithGalleryLock(lock func() (unlock func())) *Handler {
 // The file cap is checked by each upload route; the slack only bounds a push's metadata fields.
 const multipartMetaSlack = 8 << 20
 
-const maxJSONBody = 16 << 20
-
 // A slow push holding the gallery lock while its body arrives would stall
 // every request queued behind a gallery switch.
 func (h *Handler) bodyThenLock(next http.HandlerFunc) http.HandlerFunc {
@@ -147,37 +145,11 @@ func (h *Handler) uploadDestination() (folder, name string) {
 	return cfg.Gallery.DefaultUploadFolder, cfg.Gallery.DefaultUploadName
 }
 
-func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
-	name := cmp.Or(strings.TrimSpace(r.URL.Query().Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery")))
-	g, ok := h.resolver(name)
-	if !ok {
-		if name == "" {
-			httpx.WriteError(w, http.StatusServiceUnavailable, monwire.CodeAPIDisabled, "no active gallery")
-		} else {
-			httpx.WriteError(w, http.StatusBadRequest, "invalid_gallery", "unknown gallery: "+name)
-		}
-		return nil, false
-	}
-	return g.As(plugins.EventSource(apitoken.Of(r))), true
-}
-
-func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, int64, bool) {
-	g, ok := h.resolveGallery(w, r)
-	if !ok {
-		return nil, 0, false
-	}
-	id, ok := httpx.PathInt64(w, r, "id")
-	if !ok {
-		return nil, 0, false
-	}
-	return g, id, true
-}
-
 // imagesExist answers 404 for the first of ids that names no image.
 func imagesExist(w http.ResponseWriter, g *gallery.Gallery, ids []int64) bool {
 	placeholders, args := db.InPlaceholders(ids)
 	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return false
 	}
 	for _, id := range ids {
@@ -192,12 +164,12 @@ func imagesExist(w http.ResponseWriter, g *gallery.Gallery, ids []int64) bool {
 // Without the probe, a tag add on a missing id still creates its tags
 // before failing.
 func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, int64, bool) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return nil, 0, false
 	}
 	exists, err := imageExists(g, id)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return nil, 0, false
 	}
 	if !exists {
@@ -234,31 +206,7 @@ func (h *Handler) Mount(rt *shell.Routes) {
 	rt.API("GET /api/v1/images/{id}/page/{n}", "", h.serveMangaPage)
 	rt.API("GET /api/v1/images/{id}/page/{n}/thumb", "", h.serveMangaPageThumb)
 
-	rt.API("GET /api/v1/tags", "", h.listTags)
-	rt.API("POST /api/v1/tags", "", h.createTag)
-	rt.API("POST /api/v1/tags/aliases", "", h.createAlias)
-	rt.API("POST /api/v1/tags/merge", "", h.mergeTags)
-	rt.API("POST /api/v1/tags/resolve", "", h.resolveTags)
-	rt.API("GET /api/v1/tags/suggest", "", h.suggestTags)
-	rt.API("GET /api/v1/tags/{id}", "", h.getTag)
-	rt.API("PATCH /api/v1/tags/{id}", "", h.patchTag)
-	rt.API("DELETE /api/v1/tags/{id}", "", h.deleteTag)
-	rt.API("GET /api/v1/tags/{id}/implications", "", h.listImplications)
-	rt.API("POST /api/v1/tags/{id}/implications", "", h.addImplication)
-	rt.API("DELETE /api/v1/tags/{id}/implications/{impliedID}", "", h.removeImplication)
-
-	rt.API("GET /api/v1/categories", "", h.listCategories)
-	rt.API("POST /api/v1/categories", "", h.createCategory)
-	rt.API("PATCH /api/v1/categories/{id}", "", h.patchCategory)
-	rt.API("DELETE /api/v1/categories/{id}", "", h.deleteCategory)
-
-	rt.API("GET /api/v1/collections", "", h.listCollections)
-	rt.API("GET /api/v1/collections/{id}", "", h.getCollection)
-	rt.API("PATCH /api/v1/collections/{id}", "", h.patchCollection)
-	rt.API("DELETE /api/v1/collections/{id}", "", h.deleteCollection)
-	rt.API("POST /api/v1/collections/{id}/images", "", h.addCollectionImages)
-	rt.API("DELETE /api/v1/collections/{id}/images", "", h.removeCollectionImages)
-	rt.API("PUT /api/v1/collections/{id}/order", "", h.orderCollection)
+	h.Library.Mount(rt)
 
 	rt.API("DELETE /api/v1/sources/{source}", "", h.deleteSource)
 	rt.API("GET /api/v1/events", "", h.listEvents)
@@ -267,7 +215,6 @@ func (h *Handler) Mount(rt *shell.Routes) {
 	rt.API("GET /api/v1/folders/search", "", h.searchFolders)
 	rt.API("GET /api/v1/taggers", "", h.listTaggers)
 	rt.API("GET /api/v1/tagger/rules", "", h.listTaggerRules)
-	rt.API("GET /api/v1/jobs/current", "", h.currentJob)
 
 	rt.API("GET /api/v1/images/{id}/relations", "", h.relationsForImage)
 	rt.API("POST /api/v1/relations", "", h.addRelation)
@@ -404,25 +351,6 @@ func scopeForMethod(method string) string {
 	}
 }
 
-func serverError(w http.ResponseWriter, err error) bool {
-	if err == nil {
-		return false
-	}
-	if !errors.Is(err, context.Canceled) {
-		logx.Warnf("api: %v", err)
-	}
-	httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
-	return true
-}
-
-func badRequest(w http.ResponseWriter, err error) bool {
-	if err == nil {
-		return false
-	}
-	httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, err.Error())
-	return true
-}
-
 func withWarnings(m map[string]any, warnings []string) map[string]any {
 	if len(warnings) > 0 {
 		m["tag_warnings"] = warnings
@@ -435,19 +363,4 @@ func withRejected(m map[string]any, rejected []string) map[string]any {
 		m["rejected_tags"] = rejected
 	}
 	return m
-}
-
-func writePage(w http.ResponseWriter, page, limit, total int, results any) {
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{
-		"page":    page,
-		"limit":   limit,
-		"total":   total,
-		"results": results,
-	})
-}
-
-func parsePage(r *http.Request, defaultLimit, maxLimit int) (offset, limit int) {
-	q := r.URL.Query()
-	page, limit := httpx.PageParams(q.Get("page"), cmp.Or(q.Get("limit"), q.Get("page_size")), min(defaultLimit, maxLimit), maxLimit)
-	return (page - 1) * limit, limit
 }

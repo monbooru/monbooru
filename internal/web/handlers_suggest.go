@@ -30,7 +30,7 @@ func tagSuggestItems(ts []tags.Tag) []webui.SuggestItem {
 }
 
 // attr and onclick become HTMLAttr unescaped: only ever pass constants.
-func (s *Server) renderSuggestList(w http.ResponseWriter, attr, onclick string, items []webui.SuggestItem) {
+func (s *Library[C]) renderSuggestList(w http.ResponseWriter, attr, onclick string, items []webui.SuggestItem) {
 	s.RenderTemplate(w, "webui/suggest_list", webui.SuggestList{
 		Attr:    template.HTMLAttr(attr),
 		OnClick: template.HTMLAttr(onclick),
@@ -38,11 +38,11 @@ func (s *Server) renderSuggestList(w http.ResponseWriter, attr, onclick string, 
 	})
 }
 
-func (s *Server) renderSearchSuggest(w http.ResponseWriter, rows []webui.SuggestItem) {
+func (s *Library[C]) renderSearchSuggest(w http.ResponseWriter, rows []webui.SuggestItem) {
 	s.renderSuggestList(w, `data-tag-name`, `onclick="applySearchSuggest(this.dataset.tagName)"`, rows)
 }
 
-func (s *Server) suggestLabels(q db.Querier, logLabel, query string, args ...any) []string {
+func (s *Library[C]) suggestLabels(q db.Querier, logLabel, query string, args ...any) []string {
 	out, err := db.QueryStrings(q, query, args...)
 	if err != nil {
 		logx.Warnf("%s suggest: %v", logLabel, err)
@@ -51,15 +51,15 @@ func (s *Server) suggestLabels(q db.Querier, logLabel, query string, args ...any
 	return slices.DeleteFunc(out, func(v string) bool { return v == "" })
 }
 
-func (s *Server) collectionSuggest(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) collectionSuggest(w http.ResponseWriter, r *http.Request) {
 	s.renderLabelSuggest(w, r, s.queryCollectionLabels)
 }
 
-func (s *Server) sourceSuggest(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) sourceSuggest(w http.ResponseWriter, r *http.Request) {
 	s.renderLabelSuggest(w, r, s.querySourceLabels)
 }
 
-func (s *Server) renderLabelSuggest(w http.ResponseWriter, r *http.Request, query func(string, int) []string) {
+func (s *Library[C]) renderLabelSuggest(w http.ResponseWriter, r *http.Request, query func(string, int) []string) {
 	labels := query(strings.TrimSpace(r.URL.Query().Get("prefix")), 10)
 	if len(labels) == 0 {
 		w.WriteHeader(http.StatusNoContent)
@@ -73,7 +73,7 @@ func (s *Server) renderLabelSuggest(w http.ResponseWriter, r *http.Request, quer
 }
 
 // col must be declared NOCASE: the lowered range bounds rely on it.
-func (s *Server) queryDistinctLabels(table, col, prefix string, limit int, logLabel string) []string {
+func (s *Library[C]) queryDistinctLabels(table, col, prefix string, limit int, logLabel string) []string {
 	if prefix == "" {
 		return s.suggestLabels(s.db().Read, logLabel,
 			`SELECT DISTINCT `+col+` FROM `+table+` WHERE `+col+` != ''
@@ -134,17 +134,17 @@ func matchLabelPrefix(labels []string, prefix string, limit int) []string {
 	return out
 }
 
-func (s *Server) querySourceLabels(prefix string, limit int) []string {
+func (s *Library[C]) querySourceLabels(prefix string, limit int) []string {
 	return s.queryDistinctLabels("image_sources", "site", prefix, limit, "source")
 }
 
-func (s *Server) queryCollectionLabels(prefix string, limit int) []string {
+func (s *Library[C]) queryCollectionLabels(prefix string, limit int) []string {
 	return s.queryDistinctLabels("image_collections", "name", prefix, limit, "collection")
 }
 
 // Prefix-only, unlike the name: filter, so it seeks the basename_lower
 // index instead of scanning the library.
-func (s *Server) queryNameBasenames(prefix string, limit int) []string {
+func (s *Library[C]) queryNameBasenames(prefix string, limit int) []string {
 	d := s.db()
 	if d == nil || prefix == "" {
 		return nil
@@ -230,7 +230,7 @@ func (s *Server) querySDStringField(sdField, comfyField, prefix string, limit in
 	return out
 }
 
-func (s *Server) ambiguousGeneralNames(suggestions []tags.Tag) map[string]bool {
+func (s *Library[C]) ambiguousGeneralNames(suggestions []tags.Tag) map[string]bool {
 	var names []string
 	for _, t := range suggestions {
 		if t.CategoryName == "general" {
@@ -254,7 +254,7 @@ func (s *Server) ambiguousGeneralNames(suggestions []tags.Tag) map[string]bool {
 	return out
 }
 
-func (s *Server) tagSuggest(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) tagSuggest(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// Inputs submit under their own names; the batch-imply one uses target.
 	prefix := cmp.Or(q.Get("q"), q.Get("tag"), q.Get("canonical_id"), q.Get("target"), q.Get("name"))
@@ -290,7 +290,7 @@ var searchIDsCap = 5000
 var errSearchIDsFull = errors.New("search ids: cap reached")
 
 // With ids, the answer is no longer than the ask, so the cap does not apply.
-func (s *Server) searchIDs(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) searchIDs(w http.ResponseWriter, r *http.Request) {
 	sc := coresearch.NewScope(coresearch.Parse(r.FormValue("q")), readRatingCookie(r))
 	picks := parseIDList(r.Form["ids"])
 	if len(picks) > 0 {
@@ -316,7 +316,7 @@ func (s *Server) searchIDs(w http.ResponseWriter, r *http.Request) {
 	}{IDs: ids, Truncated: truncated})
 }
 
-func (s *Server) searchSuggest(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) searchSuggest(w http.ResponseWriter, r *http.Request) {
 	// htmx can resolve the input's target to the form's #gallery-grid when a
 	// grid refresh races the request; pin the dropdown's target here.
 	w.Header().Set("HX-Retarget", "#search-suggest")
@@ -407,7 +407,7 @@ func suggestValuePrefix(key, val string) string {
 	return strings.ToLower(val)
 }
 
-func (s *Server) renderSystemSuggest(w http.ResponseWriter, rest string) {
+func (s *Library[C]) renderSystemSuggest(w http.ResponseWriter, rest string) {
 	var rows []webui.SuggestItem
 	if colonIdx := strings.IndexByte(rest, ':'); colonIdx >= 0 {
 		key := strings.ToLower(rest[:colonIdx])
@@ -422,7 +422,7 @@ func (s *Server) renderSystemSuggest(w http.ResponseWriter, rest string) {
 	s.renderSearchSuggest(w, rows)
 }
 
-func (s *Server) systemSuggestLevel1(prefix string) []webui.SuggestItem {
+func (s *Library[C]) systemSuggestLevel1(prefix string) []webui.SuggestItem {
 	var rows []webui.SuggestItem
 	for _, kw := range keys.Keywords() {
 		if !strings.HasPrefix(kw, prefix) {
@@ -475,7 +475,12 @@ func quotedSDLabelRows(key string, labels []string) []webui.SuggestItem {
 	return rows
 }
 
-func (s *Server) systemSuggestLevel2(key, valPrefix string) []webui.SuggestItem {
+func (s *Library[C]) systemSuggestLevel2(key, valPrefix string) []webui.SuggestItem {
+	if s.o.Suggest != nil {
+		if rows, ok := s.o.Suggest(key, valPrefix); ok {
+			return rows
+		}
+	}
 	switch key {
 	case "cat":
 		return s.categoryValueRows(valPrefix, func(cat systemCategoryRow) webui.SuggestItem {
@@ -490,30 +495,11 @@ func (s *Server) systemSuggestLevel2(key, valPrefix string) []webui.SuggestItem 
 	case "source":
 		return append(expansionRows(key, valPrefix),
 			quotedSDLabelRows("source", s.querySourceLabels(valPrefix, 10))...)
-	// A label repeating an expansion (user) keeps only the expansion row.
-	case "tagged", "autotagged":
-		labels := s.queryTaggerLabels(valPrefix, 10, key == "autotagged")
-		labels = slices.DeleteFunc(labels, func(l string) bool {
-			return slices.Contains(keys.Expansions[key], strings.ToLower(l))
-		})
-		return append(expansionRows(key, valPrefix), quotedSDLabelRows(key, labels)...)
 	case "name":
 		if valPrefix == "" {
 			return nil
 		}
 		return quotedSDLabelRows("name", s.queryNameBasenames(valPrefix, 10))
-	case "model":
-		return quotedSDLabelRows("model", s.querySDStringField("model", "model_checkpoint", valPrefix, 10, false))
-	case "comfyui":
-		return quotedSDLabelRows("comfyui", s.queryComfyTerms(valPrefix, 10))
-	case "sampler":
-		return quotedSDLabelRows("sampler", s.querySDStringField("sampler", "sampler", valPrefix, 10, false))
-	// Empty prefix lists nothing: a DISTINCT over prompts scans every row.
-	case "prompt":
-		if valPrefix == "" {
-			return nil
-		}
-		return quotedSDLabelRows("prompt", s.querySDStringField("prompt", "prompt", valPrefix, 10, true))
 	}
 	if _, ok := keys.Expansions[key]; ok {
 		return expansionRows(key, valPrefix)
@@ -534,7 +520,7 @@ type systemCategoryRow struct {
 	Color string
 }
 
-func (s *Server) categoryValueRows(prefix string, row func(systemCategoryRow) webui.SuggestItem) []webui.SuggestItem {
+func (s *Library[C]) categoryValueRows(prefix string, row func(systemCategoryRow) webui.SuggestItem) []webui.SuggestItem {
 	var rows []webui.SuggestItem
 	for _, cat := range s.systemCategoryRows() {
 		if strings.HasPrefix(cat.Name, prefix) {
@@ -545,7 +531,7 @@ func (s *Server) categoryValueRows(prefix string, row func(systemCategoryRow) we
 }
 
 // A small table: filtering in Go spares a LIKE and escaping its underscores.
-func (s *Server) systemCategoryRows() []systemCategoryRow {
+func (s *Library[C]) systemCategoryRows() []systemCategoryRow {
 	d := s.db()
 	if d == nil {
 		return nil

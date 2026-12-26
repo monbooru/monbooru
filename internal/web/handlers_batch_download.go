@@ -39,7 +39,7 @@ type downloadPlan struct {
 }
 
 // No job lane: the download writes nothing, so it runs beside any job.
-func (s *Server) batchDownload(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchDownload(w http.ResponseWriter, r *http.Request) {
 	progress, plan, ok := s.planDownload(w, r)
 	if !ok {
 		return
@@ -48,8 +48,8 @@ func (s *Server) batchDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": plan.zipName}))
 	w.Header().Set("Cache-Control", "no-store")
-	written, skipped, err := galleryio.WriteDownload(r.Context(), countingWriter{w, &progress.sent}, plan.manifest, plan.entries,
-		func(n int) { progress.done.Store(int64(n)) })
+	written, skipped, err := galleryio.WriteDownload(r.Context(), countingWriter{w, &progress.bytesSent}, plan.manifest, plan.entries,
+		func(n int) { progress.filesDone.Store(int64(n)) })
 	if err != nil && r.Context().Err() == nil {
 		logx.Warnf("batch download %q: %v", plan.zipName, err)
 		// The headers are out: a clean end would pass a truncated zip off
@@ -62,7 +62,7 @@ func (s *Server) batchDownload(w http.ResponseWriter, r *http.Request) {
 // The read lock is released before the first byte: the stream reads files
 // by path only, and a switch queued behind a long download would stall
 // every request after it.
-func (s *Server) planDownload(w http.ResponseWriter, r *http.Request) (*activeDownload, *downloadPlan, bool) {
+func (s *Library[C]) planDownload(w http.ResponseWriter, r *http.Request) (*activeDownload, *downloadPlan, bool) {
 	s.set.RLock()
 	defer s.set.RUnlock()
 	if pageGalleryStale(w, r, s.activeGallery()) {
@@ -87,7 +87,7 @@ func (s *Server) planDownload(w http.ResponseWriter, r *http.Request) (*activeDo
 	return progress, plan, true
 }
 
-func (s *Server) scopeDownload(w http.ResponseWriter, r *http.Request) (*downloadPlan, bool) {
+func (s *Library[C]) scopeDownload(w http.ResponseWriter, r *http.Request) (*downloadPlan, bool) {
 	if !shell.ParseFormOK(w, r) {
 		return nil, false
 	}
@@ -114,7 +114,7 @@ func (s *Server) scopeDownload(w http.ResponseWriter, r *http.Request) (*downloa
 	return plan, true
 }
 
-func (s *Server) nameDownload(plan *downloadPlan, withTags bool) error {
+func (s *Library[C]) nameDownload(plan *downloadPlan, withTags bool) error {
 	var reserved []string
 	if withTags {
 		reserved = append(reserved, "tags.json")
@@ -134,7 +134,7 @@ func (s *Server) nameDownload(plan *downloadPlan, withTags bool) error {
 	return err
 }
 
-func (s *Server) batchDownloadCount(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchDownloadCount(w http.ResponseWriter, r *http.Request) {
 	plan, ok := s.scopeDownload(w, r)
 	if !ok {
 		return
@@ -187,18 +187,18 @@ func downloadZipName(q, galleryName string) string {
 }
 
 type activeDownload struct {
-	Name  string
-	Files int
-	Bytes int64
-	done  atomic.Int64
-	sent  atomic.Int64
+	Name      string
+	Files     int
+	Bytes     int64
+	filesDone atomic.Int64
+	bytesSent atomic.Int64
 }
 
 // Done is how many files the zip holds so far.
-func (d *activeDownload) Done() int64 { return d.done.Load() }
+func (d *activeDownload) Done() int64 { return d.filesDone.Load() }
 
 // Sent is how many bytes of the zip have gone out.
-func (d *activeDownload) Sent() int64 { return d.sent.Load() }
+func (d *activeDownload) Sent() int64 { return d.bytesSent.Load() }
 
 type downloadList struct {
 	mu   sync.Mutex

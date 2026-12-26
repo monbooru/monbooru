@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/moncore/apitoken"
@@ -28,7 +28,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	_, priv := useTestKey(t, srv)
 	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "simple-edit", Enabled: true}}
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
 	srv.cfgMu.Unlock()
 	srv.peers.StartManaged(srv.effectivePlugins())
 	defer srv.peers.Stop("simple-edit")
@@ -227,7 +227,7 @@ func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
 	registryKey = func() ed25519.PublicKey { return pub }
 	t.Cleanup(func() { registryKey = was })
 	srv := newTestServerAt(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "simple-edit", Enabled: true}}
+		c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
 		c.Tagger.Taggers = []config.TaggerInstance{{Name: "fresh", Enabled: true}}
 	}, func(dir string) string {
 		plugin := filepath.Join(dir, "plugins", "simple-edit")
@@ -280,7 +280,7 @@ func TestAWithdrawalArrivesWithInstallsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "simple-edit", Enabled: true}}
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
 	srv.cfgMu.Unlock()
 	srv.peers.StartManaged(srv.effectivePlugins())
 	defer srv.peers.Stop("simple-edit")

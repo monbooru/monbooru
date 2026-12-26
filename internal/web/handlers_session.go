@@ -1,7 +1,6 @@
 package web
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -14,10 +13,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	corerelations "github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
@@ -60,15 +58,15 @@ func (v sessionPairView) FromTags() bool {
 }
 
 type sessionImageView struct {
-	ID       int64
-	Width    sql.NullInt64
-	Height   sql.NullInt64
+	ID int64
+	// Ext is the medium's part of the side, as the core reads it.
+	Ext      any
 	FileSize int64
 	Filename string
 	FileType string
 }
 
-func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) sessionPage(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.requireActive(w, r)
 	if !ok {
 		return
@@ -86,7 +84,7 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		cx.RelationsSvc.SetSessionOrder(order)
 	}
 	// Unlike the order, the scope is not stored: it lasts one sitting.
-	tagPairs := s.tagPairsEnabled()
+	tagPairs := s.o.TagPairs != nil && s.o.TagPairs()
 	detector := "phash"
 	if tagPairs {
 		detector = "both"
@@ -168,7 +166,7 @@ func (s *Server) sessionPage(w http.ResponseWriter, r *http.Request) {
 		Right:           rightFacts,
 		SharedTags:      sharedTags,
 		SharedTagsTotal: sharedTotal,
-		Plugins:         s.pluginSlots(r, plugins.Place{}, plugin.SlotRelationsActions, plugin.SlotRelationsPanel),
+		Plugins:         s.o.Plugins.Slots(r, plugins.Place{}, plugin.SlotRelationsActions, plugin.SlotRelationsPanel),
 	})
 }
 
@@ -222,17 +220,15 @@ func loadNextPair(cx *gallery.Gallery, order, detector string, ceiling *Ceiling,
 		return nil, counts, err
 	}
 
-	picA, _ := pair.A.Ext.(relations.PairPicture)
-	picB, _ := pair.B.Ext.(relations.PairPicture)
 	view := sessionPairView{
 		Distance: pair.Distance, Source: pair.Source, Score: pair.Score,
 		A: sessionImageView{
-			ID: pair.A.ID, Width: picA.Width, Height: picA.Height,
+			ID: pair.A.ID, Ext: pair.A.Ext,
 			FileSize: pair.A.FileSize, FileType: pair.A.FileType,
 			Filename: filepath.Base(pair.A.CanonicalPath),
 		},
 		B: sessionImageView{
-			ID: pair.B.ID, Width: picB.Width, Height: picB.Height,
+			ID: pair.B.ID, Ext: pair.B.Ext,
 			FileSize: pair.B.FileSize, FileType: pair.B.FileType,
 			Filename: filepath.Base(pair.B.CanonicalPath),
 		},
@@ -358,7 +354,7 @@ func countTags(cx *gallery.Gallery, id int64) int {
 	return n
 }
 
-func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return

@@ -110,7 +110,7 @@
       · last used {{if .LastUsedAt.IsZero}}—{{else}}{{.LastUsedAt.Format "2006-01-02"}}{{end}}
       · <a href="/tags/{{.ID}}">details →</a>
     </div>
-    <p class="field-hint">Tagging or searching with it uses {{.Name}}. <a href="/tags/{{.ID}}#tag-path">[where it comes from ›]</a></p>
+    <p class="field-hint">Tagging or searching with it uses {{.Name}}.{{template "slot/tag_path_link" .}}</p>
     {{else}}
     <p class="field-hint">Its target tag no longer exists.</p>
     {{end}}
@@ -129,7 +129,7 @@
     {{end}}
   </section>
 
-  <div id="tag-path" hx-get="/tags/{{.Tag.ID}}/rules" hx-trigger="load, tag-relations-changed from:body, implication-added from:body, monloader-status-changed from:body, tag-path-resize" hx-vals='js:{w: this.clientWidth}' hx-swap="innerHTML"></div>
+{{template "slot/tag_path_rejected" .}}
   {{else}}
   <div class="tag-detail-top">
     <section class="tag-detail-section" id="tag-note">
@@ -166,9 +166,7 @@
     </section>
   </div>
 
-  {{if not .IsRating}}
-  <div id="tag-path" hx-get="/tags/{{.Tag.ID}}/rules" hx-trigger="load, tag-relations-changed from:body, implication-added from:body, monloader-status-changed from:body, tag-path-resize" hx-vals='js:{w: this.clientWidth}' hx-swap="innerHTML"></div>
-  {{end}}
+{{template "slot/tag_path" .}}
 
   <hr class="tag-detail-sep">
 
@@ -256,11 +254,7 @@
   <div class="tag-usage-cols">{{template "plugin_panels" dict "Plugins" .Plugins "Slot" "tag-panel" "Scope" (printf "tag=%d" .Tag.ID)}}</div>
   {{template "plugin_page_dialog"}}
   {{end}}
-  {{if and .MonloaderUsable (not .IsRating)}}
-  <div id="ptr-contrib-panel" hx-get="/tags/{{.Tag.ID}}/ptr-contrib-panel" hx-trigger="load, implication-added from:body, tag-relations-changed from:body, ptr-contrib-closed from:body, monloader-status-changed from:body" hx-swap="innerHTML"></div>
-  <div id="ptr-contrib-dialog-host"></div>
-  {{template "ptr_contrib_loading"}}
-  {{end}}
+{{template "slot/tag_panels" .}}
   {{end}}
 </div>
 
@@ -391,66 +385,9 @@ function confirmDetailAlias() {
   });
 }
 
-function postTagPTRPull(params) {
-  clearSlots('tag-flash');
-  postForm('/tags/' + TAG_ID + '/ptr-lookup', params, {
-    flashId: 'tag-flash',
-    failMsg: 'PTR lookup failed.',
-    catchMsg: 'PTR lookup request failed.',
-    onOK: armGalleryReload
-  });
-}
+{{template "slot/tag_panel_scripts" .}}
 
-function pullTagPTR(okLabel, question) {
-  showConfirm(question, function() { postTagPTRPull(null); }, null, okLabel, null, false, '');
-}
-
-function pullTagPTRAs(spelling) {
-  var d = document.getElementById('ptr-lookup-dialog');
-  if (d) d.close();
-  postTagPTRPull({as: spelling});
-}
-
-// Confirms, unlike the plain pull: the merge moves images, cannot be
-// undone, and the preview never showed it.
-function pullTagPTRKeeping(spelling) {
-  var d = document.getElementById('ptr-lookup-dialog');
-  if (d) d.close();
-  showConfirm('Pull and keep ' + spelling + '?', function() {
-    postTagPTRPull({as: spelling, merge: '1'});
-  }, 'Every image tagged ' + TAG_NAME + ' gets it instead, and ' + TAG_NAME + ' keeps working as an alias. This cannot be undone.', 'Pull and keep');
-}
-
-document.addEventListener('click', function(e) {
-  var link = e.target.closest('[data-alias-into]');
-  if (!link) return;
-  e.preventDefault();
-  var name = link.dataset.aliasName;
-  showConfirm('Alias ' + name + ' to ' + TAG_NAME + '?', function() {
-    var params = new URLSearchParams();
-    params.set('ids', link.dataset.aliasInto);
-    params.set('canonical_id', '#' + TAG_ID);
-    postForm('/tags/batch-alias', params, {
-      flashId: 'tag-flash',
-      failMsg: 'Alias failed.',
-      catchMsg: 'Alias request failed.',
-      onOK: armGalleryReload
-    });
-  }, 'Every image tagged ' + name + ' gets ' + TAG_NAME + ' instead, and ' + name + ' keeps working as an alias. This cannot be undone.', 'Alias');
-});
-
-(function() {
-  var width = innerWidth, timer;
-  addEventListener('resize', function() {
-    clearTimeout(timer);
-    timer = setTimeout(function() {
-      if (Math.abs(innerWidth - width) < 40) return;
-      width = innerWidth;
-      var path = document.getElementById('tag-path');
-      if (path) htmx.trigger(path, 'tag-path-resize');
-    }, 300);
-  });
-})();
+{{template "slot/tag_path_scripts" .}}
 
 function unclampTagNote(btn) {
   document.getElementById('tag-note-text').classList.remove('tag-note-clamp');

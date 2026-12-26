@@ -33,7 +33,7 @@ var namePreviewScopes = map[string]struct{ folder, name files.Scope }{
 
 // An empty body, not a 204, when there is nothing to show: htmx does not
 // swap on No Content and would leave the last render standing.
-func (s *Server) namePreview(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) namePreview(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("scope") == "upload" {
 		s.uploadDestPreview(r.Context(), w, q.Get("folder"), q.Get("name"))
@@ -176,7 +176,7 @@ type namePreviewRow struct{ From, FromFull, To string }
 
 // Previews run per keystroke, so a file past the size cap is not hashed
 // for {md5}.
-func (s *Server) previewMD5Cap() int64 { return int64(s.maxFileSizeMB()) * 1024 * 1024 }
+func (s *Library[C]) previewMD5Cap() int64 { return int64(s.maxFileSizeMB()) * 1024 * 1024 }
 
 func namePath(dir, base string) string {
 	if dir == "" {
@@ -185,7 +185,7 @@ func namePath(dir, base string) string {
 	return dir + "/" + base
 }
 
-func (s *Server) renderNamePreview(w http.ResponseWriter, caption, note string, rows []namePreviewRow, more bool) {
+func (s *Library[C]) renderNamePreview(w http.ResponseWriter, caption, note string, rows []namePreviewRow, more bool) {
 	s.RenderTemplate(w, "partials/name_preview.html", map[string]any{
 		"Caption":  caption,
 		"Note":     note,
@@ -195,14 +195,14 @@ func (s *Server) renderNamePreview(w http.ResponseWriter, caption, note string, 
 	})
 }
 
-func (s *Server) renderNamePreviewError(w http.ResponseWriter, field, msg string) {
+func (s *Library[C]) renderNamePreviewError(w http.ResponseWriter, field, msg string) {
 	s.RenderTemplate(w, "partials/name_preview.html", map[string]any{
 		"Field": field,
 		"Error": msg,
 	})
 }
 
-func (s *Server) uploadDestPreview(ctx context.Context, w http.ResponseWriter, folder, name string) {
+func (s *Library[C]) uploadDestPreview(ctx context.Context, w http.ResponseWriter, folder, name string) {
 	folderTmpl, err := files.ParseNameTemplate(folder, files.ScopeUploadFolder)
 	if err != nil {
 		s.renderNamePreviewError(w, "folder", err.Error())
@@ -245,10 +245,9 @@ func (s *Server) uploadDestPreview(ctx context.Context, w http.ResponseWriter, f
 	s.renderNamePreview(w, "a file arriving now", "", []namePreviewRow{{From: facts.Base, FromFull: facts.Base, To: to}}, false)
 }
 
-func (s *Server) ingestNaming(galleryName string) files.Naming {
-	s.cfgMu.RLock()
-	on, folder, name := s.cfg.Gallery.RenameOnIngest, s.cfg.Gallery.DefaultUploadFolder, s.cfg.Gallery.DefaultUploadName
-	s.cfgMu.RUnlock()
+func (s *Library[C]) ingestNaming(galleryName string) files.Naming {
+	g := s.conf().Gallery
+	on, folder, name := g.RenameOnIngest, g.DefaultUploadFolder, g.DefaultUploadName
 	if !on {
 		return files.Naming{}
 	}
@@ -257,16 +256,14 @@ func (s *Server) ingestNaming(galleryName string) files.Naming {
 
 // No name half: the extract, the generated pages and the cbz name their
 // own output, carrying page order or generation time.
-func (s *Server) receivedNaming(galleryName string) (writeDir string, n files.Naming) {
-	s.cfgMu.RLock()
-	folder := s.cfg.Gallery.DefaultUploadFolder
-	s.cfgMu.RUnlock()
+func (s *Library[C]) receivedNaming(galleryName string) (writeDir string, n files.Naming) {
+	folder := s.conf().Gallery.DefaultUploadFolder
 	return files.ReceivedNaming(galleryName, "", strings.TrimSpace(folder), "")
 }
 
 // A search scope is read from its first match in view order, as the run
 // numbers it, rather than from whatever page the grid shows.
-func (s *Server) searchPreviewIDs(r *http.Request, want int) []int64 {
+func (s *Library[C]) searchPreviewIDs(r *http.Request, want int) []int64 {
 	q := r.URL.Query()
 	seed, _ := strconv.ParseInt(q.Get("seed"), 10, 64)
 	sc := search.NewScope(search.Parse(q.Get("q")), readRatingCookie(r)).InViewOrder(q.Get("sort"), q.Get("order"), seed)
@@ -278,7 +275,7 @@ func (s *Server) searchPreviewIDs(r *http.Request, want int) []int64 {
 }
 
 // The page sends no total while its count loads; {n}'s width needs one.
-func (s *Server) searchPreviewTotal(r *http.Request) int {
+func (s *Library[C]) searchPreviewTotal(r *http.Request) int {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
 	sortStr := cmp.Or(q.Get("sort"), "newest")
@@ -291,7 +288,7 @@ func (s *Server) searchPreviewTotal(r *http.Request) int {
 	return n
 }
 
-func (s *Server) namePreviewIDs(raw []string, want int) []int64 {
+func (s *Library[C]) namePreviewIDs(raw []string, want int) []int64 {
 	ids := parseIDList(raw)
 	if len(ids) > want {
 		ids = ids[:want]

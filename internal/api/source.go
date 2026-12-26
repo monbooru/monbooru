@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 )

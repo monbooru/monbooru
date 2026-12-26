@@ -12,9 +12,9 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/link"
@@ -47,6 +47,7 @@ func (s *Server) newAnswer() *link.Answer {
 		Local:      s.DesktopLocal,
 		Target:     s.pairTarget,
 		CORS:       s.pairCORS,
+		Extra:      func() any { return &plugins.OfferPart{} },
 		Admit:      s.admitOffer,
 		Paired:     s.pairedWith,
 		Mint:       s.mintPairedToken,
@@ -58,18 +59,25 @@ func (s *Server) newAnswer() *link.Answer {
 	}
 }
 
+func (s *Server) pairTarget(req link.Offer) string {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return cmp.Or(peer.OverrideURL(s.cfg, req.App), req.Address())
+}
+
 func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairing.Refusal) {
-	if string(body.Manifest) == "null" || companionApp(body.App) {
-		body.Manifest = nil
+	part := body.Extra.(*plugins.OfferPart)
+	if string(part.Manifest) == "null" || companionApp(body.App) {
+		part.Manifest = nil
 	}
-	if body.Manifest != nil {
-		body.Buttons = nil
+	if part.Manifest != nil {
+		part.Buttons = nil
 	}
-	if err := peer.ValidateOffer(body.App, body.Version, body.Buttons); err != nil {
+	if err := plugins.ValidateOffer(body.App, body.Version, part.Buttons); err != nil {
 		return link.Offer{}, &pairing.Refusal{Status: http.StatusBadRequest, Code: monwire.CodeInvalidRequest, Msg: err.Error()}
 	}
-	if body.Contract > plugins.Contract {
-		msg := fmt.Sprintf("%s speaks plugin contract %d, this monbooru speaks %d", body.App, body.Contract, plugins.Contract)
+	if part.Contract > plugins.Contract {
+		msg := fmt.Sprintf("%s speaks plugin contract %d, this monbooru speaks %d", body.App, part.Contract, plugins.Contract)
 		logx.Warnf("pairing: refused: %s", msg)
 		return link.Offer{}, &pairing.Refusal{Status: http.StatusConflict, Code: "contract_unsupported", Msg: msg}
 	}
@@ -78,11 +86,11 @@ func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairi
 	req := link.Offer{
 		Request: pairing.Request{App: body.App, Label: body.Label, Source: session.ClientIP(r), Scopes: link.GrantedScopes(body.RequestedScopes, config.AllScopes),
 			URL: body.URL, PeerToken: body.PeerToken, Version: body.Version},
-		Buttons: body.Buttons,
 		Labeled: body.App == monwire.AppMonworker,
+		Extra:   plugins.OfferKept{Buttons: part.Buttons},
 	}
 	if !companionApp(body.App) {
-		if f := s.offeredManifest(&req, body.Contract, body.Manifest); f != nil {
+		if f := s.offeredManifest(&req, part.Contract, part.Manifest); f != nil {
 			logx.Infof("pairing: refused %s from %s: %s", body.App, req.Source, f.Msg)
 			return link.Offer{}, f
 		}
@@ -95,7 +103,7 @@ func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairi
 		if req.Name() == tagger.LocalWorker {
 			return link.Offer{}, &pairing.Refusal{Status: http.StatusBadRequest, Code: monwire.CodeInvalidRequest, Msg: "the name local is the local worker's; set MONWORKER_NAME"}
 		}
-		req.Scopes, req.Buttons = nil, nil
+		req.Scopes, req.Extra = nil, nil
 		// Two machines under one name would take each other's place.
 		var msg string
 		if s.addedByAddress(req.Name()) {
@@ -121,9 +129,9 @@ func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairi
 func readManifest(sent json.RawMessage) (plugin.Manifest, plugin.Report) {
 	var text string
 	if json.Unmarshal(sent, &text) != nil {
-		return plugin.ParseJSON(sent)
+		return plugins.Host().ParseJSON(sent)
 	}
-	m, report := plugin.Parse([]byte(text))
+	m, report := plugins.Host().Parse([]byte(text))
 	if m.Contract < 2 && report.Err() == nil {
 		report.Refused = append(report.Refused, "a manifest is sent with contract 2")
 	}
@@ -164,7 +172,7 @@ func (s *Server) offeredManifest(req *link.Offer, contract int, sent json.RawMes
 	if err != nil {
 		return refuse(err.Error())
 	}
-	req.Manifest, req.Warnings, req.Buttons = string(approved), report.Warnings, nil
+	req.Extra = plugins.OfferKept{Manifest: string(approved), Warnings: report.Warnings}
 	req.Scopes = plugins.Scopes(m)
 	req.Version = cmp.Or(req.Version, m.Version)
 	return nil
@@ -233,16 +241,17 @@ func listedByAddress(name string) string {
 }
 
 func (s *Server) mintPairedToken(req link.Offer) (string, error) {
+	manifest := plugins.KeptOf(req).Manifest
 	name, scopes := req.App+" (paired)", link.GrantedScopes(req.Scopes, config.AllScopes)
 	if req.App == monwire.AppMonworker {
 		name, scopes = req.Name()+" (worker)", []string{}
 	}
-	if req.Manifest != "" {
+	if manifest != "" {
 		scopes = req.Scopes
 	}
 	tok, secret := apitoken.New(name, scopes)
 	tok.Paired = req.Paired()
-	if req.Manifest != "" {
+	if manifest != "" {
 		tok.Class = apitoken.ClassPluginPaired
 	}
 	tok.PeerURL = req.Address()
@@ -277,7 +286,7 @@ func (s *Server) mintPairedToken(req link.Offer) (string, error) {
 			}
 		}
 		peer.Grant(c, req, tok)
-		if p := c.FindPlugin(req.App); p != nil && req.Manifest != "" {
+		if p := c.FindPlugin(req.App); p != nil && manifest != "" {
 			m, _ := p.Approved()
 			p.Settings = plugins.KeptSettings(before, m, p.Settings)
 		}
@@ -295,7 +304,7 @@ func (s *Server) mintPairedToken(req link.Offer) (string, error) {
 	}
 	s.pluginsChanged()
 	logx.Infof("pairing: issued token to %s", req.Paired())
-	if req.Manifest != "" {
+	if manifest != "" {
 		go s.sendSettings(req.App)
 	}
 	return secret, nil
@@ -329,7 +338,7 @@ func (s *Server) pluginPairApprove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	token := ""
-	if req.Manifest != "" {
+	if plugins.KeptOf(req).Manifest != "" {
 		token = req.PeerToken
 	}
 	if _, err := link.HealthOf(ctx, req.App, base, token); err != nil {

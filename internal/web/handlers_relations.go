@@ -35,7 +35,7 @@ type relatedTile struct {
 	Label  string
 }
 
-func (s *Server) relatedEntriesGet(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) relatedEntriesGet(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -193,7 +193,7 @@ func flattenRelationsForPanel(rels *corerelations.ImageRelations, self int64) []
 	return tiles
 }
 
-func (s *Server) imageRelationsPage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) imageRelationsPage(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		s.NotFoundHandler(w, r)
@@ -424,7 +424,7 @@ func (s *Server) recomputePhashPost(w http.ResponseWriter, r *http.Request) {
 	shell.HXDone(w, r, "phash recomputed.", "", "/images/"+strconv.FormatInt(id, 10))
 }
 
-func (s *Server) relationsForm(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
+func (s *Library[C]) relationsForm(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
 	if !shell.ParseFormOK(w, r) {
 		return nil, false
 	}
@@ -436,7 +436,7 @@ func (s *Server) relationsForm(w http.ResponseWriter, r *http.Request) (*gallery
 	return cx, true
 }
 
-func (s *Server) addRelationPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) addRelationPost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return
@@ -498,7 +498,7 @@ var relationRemoveOps = map[string]relationRemoveOp{
 		run: func(svc *corerelations.Service, rid, _ int64) error { return svc.DissolveDerivativeTree(rid) }},
 }
 
-func (s *Server) removeRelationPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeRelationPost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return
@@ -615,7 +615,7 @@ type copyTagsPreviewGroup struct {
 	Tags     []string
 }
 
-func (s *Server) copyTagsToOriginalPreview(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) copyTagsToOriginalPreview(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.requireActive(w, r)
 	if !ok {
 		return
@@ -673,7 +673,7 @@ func (s *Server) copyTagsToOriginalPreview(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-func (s *Server) reverseRelationPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) reverseRelationPost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return
@@ -699,7 +699,7 @@ func (s *Server) reverseRelationPost(w http.ResponseWriter, r *http.Request) {
 	shell.WriteInlineFlash(w, "ok", "Edge reversed.")
 }
 
-func (s *Server) mergeGroupsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) mergeGroupsPost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return
@@ -760,7 +760,7 @@ var dissolveOpFor = map[string]string{
 	"derivative": "dissolve-derivative",
 }
 
-func (s *Server) dissolveGroupsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) dissolveGroupsPost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return
@@ -827,7 +827,7 @@ func parsePairValue(raw string) (int64, int64, bool) {
 	return a, b, true
 }
 
-func (s *Server) copyTagsToOriginalPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) copyTagsToOriginalPost(w http.ResponseWriter, r *http.Request) {
 	s.copyToOriginal(w, r, "tag", (*corerelations.Service).CopyTagsFromDuplicatesToOriginal)
 }
 
@@ -835,7 +835,7 @@ func (s *Server) copySourcesToOriginalPost(w http.ResponseWriter, r *http.Reques
 	s.copyToOriginal(w, r, "source", relations.CopySourcesFromDuplicatesToOriginal)
 }
 
-func (s *Server) copyToOriginal(w http.ResponseWriter, r *http.Request, noun string, copyFrom func(*corerelations.Service, int64) (int, error)) {
+func (s *Library[C]) copyToOriginal(w http.ResponseWriter, r *http.Request, noun string, copyFrom func(*corerelations.Service, int64) (int, error)) {
 	cx, ok := s.relationsForm(w, r)
 	if !ok {
 		return

@@ -32,6 +32,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/globaltags"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	coreschedule "github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
@@ -40,7 +41,6 @@ import (
 	"github.com/monbooru/monbooru/internal/metadata"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/registry"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -87,21 +87,15 @@ type tagGroup struct {
 }
 
 type Server struct {
-	*shell.Server[config.Config]
+	*Library[config.Config]
 
-	cfg      *config.Config
-	cfgMu    sync.RWMutex // guards cfg, which a save swaps for the provider's new copy
-	jobs     *jobs.Manager
-	global   globalTagState
-	answer   *link.Answer
-	pool     *tagger.Pool
-	local    *localWorker
-	syncMu   sync.Mutex // held by syncWorkers, so the last config written is the last applied
-	eventsMu sync.Mutex // held by syncEventTypes, likewise
+	cfg    *config.Config
+	cfgMu  sync.RWMutex // guards cfg, which a save swaps for the provider's new copy
+	answer *link.Answer
+	pool   *tagger.Pool
+	local  *localWorker
+	syncMu sync.Mutex // held by syncWorkers, so the last config written is the last applied
 
-	set *coregallery.Set
-
-	sched      *coreschedule.Scheduler
 	schedSteps *schedule.Steps
 
 	ml    *monloader.Link
@@ -118,9 +112,7 @@ type Server struct {
 	passMu sync.Mutex
 	passed map[string]time.Time
 
-	peers *plugins.Peers
-
-	downloads downloadList
+	host pluginHost
 
 	infers      *infer.Queue
 	inferFrames sync.Mutex
@@ -134,27 +126,25 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 	}
 
 	funcs := templateFuncs()
+	maps.Copy(funcs, appFuncs())
 	maps.Copy(funcs, webui.Funcs(assetVersion))
-	tmpl, err := shell.Parse(funcs, webFS.FS, "templates/*.html", "templates/partials/*.html")
+	maps.Copy(funcs, link.Funcs)
+	tmpl, err := shell.ParseWith(funcs, []fs.FS{link.Templates}, webFS.FS, webFS.Patterns...)
 	if err != nil {
 		return nil, err
 	}
 
-	staticFS, err := fs.Sub(webFS.FS, "static")
-	if err != nil {
-		return nil, err
-	}
+	staticFS := webFS.Static
 
-	s := &Server{
-		cfg:  cfg,
-		jobs: jobManager,
-	}
+	s := &Server{cfg: cfg}
+	s.Library = NewLibrary(nil, jobManager, s.libraryOptions())
 	conf.OnSave(s.mirrorConfig)
 	conf.AfterSave(s.afterSave)
 	s.Server = shell.New(s.shellOptions(conf, configPath, dk, tmpl, staticFS, build))
 	s.answer = s.newAnswer()
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.Done())
 	s.peers.Secrets = s.pluginSecrets
+	s.host = s.monbooruHost()
 	s.infers = infer.New()
 	s.infers.Workers = s.pluginWorkers
 	s.infers.Awaited = s.peers.Wanted
@@ -237,7 +227,7 @@ func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPat
 		Settings: config.File(), Conf: conf, ConfigPath: configPath, Profile: dk,
 		Templates: tmpl, Static: staticFS, Assets: assetVersion,
 		Themes: shell.Themes{
-			Faces: mascotFaces, FS: webFS.FS,
+			Faces: mascotFaces, FS: webFS.FS, Own: ownScheme,
 			// An archive gives every theme it unpacks one mtime.
 			Cache: func(w http.ResponseWriter, t theme.Theme, path, kind string) {
 				httpx.SetFileETag(w, "custom-"+kind+"-"+url.PathEscape(t.Name), path)
@@ -297,7 +287,7 @@ const (
 
 func reclaimDue(jobEnded bool, since time.Duration) bool { return jobEnded || since >= reclaimInterval }
 
-func (s *Server) runMemoryReclaim() {
+func (s *Library[C]) runMemoryReclaim() {
 	ticker := time.NewTicker(reclaimTick)
 	defer ticker.Stop()
 	last := time.Now()
@@ -326,8 +316,9 @@ func (s *Server) runMemoryReclaim() {
 					logx.Warnf("memory reclaim %q: %v", cx.Name, err)
 				}
 			}
-			s.ml.Fetches.Prune()
-			s.ml.ReconcileAll(s.allContexts())
+			if s.o.Reclaim != nil {
+				s.o.Reclaim()
+			}
 			debug.FreeOSMemory()
 		case <-s.Done():
 			return
@@ -335,13 +326,13 @@ func (s *Server) runMemoryReclaim() {
 	}
 }
 
-func (s *Server) activeGallery() string { return s.set.ActiveName() }
+func (s *Library[C]) activeGallery() string { return s.set.ActiveName() }
 
-func (s *Server) active() *coregallery.Gallery { return s.set.Active() }
+func (s *Library[C]) active() *coregallery.Gallery { return s.set.Active() }
 
 // get answers a member an import or a refused rename closed and could not
 // reopen as it does an unknown name.
-func (s *Server) get(name string) *coregallery.Gallery {
+func (s *Library[C]) get(name string) *coregallery.Gallery {
 	if cx := s.set.Get(name); cx != nil && !cx.Closed() {
 		return cx
 	}
@@ -351,7 +342,7 @@ func (s *Server) get(name string) *coregallery.Gallery {
 // readLock holds the set's read lock over a read route. A write route takes
 // the write lock itself; a free one must not keep a gallery context across
 // a window a mutation could close it in.
-func (s *Server) readLock(h http.HandlerFunc) http.HandlerFunc {
+func (s *Library[C]) readLock(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.set.RLock()
 		defer s.set.RUnlock()
@@ -377,7 +368,7 @@ func (s *Server) StartWatchers() {
 	s.applyGlobalChanges(false)
 }
 
-func (s *Server) background(name string) coregallery.Background {
+func (s *Library[C]) background(name string) coregallery.Background {
 	watch, maxMB := s.watcherSettings()
 	return coregallery.Background{Watch: watch, MaxFileSizeMB: maxMB, Naming: s.ingestNaming(name)}
 }
@@ -730,11 +721,11 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("GET "+api.BooruPrefix, apiRoutes.ServeHTTP)
 }
 
-func (s *Server) allContexts() []*coregallery.Gallery {
+func (s *Library[C]) allContexts() []*coregallery.Gallery {
 	return slices.DeleteFunc(s.set.All(), (*coregallery.Gallery).Closed)
 }
 
-func (s *Server) apiResolver(name string) (*coregallery.Gallery, bool) {
+func (s *Library[C]) apiResolver(name string) (*coregallery.Gallery, bool) {
 	if name == "" {
 		cx := s.active()
 		return cx, cx != nil
@@ -784,30 +775,21 @@ var ratingFooterLevels = func() []ratingLevel {
 
 type baseData struct {
 	shell.Page
-	Degraded            bool
-	ActiveGallery       string
-	Galleries           []coregallery.GalleryEntry
-	VisibleCount        int
-	InboxCount          int
-	TagCount            int
-	CollectionsCount    int
-	InboxNavActive      bool
-	HiddenByCeiling     int
-	RatingLevels        []ratingLevel
-	ActiveRating        string
-	MonloaderPaired     bool
-	MonloaderUsable     bool
-	MonloaderConn       string
-	MonloaderLight      link.Light
-	MonloaderPTR        bool
-	MonloaderPTRSyncing bool
-	// The render gate, where MonloaderPTR is the live one: a paused or
-	// unreachable link reports no PTR, so it counts as present.
-	MonloaderPTRPresent bool
-	PairNotice          link.Notice
-	AutoPairNotice      link.AutoNotice
-	PluginNav           []pluginNavEntry
-	FooterStates        footerStates
+	Degraded         bool
+	ActiveGallery    string
+	Galleries        []coregallery.GalleryEntry
+	VisibleCount     int
+	InboxCount       int
+	TagCount         int
+	CollectionsCount int
+	InboxNavActive   bool
+	HiddenByCeiling  int
+	RatingLevels     []ratingLevel
+	ActiveRating     string
+	PluginNav        []pluginNavEntry
+	FooterStates     footerStates
+	// Extra is the app's own, from LibraryOptions.Base.
+	Extra any
 }
 
 func sidebarCollapsed(r *http.Request) bool { return shell.SidebarCollapsed(r, monwire.AppMonbooru) }
@@ -838,7 +820,7 @@ func folderCookieKeys(r *http.Request) map[string]bool {
 	return keys
 }
 
-func (s *Server) base(r *http.Request, nav, title string) baseData {
+func (s *Library[C]) base(r *http.Request, nav, title string) baseData {
 	cx := s.active()
 	degraded := false
 	visible, inbox, tagCount, collectionsCount := 0, 0, 0, 0
@@ -854,43 +836,32 @@ func (s *Server) base(r *http.Request, nav, title string) baseData {
 	inboxNavActive := inboxFilterActive(search.Parse(r.URL.Query().Get("q")))
 	galleries := s.galleries()
 	active := cmp.Or(readRatingCookie(r), "explicit")
-	ml := s.ml.Status()
-	if s.ml.Paused() {
-		ml = monloader.Status{Conn: link.ConnPaused}
+	b := baseData{
+		Page:             s.Page(r, nav, title),
+		Degraded:         degraded,
+		ActiveGallery:    s.activeGallery(),
+		Galleries:        galleries,
+		VisibleCount:     visible,
+		InboxCount:       inbox,
+		TagCount:         tagCount,
+		CollectionsCount: collectionsCount,
+		InboxNavActive:   inboxNavActive,
+		RatingLevels:     ratingFooterLevels,
+		ActiveRating:     active,
+		PluginNav:        s.o.Plugins.Nav(),
+		FooterStates:     s.o.Plugins.States(),
 	}
-	paired := s.pairedWith(monloader.App)
-	monloaderUsable := s.ml.Usable()
-	return baseData{
-		Page:                s.Page(r, nav, title),
-		Degraded:            degraded,
-		MonloaderPaired:     paired,
-		MonloaderUsable:     monloaderUsable,
-		MonloaderConn:       ml.Conn,
-		MonloaderLight:      s.monloaderLight(ml.Conn, ml.Version, ml.APIMismatch, ml.Panels()),
-		MonloaderPTR:        ml.PTR,
-		MonloaderPTRSyncing: ml.PTRSyncing,
-		MonloaderPTRPresent: paired && (ml.PTR || ml.PTRSyncing || !monloaderUsable),
-		ActiveGallery:       s.activeGallery(),
-		Galleries:           galleries,
-		VisibleCount:        visible,
-		InboxCount:          inbox,
-		TagCount:            tagCount,
-		CollectionsCount:    collectionsCount,
-		InboxNavActive:      inboxNavActive,
-		RatingLevels:        ratingFooterLevels,
-		ActiveRating:        active,
-		PairNotice:          s.pairNotice(),
-		AutoPairNotice:      s.autoPairNotice(),
-		PluginNav:           s.pluginNav(),
-		FooterStates:        s.footerStates(),
+	if s.o.Base != nil {
+		b.Extra = s.o.Base(r)
 	}
+	return b
 }
 
 var thumbnailNameRe = regexp.MustCompile(`^\d+(?:_hover\.webp|\.jpg)$`)
 
 // The gallery is in the URL so a switch cannot show another gallery's
 // cached preview.
-func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) serveThumbnail(w http.ResponseWriter, r *http.Request) {
 	file := filepath.Base(r.PathValue("file"))
 	if !thumbnailNameRe.MatchString(file) {
 		http.NotFound(w, r)
@@ -950,32 +921,21 @@ func pageSizeOverride(r *http.Request) int {
 	return n
 }
 
-func (s *Server) pageSize(r *http.Request) int {
+func (s *Library[C]) pageSize(r *http.Request) int {
 	if n := pageSizeOverride(r); n > 0 {
 		return n
 	}
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.UI.PageSize
+	return s.conf().UI.PageSize
 }
 
-func (s *Server) thumbnailFit() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.UI.ThumbnailFit
-}
+func (s *Library[C]) thumbnailFit() string { return s.conf().UI.ThumbnailFit }
 
-func (s *Server) maxFileSizeMB() int {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Gallery.MaxFileSizeMB
-}
+func (s *Library[C]) maxFileSizeMB() int { return s.conf().Gallery.MaxFileSizeMB }
 
-// One read lock for both, so a save cannot land between them.
-func (s *Server) watcherSettings() (bool, int) {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Gallery.WatchEnabled, s.cfg.Gallery.MaxFileSizeMB
+// One snapshot for both, so a save cannot land between them.
+func (s *Library[C]) watcherSettings() (bool, int) {
+	g := s.conf().Gallery
+	return g.WatchEnabled, g.MaxFileSizeMB
 }
 
 func (s *Server) themeColor() string {
@@ -984,11 +944,7 @@ func (s *Server) themeColor() string {
 	return s.cfg.Server.ThemeColor
 }
 
-func (s *Server) defaultGallery() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.DefaultGallery
-}
+func (s *Library[C]) defaultGallery() string { return *s.conf().DefaultGallery }
 
 func (s *Server) executionProvider() string {
 	s.cfgMu.RLock()
@@ -1002,13 +958,15 @@ func (s *Server) cfgSnapshot() *config.Config {
 	return s.cfg.Clone()
 }
 
-func (s *Server) galleries() []coregallery.GalleryEntry {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Entries()
-}
+func (s *Library[C]) galleries() []coregallery.GalleryEntry { return s.conf().Galleries }
 
 var assetVersion = webui.AssetVersion(webFS.FS, webui.Static, shell.Static)
+
+// ownScheme is the color-scheme of the sheet served as main.css.
+var ownScheme = func() string {
+	sheet, _ := fs.ReadFile(webFS.Static, "main.css")
+	return theme.SheetScheme(sheet, "")
+}()
 
 func (s *Server) monloaderLink() monloader.LinkConfig {
 	s.cfgMu.RLock()
@@ -1060,7 +1018,7 @@ func (s *Server) serveMangaPageThumb(w http.ResponseWriter, r *http.Request) {
 
 // The set's read lock is released before the first byte: a switch queued
 // behind a long stream would stall every request after it.
-func (s *Server) serveAfterLockedStart(w http.ResponseWriter, r *http.Request, plan func() (string, bool)) {
+func (s *Library[C]) serveAfterLockedStart(w http.ResponseWriter, r *http.Request, plan func() (string, bool)) {
 	path, ok := func() (string, bool) {
 		s.set.RLock()
 		defer s.set.RUnlock()

@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -42,12 +41,12 @@ var errFolderGone = errors.New("folder not found")
 // It reads no tree: the panel's own requests do once it is opened, as the
 // sidebar reads none while its section is closed, and a render after every
 // upload would otherwise rebuild it.
-func (s *Server) folderPicker(kind string) webui.FolderPicker {
+func (s *Library[C]) folderPicker(kind string) webui.FolderPicker {
 	p := folderPickerKinds[kind]
 	p.Listed = true
 	if kind == "upload" {
 		p.Blank = "(gallery root)"
-		if folder := strings.TrimSpace(s.cfgSnapshot().Gallery.DefaultUploadFolder); folder != "" {
+		if folder := strings.TrimSpace(s.conf().Gallery.DefaultUploadFolder); folder != "" {
 			p.Blank = "(default: " + folder + ")"
 		}
 	}
@@ -55,7 +54,7 @@ func (s *Server) folderPicker(kind string) webui.FolderPicker {
 }
 
 // false once the request is answered.
-func (s *Server) folderPickerTree(w http.ResponseWriter, r *http.Request) (webui.FolderPicker, []files.FolderNode, bool) {
+func (s *Library[C]) folderPickerTree(w http.ResponseWriter, r *http.Request) (webui.FolderPicker, []files.FolderNode, bool) {
 	p, ok := folderPickerKinds[r.URL.Query().Get("kind")]
 	if !ok {
 		http.NotFound(w, r)
@@ -76,7 +75,7 @@ func (s *Server) folderPickerTree(w http.ResponseWriter, r *http.Request) (webui
 
 // A path no visible image sits under answers no rows, as the folder can go
 // away between the render and the click.
-func (s *Server) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
 	p, tree, ok := s.folderPickerTree(w, r)
 	if !ok {
 		return
@@ -89,7 +88,7 @@ func (s *Server) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
 		kids := node.ChildrenPage((page-1)*wiresend.FolderPageSize, wiresend.FolderPageSize)
 		out := make([]webui.FolderEntry, len(kids))
 		for i := range kids {
-			out[i] = folderEntry(api.FolderOf(&kids[i]))
+			out[i] = folderEntry(&kids[i])
 		}
 		return webui.FolderPage{Total: len(node.Children), Limit: wiresend.FolderPageSize, Results: out}, nil
 	}
@@ -102,7 +101,7 @@ func (s *Server) folderPickerLevel(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "webui/folder_picker_rows", lv)
 }
 
-func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
 	p, tree, ok := s.folderPickerTree(w, r)
 	if !ok {
 		return
@@ -110,11 +109,11 @@ func (s *Server) folderPickerSuggest(w http.ResponseWriter, r *http.Request) {
 	found := files.SearchFolders(tree, r.FormValue(p.Name), wiresend.FolderSearchLimit)
 	rows := make([]webui.FolderRow, len(found))
 	for i, n := range found {
-		rows[i] = webui.FolderRowOf(folderEntry(api.FolderOf(n)), "")
+		rows[i] = webui.FolderRowOf(folderEntry(n), "")
 	}
 	s.RenderTemplate(w, "webui/folder_picker_suggest", rows)
 }
 
-func folderEntry(f wiresend.Folder) webui.FolderEntry {
-	return webui.FolderEntry{Path: f.Path, Name: f.Name, Count: f.Images, Folders: f.Folders}
+func folderEntry(n *files.FolderNode) webui.FolderEntry {
+	return webui.FolderEntry{Path: n.Path, Name: n.Name, Count: n.Count, Folders: len(n.Children)}
 }

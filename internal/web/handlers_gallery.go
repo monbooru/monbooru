@@ -17,13 +17,10 @@ import (
 	"github.com/monbooru/monbooru/internal/core/files"
 	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/search/keys"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -52,13 +49,9 @@ type galleryData struct {
 	Result            *search.SearchResult
 	SidebarTags       []tags.Tag
 	Folders           *folderLevel
-	SourceLabelCounts []gallery.SourceLabelCount
+	SourceLabelCounts any
 	SavedSearches     []search.SavedSearch
 	SidebarURL        string
-	EnabledTaggers    []tagger.TaggerStatus
-	TaggersPresent    bool
-	TaggerReason      string
-	AutotagWorkers    []tagger.JobWorker
 	ActiveTagTerms    map[string]bool
 	InboxClusterAtIdx []*inboxCluster
 	InboxUploadActive bool
@@ -70,14 +63,14 @@ type galleryData struct {
 	SortSelectOOB     bool
 	PluginSlot        pluginSlotView
 	PluginSorts       []pluginSort
-	ViewerPlugins     pluginSlotView
-	ViewerVariants    []viewerVariant
 	CountURL          string
 	// What the searches behind this listing took on the server; the
 	// deferred count adds its own.
 	SearchTime time.Duration
-	PagerPrev  string
-	PagerNext  string
+	// GridExtra is the app's own, from LibraryOptions.GridExtra.
+	GridExtra any
+	PagerPrev string
+	PagerNext string
 	// A cursor page's label drifts off its place while matches arrive or
 	// leave above it; these say rows lie past an edge the label hides.
 	PagerMorePrev bool
@@ -93,7 +86,7 @@ type inboxCluster struct {
 	Whole      bool // every row of the batch is on this page
 }
 
-func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) galleryHandler(w http.ResponseWriter, r *http.Request) {
 	// The grid swap pushes this URL, so a Back that misses the bfcache
 	// would otherwise be served the cached fragment as the page.
 	w.Header().Add("Vary", "HX-Target")
@@ -298,7 +291,6 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		sb = s.sidebarLoad(r, queryStr, ids, ceiling)
 	}
 
-	enabledTaggers, taggersPresent, taggerReason := tagger.GalleryTaggers(s.cfgSnapshot(), s.activeGallery())
 	data := galleryData{
 		baseData:          s.base(r, "gallery", "Images - "+s.AppName()),
 		Query:             queryStr,
@@ -317,16 +309,13 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		Folders:           sb.Folders,
 		SourceLabelCounts: sb.SourceLabels,
 		SavedSearches:     sb.Saved,
-		EnabledTaggers:    enabledTaggers,
-		TaggersPresent:    taggersPresent,
-		TaggerReason:      taggerReason,
-		AutotagWorkers:    batchAutotagWorkers(),
-		PluginSorts:       s.pluginSorts(sortStr),
-		PluginSlot:        s.pluginSlots(r, plugins.Place{}, plugin.SlotBatchBar),
-		ViewerPlugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
-		ViewerVariants:    s.viewerVariants(),
+		PluginSorts:       s.o.Plugins.Sorts(sortStr),
+		PluginSlot:        s.o.Plugins.Slots(r, plugins.Place{}, plugin.SlotBatchBar),
 		ActiveTagTerms:    computeActiveTagTerms(queryStr),
 		SearchTime:        took,
+	}
+	if s.o.GridExtra != nil {
+		data.GridExtra = s.o.GridExtra(r)
 	}
 	if seedID, ok := search.SimilaritySeedID(expr); ok {
 		visible, _ := s.active().VisibleCount()
@@ -371,15 +360,15 @@ func (s *Server) galleryHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The batch-strip dialog needs source labels the lazy sidebar won't bring.
-	if cx := s.active(); cx != nil {
-		data.SourceLabelCounts, _ = library.SourceLabelCounts(cx)
+	if cx := s.active(); cx != nil && s.o.SourceLabels != nil {
+		data.SourceLabelCounts = s.o.SourceLabels(cx, nil)
 	}
 	s.RenderTemplate(w, "gallery.html", data)
 }
 
 // cursorPageEdge tells whether one match lies before or after a cursor
 // page's edge row, where its label says there is none.
-func (s *Server) cursorPageEdge(ctx context.Context, sq search.Query, before, after int64) bool {
+func (s *Library[C]) cursorPageEdge(ctx context.Context, sq search.Query, before, after int64) bool {
 	q := sq
 	q.Page, q.Limit, q.Before, q.After = 1, 1, before, after
 	q.SkipCount, q.DeferCount, q.Cached, q.PresetTotal = true, false, false, nil
@@ -420,7 +409,7 @@ func buildCountURL(q, sort, order string, page int, seed int64, count bool, firs
 
 // galleryCount fills in what the gallery render left out: a total its page
 // could not tell, and the images the rating ceiling hides from the search.
-func (s *Server) galleryCount(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) galleryCount(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
 	data := galleryData{Query: queryStr, Sort: cmp.Or(q.Get("sort"), "newest"), Page: 1}
@@ -478,11 +467,11 @@ func (s *Server) galleryCount(w http.ResponseWriter, r *http.Request) {
 type sidebarBundle struct {
 	Tags         []tags.Tag
 	Folders      *folderLevel
-	SourceLabels []gallery.SourceLabelCount
+	SourceLabels any
 	Saved        []search.SavedSearch
 }
 
-func (s *Server) pageHoldingImage(ctx context.Context, sq search.Query, id int64, arrived, pageSize int) int {
+func (s *Library[C]) pageHoldingImage(ctx context.Context, sq search.Query, id int64, arrived, pageSize int) int {
 	if page, listed := search.PageOf(s.source(), sq, id, pageSize); listed {
 		return page
 	}
@@ -500,7 +489,7 @@ func (s *Server) pageHoldingImage(ctx context.Context, sq search.Query, id int64
 
 // Only the reads that always hit the DB fan out: a goroutine per cached
 // cx read takes a read-pool slot and costs more than it saves.
-func (s *Server) sidebarLoad(r *http.Request, query string, pageImageIDs []int64, ceiling *Ceiling) sidebarBundle {
+func (s *Library[C]) sidebarLoad(r *http.Request, query string, pageImageIDs []int64, ceiling *Ceiling) sidebarBundle {
 	var sb sidebarBundle
 	var wg sync.WaitGroup
 	wg.Go(func() {
@@ -514,13 +503,15 @@ func (s *Server) sidebarLoad(r *http.Request, query string, pageImageIDs []int64
 	})
 	if cx := s.active(); cx != nil {
 		sb.Folders = folderSection(r, cx, ceiling, query)
-		sb.SourceLabels, _ = library.SourceLabelCountsUnder(cx, ceiling)
+		if s.o.SourceLabels != nil {
+			sb.SourceLabels = s.o.SourceLabels(cx, ceiling)
+		}
 	}
 	wg.Wait()
 	return sb
 }
 
-func (s *Server) gallerySidebar(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) gallerySidebar(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
 	ceiling := resolveCeiling(r, s.active())
@@ -538,7 +529,7 @@ func (s *Server) gallerySidebar(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) sidebarBrowse(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) sidebarBrowse(w http.ResponseWriter, r *http.Request) {
 	queryStr := r.URL.Query().Get("q")
 	sb := s.sidebarLoad(r, queryStr, nil, resolveCeiling(r, s.active()))
 	s.RenderTemplate(w, "partials/sidebar_browse.html", map[string]any{
@@ -661,7 +652,7 @@ func (o folderOpen) row(n *files.FolderNode, query string, budget *int) folderRo
 
 // A path no visible image sits under answers no rows: the folder can go
 // away between the render and the click.
-func (s *Server) folderChildren(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) folderChildren(w http.ResponseWriter, r *http.Request) {
 	cx := s.active()
 	if cx == nil {
 		return
@@ -702,10 +693,8 @@ type PageSizeChoice struct {
 
 // The Default button is the only way back to a configured size the ramp
 // lacks; it sits among the sizes in order and stands in for an equal one.
-func (s *Server) pageSizeChoices(r *http.Request) []PageSizeChoice {
-	s.cfgMu.RLock()
-	configured := s.cfg.UI.PageSize
-	s.cfgMu.RUnlock()
+func (s *Library[C]) pageSizeChoices(r *http.Request) []PageSizeChoice {
+	configured := s.conf().UI.PageSize
 
 	override := pageSizeOverride(r)
 	def := PageSizeChoice{
@@ -885,22 +874,4 @@ func buildInboxCluster(rows []item.Image, queryStr string, whole bool) *inboxClu
 		RangeQuery: clusterQ,
 		Whole:      whole,
 	}
-}
-
-func onDemandAmong(ws []tagger.JobWorker) bool {
-	return slices.ContainsFunc(ws, func(w tagger.JobWorker) bool { return w.OnDemand })
-}
-
-func batchAutotagWorkers() []tagger.JobWorker {
-	if ws := tagger.CurrentPool().JobWorkers(); len(ws) > 1 || onDemandAmong(ws) {
-		return ws
-	}
-	return nil
-}
-
-func imageAutotagWorkers() []tagger.JobWorker {
-	if ws := tagger.CurrentPool().JobWorkers(); onDemandAmong(ws) {
-		return ws
-	}
-	return nil
 }

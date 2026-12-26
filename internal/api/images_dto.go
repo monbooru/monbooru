@@ -8,14 +8,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/markup"
+	booru "github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/markup"
 	"github.com/monbooru/monwire/loader"
 )
 
@@ -24,14 +25,9 @@ const (
 	maxAnnotations       = 500
 )
 
-func validateMaxLen(field, s string, max int) error {
-	if utf8.RuneCountInString(s) > max {
-		return fmt.Errorf("%s must be %d characters or less", field, max)
-	}
-	return nil
+func validateImageSource(s string) error {
+	return api.ValidateMaxLen("source", s, loader.MaxSourceLabel)
 }
-
-func validateImageSource(s string) error { return validateMaxLen("source", s, loader.MaxSourceLabel) }
 
 func validateImageURL(s string) error {
 	if s == "" {
@@ -44,19 +40,6 @@ func validateImageURL(s string) error {
 		return fmt.Errorf("url must start with http:// or https://")
 	}
 	return nil
-}
-
-func validateImageCollection(s string) error {
-	return validateMaxLen("collection", s, loader.MaxCollection)
-}
-
-// validateCollectionName is for a name the caller picks; a push keeps a
-// site's pool name as it came.
-func validateCollectionName(s string) error {
-	if strings.ContainsFunc(s, unicode.IsControl) {
-		return fmt.Errorf("collection must not hold a control character")
-	}
-	return validateImageCollection(s)
 }
 
 type provenanceJSON struct {
@@ -113,10 +96,10 @@ type provenance struct {
 // The limits apply to what is stored, after a DText body has superseded
 // the plain one.
 func (p provenanceJSON) read() (provenance, error) {
-	if err := validateMaxLen("commentary_dtext", p.CommentaryDText, loader.MaxDText); err != nil {
+	if err := api.ValidateMaxLen("commentary_dtext", p.CommentaryDText, loader.MaxDText); err != nil {
 		return provenance{}, err
 	}
-	if err := validateMaxLen("commentary_translated_dtext", p.CommentaryTranslatedDText, loader.MaxDText); err != nil {
+	if err := api.ValidateMaxLen("commentary_translated_dtext", p.CommentaryTranslatedDText, loader.MaxDText); err != nil {
 		return provenance{}, err
 	}
 	v := provenance{
@@ -134,7 +117,7 @@ func (p provenanceJSON) read() (provenance, error) {
 	if err := validateImageSource(v.source); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("post_id", v.postID, loader.MaxPostID); err != nil {
+	if err := api.ValidateMaxLen("post_id", v.postID, loader.MaxPostID); err != nil {
 		return v, err
 	}
 	if err := validateImageURL(v.url); err != nil {
@@ -143,23 +126,23 @@ func (p provenanceJSON) read() (provenance, error) {
 	if err := validateImageURL(v.parentURL); err != nil {
 		return v, fmt.Errorf("parent_url: %v", err)
 	}
-	if err := validateMaxLen("commentary", v.commentary, loader.MaxCommentary); err != nil {
+	if err := api.ValidateMaxLen("commentary", v.commentary, loader.MaxCommentary); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("commentary_translated", v.translated, loader.MaxCommentary); err != nil {
+	if err := api.ValidateMaxLen("commentary_translated", v.translated, loader.MaxCommentary); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("original", v.original, loader.MaxOriginal); err != nil {
+	if err := api.ValidateMaxLen("original", v.original, loader.MaxOriginal); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("post_ext", v.postFile.Ext, loader.MaxPostExt); err != nil {
+	if err := api.ValidateMaxLen("post_ext", v.postFile.Ext, loader.MaxPostExt); err != nil {
 		return v, err
 	}
 	return v, nil
 }
 
 func validateCollection(collection string, order *int) error {
-	if err := validateImageCollection(collection); err != nil {
+	if err := api.ValidateImageCollection(collection); err != nil {
 		return err
 	}
 	if order != nil {
@@ -264,7 +247,7 @@ func commentaryFromInput(plain, dtext string) string {
 	if strings.TrimSpace(dtext) == "" {
 		return strings.TrimSpace(plain)
 	}
-	body := markup.FromDText(dtext)
+	body := booru.FromDText(dtext)
 	// Converting can grow a body, so the cap applies to what is stored.
 	return firstRunes(body, loader.MaxCommentary)
 }

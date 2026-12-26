@@ -43,11 +43,7 @@
                   hx-get="/relations/dup-group/{{.GroupID}}/copy-tags/preview" hx-target="#copy-tags-preview-body"
                   onclick="openCopyPreview('copy-tags')">[copy tags]</button>
           {{end}}
-          {{if .HasSourcesToCopy}}
-          <button type="button" class="btn-link-accent btn-copy-sources-preview"
-                  hx-get="/relations/dup-group/{{.GroupID}}/copy-sources/preview" hx-target="#copy-sources-preview-body"
-                  onclick="openCopyPreview('copy-sources')">[copy sources]</button>
-          {{end}}
+{{template "slot/dup_group_actions_marked" .}}
           {{if not .OriginalMissing}}
           <form hx-post="/relations/duplicates/marked/delete-one" hx-target="#flash-walker-marked" hx-swap="innerHTML"
                 hx-confirm="Delete image {{.DuplicateID}} from the gallery?"
@@ -67,12 +63,12 @@
   {{end}}
 </div>
 
-{{range list "tags" "sources"}}
+{{range list "tags"}}
 <dialog id="copy-{{.}}-preview-dialog">
   <h4 class="dlg-title">Copy {{.}} to original{{template "webui/dialog_x"}}</h4>
   <div id="copy-{{.}}-preview-body" class="copy-tags-preview-body">Loading...</div>
 </dialog>
-{{end}}
+{{end}}{{template "slot/dup_copy_dialogs" .}}
 
 <script>
 // Runs before htmx's own click listener, so the reset precedes the swap.

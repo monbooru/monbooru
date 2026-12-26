@@ -15,7 +15,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/collections"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 )
 
 const settingKeys = readWrite + `

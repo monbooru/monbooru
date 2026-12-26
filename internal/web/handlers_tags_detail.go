@@ -11,11 +11,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/markup"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -43,7 +43,7 @@ type tagDetailData struct {
 	Plugins        pluginSlotView
 }
 
-func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		s.NotFoundHandler(w, r)
@@ -66,7 +66,7 @@ func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
 		Categories:     cats,
 		IsRating:       tag.CategoryName == "rating",
 		OtherGalleries: sideNames(s.globalSides(), s.activeGallery()),
-		Plugins:        s.pluginSlots(r, plugins.Place{}, plugin.SlotTagActions, plugin.SlotTagPanel),
+		Plugins:        s.o.Plugins.Slots(r, plugins.Place{}, plugin.SlotTagActions, plugin.SlotTagPanel),
 	}
 	if backRaw := r.URL.Query().Get("back"); backRaw != "" {
 		if bq, err := url.ParseQuery(backRaw); err == nil {
@@ -162,7 +162,7 @@ func (s *Server) tagDetailHandler(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "tags_detail.html", data)
 }
 
-func (s *Server) setTagNote(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) setTagNote(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -200,7 +200,7 @@ func buildTagLinkViews(links []string) []tagLinkView {
 	for _, l := range links {
 		text := strings.TrimPrefix(l, "-")
 		v := tagLinkView{Label: text, Dead: text != l}
-		if gallery.ValidExternalURL(text) {
+		if markup.ValidURL(text) {
 			v.URL = text
 			v.Label = linkLabel(text)
 		}
@@ -237,7 +237,7 @@ type usageBar struct {
 const usageBarMaxWidth = 24
 
 // Lazy, one pass: aggregating a big tag's image_tags rows takes seconds.
-func (s *Server) tagUsagePanelHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) tagUsagePanelHandler(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return

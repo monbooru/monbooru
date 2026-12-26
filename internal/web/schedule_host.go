@@ -5,8 +5,8 @@ import (
 	"slices"
 
 	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/schedule"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -41,7 +41,7 @@ func (h schedHost) PhaseLabel(action string) string {
 }
 
 func (h schedHost) RunPhase(ctx context.Context, action, gallery, run string, progress func(done, total int, message string)) error {
-	return h.s.peers.RunPhase(ctx, h.s.cfgSnapshot, action, gallery, run, func(t plugins.Task) { progress(t.Done, t.Total, t.Message) })
+	return h.s.peers.RunPhase(ctx, func() plugins.Conf { return h.s.cfgSnapshot() }, action, gallery, run, func(t plugins.Task) { progress(t.Done, t.Total, t.Message) })
 }
 
 func (h schedHost) MaxFileSizeMB() int { return h.s.cfgSnapshot().Gallery.MaxFileSizeMB }

@@ -10,7 +10,6 @@ import (
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	coresearch "github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/search"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/session"
 )
@@ -33,7 +32,7 @@ func pageGalleryStale(w http.ResponseWriter, r *http.Request, active string) boo
 	return true
 }
 
-func (s *Server) requireActive(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
+func (s *Library[C]) requireActive(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
 	cx := s.active()
 	if cx == nil || cx.DB == nil {
 		shell.HXRefuse(w, r, http.StatusServiceUnavailable, "No gallery is open.")
@@ -45,36 +44,36 @@ func (s *Server) requireActive(w http.ResponseWriter, r *http.Request) (*gallery
 // Each accessor resolves the active gallery anew; only a read route's
 // lock keeps them agreeing.
 
-func (s *Server) db() *db.DB {
+func (s *Library[C]) db() *db.DB {
 	if cx := s.active(); cx != nil {
 		return cx.DB
 	}
 	return nil
 }
 
-func (s *Server) source() coresearch.Source {
+func (s *Library[C]) source() coresearch.Source {
 	if cx := s.active(); cx != nil {
-		s.cfgMu.RLock()
-		backends := s.cfg.LookupBackends(cx.Name)
-		s.cfgMu.RUnlock()
-		return search.WithLookups(cx.Source(), backends)
+		if s.o.Source != nil {
+			return s.o.Source(cx)
+		}
+		return cx.Source()
 	}
 	return coresearch.Source{}
 }
 
-func (s *Server) tagSvc() *tags.Service {
+func (s *Library[C]) tagSvc() *tags.Service {
 	if cx := s.active(); cx != nil {
 		return cx.TagSvc
 	}
 	return nil
 }
 
-func (s *Server) categoryExists(name string) bool {
+func (s *Library[C]) categoryExists(name string) bool {
 	_, ok := s.categoryIDByName(name)
 	return ok
 }
 
-func (s *Server) categoryIDByName(name string) (int64, bool) {
+func (s *Library[C]) categoryIDByName(name string) (int64, bool) {
 	d := s.db()
 	if d == nil {
 		return 0, false
@@ -83,14 +82,14 @@ func (s *Server) categoryIDByName(name string) (int64, bool) {
 	return id, ok && err == nil
 }
 
-func (s *Server) boundary() *files.Boundary {
+func (s *Library[C]) boundary() *files.Boundary {
 	if cx := s.active(); cx != nil {
 		return cx.Boundary()
 	}
 	return files.NewBoundary("", nil, nil)
 }
 
-func (s *Server) thumbnailsPath() string {
+func (s *Library[C]) thumbnailsPath() string {
 	if cx := s.active(); cx != nil {
 		return cx.ThumbnailsPath
 	}

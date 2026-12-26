@@ -2,7 +2,6 @@ package gallery
 
 import (
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/core/collections"
@@ -147,7 +146,7 @@ func ApplyPTRTags(database *db.DB, tagSvc *tags.Service, imageID int64, tagNames
 func findTagIDs(database *db.DB, tagSvc *tags.Service, names []string) ([]int64, error) {
 	var ids []int64
 	for _, name := range names {
-		catID, bareName, err := ResolveCategoryTag(database, name)
+		catID, bareName, err := tags.ResolveCategoryTag(database, name)
 		if errors.Is(err, tags.ErrEmptyFormName) {
 			continue
 		}
@@ -178,7 +177,7 @@ func ResolveTagNames(database *db.DB, tagSvc *tags.Service, rawTags []string, or
 	seen := map[arrival]bool{}
 	for _, tagName := range rawTags {
 		var tag *tags.Tag
-		catID, bareName, err := ResolveCategoryTag(database, tagName)
+		catID, bareName, err := tags.ResolveCategoryTag(database, tagName)
 		if err == nil {
 			key := arrival{catID, tags.NormalizeTagName(bareName)}
 			if seen[key] {
@@ -201,28 +200,4 @@ func ResolveTagNames(database *db.DB, tagSvc *tags.Service, rawTags []string, or
 		tagIDs = append(tagIDs, tag.ID)
 	}
 	return tagIDs, warnings, rejected, nil
-}
-
-// ResolveCategoryTag splits a pushed name into its category and bare name.
-// An unknown prefix keeps the whole name in general, so names like
-// "nier:automata" or ":3" round-trip.
-func ResolveCategoryTag(database *db.DB, input string) (int64, string, error) {
-	f, err := tags.SplitForm(database, input)
-	if err != nil {
-		return 0, "", err
-	}
-	if f.CategoryID != 0 {
-		if f.Name == "" {
-			return 0, "", tags.ErrEmptyFormName
-		}
-		return f.CategoryID, f.Name, nil
-	}
-	catID, ok, err := tags.CategoryIDByName(database, "general")
-	if err != nil {
-		return 0, "", err
-	}
-	if !ok {
-		return 0, "", fmt.Errorf("unknown category %q", "general")
-	}
-	return catID, f.Name, nil
 }

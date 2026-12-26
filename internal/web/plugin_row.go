@@ -7,8 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/install"
@@ -114,17 +113,7 @@ func (s *Server) contract2Row(e plugins.Effective) *contract2Row {
 	row.Settings = len(m.Settings) > 0
 	row.Infer = slices.Contains(m.Grants, plugin.GrantInfer)
 	if row.Infer && !row.Gone {
-		views := tagger.CurrentPool().Workers()
-		row.AnyWorker, row.Workers = len(e.Workers) == 0, workerChoices(views, e.Workers)
-		row.OnDemand = slices.ContainsFunc(views, func(w tagger.WorkerView) bool { return w.OnDemand })
-		for _, model := range m.Models {
-			if !tagger.CurrentPool().HoldsUpscaler(model, e.Workers) {
-				row.Unheld = append(row.Unheld, unheldModel{Name: model, Elsewhere: strings.Join(tagger.CurrentPool().UpscalerHolders(model), ", ")})
-			}
-		}
-		if len(row.Unheld) > 0 {
-			row.Registry = s.monloaderRegistry()
-		}
+		s.host.Infer(e, m.Models, row)
 	}
 	if f, ok := s.peers.Fault(e.Name); ok {
 		row.Fault = &f

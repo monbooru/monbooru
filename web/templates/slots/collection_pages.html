@@ -1,0 +1,24 @@
+{{define "slot/collection_actions"}}        <button type="button" class="btn-link-accent btn-generate-cbz" data-name="{{.Name}}" title="Pack this collection's images into a new .cbz item in the gallery">[generate cbz]</button>{{end}}
+
+{{define "slot/collection_scripts"}}function confirmGenerateCBZ(btn) {
+  var name = btn.dataset.name;
+  showConfirm('Generate a .cbz from "' + name + '"?', function() {
+    postForm('/collections/generate-cbz', {collection: name}, {
+      okStatus: 202,
+      flashId: 'collection-flash',
+      failMsg: 'Generation failed.',
+      catchMsg: 'Generation request failed.',
+      onOK: armGalleryReload
+    });
+  }, null, 'Generate cbz', null, false, 'Its images become the pages of a new manga.');
+}{{end}}
+
+{{define "slot/collection_routes"}}    el = e.target.closest('.btn-generate-cbz');
+    if (el) { confirmGenerateCBZ(el); return; }{{end}}
+
+{{define "slot/collection_order_hint"}}{{if .CeilingHidden}}
+<p class="field-hint">{{.CeilingHidden}} {{plural .CeilingHidden "image" "images"}} in this collection {{if eq .CeilingHidden 1}}is{{else}}are{{end}} hidden by the rating ceiling;
+  <span class="order-mode-order">{{if eq .CeilingHidden 1}}it keeps its place{{else}}they keep their places{{end}} after the ones you order.</span>
+  <span class="order-mode-filename" hidden>ordering still covers {{if eq .CeilingHidden 1}}it{{else}}them{{end}}.</span>
+</p>
+{{end}}{{end}}

@@ -1,0 +1,599 @@
+{{define "model_delete_dialog"}}
+    <dialog id="model-delete-{{.Name}}" class="model-delete-dialog">
+      <p class="dlg-title">Delete {{.Name}}{{template "webui/dialog_x"}}</p>
+      <div class="table-scroll">
+      <table class="data-table stack-table">
+        <thead><tr><th>Worker</th><th>Where</th><th class="cell-action"></th></tr></thead>
+        <tbody>
+          {{range .Lines}}
+          <tr>
+            <td class="stack-head"><span class="footer-dot footer-dot-{{.Dot}}"></span> <strong>{{.Worker}}</strong>{{if .OnDemand}} <span class="status-badge">on demand</span>{{end}}</td>
+            <td data-label="Where">{{if .Local}}this machine{{else}}<code class="peer-address">{{.URL}}</code>{{end}}</td>
+            <td class="cell-action">{{if .Reason}}<span class="field-hint">{{.Reason}}</span>{{else}}
+              <button type="button" class="btn-sm btn-danger"
+                      {{if $.Tagger}}hx-post="/settings/tagger/{{$.Name}}/delete" hx-vals='{"worker": "{{.Worker}}"}'{{else}}hx-post="/settings/workers/{{.Worker}}/models/{{$.Name}}/remove"{{end}}
+                      hx-target="#flash-model-delete-{{$.Name}}" hx-swap="innerHTML"
+                      hx-confirm="Delete {{$.Name}} from {{.Worker}}?"
+                      data-confirm-danger="{{if $.Tagger}}{{if .Local}}The folder {{.Dir}} is removed from disk.{{else if .Asleep}}{{.Worker}} starts first, which can take a few minutes.{{else}}{{.Worker}} removes the model's folder from its disk.{{end}}{{if .Sole}} No other worker holds {{$.Name}}, so its thresholds and galleries go with it.{{else if .Last}} No other worker has a working copy, so {{$.Name}} is turned off.{{end}}{{else}}{{if .Asleep}}{{.Worker}} starts first, which can take a few minutes.{{if $.UsedBy}} {{end}}{{end}}{{with $.UsedBy}}The {{joinAnd .}} {{plural (len .) "plugin uses" "plugins use"}} it.{{end}}{{end}}"
+                      data-confirm-ok="Delete">Delete</button>{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+      <div id="flash-model-delete-{{.Name}}"></div>
+      <div class="dialog-actions">
+        <button type="button" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </dialog>
+{{end}}
+
+{{define "tagger_unknown_flash"}}<div class="flash flash-warn">No tagger named {{.Name}} here.{{with .Registry}} Install it in <a href="{{.}}?view=taggers" target="_blank" rel="noopener">monloader's Registry ↗</a>.{{end}}</div>{{end}}
+
+{{define "model_workers"}}{{range $i, $l := .}}{{if $i}},<br>{{end}}{{range $j, $w := $l}}{{if $j}}, {{end}}{{$w.Worker}}{{with $w.Off}} <span class="status-badge status-warn" title="{{.}}">cannot run</span>{{end}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}{{end}}
+
+{{define "slot/general_fields"}}{{$cfg := .Config}}        <div class="field">
+          <label>
+            {{$pin := $cfg.EnvPinned "gallery.auto_meta_tags"}}
+            <input type="checkbox" name="auto_meta_tags" {{if $cfg.Gallery.AutoMetaTags}}checked{{end}}{{if $pin}} disabled{{end}}>
+            Automatically generate meta tags from the file
+          </label>
+          <span class="field-hint">Like highres, animated or greyscale.</span>
+          {{with $pin}}<span class="field-hint">Set by {{.}} in the environment.</span>{{end}}
+        </div>{{end}}
+
+{{define "slot/general_senders"}}{{if .Extra.MonloaderUsable}}by monloader or {{end}}{{end}}
+
+{{define "slot/themes_registry"}}{{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}{{end}}
+
+{{define "slot/plugins_registry"}}      {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a></p>{{end}}{{end}}
+
+{{define "slot/plugin_scripts"}}  if (location.hash === '#plugins-monloader') {
+    document.querySelector('#plugins-monloader .pl-more').open = true;
+    openPluginRows.push('monloader');
+    window.addEventListener('load', function() { document.getElementById('plugins-monloader').scrollIntoView(); });
+  }{{end}}
+
+{{define "settings/workers"}}{{$cfg  := .Config}}
+  <section id="workers" class="settings-section">
+    <div class="settings-section-header">
+      <h3>Workers</h3>
+      <button type="button" class="btn-sm pair-window-toggle" onclick="openWorkerAdd()">Add a worker</button>
+    </div>
+    {{template "partials/tagger_workers.html" .Workers}}
+    {{if .LocalRunning}}
+    <form hx-post="/settings/tagger" hx-target="#action-flash" hx-swap="innerHTML">
+      <div class="settings-sub">
+        <h4>Local worker</h4>
+        <div class="settings-cols">
+          <div class="field">
+            <label>Execution provider</label>
+            {{$pin := $cfg.EnvPinned "tagger.execution_provider"}}
+            <div class="radio-grid">
+              {{range .ExecutionProviders}}
+              {{$off := index $.ProvidersOff .Name}}{{$cur := eq $cfg.Tagger.ExecutionProvider .Name}}
+              <label{{with $off}} class="provider-off" title="{{.}}"{{end}}><input type="radio" name="execution_provider" value="{{.Name}}"{{if $cur}} checked{{end}}{{if or $pin (and $off (not $cur))}} disabled{{end}}> {{.Label}}</label>
+              {{end}}
+            </div>
+            <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Each provider needs its ONNX Runtime library on this machine.{{end}}</p>
+          </div>
+          {{template "shell/range_field" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16)}}
+          {{template "shell/range_field" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
+          {{template "shell/range_field" dict "Name" "idle_release_after_minutes" "Label" "Unload the model after (minutes idle)" "Min" 0 "Max" 60 "Step" 1 "Value" $cfg.Tagger.IdleReleaseAfterMinutes "Ticks" (list 0 15 30 45 60) "Hint" "0 unloads it half a minute after each run."}}
+        </div>
+        {{with index .ProvidersOff $cfg.Tagger.ExecutionProvider}}<p class="flash flash-warn">The local worker cannot load {{providerLabel $cfg.Tagger.ExecutionProvider}}: {{.}}.</p>{{end}}
+        <div class="settings-actions"><button type="submit">Save</button></div>
+      </div>
+    </form>
+    {{end}}
+  </section>
+  {{template "partials/worker_add_dialog.html" .Workers}}
+{{end}}
+
+{{define "settings/tagger"}}{{$cfg  := .Config}}
+  <section id="tagger" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Models"}}
+    {{$rows := .TaggerRows}}{{$others := .OtherModels}}
+    {{if not .Workers.None}}
+    <div class="settings-sub">
+      <div class="sub-with-action">
+        <h4>Taggers</h4>
+        <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-target="#action-flash" hx-swap="innerHTML">
+          {{template "shell/range_field" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.PrepareParallel "ZeroLabel" "auto"}}
+          <button type="submit" class="btn-sm">Save</button>
+        </form>
+      </div>
+      {{if $rows}}
+      <div class="table-scroll">
+      <table class="tagger-table stack-table">
+        <thead>
+          <tr><th>Tagger</th><th>Status</th><th>Workers</th><th>Configuration</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {{range $r := $rows}}
+          <tr>
+            <td class="stack-head">
+              <strong>{{$r.Name}}</strong>
+              {{if and $r.Installed (not $r.Supported)}}<span class="status-badge status-off" title="Not in the catalog">not in catalog</span>{{end}}
+              {{if $r.LegacyOn}}<span class="status-badge status-warn tagger-legacy" title="Runs on monworker's legacy copy of its files, which a later monworker drops. Update it from monloader's Registry.">{{$r.LegacyMark}}</span>{{end}}
+              {{if or $r.Description $r.Size}}<div class="field-hint tagger-row-desc">{{$r.Description}}{{if $r.Size}}{{if $r.Description}} · {{end}}<span class="tagger-row-size">{{humanBytes $r.Size}}</span>{{end}}</div>{{end}}
+            </td>
+            <td data-label="Status">
+              {{if not $r.Installed}}<span class="status-badge status-faint" title="Not installed">not installed</span>
+              {{else if and $r.Withdrawn (not $r.Enabled)}}<span class="status-badge status-warn">withdrawn by the registry</span>
+              {{else if not $r.Available}}<span class="status-badge status-warn" title="{{$r.Reason}}">unavailable</span>
+              {{else if $r.Enabled}}<span class="status-badge status-enabled" title="Enabled">enabled</span>
+              {{else}}<span class="status-badge status-off" title="Disabled">disabled</span>{{end}}
+            </td>
+            <td data-label="Workers">{{template "model_workers" $r.WorkerLines}}</td>
+            <td data-label="Configuration">
+              {{if $r.Malformed}}
+              <span class="field-hint">{{$r.Reason}}</span>
+              {{else if $r.Installed}}
+              <button type="button" class="btn-sm"
+                      hx-get="/settings/tagger/{{$r.Name}}/config"
+                      hx-target="#tagger-config-{{$r.Name}}-body"
+                      onclick="openTaggerConfig('{{$r.Name}}')">Configure</button>
+              <span id="tagger-config-summary-{{$r.Name}}" class="field-hint">{{$r.ConfigSummary}}</span>
+              {{else}}
+              <span class="status-dim">-</span>
+              {{end}}
+            </td>
+            <td>
+              <div class="tagger-actions">
+              {{if $.Settings.DesktopProfile}}
+                {{if $r.Files}}
+                <button type="button" class="btn-sm"
+                        onclick="document.getElementById('tagger-get-{{$r.Name}}').showModal()">Install</button>
+                {{end}}
+              {{else if $r.HostCommand}}
+                <button type="button" class="btn-sm btn-tagger-cmd"
+                        data-tagger-name="{{$r.Name}}"
+                        data-tagger-desc="{{$r.Description}}"
+                        data-gated="{{if $r.Gated}}1{{end}}"
+                        data-lacking="{{$r.Lacking}}"
+                        data-host-cmd="{{$r.HostCommand}}">{{if $r.AddTo}}Add to a worker{{else}}Install{{end}}</button>
+              {{end}}
+              {{if and $r.Installed (not $r.Malformed)}}
+                {{if $r.Enabled}}
+                <button type="button" class="btn-sm"
+                        hx-post="/settings/tagger/{{$r.Name}}/disable" hx-target="#action-flash" hx-swap="innerHTML">Disable</button>
+                {{else if and $r.Available (not $r.Withdrawn)}}
+                <button type="button" class="btn-sm btn-success"
+                        hx-post="/settings/tagger/{{$r.Name}}/enable" hx-target="#action-flash" hx-swap="innerHTML">Enable</button>
+                {{end}}
+                {{template "tagger_reset_button" (dict "Name" $r.Name "Differs" $r.Differs)}}
+                {{if $r.DeleteLines}}
+                <button type="button" class="btn-sm btn-danger"
+                        onclick="document.getElementById('model-delete-{{$r.Name}}').showModal()">Delete</button>
+                {{end}}
+              {{end}}
+              </div>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+      {{else}}
+      <p class="field-hint">No tagger in the workers' models folders.</p>
+      {{end}}
+    </div>
+    {{if $others}}
+    <div class="settings-sub" id="other-models">
+      <h4>Other models</h4>
+      <div class="table-scroll">
+      <table class="tagger-table stack-table">
+        <thead>
+          <tr><th>Model</th><th>Status</th><th>Workers</th><th>Used by</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {{range $others}}
+          <tr>
+            <td class="stack-head">
+              <strong>{{.Name}}</strong>
+              {{if or .Description .Size}}<div class="field-hint tagger-row-desc">{{.Description}}{{if .Size}}{{if .Description}} · {{end}}<span class="tagger-row-size">{{humanBytes .Size}}</span>{{end}}</div>{{end}}
+            </td>
+            <td data-label="Status">
+              {{if not .Installed}}<span class="status-badge status-faint">not installed</span>
+              {{else if .Ready}}<span class="status-badge status-enabled">installed</span>
+              {{else}}<span class="status-badge status-warn" title="{{.Reason}}">unavailable</span>{{end}}
+            </td>
+            <td data-label="Workers">{{template "model_workers" .WorkerLines}}</td>
+            <td data-label="Used by">{{range $i, $p := .UsedBy}}{{if $i}}, {{end}}{{$p}}{{else}}<span class="status-dim">-</span>{{end}}</td>
+            <td>
+              <div class="tagger-actions">
+                {{if and .Lacking $.MLRegistry}}<a class="btn-sm" href="{{$.MLRegistry}}?view=plugins" target="_blank" rel="noopener">Add to a worker ↗</a>{{end}}
+                {{if .DeleteLines}}
+                <button type="button" class="btn-sm btn-danger"
+                        onclick="document.getElementById('model-delete-{{.Name}}').showModal()">Delete</button>
+                {{end}}
+              </div>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    {{end}}
+    {{with $.MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" id="registry-taggers">Get models in monloader's Registry ↗</a></p>{{end}}
+    {{else}}
+    <p class="field-hint">No worker to tag with.</p>
+    {{end}}
+    {{range $rows}}{{if and .Installed (not .Malformed)}}
+    <dialog id="tagger-config-{{.Name}}" class="tagger-config-dialog">
+      <h4 class="dlg-title">{{.Name}}{{template "webui/dialog_x"}}</h4>
+      <div id="tagger-config-{{.Name}}-body">Loading...</div>
+    </dialog>
+    {{end}}{{end}}
+    {{range $rows}}{{if and .Installed (not .Malformed) .DeleteLines}}{{template "model_delete_dialog" (dict "Name" .Name "Lines" .DeleteLines "Tagger" true)}}{{end}}{{end}}
+    {{range $others}}{{if .DeleteLines}}{{template "model_delete_dialog" (dict "Name" .Name "Lines" .DeleteLines "UsedBy" .UsedBy)}}{{end}}{{end}}
+    {{if .Settings.DesktopProfile}}
+    {{range $rows}}{{if .Files}}
+    <dialog id="tagger-get-{{.Name}}" class="tagger-get-dialog">
+      <p class="dlg-title">{{.Name}} <span class="dlg-title-sub">- {{.Description}}</span>{{template "webui/dialog_x"}}</p>
+      {{with $.MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
+      {{if .Gated}}
+      <p class="field-hint">Gated on Hugging Face: sign in and accept its terms on the model page first.</p>
+      {{end}}
+      <ol class="tagger-get-steps">
+        <li>Download each file:
+          <ul class="tagger-get-files">
+            {{range .Files}}<li><a href="{{.URL}}" target="_blank" rel="noopener">{{.Filename}}</a></li>{{end}}
+          </ul>
+        </li>
+        <li>Put them in <code>{{.TargetDir}}</code>, keeping the names they download with.
+          <button type="button" class="btn-sm" hx-post="/internal/open-folder"
+                  hx-vals='{"kind":"models","name":"{{.Name}}"}'
+                  hx-target="#tagger-get-flash-{{.Name}}" hx-swap="innerHTML">Open the folder</button>
+        </li>
+        <li>Reload this page.</li>
+      </ol>
+      <div id="tagger-get-flash-{{.Name}}"></div>
+      <div class="dialog-actions">
+        <button type="button" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </dialog>
+    {{end}}{{end}}
+    {{else}}
+    <dialog id="tagger-cmd-dialog">
+      <p class="dlg-title"><span id="tagger-cmd-name"></span> <span class="dlg-title-sub">- <span id="tagger-cmd-desc"></span></span>{{template "webui/dialog_x"}}</p>
+      {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
+      <p class="field-hint">By hand, in the worker's models folder:</p>
+      <table class="tagger-cmd-lacks">
+        <tbody>
+          {{range .InstallTargets}}<tr data-worker="{{.Name}}"><td><strong>{{.Name}}</strong></td><td><code>{{.Dir}}</code></td></tr>
+          {{end}}
+        </tbody>
+      </table>
+      <p class="field-hint" id="tagger-cmd-gated" hidden>Gated on Hugging Face: accept its terms on the model page, then <code>export HF_TOKEN=&lt;your access token&gt;</code> before running.</p>
+      <p class="code-block-label"><strong>Command</strong>
+        <button type="button" class="btn-sm code-block-copy" id="tagger-cmd-host-copy" title="Copy command">Copy</button>
+        <span class="copy-flash" hidden>copied</span>
+      </p>
+      <pre class="code-block"><code id="tagger-cmd-host"></code></pre>
+      <p class="field-hint">Docker: run it on the host, in the folder mounted at <code>/models</code>.</p>
+      <div class="dialog-actions">
+        <button type="button" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </dialog>
+    {{end}}
+  </section>
+  <script>
+  // Enter would implicitly submit the dialog's config form; the input
+  // already searches on its search event.
+  document.body.addEventListener('keydown', function(e) {
+    if (e.key !== 'Enter') return;
+    var el = e.target;
+    if (el && el.name === 'q' && el.closest && el.closest('.tc-mappings')) {
+      e.preventDefault();
+    }
+  });
+
+  document.body.addEventListener('click', function(e) {
+    var btn = e.target.closest && e.target.closest('.tc-edit, .tc-reset, .tc-edit-cancel, .tc-filter, .tc-more-btn');
+    if (!btn) return;
+    var panel = btn.closest('.tc-mappings');
+    if (!panel) return;
+    var search = panel.querySelector('input[name=q]');
+    var limit = panel.querySelector('input[name=limit]');
+
+    if (btn.classList.contains('tc-filter')) {
+      panel.querySelectorAll('.tc-filter').forEach(function(f) { f.classList.toggle('active', f === btn); });
+      var hidden = panel.querySelector('input[name=filter]');
+      if (hidden) hidden.value = btn.dataset.filter;
+      if (search) htmx.trigger(search, 'search');
+      return;
+    }
+
+    if (btn.classList.contains('tc-more-btn')) {
+      if (limit) limit.value = btn.dataset.limit;
+      if (search) htmx.trigger(search, 'search');
+      return;
+    }
+
+    var open = panel.querySelector('.tc-editor-row');
+    if (open) open.remove();
+
+    if (!btn.classList.contains('tc-edit')) return;
+
+    var row = btn.closest('tr');
+    var tpl = panel.querySelector('.tc-editor-template');
+    if (!row || !tpl) return;
+    var editor = tpl.content.firstElementChild.cloneNode(true);
+    var apply = editor.querySelector('.tc-edit-apply');
+    var source = editor.querySelector('.tc-edit-source');
+    apply.value = source.value = row.dataset.source;
+    if (row.dataset.category) editor.querySelector('.tc-edit-category').value = row.dataset.category;
+    editor.querySelector('.tc-edit-name').value =
+      row.dataset.name !== row.dataset.source ? row.dataset.name : '';
+    editor.querySelector('.tc-edit-mute').checked = row.dataset.muted === '1';
+    ['input', 'change'].forEach(function(type) {
+      editor.addEventListener(type, function() { source.disabled = false; });
+    });
+    // Left alone, Enter would submit the dialog's form and close the pop-in.
+    editor.addEventListener('keydown', function(ev) {
+      if (ev.key !== 'Enter' || ev.target.closest('button')) return;
+      ev.preventDefault();
+      apply.click();
+    });
+    row.after(editor);
+    htmx.process(editor);
+  });
+
+  function toggleRuleImport(panel, open) {
+    var box = panel.querySelector('.tc-import');
+    box.hidden = !open;
+    panel.querySelector('.tc-import-open').setAttribute('aria-expanded', open);
+    if (!open) {
+      box.querySelector('textarea').value = '';
+      box.querySelector('.tc-import-file').value = '';
+    }
+  }
+  document.body.addEventListener('click', function(e) {
+    var btn = e.target.closest && e.target.closest('.tc-import-open, .tc-import-cancel');
+    if (!btn) return;
+    var panel = btn.closest('.tc-mappings');
+    toggleRuleImport(panel, btn.matches('.tc-import-open') && panel.querySelector('.tc-import').hidden);
+  });
+  document.body.addEventListener('change', function(e) {
+    if (!e.target.matches('.tc-import-file') || !e.target.files.length) return;
+    var text = e.target.closest('.tc-import').querySelector('textarea');
+    e.target.files[0].text().then(function(t) { text.value = t; });
+  });
+  document.body.addEventListener('tagger-rules-imported', function(e) {
+    var panel = e.target.closest('.tc-mappings');
+    if (panel) toggleRuleImport(panel, false);
+  });
+
+  // ?tagger=X&panel=mappings&q=label opens X's dialog on that panel, the
+  // search filled. Deferred to htmx's load: inline, the button is not yet wired.
+  document.body.addEventListener('htmx:load', function onLoad(e) {
+    if (e.detail.elt !== document.body) return;
+    document.body.removeEventListener('htmx:load', onLoad);
+    var params = new URLSearchParams(location.search);
+    var name = params.get('tagger');
+    if (!name) return;
+    var btn = Array.prototype.find.call(document.querySelectorAll('button[hx-get]'), function(b) {
+      return b.getAttribute('hx-get') === '/settings/tagger/' + name + '/config';
+    });
+    if (!btn) {
+      document.getElementById('tagger').scrollIntoView();
+      return;
+    }
+    var panel = params.get('panel'), q = params.get('q');
+    document.body.addEventListener('htmx:afterSwap', function onSwap(e) {
+      if (e.target.id !== 'tagger-config-' + name + '-body') return;
+      document.body.removeEventListener('htmx:afterSwap', onSwap);
+      var tab = panel && e.target.querySelector('.dialog-tab[data-panel="tc-' + panel + '-' + name + '"]');
+      if (tab) tab.click();
+      var search = q && e.target.querySelector('.tc-mappings input[name=q]');
+      if (search) {
+        search.value = q;
+        htmx.trigger(search, 'search');
+      }
+    });
+    btn.click();
+  });
+
+  function openTaggerConfig(name) {
+    document.getElementById('tagger-config-' + name + '-body').textContent = 'Loading...';
+    document.getElementById('tagger-config-' + name).showModal();
+  }
+
+  function taggerGalAllToggle(cb) {
+    var form = cb.closest('form');
+    if (!form) return;
+    form.querySelectorAll('input[name=gallery_names]').forEach(function(c) {
+      c.disabled = cb.checked;
+      if (cb.checked) c.checked = true;
+    });
+  }
+
+  function taggerGalSelect(btn, on) {
+    var form = btn.closest('form');
+    if (!form) return;
+    var allCb = form.querySelector('input[name=all]');
+    if (allCb && allCb.checked) {
+      allCb.checked = false;
+      taggerGalAllToggle(allCb);
+    }
+    form.querySelectorAll('input[name=gallery_names]').forEach(function(c) {
+      c.checked = !!on;
+    });
+  }
+
+  function threshRowAtDefault(row) {
+    var atDefault = true;
+    row.querySelectorAll('input[type=number]').forEach(function(inp) {
+      if (inp.value !== (inp.dataset.default || '')) atDefault = false;
+    });
+    var cb = row.querySelector('input[type=checkbox]');
+    if (cb && cb.checked !== (cb.dataset.defaultChecked === '1')) atDefault = false;
+    return atDefault;
+  }
+
+  function syncThreshRow(row) {
+    if (!row) return;
+    var reset = row.querySelector('.reset-thresh');
+    // A class, not hidden: visibility keeps the link's width so the column
+    // does not reflow.
+    if (reset) reset.classList.toggle('reset-thresh-shown', !threshRowAtDefault(row));
+  }
+
+  function resetThreshRow(link) {
+    var row = link.closest('tr');
+    if (!row) return;
+    row.querySelectorAll('input[type=number]').forEach(function(inp) {
+      inp.value = inp.dataset.default || '';
+    });
+    var cb = row.querySelector('input[type=checkbox]');
+    if (cb) cb.checked = cb.dataset.defaultChecked === '1';
+    syncThreshRow(row);
+  }
+
+  function syncThreshRowFromEvent(e) {
+    var row = e.target.closest && e.target.closest('.tagger-thresh-table tbody tr');
+    if (row) syncThreshRow(row);
+  }
+  document.body.addEventListener('input', syncThreshRowFromEvent);
+  document.body.addEventListener('change', syncThreshRowFromEvent);
+  document.body.addEventListener('htmx:afterSwap', function(e) {
+    var t = e.detail && e.detail.target;
+    if (!t) return;
+    var table = t.querySelector && t.querySelector('.tagger-thresh-table');
+    if (table) table.querySelectorAll('tbody tr').forEach(syncThreshRow);
+  });
+  </script>
+{{end}}
+
+{{define "slot/relations_orders"}}{{$cfg := .Config}}            <label><input type="radio" name="default_session_order" value="smallest_distance_first" {{if eq $cfg.Relations.DefaultSessionOrder "smallest_distance_first"}}checked{{end}}> Most alike first</label>
+            <label><input type="radio" name="default_session_order" value="largest_file_first" {{if eq $cfg.Relations.DefaultSessionOrder "largest_file_first"}}checked{{end}}> Largest file first</label>{{end}}
+
+{{define "slot/relations_settings"}}{{$cfg := .Config}}        <div class="settings-sub">
+          <h4>How alike images must look</h4>
+          {{template "shell/range_field" dict "Name" "default_distance" "Label" "Max difference" "Min" 0 "Max" 12 "Step" 1 "Value" $cfg.Relations.DefaultDistance "Ticks" (list 0 2 4 6 8 10 12) "Hint" "0 = identical, 12 = loose."}}
+        </div>{{end}}
+
+{{define "slot/settings_auth"}}
+    <div class="settings-sub" style="margin-top:16px">
+      <h4>Danbooru compatible endpoint</h4>
+      <p class="field-hint">For apps such as LoliSnatcher or Boorusama. Turn a gallery on, then add its address as a Danbooru site; login and API key can stay empty.</p>
+      {{template "partials/booru_endpoints.html" (dict "View" .BooruEndpoints)}}
+    </div>{{end}}
+
+{{define "slot/maintenance_rows"}}              {{template "maintenance_row" dict "Title" "Compute hashes" "Desc" "Compute the hashes used to find look-alikes and known images, for images missing them" "URL" "/settings/maintenance/compute-hashes" "Verb" "Compute" "Mark" "long job" "JobKick" true "Confirm" "Compute the missing perceptual hashes and md5 digests?" "ConfirmNote" "The md5 pass reads every file in the gallery from disk. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Compute"}}
+              {{template "maintenance_row" dict "Title" "Meta tags" "Desc" "Add highres, animated, greyscale... to existing images" "URL" "/settings/maintenance/meta-tags" "Verb" "Generate" "Mark" "long job" "JobKick" true "Confirm" "Derive meta tags for every image in this gallery?" "ConfirmNote" "Reads a thumbnail per image. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Generate"}}
+              {{template "maintenance_row" dict "Title" "Remove meta tags" "Desc" "Remove those tags again" "URL" "/settings/maintenance/meta-tags/remove" "Verb" "Remove" "Mark" "long job" "Danger" true "JobKick" true "Confirm" "Remove every meta tag monbooru derived?" "ConfirmDanger" "Tags you added by hand, and tags a source also vouches for, are kept." "ConfirmOK" "Remove"}}
+              {{template "maintenance_row" dict "Title" "Index ComfyUI workflows" "Desc" "Rebuild the index comfyui: searches use" "URL" "/settings/maintenance/index-workflows" "Verb" "Index" "Mark" "long job" "JobKick" true "Confirm" "Rebuild the ComfyUI workflow index?" "ConfirmNote" "Re-reads every stored workflow. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Index"}}
+              {{template "maintenance_row" dict "Title" "Re-extract metadata" "Desc" "Read prompts and generation settings from every file again" "URL" "/settings/maintenance/re-extract-metadata" "Verb" "Re-extract" "Mark" "long job" "Confirm" "Re-parse metadata for every image in this gallery?" "ConfirmNote" "Other jobs wait until it finishes." "ConfirmOK" "Re-extract"}}{{end}}
+
+{{define "slot/maintenance_rows_sources"}}        {{if .Extra.MonloaderPaired}}
+        <div class="settings-sub">
+          <h4>Sources</h4>
+          <div class="table-scroll">
+          <table class="maintenance-table">
+            <tbody>
+              {{template "maintenance_row" dict "Title" "Look up unsourced images" "Accent" "peer-accent" "Desc" "Run the scheduled lookup now on the images that are due" "URL" "/settings/maintenance/lookup-due" "Verb" "Look up" "JobKick" true "Confirm" "Look up the images that are due now?" "ConfirmNote" "Online lookups count against monloader's daily budget." "ConfirmOK" "Look up" "Disabled" (not .Extra.MonloaderUsable) "DisabledReason" (monloaderOffReason .Extra.MonloaderConn) "MlGated" true}}
+            </tbody>
+          </table>
+          </div>
+        </div>
+        {{end}}{{end}}
+
+{{define "slot/schedule_info"}}{{$schedSt := .ScheduleStatus}}    {{if $schedSt.LookupInfo}}
+    <p class="field-hint">
+      {{range $schedSt.LookupInfo}}{{.}} {{end}}<a href="/?q=lookup:due">[see them]</a>
+    </p>
+    {{end}}{{end}}
+
+{{define "slot/schedule_scripts"}}    if (box.name === 'autotag_worker_mode') {
+      form.querySelectorAll('input[name="autotag_worker"]').forEach(function(b) {
+        b.disabled = box.value === 'any';
+      });
+      return;
+    }{{end}}
+
+{{define "slot/stats_tables"}}{{$stats := .Stats}}    {{template "partials/tagger_stats.html" $stats.Tagger}}{{end}}
+
+{{define "slot/schedule_steps_head"}}{{if .Lookups}}<input type="hidden" name="lookup_switches" value="1">{{end}}{{end}}
+
+{{define "slot/schedule_idle"}}{{$idle := .}}{{if $idle}} title="no enabled tagger runs on this gallery"{{end}}{{end}}
+
+{{define "slot/schedule_steps_extra"}}{{$row := .Row}}    {{if $row.Options}}{{with $.Autotag}}
+    <tr class="sc-optrow"><td colspan="{{$.Span}}">
+      <div class="schedule-opts{{if not $row.On}} scope-off{{end}}" style="--schedule-hue: var(--tagger)" data-scope-col="{{$row.Action}}">
+        <input type="hidden" name="autotag_opts" value="1">
+        {{if .ShowTaggers}}
+        <span class="sc-opt">
+          <span class="sc-opt-label">Taggers</span>
+          <input type="hidden" name="autotag_taggers_drawn" value="1">
+          <label><input type="checkbox" name="every_autotag_taggers" value="on" data-scope-every="autotag_taggers"{{if .EveryTagger}} checked{{end}}> All enabled taggers</label>
+          {{range .Taggers}}<label><input type="checkbox" name="on_autotag_taggers" value="{{.Name}}"{{if or $.Autotag.EveryTagger .On}} checked{{end}}{{if $.Autotag.EveryTagger}} disabled{{end}}> {{.Name}}</label>
+          {{end}}
+        </span>
+        {{end}}
+        {{if .ShowWorkers}}
+        <span class="sc-opt">
+          <span class="sc-opt-label">Workers</span>
+          <input type="hidden" name="autotag_workers_drawn" value="1">
+          <label><input type="radio" name="autotag_worker_mode" value="any"{{if .AnyWorker}} checked{{end}}> Any worker{{if .OnDemand}} <span class="field-hint">except on demand</span>{{end}}</label>
+          <label><input type="radio" name="autotag_worker_mode" value="named"{{if not .AnyWorker}} checked{{end}}> These workers</label>
+          {{range .Workers}}<label><input type="checkbox" name="autotag_worker" value="{{.Name}}"{{if .On}} checked{{end}}{{if $.Autotag.AnyWorker}} disabled{{end}}> <span class="pm-worker">{{.Name}}</span> <span class="field-hint">{{.Hint}}</span></label>
+          {{end}}
+        </span>
+        {{end}}
+        <label for="autotag_max_images">At most <input type="number" id="autotag_max_images" name="autotag_max_images" min="1" step="1" inputmode="numeric" class="schedule-max-input" value="{{with .MaxImages}}{{.}}{{end}}"> images a run <span class="field-hint">empty for no limit</span></label>
+      </div>
+    </td></tr>
+    {{end}}{{end}}{{end}}
+
+{{define "slot/plugin_companion_id"}}{{if .Companion}} id="plugins-monloader"{{end}}{{end}}
+
+{{define "slot/plugin_companion_hint"}}<div class="field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>{{end}}
+
+{{define "slot/plugin_companion"}}          {{if .Companion}}
+          <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#action-flash" hx-swap="innerHTML">
+            <div class="field">
+              <label for="monloader_api_url">API URL</label>
+              <input type="text" name="api_url" id="monloader_api_url" value="{{.APIURL}}" placeholder="auto-detected from pairing"{{if .APIURLPinned}} disabled{{end}}>
+              {{if .APIURLPinned}}<span class="field-hint">Set by {{.APIURLPinned}} in the environment.</span>{{end}}
+            </div>
+            <div class="field">
+              <label for="monloader_url">Web URL</label>
+              <input type="text" name="monloader_url" id="monloader_url" value="{{.WebURL}}" placeholder="{{.WebURLHint}}"{{if .WebURLPinned}} disabled{{end}}>
+              {{if .WebURLPinned}}<span class="field-hint">Set by {{.WebURLPinned}} in the environment.</span>{{end}}
+            </div>
+            <div class="pm-save">
+              {{if and .Paired .InstallOffered}}
+              <input type="hidden" name="install_drawn" value="1">
+              <label><input type="checkbox" name="allow_install" id="monloader-allow-install"{{if .AllowInstall}} checked{{end}}> can install plugins, themes and models from the monbooru registry</label>
+              {{end}}
+              <button type="submit" class="btn-sm">Save</button>
+            </div>
+          </form>
+          {{end}}{{end}}
+
+{{define "slot/plugin_workers"}}          {{if and (eq .Label "runs") $.V2.Infer (not $.V2.Gone)}}
+          <form hx-post="/settings/plugins/{{$.Name}}/workers" hx-target="#plugin-rows" hx-swap="outerHTML" class="pm-line pm-workers">
+            <span class="peer-label">workers</span>
+            <span class="pm-choice">
+              <label><input type="radio" name="mode" value="any"{{if $.V2.AnyWorker}} checked{{end}}> Any worker{{if $.V2.OnDemand}} <span class="field-hint">except on demand</span>{{end}}</label>
+              <label><input type="radio" name="mode" value="named"{{if not $.V2.AnyWorker}} checked{{end}}> These workers</label>
+              {{range $.V2.Workers}}<label class="pm-sub"><input type="checkbox" name="worker" value="{{.Name}}"{{if .On}} checked{{end}}{{if $.V2.AnyWorker}} disabled{{end}}> <span class="pm-worker">{{.Name}}</span> <span class="field-hint">{{.Hint}}</span></label>
+              {{end}}
+            </span>
+            <button type="submit" class="btn-sm">Save</button>
+          </form>
+          {{end}}{{end}}
+
+{{define "slot/plugin_scripts_workers"}}  document.addEventListener('change', function(e) {
+    var form = e.target.closest('#plugin-rows .pm-workers');
+    if (!form || e.target.name !== 'mode') return;
+    form.querySelectorAll('input[name=worker]').forEach(function(box) { box.disabled = e.target.value === 'any'; });
+  });{{end}}
+
+{{define "slot/schedule_status_extra"}}{{$st := .Status}}{{range $st.AutotagInfo}} {{.}}{{end}}{{end}}
+
+{{define "slot/plugin_models"}}      {{range .V2.Unheld}}<div class="plugin-fault">{{if .Elsewhere}}{{.Name}} is on {{.Elsewhere}}, which this plugin does not use: pick it under workers below{{else}}runs {{.Name}}, on no worker{{with $.V2.Registry}}: install it in <a href="{{.}}?view=plugins" target="_blank" rel="noopener">monloader's Registry ↗</a>{{end}}{{end}}</div>{{end}}{{end}}

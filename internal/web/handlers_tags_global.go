@@ -24,7 +24,7 @@ type globalTagState struct {
 	pulls   []string
 }
 
-func (s *Server) globalSides() []globaltags.Side {
+func (s *Library[C]) globalSides() []globaltags.Side {
 	var sides []globaltags.Side
 	for _, g := range s.set.All() {
 		if g.DB != nil && g.TagSvc != nil {
@@ -45,7 +45,7 @@ func sideNames(sides []globaltags.Side, except string) []string {
 	return names
 }
 
-func (s *Server) queueGlobalPull(name string) {
+func (s *Library[C]) queueGlobalPull(name string) {
 	s.global.mu.Lock()
 	if !slices.Contains(s.global.pulls, name) {
 		s.global.pulls = append(s.global.pulls, name)
@@ -55,31 +55,31 @@ func (s *Server) queueGlobalPull(name string) {
 	s.applyGlobalChanges(false)
 }
 
-func (s *Server) globalPulls() []string {
+func (s *Library[C]) globalPulls() []string {
 	s.global.mu.Lock()
 	defer s.global.mu.Unlock()
 	return slices.Clone(s.global.pulls)
 }
 
-func (s *Server) pulled(name string) {
+func (s *Library[C]) pulled(name string) {
 	s.global.mu.Lock()
 	defer s.global.mu.Unlock()
 	s.global.pulls = slices.DeleteFunc(s.global.pulls, func(n string) bool { return n == name })
 }
 
-func (s *Server) takeGlobalPulls() {
+func (s *Library[C]) takeGlobalPulls() {
 	s.global.mu.Lock()
 	defer s.global.mu.Unlock()
 	s.global.pulls = nil
 }
 
-func (s *Server) hasGlobalPulls() bool {
+func (s *Library[C]) hasGlobalPulls() bool {
 	s.global.mu.Lock()
 	defer s.global.mu.Unlock()
 	return len(s.global.pulls) > 0
 }
 
-func (s *Server) applyGlobalChanges(afterJob bool) {
+func (s *Library[C]) applyGlobalChanges(afterJob bool) {
 	if afterJob && s.global.stalled.Load() {
 		return
 	}
@@ -147,7 +147,7 @@ func skippedGlobal(skipped []globaltags.Skip) string {
 	return out + "."
 }
 
-func (s *Server) globalTagsMiddleware(next http.Handler) http.Handler {
+func (s *Library[C]) globalTagsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r)
 		switch r.Method {
@@ -158,7 +158,7 @@ func (s *Server) globalTagsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) makeTagsGlobalPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) makeTagsGlobalPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -208,7 +208,7 @@ type globalCheckData struct {
 	Merge      bool
 }
 
-func (s *Server) makeTagsGlobalCheck(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) makeTagsGlobalCheck(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -280,7 +280,7 @@ func localTags(conflicts []globaltags.Skip) int {
 	return len(seen)
 }
 
-func (s *Server) makeTagLocalPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) makeTagLocalPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return

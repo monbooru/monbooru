@@ -82,7 +82,7 @@ func TestAutotagImage_NoTaggerIs503(t *testing.T) {
 		mustCode(t, w, http.StatusServiceUnavailable)
 		wantIn(t, w.Body.String(), `"code":"tagger_unavailable"`)
 	}
-	if env.handler.jobs.Get() != nil {
+	if env.handler.Jobs.Get() != nil {
 		t.Error("a refused call started a job")
 	}
 }

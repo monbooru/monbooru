@@ -21,7 +21,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
@@ -164,7 +164,7 @@ func portableName(name string) bool {
 
 func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !plugin.ValidName(name) || plugin.ReservedName(name) {
+	if !plugin.ValidName(name) || plugins.Host().ReservedName(name) {
 		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a plugin can take", name))
 		return
 	}

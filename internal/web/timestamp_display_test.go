@@ -6,7 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/wiring"
 )
 
@@ -14,7 +15,7 @@ const tzProbeEnv = "MONBOORU_TZ_PROBE"
 
 func TestMain(m *testing.M) {
 	wiring.Monbooru()
-	plugintest.Main()
+	plugintest.Main(plugins.Host())
 	if os.Getenv(tzProbeEnv) == "1" {
 		time.Local = time.FixedZone("TEST-3", -3*60*60)
 	}

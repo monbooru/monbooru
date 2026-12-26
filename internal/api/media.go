@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/files"
 	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
@@ -19,7 +20,7 @@ import (
 )
 
 func (h *Handler) serveImageFile(w http.ResponseWriter, r *http.Request) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}
@@ -51,7 +52,7 @@ func fileAt(w http.ResponseWriter, canonPath, fileType string) bool {
 }
 
 func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}
@@ -71,7 +72,7 @@ func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	frame, err := gallery.RenderStillFrame(canonPath, os.TempDir(), 0)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	defer func() { _ = os.Remove(frame) }()
@@ -86,7 +87,7 @@ func containedCanonical(w http.ResponseWriter, g *coregallery.Gallery, id int64)
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return "", "", false
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return "", "", false
 	}
 	return canonPath, fileType, true
@@ -131,7 +132,7 @@ func (h *Handler) serveMangaPagePath(
 	w http.ResponseWriter, r *http.Request,
 	ensure func(thumbnailsPath, canonPath string, imageID int64, n int) (string, error),
 ) {
-	g, id, ok := h.galleryAndID(w, r)
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return
 	}

@@ -19,8 +19,20 @@ func App() db.App {
 		BeforeTagCount: beforeTagCount,
 		RatingRank:     ratingRankExpr,
 		Events:         sourceEventTriggers(),
+		EventTypes:     eventTypes,
 		CategoryOrder:  DefaultCategoryOrder,
 	}
+}
+
+var eventTypes = db.EventTypes{
+	ImageAdded: plugin.EventImageAdded, ImageDeleted: plugin.EventImageDeleted, ImageMoved: plugin.EventImageMoved,
+	ImageReplaced: plugin.EventImageReplaced, ImageMissing: plugin.EventImageMissing, ImageFound: plugin.EventImageFound,
+	ImageChanged: plugin.EventImageChanged, ImageTags: plugin.EventImageTags,
+	CollectionCreated: plugin.EventCollectionCreated, CollectionRenamed: plugin.EventCollectionRenamed,
+	CollectionMembers: plugin.EventCollectionMembers, CollectionDissolved: plugin.EventCollectionDissolved,
+	TagRenamed: plugin.EventTagRenamed, TagMerged: plugin.EventTagMerged, TagDeleted: plugin.EventTagDeleted,
+	TagAliased: plugin.EventTagAliased, TagImplied: plugin.EventTagImplied,
+	RelationChanged: plugin.EventRelationChanged,
 }
 
 // state is monbooru's own value of an open library.

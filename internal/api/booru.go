@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/db"
 	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
@@ -167,7 +168,7 @@ func (h *Handler) booruGallery(w http.ResponseWriter, r *http.Request) (*coregal
 		return nil, false
 	}
 	name := r.PathValue("gallery")
-	g, ok := h.resolver(name)
+	g, ok := h.Resolver(name)
 	if gc := cfg.FindGallery(name); gc == nil || !gc.Booru {
 		ok = false
 	}
@@ -296,7 +297,7 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *coregall
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	images := result.Results
@@ -309,7 +310,7 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *coregall
 		slices.Reverse(images)
 	}
 	posts, err := booruPostsOf(h.booruBase(r), g, images)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, posts)
@@ -370,11 +371,11 @@ func (h *Handler) booruOne(w http.ResponseWriter, r *http.Request, g *coregaller
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	posts, err := booruPostsOf(h.booruBase(r), g, result.Results)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	switch {
@@ -393,7 +394,7 @@ func (h *Handler) booruCount(w http.ResponseWriter, r *http.Request, g *coregall
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"counts": map[string]int{"posts": n}})
@@ -685,7 +686,7 @@ func booruSampleOf(w http.ResponseWriter, g *coregallery.Gallery, id int64) (boo
 	}
 	var width, height int
 	err := g.DB.Read.QueryRow(`SELECT COALESCE(width, 0), COALESCE(height, 0) FROM images WHERE id = ?`, id).Scan(&width, &height)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return booruMedia{}, false
 	}
 	if !booruSampled(fileType, width, height) {
@@ -707,7 +708,7 @@ func booruMidOf(w http.ResponseWriter, g *coregallery.Gallery, id int64) (booruM
 	}
 	var width, height int
 	err := g.DB.Read.QueryRow(`SELECT COALESCE(width, 0), COALESCE(height, 0) FROM images WHERE id = ?`, id).Scan(&width, &height)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return booruMedia{}, false
 	}
 	if !booruMidSized(fileType, width, height) {
@@ -738,7 +739,7 @@ func booruAutocomplete(w http.ResponseWriter, r *http.Request, g *coregallery.Ga
 	}
 	_, limit := httpx.PageParams("", q.Get("limit"), booruSuggest, booruMaxLimit)
 	found, err := g.TagSvc.SuggestTags(term, "", limit)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	for _, t := range booruOnePerName(found, booruTagKey) {
@@ -799,7 +800,7 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *coregallery.Gallery) {
 			})
 		}
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	out := []booruTagJSON{}
@@ -865,7 +866,7 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *coregall
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	if len(result.Results) == 0 {
@@ -873,7 +874,7 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *coregall
 		return
 	}
 	notes, err := gallery.AnnotationsForImage(g.DB, id)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	for _, n := range notes {

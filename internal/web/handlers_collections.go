@@ -10,7 +10,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/jobs"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire/loader"
@@ -37,7 +37,7 @@ type collectionsPageData struct {
 	Plugins     pluginSlotView
 }
 
-func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 	// A rename or dissolve job changes the listing a reload must show.
 	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
@@ -88,12 +88,12 @@ func (s *Server) collectionsHandler(w http.ResponseWriter, r *http.Request) {
 		TotalPages:  totalPages,
 		Prefix:      prefix,
 		Sort:        sortStr,
-		Plugins:     s.pluginSlots(r, plugins.Place{}, plugin.SlotCollectionActions),
+		Plugins:     s.o.Plugins.Slots(r, plugins.Place{}, plugin.SlotCollectionActions),
 	})
 }
 
 // Renaming onto an existing label merges the two.
-func (s *Server) renameCollectionPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) renameCollectionPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -116,7 +116,7 @@ func (s *Server) renameCollectionPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) collectionFindRelationsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) collectionFindRelationsPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -140,7 +140,7 @@ func (s *Server) collectionFindRelationsPost(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func (s *Server) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
 	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/collections", http.StatusSeeOther)
 		return
@@ -176,7 +176,7 @@ func (s *Server) collectionOrderDialog(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -219,7 +219,7 @@ func (s *Server) reorderCollectionPost(w http.ResponseWriter, r *http.Request) {
 	shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Ordered %d image%s.", clicked, webui.Plural(clicked, "", "s")))
 }
 
-func (s *Server) startCollectionJob(w http.ResponseWriter, name string, run func([]int64)) {
+func (s *Library[C]) startCollectionJob(w http.ResponseWriter, name string, run func([]int64)) {
 	ids, err := collections.CollectionMemberIDs(s.db(), name)
 	if err != nil {
 		shell.FlashStatus(w, http.StatusInternalServerError, "Could not read the collection.")
@@ -232,7 +232,7 @@ func (s *Server) startCollectionJob(w http.ResponseWriter, name string, run func
 	s.startIDsJob(w, jobs.JobTypeTag, ids, run)
 }
 
-func (s *Server) dissolveCollectionPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) dissolveCollectionPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -243,12 +243,12 @@ func (s *Server) dissolveCollectionPost(w http.ResponseWriter, r *http.Request) 
 	s.startCollectionJob(w, name, func(ids []int64) { s.runDissolveCollection(ids, name) })
 }
 
-func (s *Server) runRenameCollection(ids []int64, oldName, newName string) {
+func (s *Library[C]) runRenameCollection(ids []int64, oldName, newName string) {
 	processed, cancelled, err := s.active().RenameCollection(s.jobs.Context(), s.jobs, ids, oldName, newName)
 	s.jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Renamed collection across %d image%s.", processed, webui.Plural(processed, "", "s")))
 }
 
-func (s *Server) runDissolveCollection(ids []int64, name string) {
+func (s *Library[C]) runDissolveCollection(ids []int64, name string) {
 	processed, cancelled, err := s.active().DissolveCollection(s.jobs.Context(), s.jobs, ids, name)
 	s.jobs.Finish(err, cancelled, fmt.Sprintf("collection cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Removed %d image%s from collection.", processed, webui.Plural(processed, "", "s")))
 }

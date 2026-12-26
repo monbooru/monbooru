@@ -21,11 +21,16 @@ const (
 	kit    = "github.com/monbooru/moncore"
 )
 
-var wireAllowed = []string{wire, wire + "/plugin", wire + "/tagname"}
+var wireAllowed = []string{wire, wire + "/plugin", wire + "/tagname", wire + "/loader"}
 
-var kitAllowed = []string{kit + "/desktop", kit + "/fsx", kit + "/logx", kit + "/webui"}
+var kitAllowed = []string{kit + "/desktop", kit + "/fsx", kit + "/logx", kit + "/webui", kit + "/markup"}
 
-var wiredToMonbooru = []string{"db", "search", "tags"}
+var folderAllowed = map[string][]string{
+	"api":     {kit + "/httpx", kit + "/apitoken"},
+	"plugins": {kit + "/apitoken", kit + "/pairing", kit + "/app/link"},
+}
+
+var wiredToMonbooru = []string{"db", "search", "tags", "plugins"}
 
 func TestCoreImportsNothingOfMonbooru(t *testing.T) {
 	err := filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
@@ -74,10 +79,10 @@ func refused(dir, imp string, test bool) string {
 		}
 		return "the core reads only the monwire packages wireAllowed lists"
 	case imp == kit || strings.HasPrefix(imp, kit+"/"):
-		if slices.Contains(kitAllowed, imp) {
+		if slices.Contains(kitAllowed, imp) || slices.Contains(folderAllowed[strings.SplitN(dir, "/", 2)[0]], imp) {
 			return ""
 		}
-		return "the core reads only the moncore kit packages kitAllowed lists"
+		return "the core reads only the moncore kit packages kitAllowed or folderAllowed lists"
 	}
 	return ""
 }

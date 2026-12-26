@@ -11,12 +11,25 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/core/item"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire/plugin"
 )
+
+// variantTypes are the types of the stills monbooru keeps: never a page, nor
+// an SVG, which can hold one.
+var variantTypes = func() []string {
+	var out []string
+	for _, ft := range models.FileTypes {
+		if models.PictureTypeOf(ft).PageImage {
+			out = append(out, ft.MIME)
+		}
+	}
+	return out
+}()
 
 // Named: another plugin's copy has the same label, so the button names its
 // plugin.
@@ -36,18 +49,6 @@ func (s *Server) viewerVariants() []viewerVariant {
 	}
 	for i, named := range sharedLabels(labels) {
 		out = append(out, viewerVariant{declared[i], named})
-	}
-	return out
-}
-
-func sharedLabels(labels []string) []bool {
-	out := make([]bool, len(labels))
-	for i, a := range labels {
-		for j, b := range labels {
-			if i != j && strings.EqualFold(a, b) {
-				out[i] = true
-			}
-		}
 	}
 	return out
 }
@@ -110,7 +111,7 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.peers.Want(plan.name, plan.gallery, plan.image)()
-	v, err := plugins.CallVariant(forViewer(r).Context(), plan.name, plan.target, plan.token)
+	v, err := plugins.CallVariant(forViewer(r).Context(), plan.name, plan.target, plan.token, variantTypes)
 	err = s.peers.MaskError(plan.name, err)
 	if r.Context().Err() != nil {
 		return

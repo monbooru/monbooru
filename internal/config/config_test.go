@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
@@ -707,7 +708,7 @@ data_path = "/my/data"
 func TestSaveOmitsEmptyArraysOfTables(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "monbooru.toml")
 	cfg := Default()
-	cfg.Plugins = []PluginConfig{{Name: "monedit", PeerToken: "sek"}}
+	cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "sek"}}
 	if err := Save(cfg, path); err != nil {
 		t.Fatal(err)
 	}
@@ -751,7 +752,7 @@ func TestPluginBlockRoundTrips(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "monbooru.toml")
 	cfg := Default()
-	cfg.Plugins = []PluginConfig{{
+	cfg.Plugins = []plugins.PluginConfig{{
 		Name: "monedit", Version: "0.3.1", PeerToken: "sek", Enabled: true,
 		Buttons: []plugin.Button{
 			{Slot: plugin.SlotDetailActions, Label: "crop", Mode: plugin.ModeOpen, Path: "/edit?image={image_id}&back={back_url}"},
@@ -1237,7 +1238,7 @@ func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "monbooru.toml")
 	cfg := Default()
 	approved := `{"contract":2,"grants":["read"],"slot":[{"id":"box","slot":"tag-panel","label":"Box","path":"/t/{tag}"}]}`
-	cfg.Plugins = []PluginConfig{
+	cfg.Plugins = []plugins.PluginConfig{
 		{Name: "good", Enabled: true, Contract: 2, Manifest: approved, Settings: map[string]any{"size": int64(3), "tags": []string{"a", "b"}}},
 		{Name: "later", Enabled: true, Contract: 3, Manifest: `{"contract":3}`},
 		{Name: "user", Enabled: true},
@@ -1267,7 +1268,7 @@ func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
 
 func TestAGalleryRenameFollowsIntoPluginSettings(t *testing.T) {
 	before := map[string]any{"where": "old", "word": "old"}
-	cfg := &Config{Plugins: []PluginConfig{{Name: "notes", Contract: 2, Settings: before,
+	cfg := &Config{Plugins: []plugins.PluginConfig{{Name: "notes", Contract: 2, Settings: before,
 		Manifest: `{"contract":2,"settings":{"where":{"type":"gallery","label":"Where"},"word":{"type":"text","label":"Word"}}}`}}}
 	cfg.RenameGalleryRefs("old", "new")
 	if got := cfg.Plugins[0].Settings; got["where"] != "new" || got["word"] != "old" {

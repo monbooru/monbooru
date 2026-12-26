@@ -29,13 +29,13 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-func (s *Server) ratingCeilingPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) ratingCeilingPost(w http.ResponseWriter, r *http.Request) {
 	level := cmp.Or(r.URL.Query().Get("level"), r.FormValue("level"))
 	writeRatingCookie(w, r, level)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) viewPrefsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) viewPrefsPost(w http.ResponseWriter, r *http.Request) {
 	if v := r.FormValue("page_size"); v != "" {
 		if v == "default" {
 			v = ""
@@ -55,7 +55,7 @@ func (s *Server) viewPrefsPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag item.ImageFlag, button func(on bool), oob func(*http.Request, *coregallery.Gallery) string) {
+func (s *Library[C]) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag item.ImageFlag, button func(on bool), oob func(*http.Request, *coregallery.Gallery) string) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -77,13 +77,13 @@ func (s *Server) toggleBoolColumn(w http.ResponseWriter, r *http.Request, flag i
 	}
 }
 
-func (s *Server) toggleFavorite(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) toggleFavorite(w http.ResponseWriter, r *http.Request) {
 	s.toggleBoolColumn(w, r, item.FlagFavorited, func(on bool) {
 		s.RenderTemplate(w, "fav_btn", map[string]any{"On": on, "Burst": on})
 	}, nil)
 }
 
-func (s *Server) toggleInbox(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) toggleInbox(w http.ResponseWriter, r *http.Request) {
 	s.toggleBoolColumn(w, r, item.FlagInbox, func(on bool) {
 		button := `<button type="submit" id="inbox-btn" class="btn-inbox" title="Send to inbox (i)">Back to inbox</button>`
 		if on {
@@ -107,7 +107,7 @@ func inboxNavOOB(r *http.Request, cx *coregallery.Gallery) string {
 	return fmt.Sprintf(`<span id="inbox-nav-count" hx-swap-oob="true">%s</span>`, suffix)
 }
 
-func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) deleteImage(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -168,7 +168,7 @@ func (s *Server) deleteImage(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
 
-func (s *Server) promoteCanonical(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) promoteCanonical(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -265,7 +265,7 @@ func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
 	s.imageEditDone(w, r, id, "Source updated.")
 }
 
-func (s *Server) sourceMembershipAction(w http.ResponseWriter, r *http.Request, successMsg string, action func(d *db.DB, id int64, site, postID string) error) {
+func (s *Library[C]) sourceMembershipAction(w http.ResponseWriter, r *http.Request, successMsg string, action func(d *db.DB, id int64, site, postID string) error) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -395,7 +395,7 @@ func (s *Server) replaceImage(w http.ResponseWriter, r *http.Request) {
 }
 
 // Free routes hold no lock across a peer call, so they snapshot the name.
-func (s *Server) imageAndGallery(w http.ResponseWriter, r *http.Request) (int64, *coregallery.Gallery, string, bool) {
+func (s *Library[C]) imageAndGallery(w http.ResponseWriter, r *http.Request) (int64, *coregallery.Gallery, string, bool) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return 0, nil, "", false
@@ -411,38 +411,37 @@ func (s *Server) imageAndGallery(w http.ResponseWriter, r *http.Request) (int64,
 	return id, cx, cx.Name, true
 }
 
-func (s *Server) imageEditDone(w http.ResponseWriter, r *http.Request, id int64, msg string) {
+func (s *Library[C]) imageEditDone(w http.ResponseWriter, r *http.Request, id int64, msg string) {
 	shell.HXDone(w, r, msg, "", "/images/"+strconv.FormatInt(id, 10))
 }
 
-func (s *Server) applyImageEdit(w http.ResponseWriter, r *http.Request, id int64, msg string, edit func(*db.DB) error) {
+func (s *Library[C]) applyImageEdit(w http.ResponseWriter, r *http.Request, id int64, msg string, edit func(*db.DB) error) {
 	if !s.imageExists(id) {
 		shell.ExternalErr(w, r, "image not found", http.StatusNotFound)
 		return
 	}
 	if err := s.active().Edit(edit); err != nil {
-		shell.ExternalErr(w, r, err.Error(), imageEditStatus(err))
+		shell.ExternalErr(w, r, err.Error(), s.imageEditStatus(err))
 		return
 	}
 	s.imageEditDone(w, r, id, msg)
 }
 
-func imageEditStatus(err error) int {
-	switch {
-	case errors.Is(err, gallery.ErrSourceLabelRequired):
-		return http.StatusBadRequest
-	case errors.Is(err, gallery.ErrSourceNotFound), errors.Is(err, gallery.ErrAnnotationNotFound):
-		return http.StatusNotFound
+func (s *Library[C]) imageEditStatus(err error) int {
+	if s.o.EditStatus != nil {
+		if status := s.o.EditStatus(err); status != 0 {
+			return status
+		}
 	}
 	return http.StatusInternalServerError
 }
 
-func (s *Server) imageExists(id int64) bool {
+func (s *Library[C]) imageExists(id int64) bool {
 	var one int
 	return s.db().Read.QueryRow(`SELECT 1 FROM images WHERE id = ?`, id).Scan(&one) == nil
 }
 
-func (s *Server) setNote(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) setNote(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -554,7 +553,7 @@ func (s *Server) setAnnotation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.active().Edit(func(d *db.DB) error { return gallery.UpdateAnnotation(d, id, annID, x, y, bw, bh, body) }); err != nil {
-			shell.ExternalErr(w, r, err.Error(), imageEditStatus(err))
+			shell.ExternalErr(w, r, err.Error(), s.imageEditStatus(err))
 			return
 		}
 		done = "Annotation updated."
@@ -578,7 +577,7 @@ func (s *Server) removeAnnotation(w http.ResponseWriter, r *http.Request) {
 	s.applyImageEdit(w, r, id, "Annotation removed.", func(d *db.DB) error { return gallery.DeleteAnnotation(d, id, annID) })
 }
 
-func (s *Server) previewMarkup(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) previewMarkup(w http.ResponseWriter, r *http.Request) {
 	if _, ok := shell.IDAndForm(w, r); !ok {
 		return
 	}
@@ -593,7 +592,7 @@ func annotationCoord(r *http.Request, field string) (int, bool) {
 	return n, true
 }
 
-func (s *Server) setCollection(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) setCollection(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -632,7 +631,7 @@ func (s *Server) setCollection(w http.ResponseWriter, r *http.Request) {
 	s.imageEditDone(w, r, id, "Collection updated.")
 }
 
-func (s *Server) removeCollection(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeCollection(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -644,7 +643,7 @@ func (s *Server) removeCollection(w http.ResponseWriter, r *http.Request) {
 	s.applyImageEdit(w, r, id, "Collection removed.", func(d *db.DB) error { return collections.RemoveCollectionMembership(d, id, name) })
 }
 
-func (s *Server) deleteAlias(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) deleteAlias(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -698,7 +697,7 @@ func replyKeptCopy(w http.ResponseWriter, r *http.Request, k coregallery.KeptCop
 }
 
 // A move job even for one image: the watcher suppression hangs off it.
-func (s *Server) singleImageMoveJob(w http.ResponseWriter, r *http.Request, op func(id int64) (summary string, answered bool, err error)) {
+func (s *Library[C]) singleImageMoveJob(w http.ResponseWriter, r *http.Request, op func(id int64) (summary string, answered bool, err error)) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -727,7 +726,7 @@ func (s *Server) singleImageMoveJob(w http.ResponseWriter, r *http.Request, op f
 }
 
 // No folder field keeps the folder; an empty one means the gallery root.
-func (s *Server) placeImage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) placeImage(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}

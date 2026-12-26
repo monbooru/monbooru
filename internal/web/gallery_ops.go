@@ -2,25 +2,24 @@ package web
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 )
 
-func (s *Server) switchGallery(name string) error { return s.set.Switch(name) }
+func (s *Library[C]) switchGallery(name string) error { return s.set.Switch(name) }
 
-func (s *Server) setDefault(name string) error {
+func (s *Library[C]) setDefault(name string) error {
 	s.set.Lock()
 	if s.set.Get(name) == nil {
 		s.set.Unlock()
@@ -30,8 +29,8 @@ func (s *Server) setDefault(name string) error {
 		s.set.Unlock()
 		return nil
 	}
-	err := s.WithConfig(func(c *config.Config) error {
-		c.DefaultGallery = name
+	err := s.WithConfig(func(c *C) error {
+		*s.o.Sections(c).DefaultGallery = name
 		return nil
 	})
 	s.set.Unlock()
@@ -42,7 +41,7 @@ func (s *Server) setDefault(name string) error {
 	return nil
 }
 
-func (s *Server) addGallery(name, galleryPath string) error {
+func (s *Library[C]) addGallery(name, galleryPath string) error {
 	name, galleryPath = strings.TrimSpace(name), strings.TrimSpace(galleryPath)
 	if err := s.set.Add(name, galleryPath); err != nil {
 		return err
@@ -51,7 +50,7 @@ func (s *Server) addGallery(name, galleryPath string) error {
 	return nil
 }
 
-func (s *Server) removeGallery(name string, removeFolder bool) ([]string, error) {
+func (s *Library[C]) removeGallery(name string, removeFolder bool) ([]string, error) {
 	kept, err := s.set.Remove(name, removeFolder)
 	if err != nil {
 		return nil, err
@@ -60,32 +59,15 @@ func (s *Server) removeGallery(name string, removeFolder bool) ([]string, error)
 	return kept, nil
 }
 
-func (s *Server) renameGallery(oldName, newName string) error {
+func (s *Library[C]) renameGallery(oldName, newName string) error {
 	if err := s.set.Rename(strings.TrimSpace(oldName), strings.TrimSpace(newName)); err != nil {
 		return err
 	}
-	for _, p := range s.plugins() {
-		if len(p.Settings) > 0 {
-			go s.sendSettings(p.Name)
-		}
-	}
+	s.o.Plugins.Resend()
 	return nil
 }
 
-func renameGalleryInConfig(cfg *config.Config, oldName, newName, newDB, newThumbs string) {
-	if g := cfg.FindGallery(oldName); g != nil {
-		g.Name, g.DBPath, g.ThumbnailsPath = newName, newDB, newThumbs
-		// The Danbooru address is bound to the name: after two renames an
-		// old one would open the gallery that took the name.
-		g.Booru = false
-	}
-	if cfg.DefaultGallery == oldName {
-		cfg.DefaultGallery = newName
-	}
-	cfg.RenameGalleryRefs(oldName, newName)
-}
-
-func (s *Server) repointGallery(name, galleryPath string) error {
+func (s *Library[C]) repointGallery(name, galleryPath string) error {
 	galleryPath = strings.TrimSpace(galleryPath)
 	changed, err := s.set.Repoint(name, galleryPath)
 	if err != nil || !changed {
@@ -95,7 +77,7 @@ func (s *Server) repointGallery(name, galleryPath string) error {
 	return nil
 }
 
-func (s *Server) galleryList() []gallery.GalleryEntry {
+func (s *Library[C]) galleryList() []gallery.GalleryEntry {
 	out := s.galleries()
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -110,7 +92,7 @@ type galleryRow struct {
 
 // The active row takes the caller's counts, which the footer shows: a
 // second cache read could straddle an invalidation and disagree.
-func (s *Server) galleryRowsWithSnapshot(activeName string, activeImages, activeTags int) []galleryRow {
+func (s *Library[C]) galleryRowsWithSnapshot(activeName string, activeImages, activeTags int) []galleryRow {
 	galleries := s.galleryList()
 	out := make([]galleryRow, len(galleries))
 	for i, g := range galleries {
@@ -139,7 +121,7 @@ func (s *Server) galleryRowsWithSnapshot(activeName string, activeImages, active
 	return out
 }
 
-func (s *Server) gallerySwitchHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) gallerySwitchHandler(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -158,7 +140,7 @@ func (s *Server) gallerySwitchHandler(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 	mr, err := r.MultipartReader()
 	if err != nil {
 		shell.WriteInlineFlash(w, "err", "bad form data: "+err.Error())
@@ -225,27 +207,23 @@ func (s *Server) settingsGalleriesPost(w http.ResponseWriter, r *http.Request) {
 	s.answerImport(w, name, done)
 }
 
-func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	oldName := r.PathValue("name")
 	newName := strings.TrimSpace(r.FormValue("new_name"))
-	g := s.cfgSnapshot().FindGallery(oldName)
-	shared := g != nil && g.Booru && oldName != newName
+	var renamed func(context.Context) string
+	if oldName != newName && s.o.GalleryRenaming != nil {
+		renamed = s.o.GalleryRenaming(oldName, newName)
+	}
 	if err := s.renameGallery(oldName, newName); err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
 	notes := ""
-	if oldName != newName {
-		if err := s.ml.GalleryRenamed(r.Context(), oldName, newName); err != nil {
-			logx.Warnf("gallery: telling monloader about the rename of %q: %v", oldName, err)
-			notes = fmt.Sprintf(" monloader could not be told, so its default gallery and site targets still name %s.", oldName)
-		}
-	}
-	if shared {
-		notes += " Its Danbooru compatible address is off now: turn it on again in Authentication and give the apps the new one."
+	if renamed != nil {
+		notes = renamed(r.Context())
 	}
 	if notes != "" {
 		shell.WriteInlineFlash(w, "warn", fmt.Sprintf("Renamed %s to %s.", oldName, newName)+notes)
@@ -255,7 +233,7 @@ func (s *Server) settingsGalleryRenamePost(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("HX-Refresh", "true")
 }
 
-func (s *Server) settingsGalleryDeletePost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsGalleryDeletePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -279,7 +257,7 @@ func (s *Server) settingsGalleryDeletePost(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("HX-Refresh", "true")
 }
 
-func (s *Server) settingsGalleryDefaultPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsGalleryDefaultPost(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if err := s.setDefault(name); err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error())
@@ -287,56 +265,4 @@ func (s *Server) settingsGalleryDefaultPost(w http.ResponseWriter, r *http.Reque
 	}
 	shell.SetSettingsChanged(w, "", "galleries")
 	shell.WriteInlineFlash(w, "ok", name+" is the default gallery.")
-}
-
-type setHost struct{ s *Server }
-
-func (h setHost) Layout() gallery.Layout {
-	s := h.s
-	c := s.cfgSnapshot()
-	return gallery.Layout{
-		Galleries:   c.Entries(),
-		DataPath:    c.Paths.DataPath,
-		ModelPath:   c.Paths.ModelPath,
-		ThemesDir:   s.ThemesDir(),
-		PluginsDir:  s.pluginsDir(),
-		ImportDir:   s.importDir(),
-		Ignore:      slices.Clone(c.Gallery.Ignore),
-		DerivePaths: c.Paths.DerivePaths,
-	}
-}
-
-func (h setHost) Background(name string) gallery.Background { return h.s.background(name) }
-
-func (h setHost) DefaultGallery() string { return h.s.defaultGallery() }
-
-func (h setHost) Added(g gallery.GalleryEntry) error {
-	return h.s.WithConfig(func(cfg *config.Config) error {
-		cfg.Galleries = append(cfg.Galleries, config.Gallery{GalleryEntry: g})
-		return nil
-	})
-}
-
-func (h setHost) Removed(name string) error {
-	return h.s.WithConfig(func(cfg *config.Config) error {
-		cfg.Galleries = slices.DeleteFunc(cfg.Galleries, func(g config.Gallery) bool { return g.Name == name })
-		cfg.DropGalleryRefs(name)
-		return nil
-	})
-}
-
-func (h setHost) Repointed(name, galleryPath string) error {
-	return h.s.WithConfig(func(cfg *config.Config) error {
-		if g := cfg.FindGallery(name); g != nil {
-			g.GalleryPath = galleryPath
-		}
-		return nil
-	})
-}
-
-func (h setHost) Renamed(oldName, newName, dbPath, thumbnailsPath string) error {
-	return h.s.WithConfig(func(cfg *config.Config) error {
-		renameGalleryInConfig(cfg, oldName, newName, dbPath, thumbnailsPath)
-		return nil
-	})
 }

@@ -20,7 +20,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/moncore/apitoken"
@@ -37,7 +38,7 @@ func selfManaged(t *testing.T, name, approved string) (*Server, string) {
 	tok, secret := apitoken.New(name, nil)
 	tok.Paired, tok.Class = name, apitoken.ClassPluginPaired
 	srv := newTestServerWith(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: name, Contract: 2, Manifest: approved}}
+		c.Plugins = []plugins.PluginConfig{{Name: name, Contract: 2, Manifest: approved}}
 		c.Auth.Tokens = apitoken.List{tok}
 	})
 	return srv, "Bearer " + secret

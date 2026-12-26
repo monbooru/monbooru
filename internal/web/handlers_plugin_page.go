@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/search"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -89,4 +89,16 @@ func sortLabel(label, plugin string) string {
 		return label
 	}
 	return label + " (" + plugin + ")"
+}
+
+func sharedLabels(labels []string) []bool {
+	out := make([]bool, len(labels))
+	for i, a := range labels {
+		for j, b := range labels {
+			if i != j && strings.EqualFold(a, b) {
+				out[i] = true
+			}
+		}
+	}
+	return out
 }

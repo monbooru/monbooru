@@ -7,16 +7,16 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/jobs"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/shell"
 )
 
-func (s *Server) jobDismissPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) jobDismissPost(w http.ResponseWriter, r *http.Request) {
 	s.jobs.Dismiss()
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) jobCancelPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) jobCancelPost(w http.ResponseWriter, r *http.Request) {
 	s.jobs.Cancel()
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -32,7 +32,7 @@ type jobStatusView struct {
 	Ready string
 }
 
-func (s *Server) footerCountsHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) footerCountsHandler(w http.ResponseWriter, r *http.Request) {
 	cx := s.active()
 	if cx == nil {
 		return
@@ -43,15 +43,17 @@ func (s *Server) footerCountsHandler(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "footer_counts", map[string]int{"VisibleCount": visible, "TagCount": tagCount, "CollectionsCount": collections})
 }
 
-func (s *Server) jobStatusHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) jobStatusHandler(w http.ResponseWriter, r *http.Request) {
 	// MarkViewed first: a finished job's first render starts its dismiss timer.
 	s.jobs.MarkViewed()
-	n, auto := s.pairNotice(), s.autoPairNotice()
-	key := n.Key() + auto.Key()
-	footer, notices := s.footerStates(), s.newNotices(w, r)
+	key, renderNotices := "", func(http.ResponseWriter) {}
+	if s.o.Notices != nil {
+		key, renderNotices = s.o.Notices()
+	}
+	footer, notices := s.o.Plugins.States(), s.o.Plugins.Notices(w, r)
 	s.RenderTemplate(w, "partials/job_status.html", jobStatusView{Job: s.jobs.Get(), Downloads: s.downloads.snapshot(), Mascot: s.Themes.Mascots(s.Themes.Active())["sparkle-head"], PairKey: key,
 		Tasks: slices.DeleteFunc(s.peers.Tasks(), func(t plugins.Task) bool { return t.Phase }), Footer: footer,
-		Ready: strings.Join(s.peers.Ready(s.cfgSnapshot()), " ")})
+		Ready: strings.Join(s.o.Plugins.Ready(), " ")})
 	if len(notices) > 0 {
 		s.RenderTemplate(w, "plugin_notices", notices)
 	}
@@ -62,13 +64,11 @@ func (s *Server) jobStatusHandler(w http.ResponseWriter, r *http.Request) {
 	// The poll sends the key it last rendered, so an unchanged notice is
 	// not swapped under a pointer reading its title.
 	if r.FormValue("pair") != key {
-		n.OOB, auto.OOB = true, true
-		s.RenderTemplate(w, "link/notice", n)
-		s.RenderTemplate(w, "link/auto_notice", auto)
+		renderNotices(w)
 	}
 }
 
-func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) syncTrigger(w http.ResponseWriter, r *http.Request) {
 	if cx := s.active(); cx == nil || cx.Degraded {
 		shell.HXRefuse(w, r, http.StatusServiceUnavailable, "Sync unavailable: gallery path is unreadable.")
 		return
@@ -89,7 +89,7 @@ func (s *Server) syncTrigger(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirectTo, http.StatusSeeOther)
 }
 
-func (s *Server) goSync(cx *gallery.Gallery) {
+func (s *Library[C]) goSync(cx *gallery.Gallery) {
 	maxFileSizeMB := s.maxFileSizeMB()
 	go func() {
 		ctx := s.jobs.Context()

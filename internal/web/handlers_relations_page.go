@@ -18,8 +18,6 @@ import (
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	corerelations "github.com/monbooru/monbooru/internal/core/relations"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/relations"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -35,11 +33,6 @@ func (s *Server) tagPairsEnabled() bool {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
 	return s.cfg.Relations.TagPairs
-}
-
-func applyRelationsConfig(rc config.RelationsConfig) {
-	relations.IncrementalProbeDistance.Store(int32(rc.DefaultDistance))
-	relations.IncrementalProbeEnabled.Store(rc.IncrementalOnIngest)
 }
 
 // The on-ingest probe has no switch: a save always turns it on.
@@ -117,7 +110,8 @@ func (s *Server) pruneRelationQueues(ctx context.Context, rc config.RelationsCon
 }
 
 type relationsCounts struct {
-	PhashMissing    int
+	// Extra is the app's own, from RelationsView.Counts.
+	Extra           any
 	QueueOpen       int
 	QueueSkipped    int
 	QueueBySource   []queueSourceCount
@@ -133,14 +127,13 @@ type queueSourceCount struct {
 	Count int
 }
 
-var queueSourceLabels = []struct{ source, label string }{
-	{relations.SourcePhash, "image similarity"},
+var queueSourceLabels = []QueueLabel{
 	{corerelations.SourceTags, "rare tag similarity"},
 	{corerelations.SourceBoth, "both"},
 	{corerelations.SourceReview, "reopened"},
 }
 
-func queueCounts(cx *gallery.Gallery, ceiling *Ceiling) (open, skipped int, bySource []queueSourceCount) {
+func queueCounts(cx *gallery.Gallery, ceiling *Ceiling, own []QueueLabel) (open, skipped int, bySource []queueSourceCount) {
 	var rank *int
 	if r, active := ceiling.RankCeiling(); active {
 		rank = &r
@@ -154,9 +147,9 @@ func queueCounts(cx *gallery.Gallery, ceiling *Ceiling) (open, skipped int, bySo
 		return open, skipped, nil
 	}
 	bySource = make([]queueSourceCount, 0, len(counts))
-	for _, s := range queueSourceLabels {
-		if n := counts[s.source]; n > 0 {
-			bySource = append(bySource, queueSourceCount{Label: s.label, Count: n})
+	for _, s := range slices.Concat(own, queueSourceLabels) {
+		if n := counts[s.Source]; n > 0 {
+			bySource = append(bySource, queueSourceCount{Label: s.Label, Count: n})
 		}
 	}
 	return open, skipped, bySource
@@ -173,13 +166,13 @@ type browseCard struct {
 	Roots            []int64
 }
 
-func (s *Server) relationsPage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) relationsPage(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.requireActive(w, r)
 	if !ok {
 		return
 	}
 	ceiling := resolveCeiling(r, cx)
-	counts := loadRelationsCounts(cx, ceiling, "")
+	counts := loadRelationsCounts(cx, ceiling, "", s.o.Relations)
 	s.RenderTemplate(w, "relations.html", relationsPageData{
 		baseData: s.base(r, "relations", "Relations - "+s.AppName()),
 		Counts:   counts,
@@ -193,14 +186,14 @@ type relationsPageData struct {
 
 var browseKindByShortName = map[string]string{"alt": "alternate", "version": "version", "derivative": "derivative"}
 
-func (s *Server) browseGroupsRedirect(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) browseGroupsRedirect(w http.ResponseWriter, r *http.Request) {
 	target := "/relations/browse?kind=" + cmp.Or(browseKindByShortName[r.URL.Query().Get("kind")], "duplicate")
 	http.Redirect(w, r, target, http.StatusMovedPermanently)
 }
 
 // The skipKind count (version or derivative) is left at zero for the
 // caller to fill from its own card walk.
-func loadRelationsCounts(cx *gallery.Gallery, ceiling *Ceiling, skipKind string) relationsCounts {
+func loadRelationsCounts(cx *gallery.Gallery, ceiling *Ceiling, skipKind string, own RelationsView) relationsCounts {
 	var c relationsCounts
 	count := func(table, where string, args []any, dst *int) {
 		if where != "" {
@@ -211,10 +204,10 @@ func loadRelationsCounts(cx *gallery.Gallery, ceiling *Ceiling, skipKind string)
 			logx.Debugf("relations counts %q: %v", q, err)
 		}
 	}
-	if n, err := library.PhashMissingUnder(cx, ceiling); err == nil {
-		c.PhashMissing = n
+	if own.Counts != nil {
+		c.Extra = own.Counts(cx, ceiling)
 	}
-	c.QueueOpen, c.QueueSkipped, c.QueueBySource = queueCounts(cx, ceiling)
+	c.QueueOpen, c.QueueSkipped, c.QueueBySource = queueCounts(cx, ceiling, own.QueueLabels)
 	where, args := ceiling.WhereGroupClean("dup_group_members", "dup_groups.id")
 	count("dup_groups", where, args, &c.DupGroups)
 	where, args = ceiling.WhereGroupClean("alt_group_members", "alt_groups.id")
@@ -732,7 +725,7 @@ func resolveBrowseSort(kind, requested string) string {
 
 const browseRelationsPageSize = 60
 
-func (s *Server) browseRelationsPage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) browseRelationsPage(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.requireActive(w, r)
 	if !ok {
 		return
@@ -753,7 +746,7 @@ func (s *Server) browseRelationsPage(w http.ResponseWriter, r *http.Request) {
 	ceiling := resolveCeiling(r, cx)
 	// A version or derivative count comes from the card walk, so the cards
 	// load before the page clamp.
-	counts := loadRelationsCounts(cx, ceiling, kind)
+	counts := loadRelationsCounts(cx, ceiling, kind, s.o.Relations)
 	offset := (page - 1) * browseRelationsPageSize
 	cards, walkedTotal, err := loadBrowseCardsByKind(cx, kind, sort, browseRelationsPageSize, offset, ceiling)
 	if err != nil {

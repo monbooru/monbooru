@@ -5,8 +5,8 @@ import (
 	"net/http"
 
 	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/tags"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire/booru"
 )

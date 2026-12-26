@@ -19,11 +19,10 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/files"
 	coregallery "github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	coreschedule "github.com/monbooru/monbooru/internal/core/schedule"
-	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/monbooru/internal/schedule"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/link"
@@ -530,7 +529,7 @@ func scheduleModeRows() []scheduleModeRow {
 	}
 }
 
-func (s *Server) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -553,38 +552,38 @@ func (s *Server) settingsGeneralPost(w http.ResponseWriter, r *http.Request) {
 		shell.WriteInlineFlash(w, "err", err.Error())
 		return
 	}
-	var autoMeta bool
-	if err := s.WithConfig(func(c *config.Config) error {
-		if c.EnvPinned("gallery.watch_enabled") == "" {
-			c.Gallery.WatchEnabled = r.FormValue("watch_enabled") == "on"
+	saved := func() {}
+	if err := s.WithConfig(func(c *C) error {
+		sec := s.o.Sections(c)
+		if s.EnvPinned("gallery.watch_enabled") == "" {
+			sec.Gallery.WatchEnabled = r.FormValue("watch_enabled") == "on"
 		}
-		if n, err := strconv.Atoi(r.FormValue("max_file_size_mb")); err == nil && n >= 0 && c.EnvPinned("gallery.max_file_size_mb") == "" {
-			c.Gallery.MaxFileSizeMB = n
+		if n, err := strconv.Atoi(r.FormValue("max_file_size_mb")); err == nil && n >= 0 && s.EnvPinned("gallery.max_file_size_mb") == "" {
+			sec.Gallery.MaxFileSizeMB = n
 		}
-		c.Gallery.DefaultUploadFolder = uploadFolder
-		c.Gallery.DefaultUploadName = uploadName
-		c.Gallery.RenameOnIngest = r.FormValue("rename_on_ingest") == "on"
-		if c.EnvPinned("gallery.auto_meta_tags") == "" {
-			c.Gallery.AutoMetaTags = r.FormValue("auto_meta_tags") == "on"
+		sec.Gallery.DefaultUploadFolder = uploadFolder
+		sec.Gallery.DefaultUploadName = uploadName
+		sec.Gallery.RenameOnIngest = r.FormValue("rename_on_ingest") == "on"
+		if s.o.General != nil {
+			saved = s.o.General(c, r)
 		}
 		if n, err := strconv.Atoi(r.FormValue("page_size")); err == nil && n > 0 {
-			c.UI.PageSize = min(n, coregallery.MaxPageSize)
+			sec.UI.PageSize = min(n, coregallery.MaxPageSize)
 		}
 		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
-			c.UI.ThumbnailFit = fit
+			sec.UI.ThumbnailFit = fit
 		}
-		autoMeta = c.Gallery.AutoMetaTags
 		return nil
 	}); err != nil {
 		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
-	gallery.MetaTagsEnabled.Store(autoMeta)
+	saved()
 	logx.Infof("settings: general updated")
 	shell.WriteInlineFlash(w, "ok", "Saved.")
 }
 
-func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -593,7 +592,7 @@ func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
 		shell.WriteInlineFlash(w, "err", err.Error()+".")
 		return
 	}
-	uploadFolder := s.cfgSnapshot().Gallery.DefaultUploadFolder
+	uploadFolder := s.conf().Gallery.DefaultUploadFolder
 	if tmpl, err := files.ParseNameTemplate(uploadFolder, files.ScopeUploadFolder); err == nil && !tmpl.HasTokens() {
 		if _, err := s.set.Draw(ignore)[s.activeGallery()].ResolveSubdir(uploadFolder); err != nil {
 			shell.WriteInlineFlash(w, "err", "Received files go to a folder this list leaves out: "+err.Error()+".")
@@ -601,9 +600,10 @@ func (s *Server) settingsIgnorePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var changed bool
-	if err := s.WithConfig(func(c *config.Config) error {
-		changed = !slices.Equal(c.Gallery.Ignore, ignore)
-		c.Gallery.Ignore = ignore
+	if err := s.WithConfig(func(c *C) error {
+		g := s.o.Sections(c).Gallery
+		changed = !slices.Equal(g.Ignore, ignore)
+		g.Ignore = ignore
 		return nil
 	}); err != nil {
 		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())

@@ -15,10 +15,11 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/logx"
-	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/plugin"
@@ -44,8 +45,8 @@ type Config struct {
 	API       APIConfig             `toml:"api"`
 	// Omitted when empty: TOML refuses a hand-added [[plugin]] block once
 	// `plugin = []` is written.
-	Plugins []PluginConfig `toml:"plugin,omitempty"`
-	Workers []WorkerConfig `toml:"worker,omitempty"`
+	Plugins []plugins.PluginConfig `toml:"plugin,omitempty"`
+	Workers []WorkerConfig         `toml:"worker,omitempty"`
 
 	loaded appconfig.Loaded
 }
@@ -112,56 +113,16 @@ type MonloaderConfig struct {
 	AllowInstall bool `toml:"allow_install,omitempty"`
 }
 
-// PluginConfig never names a program: a plugin monbooru launches is a
-// folder under <configdir>/plugins/ carrying its own manifest.
-type PluginConfig struct {
-	Name      string `toml:"name"`
-	Version   string `toml:"version,omitempty"`
-	APIURL    string `toml:"api_url,omitempty"`
-	PeerToken string `toml:"peer_token,omitempty"`
-	Paused    bool   `toml:"paused,omitempty"`
-	// Boot-start switch for a plugin found under the plugins folder.
-	Enabled bool `toml:"enabled,omitempty"`
-	// Contract and Manifest are what was approved for a contract 2 plugin,
-	// the manifest as its JSON; a contract 1 block holds neither.
-	Contract int             `toml:"contract,omitzero"`
-	Manifest string          `toml:"manifest,omitempty"`
-	Buttons  []plugin.Button `toml:"button,omitempty"`
-	// Settings is replaced whole, never written into: snapshots share it.
-	Settings map[string]any `toml:"settings,omitempty"`
-	// Workers keeps its infer calls to these workers, which may then be
-	// started on demand; none is any worker but one on demand.
-	Workers []string `toml:"workers,omitempty"`
+func (cfg *Config) FindPlugin(name string) *plugins.PluginConfig {
+	return plugins.Find(cfg.Plugins, name)
 }
 
-// Approved is the approved copy of the manifest. Load drops one that no
-// longer reads, so false is a plugin nobody approved yet.
-func (p PluginConfig) Approved() (plugin.Manifest, bool) {
-	if p.Contract < 2 || p.Manifest == "" {
-		return plugin.Manifest{}, false
-	}
-	m, r := plugin.ParseJSON([]byte(p.Manifest))
-	return m, r.Err() == nil
-}
+func (cfg *Config) PluginBlocks() *[]plugins.PluginConfig { return &cfg.Plugins }
 
-var reservedPluginNames = []string{"monbooru", "api", "default"}
+func (cfg *Config) APITokens() apitoken.List { return cfg.Auth.Tokens }
 
-func ValidatePluginName(name string) error {
-	if !pairing.ValidApp(name) {
-		return fmt.Errorf("plugin name %q must match [A-Za-z0-9_-]{1,32}", name)
-	}
-	if slices.Contains(reservedPluginNames, strings.ToLower(name)) {
-		return fmt.Errorf("plugin name %q is reserved", name)
-	}
-	return nil
-}
-
-func (cfg *Config) FindPlugin(name string) *PluginConfig {
-	i := slices.IndexFunc(cfg.Plugins, func(p PluginConfig) bool { return p.Name == name })
-	if i < 0 {
-		return nil
-	}
-	return &cfg.Plugins[i]
+func (cfg *Config) KeepPluginSteps(name string, keep func(slotID string) bool) {
+	cfg.Schedule.KeepPluginActions(name, keep)
 }
 
 type TaggerConfig struct {
@@ -761,7 +722,7 @@ func validate(cfg *Config) error {
 		cfg.Tagger.Aggregation.MinHitFraction = defaultMinHitFraction
 	}
 	normalizeTaggerThresholds(cfg)
-	dropInvalidPlugins(cfg)
+	cfg.Plugins = plugins.DropInvalid(cfg.Plugins)
 	dropInvalidCORSOrigins(cfg)
 	gallery.DropInvalidIgnorePatterns(&cfg.Gallery)
 	dropInvalidScheduleGalleries(cfg)
@@ -861,34 +822,4 @@ func isOrigin(s string) bool {
 	u, err := url.Parse(s)
 	return err == nil && u.Scheme != "" && u.Host != "" &&
 		u.Path == "" && u.RawQuery == "" && u.Fragment == "" && u.User == nil
-}
-
-func dropInvalidPlugins(cfg *Config) {
-	cfg.Plugins = slices.DeleteFunc(cfg.Plugins, func(p PluginConfig) bool {
-		if err := ValidatePluginName(p.Name); err != nil {
-			logx.Warnf("config: dropping a [[plugin]] block: %v", err)
-			return true
-		}
-		return false
-	})
-	for i := range cfg.Plugins {
-		p := &cfg.Plugins[i]
-		if p.Contract >= 2 {
-			p.Buttons = nil
-			if _, ok := p.Approved(); !ok {
-				if p.Manifest != "" {
-					logx.Warnf("config: the approval of plugin %q cannot be read: it has to be approved again", p.Name)
-				}
-				p.Manifest = ""
-			}
-			continue
-		}
-		p.Buttons = slices.DeleteFunc(p.Buttons, func(b plugin.Button) bool {
-			if err := plugin.ValidateButton(b); err != nil {
-				logx.Warnf("config: dropping a button on plugin %q: %v", p.Name, err)
-				return true
-			}
-			return false
-		})
-	}
 }

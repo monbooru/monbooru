@@ -14,7 +14,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/jobs"
-	"github.com/monbooru/monbooru/internal/relations"
+	corerelations "github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
@@ -61,13 +61,14 @@ func duplicatePaths(r *http.Request, cx *gallery.Gallery, offset, limit int) (wi
 }
 
 type markedDuplicateRow struct {
-	GroupID          int64
-	OriginalID       int64
-	OriginalMissing  bool
-	DuplicateID      int64
-	MarkedAt         string
-	HasTagsToCopy    bool
-	HasSourcesToCopy bool
+	GroupID         int64
+	OriginalID      int64
+	OriginalMissing bool
+	DuplicateID     int64
+	MarkedAt        string
+	HasTagsToCopy   bool
+	// HasOwnToCopy: the app has its own to copy, from RelationsView.OwnToCopy.
+	HasOwnToCopy bool
 }
 
 type relationsWalkerData struct {
@@ -97,7 +98,7 @@ func walkerPageOffset(r *http.Request, total int) (page, totalPages, offset int)
 	return page, totalPages, (page - 1) * duplicatesWalkerPageSize
 }
 
-func (s *Server) sha256WalkerPage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) sha256WalkerPage(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.requireActive(w, r)
 	if !ok {
 		return
@@ -135,7 +136,7 @@ func markedDuplicatesFrom(ceiling *Ceiling) (string, []any) {
 	return from, args
 }
 
-func (s *Server) markedWalkerPage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) markedWalkerPage(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.requireActive(w, r)
 	if !ok {
 		return
@@ -167,7 +168,7 @@ func (s *Server) markedWalkerPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "load duplicates", http.StatusInternalServerError)
 		return
 	}
-	if err := annotateCopyable(cx, out); err != nil {
+	if err := annotateCopyable(cx, out, s.o.Relations.OwnToCopy); err != nil {
 		logx.Warnf("marked walker copyable tags and sources: %v", err)
 	}
 	s.RenderTemplate(w, "relations_duplicates_marked.html", relationsWalkerData{
@@ -193,7 +194,7 @@ func originalsGone(cx *gallery.Gallery) func(id int64, missing bool, path string
 	}
 }
 
-func annotateCopyable(cx *gallery.Gallery, rows []markedDuplicateRow) error {
+func annotateCopyable(cx *gallery.Gallery, rows []markedDuplicateRow, ownToCopy func(*corerelations.Service, []int64) (map[int64]bool, error)) error {
 	var groupIDs []int64
 	for _, dr := range rows {
 		if !slices.Contains(groupIDs, dr.GroupID) {
@@ -204,18 +205,20 @@ func annotateCopyable(cx *gallery.Gallery, rows []markedDuplicateRow) error {
 	if err != nil {
 		return err
 	}
-	withSources, err := relations.GroupsWithSourcesToCopy(cx.RelationsSvc, groupIDs)
-	if err != nil {
-		return err
+	withOwn := map[int64]bool{}
+	if ownToCopy != nil {
+		if withOwn, err = ownToCopy(cx.RelationsSvc, groupIDs); err != nil {
+			return err
+		}
 	}
 	for i := range rows {
 		rows[i].HasTagsToCopy = withTags[rows[i].GroupID]
-		rows[i].HasSourcesToCopy = withSources[rows[i].GroupID]
+		rows[i].HasOwnToCopy = withOwn[rows[i].GroupID]
 	}
 	return nil
 }
 
-func (s *Server) sha256WalkerRemoveOnePost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) sha256WalkerRemoveOnePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -243,7 +246,7 @@ func (s *Server) sha256WalkerRemoveOnePost(w http.ResponseWriter, r *http.Reques
 	shell.HXDone(w, r, fmt.Sprintf("Deleted %s.", aliasPath), "", "/relations/duplicates/sha256")
 }
 
-func (s *Server) markedWalkerDeleteOnePost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) markedWalkerDeleteOnePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -294,7 +297,7 @@ func (s *Server) markedWalkerDeleteOnePost(w http.ResponseWriter, r *http.Reques
 
 // Ceiling-filtered, so delete-all never removes a member the operator
 // cannot see.
-func (s *Server) markedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) markedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}

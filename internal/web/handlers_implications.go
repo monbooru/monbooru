@@ -15,7 +15,7 @@ import (
 	"github.com/monbooru/moncore/webui"
 )
 
-func (s *Server) implicationsDialogHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) implicationsDialogHandler(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -49,7 +49,7 @@ func (s *Server) implicationsDialogHandler(w http.ResponseWriter, r *http.Reques
 // A nil res means the response is written; otherwise the caller holds the
 // job lane for the fan-out and hands it to propagateDeclared. The lane is
 // held before the first write, so no edge is stored whose fan-out cannot run.
-func (s *Server) declareImplications(w http.ResponseWriter, r *http.Request, field string, edge func(tagID int64) (parent, implied int64)) (added int, edges []tags.Implication, failures []string, res *jobs.Reservation) {
+func (s *Library[C]) declareImplications(w http.ResponseWriter, r *http.Request, field string, edge func(tagID int64) (parent, implied int64)) (added int, edges []tags.Implication, failures []string, res *jobs.Reservation) {
 	raw := strings.TrimSpace(r.FormValue(field))
 	if raw == "" {
 		shell.WriteInlineFlash(w, "err", "Tag name is required.")
@@ -92,7 +92,7 @@ func (s *Server) declareImplications(w http.ResponseWriter, r *http.Request, fie
 	return added, edges, failures, res
 }
 
-func (s *Server) propagateDeclared(res *jobs.Reservation, edges []tags.Implication, op string) {
+func (s *Library[C]) propagateDeclared(res *jobs.Reservation, edges []tags.Implication, op string) {
 	defer res.Release()
 	if len(edges) == 0 || !s.startReserved(res, jobs.JobTypeTag) {
 		return
@@ -120,7 +120,7 @@ func writeImplicationFailures(w http.ResponseWriter, added, declared int, failur
 	return true
 }
 
-func (s *Server) addImplicationPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) addImplicationPost(w http.ResponseWriter, r *http.Request) {
 	parentID, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -139,7 +139,7 @@ func (s *Server) addImplicationPost(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) addImpliedByPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) addImpliedByPost(w http.ResponseWriter, r *http.Request) {
 	impliedID, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -155,7 +155,7 @@ func (s *Server) addImpliedByPost(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) removeImplicationDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeImplicationDelete(w http.ResponseWriter, r *http.Request) {
 	parentID, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -181,17 +181,17 @@ func (s *Server) removeImplicationDelete(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) removeImplicationsDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeImplicationsDelete(w http.ResponseWriter, r *http.Request) {
 	s.removeImplicationGroup(w, r, s.tagSvc().ListImplications)
 }
 
-func (s *Server) removeImpliedByDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeImpliedByDelete(w http.ResponseWriter, r *http.Request) {
 	s.removeImplicationGroup(w, r, s.tagSvc().ImpliedBy)
 }
 
 // One sweep job for the group: a job per edge would be refused after the
 // first and leave implied rows behind.
-func (s *Server) removeImplicationGroup(w http.ResponseWriter, r *http.Request, list func(int64) ([]tags.Implication, error)) {
+func (s *Library[C]) removeImplicationGroup(w http.ResponseWriter, r *http.Request, list func(int64) ([]tags.Implication, error)) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -206,7 +206,7 @@ func (s *Server) removeImplicationGroup(w http.ResponseWriter, r *http.Request, 
 	s.removeImplicationsAndSweep(w, edges, map[string]any{"tag-relations-changed": ""})
 }
 
-func (s *Server) removeImplicationsAndSweep(w http.ResponseWriter, edges []tags.Implication, extras map[string]any) {
+func (s *Library[C]) removeImplicationsAndSweep(w http.ResponseWriter, edges []tags.Implication, extras map[string]any) {
 	res := s.reserveJob(w)
 	if res == nil {
 		return
@@ -227,7 +227,7 @@ func (s *Server) removeImplicationsAndSweep(w http.ResponseWriter, edges []tags.
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) runImplicationGroupSweep(edges []tags.Implication) {
+func (s *Library[C]) runImplicationGroupSweep(edges []tags.Implication) {
 	ctx := s.jobs.Context()
 	total := len(edges)
 	closures := map[int64][]int64{}
@@ -262,7 +262,7 @@ func (s *Server) runImplicationGroupSweep(edges []tags.Implication) {
 
 // One job for the whole request: jobs.Start refuses a second, so a job
 // per edge would drop every fan-out after the first.
-func (s *Server) runImplicationEdges(edges []tags.Implication, op string) {
+func (s *Library[C]) runImplicationEdges(edges []tags.Implication, op string) {
 	ctx := s.jobs.Context()
 	verb := "applying implication"
 	if op == "remove" {

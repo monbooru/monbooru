@@ -22,7 +22,7 @@ func loggedGallery(t *testing.T) *gallery.Gallery {
 		name := fmt.Sprintf("%d.png", i)
 		seedRow(t, cx, name, []byte(name), false)
 	}
-	if err := cx.DB.SetEventTypes(plugin.Events); err != nil {
+	if err := cx.DB.SetEventTypes(plugin.Monbooru.Events); err != nil {
 		t.Fatal(err)
 	}
 	return cx

@@ -48,17 +48,17 @@ func TestDeleteSource_TakesOffWhatItAloneHeld(t *testing.T) {
 	}
 	mustCode(t, env.do("DELETE", "/api/v1/sources/plugin:quality"), http.StatusForbidden)
 	mustCode(t, env.addPeer("simple-edit", "")("DELETE", "/api/v1/sources/plugin:simple-edit", ""), http.StatusForbidden)
-	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	mustCode(t, quality("DELETE", "/api/v1/sources/plugin:quality", ""), http.StatusConflict)
-	env.handler.jobs.Complete("")
+	env.handler.Jobs.Complete("")
 	if got := held(); len(got) != 4 {
 		t.Fatalf("the refusals changed the tags: %v", got)
 	}
 
 	mustCode(t, quality("DELETE", fmt.Sprintf("/api/v1/sources/plugin:quality?gallery=%s", env.gallery.Name), ""), http.StatusAccepted)
-	if !env.handler.jobs.WaitIdle(5 * time.Second) {
+	if !env.handler.Jobs.WaitIdle(5 * time.Second) {
 		t.Fatal("the removal never ended")
 	}
 	if got, want := held(), []string{"mine", "shared", "theirs"}; !slices.Equal(got, want) {
@@ -67,7 +67,7 @@ func TestDeleteSource_TakesOffWhatItAloneHeld(t *testing.T) {
 	if n := countRows(t, env.database, "image_tag_sources WHERE source = 'plugin:quality'"); n != 0 {
 		t.Errorf("%d claims left", n)
 	}
-	if st := env.handler.jobs.Get(); st == nil || st.Summary != "Removed 1 tag of plugin:quality." {
+	if st := env.handler.Jobs.Get(); st == nil || st.Summary != "Removed 1 tag of plugin:quality." {
 		t.Errorf("job = %+v", st)
 	}
 }

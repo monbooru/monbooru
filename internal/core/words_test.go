@@ -35,6 +35,7 @@ var pictureWordsInTests = []string{
 	"search/cache_test.go", "search/counts_test.go", "search/search_test.go", "search/tagwalk_test.go", "search/wiring_test.go",
 	"tags/changes_test.go", "tags/forms_test.go", "tags/image_tag_sources_test.go", "tags/reject_test.go",
 	"tags/service_test.go", "tags/strip_test.go", "tags/sync_test.go", "tags/wiring_test.go",
+	"plugins/effective_names_test.go", "plugins/effective_test.go", "plugins/identity_test.go", "plugins/main_test.go", "plugins/slot_test.go",
 }
 
 func TestCoreSaysNoPictureWord(t *testing.T) {
@@ -61,7 +62,8 @@ func TestCoreSaysNoPictureWord(t *testing.T) {
 			return nil
 		}
 		for i, line := range strings.Split(string(b), "\n") {
-			w := pictureWords.FindString(modulePath.ReplaceAllString(line, `""`))
+			said := modulePath.ReplaceAllString(line, `""`)
+			w := pictureWords.FindString(said)
 			if w == "" {
 				continue
 			}

@@ -60,7 +60,7 @@ type tagsPageData struct {
 	DistinctOf      map[int64][]tags.DistinctPartner
 }
 
-func (s *Server) originKinds(labels []string) map[string]string {
+func (s *Library[C]) originKinds(labels []string) map[string]string {
 	kinds := make(map[string]string, len(labels))
 	var unknown []string
 	for _, l := range labels {
@@ -116,7 +116,7 @@ type tagsSidebarCounts struct {
 }
 
 // In parallel: in sequence the scans cost more than the listing they decorate.
-func (s *Server) tagsSidebarLoad(typeFilter string, full bool) tagsSidebarCounts {
+func (s *Library[C]) tagsSidebarLoad(typeFilter string, full bool) tagsSidebarCounts {
 	var c tagsSidebarCounts
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -144,7 +144,7 @@ func (s *Server) tagsSidebarLoad(typeFilter string, full bool) tagsSidebarCounts
 	return c
 }
 
-func (s *Server) tagsHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) tagsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	q := r.URL.Query()
 	catIDStr := q.Get("cat")
@@ -316,7 +316,7 @@ func tagListingParamsFrom(q url.Values) tagListingParams {
 
 const tagListingPageSize = 100
 
-func (s *Server) tagListingFilter(p tagListingParams) tags.TagFilter {
+func (s *Library[C]) tagListingFilter(p tagListingParams) tags.TagFilter {
 	f := tags.TagFilter{
 		Prefix:        p.Prefix,
 		Sort:          p.Sort,
@@ -388,7 +388,7 @@ type canonicalRef struct {
 	catID int64
 }
 
-func (s *Server) canonicalID(ref canonicalRef) (int64, error) {
+func (s *Library[C]) canonicalID(ref canonicalRef) (int64, error) {
 	if ref.id != 0 {
 		return ref.id, nil
 	}
@@ -402,7 +402,7 @@ func (s *Server) canonicalID(ref canonicalRef) (int64, error) {
 // "#<id>" is a tag id, anything else a name: normalised, an alias followed to
 // its canonical, a bare one taken only when one tag across the categories has
 // it. With create, an unknown name comes back to be created; nothing is written.
-func (s *Server) resolveCanonicalTagInput(input string, create bool) (canonicalRef, string) {
+func (s *Library[C]) resolveCanonicalTagInput(input string, create bool) (canonicalRef, string) {
 	input = strings.TrimSpace(input)
 	if input == "" {
 		return canonicalRef{}, "Tag name is required."
@@ -473,7 +473,7 @@ func (s *Server) resolveCanonicalTagInput(input string, create bool) (canonicalR
 	return canonicalRef{}, "Tag name " + name + " exists in more than one category; use " + strings.Join(labels, " or ")
 }
 
-func (s *Server) qualifiedTagName(id int64) string {
+func (s *Library[C]) qualifiedTagName(id int64) string {
 	t, err := s.tagSvc().GetTag(id)
 	if err != nil {
 		return "#" + strconv.FormatInt(id, 10)
@@ -484,7 +484,7 @@ func (s *Server) qualifiedTagName(id int64) string {
 // typedCategory reads a category prefix off a typed name the way the add
 // box does: a real category wins over fallback, any other prefix stays in
 // the name and comes back as its namespace.
-func (s *Server) typedCategory(name string, fallback int64) (string, int64, string, error) {
+func (s *Library[C]) typedCategory(name string, fallback int64) (string, int64, string, error) {
 	f, err := tags.SplitForm(s.db(), name)
 	switch {
 	case err != nil:
@@ -514,7 +514,7 @@ func withNote(msg, note string) string {
 	return strings.TrimSuffix(msg, ".") + "; " + note + "."
 }
 
-func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) createTagPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -590,14 +590,14 @@ func (s *Server) createTagPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) existingTagNote(typed string, catID int64, existing *tags.Tag) string {
+func (s *Library[C]) existingTagNote(typed string, catID int64, existing *tags.Tag) string {
 	if typed = tags.NormalizeTagName(typed); typed != existing.Name || existing.CategoryID != catID {
 		return typed + " is an alias of " + s.qualifiedTagName(existing.ID) + "."
 	}
 	return "Tag " + existing.Name + " already exists."
 }
 
-func (s *Server) createAliasPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) createAliasPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -632,7 +632,7 @@ func (s *Server) createAliasPost(w http.ResponseWriter, r *http.Request) {
 	shell.HXDone(w, r, withNote("Alias "+alias.Name+" created, resolving to "+s.qualifiedTagName(*alias.CanonicalTagID)+".", unknownPrefixNote(ns)), "/tags?type=alias&q="+url.QueryEscape(alias.Name), "/tags?type=alias")
 }
 
-func (s *Server) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -681,7 +681,7 @@ func (s *Server) addTagAliasPost(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) removeTagAliasesDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeTagAliasesDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -708,7 +708,7 @@ func (s *Server) removeTagAliasesDelete(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) deleteTagHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) deleteTagHandler(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -731,7 +731,7 @@ func (s *Server) deleteTagHandler(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) deleteTagsSearchPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) deleteTagsSearchPost(w http.ResponseWriter, r *http.Request) {
 	if r.FormValue("reject") == "1" {
 		s.startTagScopeRun(w, r, s.runRejectTagsByIDs)
 		return
@@ -739,7 +739,7 @@ func (s *Server) deleteTagsSearchPost(w http.ResponseWriter, r *http.Request) {
 	s.startTagScopeRun(w, r, s.runDeleteTagsByIDs)
 }
 
-func (s *Server) runDeleteTagsByIDs(ids []int64) {
+func (s *Library[C]) runDeleteTagsByIDs(ids []int64) {
 	deleted, skipped, reasons, cancelled := s.runTagScopeLoop(ids, "deleting tags…", 50, func(id int64) (bool, error) {
 		if err := s.tagSvc().DeleteTag(id); err != nil {
 			logx.Warnf("delete tag %d: %v", id, err)
@@ -752,7 +752,7 @@ func (s *Server) runDeleteTagsByIDs(ids []int64) {
 	s.finishTagScopeJob(deleted, reasons, cancelled, "delete tags", summary)
 }
 
-func (s *Server) renameCollisionOffer(id int64, name string, catID int64) string {
+func (s *Library[C]) renameCollisionOffer(id int64, name string, catID int64) string {
 	clash, canon, err := s.tagSvc().NameHolder(name, catID, id)
 	if err != nil || clash == 0 {
 		return ""
@@ -764,7 +764,7 @@ func (s *Server) renameCollisionOffer(id int64, name string, catID int64) string
 		id, canon, html.EscapeString(s.qualifiedTagName(canon)))
 }
 
-func (s *Server) renameTagPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) renameTagPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return

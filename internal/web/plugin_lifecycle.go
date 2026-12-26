@@ -11,8 +11,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/gallery"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -96,7 +95,7 @@ func (s *Server) endUnapproved() {
 			if p := c.FindPlugin(name); p != nil {
 				p.Contract, p.Manifest = plugins.Contract, ""
 			}
-			peer.Revoke(c, name)
+			s.revokePairing(c, name)
 		}
 		return nil
 	}, true)
@@ -164,8 +163,7 @@ func (s *Server) startPlugin(e plugins.Effective) error {
 	s.pluginsChanged()
 	s.peers.ForgetHello(e.Name)
 	s.peers.ForgetFault(e.Name)
-	e.Launch.Env = append(slices.Clone(e.Launch.Env),
-		"MONBOORU_TOKEN="+secret, "MONBOORU_PLUGIN="+e.Name, "MONBOORU_PLUGIN_DATA="+dir, fmt.Sprintf("MONBOORU_CONTRACT=%d", plugins.Contract))
+	e.Launch.Env = append(slices.Clone(e.Launch.Env), plugins.LaunchEnv(secret, e.Name, dir)...)
 	e.Launch.Secrets = []string{secret}
 	if !s.peers.Run(e) {
 		s.revokePlugin(e.Name)
@@ -208,7 +206,7 @@ func (s *Server) enablePlugin(name, seen string) error {
 	switch {
 	case !ok || !e.Contract2():
 		return errNotInstalled
-	case s.signed.Withdraws("plugins", name):
+	case s.host.Withdrawn(name):
 		return errWithdrawn
 	case e.Enabled && s.peers.State(name) != "stopped":
 		return nil
@@ -238,7 +236,7 @@ func (s *Server) restartPlugin(name string) error {
 		return errors.New(e.Refused)
 	case !ok || !e.Contract2():
 		return errNotInstalled
-	case s.signed.Withdraws("plugins", name):
+	case s.host.Withdrawn(name):
 		return errWithdrawn
 	case !e.Enabled:
 		return nil

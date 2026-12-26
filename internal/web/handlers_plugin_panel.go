@@ -10,10 +10,10 @@ import (
 	"slices"
 
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monbooru/internal/markup"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/markup"
 	"github.com/monbooru/monwire/plugin"
 )
 

@@ -444,7 +444,7 @@ func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	if pair != nil || counts.Open != 0 {
 		t.Fatalf("same-collection pair surfaced by default: pair=%v open=%d", pair, counts.Open)
 	}
-	if c := loadRelationsCounts(cx, none, ""); c.QueueOpen != 0 {
+	if c := loadRelationsCounts(cx, none, "", RelationsView{}); c.QueueOpen != 0 {
 		t.Fatalf("hub QueueOpen = %d, want 0 while the collection is opted out", c.QueueOpen)
 	}
 
@@ -456,7 +456,7 @@ func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	if !pairHas(pair, a, bID) || counts.Open != 1 {
 		t.Fatalf("opted-in pair missing: pair=%v open=%d", pair, counts.Open)
 	}
-	if c := loadRelationsCounts(cx, none, ""); c.QueueOpen != 1 {
+	if c := loadRelationsCounts(cx, none, "", RelationsView{}); c.QueueOpen != 1 {
 		t.Fatalf("hub QueueOpen = %d, want 1 after opt-in", c.QueueOpen)
 	}
 

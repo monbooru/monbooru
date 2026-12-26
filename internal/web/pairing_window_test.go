@@ -15,6 +15,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/link"
@@ -105,7 +106,7 @@ func TestPairWindowLeavesOffersOnACard(t *testing.T) {
 			srv.answer.Window.Open(link.WindowLength)
 
 			srv.cfg.Monloader.APIURL = p.URL
-			srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: "monedit", APIURL: p.URL})
+			srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "monedit", APIURL: p.URL})
 			if tc.prepare != nil {
 				tc.prepare(srv)
 			}
@@ -346,7 +347,7 @@ func TestAWorkerPairedAutomaticallyIsNamedAndLeadsToItsBlock(t *testing.T) {
 func TestOpeningTheWindowApprovesWhatAlreadyWaits(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: "monedit", APIURL: p.URL})
+	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "monedit", APIURL: p.URL})
 	offer := func(app, label, at, remote string, headers ...[2]string) string {
 		id, st := offerFrom(t, srv, remote, `{"app":"`+app+`","label":"`+label+`","url":"`+at+`","peer_token":"sek","version":"1.15.0"}`, headers...)
 		if st != pair.Pending {

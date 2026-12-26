@@ -22,12 +22,11 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/pair"
-	"github.com/monbooru/monwire/plugin"
 )
 
 const readWrite = "contract = 2\nversion = \"0.1.0\"\ngrants = [\"read\", \"write\"]\n"
@@ -267,7 +266,7 @@ func TestABootDropsTheTokensOfTheLastOne(t *testing.T) {
 	own.Paired, own.Class = "gone-too", apitoken.ClassPluginPaired
 	srv := newTestServerWith(t, false, func(c *config.Config) {
 		c.Auth.Tokens = apitoken.List{stale, own}
-		c.Plugins = []config.PluginConfig{{Name: "gone-too", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
+		c.Plugins = []plugins.PluginConfig{{Name: "gone-too", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
 	})
 	if galleriesAs(srv, secret) != http.StatusUnauthorized || ownToken(srv, "gone") != nil {
 		t.Error("a token of the last run still opens the API")
@@ -282,7 +281,7 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		tok, secret := apitoken.New("notes (paired)", []string{"read"})
 		tok.Paired, tok.Class = "notes", apitoken.ClassPluginPaired
 
-		c.Plugins = []config.PluginConfig{{Name: "notes", Version: "0.2", PeerToken: "x"}}
+		c.Plugins = []plugins.PluginConfig{{Name: "notes", Version: "0.2", PeerToken: "x"}}
 		c.Auth.Tokens = append(c.Auth.Tokens, tok)
 		return secret
 	}
@@ -631,7 +630,7 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {
 		t.Errorf("lag once read: %v", got)
 	}
-	if err := cx.DB.SetEventTypes(plugin.Events); err != nil {
+	if err := cx.DB.SetEventTypes(plugins.Host().Events); err != nil {
 		t.Fatal(err)
 	}
 	seedMergeTarget(t, srv, cx.Name)

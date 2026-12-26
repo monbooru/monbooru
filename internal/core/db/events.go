@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/monbooru/monwire/plugin"
 )
 
 // EventContext is what the event triggers cannot read from the rows: who
@@ -94,6 +92,15 @@ const (
 	eventLoud     = `NOT EXISTS (SELECT 1 FROM event_context WHERE quiet = 1)`
 )
 
+// EventTypes are the names of the events the core logs, the app's words: a
+// peer that reads the log spells them.
+type EventTypes struct {
+	ImageAdded, ImageDeleted, ImageMoved, ImageReplaced, ImageMissing, ImageFound, ImageChanged, ImageTags string
+	CollectionCreated, CollectionRenamed, CollectionMembers, CollectionDissolved                           string
+	TagRenamed, TagMerged, TagDeleted, TagAliased, TagImplied                                              string
+	RelationChanged                                                                                        string
+}
+
 // EventRow records one event; imageID and data are SQL, and a FROM or a
 // WHERE may follow it.
 func EventRow(eventType, imageID, data string) string {
@@ -101,8 +108,9 @@ func EventRow(eventType, imageID, data string) string {
 }
 
 func eventTriggers() []Trigger {
+	et := EventType()
 	tagRow := func(row, change string) string {
-		return EventRow(plugin.EventImageTags, row+".image_id", `json_object('tag', t.name, 'category', c.name, '`+change+`', json('true'))`) +
+		return EventRow(et.ImageTags, row+".image_id", `json_object('tag', t.name, 'category', c.name, '`+change+`', json('true'))`) +
 			` FROM tags t JOIN tag_categories c ON c.id = t.category_id WHERE t.id = ` + row + `.tag_id`
 	}
 	// A transfer names the gallery at its other end.
@@ -112,29 +120,29 @@ func eventTriggers() []Trigger {
 	on := WhenWanted
 	path := `json_object('path', NEW.canonical_path)`
 	return append(append(relationTriggers(), []Trigger{
-		{"trg_events_images_ai", on("AFTER INSERT ON images", plugin.EventImageAdded, ""),
-			EventRow(plugin.EventImageAdded, "NEW.id", moved(`'path', NEW.canonical_path, 'origin', NEW.origin, 'sha256', NEW.sha256, 'type', NEW.file_type`))},
-		{"trg_events_images_ad", on("AFTER DELETE ON images", plugin.EventImageDeleted, ""),
-			EventRow(plugin.EventImageDeleted, "OLD.id", moved(`'path', OLD.canonical_path, 'sha256', OLD.sha256`))},
-		{"trg_events_images_path_au", on("AFTER UPDATE OF canonical_path ON images", plugin.EventImageMoved, "NEW.canonical_path IS NOT OLD.canonical_path"),
-			EventRow(plugin.EventImageMoved, "NEW.id", `json_object('from', OLD.canonical_path, 'to', NEW.canonical_path)`)},
-		{"trg_events_images_sha_au", on("AFTER UPDATE OF sha256 ON images", plugin.EventImageReplaced, "NEW.sha256 IS NOT OLD.sha256"),
-			EventRow(plugin.EventImageReplaced, "NEW.id", `json_object('old', OLD.sha256, 'new', NEW.sha256)`)},
-		{"trg_events_images_missing_au", on("AFTER UPDATE OF is_missing ON images", plugin.EventImageMissing, "OLD.is_missing = 0 AND NEW.is_missing != 0"),
-			EventRow(plugin.EventImageMissing, "NEW.id", path)},
-		{"trg_events_images_found_au", on("AFTER UPDATE OF is_missing ON images", plugin.EventImageFound, "OLD.is_missing != 0 AND NEW.is_missing = 0"),
-			EventRow(plugin.EventImageFound, "NEW.id", path)},
-		{"trg_events_images_fields_au", on("AFTER UPDATE OF "+strings.Join(imageFields, ", ")+" ON images", plugin.EventImageChanged, "("+AnyMoved(imageFields)+")"),
-			EventRow(plugin.EventImageChanged, "NEW.id", `json_object('fields', json((SELECT json_group_array(f) FROM (`+movedFields(imageFields)+`))))`)},
-		{"trg_events_collections_ai", on("AFTER INSERT ON collections", plugin.EventCollectionCreated, ""),
-			EventRow(plugin.EventCollectionCreated, "NULL", `json_object('id', NEW.id, 'name', NEW.name)`)},
-		{"trg_events_collections_au", on("AFTER UPDATE OF name ON collections", plugin.EventCollectionRenamed, "NEW.name IS NOT OLD.name COLLATE BINARY"),
-			EventRow(plugin.EventCollectionRenamed, "NULL", `json_object('id', NEW.id, 'name', NEW.name, 'from', OLD.name)`)},
-		{"trg_events_collections_ad", on("AFTER DELETE ON collections", plugin.EventCollectionDissolved, ""),
-			EventRow(plugin.EventCollectionDissolved, "NULL", `json_object('id', OLD.id, 'name', OLD.name)`)},
-		{"trg_events_image_tags_ai", on("AFTER INSERT ON image_tags", plugin.EventImageTags, eventLoud), tagRow("NEW", "added")},
+		{"trg_events_images_ai", on("AFTER INSERT ON images", et.ImageAdded, ""),
+			EventRow(et.ImageAdded, "NEW.id", moved(`'path', NEW.canonical_path, 'origin', NEW.origin, 'sha256', NEW.sha256, 'type', NEW.file_type`))},
+		{"trg_events_images_ad", on("AFTER DELETE ON images", et.ImageDeleted, ""),
+			EventRow(et.ImageDeleted, "OLD.id", moved(`'path', OLD.canonical_path, 'sha256', OLD.sha256`))},
+		{"trg_events_images_path_au", on("AFTER UPDATE OF canonical_path ON images", et.ImageMoved, "NEW.canonical_path IS NOT OLD.canonical_path"),
+			EventRow(et.ImageMoved, "NEW.id", `json_object('from', OLD.canonical_path, 'to', NEW.canonical_path)`)},
+		{"trg_events_images_sha_au", on("AFTER UPDATE OF sha256 ON images", et.ImageReplaced, "NEW.sha256 IS NOT OLD.sha256"),
+			EventRow(et.ImageReplaced, "NEW.id", `json_object('old', OLD.sha256, 'new', NEW.sha256)`)},
+		{"trg_events_images_missing_au", on("AFTER UPDATE OF is_missing ON images", et.ImageMissing, "OLD.is_missing = 0 AND NEW.is_missing != 0"),
+			EventRow(et.ImageMissing, "NEW.id", path)},
+		{"trg_events_images_found_au", on("AFTER UPDATE OF is_missing ON images", et.ImageFound, "OLD.is_missing != 0 AND NEW.is_missing = 0"),
+			EventRow(et.ImageFound, "NEW.id", path)},
+		{"trg_events_images_fields_au", on("AFTER UPDATE OF "+strings.Join(imageFields, ", ")+" ON images", et.ImageChanged, "("+AnyMoved(imageFields)+")"),
+			EventRow(et.ImageChanged, "NEW.id", `json_object('fields', json((SELECT json_group_array(f) FROM (`+movedFields(imageFields)+`))))`)},
+		{"trg_events_collections_ai", on("AFTER INSERT ON collections", et.CollectionCreated, ""),
+			EventRow(et.CollectionCreated, "NULL", `json_object('id', NEW.id, 'name', NEW.name)`)},
+		{"trg_events_collections_au", on("AFTER UPDATE OF name ON collections", et.CollectionRenamed, "NEW.name IS NOT OLD.name COLLATE BINARY"),
+			EventRow(et.CollectionRenamed, "NULL", `json_object('id', NEW.id, 'name', NEW.name, 'from', OLD.name)`)},
+		{"trg_events_collections_ad", on("AFTER DELETE ON collections", et.CollectionDissolved, ""),
+			EventRow(et.CollectionDissolved, "NULL", `json_object('id', OLD.id, 'name', OLD.name)`)},
+		{"trg_events_image_tags_ai", on("AFTER INSERT ON image_tags", et.ImageTags, eventLoud), tagRow("NEW", "added")},
 		// The image is gone already when its own delete takes the row.
-		{"trg_events_image_tags_ad", on("AFTER DELETE ON image_tags", plugin.EventImageTags, eventLoud+" AND "+ImageThere), tagRow("OLD", "removed")},
+		{"trg_events_image_tags_ad", on("AFTER DELETE ON image_tags", et.ImageTags, eventLoud+" AND "+ImageThere), tagRow("OLD", "removed")},
 	}...), theApp().Events...)
 }
 
@@ -150,14 +158,16 @@ func WhenWanted(event, eventType, when string) string {
 // memberEvent logs row's image as added to, or removed from, the collection
 // row names; more conditions may follow it.
 func memberEvent(row, tail string) string {
-	return EventRow(plugin.EventCollectionMembers, "NULL", `json_object('id', c.id, 'name', c.name, 'ids', json_array(`+row+`.image_id)`+tail+`)`) +
-		` FROM collections c WHERE c.name = ` + row + `.name AND ` + wantedSQL(plugin.EventCollectionMembers)
+	et := EventType()
+	return EventRow(et.CollectionMembers, "NULL", `json_object('id', c.id, 'name', c.name, 'ids', json_array(`+row+`.image_id)`+tail+`)`) +
+		` FROM collections c WHERE c.name = ` + row + `.name AND ` + wantedSQL(et.CollectionMembers)
 }
 
 func relationTriggers() []Trigger {
+	et := EventType()
 	logged := func(name, event, when, kind, ids, tail string) Trigger {
-		return Trigger{"trg_events_" + name, event + " WHEN " + wantedSQL(plugin.EventRelationChanged) + when,
-			EventRow(plugin.EventRelationChanged, "NULL", `json_object('kind', '`+kind+`', 'ids', `+ids+tail+`)`)}
+		return Trigger{"trg_events_" + name, event + " WHEN " + wantedSQL(et.RelationChanged) + when,
+			EventRow(et.RelationChanged, "NULL", `json_object('kind', '`+kind+`', 'ids', `+ids+tail+`)`)}
 	}
 	there := func(col string) string { return ` AND EXISTS (SELECT 1 FROM images WHERE id = OLD.` + col + `)` }
 	var out []Trigger
@@ -344,12 +354,13 @@ func (db *DB) ReadEvents(ctx context.Context, q EventQuery) (EventPage, error) {
 // out, as a read folds them: a run of one image's tag rows, or of one
 // collection's members, is one. Oldest is when the first was logged.
 func (db *DB) EventsPast(cursor int64, types []string, notFrom string) (n int, oldest time.Time, err error) {
+	et := EventType()
 	in, args := InPlaceholders(types)
 	var at sql.NullInt64
 	err = db.Read.QueryRow(`SELECT COUNT(*), MIN(at) FROM (
 		SELECT at, type = LAG(type) OVER w AND source IS LAG(source) OVER w AND (
-			type = '`+plugin.EventImageTags+`' AND image_id = LAG(image_id) OVER w
-			OR type = '`+plugin.EventCollectionMembers+`' AND json_extract(data, '$.id') = LAG(json_extract(data, '$.id')) OVER w
+			type = '`+et.ImageTags+`' AND image_id = LAG(image_id) OVER w
+			OR type = '`+et.CollectionMembers+`' AND json_extract(data, '$.id') = LAG(json_extract(data, '$.id')) OVER w
 				AND json_extract(data, '$.removed') IS LAG(json_extract(data, '$.removed')) OVER w) AS folds
 		FROM events WHERE seq > ? AND source IS NOT ? AND type IN (`+in+`)
 		WINDOW w AS (ORDER BY seq))

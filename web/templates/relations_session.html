@@ -16,15 +16,14 @@
     <form method="get" action="/relations/session" class="session-order-form session-detector-form">
       <span class="field-hint">Found by</span>
       <label><input type="radio" name="detector" value="both" onchange="this.form.submit()" {{if eq .Detector "both"}}checked{{end}}> Both</label>
-      <label><input type="radio" name="detector" value="phash" onchange="this.form.submit()" {{if eq .Detector "phash"}}checked{{end}}> Looks alike</label>
+{{template "slot/session_detectors" .}}
       <label><input type="radio" name="detector" value="tags" onchange="this.form.submit()" {{if eq .Detector "tags"}}checked{{end}}> Shares rare tags</label>
     </form>
     {{end}}
     <form method="get" action="/relations/session" class="session-order-form">
       {{if .TagPairs}}<input type="hidden" name="detector" value="{{.Detector}}">{{end}}
       <span class="field-hint">Order</span>
-      <label><input type="radio" name="order" value="smallest_distance_first" onchange="this.form.submit()" {{if eq .Order "smallest_distance_first"}}checked{{end}}> Most alike</label>
-      <label><input type="radio" name="order" value="largest_file_first" onchange="this.form.submit()" {{if eq .Order "largest_file_first"}}checked{{end}}> Largest file</label>
+{{template "slot/session_orders" .}}
       <label><input type="radio" name="order" value="random" onchange="this.form.submit()" {{if eq .Order "random"}}checked{{end}}> Random</label>
     </form>
   </div>
@@ -33,15 +32,7 @@
 
   {{if not .Pair}}
   <section class="session-empty">
-    {{if gt .HiddenByCeiling 0}}
-    <h3>No pairs at your <strong>{{.Ceiling}}</strong> rating ceiling.</h3>
-    <p class="field-hint"><strong>{{.HiddenByCeiling}}</strong> {{plural .HiddenByCeiling "pair is" "pairs are"}} above it.</p>
-    <form hx-post="/internal/rating-ceiling?level=explicit" hx-swap="none"
-          hx-on::after-request="if(event.detail.successful){window.location.reload()}"
-          style="display:inline">
-      <button type="submit" class="btn-sm btn-success">Raise ceiling to explicit</button>
-    </form>
-    {{else if gt .Skipped 0}}
+    {{$empty := render "slot/session_empty" .}}{{if $empty}}{{$empty}}{{else if gt .Skipped 0}}
     <h3>Nothing left to review.</h3>
     <p class="field-hint"><strong>{{.Skipped}}</strong> {{plural .Skipped "pair" "pairs"}} you skipped {{plural .Skipped "is" "are"}} still queued. <a href="/relations">Reset skipped</a> puts them back.</p>
     {{else if and .TagPairs (ne .Detector "both")}}
@@ -65,14 +56,14 @@
   {{- end -}}
   <section class="session-pair" data-a="{{.Pair.A.ID}}" data-b="{{.Pair.B.ID}}"
            data-a-type="{{.Pair.A.FileType}}" data-b-type="{{.Pair.B.FileType}}"
-           data-left-a-orig="{{.Pair.LeftAOriginalID}}" data-left-a-tags="{{.Pair.LeftAHasTags}}" data-left-a-sources="{{.Pair.LeftAHasSources}}"
-           data-left-b-orig="{{.Pair.LeftBOriginalID}}" data-left-b-tags="{{.Pair.LeftBHasTags}}" data-left-b-sources="{{.Pair.LeftBHasSources}}"
+           data-left-a-orig="{{.Pair.LeftAOriginalID}}" data-left-a-tags="{{.Pair.LeftAHasTags}}"{{template "slot/session_pair_a" .}}
+           data-left-b-orig="{{.Pair.LeftBOriginalID}}" data-left-b-tags="{{.Pair.LeftBHasTags}}"{{template "slot/session_pair_b" .}}
            data-left-a-group="{{.Pair.LeftAGroupNote}}" data-left-b-group="{{.Pair.LeftBGroupNote}}">
     <div class="session-cells">
       <div class="session-cell" data-side="{{$firstSide}}">
         <h4 class="session-role" data-role="left">Left</h4>
         <a href="/images/{{$first.ID}}" target="_blank">
-          {{template "partials/session_cell_media.html" (dict "ID" $first.ID "FileType" $first.FileType "ActiveGallery" $.ActiveGallery)}}
+          {{template "slot/session_media" (dict "ID" $first.ID "FileType" $first.FileType "ActiveGallery" $.ActiveGallery)}}
         </a>
         <div class="session-cell-meta">
           <strong class="session-cell-filename">{{$first.Filename}}</strong>
@@ -86,19 +77,19 @@
           <span class="session-distance-label">rare tag similarity <strong class="session-source-tags">~{{.Pair.ScorePercent}}%</strong></span>
           <span class="session-distance-sub">{{.SharedTagsTotal}} shared {{plural .SharedTagsTotal "tag" "tags"}}</span>
           {{else if eq .Pair.Source "both"}}
-          <span class="session-distance-label">difference <strong>{{.Pair.Distance}}</strong> &middot;</span>
+{{template "slot/session_distance_both" .}}
           <span class="session-distance-label">rare tag similarity <strong class="session-source-tags">~{{.Pair.ScorePercent}}%</strong></span>
           <span class="session-distance-sub">both detectors agree</span>
           {{else if eq .Pair.Source "review"}}
           <span class="session-distance-label">reopened <strong class="session-source-review">by you</strong></span>
           {{else}}
-          <span class="session-distance-label">difference <strong>{{.Pair.Distance}}</strong> (0 = identical)</span>
+{{template "slot/session_distance" .}}
           {{end}}
           <span class="session-distance-line"></span>
         </div>
         <div class="session-controls">
           <button type="button" id="session-swap" title="Swap which side is left (W)">Swap sides (W)</button>
-          <button type="button" id="session-compare" title="Compare the two images (C)">Compare (C)</button>
+{{template "slot/session_actions" .}}
         </div>
         {{if .Pair.SharedAncestor}}
         <div class="session-parent">
@@ -121,7 +112,7 @@
       <div class="session-cell" data-side="{{$secondSide}}">
         <h4 class="session-role" data-role="right">Right</h4>
         <a href="/images/{{$second.ID}}" target="_blank">
-          {{template "partials/session_cell_media.html" (dict "ID" $second.ID "FileType" $second.FileType "ActiveGallery" $.ActiveGallery)}}
+          {{template "slot/session_media" (dict "ID" $second.ID "FileType" $second.FileType "ActiveGallery" $.ActiveGallery)}}
         </a>
         <div class="session-cell-meta">
           <strong class="session-cell-filename">{{$second.Filename}}</strong>
@@ -174,23 +165,7 @@
 
     {{if .Plugins.OpensPages}}{{template "plugin_page_dialog"}}{{end}}
 
-    <dialog id="session-compare-dialog" class="compare-dialog">
-      <div class="compare-captions" aria-hidden="true">
-        <span class="compare-caption">Left <span class="mono-small" id="compare-caption-left-id">#?</span></span>
-        <span class="compare-caption">Right <span class="mono-small" id="compare-caption-right-id">#?</span></span>
-      </div>
-      <div class="compare-stage" id="compare-stage">
-        <div class="compare-slot" id="compare-slot-left"></div>
-        <div class="compare-slot" id="compare-slot-right"></div>
-        <div class="compare-divider" id="compare-divider" aria-hidden="true">
-          <span class="compare-divider-handle">&#x21d4;</span>
-        </div>
-      </div>
-      <div class="dialog-actions">
-        <span class="field-hint">Scroll or pinch to zoom, drag to pan, double-click or double-tap to reset.</span>
-        <button type="button" id="compare-close">Close</button>
-      </div>
-    </dialog>
+{{template "slot/session_dialogs" .}}
 
     <dialog id="session-postdecide-delete-dialog">
       <h4 class="dlg-title">Mark <span id="postdecide-dup-id">#?</span> as a duplicate of <span id="postdecide-original-id">#?</span>{{template "webui/dialog_x"}}</h4>
@@ -203,12 +178,7 @@
           Copy unique tags onto the original first
         </label>
       </div>
-      <div class="field" id="postdecide-copy-sources-label" hidden>
-        <label>
-          <input type="checkbox" id="postdecide-copy-sources">
-          Copy unique sources onto the original first
-        </label>
-      </div>
+{{template "slot/session_copy_choice" .}}
       <div id="postdecide-flash"></div>
       <div class="dialog-actions">
         <button type="button" id="postdecide-keep" class="btn-sm" autofocus>Keep file</button>
@@ -298,167 +268,7 @@
     });
   }
 
-  var compareBtn = document.getElementById('session-compare');
-  var compareDlg = document.getElementById('session-compare-dialog');
-  var compareStage = document.getElementById('compare-stage');
-  var slotLeft = document.getElementById('compare-slot-left');
-  var slotRight = document.getElementById('compare-slot-right');
-  var divider = document.getElementById('compare-divider');
-  function setSplit(pct) {
-    if (pct < 0) pct = 0; else if (pct > 100) pct = 100;
-    if (slotRight) slotRight.style.clipPath = 'inset(0 0 0 ' + pct + '%)';
-    if (divider) divider.style.left = pct + '%';
-  }
-  function mountMedia(slot, id, fileType) {
-    if (!slot) return;
-    while (slot.firstChild) slot.removeChild(slot.firstChild);
-    var isVideo = fileType === 'mp4' || fileType === 'webm';
-    // /view would hand an archive over as the zip itself.
-    var src = '/images/' + id + (isVideo ? '/file' : fileType === 'cbz' ? '/page/1' : '/view');
-    var el = document.createElement(isVideo ? 'video' : 'img');
-    if (isVideo) {
-      el.autoplay = true;
-      el.loop = true;
-      el.muted = true;
-      el.playsInline = true;
-      el.preload = 'auto';
-    } else {
-      el.alt = slot.id === 'compare-slot-left' ? 'left' : 'right';
-    }
-    el.src = src;
-    slot.appendChild(el);
-  }
-  function openCompare() {
-    if (!compareDlg || !compareStage) return;
-    var aID = pair.dataset.a, bID = pair.dataset.b;
-    var aType = pair.dataset.aType || '';
-    var bType = pair.dataset.bType || '';
-    var leftID = currentLeftID();
-    var rightID = (leftID === aID) ? bID : aID;
-    var leftType = (leftID === aID) ? aType : bType;
-    var rightType = (leftID === aID) ? bType : aType;
-    mountMedia(slotLeft, leftID, leftType);
-    mountMedia(slotRight, rightID, rightType);
-    var capL = document.getElementById('compare-caption-left-id');
-    var capR = document.getElementById('compare-caption-right-id');
-    if (capL) capL.textContent = '#' + leftID;
-    if (capR) capR.textContent = '#' + rightID;
-    setSplit(50);
-    resetZoom();
-    compareDlg.showModal();
-  }
-  if (compareBtn) compareBtn.addEventListener('click', openCompare);
-  function clearCompareSlots() {
-    [slotLeft, slotRight].forEach(function(slot) {
-      if (!slot) return;
-      // Pause and unload the video first so its decoder is released at once.
-      var v = slot.querySelector('video');
-      if (v) { try { v.pause(); } catch (_) {} v.removeAttribute('src'); v.load(); }
-      while (slot.firstChild) slot.removeChild(slot.firstChild);
-    });
-  }
-  var compareClose = document.getElementById('compare-close');
-  if (compareClose) compareClose.addEventListener('click', function() {
-    if (compareDlg) compareDlg.close();
-  });
-  if (compareDlg) compareDlg.addEventListener('close', clearCompareSlots);
-  function trackSplit(evt) {
-    if (!compareStage) return;
-    var rect = compareStage.getBoundingClientRect();
-    setSplit((evt.clientX - rect.left) / rect.width * 100);
-  }
-
-  // One transform for both images keeps them aligned under the split.
-  var zoom = 1, panX = 0, panY = 0;
-  function applyZoom() {
-    // Keep the images covering the stage.
-    var w = compareStage.clientWidth, h = compareStage.clientHeight;
-    panX = Math.min(0, Math.max(w - w * zoom, panX));
-    panY = Math.min(0, Math.max(h - h * zoom, panY));
-    var transform = zoom > 1 ? 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')' : '';
-    [slotLeft, slotRight].forEach(function(slot) {
-      if (slot.firstElementChild) slot.firstElementChild.style.transform = transform;
-    });
-    compareStage.classList.toggle('zoomed', zoom > 1);
-  }
-  function resetZoom() {
-    zoom = 1;
-    applyZoom();
-  }
-  // Zooms around a stage point, so the image under it stays put.
-  function setZoom(next, x, y) {
-    next = Math.min(16, Math.max(1, next));
-    panX = x - (x - panX) * next / zoom;
-    panY = y - (y - panY) * next / zoom;
-    zoom = next;
-    applyZoom();
-  }
-  function stagePoint(e) {
-    var rect = compareStage.getBoundingClientRect();
-    return {x: e.clientX - rect.left, y: e.clientY - rect.top};
-  }
-  function zoomOnWheel(e) {
-    e.preventDefault();
-    if (!e.deltaY) return;
-    var p = stagePoint(e);
-    setZoom(zoom * wheelZoomFactor(e), p.x, p.y);
-  }
-
-  // Zoomed in, one finger or the mouse pans and the split moves by its
-  // handle; two fingers pinch.
-  var points = {}, drag = null, lastTap = 0;
-  function startDrag(e) {
-    if (e.button !== 0) return;
-    compareStage.setPointerCapture(e.pointerId);
-    var p = points[e.pointerId] = stagePoint(e);
-    if (Object.keys(points).length === 2) {
-      drag = {pinch: pinchOf(points)};
-      return;
-    }
-    var pan = zoom > 1 && !e.target.closest('.compare-divider-handle');
-    var touch = e.pointerType === 'touch';
-    drag = {pan: pan, x: p.x - panX, y: p.y - panY, x0: p.x, y0: p.y, touch: touch, moved: false};
-    if (!pan && !touch) trackSplit(e);
-  }
-  function moveDrag(e) {
-    if (!drag || !points[e.pointerId]) return;
-    var p = points[e.pointerId] = stagePoint(e);
-    drag.moved = true;
-    if (drag.pinch) {
-      var now = pinchOf(points);
-      panX += now.x - drag.pinch.x;
-      panY += now.y - drag.pinch.y;
-      setZoom(zoom * now.dist / drag.pinch.dist, now.x, now.y);
-      drag.pinch = now;
-    } else if (drag.pan) {
-      panX = p.x - drag.x;
-      panY = p.y - drag.y;
-      applyZoom();
-    } else if (!drag.touch || drag.split || Math.hypot(p.x - drag.x0, p.y - drag.y0) >= 10) {
-      drag.split = true;
-      trackSplit(e);
-    }
-  }
-  function endDrag(e) {
-    if (e.type === 'pointerup' && drag && drag.touch && !drag.pan && !drag.pinch && !drag.split) trackSplit(e);
-    delete points[e.pointerId];
-    // A double-click never fires for a finger, so a double tap resets here.
-    if (e.type === 'pointerup' && e.pointerType === 'touch' && drag && !drag.moved && !drag.pinch) {
-      if (e.timeStamp - lastTap < 300) resetZoom();
-      lastTap = e.timeStamp;
-    }
-    var rest = Object.values(points);
-    drag = rest.length === 1 && zoom > 1 ? {pan: true, x: rest[0].x - panX, y: rest[0].y - panY, moved: true} : null;
-  }
-
-  if (compareStage) {
-    compareStage.addEventListener('wheel', zoomOnWheel, {passive: false});
-    compareStage.addEventListener('pointerdown', startDrag);
-    compareStage.addEventListener('pointermove', moveDrag);
-    compareStage.addEventListener('pointerup', endDrag);
-    compareStage.addEventListener('pointercancel', endDrag);
-    compareStage.addEventListener('dblclick', resetZoom);
-  }
+{{template "slot/session_scripts" .}}
 
   var postdecideDlg = document.getElementById('session-postdecide-delete-dialog');
   var pdFlash = document.getElementById('postdecide-flash');
@@ -476,7 +286,7 @@
     var isLeftA = (leftID === aID);
     var origID = isLeftA ? pair.dataset.leftAOrig : pair.dataset.leftBOrig;
     var hasTags = isLeftA ? (pair.dataset.leftATags === 'true') : (pair.dataset.leftBTags === 'true');
-    var hasSources = isLeftA ? (pair.dataset.leftASources === 'true') : (pair.dataset.leftBSources === 'true');
+{{template "slot/session_copy_has" .}}
 
     var dupHeaderEl = document.getElementById('postdecide-dup-id');
     var dupBodyEl = document.getElementById('postdecide-dup-id-body');
@@ -492,10 +302,7 @@
     if (copyTagsBox) copyTagsBox.checked = false;
     if (copyTagsLabel) copyTagsLabel.hidden = !hasTags;
 
-    var copySourcesLabel = document.getElementById('postdecide-copy-sources-label');
-    var copySourcesBox = document.getElementById('postdecide-copy-sources');
-    if (copySourcesBox) copySourcesBox.checked = false;
-    if (copySourcesLabel) copySourcesLabel.hidden = !hasSources;
+{{template "slot/session_copy_reset" .}}
 
     if (pdFlash) pdFlash.innerHTML = '';
     postdecideDlg.showModal();
@@ -561,7 +368,7 @@
         }
 
         function pdCopyChecked(next) {
-          pdCopy('tags', function() { pdCopy('sources', next); });
+          pdCopy('tags', {{template "slot/session_copies" .}});
         }
 
         pdCopyChecked(function() {
@@ -640,17 +447,13 @@
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.defaultPrevented || document.querySelector('.chord-leader-hint')) return;
-    // preventDefault tells the global Escape handler this Esc is used.
-    if (compareDlg && compareDlg.open) {
-      if (e.key === 'Escape') { e.preventDefault(); compareDlg.close(); }
-      return;
-    }
+{{template "slot/session_keys" .}}
     if (document.querySelector('dialog[open]')) return;
     var btnIndex = -1;
     if (e.key >= '1' && e.key <= '6') btnIndex = parseInt(e.key, 10) - 1;
     else if (e.key === ' ') { btnIndex = 5; e.preventDefault(); }
     else if (e.key === 'w' || e.key === 'W') { flipSides(); return; }
-    else if (e.key === 'c' || e.key === 'C') { openCompare(); return; }
+{{template "slot/session_keys_more" .}}
     else if (e.key === 'Escape') { e.preventDefault(); window.location.href = '/relations'; return; }
     if (btnIndex < 0) return;
     if (btnIndex === 0) {

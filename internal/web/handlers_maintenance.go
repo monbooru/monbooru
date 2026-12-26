@@ -29,7 +29,7 @@ import (
 	"github.com/monbooru/moncore/webui"
 )
 
-func (s *Server) pruneMissingImagesPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) pruneMissingImagesPost(w http.ResponseWriter, r *http.Request) {
 	missing, err := coredb.QueryIDs(s.db().Read, `SELECT id FROM images WHERE is_missing = 1`)
 	if err != nil {
 		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
@@ -58,7 +58,7 @@ func (s *Server) pruneMissingImagesPost(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func (s *Server) pruneOrphanedThumbnailsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) pruneOrphanedThumbnailsPost(w http.ResponseWriter, r *http.Request) {
 	cx := s.active()
 	if cx == nil {
 		shell.WriteInlineFlash(w, "err", "No active gallery.")
@@ -78,7 +78,7 @@ func (s *Server) pruneOrphanedThumbnailsPost(w http.ResponseWriter, r *http.Requ
 // what is listed and scans again.
 const emptyFolderListCap = 2000
 
-func (s *Server) emptyFoldersScanPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) emptyFoldersScanPost(w http.ResponseWriter, r *http.Request) {
 	cx := s.active()
 	// Every outcome but the list clears the list slot, so an old list
 	// never stays under a new flash.
@@ -105,7 +105,7 @@ func (s *Server) emptyFoldersScanPost(w http.ResponseWriter, r *http.Request) {
 }
 
 // Holds a job slot so a concurrent move cannot lose a folder it just created.
-func (s *Server) emptyFoldersRemovePost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) emptyFoldersRemovePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -128,7 +128,7 @@ func (s *Server) emptyFoldersRemovePost(w http.ResponseWriter, r *http.Request) 
 	shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Removed %d empty folder%s%s.", removed, webui.Plural(removed, "", "s"), kept))
 }
 
-func (s *Server) recalcTagsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) recalcTagsPost(w http.ResponseWriter, r *http.Request) {
 	updated, err := s.tagSvc().RecalcCount()
 	if err != nil {
 		shell.WriteInlineFlash(w, "err", fmt.Sprintf("Recalc partially completed (%d updated): %s", updated, err.Error()))
@@ -137,7 +137,7 @@ func (s *Server) recalcTagsPost(w http.ResponseWriter, r *http.Request) {
 	shell.WriteInlineFlash(w, "ok", fmt.Sprintf("Recalculated %d tag count%s.", updated, webui.Plural(int(updated), "", "s")))
 }
 
-func (s *Server) unusedTagsGet(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) unusedTagsGet(w http.ResponseWriter, r *http.Request) {
 	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/settings#maintenance", http.StatusSeeOther)
 		return
@@ -150,7 +150,7 @@ func (s *Server) unusedTagsGet(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "partials/unused_tags.html", data)
 }
 
-func (s *Server) unusedTagsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) unusedTagsPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -171,7 +171,7 @@ func (s *Server) unusedTagsPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) resetTagsGet(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) resetTagsGet(w http.ResponseWriter, r *http.Request) {
 	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/settings#maintenance", http.StatusSeeOther)
 		return
@@ -184,7 +184,7 @@ func (s *Server) resetTagsGet(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "partials/reset_tags.html", data)
 }
 
-func (s *Server) resetTagsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) resetTagsPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -216,7 +216,7 @@ func (s *Server) resetTagsPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) tagCategoryConflictsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) tagCategoryConflictsPost(w http.ResponseWriter, r *http.Request) {
 	n, err := s.tagSvc().ConflictsCount()
 	if err != nil {
 		shell.WriteInlineFlash(w, "err", "Error: "+err.Error())
@@ -246,7 +246,7 @@ func (s *Server) tagCategoryConflictsPost(w http.ResponseWriter, r *http.Request
 		n, webui.Plural(n, "", "s"), more)
 }
 
-func (s *Server) findFoldedDuplicatesPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) findFoldedDuplicatesPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -260,7 +260,7 @@ func (s *Server) findFoldedDuplicatesPost(w http.ResponseWriter, r *http.Request
 	})
 }
 
-func (s *Server) removeDuplicatesPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeDuplicatesPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -571,7 +571,7 @@ func (s *Server) removeMetaTagsPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) vacuumDBPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) vacuumDBPost(w http.ResponseWriter, r *http.Request) {
 	s.goJob(w, jobs.JobTypeVacuum, "Vacuum started.", func(context.Context) {
 		cx := s.active()
 		beforeSize := dbFileSize(cx.DBPath)

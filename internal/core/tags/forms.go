@@ -3,6 +3,7 @@ package tags
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -45,6 +46,30 @@ func SplitForm(database *db.DB, form string) (Form, error) {
 		return Form{Name: name, Namespace: prefix}, nil
 	}
 	return Form{Name: name}, nil
+}
+
+// ResolveCategoryTag splits a pushed name into its category and bare name.
+// An unknown prefix keeps the whole name in general, so names like
+// "nier:automata" or ":3" round-trip.
+func ResolveCategoryTag(database *db.DB, input string) (int64, string, error) {
+	f, err := SplitForm(database, input)
+	if err != nil {
+		return 0, "", err
+	}
+	if f.CategoryID != 0 {
+		if f.Name == "" {
+			return 0, "", ErrEmptyFormName
+		}
+		return f.CategoryID, f.Name, nil
+	}
+	catID, ok, err := CategoryIDByName(database, "general")
+	if err != nil {
+		return 0, "", err
+	}
+	if !ok {
+		return 0, "", fmt.Errorf("unknown category %q", "general")
+	}
+	return catID, f.Name, nil
 }
 
 // ParseForm reads a prefix that names no category as part of a general

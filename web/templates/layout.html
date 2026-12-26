@@ -10,14 +10,14 @@
       {{end}}{{end}}
 
 {{define "slot/nav_notices"}}
-      {{template "link/notice" .PairNotice}}
-      {{template "link/auto_notice" .AutoPairNotice}}{{end}}
+      {{template "link/notice" .Extra.PairNotice}}
+      {{template "link/auto_notice" .Extra.AutoPairNotice}}{{end}}
 
 {{define "slot/topbar_right"}}<div id="job-status"
            hx-get="/internal/job/status"
            hx-trigger="load, every 2s"
            hx-swap="outerHTML"
-           hx-vals='{"pair":"{{.PairNotice.Key}}{{.AutoPairNotice.Key}}","states":"{{.FooterStates.Key}}"}'></div>
+           hx-vals='{"pair":"{{.Extra.PairNotice.Key}}{{.Extra.AutoPairNotice.Key}}","states":"{{.FooterStates.Key}}"}'></div>
       {{if not .Degraded}}
       <form id="sync-form" hx-post="/internal/sync" hx-swap="none"
             hx-on:htmx:before-request="document.getElementById('job-status').innerHTML='<span class=&quot;st-running&quot;>syncing…</span>'"
@@ -40,7 +40,6 @@
 
 {{define "footer_version"}}<span id="footer-version"{{if .OOB}} hx-swap-oob="true"{{end}} title="page loaded in {{pageLoadMs .D.RequestStart}} ms">{{template "shell/version_link" .D}}</span>{{end}}
 
-{{define "footer_hidden"}}<span id="footer-hidden" class="footer-hidden"{{if .OOB}} hx-swap-oob="true"{{end}}>{{with .N}}<span class="footer-sep-strong">::</span><span class="footer-hidden-n">{{.}} hidden<span class="footer-wide"> {{plural . "image" "images"}} in the current search</span></span>{{end}}</span>{{end}}
 
 {{define "footer_counts"}}<span id="footer-count-images" hx-swap-oob="true">{{.VisibleCount}} img</span>
 <span id="footer-count-tags" hx-swap-oob="true">{{.TagCount}} tags</span>
@@ -62,14 +61,11 @@
       <span id="footer-count-collections">{{.CollectionsCount}} collections</span>
       </span>
       {{if .Degraded}}<span class="footer-sep">·</span><span class="footer-degraded">degraded</span>{{end}}
-      <span class="footer-sep-strong">::</span>
-      <span class="footer-rating-label footer-wide">show up to:</span>
-      {{$active := .ActiveRating}}{{range $i, $lv := .RatingLevels}}{{if $i}}<span class="footer-sep">·</span>{{end}}{{$title := printf "Hide images rated above %s (this browser only)" $lv.Label}}{{if eq $lv.Value "explicit"}}{{$title = "Show every rating (this browser only)"}}{{end}}{{if eq $lv.Value $active}}<span class="footer-rating-active" title="{{$title}}">[{{$lv.Label}}]</span>{{else}}<form hx-post="/internal/rating-ceiling?level={{$lv.Value}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){clearSelection();window.location.reload()}" style="display:inline"><button type="submit" class="footer-rating-link" title="{{$title}}">{{$lv.Label}}</button></form>{{end}}{{end}}
-      {{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" false}}
+{{template "slot/footer_left_end" .}}
     {{end}}
 
 {{define "slot/footer_right"}}
-      {{template "footer_plugins" .FooterStates}}{{template "link/light" .MonloaderLight}}<span class="footer-peer-sep"> · </span><span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{end}}
+      {{template "footer_plugins" .FooterStates}}{{template "slot/footer_peer" .}}<span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{end}}
 
 {{define "slot/keys"}}<li data-when="#search-input, #sidebar-inner input[name=&#34;q&#34;]"><kbd>s</kbd><kbd>/</kbd><span>Focus search</span></li>
           <li><kbd>b</kbd><span>Show / hide sidebar</span></li>
@@ -84,7 +80,7 @@
 
 {{define "slot/keys_end"}}
           <li data-when="form[hx-post=&#34;/internal/sync&#34;]"><kbd>Y</kbd><span>Sync gallery</span></li>
-          <li><kbd>,</kbd><kbd>.</kbd><span>Rating ceiling switch</span></li>
+{{template "slot/keys_rating" .}}
           <li data-when="#gallery-switch-dialog"><kbd>\</kbd><span>Switch gallery</span></li>
           <li data-when=".pagination"><kbd>[</kbd><kbd>]</kbd><span>Previous / next page</span></li>
           <li data-when=".pagination"><kbd>G</kbd><span>Last page</span></li>
@@ -104,7 +100,7 @@
           <li><kbd>Home</kbd><kbd>End</kbd><span>First / last visible</span></li>
           <li><kbd>F</kbd><span>Toggle favorites filter</span></li>
           <li><kbd>R</kbd><span>Random sort</span></li>
-          <li data-when="#viewer-btn"><kbd>v</kbd><span>View, play as a slideshow</span></li>
+{{template "slot/shortcuts_gallery" .}}
           <li><kbd>O</kbd><span>Cycle sort</span></li>
           <li><kbd>D</kbd><span>Flip direction</span></li>
           <li data-when="#thumb-size-ramp"><kbd>-</kbd><kbd>=</kbd><span>Thumbnail size</span></li>
@@ -119,16 +115,16 @@
         <ul>
           <li data-when="#batch-bar.visible"><kbd>a</kbd><span>Add tags</span></li>
           <li data-when="#batch-bar.visible"><kbd>r</kbd><span>Remove tags</span></li>
-          <li data-when="#batch-bar.visible .btn-autotag:not([disabled])"><kbd>t</kbd><span>Auto-tag</span></li>
+{{template "slot/shortcuts_selection" .}}
           <li data-when="#batch-bar.visible"><kbd>m</kbd><span>Rename / move</span></li>
           <li data-when="#batch-bar.visible"><kbd>i</kbd><span>Toggle archive</span></li>
           <li data-when="#batch-bar.visible"><kbd>f</kbd><span>Toggle favorite</span></li>
           <li data-when="#batch-bar.visible"><kbd>c</kbd><span>Set collection</span></li>
-          <li data-when="#batch-bar.visible"><kbd>S</kbd><span>Add a source</span></li>
+{{template "slot/shortcuts_selection_sources" .}}
           <li data-when="#batch-bar.visible"><kbd>d</kbd><span>Download as a zip</span></li>
           <li data-when="#batch-bar.visible #batch-transfer"><kbd>T</kbd><span>Transfer</span></li>
           <li data-when="#batch-invert"><kbd>I</kbd><span>Invert</span></li>
-          <li data-when="#batch-bar.visible .peer-accent:not([disabled])"><kbd>L</kbd><span>Find tags (monloader)</span></li>
+{{template "slot/shortcuts_selection_lookup" .}}
           <li data-when="#batch-bar.visible"><kbd>Delete</kbd><span>Delete</span></li>
           <li><kbd>Shift</kbd>+<kbd>click</kbd><span>Extend the selection</span></li>
           <li><kbd>Esc</kbd><span>Clear selection</span></li>
@@ -145,48 +141,22 @@
           <li data-when=".tag-mode-toggle"><kbd>B</kbd><span>Group tags by...</span></li>
           <li><kbd>a</kbd><span>Focus tag input</span></li>
           <li><kbd>r</kbd><span>Tag-focus mode</span></li>
-          <li data-when=".btn-autotag:not([disabled])"><kbd>t</kbd><span>Auto-tag dialog</span></li>
+{{template "slot/shortcuts_detail" .}}
           <li><kbd>f</kbd><kbd>i</kbd><span>Toggle fav / inbox</span></li>
           <li><kbd>m</kbd><span>Rename / move dialog</span></li>
           <li><kbd>Delete</kbd><span>Delete image</span></li>
-          <li data-when=".detail-video"><kbd>Space</kbd><span>Play / pause</span></li>
-          <li><kbd>e</kbd><kbd>s</kbd><span>Edit Source</span></li>
+{{template "slot/shortcuts_detail_media" .}}
           <li><kbd>e</kbd><kbd>c</kbd><span>Add to collection</span></li>
           <li><kbd>e</kbd><kbd>n</kbd><span>Edit Note</span></li>
-          <li data-when=".btn-add-annotation"><kbd>e</kbd><kbd>a</kbd><span>Add annotation</span></li>
+{{template "slot/shortcuts_detail_notes" .}}
           <li data-when="[data-relations-add]"><kbd>e</kbd><kbd>r</kbd><span>Add a relation</span></li>
           <li data-when="#remove-tags-btn"><kbd>e</kbd><kbd>t</kbd><span>Remove tags</span></li>
           <li data-when="#transfer-image-btn"><kbd>e</kbd><kbd>g</kbd><span>Transfer gallery</span></li>
           <li data-when=".btn-edit-collection"><kbd>e</kbd><kbd>1-9</kbd><span>Edit Nth collection</span></li>
-          <li data-when=".add-tag-form .btn-hash-lookup:not([disabled])"><kbd>L</kbd><span>Lookup online boorus</span></li>
-          <li data-when=".btn-manga-action.btn-read"><kbd>R</kbd><span>Open in reader</span></li>
-          <li data-when=".btn-manga-action.btn-pages"><kbd>P</kbd><span>See all pages</span></li>
-          <li data-when=".btn-manga-action.btn-generate-collection"><kbd>C</kbd><span>Generate collection</span></li>
-          <li data-when="#viewer-btn"><kbd>v</kbd><span>View, play the search from here</span></li>
+{{template "slot/shortcuts_detail_end" .}}
         </ul>
       </section>
-      <section data-surface="viewer">
-        <h4>Viewer</h4>
-        <ul>
-          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Previous / next</span></li>
-          <li><kbd>Home</kbd><kbd>End</kbd><span>First / last</span></li>
-          <li><kbd>Wheel</kbd><kbd>+</kbd><kbd>-</kbd><span>Zoom</span></li>
-          <li><kbd>Drag</kbd><span>Pan</span></li>
-          <li><kbd>0</kbd><kbd>1</kbd><kbd>Double click</kbd><span>Fit / 1:1</span></li>
-          <li><kbd>s</kbd><span>Start / stop the slideshow</span></li>
-          <li><kbd>Space</kbd><span>Play / pause video or slideshow</span></li>
-          <li><kbd>r</kbd><span>Restart video</span></li>
-          <li><kbd>Shift</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Video back / forward 10 s</span></li>
-          <li><kbd>l</kbd><span>Loop videos</span></li>
-          <li><kbd>m</kbd><span>Sound on / off</span></li>
-          <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><span>Volume</span></li>
-          <li><kbd>f</kbd><span>Fullscreen</span></li>
-          <li><kbd>b</kbd><span>Show / hide the bar</span></li>
-          <li data-when="#viewer-dialog .viewer-variant"><kbd>u</kbd><span>Plugin's copy / the image</span></li>
-          <li data-when="#viewer-dialog .plugin-btn:not(:disabled)"><kbd>x</kbd><kbd>1-9</kbd><span>Run Nth plugin</span></li>
-          <li><kbd>Esc</kbd><kbd>Click outside</kbd><span>Close</span></li>
-        </ul>
-      </section>
+{{template "slot/shortcuts_viewer" .}}
       <section data-surface="tags">
         <h4>Tags page</h4>
         <ul>
@@ -203,7 +173,7 @@
           <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-merge-folded"><kbd>t</kbd><kbd>f</kbd><span>Merge old spellings</span></li>
           <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-distinct"><kbd>t</kbd><kbd>d</kbd><span>Mark distinct</span></li>
           <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-undistinct"><kbd>t</kbd><kbd>d</kbd><span>Unmark distinct</span></li>
-          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-ptr:not([disabled])"><kbd>t</kbd><kbd>p</kbd><span>Find aliases (PTR)</span></li>
+{{template "slot/shortcuts_tags" .}}
           <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-delete"><kbd>Delete</kbd><span>Delete selected</span></li>
         </ul>
       </section>
@@ -228,32 +198,7 @@
       </section>{{end}}
 
 {{define "slot/shortcuts_end"}}
-      <section data-surface="reader">
-        <h4>Manga reader</h4>
-        <ul>
-          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>h</kbd><kbd>l</kbd><kbd>Space</kbd><span>Previous / next page</span></li>
-          <li><kbd>Home</kbd><kbd>End</kbd><span>First / last page</span></li>
-          <li><kbd>p</kbd><span>Jump to page</span></li>
-          <li><kbd>P</kbd><span>See all pages</span></li>
-          <li><kbd>o</kbd><span>Open page in new tab</span></li>
-          <li><kbd>e</kbd><span>Extract page as image</span></li>
-          <li><kbd>Wheel</kbd><kbd>+</kbd><kbd>-</kbd><span>Zoom</span></li>
-          <li><kbd>Drag</kbd><span>Pan</span></li>
-          <li><kbd>0</kbd><kbd>1</kbd><kbd>Double click</kbd><span>Fit / 1:1</span></li>
-          <li><kbd>b</kbd><span>Show / hide the bar</span></li>
-          <li><kbd>Esc</kbd><kbd>Backspace</kbd><span>Back</span></li>
-        </ul>
-      </section>
-      <section data-surface="pages">
-        <h4>Archive pages grid</h4>
-        <ul>
-          <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Move grid cursor</span></li>
-          <li><kbd>Enter</kbd><kbd>o</kbd><span>Open in the reader</span></li>
-          <li><kbd>R</kbd><span>Read from page 1</span></li>
-          <li><kbd>Home</kbd><kbd>End</kbd><span>First / last cell</span></li>
-          <li><kbd>Esc</kbd><kbd>Backspace</kbd><span>Back to detail</span></li>
-        </ul>
-      </section>
+{{template "slot/shortcuts_reader" .}}
       <section data-surface="relations">
         <h4>Relations session</h4>
         <ul>
@@ -264,7 +209,7 @@
           <li><kbd>5</kbd><span>Not related</span></li>
           <li><kbd>6</kbd><kbd>Space</kbd><span>Skip</span></li>
           <li><kbd>W</kbd><span>Swap sides</span></li>
-          <li><kbd>C</kbd><span>Open compare slider</span></li>
+{{template "slot/shortcuts_relations" .}}
           <li><kbd>Esc</kbd><span>Back to Relations</span></li>
         </ul>
       </section>{{end}}

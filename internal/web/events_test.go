@@ -18,14 +18,14 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
-	"github.com/monbooru/monwire/plugin"
 )
 
 func allEvents(t *testing.T, cx *gallery.Gallery) {
 	t.Helper()
-	if err := cx.DB.SetEventTypes(plugin.Events); err != nil {
+	if err := cx.DB.SetEventTypes(plugins.Host().Events); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, cx.DB.Write, `DELETE FROM events`)
@@ -416,7 +416,7 @@ func TestEventsRoute_AGapIsGone(t *testing.T) {
 		t.Errorf("log_id after an import = %q, was %q", after.LogID, page.LogID)
 	}
 	fresh := srv.get("default")
-	if n := countRows(t, fresh.DB, "event_types_on"); n != len(plugin.Events) {
+	if n := countRows(t, fresh.DB, "event_types_on"); n != len(plugins.Host().Events) {
 		t.Errorf("%d types on after the import, want all", n)
 	}
 	if n := countRows(t, fresh.DB, "events"); n != 0 {
@@ -456,8 +456,8 @@ func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 	if err := srv.renameGallery("second", "third"); err != nil {
 		t.Fatal(err)
 	}
-	if a, b := on("default"), on("third"); a != len(plugin.Events) || b != a {
-		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugin.Events))
+	if a, b := on("default"), on("third"); a != len(plugins.Host().Events) || b != a {
+		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugins.Host().Events))
 	}
 	today := time.Now().Format(time.DateOnly)
 	if got := srv.cfgSnapshot().API.EventsRead; got != today {
@@ -502,7 +502,7 @@ func TestAPluginsReadLogsNoOtherType(t *testing.T) {
 func TestAPluginReadsTheTypesItWasApprovedForAlone(t *testing.T) {
 	srv := newTestServer(t)
 	if err := srv.WithConfig(func(c *config.Config) error {
-		c.Plugins = []config.PluginConfig{{Name: "upscale", Contract: 2, Manifest: `{"contract":2,"grants":["read"],"events":["image.added"]}`}}
+		c.Plugins = []plugins.PluginConfig{{Name: "upscale", Contract: 2, Manifest: `{"contract":2,"grants":["read"],"events":["image.added"]}`}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

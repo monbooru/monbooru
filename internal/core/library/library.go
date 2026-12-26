@@ -18,7 +18,8 @@ import (
 	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
-// App is every part an app adds to the core. DB (its Name and RatingRank),
+// App is every part an app adds to the core. DB (its Name, RatingRank and
+// EventTypes),
 // FileTypes, Medium and Document.CopyProvenance are required; the rest is
 // optional, as each part's own type says: ImageRow, Extension (nil keeps
 // nothing per gallery), the rest of Document, KeyWords and KeyOrder (the
@@ -47,6 +48,7 @@ func Wire(a App) {
 	for name, absent := range map[string]bool{
 		"DB.Name":                 a.DB.Name == "",
 		"DB.RatingRank":           a.DB.RatingRank == nil,
+		"DB.EventTypes":           a.DB.EventTypes == db.EventTypes{},
 		"FileTypes":               len(a.FileTypes) == 0,
 		"Medium":                  a.Medium == nil,
 		"Document.CopyProvenance": a.Document.CopyProvenance == nil,

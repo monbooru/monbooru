@@ -23,8 +23,8 @@ import (
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/markup"
 )
 
 func TestDetailPage_NamesTheRefusedPreview(t *testing.T) {

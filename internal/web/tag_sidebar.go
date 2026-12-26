@@ -104,7 +104,7 @@ func (p viewPref) resolve(w http.ResponseWriter, r *http.Request, param string) 
 	return mode
 }
 
-func (s *Server) buildTagSidebar(imageID int64, mode, impliedMode string, imageTags []tags.ImageTag) tagSidebar {
+func (s *Library[C]) buildTagSidebar(imageID int64, mode, impliedMode string, imageTags []tags.ImageTag) tagSidebar {
 	sb := tagSidebar{ImageID: imageID, Mode: mode, Implied: impliedMode}
 	if len(imageTags) == 0 {
 		return sb
@@ -388,7 +388,7 @@ func sortForDisplay(list []tags.ImageTag) {
 	})
 }
 
-func (s *Server) aliasNames(imageTags []tags.ImageTag) map[int64]string {
+func (s *Library[C]) aliasNames(imageTags []tags.ImageTag) map[int64]string {
 	ids := make([]int64, 0, len(imageTags))
 	for _, t := range imageTags {
 		if !t.IsImplied {
@@ -415,7 +415,7 @@ func (s *Server) aliasNames(imageTags []tags.ImageTag) map[int64]string {
 	return out
 }
 
-func (s *Server) impliedUnder(imageTags []tags.ImageTag) map[int64][]int64 {
+func (s *Library[C]) impliedUnder(imageTags []tags.ImageTag) map[int64][]int64 {
 	onImage := make(map[int64]bool, len(imageTags))
 	ids := make([]int64, 0, len(imageTags))
 	for _, t := range imageTags {

@@ -10,8 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire/plugin"
@@ -73,7 +74,7 @@ func readEventsCall(r *http.Request) (eventsCall, error) {
 		if t = strings.TrimSpace(t); t == "" {
 			continue
 		}
-		if !slices.Contains(plugin.Events, t) {
+		if !slices.Contains(plugin.Monbooru.Events, t) {
 			return c, fmt.Errorf("unknown event type %q", t)
 		}
 		c.Types = append(c.Types, t)
@@ -118,7 +119,7 @@ func (h *Handler) lookAtEvents(r *http.Request, c eventsCall) (page db.EventPage
 	if h.lock != nil {
 		defer h.lock()()
 	}
-	g, ok := h.resolver(c.gallery)
+	g, ok := h.Resolver(c.gallery)
 	if !ok {
 		return page, false, nil
 	}
@@ -132,7 +133,7 @@ func eventsGone(w http.ResponseWriter, page db.EventPage, msg string) {
 
 func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	c, err := readEventsCall(r)
-	if badRequest(w, err) {
+	if api.BadRequest(w, err) {
 		return
 	}
 	if plugins.Contract2(apitoken.Of(r)) {
@@ -174,7 +175,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 			eventsGone(w, page, "the gallery closed")
 			return
 		case err != nil:
-			serverError(w, err)
+			api.ServerError(w, err)
 			return
 		case c.logID != "" && c.logID != page.LogID:
 			eventsGone(w, page, "this is another log; rescan, then read on from oldest")

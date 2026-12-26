@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/pair"
-
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -221,7 +221,7 @@ func TestPairingCardSaysAReadOnlyOpenButtonActsWithTheSessionUnlessManaged(t *te
 			if tc.managed {
 				installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "")
 			}
-			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", Source: tc.source, Scopes: tc.scopes}, Buttons: tc.buttons}); !ok {
+			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", Source: tc.source, Scopes: tc.scopes}, Extra: plugins.OfferKept{Buttons: tc.buttons}}); !ok {
 				t.Fatal("pending request not queued")
 			}
 			card := httptest.NewRecorder()
@@ -248,7 +248,7 @@ func TestPairingCardSaysAContract2OfferWithPagesAndNoWriteActsWithTheSession(t *
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{monwire.ScopeRead}}, Manifest: tc.manifest}); !ok {
+			if _, ok := srv.answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "leftout", Source: "192.168.1.20", Scopes: []string{monwire.ScopeRead}}, Extra: plugins.OfferKept{Manifest: tc.manifest}}); !ok {
 				t.Fatal("pending request not queued")
 			}
 			card := httptest.NewRecorder()

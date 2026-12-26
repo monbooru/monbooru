@@ -6,7 +6,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/pair"
 )
@@ -14,7 +15,7 @@ import (
 func TestANameThatIsAnothersButForTheCaseIsRefused(t *testing.T) {
 	srv := pluginServer(t)
 	if err := srv.WithConfig(func(c *config.Config) error {
-		c.Plugins = []config.PluginConfig{{Name: "Quality", Contract: 2, Manifest: `{"contract":2}`}}
+		c.Plugins = []plugins.PluginConfig{{Name: "Quality", Contract: 2, Manifest: `{"contract":2}`}}
 		c.Auth.Tokens = append(c.Auth.Tokens, apitoken.Token{ID: "n", Name: "Notes (paired)", Paired: "Notes"})
 		return nil
 	}); err != nil {

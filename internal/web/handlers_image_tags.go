@@ -25,7 +25,7 @@ type catTag struct {
 	raw   string
 }
 
-func (s *Server) parseTagInput(tagInput string) ([]catTag, []string, string) {
+func (s *Library[C]) parseTagInput(tagInput string) ([]catTag, []string, string) {
 	tokens, err := splitTagTokens(tagInput)
 	if err != nil {
 		return nil, nil, err.Error()
@@ -107,7 +107,7 @@ func splitTagTokens(s string) ([]string, error) {
 	return tokens, nil
 }
 
-func (s *Server) addTagToImage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) addTagToImage(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -237,12 +237,12 @@ func (s *Server) addTagToImage(w http.ResponseWriter, r *http.Request) {
 	s.renderTagList(w, r, id, addErrMsg, addWarnMsg, addOkMsg, input, rejectedRows)
 }
 
-func (s *Server) renderTagListWithSidebar(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string) {
+func (s *Library[C]) renderTagListWithSidebar(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string) {
 	s.renderTagList(w, r, id, errMsg, warnMsg, okMsg, input, nil)
 }
 
 // A non-nil input replaces the add box's text; nil leaves it as typed.
-func (s *Server) renderTagList(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string, rejectedRows []*tags.Tag) {
+func (s *Library[C]) renderTagList(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string, rejectedRows []*tags.Tag) {
 	folderPath, imageTags, _ := s.tagSvc().GetImageTags(id)
 	tagMode := tagModePref.resolve(w, r, "tagmode")
 	impliedMode := impliedModePref.resolve(w, r, "implied")
@@ -312,14 +312,14 @@ func trimmedValues(raw []string) []string {
 	return out
 }
 
-func (s *Server) removeAutoTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeAutoTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
 	names := trimmedValues(r.URL.Query()["taggers"])
 	s.removeImageTagsHandler(w, r, func(id int64) (int, error) {
 		return s.tagSvc().RemoveAutoTagsFromImage(id, names)
 	})
 }
 
-func (s *Server) removeSourceTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeSourceTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
 	names := trimmedValues(r.URL.Query()["sources"])
 	stale := r.URL.Query().Get("stale")
 	if stale != "0" && stale != "1" {
@@ -330,7 +330,7 @@ func (s *Server) removeSourceTagsFromImageHandler(w http.ResponseWriter, r *http
 	})
 }
 
-func (s *Server) removeCategoryTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeCategoryTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
 	category := strings.TrimSpace(r.URL.Query().Get("cat"))
 	s.removeImageTagsHandler(w, r, func(id int64) (int, error) {
 		if category == "" {
@@ -340,7 +340,7 @@ func (s *Server) removeCategoryTagsFromImageHandler(w http.ResponseWriter, r *ht
 	})
 }
 
-func (s *Server) dropSourceContributionHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) dropSourceContributionHandler(w http.ResponseWriter, r *http.Request) {
 	source := strings.TrimSpace(r.URL.Query().Get("source"))
 	tagIDs := parseIDList(r.URL.Query()["tag"])
 	s.removeImageTagsWithMsg(w, r, func(id int64) (string, error) {
@@ -366,11 +366,11 @@ func droppedSourceMsg(source string, covered, removed int) string {
 	}
 }
 
-func (s *Server) removeUserTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeUserTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
 	s.removeImageTagsHandler(w, r, s.tagSvc().RemoveUserTagsFromImage)
 }
 
-func (s *Server) removeAllTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeAllTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
 	s.removeImageTagsHandler(w, r, func(id int64) (int, error) {
 		var n int
 		if err := s.db().Read.QueryRow(`SELECT COUNT(*) FROM image_tags WHERE image_id = ?`, id).Scan(&n); err != nil {
@@ -380,7 +380,7 @@ func (s *Server) removeAllTagsFromImageHandler(w http.ResponseWriter, r *http.Re
 	})
 }
 
-func (s *Server) removeStaleTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeStaleTagsFromImageHandler(w http.ResponseWriter, r *http.Request) {
 	s.removeImageTagsHandler(w, r, s.tagSvc().RemoveStaleTagsFromImage)
 }
 
@@ -391,14 +391,14 @@ func removedTagsMsg(removed int) string {
 	return fmt.Sprintf("removed %d tag%s", removed, webui.Plural(removed, "", "s"))
 }
 
-func (s *Server) removeImageTagsHandler(w http.ResponseWriter, r *http.Request, remove func(int64) (int, error)) {
+func (s *Library[C]) removeImageTagsHandler(w http.ResponseWriter, r *http.Request, remove func(int64) (int, error)) {
 	s.removeImageTagsWithMsg(w, r, func(id int64) (string, error) {
 		removed, err := remove(id)
 		return removedTagsMsg(removed), err
 	})
 }
 
-func (s *Server) removeImageTagsWithMsg(w http.ResponseWriter, r *http.Request, remove func(int64) (string, error)) {
+func (s *Library[C]) removeImageTagsWithMsg(w http.ResponseWriter, r *http.Request, remove func(int64) (string, error)) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -414,7 +414,7 @@ func (s *Server) removeImageTagsWithMsg(w http.ResponseWriter, r *http.Request, 
 	s.renderTagListWithSidebar(w, r, id, "", "", msg, nil)
 }
 
-func (s *Server) removeTagFromImage(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeTagFromImage(w http.ResponseWriter, r *http.Request) {
 	tagID, ok := shell.PathInt64(w, r, "tagID")
 	if !ok {
 		return
@@ -447,7 +447,7 @@ func (s *Server) removeTagFromImage(w http.ResponseWriter, r *http.Request) {
 }
 
 // Always category-qualified: a miss is usually a wrong category.
-func (s *Server) tagTokenLabel(ct catTag) string {
+func (s *Library[C]) tagTokenLabel(ct catTag) string {
 	categories, err := tags.CategoryIDsByName(s.db().Read)
 	if err != nil {
 		return ct.name
@@ -481,7 +481,7 @@ func tagCategoryStatus(err error) int {
 	return http.StatusInternalServerError
 }
 
-func (s *Server) changeTagCategory(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) changeTagCategory(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -540,7 +540,7 @@ func (s *Server) changeTagCategory(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/tags", http.StatusSeeOther)
 }
 
-func (s *Server) getImageTagsHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) getImageTagsHandler(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return

@@ -2,20 +2,18 @@ package web
 
 import (
 	"cmp"
+	"html/template"
 	"net"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
-	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/install"
 	"github.com/monbooru/monwire/pair"
 	"github.com/monbooru/monwire/plugin"
@@ -75,7 +73,7 @@ func (s *Server) pluginRows() []pluginRowView {
 			Installed: p.Installed,
 			Enabled:   p.Enabled,
 			Refused:   p.Refused,
-			Withdrawn: (p.Installed || s.pairedWith(p.Name)) && s.signed.Withdraws("plugins", p.Name),
+			Withdrawn: (p.Installed || s.pairedWith(p.Name)) && s.host.Withdrawn(p.Name),
 			V2:        s.contract2Row(p),
 		}
 		if f, ok := s.peers.Exit(p.Name); ok {
@@ -116,8 +114,12 @@ func (s *Server) pluginRows() []pluginRowView {
 
 	// Rendered even unpaired: its api url is an override an operator may
 	// set before pairing.
-	rows := make([]pluginRowView, 0, len(managed)+len(paired)+1)
-	rows = append(rows, s.monloaderRow())
+	rows := make([]pluginRowView, 0, len(managed)+len(paired)+len(s.host.Kinds))
+	for _, k := range s.host.Kinds {
+		if k.Row != nil {
+			rows = append(rows, k.Row())
+		}
+	}
 	rows = append(rows, managed...)
 	rows = append(rows, paired...)
 	for _, req := range s.answer.Pairs.ListApproved() {
@@ -128,45 +130,6 @@ func (s *Server) pluginRows() []pluginRowView {
 		}
 	}
 	return rows
-}
-
-func (s *Server) monloaderRow() pluginRowView {
-	ml := s.ml.Status()
-	s.cfgMu.RLock()
-	apiURL, webURL := s.cfg.Monloader.APIURL, s.cfg.Server.MonloaderURL
-	apiPinned, webPinned := s.cfg.EnvPinned("monloader.api_url"), s.cfg.EnvPinned("server.monloader_url")
-	paused, allow := s.cfg.Monloader.Paused, s.cfg.Monloader.AllowInstall
-	s.cfgMu.RUnlock()
-	name, scopes := s.pairedTokenInfo(monloader.App)
-	paired, offered := s.pairedWith(monloader.App), allow || s.monloaderHasRegistry()
-	summary := append([]string{"addresses"}, peerSummary(scopes, 0)...)
-	if paired && offered {
-		installs := "installs off"
-		if allow {
-			installs = "installs on"
-		}
-		summary = append(summary, installs)
-	}
-	return pluginRowView{
-		Name:           monloader.App,
-		Version:        ml.Version,
-		Address:        s.ml.Base(),
-		Conn:           peerConn(paused, ml.Conn),
-		TokenName:      name,
-		Scopes:         scopes,
-		Paused:         paused,
-		Paired:         paired,
-		Companion:      true,
-		APIURL:         apiURL,
-		WebURL:         webURL,
-		WebURLHint:     "http://localhost:" + monwire.PortMonloader,
-		APIURLPinned:   apiPinned,
-		WebURLPinned:   webPinned,
-		AllowInstall:   allow,
-		InstallOffered: offered,
-		Description:    "Downloads from boorus and other sites, and finds tags for your images.",
-		Summary:        summary,
-	}
 }
 
 func peerSummary(scopes []string, buttons int) []string {
@@ -235,10 +198,13 @@ func (s *Server) rowsKey() string {
 	return key
 }
 
-func revokeOf(a link.Auto) link.Revoke {
+func (s *Server) revokeOf(a link.Auto) link.Revoke {
+	paired := a.App
 	if a.Label != "" {
-		return link.Revoke{URL: "/settings/workers/" + a.Label + "/remove", Target: "tagger-workers", Confirm: "Remove the worker " + a.Label + "?", OK: "Remove",
-			Danger: a.Label + " must pair again before monbooru can tag with it."}
+		paired = link.Key(a.App, a.Label)
+	}
+	if k := s.kindOf(paired); k != nil && k.Revoke != nil {
+		return k.Revoke(a)
 	}
 	return link.Revoke{URL: "/settings/plugins/" + a.App + "/remove", Target: "plugin-rows", Confirm: "Revoke the " + a.App + " pairing?", OK: "Revoke",
 		Danger: a.App + " must pair again before it can call monbooru."}
@@ -251,37 +217,41 @@ func (s *Server) pairViewData() link.Panel {
 	n.OOB = true
 	data := link.Panel{
 		ID: "plugin-pairing", Poll: "/internal/plugins/pairing", Toggle: "/settings/plugins/pair/window",
-		Hint:     "Approves monloader and workers automatically.",
+		Hint:     s.host.PairHint,
 		Requests: s.pendingOffers(),
 		Paired:   s.rowsKey(),
 		Notice:   &n,
 		PairKey:  n.Key(),
 	}
-	s.answer.Window.Fill(&data, revokeOf)
+	s.answer.Window.Fill(&data, s.revokeOf)
 	return data
 }
 
-// A worker's request waits in the Workers section, under its name;
-// the notice leads there when no other request waits.
+// A labeled request goes under its label. One of a kind with its own
+// section waits there; the notice leads there when no other request waits.
 func (s *Server) pairNotice() link.Notice {
 	n := link.Notice{Href: "/settings#plugins"}
-	workers := 0
+	aside, section := 0, ""
 	for _, req := range s.answer.Pairs.ListPending() {
 		name := req.App
-		if req.App == monwire.AppMonworker {
+		if req.Labeled {
 			name = req.Name()
-			workers++
+		}
+		if k := s.kindOf(req.Paired()); k != nil && k.Section != "" {
+			aside, section = aside+1, k.Section
 		}
 		n.Items = append(n.Items, link.Item{App: name, Source: req.Source, Version: req.Version, Repair: req.Repair, ExpiresAt: req.ExpiresAt()})
 	}
-	if workers > 0 && workers == len(n.Items) {
-		n.Href = "/settings#workers"
+	if aside > 0 && aside == len(n.Items) {
+		n.Href = section
 	}
 	return n
 }
 
 type pendingOffer struct {
 	link.Offer
+	Buttons     []plugin.Button
+	Warnings    []string
 	SessionNote bool
 	Asks        *plugins.Consent
 	About       string
@@ -294,34 +264,30 @@ type pendingOffer struct {
 // from loopback.
 func (s *Server) pendingOffers() link.Requests {
 	out := link.Requests{Route: "/settings/plugins/pair", Target: "plugin-pairing", Extra: "Buttons"}
-	pending := s.answer.Pairs.ListPending()
-	if len(pending) == 0 {
-		return out
-	}
-	managed, left := map[string]bool{}, map[string]bool{}
-	for _, p := range s.effectivePlugins() {
-		managed[p.Name] = p.Installed
-		left[p.Name] = p.Dir == "" && len(p.Settings) > 0 && !s.pairedWith(p.Name)
-	}
-	for _, req := range pending {
-		if req.App == monwire.AppMonworker {
-			continue
+	var managed, left map[string]bool
+	out.Rows = s.answer.Pending(func(req link.Offer) (template.HTML, bool) {
+		if k := s.kindOf(req.Paired()); k != nil && k.Section != "" {
+			return "", false
+		}
+		if managed == nil {
+			managed, left = map[string]bool{}, map[string]bool{}
+			for _, p := range s.effectivePlugins() {
+				managed[p.Name] = p.Installed
+				left[p.Name] = p.Dir == "" && len(p.Settings) > 0 && !s.pairedWith(p.Name)
+			}
 		}
 		ip := net.ParseIP(req.Source)
 		local := managed[req.App] && ip != nil && ip.IsLoopback()
-		offer := pendingOffer{Offer: req, SessionNote: req.OpenOutranksScopes() && !local}
-		if m, r := plugin.ParseJSON([]byte(req.Manifest)); req.Manifest != "" && r.Err() == nil {
+		offered := plugins.KeptOf(req)
+		offer := pendingOffer{Offer: req, Buttons: offered.Buttons, Warnings: offered.Warnings, SessionNote: plugins.OpenOutranksScopes(req) && !local}
+		if m, r := plugins.Host().ParseJSON([]byte(offered.Manifest)); offered.Manifest != "" && r.Err() == nil {
 			asks := plugins.ConsentFor(m)
 			offer.Asks, offer.About, out.Extra = &asks, m.Description, "Asks for"
 			offer.Left = left[req.App]
 			offer.SessionNote = plugins.AsksOf(m).Pages && !slices.Contains(m.Grants, plugin.GrantWrite) && !local
 		}
-		out.Rows = append(out.Rows, link.Row{
-			ID: req.ID, App: req.App, Version: req.Version, Source: req.Source, Scopes: req.Scopes,
-			Repair: req.Repair, ExpiresAt: req.ExpiresAt(),
-			Cell: s.RenderHTML("pair_buttons_cell", offer),
-		})
-	}
+		return s.RenderHTML("pair_buttons_cell", offer), true
+	})
 	return out
 }
 
@@ -344,8 +310,8 @@ func (s *Server) pluginPairDeny(w http.ResponseWriter, r *http.Request) {
 	}
 	req, _ := s.answer.Pairs.Get(r.PathValue("id"))
 	s.answer.Pairs.SetState(r.PathValue("id"), pair.Denied)
-	if req.App == monwire.AppMonworker {
-		s.workerPairDecided(w, "ok", req.Name()+" denied.")
+	if k := s.kindOf(req.Paired()); k != nil && k.Decided != nil {
+		k.Decided(w, "ok", req.Name()+" denied.")
 		return
 	}
 	s.RenderTemplate(w, "link/panel", s.pairViewData())
@@ -377,11 +343,8 @@ func (s *Server) pluginPairRemove(w http.ResponseWriter, r *http.Request) {
 // error is a peer that could not be told, for the operator to clean up
 // there by hand.
 func (s *Server) removePeerPairing(r *http.Request, name string) (saveErr, notifyErr error) {
-	if name == monloader.App {
-		return s.teardownMonloaderPairing(r)
-	}
-	if worker, ok := peer.WorkerLabel(name); ok {
-		return s.teardownWorkerPairing(r, worker)
+	if k := s.kindOf(name); k != nil {
+		return k.Remove(r, name)
 	}
 	if s.ownsToken(name) {
 		logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
@@ -430,7 +393,7 @@ func (s *Server) pluginStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := s.effective(r.PathValue("name"))
-	if ok && p.Installed && s.signed.Withdraws("plugins", p.Name) {
+	if ok && p.Installed && s.host.Withdrawn(p.Name) {
 		s.renderPluginRows(w, r, false)
 		shell.WriteActionFlash(w, "err", p.Name+" is "+install.ReasonWithdrawn+".")
 		return
@@ -503,13 +466,17 @@ func (s *Server) renderPluginRows(w http.ResponseWriter, r *http.Request, oob bo
 		"Rows": s.pluginRows(),
 		"OOB":  oob,
 	})
-	s.renderScheduleOOB(w)
+	s.host.Redrawn(w)
 }
 
 func (s *Server) setPluginPaused(name string, paused bool) error {
 	defer s.pluginsChanged()
 	return s.WithConfig(func(c *config.Config) error {
-		peer.SetPaused(c, name, paused)
+		if k := s.kindOf(name); k != nil && k.Pause != nil {
+			k.Pause(c, paused)
+			return nil
+		}
+		plugins.SetPaused(c, name, paused)
 		return nil
 	})
 }
@@ -517,17 +484,29 @@ func (s *Server) setPluginPaused(name string, paused bool) error {
 func (s *Server) teardownPluginPairing(name string) (saveErr, notifyErr error) {
 	p, ok := s.plugin(name)
 	if !ok {
-		if err := s.removePairing(name); err != nil {
+		if err := s.removePluginPairing(name); err != nil {
 			logx.Errorf("pairing: remove %s failed: %v", name, err)
 			return err, nil
 		}
 		return nil, nil
 	}
-	// Read the address before removePairing drops the token it may live on.
+	// Read the address before removePluginPairing drops the token it may live on.
 	base, token := s.pluginAddress(p), p.PeerToken
-	if err := s.removePairing(name); err != nil {
+	if err := s.removePluginPairing(name); err != nil {
 		logx.Errorf("pairing: remove %s failed: %v", name, err)
 		return err, nil
 	}
 	return nil, s.peers.Teardown(name, base, token)
+}
+
+func (s *Server) removePluginPairing(name string) error {
+	err := s.WithConfig(func(c *config.Config) error {
+		s.revokePairing(c, name)
+		return nil
+	})
+	if err == nil {
+		s.pluginsChanged()
+		s.answer.Window.Forget(name)
+	}
+	return err
 }

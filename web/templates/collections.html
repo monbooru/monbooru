@@ -46,7 +46,7 @@
         <button type="button" class="btn-link-accent btn-rename-collection" data-name="{{.Name}}">[rename]</button>
         <button type="button" class="btn-link-accent btn-reorder-collection" data-name="{{.Name}}">[reorder]</button>
         <button type="button" class="btn-link-accent btn-dissolve-collection" data-name="{{.Name}}">[dissolve]</button>
-        <button type="button" class="btn-link-accent btn-generate-cbz" data-name="{{.Name}}" title="Pack this collection's images into a new .cbz item in the gallery">[generate cbz]</button>
+{{template "slot/collection_actions" .}}
         {{if .ID}}{{template "plugin_inline" dict "Plugins" $.Plugins "Scope" (printf "collection=%d" .ID) "Link" true}}{{end}}
         {{template "partials/collection_find_relations.html" (dict "Name" .Name "FindRelations" .FindRelations)}}
       </div>
@@ -369,18 +369,7 @@ function confirmDissolveCollection(btn) {
   }, 'Its images leave the collection. No image or file is deleted.', 'Dissolve');
 }
 
-function confirmGenerateCBZ(btn) {
-  var name = btn.dataset.name;
-  showConfirm('Generate a .cbz from "' + name + '"?', function() {
-    postForm('/collections/generate-cbz', {collection: name}, {
-      okStatus: 202,
-      flashId: 'collection-flash',
-      failMsg: 'Generation failed.',
-      catchMsg: 'Generation request failed.',
-      onOK: armGalleryReload
-    });
-  }, null, 'Generate cbz', null, false, 'Its images become the pages of a new manga.');
-}
+{{template "slot/collection_scripts" .}}
 
 // Delegated: htmx swaps #collections-page on filters and the live search.
 // A Back re-runs this script; stacked listeners would open a dialog twice.
@@ -391,8 +380,7 @@ if (!window.collectionsPageWired) {
     if (el) { openCollectionRename(el); return; }
     el = e.target.closest('.btn-reorder-collection');
     if (el) { openCollectionOrder(el); return; }
-    el = e.target.closest('.btn-generate-cbz');
-    if (el) { confirmGenerateCBZ(el); return; }
+{{template "slot/collection_routes" .}}
     el = e.target.closest('.btn-dissolve-collection');
     if (el) { confirmDissolveCollection(el); }
   });

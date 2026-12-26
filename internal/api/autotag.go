@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/tagger"
@@ -30,15 +31,15 @@ func (h *Handler) autotagImage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		TaggerName string `json:"tagger_name"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-		httpx.RefuseJSONBody(w, err, maxJSONBody)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, api.MaxJSONBody)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		httpx.RefuseJSONBody(w, err, api.MaxJSONBody)
 		return
 	}
 	h.startAutotag(w, g, strings.TrimSpace(body.TaggerName), []int64{id})
 }
 
 func (h *Handler) autotagImages(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
@@ -46,7 +47,7 @@ func (h *Handler) autotagImages(w http.ResponseWriter, r *http.Request) {
 		IDs        []int64 `json:"ids"`
 		TaggerName string  `json:"tagger_name"`
 	}
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	ids := slices.Compact(slices.Sorted(slices.Values(body.IDs)))
@@ -74,7 +75,7 @@ func (h *Handler) startAutotag(w http.ResponseWriter, g *gallery.Gallery, tagger
 		httpx.WriteError(w, http.StatusServiceUnavailable, "tagger_unavailable", "auto-tagging not available: "+tagger.UnavailableReason(cfg))
 		return
 	}
-	if badRequest(w, canAutotag(cfg, g.Name, taggerName)) {
+	if api.BadRequest(w, canAutotag(cfg, g.Name, taggerName)) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{
@@ -103,7 +104,7 @@ func (h *Handler) queueAutotag(gallery, taggerName string, ids ...int64) string 
 		return "autotag queued"
 	}
 	h.autotagDraining = true
-	started := h.jobs.Start(models.JobTypeAutotag) == nil
+	started := h.Jobs.Start(models.JobTypeAutotag) == nil
 	go h.drainAutotag(started)
 	if started {
 		return "autotag job started"
@@ -133,7 +134,7 @@ func (h *Handler) drainAutotag(started bool) {
 }
 
 func (h *Handler) awaitJobSlot() bool {
-	for h.jobs.Start(models.JobTypeAutotag) != nil {
+	for h.Jobs.Start(models.JobTypeAutotag) != nil {
 		select {
 		case <-h.done:
 			return false
@@ -143,7 +144,7 @@ func (h *Handler) awaitJobSlot() bool {
 	select {
 	case <-h.done:
 		// The shutdown's cancel may have run before this Start took the slot.
-		h.jobs.Finish(nil, true, "auto-tagging cancelled", "")
+		h.Jobs.Finish(nil, true, "auto-tagging cancelled", "")
 		return false
 	default:
 		return true
@@ -171,9 +172,9 @@ func (h *Handler) nextAutotagBatch() queuedBatch {
 func (h *Handler) runAutotagBatch(b queuedBatch) (cancelled bool) {
 	cfg := h.cfg()
 	fail := func(reason string) {
-		h.jobs.Fail(fmt.Sprintf("auto-tagging %d queued %s: %s", len(b.ids), webui.Plural(len(b.ids), "image", "images"), reason))
+		h.Jobs.Fail(fmt.Sprintf("auto-tagging %d queued %s: %s", len(b.ids), webui.Plural(len(b.ids), "image", "images"), reason))
 	}
-	g, ok := h.resolver(b.gallery)
+	g, ok := h.Resolver(b.gallery)
 	if !ok {
 		fail(fmt.Sprintf("gallery %q is gone", b.gallery))
 		return false
@@ -187,18 +188,18 @@ func (h *Handler) runAutotagBatch(b queuedBatch) (cancelled bool) {
 		fail(err.Error())
 		return false
 	}
-	h.jobs.Update(0, len(b.ids), "loading models…")
+	h.Jobs.Update(0, len(b.ids), "loading models…")
 	peak := func(string) {}
 	if h.memoryMark != nil {
 		peak = h.memoryMark()
 	}
-	ctx := h.jobs.Context()
-	res, err := tagger.RunOn(ctx, g.Handle, cfg, b.ids, selected, nil, h.jobs)
+	ctx := h.Jobs.Context()
+	res, err := tagger.RunOn(ctx, g.Handle, cfg, b.ids, selected, nil, h.Jobs)
 	if len(b.ids) == 1 {
-		if finished, _ := tagger.SettleImage(ctx, h.jobs, b.ids[0], res, err); finished {
+		if finished, _ := tagger.SettleImage(ctx, h.Jobs, b.ids[0], res, err); finished {
 			peak(fmt.Sprintf("image #%d", b.ids[0]))
 		}
-	} else if finished, _ := tagger.Settle(ctx, h.jobs, "", "", len(b.ids), res, err); finished {
+	} else if finished, _ := tagger.Settle(ctx, h.Jobs, "", "", len(b.ids), res, err); finished {
 		peak(fmt.Sprintf("batch %d %s", len(b.ids), webui.Plural(len(b.ids), "image", "images")))
 	}
 	return ctx.Err() != nil

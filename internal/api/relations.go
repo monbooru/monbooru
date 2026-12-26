@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/relations"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
@@ -35,7 +36,7 @@ func (h *Handler) relationsForImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rels, err := relations.LoadImageRelations(g.DB, id)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	resp := relationsResponse{
@@ -74,12 +75,12 @@ type relationsAddBody struct {
 }
 
 func (h *Handler) addRelation(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
 	var body relationsAddBody
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if body.A == 0 || body.B == 0 {
@@ -88,7 +89,7 @@ func (h *Handler) addRelation(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, id := range []int64{body.A, body.B} {
 		exists, err := imageExists(g, id)
-		if serverError(w, err) {
+		if api.ServerError(w, err) {
 			return
 		}
 		if !exists {
@@ -126,12 +127,12 @@ type relationsRemoveBody struct {
 }
 
 func (h *Handler) removeRelation(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
 	var body relationsRemoveBody
-	if !httpx.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if g.RelationsSvc == nil {
@@ -206,5 +207,5 @@ func writeRelationError(w http.ResponseWriter, err error) {
 		httpx.WriteError(w, fe.Status, fe.Code, fe.Message)
 		return
 	}
-	serverError(w, err)
+	api.ServerError(w, err)
 }

@@ -1,8 +1,6 @@
 package web
 
-import (
-	"github.com/monbooru/monbooru/internal/plugins"
-)
+import "github.com/monbooru/monbooru/internal/core/plugins"
 
 func (s *Server) pluginsDir() string { return s.ConfigSubdir("plugins") }
 

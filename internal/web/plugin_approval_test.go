@@ -12,8 +12,8 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/gallery"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/registry"
 )
@@ -152,13 +152,13 @@ func TestAnUpdateThatAsksForLessAppliesAtOnce(t *testing.T) {
 
 func TestABootStartsOnlyWhatWasApproved(t *testing.T) {
 	var dir string
-	boot := func(block config.PluginConfig) *Server {
-		return newTestServerAt(t, false, func(c *config.Config) { c.Plugins = []config.PluginConfig{block} }, func(d string) string {
+	boot := func(block plugins.PluginConfig) *Server {
+		return newTestServerAt(t, false, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{block} }, func(d string) string {
 			dir = plugintest.Write(t, filepath.Join(d, "plugins"), "quality", readWrite, plugintest.Silent)
 			return filepath.Join(d, "monbooru.toml")
 		})
 	}
-	srv := boot(config.PluginConfig{Name: "quality", Enabled: true, Contract: 2, Manifest: `{"contract":2,"grants":["read"]}`})
+	srv := boot(plugins.PluginConfig{Name: "quality", Enabled: true, Contract: 2, Manifest: `{"contract":2,"grants":["read"]}`})
 	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
 		t.Errorf("an update that asks for more started at boot: %+v", p)
 	}
@@ -166,18 +166,18 @@ func TestABootStartsOnlyWhatWasApproved(t *testing.T) {
 		t.Errorf("row = %s", row.V2.StateNote())
 	}
 
-	srv = boot(config.PluginConfig{Name: "quality", Enabled: true})
+	srv = boot(plugins.PluginConfig{Name: "quality", Enabled: true})
 	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" {
 		t.Errorf("a plugin nobody approved started at boot: %+v", p)
 	}
 
-	boot(config.PluginConfig{Name: "quality", Enabled: true, Contract: 2, Manifest: `{"contract":2,"grants":["read","write"]}`})
+	boot(plugins.PluginConfig{Name: "quality", Enabled: true, Contract: 2, Manifest: `{"contract":2,"grants":["read","write"]}`})
 	plugintest.WaitRun(t, dir, 1)
 }
 
 func TestAPluginAnOlderMonbooruLeftWithoutItsApprovalIsNotApprovedAndCanBeRemoved(t *testing.T) {
 	srv := newTestServerAt(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "quality", Enabled: true}}
+		c.Plugins = []plugins.PluginConfig{{Name: "quality", Enabled: true}}
 	}, func(d string) string {
 		plugintest.Write(t, filepath.Join(d, "plugins"), "quality", readWrite, plugintest.Silent)
 		plugintest.Write(t, filepath.Join(d, "plugins"), "fresh", readWrite, plugintest.Silent)
@@ -363,7 +363,7 @@ func TestRemoveEndsASelfManagedContract2Pairing(t *testing.T) {
 	srv := newTestServer(t)
 	tok := pairPeer(srv, "notes")
 	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "notes", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "notes", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
 	srv.cfgMu.Unlock()
 	if row := rowOf(t, srv, "notes"); !row.SelfManaged || !row.V2.Removable || row.TokenName != tok.Name {
 		t.Errorf("row = %+v %+v", row, row.V2)

@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 )
 
 const boxSlot = `{"id":"box","slot":"detail-panel","label":"Upscaled copy","path":"/panel/{gallery}/{image_id}/{sha256}"}`

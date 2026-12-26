@@ -442,7 +442,11 @@ func TestThemeVarsAreTheSheetsContract(t *testing.T) {
 		}
 		return out
 	}
-	mainCSS := read("static/main.css")
+	served, err := fs.ReadFile(webFS.Static, "main.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainCSS := string(served)
 	root := mainCSS[strings.Index(mainCSS, ":root {"):]
 	root = root[:strings.Index(root, "}")]
 	var base, nav []string
@@ -469,7 +473,11 @@ func TestThemeVarsAreTheSheetsContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	setters := read("static/main.js") + string(shared)
+	script, err := fs.ReadFile(webFS.Static, "main.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setters := string(script) + string(shared)
 	_ = fs.WalkDir(webFS.FS, "templates", func(path string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			setters += read(path)
@@ -597,7 +605,7 @@ func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 }
 
 func TestTheStylesheetReadsNoThemeVariableAsAURL(t *testing.T) {
-	css, err := fs.ReadFile(webFS.FS, "static/main.css")
+	css, err := fs.ReadFile(webFS.Static, "main.css")
 	if err != nil {
 		t.Fatal(err)
 	}

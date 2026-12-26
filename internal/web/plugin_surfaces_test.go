@@ -15,9 +15,9 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/plugins"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -55,7 +55,7 @@ func addFakePlugin(t *testing.T, srv *Server, name, slots string) *fakePlugin {
 	t.Helper()
 	f := &fakePlugin{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		call := pluginCall{Method: r.Method, Path: r.URL.RequestURI(), Auth: r.Header.Get("Authorization"), Ceiling: r.Header.Values(plugins.CeilingHeader)}
+		call := pluginCall{Method: r.Method, Path: r.URL.RequestURI(), Auth: r.Header.Get("Authorization"), Ceiling: r.Header.Values(plugins.CeilingHeader())}
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &call.Body)
 		f.mu.Lock()
@@ -68,12 +68,12 @@ func addFakePlugin(t *testing.T, srv *Server, name, slots string) *fakePlugin {
 	}))
 	t.Cleanup(f.Close)
 	manifest := `{"contract":2,"slot":[` + slots + `]}`
-	if _, r := plugin.ParseJSON([]byte(manifest)); r.Err() != nil {
+	if _, r := plugins.Host().ParseJSON([]byte(manifest)); r.Err() != nil {
 		t.Fatal(r.Err())
 	}
 	srv.cfgMu.Lock()
 	defer srv.cfgMu.Unlock()
-	srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
+	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
 	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, apitoken.Token{ID: "id-" + name, Name: name, Paired: name,
 		Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name), Scopes: config.AllScopes})
 	return f
@@ -222,8 +222,8 @@ func TestACallForAPageCarriesItsCeiling(t *testing.T) {
 	} {
 		n := len(f.seen())
 
-		ask([2]string{"Cookie", "monbooru_rating_ceiling=sensitive"}, [2]string{plugins.CeilingHeader, "explicit"})
-		ask([2]string{plugins.CeilingHeader, "general"})
+		ask([2]string{"Cookie", "monbooru_rating_ceiling=sensitive"}, [2]string{plugins.CeilingHeader(), "explicit"})
+		ask([2]string{plugins.CeilingHeader(), "general"})
 		calls := f.seen()[n:]
 		if len(calls) != 2 || !slices.Equal(calls[0].Ceiling, []string{"sensitive"}) || !slices.Equal(calls[1].Ceiling, []string{"explicit"}) {
 			t.Errorf("%s: %+v, want sensitive, then explicit", name, calls)
@@ -308,7 +308,7 @@ func TestAFooterStatusKeepsItsPluginsNameApartFromItsText(t *testing.T) {
 
 func TestThePageOfAPluginThatIsOffSaysSo(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Plugins = append(srv.cfg.Plugins, config.PluginConfig{Name: "quality", Contract: 2, Manifest: `{"contract":2}`})
+	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "quality", Contract: 2, Manifest: `{"contract":2}`})
 	w := do(srv, "GET", "/plugins/quality/look")
 	if w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != "plugin quality is not available" {
 		t.Errorf("page = %d %q", w.Code, w.Body.String())

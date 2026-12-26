@@ -6,7 +6,7 @@ import (
 	"strconv"
 
 	"github.com/monbooru/monbooru/internal/api"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monwire/plugin"
 )
 

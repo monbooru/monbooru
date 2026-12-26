@@ -11,6 +11,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
 	"github.com/monbooru/moncore/apitoken"
@@ -459,7 +460,7 @@ func TestRevokingAPluginTokenRemovesItsPairing(t *testing.T) {
 	}))
 	defer peer.Close()
 	srv := newTestServerWith(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: peer.URL}}
+		c.Plugins = []plugins.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: peer.URL}}
 	})
 	tok := pairPeer(srv, "relay")
 
@@ -485,7 +486,7 @@ func TestRemovingAPairingTellsNoPeerWhenTheSaveFails(t *testing.T) {
 				}
 			}))
 			srv := newTestServerWith(t, false, func(c *config.Config) {
-				c.Plugins = []config.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: stub.URL}}
+				c.Plugins = []plugins.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: stub.URL}}
 				c.Monloader.APIURL, c.Monloader.APIToken = stub.URL, "sek"
 			})
 			tok := pairPeer(srv, app)
@@ -518,7 +519,7 @@ func TestRemovingAPairingTellsNoPeerWhenTheSaveFails(t *testing.T) {
 
 func TestRevokingAPeerWithNoPeerToken(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "script"}}
+		c.Plugins = []plugins.PluginConfig{{Name: "script"}}
 	})
 	tok := pairPeer(srv, "script")
 

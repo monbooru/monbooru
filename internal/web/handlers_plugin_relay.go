@@ -9,9 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/files"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
@@ -153,7 +152,7 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 	}
 	plan := &relayPlan{name: name, target: base + button.Path, token: p.PeerToken, narrowed: narrowed, request: plugins.RelayRequest{
 		Payload:  plugins.PayloadVersion,
-		Monbooru: Version,
+		Version:  Version,
 		Gallery:  galleryName,
 		Slot:     button.Slot,
 		Button:   button.Label,
@@ -166,7 +165,7 @@ func (s *Server) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, 
 	return plan, true
 }
 
-func (s *Server) panelButton(p config.PluginConfig, slotID, handle string) (plugin.Button, plugin.Settings, bool) {
+func (s *Server) panelButton(p plugins.PluginConfig, slotID, handle string) (plugin.Button, plugin.Settings, bool) {
 	m, _ := p.Approved()
 	slot, ok := m.Slot(slotID)
 	a, sealed := s.peers.Unseal(p.Name, slotID, handle)
@@ -185,7 +184,7 @@ func (s *Server) panelButton(p config.PluginConfig, slotID, handle string) (plug
 
 // pluginButton is the relay button key names: an index in what a contract 1
 // plugin offered, a slot id in a contract 2 manifest.
-func pluginButton(p config.PluginConfig, key string) (plugin.Button, bool) {
+func pluginButton(p plugins.PluginConfig, key string) (plugin.Button, bool) {
 	if m, ok := p.Approved(); ok {
 		s, ok := m.Slot(key)
 		return plugin.Button{Slot: s.Slot, Label: s.Label, Mode: s.Mode, Path: s.Path, Media: s.Media}, ok && s.Mode == plugin.ModeRelay

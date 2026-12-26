@@ -7,21 +7,16 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strings"
-	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/moncore/webui"
-	"github.com/monbooru/monwire/install"
-	"github.com/monbooru/monwire/worker"
 )
 
 // An older monbooru drops the contract from the block, so the folder's counts
@@ -42,9 +37,7 @@ func (s *Server) pluginRemoveDialog(w http.ResponseWriter, r *http.Request) {
 			data["DataDir"] = dir
 		}
 	}
-	models := s.modelsOf(e)
-	data["Models"] = heldText(models)
-	data["Asleep"] = asleepText(models)
+	data["Models"], data["Asleep"], _ = s.host.Models(e)
 	s.RenderTemplate(w, "partials/plugin_remove_dialog.html", data)
 }
 
@@ -70,9 +63,9 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 		}
 		defer lane.Release()
 	}
-	var models []heldModel
+	unload := func(context.Context, string) error { return nil }
 	if ticked("models") {
-		models = s.modelsOf(e)
+		_, _, unload = s.host.Models(e)
 	}
 	failed, err := "was not removed whole", s.removePlugin(e, ticked("folder"), ticked("settings"))
 	if err == nil && lane != nil {
@@ -81,121 +74,12 @@ func (s *Server) pluginRemovePost(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		logx.Infof("plugins: removed %s from %s", name, session.ClientIP(r))
 		// The workers are asked one after the other: leaving the page stops none.
-		if err = s.removeModels(context.WithoutCancel(r.Context()), name, models); err != nil {
+		if err = unload(context.WithoutCancel(r.Context()), name); err != nil {
 			failed = "was removed, but not its models everywhere"
 		}
 	}
 	shell.SetSettingsChanged(w, "", "tagger", "tagger-workers")
 	s.pluginSettled(w, r, name, "removed", failed, err)
-}
-
-type heldModel struct {
-	name   string
-	worker string
-	asleep bool
-}
-
-func pluginModels(e plugins.Effective) []string {
-	approved, _ := e.Approved()
-	return slices.Concat(approved.Models, e.Launch.Manifest.Models)
-}
-
-// modelsOf are the upscalers the plugin runs that a worker holds, but for
-// those another plugin is approved to run or, installed, declares.
-func (s *Server) modelsOf(e plugins.Effective) []heldModel {
-	var names []string
-	for _, name := range pluginModels(e) {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	for _, o := range s.effectivePlugins() {
-		if o.Name != e.Name {
-			names = slices.DeleteFunc(names, func(name string) bool { return slices.Contains(pluginModels(o), name) })
-		}
-	}
-	var out []heldModel
-	for _, name := range names {
-		for _, v := range tagger.CurrentPool().Workers() {
-			if slices.ContainsFunc(v.Others, func(m worker.Model) bool { return m.Name == name && m.Kind == worker.KindUpscaler }) {
-				out = append(out, heldModel{name, v.Name, installWorkerState(v) == install.WorkerAsleep})
-			}
-		}
-	}
-	return out
-}
-
-func heldText(models []heldModel) string {
-	var out []string
-	for i, m := range models {
-		if i > 0 && models[i-1].name == m.name {
-			out[len(out)-1] += ", " + m.worker
-			continue
-		}
-		out = append(out, m.name+" on "+m.worker)
-	}
-	return strings.Join(out, "; ")
-}
-
-func asleepText(models []heldModel) string {
-	var out []string
-	for _, m := range models {
-		if m.asleep && !slices.Contains(out, m.worker) {
-			out = append(out, m.worker)
-		}
-	}
-	return strings.Join(out, ", ")
-}
-
-// tileWait bounds the wait for a worker to leave the models of upscales the
-// removal ended: it finishes the tile it runs, which a slow CPU takes a minute
-// for.
-var tileWait = time.Minute
-
-func inUse(err error) bool {
-	var se *worker.StatusError
-	var ir *refusal
-	return errors.As(err, &ir) && ir.code == worker.CodeInUse || errors.As(err, &se) && se.Code == worker.CodeInUse
-}
-
-func (s *Server) removeModels(ctx context.Context, plugin string, models []heldModel) error {
-	var stay []string
-	silent := map[string]error{}
-	waited := time.Now().Add(tileWait)
-	for _, m := range models {
-		pool, wv, _, err := findTarget(m.worker, m.name, false)
-		if err == nil {
-			err = silent[m.worker]
-		}
-		if err == nil {
-			err = readyTarget(ctx, pool, wv)
-		}
-		if err == nil {
-			remove := func() error { return deleteModel(ctx, pool, m.worker, m.name) }
-			for _, err = s.removeModel(ctx, pool, m.worker, m.name, remove); inUse(err) && time.Now().Before(waited); {
-				time.Sleep(250 * time.Millisecond)
-				_, err = s.removeModel(ctx, pool, m.worker, m.name, remove)
-			}
-		}
-		var se *worker.StatusError
-		var ir *refusal
-		switch {
-		case err == nil:
-			logx.Infof("plugins: removed %s, which %s ran, from %s", m.name, plugin, m.worker)
-			continue
-		case errors.As(err, &se) && se.Msg != "":
-			err = errors.New(se.Msg)
-		case !errors.As(err, &ir):
-			logx.Warnf("plugins: remove %s from %s: %v", m.name, m.worker, err)
-			err = errors.New(m.worker + " stopped answering")
-			silent[m.worker] = err
-		}
-		stay = append(stay, fmt.Sprintf("%s stays on %s (%v)", m.name, m.worker, err))
-	}
-	if len(stay) == 0 {
-		return nil
-	}
-	return errors.New(strings.Join(stay, ", "))
 }
 
 // removePlugin takes the plugin away but for what it wrote in the galleries.
@@ -228,7 +112,7 @@ func (s *Server) removePlugin(e plugins.Effective, dataFolder, settings bool) er
 	}
 	if err := s.WithConfig(func(c *config.Config) error {
 		if settings {
-			c.Plugins = slices.DeleteFunc(c.Plugins, func(p config.PluginConfig) bool { return p.Name == name })
+			c.Plugins = slices.DeleteFunc(c.Plugins, func(p plugins.PluginConfig) bool { return p.Name == name })
 			c.Schedule.KeepPluginActions(name, func(string) bool { return false })
 			return nil
 		}

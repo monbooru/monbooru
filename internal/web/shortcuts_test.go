@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/webui"
 )
@@ -73,12 +74,10 @@ func parseChordMap(t *testing.T, js string) *chordNode {
 
 func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	funcs := templateFuncs()
+	maps.Copy(funcs, appFuncs())
 	maps.Copy(funcs, webui.Funcs(assetVersion))
-	tmpl, err := shell.Parse(funcs, webFS.FS, "templates/*.html", "templates/partials/*.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	layout, err := fs.ReadFile(webFS.FS, "templates/layout.html")
+	maps.Copy(funcs, link.Funcs)
+	tmpl, err := shell.ParseWith(funcs, []fs.FS{link.Templates}, webFS.FS, webFS.Patterns...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,12 +92,18 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	}
 	overlay = overlay[strings.Index(overlay, `<dialog id="shortcuts-help">`):]
 	overlay = overlay[:strings.Index(overlay, "</dialog>")]
+	slotCall := regexp.MustCompile(`\{\{template "(slot/[^"]+)" [^}]*\}\}`)
+	var fill func(name string) string
+	fill = func(name string) string {
+		return slotCall.ReplaceAllStringFunc(tmpl.Lookup(name).Tree.Root.String(), func(call string) string {
+			return fill(slotCall.FindStringSubmatch(call)[1])
+		})
+	}
 	for _, slot := range []string{"keys", "keys_end", "shortcuts", "shortcuts_end", "shortcuts_actions"} {
-		def := string(layout)[strings.Index(string(layout), `{{define "slot/`+slot+`"}}`):]
-		overlay += def[:strings.Index(def, "{{end}}\n\n{{define")]
+		overlay += fill("slot/" + slot)
 	}
 
-	mainJS, err := fs.ReadFile(webFS.FS, "static/main.js")
+	mainJS, err := fs.ReadFile(webFS.Static, "main.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +119,7 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	scripts.Write(baseJS)
 	scripts.Write(shellJS)
 	scripts.Write(mainJS)
-	for _, glob := range []string{"templates/*.html", "templates/partials/*.html"} {
+	for _, glob := range webFS.Patterns {
 		files, _ := fs.Glob(webFS.FS, glob)
 		for _, f := range files {
 			b, _ := fs.ReadFile(webFS.FS, f)
@@ -126,6 +131,13 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	src := scripts.String()
 
 	chords := parseChordMap(t, string(mainJS))
+	for _, m := range regexp.MustCompile(`(?m)chordMap\.(\w+)\.(\w+) = \[(.*)\];$`).FindAllStringSubmatch(string(mainJS), -1) {
+		leaf := &chordNode{selectors: []string{}}
+		for _, sel := range regexp.MustCompile(`'([^']*)'`).FindAllStringSubmatch(m[3], -1) {
+			leaf.selectors = append(leaf.selectors, sel[1])
+		}
+		chords.children[m[1]].children[m[2]] = leaf
+	}
 	digitTargets := map[string][]string{}
 	for _, m := range regexp.MustCompile(`node === chordMap\.(\w+)\) return document\.querySelectorAll\('([^']+)'\)`).FindAllStringSubmatch(string(mainJS), -1) {
 		digitTargets[m[1]] = append(digitTargets[m[1]], m[2])

@@ -1,0 +1,306 @@
+{{define "slot/relations_counts"}}{{if gt .Counts.Extra.PhashMissing 0}}· <a href="/?q=-phash:" title="Search images without a perceptual hash"><strong>{{.Counts.Extra.PhashMissing}}</strong></a> {{plural .Counts.Extra.PhashMissing "image" "images"}} without a perceptual hash{{end}}{{end}}
+
+{{define "slot/dup_group_actions"}}        <form hx-post="/relations/dup-group/{{.GroupID}}/copy-sources"
+              hx-target="#flash-relations" hx-swap="innerHTML"
+              hx-confirm="Copy sources from the duplicates onto the original? Sources it already has are skipped." data-confirm-note=""
+              data-confirm-ok="Copy"
+              style="display:inline">
+          <button type="submit" class="btn-link-accent">[copy sources]</button>
+        </form>{{end}}
+
+{{define "slot/dup_group_actions_marked"}}          {{if .HasOwnToCopy}}
+          <button type="button" class="btn-link-accent btn-copy-sources-preview"
+                  hx-get="/relations/dup-group/{{.GroupID}}/copy-sources/preview" hx-target="#copy-sources-preview-body"
+                  onclick="openCopyPreview('copy-sources')">[copy sources]</button>
+          {{end}}{{end}}
+
+{{define "slot/dup_copy_dialogs"}}{{range list "sources"}}
+<dialog id="copy-{{.}}-preview-dialog">
+  <h4 class="dlg-title">Copy {{.}} to original{{template "webui/dialog_x"}}</h4>
+  <div id="copy-{{.}}-preview-body" class="copy-tags-preview-body">Loading...</div>
+</dialog>
+{{end}}{{end}}
+
+{{define "slot/relations_hint"}}    {{if .Image.Ext.Phash}}
+      <a href="/?q=phash:{{phashHex .Image.Ext.Phash}}~4">Find similar images via phash.</a>
+    {{else}}
+      <span class="field-hint">(no phash computed)</span>
+      <form hx-post="/relations/phash/{{.Image.ID}}/recompute" hx-swap="none"
+            hx-on::after-request="if(event.detail.successful){window.location.reload()}" style="display:inline">
+        <button type="submit" class="btn-link-accent">[backfill phash]</button>
+      </form>
+    {{end}}{{end}}
+
+{{define "slot/session_detectors"}}      <label><input type="radio" name="detector" value="phash" onchange="this.form.submit()" {{if eq .Detector "phash"}}checked{{end}}> Looks alike</label>{{end}}
+
+{{define "slot/session_orders"}}      <label><input type="radio" name="order" value="smallest_distance_first" onchange="this.form.submit()" {{if eq .Order "smallest_distance_first"}}checked{{end}}> Most alike</label>
+      <label><input type="radio" name="order" value="largest_file_first" onchange="this.form.submit()" {{if eq .Order "largest_file_first"}}checked{{end}}> Largest file</label>{{end}}
+
+{{define "slot/session_empty"}}{{if gt .HiddenByCeiling 0}}
+    <h3>No pairs at your <strong>{{.Ceiling}}</strong> rating ceiling.</h3>
+    <p class="field-hint"><strong>{{.HiddenByCeiling}}</strong> {{plural .HiddenByCeiling "pair is" "pairs are"}} above it.</p>
+    <form hx-post="/internal/rating-ceiling?level=explicit" hx-swap="none"
+          hx-on::after-request="if(event.detail.successful){window.location.reload()}"
+          style="display:inline">
+      <button type="submit" class="btn-sm btn-success">Raise ceiling to explicit</button>
+    </form>
+    {{end}}{{end}}
+
+{{define "slot/session_media"}}
+{{- /* Video plays the real bytes in-place so the operator can see the
+       motion that drives the duplicate-vs-variant call. The thumbnail
+       jpg is just the first frame and hides exactly the signal the
+       session is trying to surface. */ -}}
+{{- if isVideo .FileType -}}
+<video class="session-cell-img" src="/images/{{.ID}}/file" muted loop autoplay playsinline preload="metadata"></video>
+{{- /* Archives have no single viewable image; the cover jpg is the only
+       sensible source. */ -}}
+{{- else if eq .FileType "cbz" -}}
+<img src="/thumbnails/{{.ActiveGallery}}/{{.ID}}.jpg" alt="image {{.ID}}" class="session-cell-img">
+{{- /* Static image: the 360px thumbnail looks soft at this size, so serve
+       the real bytes and let the browser scale them - through /view, which
+       hands back a bounded rendition for the sizes no browser will decode. */ -}}
+{{- else -}}
+<img src="/images/{{.ID}}/view" alt="image {{.ID}}" class="session-cell-img" loading="lazy">
+{{- end -}}
+{{end}}
+
+{{define "slot/session_pair_a"}} data-left-a-sources="{{.Pair.LeftAHasSources}}"{{end}}
+
+{{define "slot/session_pair_b"}} data-left-b-sources="{{.Pair.LeftBHasSources}}"{{end}}
+
+{{define "slot/session_distance_both"}}          <span class="session-distance-label">difference <strong>{{.Pair.Distance}}</strong> &middot;</span>{{end}}
+
+{{define "slot/session_distance"}}          <span class="session-distance-label">difference <strong>{{.Pair.Distance}}</strong> (0 = identical)</span>{{end}}
+
+{{define "slot/session_actions"}}          <button type="button" id="session-compare" title="Compare the two images (C)">Compare (C)</button>{{end}}
+
+{{define "slot/session_dialogs"}}    <dialog id="session-compare-dialog" class="compare-dialog">
+      <div class="compare-captions" aria-hidden="true">
+        <span class="compare-caption">Left <span class="mono-small" id="compare-caption-left-id">#?</span></span>
+        <span class="compare-caption">Right <span class="mono-small" id="compare-caption-right-id">#?</span></span>
+      </div>
+      <div class="compare-stage" id="compare-stage">
+        <div class="compare-slot" id="compare-slot-left"></div>
+        <div class="compare-slot" id="compare-slot-right"></div>
+        <div class="compare-divider" id="compare-divider" aria-hidden="true">
+          <span class="compare-divider-handle">&#x21d4;</span>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <span class="field-hint">Scroll or pinch to zoom, drag to pan, double-click or double-tap to reset.</span>
+        <button type="button" id="compare-close">Close</button>
+      </div>
+    </dialog>{{end}}
+
+{{define "slot/session_copy_choice"}}      <div class="field" id="postdecide-copy-sources-label" hidden>
+        <label>
+          <input type="checkbox" id="postdecide-copy-sources">
+          Copy unique sources onto the original first
+        </label>
+      </div>{{end}}
+
+{{define "slot/compare_size"}}{{$L := .Left}}{{$R := .Right}}    {{- $lwin := and (gt $L.ResolutionW 0) (or (gt $L.ResolutionW $R.ResolutionW) (and (eq $L.ResolutionW $R.ResolutionW) (gt $L.ResolutionH $R.ResolutionH))) -}}
+    {{- $rwin := and (gt $R.ResolutionW 0) (or (gt $R.ResolutionW $L.ResolutionW) (and (eq $R.ResolutionW $L.ResolutionW) (gt $R.ResolutionH $L.ResolutionH))) -}}
+    <tr>
+      <th>Resolution</th>
+      <td{{if $lwin}} class="cmp-win" title="Higher resolution"{{end}}>{{$L.ResolutionW}}×{{$L.ResolutionH}}{{if $lwin}} ←{{end}}</td>
+      <td{{if $rwin}} class="cmp-win" title="Higher resolution"{{end}}>{{$R.ResolutionW}}×{{$R.ResolutionH}}{{if $rwin}} ←{{end}}</td>
+    </tr>{{end}}
+
+{{define "slot/compare_pages"}}{{$L := .Left}}{{$R := .Right}}    {{if ne $L.PageCount $R.PageCount}}
+    {{- $lmore := and (gt $R.PageCount 0) (gt $L.PageCount $R.PageCount) -}}
+    {{- $rmore := and (gt $L.PageCount 0) (gt $R.PageCount $L.PageCount) -}}
+    <tr>
+      <th>Page count</th>
+      <td{{if $lmore}} class="cmp-win" title="More pages"{{end}}>{{if $L.PageCount}}{{$L.PageCount}}{{else}}—{{end}}{{if $lmore}} ←{{end}}</td>
+      <td{{if $rmore}} class="cmp-win" title="More pages"{{end}}>{{if $R.PageCount}}{{$R.PageCount}}{{else}}—{{end}}{{if $rmore}} ←{{end}}</td>
+    </tr>
+    {{end}}{{end}}
+
+{{define "slot/compare_format"}}{{$L := .Left}}{{$R := .Right}}    {{if ne $L.Format $R.Format}}
+    <tr>
+      <th>Format</th>
+      <td>{{if $L.Format}}{{$L.Format}}{{else}}—{{end}}</td>
+      <td>{{if $R.Format}}{{$R.Format}}{{else}}—{{end}}</td>
+    </tr>
+    {{end}}{{end}}
+
+{{define "slot/session_scripts"}}  var compareBtn = document.getElementById('session-compare');
+  var compareDlg = document.getElementById('session-compare-dialog');
+  var compareStage = document.getElementById('compare-stage');
+  var slotLeft = document.getElementById('compare-slot-left');
+  var slotRight = document.getElementById('compare-slot-right');
+  var divider = document.getElementById('compare-divider');
+  function setSplit(pct) {
+    if (pct < 0) pct = 0; else if (pct > 100) pct = 100;
+    if (slotRight) slotRight.style.clipPath = 'inset(0 0 0 ' + pct + '%)';
+    if (divider) divider.style.left = pct + '%';
+  }
+  function mountMedia(slot, id, fileType) {
+    if (!slot) return;
+    while (slot.firstChild) slot.removeChild(slot.firstChild);
+    var isVideo = fileType === 'mp4' || fileType === 'webm';
+    // /view would hand an archive over as the zip itself.
+    var src = '/images/' + id + (isVideo ? '/file' : fileType === 'cbz' ? '/page/1' : '/view');
+    var el = document.createElement(isVideo ? 'video' : 'img');
+    if (isVideo) {
+      el.autoplay = true;
+      el.loop = true;
+      el.muted = true;
+      el.playsInline = true;
+      el.preload = 'auto';
+    } else {
+      el.alt = slot.id === 'compare-slot-left' ? 'left' : 'right';
+    }
+    el.src = src;
+    slot.appendChild(el);
+  }
+  function openCompare() {
+    if (!compareDlg || !compareStage) return;
+    var aID = pair.dataset.a, bID = pair.dataset.b;
+    var aType = pair.dataset.aType || '';
+    var bType = pair.dataset.bType || '';
+    var leftID = currentLeftID();
+    var rightID = (leftID === aID) ? bID : aID;
+    var leftType = (leftID === aID) ? aType : bType;
+    var rightType = (leftID === aID) ? bType : aType;
+    mountMedia(slotLeft, leftID, leftType);
+    mountMedia(slotRight, rightID, rightType);
+    var capL = document.getElementById('compare-caption-left-id');
+    var capR = document.getElementById('compare-caption-right-id');
+    if (capL) capL.textContent = '#' + leftID;
+    if (capR) capR.textContent = '#' + rightID;
+    setSplit(50);
+    resetZoom();
+    compareDlg.showModal();
+  }
+  if (compareBtn) compareBtn.addEventListener('click', openCompare);
+  function clearCompareSlots() {
+    [slotLeft, slotRight].forEach(function(slot) {
+      if (!slot) return;
+      // Pause and unload the video first so its decoder is released at once.
+      var v = slot.querySelector('video');
+      if (v) { try { v.pause(); } catch (_) {} v.removeAttribute('src'); v.load(); }
+      while (slot.firstChild) slot.removeChild(slot.firstChild);
+    });
+  }
+  var compareClose = document.getElementById('compare-close');
+  if (compareClose) compareClose.addEventListener('click', function() {
+    if (compareDlg) compareDlg.close();
+  });
+  if (compareDlg) compareDlg.addEventListener('close', clearCompareSlots);
+  function trackSplit(evt) {
+    if (!compareStage) return;
+    var rect = compareStage.getBoundingClientRect();
+    setSplit((evt.clientX - rect.left) / rect.width * 100);
+  }
+
+  // One transform for both images keeps them aligned under the split.
+  var zoom = 1, panX = 0, panY = 0;
+  function applyZoom() {
+    // Keep the images covering the stage.
+    var w = compareStage.clientWidth, h = compareStage.clientHeight;
+    panX = Math.min(0, Math.max(w - w * zoom, panX));
+    panY = Math.min(0, Math.max(h - h * zoom, panY));
+    var transform = zoom > 1 ? 'translate(' + panX + 'px,' + panY + 'px) scale(' + zoom + ')' : '';
+    [slotLeft, slotRight].forEach(function(slot) {
+      if (slot.firstElementChild) slot.firstElementChild.style.transform = transform;
+    });
+    compareStage.classList.toggle('zoomed', zoom > 1);
+  }
+  function resetZoom() {
+    zoom = 1;
+    applyZoom();
+  }
+  // Zooms around a stage point, so the image under it stays put.
+  function setZoom(next, x, y) {
+    next = Math.min(16, Math.max(1, next));
+    panX = x - (x - panX) * next / zoom;
+    panY = y - (y - panY) * next / zoom;
+    zoom = next;
+    applyZoom();
+  }
+  function stagePoint(e) {
+    var rect = compareStage.getBoundingClientRect();
+    return {x: e.clientX - rect.left, y: e.clientY - rect.top};
+  }
+  function zoomOnWheel(e) {
+    e.preventDefault();
+    if (!e.deltaY) return;
+    var p = stagePoint(e);
+    setZoom(zoom * wheelZoomFactor(e), p.x, p.y);
+  }
+
+  // Zoomed in, one finger or the mouse pans and the split moves by its
+  // handle; two fingers pinch.
+  var points = {}, drag = null, lastTap = 0;
+  function startDrag(e) {
+    if (e.button !== 0) return;
+    compareStage.setPointerCapture(e.pointerId);
+    var p = points[e.pointerId] = stagePoint(e);
+    if (Object.keys(points).length === 2) {
+      drag = {pinch: pinchOf(points)};
+      return;
+    }
+    var pan = zoom > 1 && !e.target.closest('.compare-divider-handle');
+    var touch = e.pointerType === 'touch';
+    drag = {pan: pan, x: p.x - panX, y: p.y - panY, x0: p.x, y0: p.y, touch: touch, moved: false};
+    if (!pan && !touch) trackSplit(e);
+  }
+  function moveDrag(e) {
+    if (!drag || !points[e.pointerId]) return;
+    var p = points[e.pointerId] = stagePoint(e);
+    drag.moved = true;
+    if (drag.pinch) {
+      var now = pinchOf(points);
+      panX += now.x - drag.pinch.x;
+      panY += now.y - drag.pinch.y;
+      setZoom(zoom * now.dist / drag.pinch.dist, now.x, now.y);
+      drag.pinch = now;
+    } else if (drag.pan) {
+      panX = p.x - drag.x;
+      panY = p.y - drag.y;
+      applyZoom();
+    } else if (!drag.touch || drag.split || Math.hypot(p.x - drag.x0, p.y - drag.y0) >= 10) {
+      drag.split = true;
+      trackSplit(e);
+    }
+  }
+  function endDrag(e) {
+    if (e.type === 'pointerup' && drag && drag.touch && !drag.pan && !drag.pinch && !drag.split) trackSplit(e);
+    delete points[e.pointerId];
+    // A double-click never fires for a finger, so a double tap resets here.
+    if (e.type === 'pointerup' && e.pointerType === 'touch' && drag && !drag.moved && !drag.pinch) {
+      if (e.timeStamp - lastTap < 300) resetZoom();
+      lastTap = e.timeStamp;
+    }
+    var rest = Object.values(points);
+    drag = rest.length === 1 && zoom > 1 ? {pan: true, x: rest[0].x - panX, y: rest[0].y - panY, moved: true} : null;
+  }
+
+  if (compareStage) {
+    compareStage.addEventListener('wheel', zoomOnWheel, {passive: false});
+    compareStage.addEventListener('pointerdown', startDrag);
+    compareStage.addEventListener('pointermove', moveDrag);
+    compareStage.addEventListener('pointerup', endDrag);
+    compareStage.addEventListener('pointercancel', endDrag);
+    compareStage.addEventListener('dblclick', resetZoom);
+  }{{end}}
+
+{{define "slot/session_copy_has"}}    var hasSources = isLeftA ? (pair.dataset.leftASources === 'true') : (pair.dataset.leftBSources === 'true');{{end}}
+
+{{define "slot/session_copy_reset"}}    var copySourcesLabel = document.getElementById('postdecide-copy-sources-label');
+    var copySourcesBox = document.getElementById('postdecide-copy-sources');
+    if (copySourcesBox) copySourcesBox.checked = false;
+    if (copySourcesLabel) copySourcesLabel.hidden = !hasSources;{{end}}
+
+{{define "slot/session_copies"}}function() { pdCopy('sources', next); }{{end}}
+
+{{define "slot/session_keys"}}    // preventDefault tells the global Escape handler this Esc is used.
+    if (compareDlg && compareDlg.open) {
+      if (e.key === 'Escape') { e.preventDefault(); compareDlg.close(); }
+      return;
+    }{{end}}
+
+{{define "slot/session_keys_more"}}    else if (e.key === 'c' || e.key === 'C') { openCompare(); return; }{{end}}

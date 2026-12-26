@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/plugin"
 )
@@ -106,14 +107,14 @@ func TestEventsRoute_ARestartOrARenameMakesNoGap(t *testing.T) {
 }
 
 func TestEventTypesFollowPluginsTurnedOnTogether(t *testing.T) {
-	events := plugin.Events[:8]
+	events := plugins.Host().Events[:8]
 	srv := newTestServerWith(t, false, func(c *config.Config) {
 		for i, e := range events {
 			name := fmt.Sprintf("p%d", i)
 			tok, _ := apitoken.New(name, []string{"read"})
 			tok.Paired, tok.Class = name, apitoken.ClassPluginPaired
 			c.Auth.Tokens = append(c.Auth.Tokens, tok)
-			c.Plugins = append(c.Plugins, config.PluginConfig{Name: name, Contract: 2, Paused: true, Manifest: `{"contract":2,"events":["` + e + `"]}`})
+			c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: name, Contract: 2, Paused: true, Manifest: `{"contract":2,"events":["` + e + `"]}`})
 		}
 	})
 	for round := range 20 {

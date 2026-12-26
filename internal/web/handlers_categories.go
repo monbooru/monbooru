@@ -22,7 +22,7 @@ type categoriesData struct {
 	DefaultOrder []int64
 }
 
-func (s *Server) categoriesHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) categoriesHandler(w http.ResponseWriter, r *http.Request) {
 	cats, err := s.tagSvc().ListCategories()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -42,7 +42,7 @@ func (s *Server) categoriesHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) categoryColors() map[string]string {
+func (s *Library[C]) categoryColors() map[string]string {
 	svc := s.tagSvc()
 	if svc == nil {
 		return nil
@@ -58,7 +58,7 @@ func (s *Server) categoryColors() map[string]string {
 	return out
 }
 
-func (s *Server) categoryCountHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) categoryCountHandler(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -72,7 +72,7 @@ func (s *Server) categoryCountHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `{"count":%d,"aliases":%d,"linked_aliases":%d,"implications":%d}`, c.Tags, c.Aliases, c.LinkedAliases, c.Implications)
 }
 
-func (s *Server) removeCategoryImplicationsPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) removeCategoryImplicationsPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
@@ -85,7 +85,7 @@ func (s *Server) removeCategoryImplicationsPost(w http.ResponseWriter, r *http.R
 	s.removeImplicationsAndSweep(w, edges, nil)
 }
 
-func (s *Server) createCategoryPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) createCategoryPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -98,7 +98,7 @@ func (s *Server) createCategoryPost(w http.ResponseWriter, r *http.Request) {
 	shell.HXDone(w, r, "Category "+name+" created.", "/categories", "/categories")
 }
 
-func (s *Server) updateCategoryPatch(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) updateCategoryPatch(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -127,7 +127,7 @@ func (s *Server) updateCategoryPatch(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "partials/category_row.html", cat)
 }
 
-func (s *Server) reorderCategoriesPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) reorderCategoriesPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -147,7 +147,7 @@ func (s *Server) reorderCategoriesPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) deleteCategoryDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) deleteCategoryDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
@@ -185,7 +185,7 @@ func categoryStatus(err error) int {
 	return http.StatusInternalServerError
 }
 
-func (s *Server) renameCategoryPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) renameCategoryPost(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return

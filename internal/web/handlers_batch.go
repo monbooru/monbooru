@@ -29,7 +29,7 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-func (s *Server) resolveBatchScope(w http.ResponseWriter, r *http.Request, errLabel string, viewOrder bool) ([]int64, bool) {
+func (s *Library[C]) resolveBatchScope(w http.ResponseWriter, r *http.Request, errLabel string, viewOrder bool) ([]int64, bool) {
 	scope := strings.TrimSpace(r.FormValue("scope"))
 	switch scope {
 	case "selection":
@@ -42,7 +42,7 @@ func (s *Server) resolveBatchScope(w http.ResponseWriter, r *http.Request, errLa
 	}
 }
 
-func (s *Server) searchScopeIDs(w http.ResponseWriter, r *http.Request, errLabel string, viewOrder bool) ([]int64, bool) {
+func (s *Library[C]) searchScopeIDs(w http.ResponseWriter, r *http.Request, errLabel string, viewOrder bool) ([]int64, bool) {
 	sc := search.NewScope(search.Parse(r.FormValue("q")), readRatingCookie(r))
 	if viewOrder {
 		seed, _ := strconv.ParseInt(r.FormValue("seed"), 10, 64)
@@ -57,7 +57,7 @@ func (s *Server) searchScopeIDs(w http.ResponseWriter, r *http.Request, errLabel
 	return ids, true
 }
 
-func (s *Server) batchDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchDelete(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -79,7 +79,7 @@ func (s *Server) batchDelete(w http.ResponseWriter, r *http.Request) {
 	s.startIDsJob(w, jobs.JobTypeDelete, known, s.runBulkDelete)
 }
 
-func (s *Server) deleteSearchPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) deleteSearchPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -90,7 +90,7 @@ func (s *Server) deleteSearchPost(w http.ResponseWriter, r *http.Request) {
 	s.startIDsJob(w, jobs.JobTypeDelete, ids, s.runBulkDelete)
 }
 
-func (s *Server) runBulkDelete(ids []int64) {
+func (s *Library[C]) runBulkDelete(ids []int64) {
 	total := len(ids)
 	s.jobs.Update(0, total, "deleting…")
 	res, err := s.active().DeleteImages(s.jobs.Context(), ids, coregallery.DeleteOptions{}, func(done, total int) {
@@ -109,7 +109,7 @@ func keptChanged(n int) string {
 	return fmt.Sprintf("; kept %d file%s changed since indexing", n, webui.Plural(n, "", "s"))
 }
 
-func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchPlace(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -145,7 +145,7 @@ func (s *Server) batchPlace(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) perImageLoop(ids []int64, verb, gerund string, op func(i int, id int64) error) (done, failed int, cancelled bool) {
+func (s *Library[C]) perImageLoop(ids []int64, verb, gerund string, op func(i int, id int64) error) (done, failed int, cancelled bool) {
 	ctx := s.jobs.Context()
 	total := len(ids)
 	s.jobs.Update(0, total, gerund+"…")
@@ -166,7 +166,7 @@ func (s *Server) perImageLoop(ids []int64, verb, gerund string, op func(i int, i
 	return done, failed, false
 }
 
-func (s *Server) runBatchPlace(ids []int64, p coregallery.Placement) {
+func (s *Library[C]) runBatchPlace(ids []int64, p coregallery.Placement) {
 	total := len(ids)
 	verb, gerund, _ := placeVerbs(p.Folder != nil, p.Renames())
 	cx := s.active()
@@ -243,7 +243,7 @@ func countEmptiedDirs(dirs map[string]struct{}) int {
 	return n
 }
 
-func (s *Server) runBatchPlaceCheck(ids []int64, p coregallery.Placement) {
+func (s *Library[C]) runBatchPlaceCheck(ids []int64, p coregallery.Placement) {
 	total := len(ids)
 	planned := make(map[string]bool, total)
 	collisions := 0
@@ -272,7 +272,7 @@ func (s *Server) runBatchPlaceCheck(ids []int64, p coregallery.Placement) {
 	s.jobs.Finish(nil, cancelled, fmt.Sprintf("check cancelled (%d/%d checked)", done, total), summary)
 }
 
-func (s *Server) batchTag(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchTag(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -301,7 +301,7 @@ func (s *Server) batchTag(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) runBatchTag(ids []int64, op string, catTags []catTag, note string) {
+func (s *Library[C]) runBatchTag(ids []int64, op string, catTags []catTag, note string) {
 	var tagIDs []int64
 	var refused skipReasons
 	var unmatched []string
@@ -367,7 +367,7 @@ func (s *Server) runBatchTag(ids []int64, op string, catTags []catTag, note stri
 	s.jobs.Finish(err, res.Cancelled, fmt.Sprintf("%s cancelled (%d/%d processed)", label, res.Processed, total), done)
 }
 
-func (s *Server) batchStrip(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchStrip(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -394,7 +394,7 @@ func (s *Server) batchStrip(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) runBatchStrip(ids []int64, mode, filterName string) {
+func (s *Library[C]) runBatchStrip(ids []int64, mode, filterName string) {
 	var label, summary string
 	switch mode {
 	case "user":
@@ -429,19 +429,19 @@ func (s *Server) runBatchStrip(ids []int64, mode, filterName string) {
 	s.jobs.Finish(err, res.Cancelled, fmt.Sprintf("%s cancelled (%d/%d processed)", label, res.Processed, total), done)
 }
 
-func (s *Server) batchInbox(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchInbox(w http.ResponseWriter, r *http.Request) {
 	s.startScopedJob(w, r, "batch-inbox", jobs.JobTypeTag, false, func(ids []int64) {
 		s.runBulkToggle(ids, item.FlagInbox, "inbox state", "inbox toggle", "Toggled inbox state")
 	})
 }
 
-func (s *Server) batchFavorite(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchFavorite(w http.ResponseWriter, r *http.Request) {
 	s.startScopedJob(w, r, "batch-favorite", jobs.JobTypeTag, false, func(ids []int64) {
 		s.runBulkToggle(ids, item.FlagFavorited, "favorite state", "favorite toggle", "Toggled favorite state")
 	})
 }
 
-func (s *Server) startScopedJob(w http.ResponseWriter, r *http.Request, scopeLabel, jobType string, viewOrder bool, run func([]int64), others ...string) {
+func (s *Library[C]) startScopedJob(w http.ResponseWriter, r *http.Request, scopeLabel, jobType string, viewOrder bool, run func([]int64), others ...string) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -452,7 +452,7 @@ func (s *Server) startScopedJob(w http.ResponseWriter, r *http.Request, scopeLab
 	s.startIDsJob(w, jobType, ids, run, others...)
 }
 
-func (s *Server) runBulkToggle(ids []int64, flag item.ImageFlag, progressNoun, cancelNoun, successNoun string) {
+func (s *Library[C]) runBulkToggle(ids []int64, flag item.ImageFlag, progressNoun, cancelNoun, successNoun string) {
 	ctx := s.jobs.Context()
 	const chunkSize = 500
 	total := len(ids)
@@ -464,7 +464,7 @@ func (s *Server) runBulkToggle(ids []int64, flag item.ImageFlag, progressNoun, c
 	s.jobs.Finish(err, cancelled, fmt.Sprintf("%s cancelled (%d/%d toggled)", cancelNoun, processed, total), fmt.Sprintf("%s for %d image%s.", successNoun, processed, webui.Plural(processed, "", "s")))
 }
 
-func (s *Server) batchCollection(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchCollection(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -486,7 +486,7 @@ func (s *Server) batchCollection(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) runBatchCollection(ids []int64, label, mode string) {
+func (s *Library[C]) runBatchCollection(ids []int64, label, mode string) {
 	ctx := s.jobs.Context()
 	const chunkSize = 500
 	total := len(ids)

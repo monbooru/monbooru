@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
@@ -203,7 +204,7 @@ func buildSpec(baseURL string) map[string]any {
 				"Event": objectSchema([]string{"seq", "at", "type", "data"}, map[string]any{
 					"seq":      map[string]any{"type": "integer"},
 					"at":       map[string]any{"type": "string", "format": "date-time"},
-					"type":     map[string]any{"type": "string", "enum": plugin.Events},
+					"type":     map[string]any{"type": "string", "enum": plugin.Monbooru.Events},
 					"image_id": map[string]any{"type": "integer", "description": "Of an image.* event. An id comes back once its image is deleted; sha256 does not"},
 					"source":   map[string]any{"type": "string", "description": "Whose call caused it: plugin:NAME, a paired app's name or token:NAME. Absent for the web UI and monbooru's own work"},
 					"data": map[string]any{"type": "object", "description": "image.added {path, origin, sha256, type, transfer?}; image.tags {added?, removed?}, each a list of {tag, category}, a run of one image and source folded into one; " +
@@ -1245,7 +1246,7 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
 					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
 						"ids":      idListSchema("Image ids; an unknown one is skipped"),
-						"position": map[string]any{"type": "integer", "minimum": 1, "maximum": maxPosition, "description": "Where the first id goes, the others after it in the order given, an unknown id taking no place; a member already there moves, and the members from there on move down. Omitted, a new member has no position and a present one keeps its own"},
+						"position": map[string]any{"type": "integer", "minimum": 1, "maximum": api.MaxPosition, "description": "Where the first id goes, the others after it in the order given, an unknown id taking no place; a member already there moves, and the members from there on move down. Omitted, a new member has no position and a present one keeps its own"},
 					})),
 					map[string]any{
 						"200": resp("The collection, with its new count", "#/components/schemas/Collection"),
@@ -1289,7 +1290,7 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{
 						requiredParam("gallery", "Gallery name, also accepted as X-Monbooru-Gallery header"),
 						queryParam("after", "Cursor: the next of the last answer, or 0 (default) for the oldest event kept"),
-						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Events, ", ")),
+						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Monbooru.Events, ", ")),
 						queryParam("self", "1 includes the events this token caused; without it they are left out, a plugin's own from its earlier runs too"),
 						queryParam("log_id", "The log_id of the answer after comes from; another log now answers 410"),
 						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; a token may keep a call waiting per gallery and one more, 16 at least"),
@@ -1707,7 +1708,7 @@ func dataValueSchema() map[string]any {
 }
 
 func idListSchema(desc string) map[string]any {
-	return map[string]any{"type": "array", "minItems": 1, "maxItems": maxBatchIDs, "items": map[string]any{"type": "integer"}, "description": desc}
+	return map[string]any{"type": "array", "minItems": 1, "maxItems": api.MaxBatchIDs, "items": map[string]any{"type": "integer"}, "description": desc}
 }
 
 func propagateParam() map[string]any {

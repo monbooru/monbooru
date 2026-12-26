@@ -22,15 +22,15 @@ const applyDestinationScan = 1000
 const noDestination = `Set "Where received files go" in General first.`
 
 // The watcher's naming whether or not it applies it to found files.
-func (s *Server) applyDestination() (n files.Naming, folder, name string) {
-	g := s.cfgSnapshot().Gallery
+func (s *Library[C]) applyDestination() (n files.Naming, folder, name string) {
+	g := s.conf().Gallery
 	folder, name = strings.TrimSpace(g.DefaultUploadFolder), strings.TrimSpace(g.DefaultUploadName)
 	return files.IngestNaming(s.activeGallery(), folder, name), folder, name
 }
 
 // The ids a run walks, oldest first, leaving out what a sync would set
 // aside; limit < 0 is all of them.
-func (s *Server) applyDestinationIDs(limit int) ([]int64, error) {
+func (s *Library[C]) applyDestinationIDs(limit int) ([]int64, error) {
 	rows, err := s.db().Read.Query(
 		`SELECT id, canonical_path FROM images WHERE is_missing = 0 ORDER BY id LIMIT ?`, limit)
 	if err != nil {
@@ -62,7 +62,7 @@ func existingDestination(ctx context.Context, cx *gallery.Gallery, b *files.Boun
 	return facts, folder, name, follows, err
 }
 
-func (s *Server) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) applyDestinationGet(w http.ResponseWriter, r *http.Request) {
 	if !shell.IsHTMXRequest(r) {
 		http.Redirect(w, r, "/settings#maintenance", http.StatusSeeOther)
 		return
@@ -165,7 +165,7 @@ func applyDestinationNotes(n files.Naming, rawFolder string) string {
 	return strings.Join(notes, " ")
 }
 
-func (s *Server) applyDestinationPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) applyDestinationPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -196,7 +196,7 @@ func (s *Server) applyDestinationPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) runApplyDestination(n files.Naming, ids []int64) {
+func (s *Library[C]) runApplyDestination(n files.Naming, ids []int64) {
 	ctx := s.jobs.Context()
 	cx := s.active()
 	b := s.boundary()
@@ -232,7 +232,7 @@ func (s *Server) runApplyDestination(n files.Naming, ids []int64) {
 	s.jobs.Finish(nil, cancelled, fmt.Sprintf("apply destination cancelled (%d/%d done)", done, len(ids)), summary)
 }
 
-func (s *Server) runApplyDestinationCheck(n files.Naming, ids []int64) {
+func (s *Library[C]) runApplyDestinationCheck(n files.Naming, ids []int64) {
 	ctx := s.jobs.Context()
 	cx := s.active()
 	b := s.boundary()

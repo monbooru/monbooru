@@ -17,7 +17,7 @@ type taggerResponse struct {
 }
 
 func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}

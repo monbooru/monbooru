@@ -31,6 +31,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/files"
@@ -53,7 +54,7 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-func fixedResolver(g *coregallery.Gallery) ResolverFunc {
+func fixedResolver(g *coregallery.Gallery) api.ResolverFunc {
 	return func(name string) (*coregallery.Gallery, bool) {
 		if name == "" || name == g.Name {
 			return g, true
@@ -270,7 +271,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 	}
 	first, second := testGallery("default", open()), testGallery("second", open())
 	mustExec(t, second.DB.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('second-sha', '/second/a.png', 'png', 1)`)
-	named := ResolverFunc(func(name string) (*coregallery.Gallery, bool) {
+	named := api.ResolverFunc(func(name string) (*coregallery.Gallery, bool) {
 		switch name {
 		case "", "default":
 			return first, true
@@ -279,7 +280,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 		}
 		return nil, false
 	})
-	serve := func(resolver ResolverFunc, target, header string) *httptest.ResponseRecorder {
+	serve := func(resolver api.ResolverFunc, target, header string) *httptest.ResponseRecorder {
 		cfg := config.Default()
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "test", Name: "test", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
 		mux := mount(t, New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), resolver, "v-test"))
@@ -319,7 +320,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 	mustCode(t, w, http.StatusBadRequest)
 	wantIn(t, w.Body.String(), `"invalid_gallery"`)
 
-	none := ResolverFunc(func(string) (*coregallery.Gallery, bool) { return nil, false })
+	none := api.ResolverFunc(func(string) (*coregallery.Gallery, bool) { return nil, false })
 	w = serve(none, "/api/v1/images/search?q=", "")
 	mustCode(t, w, http.StatusServiceUnavailable)
 	wantIn(t, w.Body.String(), `"api_disabled"`)
@@ -2300,32 +2301,6 @@ func TestSearchImages_LimitCapped(t *testing.T) {
 	}
 	if limit > 200 {
 		t.Errorf("limit = %v, want <= 200 (spec §8.3 API max)", limit)
-	}
-}
-
-func TestParsePage(t *testing.T) {
-	for _, tc := range []struct {
-		name, query         string
-		maxLimit            int
-		wantOffset, wantLim int
-	}{
-		{"page and limit", "?page=3&limit=20", 200, 40, 20},
-		{"defaults", "", 200, 0, 40},
-		{"a default over the cap is held to it", "", 30, 0, 30},
-		{"limit capped", "?limit=9999", 100, 0, 100},
-		{"page_size alias", "?page=2&page_size=50", 200, 50, 50},
-		{"limit wins over page_size", "?limit=20&page_size=50", 200, 0, 20},
-		{"invalid values fall back to the defaults", "?page=bad&limit=also_bad", 200, 0, 40},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			offset, limit := parsePage(httptest.NewRequest("GET", "/"+tc.query, nil), 40, tc.maxLimit)
-			if offset != tc.wantOffset {
-				t.Errorf("offset = %d, want %d", offset, tc.wantOffset)
-			}
-			if limit != tc.wantLim {
-				t.Errorf("limit = %d, want %d", limit, tc.wantLim)
-			}
-		})
 	}
 }
 

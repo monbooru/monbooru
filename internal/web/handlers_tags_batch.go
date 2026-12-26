@@ -45,7 +45,7 @@ func (s *skipReasons) String() string {
 }
 
 // No change plus a refusal fails: every completion shows a green check.
-func (s *Server) finishTagScopeJob(changed int, reasons skipReasons, cancelled bool, noun, summary string) {
+func (s *Library[C]) finishTagScopeJob(changed int, reasons skipReasons, cancelled bool, noun, summary string) {
 	if reasons.any() {
 		summary += ": " + reasons.String()
 	}
@@ -56,7 +56,7 @@ func (s *Server) finishTagScopeJob(changed int, reasons skipReasons, cancelled b
 	s.jobs.Finish(failed, cancelled, fmt.Sprintf("%s cancelled (%s)", noun, summary), summary)
 }
 
-func (s *Server) resolveTagScope(r *http.Request) ([]int64, error) {
+func (s *Library[C]) resolveTagScope(r *http.Request) ([]int64, error) {
 	q := r.Form
 	// An empty ids is an empty selection; a missing one means the filter.
 	if q.Has("ids") {
@@ -80,7 +80,7 @@ func (s *Server) resolveTagScope(r *http.Request) ([]int64, error) {
 	return s.tagSvc().ListTagIDs(filter)
 }
 
-func (s *Server) startTagScopeRun(w http.ResponseWriter, r *http.Request, run func(ids []int64)) {
+func (s *Library[C]) startTagScopeRun(w http.ResponseWriter, r *http.Request, run func(ids []int64)) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -93,7 +93,7 @@ func (s *Server) startTagScopeRun(w http.ResponseWriter, r *http.Request, run fu
 }
 
 // op returns true for a changed row, false for a skip; an error is a refusal.
-func (s *Server) runTagScopeLoop(ids []int64, gerund string, stride int, op func(id int64) (bool, error)) (changed, skipped int, reasons skipReasons, cancelled bool) {
+func (s *Library[C]) runTagScopeLoop(ids []int64, gerund string, stride int, op func(id int64) (bool, error)) (changed, skipped int, reasons skipReasons, cancelled bool) {
 	ctx := s.jobs.Context()
 	total := len(ids)
 	s.jobs.Update(0, total, gerund)
@@ -124,7 +124,7 @@ func skippedSuffix(summary string, skipped int) string {
 	return summary
 }
 
-func (s *Server) batchTagCategoryPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchTagCategoryPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -138,7 +138,7 @@ func (s *Server) batchTagCategoryPost(w http.ResponseWriter, r *http.Request) {
 	s.startTagScopeRun(w, r, func(ids []int64) { s.runBatchTagCategory(ids, catID, merge, keep) })
 }
 
-func (s *Server) runBatchTagCategory(ids []int64, catID int64, merge, keep bool) {
+func (s *Library[C]) runBatchTagCategory(ids []int64, catID int64, merge, keep bool) {
 	mergedCount := 0
 	changed, skipped, reasons, cancelled := s.runTagScopeLoop(ids, "moving tags…", 50, func(id int64) (bool, error) {
 		var current int64
@@ -174,7 +174,7 @@ func (s *Server) runBatchTagCategory(ids []int64, catID int64, merge, keep bool)
 	s.finishTagScopeJob(changed, reasons, cancelled, "category move", skippedSuffix(summary, skipped))
 }
 
-func (s *Server) batchTagAliasPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchTagAliasPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -193,7 +193,7 @@ func (s *Server) batchTagAliasPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) runBatchTagAlias(ids []int64, canonID int64) {
+func (s *Library[C]) runBatchTagAlias(ids []int64, canonID int64) {
 	ids = slices.DeleteFunc(ids, func(id int64) bool { return id == canonID })
 	aliased, skipped, reasons, cancelled := s.runTagScopeLoop(ids, "aliasing tags…", 50, func(id int64) (bool, error) {
 		if err := s.tagSvc().MergeTags(id, canonID); err != nil {
@@ -207,11 +207,11 @@ func (s *Server) runBatchTagAlias(ids []int64, canonID int64) {
 	s.finishTagScopeJob(aliased, reasons, cancelled, "alias", summary)
 }
 
-func (s *Server) batchMergeFoldedPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchMergeFoldedPost(w http.ResponseWriter, r *http.Request) {
 	s.startTagScopeRun(w, r, s.runMergeFolded)
 }
 
-func (s *Server) runMergeFolded(ids []int64) {
+func (s *Library[C]) runMergeFolded(ids []int64) {
 	s.jobs.Update(0, len(ids), "merging folded tags…")
 	res, err := s.tagSvc().MergeFolded(s.jobs.Context(), ids)
 	if err != nil {
@@ -226,7 +226,7 @@ func (s *Server) runMergeFolded(ids []int64) {
 	s.finishTagScopeJob(res.Merged, reasons, res.Cancelled, "folded merge", summary)
 }
 
-func (s *Server) batchTagImplyPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchTagImplyPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -270,7 +270,7 @@ func (s *Server) batchTagImplyPost(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) runBatchTagImply(ids, targetIDs []int64, remove bool) {
+func (s *Library[C]) runBatchTagImply(ids, targetIDs []int64, remove bool) {
 	ctx := s.jobs.Context()
 	verb := "declaring implications…"
 	if remove {
@@ -383,7 +383,7 @@ type cleanStep struct {
 
 // planClean decides one tag's fate against the catalog as it stands, plus
 // planned, the names earlier steps of a dry run would have taken.
-func (s *Server) planClean(t *tags.Tag, chars string, planned map[string]int64) cleanStep {
+func (s *Library[C]) planClean(t *tags.Tag, chars string, planned map[string]int64) cleanStep {
 	step := cleanStep{ID: t.ID, Name: t.Name}
 	cleaned := cleanTagName(t.Name, chars)
 	if cleaned == t.Name {
@@ -432,7 +432,7 @@ func (s *Server) planClean(t *tags.Tag, chars string, planned map[string]int64) 
 
 const cleanPreviewRows = 50
 
-func (s *Server) batchTagCleanPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchTagCleanPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -451,7 +451,7 @@ func (s *Server) batchTagCleanPost(w http.ResponseWriter, r *http.Request) {
 	s.startTagScopeRun(w, r, func(ids []int64) { s.runBatchTagClean(ids, chars) })
 }
 
-func (s *Server) batchTagCleanPreview(w http.ResponseWriter, r *http.Request, chars string) {
+func (s *Library[C]) batchTagCleanPreview(w http.ResponseWriter, r *http.Request, chars string) {
 	ids, err := s.resolveTagScope(r)
 	if err != nil {
 		shell.WriteInlineFlash(w, "err", err.Error())
@@ -508,7 +508,7 @@ func (s *Server) batchTagCleanPreview(w http.ResponseWriter, r *http.Request, ch
 // A merge leaves the old name behind as an alias, and a rename keeps it
 // as one, so a source still sending the old spelling lands on the
 // cleaned tag.
-func (s *Server) runBatchTagClean(ids []int64, chars string) {
+func (s *Library[C]) runBatchTagClean(ids []int64, chars string) {
 	renamed, merged := 0, 0
 	changed, skipped, reasons, cancelled := s.runTagScopeLoop(ids, "cleaning names…", 20, func(id int64) (bool, error) {
 		t, err := s.tagSvc().GetTag(id)
@@ -535,7 +535,7 @@ func (s *Server) runBatchTagClean(ids []int64, chars string) {
 	s.finishTagScopeJob(changed, reasons, cancelled, "name cleanup", skippedSuffix(summary, skipped))
 }
 
-func (s *Server) batchTagDistinctPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) batchTagDistinctPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -577,7 +577,7 @@ func (s *Server) batchTagDistinctPost(w http.ResponseWriter, r *http.Request) {
 	shell.HXDone(w, r, msg, "", "/tags")
 }
 
-func (s *Server) unmarkTagDistinctDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) unmarkTagDistinctDelete(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return

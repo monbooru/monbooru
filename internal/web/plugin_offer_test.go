@@ -11,7 +11,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/pair"
@@ -86,7 +87,7 @@ func TestAContract2OfferSendsItsManifestAsAnObjectOrAsPluginTOML(t *testing.T) {
 	for _, manifest := range []string{selfManifest, string(text)} {
 		mustCode(t, offerAs(srv, `{"app":"notes","url":"http://p:1","contract":2,"manifest":`+manifest+`}`), http.StatusOK)
 		req := srv.answer.Pairs.ListPending()[0]
-		kept = append(kept, fmt.Sprint(req.Manifest, req.Scopes, req.Version))
+		kept = append(kept, fmt.Sprint(plugins.KeptOf(req).Manifest, req.Scopes, req.Version))
 	}
 	if kept[0] != kept[1] || strings.Contains(kept[1], "serve") {
 		t.Errorf("as an object %s\nas a text   %s", kept[0], kept[1])
@@ -212,7 +213,7 @@ func TestAnOfferUnderTheNameOfAPluginThatIsGoneGetsNoSecret(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := newTestServerWith(t, false, func(c *config.Config) {
-				c.Plugins = []config.PluginConfig{{Name: "notes", Contract: 2, Manifest: manifest, Settings: map[string]any{"key": "sesame", "word": "w"}}}
+				c.Plugins = []plugins.PluginConfig{{Name: "notes", Contract: 2, Manifest: manifest, Settings: map[string]any{"key": "sesame", "word": "w"}}}
 				if tc.paired {
 					c.Auth.Tokens = apitoken.List{{ID: "n", Name: "notes (paired)", Paired: "notes", Class: apitoken.ClassPluginPaired}}
 				}

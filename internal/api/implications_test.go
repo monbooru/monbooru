@@ -113,7 +113,7 @@ func imageTagNames(t *testing.T, env *testEnv, id int64) map[string]bool {
 
 func awaitIdle(t *testing.T, env *testEnv) {
 	t.Helper()
-	if !env.handler.jobs.WaitIdle(5 * time.Second) {
+	if !env.handler.Jobs.WaitIdle(5 * time.Second) {
 		t.Fatal("the job never finished")
 	}
 }
@@ -133,7 +133,7 @@ func TestImplication_PropagateAppliesAndSweepsExistingImages(t *testing.T) {
 	if !imageTagNames(t, env, id)["animal"] {
 		t.Fatal("the image already tagged cat did not gain animal")
 	}
-	if st := env.handler.jobs.Get(); st == nil || st.Summary != "Implication applied to 1 image." {
+	if st := env.handler.Jobs.Get(); st == nil || st.Summary != "Implication applied to 1 image." {
 		t.Errorf("job = %+v, want the fan-out summary", st)
 	}
 
@@ -155,7 +155,7 @@ func TestImplication_WithoutPropagateLeavesExistingImages(t *testing.T) {
 	if imageTagNames(t, env, id)["animal"] {
 		t.Error("a declare without propagate touched an existing image")
 	}
-	if env.handler.jobs.Get() != nil {
+	if env.handler.Jobs.Get() != nil {
 		t.Error("a declare without propagate started a job")
 	}
 }
@@ -163,7 +163,7 @@ func TestImplication_WithoutPropagateLeavesExistingImages(t *testing.T) {
 func TestImplication_PropagateBehindARunningJobWritesNothing(t *testing.T) {
 	env := newTestEnv(t)
 	parent, child := newTag(t, env, "cat"), newTag(t, env, "animal")
-	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 
@@ -172,11 +172,11 @@ func TestImplication_PropagateBehindARunningJobWritesNothing(t *testing.T) {
 	if imps := getImplications(t, env, parent, http.StatusOK); len(imps) != 0 {
 		t.Errorf("implications = %v, want none written", imps)
 	}
-	env.handler.jobs.Complete("synced")
+	env.handler.Jobs.Complete("synced")
 
 	apiJSON(t, env, "POST", fmt.Sprintf("/api/v1/tags/%d/implications", parent),
 		map[string]any{"implied_id": child}, http.StatusCreated)
-	if err := env.handler.jobs.Start(jobs.JobTypeSync); err != nil {
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	apiJSON(t, env, "DELETE", fmt.Sprintf("/api/v1/tags/%d/implications/%d?propagate=true", parent, child), nil, http.StatusConflict)
@@ -192,7 +192,7 @@ func TestImplication_RefusedPropagateLeavesNoJob(t *testing.T) {
 	apiJSON(t, env, "POST", fmt.Sprintf("/api/v1/tags/%d/implications?propagate=true", parent),
 		map[string]any{"implied_id": parent}, http.StatusBadRequest)
 	apiJSON(t, env, "DELETE", fmt.Sprintf("/api/v1/tags/%d/implications/99999?propagate=true", parent), nil, http.StatusNotFound)
-	if st := env.handler.jobs.Get(); st != nil || env.handler.jobs.IsRunning() {
+	if st := env.handler.Jobs.Get(); st != nil || env.handler.Jobs.IsRunning() {
 		t.Errorf("job = %+v, want the slot free and nothing shown", st)
 	}
 }
@@ -200,7 +200,7 @@ func TestImplication_RefusedPropagateLeavesNoJob(t *testing.T) {
 func TestImplication_RefusedPropagateKeepsThePreviousJobState(t *testing.T) {
 	env := newTestEnv(t)
 	parent := newTag(t, env, "cat")
-	m := env.handler.jobs
+	m := env.handler.Jobs
 	if err := m.Start(jobs.JobTypeTag); err != nil {
 		t.Fatal(err)
 	}

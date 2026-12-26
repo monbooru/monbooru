@@ -155,7 +155,7 @@
   </h2>
 
   <div id="tag-flash" data-action-flash role="status"></div>
-  <div id="tag-ptr-review"></div>
+{{template "slot/tags_notices" .}}
 
   <div id="tag-batch-bar" data-total="{{.Total}}" hidden>
     <button type="button" id="btn-batch-select-all" class="btn-sm">Select all</button>
@@ -172,7 +172,7 @@
     <button type="button" id="btn-batch-alias" class="btn-sm">Alias to…</button>
     <button type="button" id="btn-batch-imply" class="btn-sm">Imply…</button>
     <button type="button" id="btn-batch-clean" class="btn-sm">Clean names…</button>
-    {{if .MonloaderPTRPresent}}<button type="button" id="btn-batch-ptr" class="btn-sm peer-accent"{{if not .MonloaderPTR}} disabled title="{{if .MonloaderPTRSyncing}}the Public Tag Repository index is still syncing{{else}}{{monloaderOffReason .MonloaderConn}}{{end}}"{{end}}>Find aliases and implications</button>{{end}}
+{{template "slot/tag_batch_actions" .}}
     <button type="button" id="btn-batch-reject" class="btn-sm btn-danger" title="Remove from every image and drop the names on arrival">Reject</button>
     <button type="button" id="btn-batch-delete" class="btn-sm btn-danger">Delete</button>
   </div>
@@ -488,17 +488,7 @@
   </div>
 </dialog>
 
-{{if .MonloaderPTRPresent}}
-<dialog id="ptr-lookup-search-dialog">
-  <p class="dlg-title"><span id="ptr-lookup-scope-line"></span>{{template "webui/dialog_x"}}</p>
-  <p style="color:var(--fg-dim);font-size:12px">Those the Public Tag Repository has are added.</p>
-  <div id="ptr-lookup-search-flash"></div>
-  <div class="dialog-actions">
-    <button type="button" class="peer-accent" onclick="confirmPTRLookupSearch()">Find</button>
-    <button type="button" onclick="document.getElementById('ptr-lookup-search-dialog').close()">Cancel</button>
-  </div>
-</dialog>
-{{end}}
+{{template "slot/tag_dialogs" .}}
 
 <script>
 // Delegated: htmx swaps #tags-page in place on filters, live search and
@@ -618,11 +608,7 @@ var tagClickRoutes = [
     document.getElementById('tag-reject-dialog').showModal();
     document.getElementById('tag-reject-name').focus();
   }],
-  ['#btn-batch-ptr', function() {
-    clearSlots('ptr-lookup-search-flash');
-    document.getElementById('ptr-lookup-scope-line').textContent = 'Find aliases and implications for ' + tagScopeLabel() + '?';
-    document.getElementById('ptr-lookup-search-dialog').showModal();
-  }],
+{{template "slot/tag_batch_routes" .}}
   ['#btn-batch-distinct', function() { postBatchDistinct(''); }],
   ['#btn-batch-undistinct', function() { postBatchDistinct('remove'); }],
   ['#btn-batch-merge-folded', function() {
@@ -963,35 +949,7 @@ function confirmBatchImply() {
 // The create dialogs need no after-request hook: success is an
 // HX-Redirect or an HX-Refresh, which a reload would race.
 
-// Seconds precision, the shape created_at is stored in.
-function markPTRReviewStart() {
-  writeStash('monbooru_ptr_review_from', {from: new Date().toISOString().replace(/\.\d+Z$/, 'Z')});
-}
-
-document.addEventListener('DOMContentLoaded', function() {
-  var stash = readStash('monbooru_ptr_review_from', Infinity, true);
-  if (!stash) return;
-  var el = document.getElementById('tag-ptr-review');
-  if (!el) return;
-  var link = document.createElement('a');
-  // An explicit empty type=: the page's tags-only default would hide the
-  // aliases the sweep made.
-  link.href = '/tags?origin=ptr&created_after=' + encodeURIComponent(stash.from) + '&type=';
-  link.textContent = 'review what it created';
-  var div = document.createElement('div');
-  div.className = 'flash flash-ok';
-  div.appendChild(document.createTextNode('PTR lookup finished - '));
-  div.appendChild(link);
-  el.appendChild(div);
-});
-
-function confirmPTRLookupSearch() {
-  postTagBatch('ptr-lookup-search', '/tags/ptr-lookup-search', tagScopeParams(),
-    'PTR lookup failed.', 'PTR lookup request failed.', function() {
-      markPTRReviewStart();
-      tagBatchDone();
-    });
-}
+{{template "slot/tag_scripts" .}}
 
 function confirmDeleteTagsSearch() {
   var params = tagScopeParams();

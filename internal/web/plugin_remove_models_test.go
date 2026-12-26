@@ -12,7 +12,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 	"github.com/monbooru/monwire/worker"
@@ -21,9 +22,9 @@ import (
 func upscaleOff(t *testing.T, other string) (*Server, []*taggertest.Worker) {
 	t.Helper()
 	srv := newTestServerWith(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "upscale", Contract: 2, Manifest: upscaleManifest}}
+		c.Plugins = []plugins.PluginConfig{{Name: "upscale", Contract: 2, Manifest: upscaleManifest}}
 		if other != "" {
-			c.Plugins = append(c.Plugins, config.PluginConfig{Name: "other", Contract: 2, Manifest: other})
+			c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: "other", Contract: 2, Manifest: other})
 		}
 	})
 	ws := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "box"}, tagger.WorkerDef{Name: "attic"})
