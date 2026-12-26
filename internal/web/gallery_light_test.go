@@ -555,6 +555,7 @@ func TestTaggerGalleriesFollowARenameAndARemoval(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd", Enabled: true, Galleries: []string{"before"}}}
 	srv.cfgMu.Unlock()
+	saveConfigFile(srv)
 	saved := func() []string {
 		t.Helper()
 		cfg, err := config.LoadWithDefaults(srv.configPath, nil)

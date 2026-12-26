@@ -63,7 +63,7 @@ const BooruClass = "danbooru"
 // BooruToken is the endpoint's token, whose key opens the layer; nil while
 // there is no endpoint. Its read is locked on, but a config edited by hand
 // can take it away.
-func BooruToken(auth config.AuthConfig) *apitoken.Token {
+func BooruToken(auth config.Auth) *apitoken.Token {
 	if t := auth.Tokens.ByClass(BooruClass); t != nil && t.HasScope(monwire.ScopeRead) {
 		return t
 	}
@@ -110,7 +110,7 @@ func splitBooruPath(path string) (gallery, route string, ok bool) {
 	return gallery, route, true
 }
 
-func booruKeyValid(auth config.AuthConfig, gallery, key string) bool {
+func booruKeyValid(auth config.Auth, gallery, key string) bool {
 	t := BooruToken(auth)
 	return t != nil && subtle.ConstantTimeCompare([]byte(BooruKey(t.TokenHash, gallery)), []byte(key)) == 1
 }

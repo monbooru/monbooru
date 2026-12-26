@@ -19,11 +19,8 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/moncore/apitoken"
-	"github.com/monbooru/moncore/fsx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/pairing"
-	"github.com/monbooru/moncore/webui"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/plugin"
@@ -40,31 +37,35 @@ type Config struct {
 	Paths     PathsConfig     `toml:"paths"`
 	Gallery   GalleryConfig   `toml:"gallery"`
 	Tagger    TaggerConfig    `toml:"tagger"`
-	Auth      AuthConfig      `toml:"auth"`
+	Auth      Auth            `toml:"auth"`
 	UI        UIConfig        `toml:"ui"`
-	Log       LogConfig       `toml:"log"`
+	Log       Log             `toml:"log"`
 	Schedule  ScheduleConfig  `toml:"schedule"`
 	Relations RelationsConfig `toml:"relations"`
-	Desktop   DesktopConfig   `toml:"desktop"`
+	Desktop   Desktop         `toml:"desktop"`
 	API       APIConfig       `toml:"api"`
 	// Omitted when empty: TOML refuses a hand-added [[plugin]] block once
 	// `plugin = []` is written.
 	Plugins []PluginConfig `toml:"plugin,omitempty"`
 	Workers []WorkerConfig `toml:"worker,omitempty"`
 
-	// Unexported so the encoder never writes them.
-	portableBase string
-	envPins      map[string]envPin
-}
-
-type envPin struct {
-	variable string
-	restore  func(*Config)
+	loaded Loaded
 }
 
 // EnvPinned names the environment variable that overrode key (a dotted TOML
 // key) at load, or "" when the file's value stands.
-func (cfg *Config) EnvPinned(key string) string { return cfg.envPins[key].variable }
+func (cfg *Config) EnvPinned(key string) string { return cfg.loaded.Pinned(key) }
+
+func (cfg *Config) shared() Shared {
+	return Shared{
+		SetupDone: &cfg.SetupDone,
+		Server:    &cfg.Server.Server,
+		Auth:      &cfg.Auth,
+		Log:       &cfg.Log,
+		Desktop:   &cfg.Desktop,
+		Loaded:    &cfg.loaded,
+	}
+}
 
 // 0.85 keeps the tag-pair queue proportional to the library; below 0.7 it
 // offers more pairs than anyone can decide.
@@ -97,13 +98,8 @@ type RelationsConfig struct {
 }
 
 type ServerConfig struct {
-	BindAddress string `toml:"bind_address"`
-	BaseURL     string `toml:"base_url"`
-	// Allowing "*" relies on the API's bearer auth being cookie-free.
-	CORSOrigins []string `toml:"cors_origins,omitempty"`
-	BooruName   string   `toml:"name"`
-	Theme       string   `toml:"theme,omitempty"`
-	ThemeColor  string   `toml:"theme_color"`
+	Server
+	ThemeColor string `toml:"theme_color"`
 	// The browser-facing address; blank renders no link, since
 	// [monloader].api_url may be one a browser cannot resolve.
 	MonloaderURL string `toml:"monloader_url"`
@@ -381,13 +377,6 @@ func (t TaggerInstance) AppliesToGallery(name string) bool {
 	return slices.Contains(t.Galleries, name)
 }
 
-type AuthConfig struct {
-	EnablePassword      bool          `toml:"enable_password"`
-	PasswordHash        string        `toml:"password_hash"`
-	SessionLifetimeDays int           `toml:"session_lifetime_days"`
-	Tokens              apitoken.List `toml:"tokens,omitempty"`
-}
-
 var AllScopes = []string{monwire.ScopeRead, monwire.ScopeWrite, monwire.ScopeDelete}
 
 type UIConfig struct {
@@ -395,20 +384,10 @@ type UIConfig struct {
 	ThumbnailFit string `toml:"thumbnail_fit"`
 }
 
-// DesktopConfig holds only the tray switch: start-at-login and the menu
-// entry live where the platform reads them.
-type DesktopConfig struct {
-	Tray bool `toml:"tray"`
-}
-
 type APIConfig struct {
 	// EventsRead is the day a client that is no plugin last read the event
 	// log, 2006-01-02: every type is logged until a week after.
 	EventsRead string `toml:"events_read,omitempty"`
-}
-
-type LogConfig struct {
-	Level string `toml:"level"`
 }
 
 // Off overrides every per-action flag without clearing them.
@@ -583,10 +562,10 @@ func Default() *Config {
 			Name:        "default",
 			GalleryPath: "/gallery",
 		}},
-		Server: ServerConfig{
+		Server: ServerConfig{Server: Server{
 			BindAddress: "127.0.0.1:" + monwire.PortMonbooru,
 			BaseURL:     "http://localhost:" + monwire.PortMonbooru,
-		},
+		}},
 		Paths: PathsConfig{
 			DataPath:  "/data",
 			ModelPath: "/models",
@@ -603,16 +582,12 @@ func Default() *Config {
 			IdleReleaseAfterMinutes: defaultIdleReleaseMinutes,
 			Aggregation:             TaggerAggregationCfg{MinHitFraction: defaultMinHitFraction},
 		},
-		Auth: AuthConfig{
-			SessionLifetimeDays: defaultSessionLifetimeDays,
-		},
+		Auth: DefaultAuth(),
 		UI: UIConfig{
 			PageSize:     defaultPageSize,
 			ThumbnailFit: defaultThumbnailFit,
 		},
-		Log: LogConfig{
-			Level: "warn",
-		},
+		Log: DefaultLog(),
 		Schedule: ScheduleConfig{
 			Time:              defaultScheduleTime,
 			Mode:              ScheduleAtTime,
@@ -621,9 +596,7 @@ func Default() *Config {
 			RunAutoTaggers:    false,
 			FindRelationPairs: false,
 		},
-		Desktop: DesktopConfig{
-			Tray: true,
-		},
+		Desktop: DefaultDesktop(),
 		Relations: RelationsConfig{
 			DefaultDistance:     defaultRelationsDistance,
 			DefaultSessionOrder: "smallest_distance_first",
@@ -643,72 +616,64 @@ func ValidateScheduleTime(v string) error {
 	return nil
 }
 
+var file Loader[Config]
+
+// Set in init: Upgrade saves through it.
+func init() {
+	file = Loader[Config]{
+		App: "monbooru",
+		Defaults: func(portable bool) *Config {
+			cfg := Default()
+			if portable {
+				portableDefaults(cfg)
+			}
+			return cfg
+		},
+		Shared: (*Config).shared,
+		Clone:  (*Config).Clone,
+		Prepare: func(cfg *Config) {
+			cfg.Galleries = nil
+			cfg.DefaultGallery = ""
+			// Cleared so the use_cuda migration tells an omitted key from "cpu".
+			cfg.Tagger.ExecutionProvider = ""
+		},
+		Decoded: func(cfg *Config, _ toml.MetaData) {
+			if cfg.loaded.Base() != "" && len(cfg.Galleries) == 0 {
+				cfg.Galleries = Default().Galleries
+				cfg.Galleries[0].GalleryPath = portableGalleryDir
+			}
+			migrateTaggerProvider(cfg)
+		},
+		Upgrade:  upgrade,
+		Sections: []Section[Config]{{Env: applyEnvOverrides, Check: validate, Paths: mapPaths}},
+	}
+}
+
+func upgrade(cfg *Config, path string) {
+	if !migrateLocalWorker(cfg, path) {
+		return
+	}
+	if err := Save(cfg, path); err != nil {
+		logx.Warnf("config: local_worker = true not written, kept for this run: %v", err)
+	} else {
+		logx.Infof("config: local_worker = true written: the taggers now run on the local worker")
+	}
+}
+
 // LoadWithDefaults applies seed only to a config it creates; one already on
 // disk loads as it stands, so a container's volume layout is never rewritten.
 func LoadWithDefaults(path string, seed func(*Config)) (*Config, error) {
-	return load(path, "", seed)
+	return file.Load(path, "", seed)
 }
 
 // LoadPortable resolves relative paths against the config's folder, and
 // Save writes them back relative, so the folder can move.
 func LoadPortable(path string, seed func(*Config)) (*Config, error) {
-	return load(path, filepath.Dir(path), seed)
+	return file.Load(path, filepath.Dir(path), seed)
 }
 
 func load(path, base string, seed func(*Config)) (*Config, error) {
-	cfg := Default()
-	cfg.portableBase = base
-	if base != "" {
-		portableDefaults(cfg)
-	}
-
-	fresh, err := absent(path, base != "")
-	if err != nil {
-		return nil, err
-	}
-	if fresh {
-		if seed != nil {
-			seed(cfg)
-		}
-		if writeErr := Save(cfg, path); writeErr != nil {
-			return nil, fmt.Errorf("creating default config: %w", writeErr)
-		}
-	} else {
-		cfg.Galleries = nil
-		cfg.DefaultGallery = ""
-		// Cleared so the use_cuda migration tells an omitted key from "cpu".
-		cfg.Tagger.ExecutionProvider = ""
-		cfg.SetupDone = true
-		md, err := toml.DecodeFile(path, cfg)
-		if err != nil {
-			return nil, fmt.Errorf("parsing config file %q: %w", path, err)
-		}
-		if keys := md.Undecoded(); len(keys) > 0 {
-			logx.Warnf("config: ignoring unknown %s in %s: %v", webui.Plural(len(keys), "key", "keys"), path, keys)
-		}
-		if base != "" && len(cfg.Galleries) == 0 {
-			cfg.Galleries = Default().Galleries
-			cfg.Galleries[0].GalleryPath = portableGalleryDir
-		}
-	}
-	if base != "" {
-		resolveIn(cfg, base)
-	}
-
-	migrateTaggerProvider(cfg)
-	if !fresh && migrateLocalWorker(cfg, path) {
-		if err := Save(cfg, path); err != nil {
-			logx.Warnf("config: local_worker = true not written, kept for this run: %v", err)
-		} else {
-			logx.Infof("config: local_worker = true written: the taggers now run on the local worker")
-		}
-	}
-	applyEnvOverrides(cfg)
-	if err := validate(cfg); err != nil {
-		return nil, err
-	}
-	fillDerivedPaths(cfg)
-	return cfg, nil
+	return file.Load(path, base, seed)
 }
 
 // Relative on purpose: a moved folder or a new drive letter must not
@@ -724,25 +689,11 @@ func portableDefaults(cfg *Config) {
 	cfg.Galleries[0].GalleryPath = portableGalleryDir
 }
 
-// An empty file counts only for a portable install, whose archives ship
-// one as their marker; elsewhere it stays an error rather than being
-// overwritten with defaults.
-func absent(path string, portable bool) (bool, error) {
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return true, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading config file: %w", err)
-	}
-	return portable && len(strings.TrimSpace(string(b))) == 0, nil
-}
-
-func resolveIn(cfg *Config, base string) {
-	cfg.Paths.DataPath = fsx.AbsIn(cfg.Paths.DataPath, base)
-	cfg.Paths.ModelPath = fsx.AbsIn(cfg.Paths.ModelPath, base)
+func mapPaths(cfg *Config, f func(string) string) {
+	cfg.Paths.DataPath = f(cfg.Paths.DataPath)
+	cfg.Paths.ModelPath = f(cfg.Paths.ModelPath)
 	for i := range cfg.Galleries {
-		cfg.Galleries[i].GalleryPath = fsx.AbsIn(cfg.Galleries[i].GalleryPath, base)
+		cfg.Galleries[i].GalleryPath = f(cfg.Galleries[i].GalleryPath)
 	}
 }
 
@@ -801,43 +752,21 @@ func replaceProvider(name string) string {
 	return r.By
 }
 
-func Save(cfg *Config, path string) error {
-	out := cfg
-	if len(cfg.envPins) > 0 {
-		out = fileForm(cfg)
-	}
-	if cfg.portableBase != "" {
-		out = portableForm(out)
-	}
-	return fsx.WriteDurable(path, func(f *os.File) error {
-		if err := toml.NewEncoder(f).Encode(out); err != nil {
-			return fmt.Errorf("encoding config: %w", err)
-		}
-		return nil
-	})
+func Save(cfg *Config, path string) error { return file.Save(cfg, path) }
+
+// The slices settings writers edit in place are cloned; what their elements
+// hold is replaced wholesale, never written through, so one level is enough.
+func (cfg *Config) Clone() *Config {
+	c := *cfg
+	c.Galleries = slices.Clone(c.Galleries)
+	c.Plugins = slices.Clone(c.Plugins)
+	c.Auth.Tokens = slices.Clone(c.Auth.Tokens)
+	c.Tagger.Taggers = slices.Clone(c.Tagger.Taggers)
+	c.Workers = slices.Clone(c.Workers)
+	return &c
 }
 
-// A copy with the file's own values under the keys the environment set.
-func fileForm(cfg *Config) *Config {
-	out := *cfg
-	for _, p := range cfg.envPins {
-		p.restore(&out)
-	}
-	return &out
-}
-
-// Works on a copy, galleries included: the running config keeps its
-// absolute paths.
-func portableForm(cfg *Config) *Config {
-	out := *cfg
-	out.Paths.DataPath = fsx.RelIn(cfg.Paths.DataPath, cfg.portableBase)
-	out.Paths.ModelPath = fsx.RelIn(cfg.Paths.ModelPath, cfg.portableBase)
-	out.Galleries = slices.Clone(cfg.Galleries)
-	for i := range out.Galleries {
-		out.Galleries[i].GalleryPath = fsx.RelIn(out.Galleries[i].GalleryPath, cfg.portableBase)
-	}
-	return &out
-}
+func NewProvider(cfg *Config) *Provider[Config] { return file.Provider(cfg) }
 
 func (cfg *Config) FindGallery(name string) *Gallery {
 	i := slices.IndexFunc(cfg.Galleries, func(g Gallery) bool { return g.Name == name })
@@ -951,33 +880,6 @@ func fillDerivedPaths(cfg *Config) {
 	}
 }
 
-func envOverride[T any](cfg *Config, key string, field func(*Config) *T, parse func(string) (T, error)) {
-	variable := "MONBOORU_" + strings.ToUpper(strings.ReplaceAll(key, ".", "_"))
-	raw := os.Getenv(variable)
-	if raw == "" {
-		return
-	}
-	v, err := parse(raw)
-	if err != nil {
-		logx.Warnf("config: ignoring %s=%q: %v", variable, raw, err)
-		return
-	}
-	pinEnv(cfg, key, variable, field, v)
-}
-
-func pinEnv[T any](cfg *Config, key, variable string, field func(*Config) *T, v T) {
-	file := *field(cfg)
-	*field(cfg) = v
-	if cfg.envPins == nil {
-		cfg.envPins = map[string]envPin{}
-	}
-	cfg.envPins[key] = envPin{variable: variable, restore: func(c *Config) { *field(c) = file }}
-}
-
-func parseString(v string) (string, error) { return v, nil }
-
-func parseList(v string) ([]string, error) { return strings.Split(v, ","), nil }
-
 func parseProvider(v string) (string, error) {
 	v = replaceProvider(v)
 	if !IsValidExecutionProvider(v) {
@@ -986,34 +888,29 @@ func parseProvider(v string) (string, error) {
 	return v, nil
 }
 
-func applyEnvOverrides(cfg *Config) {
-	envOverride(cfg, "server.bind_address", func(c *Config) *string { return &c.Server.BindAddress }, parseString)
-	envOverride(cfg, "server.base_url", func(c *Config) *string { return &c.Server.BaseURL }, parseString)
-	envOverride(cfg, "server.cors_origins", func(c *Config) *[]string { return &c.Server.CORSOrigins }, parseList)
-	envOverride(cfg, "server.monloader_url", func(c *Config) *string { return &c.Server.MonloaderURL }, parseString)
-	envOverride(cfg, "paths.data_path", func(c *Config) *string { return &c.Paths.DataPath }, parseString)
-	envOverride(cfg, "paths.model_path", func(c *Config) *string { return &c.Paths.ModelPath }, parseString)
-	envOverride(cfg, "gallery.watch_enabled", func(c *Config) *bool { return &c.Gallery.WatchEnabled }, strconv.ParseBool)
-	envOverride(cfg, "gallery.max_file_size_mb", func(c *Config) *int { return &c.Gallery.MaxFileSizeMB }, strconv.Atoi)
-	envOverride(cfg, "gallery.auto_meta_tags", func(c *Config) *bool { return &c.Gallery.AutoMetaTags }, strconv.ParseBool)
+func applyEnvOverrides(e *Env[Config]) {
+	Var(e, "server.cors_origins", func(c *Config) *[]string { return &c.Server.CORSOrigins }, List)
+	Var(e, "server.monloader_url", func(c *Config) *string { return &c.Server.MonloaderURL }, String)
+	Var(e, "paths.data_path", func(c *Config) *string { return &c.Paths.DataPath }, String)
+	Var(e, "paths.model_path", func(c *Config) *string { return &c.Paths.ModelPath }, String)
+	Var(e, "gallery.watch_enabled", func(c *Config) *bool { return &c.Gallery.WatchEnabled }, strconv.ParseBool)
+	Var(e, "gallery.max_file_size_mb", func(c *Config) *int { return &c.Gallery.MaxFileSizeMB }, strconv.Atoi)
+	Var(e, "gallery.auto_meta_tags", func(c *Config) *bool { return &c.Gallery.AutoMetaTags }, strconv.ParseBool)
 	provider := func(c *Config) *string { return &c.Tagger.ExecutionProvider }
-	envOverride(cfg, "tagger.execution_provider", provider, parseProvider)
+	Var(e, "tagger.execution_provider", provider, parseProvider)
 	// Deployments that still export the old MONBOORU_TAGGER_USE_CUDA keep
 	// the GPU.
-	if raw := os.Getenv("MONBOORU_TAGGER_USE_CUDA"); raw != "" && os.Getenv("MONBOORU_TAGGER_EXECUTION_PROVIDER") == "" {
-		if useCUDA, err := strconv.ParseBool(raw); err != nil {
-			logx.Warnf("config: ignoring MONBOORU_TAGGER_USE_CUDA=%q: %v", raw, err)
-		} else if useCUDA {
-			pinEnv(cfg, "tagger.execution_provider", "MONBOORU_TAGGER_USE_CUDA", provider, "cuda")
+	useCUDA := e.Variable("tagger.use_cuda")
+	if raw := os.Getenv(useCUDA); raw != "" && os.Getenv(e.Variable("tagger.execution_provider")) == "" {
+		if on, err := strconv.ParseBool(raw); err != nil {
+			logx.Warnf("config: ignoring %s=%q: %v", useCUDA, raw, err)
+		} else if on {
+			Pin(e, "tagger.execution_provider", useCUDA, provider, "cuda")
 		}
 	}
-	envOverride(cfg, "tagger.local_worker", func(c *Config) *bool { return &c.Tagger.LocalWorker }, strconv.ParseBool)
-	envOverride(cfg, "auth.enable_password", func(c *Config) *bool { return &c.Auth.EnablePassword }, strconv.ParseBool)
-	envOverride(cfg, "auth.password_hash", func(c *Config) *string { return &c.Auth.PasswordHash }, parseString)
-	envOverride(cfg, "auth.session_lifetime_days", func(c *Config) *int { return &c.Auth.SessionLifetimeDays }, strconv.Atoi)
-	envOverride(cfg, "monloader.api_url", func(c *Config) *string { return &c.Monloader.APIURL }, parseString)
-	envOverride(cfg, "monloader.api_token", func(c *Config) *string { return &c.Monloader.APIToken }, parseString)
-	envOverride(cfg, "log.level", func(c *Config) *string { return &c.Log.Level }, parseString)
+	Var(e, "tagger.local_worker", func(c *Config) *bool { return &c.Tagger.LocalWorker }, strconv.ParseBool)
+	Var(e, "monloader.api_url", func(c *Config) *string { return &c.Monloader.APIURL }, String)
+	Var(e, "monloader.api_token", func(c *Config) *string { return &c.Monloader.APIToken }, String)
 }
 
 // MaxPageSize stays well under SQLite's 32766-variable limit: a page binds
@@ -1021,37 +918,17 @@ func applyEnvOverrides(cfg *Config) {
 const MaxPageSize = 1000
 
 const (
-	defaultScheduleTime        = "01:00"
-	defaultExecutionProvider   = "cpu"
-	defaultPageSize            = 40
-	defaultThumbnailFit        = "natural"
-	defaultSessionLifetimeDays = 7
-	defaultTaggerParallel      = 4
-	defaultIdleReleaseMinutes  = 15
-	defaultMinHitFraction      = 0.05
-	defaultRelationsDistance   = 4
+	defaultScheduleTime       = "01:00"
+	defaultExecutionProvider  = "cpu"
+	defaultPageSize           = 40
+	defaultThumbnailFit       = "natural"
+	defaultTaggerParallel     = 4
+	defaultIdleReleaseMinutes = 15
+	defaultMinHitFraction     = 0.05
+	defaultRelationsDistance  = 4
 )
 
 func validate(cfg *Config) error {
-	if cfg.Server.BindAddress == "" {
-		return fmt.Errorf("server.bind_address must not be empty")
-	}
-	if !strings.Contains(cfg.Server.BindAddress, ":") {
-		return fmt.Errorf("server.bind_address %q is not a valid host:port", cfg.Server.BindAddress)
-	}
-	if cfg.Auth.EnablePassword {
-		h := strings.TrimSpace(cfg.Auth.PasswordHash)
-		// An empty hash would let the password-update handler skip its
-		// current-password check.
-		if h == "" {
-			return fmt.Errorf("auth.enable_password is true but auth.password_hash is empty - " +
-				"run `monbooru -hash-password 'your-password'` and paste the result into monbooru.toml")
-		}
-		if !strings.HasPrefix(h, "$2a$") && !strings.HasPrefix(h, "$2b$") && !strings.HasPrefix(h, "$2y$") {
-			return fmt.Errorf("auth.password_hash does not look like a bcrypt hash - " +
-				"run `monbooru -hash-password 'your-password'` and paste the result into monbooru.toml")
-		}
-	}
 	if len(cfg.Galleries) == 0 {
 		return fmt.Errorf("at least one gallery must be configured")
 	}
@@ -1114,10 +991,6 @@ func validate(cfg *Config) error {
 	if cfg.UI.ThumbnailFit != "square" {
 		cfg.UI.ThumbnailFit = defaultThumbnailFit
 	}
-	// Zero would reach net/http as MaxAge 0, which means a session cookie.
-	if cfg.Auth.SessionLifetimeDays <= 0 {
-		cfg.Auth.SessionLifetimeDays = defaultSessionLifetimeDays
-	}
 	if cfg.Relations.DefaultDistance < 0 || cfg.Relations.DefaultDistance > MaxPhashDistance {
 		cfg.Relations.DefaultDistance = defaultRelationsDistance
 	}
@@ -1141,6 +1014,7 @@ func validate(cfg *Config) error {
 	dropInvalidScheduleGalleries(cfg)
 	dropInvalidScheduleWorkers(cfg)
 	dropInvalidPluginWorkers(cfg)
+	fillDerivedPaths(cfg)
 	return nil
 }
 

@@ -48,7 +48,7 @@ func TestBooruToken(t *testing.T) {
 		{"its read taken away by hand", apitoken.List{reader, readless}, ""},
 	}
 	for _, tc := range cases {
-		got := BooruToken(config.AuthConfig{Tokens: tc.tokens})
+		got := BooruToken(config.Auth{Tokens: tc.tokens})
 		if id := ""; got != nil {
 			id = got.ID
 			if id != tc.want {
@@ -58,7 +58,7 @@ func TestBooruToken(t *testing.T) {
 			t.Errorf("%s: no BooruToken, want %q", tc.name, tc.want)
 		}
 	}
-	if booruKeyValid(config.AuthConfig{Tokens: apitoken.List{reader, endpoint}}, "main", BooruKey(reader.TokenHash, "main")) {
+	if booruKeyValid(config.Auth{Tokens: apitoken.List{reader, endpoint}}, "main", BooruKey(reader.TokenHash, "main")) {
 		t.Error("a read token that is not the endpoint's opened the layer")
 	}
 }

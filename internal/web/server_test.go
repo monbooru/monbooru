@@ -77,6 +77,11 @@ func newTestServerAt(t *testing.T, degraded bool, mutate func(*config.Config), c
 	if configPath != nil {
 		path = configPath(dir)
 	}
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		if err := config.Save(cfg, path); err != nil {
+			t.Fatalf("config.Save: %v", err)
+		}
+	}
 	srv, err := NewServer(cfg, path, jobs.NewManager(), Desktop{})
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -129,6 +134,14 @@ func setTokens(srv *Server, tokens []apitoken.Token) {
 	srv.cfgMu.Lock()
 	srv.cfg.Auth.Tokens = tokens
 	srv.cfgMu.Unlock()
+}
+
+func saveConfigFile(srv *Server) {
+	srv.cfgMu.RLock()
+	defer srv.cfgMu.RUnlock()
+	if err := config.Save(srv.cfg, srv.configPath); err != nil {
+		panic(err)
+	}
 }
 
 func pairPeer(srv *Server, peer string) apitoken.Token {
@@ -418,7 +431,7 @@ func decodeManifest(t *testing.T, srv *Server) map[string]any {
 
 func TestManifest_CarriesConfiguredNameAndPalette(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Server.BooruName = "Privbooru"
+	srv.cfg.Server.Name = "Privbooru"
 
 	m := decodeManifest(t, srv)
 	for _, key := range []string{"name", "short_name"} {
@@ -531,7 +544,7 @@ func TestBooruName_DefaultsToMonbooru(t *testing.T) {
 
 func TestBooruName_OverridesTitleAndWordmark(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Server.BooruName = "Privbooru"
+	srv.cfg.Server.Name = "Privbooru"
 
 	cases := []struct {
 		page  string

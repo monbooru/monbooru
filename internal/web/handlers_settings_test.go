@@ -55,6 +55,7 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionLookupPTR: {"photos"}, config.ActionSyncGallery: {"photos"}}
 	srv.cfgMu.Unlock()
+	saveConfigFile(srv)
 
 	mustCode(t, postForm(t, srv, "/settings/schedule", url.Values{
 		"time":                   {"02:00"},

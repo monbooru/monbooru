@@ -18,8 +18,9 @@ import (
 
 func setConfig(srv *Server, edit func(*config.Config)) {
 	srv.cfgMu.Lock()
-	defer srv.cfgMu.Unlock()
 	edit(srv.cfg)
+	srv.cfgMu.Unlock()
+	saveConfigFile(srv)
 }
 
 func phaseServer(t *testing.T, limit string, work func(task int64)) (*Server, *fakePlugin) {

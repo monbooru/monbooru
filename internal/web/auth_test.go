@@ -508,7 +508,7 @@ func TestRemovingAPairingTellsNoPeerWhenTheSaveFails(t *testing.T) {
 			tok := pairPeer(srv, app)
 			notADir := filepath.Join(t.TempDir(), "file")
 			mustWriteFile(t, notADir, nil, 0o644)
-			srv.configPath = filepath.Join(notADir, "monbooru.toml")
+			srv.conf.Persist(filepath.Join(notADir, "monbooru.toml"))
 
 			var body string
 			if route == "revoke" {
@@ -595,6 +595,7 @@ func shareBooruGalleries(srv *Server) {
 		srv.cfg.Galleries[i].Booru = true
 	}
 	srv.cfgMu.Unlock()
+	saveConfigFile(srv)
 }
 
 func TestBooruEndpointInSettings(t *testing.T) {
@@ -670,6 +671,7 @@ func TestRemovingTheBooruEndpointRevokesItsToken(t *testing.T) {
 	reader, _ := apitoken.New("reader", []string{monwire.ScopeRead})
 	setTokens(srv, []apitoken.Token{reader, tok})
 	shareBooruGalleries(srv)
+	saveConfigFile(srv)
 	block := httptest.NewRecorder()
 	srv.renderBooruEndpointsOOB(block, httptest.NewRequest("GET", "/settings", nil))
 	wantIn(t, block.Body.String(), `hx-delete="/settings/auth/tokens/`+tok.ID+`"`)
@@ -751,6 +753,7 @@ func TestTurningABooruGalleryOn(t *testing.T) {
 			srv.cfgMu.Lock()
 			srv.cfg.Galleries[0].Booru = tc.before
 			srv.cfgMu.Unlock()
+			saveConfigFile(srv)
 			form := url.Values{"gallery": {tc.gallery}, "on": {tc.on}}
 			body := postHTMXForm(t, srv, "/settings/auth/booru-gallery", form).Body.String()
 			wantIn(t, body, tc.flash)

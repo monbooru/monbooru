@@ -36,16 +36,22 @@ func (s *Server) turnOffWithdrawn() {
 	if !slices.ContainsFunc(s.cfgSnapshot().Tagger.Taggers, withdrawn) {
 		return
 	}
+	var off []string
 	if err := s.withConfig(func(c *config.Config) error {
+		off = nil
 		for i, t := range c.Tagger.Taggers {
 			if withdrawn(t) {
 				c.Tagger.Taggers[i].Enabled = false
-				logx.Infof("install: turned off tagger %q, withdrawn by the registry", t.Name)
+				off = append(off, t.Name)
 			}
 		}
 		return nil
 	}); err != nil {
 		logx.Warnf("install: turn off withdrawn taggers: %v", err)
+		return
+	}
+	for _, name := range off {
+		logx.Infof("install: turned off tagger %q, withdrawn by the registry", name)
 	}
 }
 

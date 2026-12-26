@@ -86,6 +86,7 @@ type tagGroup struct {
 
 type Server struct {
 	cfg        *config.Config
+	conf       *config.Provider[config.Config]
 	configPath string
 	cfgMu      sync.RWMutex // guards cfg reads/writes and config.Save calls
 	jobs       *jobs.Manager
@@ -175,6 +176,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 
 	s := &Server{
 		cfg:          cfg,
+		conf:         config.NewProvider(cfg),
 		configPath:   configPath,
 		jobs:         jobManager,
 		pairs:        peer.NewStore(),
@@ -189,6 +191,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		logDir:       dk.LogDir,
 		quit:         make(chan struct{}),
 	}
+	s.conf.Persist(configPath)
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
 	s.peers.Secrets = s.pluginSecrets
 	s.infers = infer.New()
@@ -1075,7 +1078,7 @@ func (s *Server) serveThumbnail(w http.ResponseWriter, r *http.Request) {
 func (s *Server) booruName() string {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	return cmp.Or(s.cfg.Server.BooruName, "Monbooru")
+	return cmp.Or(s.cfg.Server.Name, "Monbooru")
 }
 
 func (s *Server) modelPath() string {
@@ -1189,22 +1192,10 @@ func (s *Server) passwordPinned() string {
 	return cmp.Or(s.envPinned("auth.password_hash"), s.envPinned("auth.enable_password"))
 }
 
-// The slices settings writers edit in place are cloned; what their elements
-// hold is replaced wholesale, never written through, so one level is enough.
-func cloneConfig(cfg *config.Config) *config.Config {
-	c := *cfg
-	c.Galleries = slices.Clone(c.Galleries)
-	c.Plugins = slices.Clone(c.Plugins)
-	c.Auth.Tokens = slices.Clone(c.Auth.Tokens)
-	c.Tagger.Taggers = slices.Clone(c.Tagger.Taggers)
-	c.Workers = slices.Clone(c.Workers)
-	return &c
-}
-
 func (s *Server) cfgSnapshot() *config.Config {
 	s.cfgMu.RLock()
 	defer s.cfgMu.RUnlock()
-	return cloneConfig(s.cfg)
+	return s.cfg.Clone()
 }
 
 func (s *Server) galleries() []config.Gallery {
@@ -1431,23 +1422,22 @@ func (s *Server) withConfig(fn func(*config.Config) error) error { return s.writ
 // writeConfig with keep leaves the edit live when the file cannot take it:
 // for a credential that has to stop working now.
 func (s *Server) writeConfig(fn func(*config.Config) error, keep bool) error {
-	s.cfgMu.Lock()
-	before := cloneConfig(s.cfg)
-	if err := fn(s.cfg); err != nil {
-		*s.cfg = *before
-		s.cfgMu.Unlock()
-		return err
+	update := s.conf.Update
+	if keep {
+		update = s.conf.Keep
 	}
-	if err := config.Save(s.cfg, s.configPath); err != nil {
-		if !keep {
-			*s.cfg = *before
-		}
-		s.cfgMu.Unlock()
+	s.cfgMu.Lock()
+	err := update(fn)
+	s.cfg = s.conf.Current()
+	s.cfgMu.Unlock()
+	if saveErr := (*config.SaveError)(nil); errors.As(err, &saveErr) {
 		s.endInfers()
 		logx.Errorf("config save: %v", err)
 		return err
 	}
-	s.cfgMu.Unlock()
+	if err != nil {
+		return err
+	}
 	s.endInfers()
 	// Outside the lock: stopping the local worker waits for it to exit.
 	s.syncWorkers()

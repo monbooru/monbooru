@@ -1049,12 +1049,13 @@ api_token = "file-token"
 	if got := cfg.EnvPinned("ui.page_size"); got != "" {
 		t.Errorf("EnvPinned(page_size) = %q, want empty", got)
 	}
-	cfg.UI.PageSize = 60
-	if err := Save(cfg, path); err != nil {
+	pr := NewProvider(cfg)
+	pr.Persist(path)
+	if err := pr.Update(func(c *Config) error { c.UI.PageSize = 60; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Server.BindAddress != "0.0.0.0:9000" {
-		t.Errorf("Save changed the running bind address to %q", cfg.Server.BindAddress)
+	if got := pr.Current().Server.BindAddress; got != "0.0.0.0:9000" {
+		t.Errorf("the save changed the running bind address to %q", got)
 	}
 
 	for _, k := range []string{"MONBOORU_SERVER_BIND_ADDRESS", "MONBOORU_GALLERY_MAX_FILE_SIZE_MB", "MONBOORU_MONLOADER_API_TOKEN"} {
@@ -1332,5 +1333,36 @@ func TestScheduleKeepsWhatNamesAPluginsStep(t *testing.T) {
 	}
 	if len(before.Plugins) != 1 || len(before.Galleries) != 2 {
 		t.Error("a copy of the schedule was written through")
+	}
+}
+
+func TestASaveKeepsWhatWasEditedByHandWhileRunning(t *testing.T) {
+	path := writeConfig(t, `
+[[galleries]]
+name = "default"
+gallery_path = "/gallery"
+
+[server]
+bind_address = "127.0.0.1:8455"
+
+[paths]
+data_path = "/data"
+`)
+	pr := NewProvider(mustLoad(t, path))
+	pr.Persist(path)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(raw), "[paths]", "[ui]\npage_size = 100\n\n[paths]", 1)
+	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := pr.Update(func(c *Config) error { c.Gallery.MaxFileSizeMB = 300; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	file := mustLoad(t, path)
+	if file.UI.PageSize != 100 || file.Gallery.MaxFileSizeMB != 300 {
+		t.Errorf("file page_size %d max_file_size_mb %d, want the hand edit 100 and the saved 300", file.UI.PageSize, file.Gallery.MaxFileSizeMB)
 	}
 }

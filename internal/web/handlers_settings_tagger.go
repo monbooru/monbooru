@@ -1040,11 +1040,13 @@ func (s *Server) reconcileTaggers() {
 	if len(fresh) == 0 && !slices.ContainsFunc(cfg.Tagger.Taggers, gone) {
 		return
 	}
+	var said []string
 	if err := s.withConfig(func(c *config.Config) error {
+		said = nil
 		for i, t := range c.Tagger.Taggers {
 			if gone(t) {
 				c.Tagger.Taggers[i].Enabled = false
-				logx.Infof("settings: auto-disabled tagger %q (no worker holds it)", t.Name)
+				said = append(said, fmt.Sprintf("settings: auto-disabled tagger %q (no worker holds it)", t.Name))
 			}
 		}
 		for _, d := range fresh {
@@ -1052,11 +1054,15 @@ func (s *Server) reconcileTaggers() {
 				continue
 			}
 			c.Tagger.Taggers = append(c.Tagger.Taggers, tagger.SeedTaggerInstance(d.Name, !s.signed.Withdraws("taggers", d.Name), catalogEntry(catalog, d.Name)))
-			logx.Infof("settings: auto-enabled discovered tagger %q", d.Name)
+			said = append(said, fmt.Sprintf("settings: auto-enabled discovered tagger %q", d.Name))
 		}
 		return nil
 	}); err != nil {
 		logx.Warnf("reconcile taggers: save config: %v", err)
+		return
+	}
+	for _, line := range said {
+		logx.Infof("%s", line)
 	}
 }
 
