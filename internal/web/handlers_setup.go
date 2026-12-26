@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/desktop"
@@ -54,9 +55,15 @@ func (s *Server) setupMiddleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		// An API client would take the wizard's HTML 200 for an answer,
-		// so it gets a JSON refusal.
+		// An API client would take the wizard's HTML 200 for an answer, so
+		// it gets a JSON refusal its browser lets it read. A preflight goes
+		// through, or the browser would not send the request at all.
 		if strings.HasPrefix(r.URL.Path, "/api/") {
+			if r.Method == http.MethodOptions {
+				next.ServeHTTP(w, r)
+				return
+			}
+			api.SetCORS(w, r, s.cfgSnapshot())
 			httpx.WriteError(w, http.StatusConflict, monwire.CodeSetupRequired, "monbooru has not been set up yet")
 			return
 		}

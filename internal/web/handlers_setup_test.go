@@ -90,6 +90,30 @@ func TestSetupGateAnswersTheAPIInItsOwnEnvelope(t *testing.T) {
 	}
 }
 
+func TestSetupGateRefusalIsReadableAcrossOrigins(t *testing.T) {
+	srv := newSetupServer(t)
+	srv.cfg.Server.CORSOrigins = []string{"moz-extension://x"}
+	h := srv.Handler()
+	r := localRequest("POST", "/api/v1/pair/request", "")
+	r.Header.Set("Origin", "moz-extension://x")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	mustCode(t, w, http.StatusConflict)
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "moz-extension://x" {
+		t.Errorf("Access-Control-Allow-Origin = %q, want the listed origin", got)
+	}
+
+	r = localRequest("OPTIONS", "/api/v1/images", "")
+	r.Header.Set("Origin", "moz-extension://x")
+	r.Header.Set("Access-Control-Request-Method", "POST")
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	mustCode(t, w, http.StatusNoContent)
+	if got := w.Header().Get("Access-Control-Allow-Methods"); got == "" {
+		t.Error("the preflight carries no Access-Control-Allow-Methods")
+	}
+}
+
 func TestSetupGateAnswersHTMXWithARedirectHeader(t *testing.T) {
 	srv := newSetupServer(t)
 	h := srv.Handler()
