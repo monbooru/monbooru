@@ -46,6 +46,7 @@ import (
 	"github.com/monbooru/monbooru/internal/tags"
 	webFS "github.com/monbooru/monbooru/web"
 	"github.com/monbooru/moncore/apitoken"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/desktop"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
@@ -86,7 +87,7 @@ type tagGroup struct {
 
 type Server struct {
 	cfg        *config.Config
-	conf       *config.Provider[config.Config]
+	conf       *appconfig.Provider[config.Config]
 	configPath string
 	cfgMu      sync.RWMutex // guards cfg reads/writes and config.Save calls
 	jobs       *jobs.Manager
@@ -191,7 +192,7 @@ func NewServer(cfg *config.Config, configPath string, jobManager *jobs.Manager, 
 		logDir:       dk.LogDir,
 		quit:         make(chan struct{}),
 	}
-	s.conf.Persist(configPath)
+	s.conf.Persist(configPath, cfg.PortableBase())
 	s.peers = plugins.NewPeers(s.pluginCallbackURL, s.done)
 	s.peers.Secrets = s.pluginSecrets
 	s.infers = infer.New()
@@ -346,13 +347,13 @@ const (
 // registerRoutes must not reach rt.mux directly: every route picks a mode
 // through add.
 type routes struct {
-	s     *Server
 	mux   *http.ServeMux
 	modes map[string]routeMode
+	lock  func(h http.HandlerFunc) http.HandlerFunc
 }
 
 func (s *Server) newRoutes() *routes {
-	return &routes{s: s, mux: http.NewServeMux(), modes: map[string]routeMode{}}
+	return &routes{mux: http.NewServeMux(), modes: map[string]routeMode{}, lock: s.readLock}
 }
 
 func (rt *routes) add(pattern string, mode routeMode, h http.HandlerFunc) {
@@ -361,15 +362,21 @@ func (rt *routes) add(pattern string, mode routeMode, h http.HandlerFunc) {
 }
 
 func (rt *routes) read(pattern string, h http.HandlerFunc) {
-	s := rt.s
-	rt.add(pattern, modeRead, func(w http.ResponseWriter, r *http.Request) {
+	if rt.lock != nil {
+		h = rt.lock(h)
+	}
+	rt.add(pattern, modeRead, h)
+}
+
+func (s *Server) readLock(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		s.set.RLock()
 		defer s.set.RUnlock()
 		if pageGalleryStale(w, r, s.activeGallery()) {
 			return
 		}
 		h(w, r)
-	})
+	}
 }
 
 func (rt *routes) write(pattern string, h http.HandlerFunc) { rt.add(pattern, modeWrite, h) }
@@ -406,7 +413,7 @@ func (s *Server) Handler() http.Handler {
 	h = s.sessions.Gate(h, sessionCookie, s.authEnabled, isOpenPath)
 	h = s.hostMiddleware(h)
 	h = sameOriginFrames(h)
-	h = loggingMiddleware(h)
+	h = loggingMiddleware(h, func(r *http.Request) bool { return isNoisyPath(r.URL.Path) }, api.RedactBooruPath)
 
 	return h
 }
@@ -828,11 +835,14 @@ func requestStartFromContext(ctx context.Context) time.Time {
 	return time.Time{}
 }
 
-func loggingMiddleware(next http.Handler) http.Handler {
+func loggingMiddleware(next http.Handler, noisy func(*http.Request) bool, redact func(string) string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(context.WithValue(r.Context(), requestStartKey{}, time.Now()))
-		path := api.RedactBooruPath(r.URL.Path)
-		if isNoisyPath(r.URL.Path) {
+		path := r.URL.Path
+		if redact != nil {
+			path = redact(path)
+		}
+		if noisy != nil && noisy(r) {
 			logx.Debugf("%s %s", r.Method, path)
 		} else {
 			logx.Infof("%s %s", r.Method, path)
@@ -1430,18 +1440,25 @@ func (s *Server) writeConfig(fn func(*config.Config) error, keep bool) error {
 	err := update(fn)
 	s.cfg = s.conf.Current()
 	s.cfgMu.Unlock()
-	if saveErr := (*config.SaveError)(nil); errors.As(err, &saveErr) {
-		s.endInfers()
+	if saveErr := (*appconfig.SaveError)(nil); errors.As(err, &saveErr) {
+		s.afterSave(err)
 		logx.Errorf("config save: %v", err)
 		return err
 	}
 	if err != nil {
 		return err
 	}
-	s.endInfers()
-	// Outside the lock: stopping the local worker waits for it to exit.
-	s.syncWorkers()
+	s.afterSave(nil)
 	return nil
+}
+
+// afterSave runs outside the lock: stopping the local worker waits for it
+// to exit.
+func (s *Server) afterSave(err error) {
+	s.endInfers()
+	if err == nil {
+		s.syncWorkers()
+	}
 }
 
 func (s *Server) syncWorkers() {

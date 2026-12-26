@@ -74,17 +74,6 @@ func TestHostSeedResolvesARelativeConfigPath(t *testing.T) {
 	}
 }
 
-func TestInContainerReadsTheImagesOwnVariable(t *testing.T) {
-	t.Setenv("MONBOORU_CONTAINER", "")
-	if inContainer() {
-		t.Error("inContainer = true with the variable unset")
-	}
-	t.Setenv("MONBOORU_CONTAINER", "1")
-	if !inContainer() {
-		t.Error("inContainer = false with the variable set")
-	}
-}
-
 func TestDesktopSeedLeavesThePortableLayoutAlone(t *testing.T) {
 	dir := t.TempDir()
 	layout := desktop.Layout{

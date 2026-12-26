@@ -11,6 +11,7 @@ import (
 	"github.com/monbooru/monbooru/internal/jobs"
 	internalweb "github.com/monbooru/monbooru/internal/web"
 	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app"
 )
 
 func TestDrainAnswersWhoWaitsForEvents(t *testing.T) {
@@ -53,7 +54,7 @@ func TestDrainAnswersWhoWaitsForEvents(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 	start := time.Now()
-	drain(httpSrv, srv)
+	_ = app.Drain(httpSrv, running(srv).Stopping, 10*time.Second)
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("the stop took %s", took)
 	}

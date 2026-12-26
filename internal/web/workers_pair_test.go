@@ -269,7 +269,7 @@ func TestRemovingAWorkerTellsItOnlyOnceTheSaveWorked(t *testing.T) {
 	configPath := srv.configPath
 	notADir := filepath.Join(t.TempDir(), "file")
 	mustWriteFile(t, notADir, nil, 0o644)
-	srv.conf.Persist(filepath.Join(notADir, "monbooru.toml"))
+	srv.conf.Persist(filepath.Join(notADir, "monbooru.toml"), "")
 	rm := postHTMXForm(t, srv, "/settings/workers/gpu-box/remove", url.Values{})
 	wantIn(t, rm.Body.String(), "Could not save: ")
 	if told.Load() {
@@ -279,7 +279,7 @@ func TestRemovingAWorkerTellsItOnlyOnceTheSaveWorked(t *testing.T) {
 		t.Errorf("workers = %+v, want gpu-box kept", srv.cfgSnapshot().Workers)
 	}
 
-	srv.conf.Persist(configPath)
+	srv.conf.Persist(configPath, "")
 	postHTMXForm(t, srv, "/settings/workers/gpu-box/remove", url.Values{})
 	if !told.Load() || len(srv.cfgSnapshot().Workers) != 0 {
 		t.Errorf("once saved: told = %v, workers = %+v", told.Load(), srv.cfgSnapshot().Workers)

@@ -753,12 +753,41 @@ func (s *Server) tokenPeer(id string) string {
 
 func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if s.revokePeerToken(w, r, id) {
+		return
+	}
+	var removed bool
+	var class string
+	if err := s.withConfig(func(c *config.Config) error {
+		if t := c.Auth.Tokens.ByID(id); t != nil {
+			class = t.Class
+		}
+		removed = c.Auth.Tokens.Remove(id)
+		closeBooruEndpointIfGone(c)
+		return nil
+	}); err != nil {
+		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		return
+	}
+	if !removed {
+		writeInlineFlash(w, "err", "Token not found.")
+		return
+	}
+	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
+	writeInlineFlash(w, "ok", cmp.Or(tokenRevoked[class], "Token revoked."))
+	s.renderAuthTokensOOB(w, r)
+}
+
+var tokenRevoked = map[string]string{api.BooruClass: "Danbooru compatible endpoint removed."}
+
+// revokePeerToken answers the revoke of a token a pairing holds.
+func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id string) bool {
 	if app := s.tokenPeer(id); app != "" {
 		own := s.ownsToken(app)
 		saveErr, notifyErr := s.removePeerPairing(r, app)
 		if saveErr != nil {
 			writeInlineFlash(w, "err", "Could not save: "+saveErr.Error())
-			return
+			return true
 		}
 		logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
 		name, worker := peer.WorkerLabel(app)
@@ -779,31 +808,9 @@ func (s *Server) settingsTokenRevoke(w http.ResponseWriter, r *http.Request) {
 		}
 		s.renderAuthTokensOOB(w, r)
 		s.renderPluginRows(w, r, true)
-		return
+		return true
 	}
-	var removed, booru bool
-	if err := s.withConfig(func(c *config.Config) error {
-		if t := c.Auth.Tokens.ByID(id); t != nil {
-			booru = t.Class == api.BooruClass
-		}
-		removed = c.Auth.Tokens.Remove(id)
-		closeBooruEndpointIfGone(c)
-		return nil
-	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
-		return
-	}
-	if !removed {
-		writeInlineFlash(w, "err", "Token not found.")
-		return
-	}
-	logx.Infof("settings: API token %s revoked from %s", id, session.ClientIP(r))
-	if booru {
-		writeInlineFlash(w, "ok", "Danbooru compatible endpoint removed.")
-	} else {
-		writeInlineFlash(w, "ok", "Token revoked.")
-	}
-	s.renderAuthTokensOOB(w, r)
+	return false
 }
 
 func (s *Server) renderAuthTokensOOB(w http.ResponseWriter, r *http.Request) {

@@ -19,6 +19,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/monbooru/monbooru/internal/models"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/pairing"
 	"github.com/monbooru/monwire"
@@ -30,34 +31,38 @@ type Config struct {
 	DefaultGallery string `toml:"default_gallery"`
 	// SetupDone gates the desktop first-run wizard; a file without the
 	// key loads as true, so an upgrade skips it.
-	SetupDone bool            `toml:"setup_done"`
-	Galleries []Gallery       `toml:"galleries,omitempty"`
-	Server    ServerConfig    `toml:"server"`
-	Monloader MonloaderConfig `toml:"monloader"`
-	Paths     PathsConfig     `toml:"paths"`
-	Gallery   GalleryConfig   `toml:"gallery"`
-	Tagger    TaggerConfig    `toml:"tagger"`
-	Auth      Auth            `toml:"auth"`
-	UI        UIConfig        `toml:"ui"`
-	Log       Log             `toml:"log"`
-	Schedule  ScheduleConfig  `toml:"schedule"`
-	Relations RelationsConfig `toml:"relations"`
-	Desktop   Desktop         `toml:"desktop"`
-	API       APIConfig       `toml:"api"`
+	SetupDone bool              `toml:"setup_done"`
+	Galleries []Gallery         `toml:"galleries,omitempty"`
+	Server    ServerConfig      `toml:"server"`
+	Monloader MonloaderConfig   `toml:"monloader"`
+	Paths     PathsConfig       `toml:"paths"`
+	Gallery   GalleryConfig     `toml:"gallery"`
+	Tagger    TaggerConfig      `toml:"tagger"`
+	Auth      appconfig.Auth    `toml:"auth"`
+	UI        UIConfig          `toml:"ui"`
+	Log       appconfig.Log     `toml:"log"`
+	Schedule  ScheduleConfig    `toml:"schedule"`
+	Relations RelationsConfig   `toml:"relations"`
+	Desktop   appconfig.Desktop `toml:"desktop"`
+	API       APIConfig         `toml:"api"`
 	// Omitted when empty: TOML refuses a hand-added [[plugin]] block once
 	// `plugin = []` is written.
 	Plugins []PluginConfig `toml:"plugin,omitempty"`
 	Workers []WorkerConfig `toml:"worker,omitempty"`
 
-	loaded Loaded
+	loaded appconfig.Loaded
 }
 
 // EnvPinned names the environment variable that overrode key (a dotted TOML
 // key) at load, or "" when the file's value stands.
 func (cfg *Config) EnvPinned(key string) string { return cfg.loaded.Pinned(key) }
 
-func (cfg *Config) shared() Shared {
-	return Shared{
+// PortableBase is the folder a portable install keeps its paths relative
+// to, or "".
+func (cfg *Config) PortableBase() string { return cfg.loaded.Base() }
+
+func (cfg *Config) shared() appconfig.Shared {
+	return appconfig.Shared{
 		SetupDone: &cfg.SetupDone,
 		Server:    &cfg.Server.Server,
 		Auth:      &cfg.Auth,
@@ -98,7 +103,7 @@ type RelationsConfig struct {
 }
 
 type ServerConfig struct {
-	Server
+	appconfig.Server
 	ThemeColor string `toml:"theme_color"`
 	// The browser-facing address; blank renders no link, since
 	// [monloader].api_url may be one a browser cannot resolve.
@@ -562,7 +567,7 @@ func Default() *Config {
 			Name:        "default",
 			GalleryPath: "/gallery",
 		}},
-		Server: ServerConfig{Server: Server{
+		Server: ServerConfig{Server: appconfig.Server{
 			BindAddress: "127.0.0.1:" + monwire.PortMonbooru,
 			BaseURL:     "http://localhost:" + monwire.PortMonbooru,
 		}},
@@ -582,12 +587,12 @@ func Default() *Config {
 			IdleReleaseAfterMinutes: defaultIdleReleaseMinutes,
 			Aggregation:             TaggerAggregationCfg{MinHitFraction: defaultMinHitFraction},
 		},
-		Auth: DefaultAuth(),
+		Auth: appconfig.DefaultAuth(),
 		UI: UIConfig{
 			PageSize:     defaultPageSize,
 			ThumbnailFit: defaultThumbnailFit,
 		},
-		Log: DefaultLog(),
+		Log: appconfig.DefaultLog(),
 		Schedule: ScheduleConfig{
 			Time:              defaultScheduleTime,
 			Mode:              ScheduleAtTime,
@@ -596,7 +601,7 @@ func Default() *Config {
 			RunAutoTaggers:    false,
 			FindRelationPairs: false,
 		},
-		Desktop: DefaultDesktop(),
+		Desktop: appconfig.DefaultDesktop(),
 		Relations: RelationsConfig{
 			DefaultDistance:     defaultRelationsDistance,
 			DefaultSessionOrder: "smallest_distance_first",
@@ -616,11 +621,11 @@ func ValidateScheduleTime(v string) error {
 	return nil
 }
 
-var file Loader[Config]
+var file appconfig.Loader[Config]
 
 // Set in init: Upgrade saves through it.
 func init() {
-	file = Loader[Config]{
+	file = appconfig.Loader[Config]{
 		App: "monbooru",
 		Defaults: func(portable bool) *Config {
 			cfg := Default()
@@ -645,7 +650,7 @@ func init() {
 			migrateTaggerProvider(cfg)
 		},
 		Upgrade:  upgrade,
-		Sections: []Section[Config]{{Env: applyEnvOverrides, Check: validate, Paths: mapPaths}},
+		Sections: []appconfig.Section[Config]{{Env: applyEnvOverrides, Check: validate, Paths: mapPaths}},
 	}
 }
 
@@ -766,7 +771,10 @@ func (cfg *Config) Clone() *Config {
 	return &c
 }
 
-func NewProvider(cfg *Config) *Provider[Config] { return file.Provider(cfg) }
+func NewProvider(cfg *Config) *appconfig.Provider[Config] { return file.Provider(cfg) }
+
+// File reads and writes monbooru.toml.
+func File() *appconfig.Loader[Config] { return &file }
 
 func (cfg *Config) FindGallery(name string) *Gallery {
 	i := slices.IndexFunc(cfg.Galleries, func(g Gallery) bool { return g.Name == name })
@@ -888,16 +896,16 @@ func parseProvider(v string) (string, error) {
 	return v, nil
 }
 
-func applyEnvOverrides(e *Env[Config]) {
-	Var(e, "server.cors_origins", func(c *Config) *[]string { return &c.Server.CORSOrigins }, List)
-	Var(e, "server.monloader_url", func(c *Config) *string { return &c.Server.MonloaderURL }, String)
-	Var(e, "paths.data_path", func(c *Config) *string { return &c.Paths.DataPath }, String)
-	Var(e, "paths.model_path", func(c *Config) *string { return &c.Paths.ModelPath }, String)
-	Var(e, "gallery.watch_enabled", func(c *Config) *bool { return &c.Gallery.WatchEnabled }, strconv.ParseBool)
-	Var(e, "gallery.max_file_size_mb", func(c *Config) *int { return &c.Gallery.MaxFileSizeMB }, strconv.Atoi)
-	Var(e, "gallery.auto_meta_tags", func(c *Config) *bool { return &c.Gallery.AutoMetaTags }, strconv.ParseBool)
+func applyEnvOverrides(e *appconfig.Env[Config]) {
+	appconfig.Var(e, "server.cors_origins", func(c *Config) *[]string { return &c.Server.CORSOrigins }, appconfig.List)
+	appconfig.Var(e, "server.monloader_url", func(c *Config) *string { return &c.Server.MonloaderURL }, appconfig.String)
+	appconfig.Var(e, "paths.data_path", func(c *Config) *string { return &c.Paths.DataPath }, appconfig.String)
+	appconfig.Var(e, "paths.model_path", func(c *Config) *string { return &c.Paths.ModelPath }, appconfig.String)
+	appconfig.Var(e, "gallery.watch_enabled", func(c *Config) *bool { return &c.Gallery.WatchEnabled }, strconv.ParseBool)
+	appconfig.Var(e, "gallery.max_file_size_mb", func(c *Config) *int { return &c.Gallery.MaxFileSizeMB }, strconv.Atoi)
+	appconfig.Var(e, "gallery.auto_meta_tags", func(c *Config) *bool { return &c.Gallery.AutoMetaTags }, strconv.ParseBool)
 	provider := func(c *Config) *string { return &c.Tagger.ExecutionProvider }
-	Var(e, "tagger.execution_provider", provider, parseProvider)
+	appconfig.Var(e, "tagger.execution_provider", provider, parseProvider)
 	// Deployments that still export the old MONBOORU_TAGGER_USE_CUDA keep
 	// the GPU.
 	useCUDA := e.Variable("tagger.use_cuda")
@@ -905,12 +913,12 @@ func applyEnvOverrides(e *Env[Config]) {
 		if on, err := strconv.ParseBool(raw); err != nil {
 			logx.Warnf("config: ignoring %s=%q: %v", useCUDA, raw, err)
 		} else if on {
-			Pin(e, "tagger.execution_provider", useCUDA, provider, "cuda")
+			appconfig.Pin(e, "tagger.execution_provider", useCUDA, provider, "cuda")
 		}
 	}
-	Var(e, "tagger.local_worker", func(c *Config) *bool { return &c.Tagger.LocalWorker }, strconv.ParseBool)
-	Var(e, "monloader.api_url", func(c *Config) *string { return &c.Monloader.APIURL }, String)
-	Var(e, "monloader.api_token", func(c *Config) *string { return &c.Monloader.APIToken }, String)
+	appconfig.Var(e, "tagger.local_worker", func(c *Config) *bool { return &c.Tagger.LocalWorker }, strconv.ParseBool)
+	appconfig.Var(e, "monloader.api_url", func(c *Config) *string { return &c.Monloader.APIURL }, appconfig.String)
+	appconfig.Var(e, "monloader.api_token", func(c *Config) *string { return &c.Monloader.APIToken }, appconfig.String)
 }
 
 // MaxPageSize stays well under SQLite's 32766-variable limit: a page binds

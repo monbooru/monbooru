@@ -508,7 +508,7 @@ func TestRemovingAPairingTellsNoPeerWhenTheSaveFails(t *testing.T) {
 			tok := pairPeer(srv, app)
 			notADir := filepath.Join(t.TempDir(), "file")
 			mustWriteFile(t, notADir, nil, 0o644)
-			srv.conf.Persist(filepath.Join(notADir, "monbooru.toml"))
+			srv.conf.Persist(filepath.Join(notADir, "monbooru.toml"), "")
 
 			var body string
 			if route == "revoke" {

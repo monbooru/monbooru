@@ -119,7 +119,11 @@ func (s *Server) notFoundHandler(w http.ResponseWriter, r *http.Request) {
 // slash, so the slash retry would loop.
 func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotFound)
-	s.renderTemplate(w, "notfound.html", s.base(r, "", "Not found - "+s.booruName()))
+	s.renderTemplate(w, "notfound.html", s.notFoundData(r))
+}
+
+func (s *Server) notFoundData(r *http.Request) any {
+	return s.base(r, "", "Not found - "+s.booruName())
 }
 
 func loadImage(ctx context.Context, database *db.DB, id int64) (*models.Image, error) {

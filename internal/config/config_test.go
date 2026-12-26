@@ -1050,7 +1050,7 @@ api_token = "file-token"
 		t.Errorf("EnvPinned(page_size) = %q, want empty", got)
 	}
 	pr := NewProvider(cfg)
-	pr.Persist(path)
+	pr.Persist(path, "")
 	if err := pr.Update(func(c *Config) error { c.UI.PageSize = 60; return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -1349,7 +1349,7 @@ bind_address = "127.0.0.1:8455"
 data_path = "/data"
 `)
 	pr := NewProvider(mustLoad(t, path))
-	pr.Persist(path)
+	pr.Persist(path, "")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

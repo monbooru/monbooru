@@ -12,8 +12,11 @@ import (
 const sessionCookie = "monbooru_session"
 
 func isOpenPath(path string) bool {
-	return isPublicPath(path) || isStaticPath(path) || api.IsBooruPath(path)
+	return isPublicPath(path) || isStaticPath(path) || appOpenPath(path)
 }
+
+// Browsers fetch the manifest without credentials.
+func appOpenPath(path string) bool { return path == "/manifest.json" || api.IsBooruPath(path) }
 
 func (s *Server) hostMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,12 +39,11 @@ func sameOriginFrames(next http.Handler) http.Handler {
 	})
 }
 
-// The login page and the wizard load the theme files, browsers fetch the
-// manifest without credentials, and the single-instance check and the
-// container healthcheck read /health's body.
+// The login page and the wizard load the theme files, and the
+// single-instance check and the container healthcheck read /health's body.
 func isPublicPath(path string) bool {
 	switch path {
-	case "/login", monwire.PathHealth, "/manifest.json", "/theme.css", "/theme.logo", "/theme.favicon":
+	case "/login", monwire.PathHealth, "/theme.css", "/theme.logo", "/theme.favicon":
 		return true
 	}
 	return false

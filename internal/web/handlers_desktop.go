@@ -73,15 +73,11 @@ func (s *Server) openFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dir, ours := s.desktopFolder(kind)
-	// A tagger name passes the allowlist, so it cannot leave the models folder.
-	if kind == "models" && dir != "" {
-		name := r.FormValue("name")
-		if name != "" {
-			if err := tagger.ValidateTaggerName(name); err != nil {
-				externalErr(w, r, err.Error(), http.StatusBadRequest)
-				return
-			}
-			dir = filepath.Join(dir, name)
+	if dir != "" {
+		var err error
+		if dir, err = modelFolder(r, kind, dir); err != nil {
+			externalErr(w, r, err.Error(), http.StatusBadRequest)
+			return
 		}
 	}
 	if dir == "" {
@@ -100,6 +96,18 @@ func (s *Server) openFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeInlineFlash(w, "ok", "Opened "+dir+".")
+}
+
+// A tagger name passes the allowlist, so it cannot leave the models folder.
+func modelFolder(r *http.Request, kind, dir string) (string, error) {
+	name := r.FormValue("name")
+	if kind != "models" || name == "" {
+		return dir, nil
+	}
+	if err := tagger.ValidateTaggerName(name); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name), nil
 }
 
 // The gallery is not ours to create: an empty one would be a second library.

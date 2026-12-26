@@ -16,7 +16,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/gallery"
 	"github.com/monbooru/monbooru/internal/library"
@@ -25,6 +24,7 @@ import (
 	"github.com/monbooru/monbooru/internal/searchkw"
 	"github.com/monbooru/monbooru/internal/tags"
 	"github.com/monbooru/moncore/apitoken"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
@@ -63,7 +63,7 @@ const BooruClass = "danbooru"
 // BooruToken is the endpoint's token, whose key opens the layer; nil while
 // there is no endpoint. Its read is locked on, but a config edited by hand
 // can take it away.
-func BooruToken(auth config.Auth) *apitoken.Token {
+func BooruToken(auth appconfig.Auth) *apitoken.Token {
 	if t := auth.Tokens.ByClass(BooruClass); t != nil && t.HasScope(monwire.ScopeRead) {
 		return t
 	}
@@ -110,7 +110,7 @@ func splitBooruPath(path string) (gallery, route string, ok bool) {
 	return gallery, route, true
 }
 
-func booruKeyValid(auth config.Auth, gallery, key string) bool {
+func booruKeyValid(auth appconfig.Auth, gallery, key string) bool {
 	t := BooruToken(auth)
 	return t != nil && subtle.ConstantTimeCompare([]byte(BooruKey(t.TokenHash, gallery)), []byte(key)) == 1
 }

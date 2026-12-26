@@ -9,6 +9,7 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/moncore/apitoken"
+	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -56,7 +57,7 @@ func contract2(t *testing.T, name, class, manifest string) *config.Config {
 	}
 	return &config.Config{
 		Plugins: []config.PluginConfig{{Name: name, Contract: 2, Manifest: manifest, PeerToken: "sek"}},
-		Auth:    config.Auth{Tokens: apitoken.List{{ID: "1", Paired: name, Class: class, PeerURL: "http://q:1"}}},
+		Auth:    appconfig.Auth{Tokens: apitoken.List{{ID: "1", Paired: name, Class: class, PeerURL: "http://q:1"}}},
 	}
 }
 
