@@ -44,6 +44,13 @@
         </div>
         <div class="field">
           <label>
+            <input type="checkbox" name="hide_alias_suggestions" {{if $cfg.UI.HideAliasSuggestions}}checked{{end}}>
+            Hide aliases in tag suggestions
+          </label>
+          <span class="field-hint">You can still search for a tag by its alias.</span>
+        </div>
+        <div class="field">
+          <label>
             {{$pin := $cfg.EnvPinned "gallery.watch_enabled"}}
             <input type="checkbox" name="watch_enabled" {{if $cfg.Gallery.WatchEnabled}}checked{{end}}{{if $pin}} disabled{{end}}>
             Watch gallery for new files automatically

@@ -72,7 +72,7 @@ func (h *Library) suggestTags(w http.ResponseWriter, r *http.Request) {
 	_, limit := httpx.PageParams("", q.Get("limit"), loader.TagSuggestLimit, loader.TagSuggestMax)
 	out := []loader.TagSuggestion{}
 	if typed := strings.TrimSpace(q.Get("q")); typed != "" {
-		found, category, err := g.TagSvc.SuggestTyped(typed, limit)
+		found, category, err := g.TagSvc.SuggestTyped(typed, tags.SuggestOptions{Limit: limit})
 		if ServerError(w, err) {
 			return
 		}

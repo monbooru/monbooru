@@ -36,8 +36,9 @@ type GalleryConfig struct {
 }
 
 type UIConfig struct {
-	PageSize     int    `toml:"page_size"`
-	ThumbnailFit string `toml:"thumbnail_fit"`
+	PageSize             int    `toml:"page_size"`
+	ThumbnailFit         string `toml:"thumbnail_fit"`
+	HideAliasSuggestions bool   `toml:"hide_alias_suggestions"`
 }
 
 var DefaultIgnore = []string{

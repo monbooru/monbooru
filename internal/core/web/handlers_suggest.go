@@ -148,6 +148,10 @@ func (s *Library[C]) ambiguousGeneralNames(suggestions []tags.Tag) map[string]bo
 	return out
 }
 
+func (s *Library[C]) tagSuggestions() tags.SuggestOptions {
+	return tags.SuggestOptions{Limit: 10, HideAliases: s.conf().UI.HideAliasSuggestions}
+}
+
 func (s *Library[C]) TagSuggest(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// Inputs submit under their own names; the batch-imply one uses target.
@@ -157,7 +161,7 @@ func (s *Library[C]) TagSuggest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	suggestions, catName, err := s.TagSvc().SuggestTyped(prefix, 10)
+	suggestions, catName, err := s.TagSvc().SuggestTyped(prefix, s.tagSuggestions())
 	if err != nil {
 		logx.Warnf("tag suggest: %v", err)
 	}
@@ -258,7 +262,7 @@ func (s *Library[C]) SearchSuggest(w http.ResponseWriter, r *http.Request) {
 
 	contextExpr := search.SuggestContext(strings.Join(contextTokens, " "))
 
-	suggestions, _ := search.SuggestTagsWithFilter(s.Source(), contextExpr, prefix, catFilter, 10)
+	suggestions, _ := search.SuggestTagsWithFilter(s.Source(), contextExpr, prefix, catFilter, s.tagSuggestions())
 
 	qualifySearchSuggestions(suggestions, catFilter)
 
@@ -399,7 +403,7 @@ func (s *Library[C]) systemSuggestLevel2(key, valPrefix string) []webui.SuggestI
 		return nil
 	}
 	if s.categoryExists(key) {
-		suggestions, _ := search.SuggestTagsWithFilter(s.Source(), nil, valPrefix, key, 10)
+		suggestions, _ := search.SuggestTagsWithFilter(s.Source(), nil, valPrefix, key, s.tagSuggestions())
 		qualifySearchSuggestions(suggestions, key)
 		return tagSuggestItems(suggestions)
 	}

@@ -145,6 +145,45 @@ func TestSuggest_AnAliasRowWritesItsTag(t *testing.T) {
 	wantNotIn(t, do(srv, "GET", "/internal/search/suggest?q=hakurei").Body.String(), "→")
 }
 
+func TestSuggest_HideAliases(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	id := insertTestImage(t, srv)
+	for _, name := range []string{"ocean", "blue", "seagull"} {
+		tag := mustTag(t, cx.TagSvc, name, cx.GeneralCategoryID)
+		mustAddTag(t, cx.TagSvc, id, tag.ID, false, nil)
+		if name == "ocean" {
+			if _, err := cx.TagSvc.CreateAlias("sea", cx.GeneralCategoryID, tag.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	check := func(hidden bool) {
+		t.Helper()
+		for _, path := range []string{
+			"/internal/tags/suggest?tag=sea",
+			"/internal/search/suggest?q=sea",
+			"/internal/search/suggest?q=blue+sea",
+			"/internal/search/suggest?q=system:general:sea",
+		} {
+			body := mustGetBody(t, srv, path)
+			wantIn(t, body, "seagull")
+			if hidden {
+				wantNotIn(t, body, "ocean")
+			} else {
+				wantIn(t, body, "ocean")
+			}
+		}
+		wantIn(t, mustGetBody(t, srv, "/internal/tags/suggest?tag=oce"), "ocean")
+	}
+	check(false)
+	mustCode(t, postForm(t, srv, "/settings/general", url.Values{"hide_alias_suggestions": {"on"}}), http.StatusOK)
+	check(true)
+	mustCode(t, postForm(t, srv, "/settings/general", url.Values{}), http.StatusOK)
+	check(false)
+}
+
 func TestSearchSuggest_AWordInAnORIsSuggestedByGlobalUsage(t *testing.T) {
 	srv := newTestServer(t)
 	cx := srv.Active()

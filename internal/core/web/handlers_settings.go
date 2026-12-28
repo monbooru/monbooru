@@ -61,6 +61,7 @@ func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request)
 		if n, err := strconv.Atoi(r.FormValue("page_size")); err == nil && n > 0 {
 			sec.UI.PageSize = min(n, gallery.MaxPageSize)
 		}
+		sec.UI.HideAliasSuggestions = r.FormValue("hide_alias_suggestions") == "on"
 		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
 			sec.UI.ThumbnailFit = fit
 		}

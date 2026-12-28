@@ -86,14 +86,19 @@ func (s *Service) RelatedImages(imageID int64, limit int, excluded []int64) ([]i
 	)
 }
 
+type SuggestOptions struct {
+	Limit       int
+	HideAliases bool
+}
+
 // categoryName narrows the suggestions to one category; "" takes every one.
 func (s *Service) SuggestTags(prefix, categoryName string, limit int) ([]Tag, error) {
-	return SuggestUsageRanked(s.db, prefix, categoryName, false, limit)
+	return SuggestUsageRanked(s.db, prefix, categoryName, false, SuggestOptions{Limit: limit})
 }
 
 // Only a real category splits the word: "nier:automata" is one tag name.
 // A failed category read is an error, not a whole-word search.
-func (s *Service) SuggestTyped(typed string, limit int) ([]Tag, string, error) {
+func (s *Service) SuggestTyped(typed string, opts SuggestOptions) ([]Tag, string, error) {
 	f, err := SplitForm(s.db, typed)
 	if err != nil {
 		return nil, "", err
@@ -102,7 +107,7 @@ func (s *Service) SuggestTyped(typed string, limit int) ([]Tag, string, error) {
 	if f.CategoryID != 0 {
 		category = f.Category
 	}
-	ts, err := s.SuggestTags(name, category, limit)
+	ts, err := SuggestUsageRanked(s.db, name, category, false, opts)
 	return ts, category, err
 }
 
@@ -123,9 +128,9 @@ func QualifySuggestions(ts []Tag, typedCategory string, spellOut map[string]bool
 const AliasMatchFrom = `tags a INDEXED BY idx_tags_alias_canonical
 	CROSS JOIN tags c ON c.id = a.canonical_tag_id`
 
-func SuggestUsageRanked(database *db.DB, prefix, categoryName string, requireUsage bool, limit int) ([]Tag, error) {
-	candidates := Candidates(categoryName, requireUsage)
-	return SuggestTwoPass(db.EscapeLike(NormalizeTagName(prefix)), limit, func(pat, notLike string, n int) ([]Tag, error) {
+func SuggestUsageRanked(database *db.DB, prefix, categoryName string, requireUsage bool, opts SuggestOptions) ([]Tag, error) {
+	candidates := opts.Candidates(categoryName, requireUsage)
+	return SuggestTwoPass(db.EscapeLike(NormalizeTagName(prefix)), opts.Limit, func(pat, notLike string, n int) ([]Tag, error) {
 		cand, args := candidates(pat, notLike, n)
 		// Ranked on tags alone so idx_tags_active_usage can stop at the
 		// limit; with the category join the planner drives from
@@ -137,7 +142,7 @@ func SuggestUsageRanked(database *db.DB, prefix, categoryName string, requireUsa
 	})
 }
 
-func Candidates(categoryName string, requireUsage bool) func(pat, notLike string, n int) (string, []any) {
+func (opts SuggestOptions) Candidates(categoryName string, requireUsage bool) func(pat, notLike string, n int) (string, []any) {
 	usage, aliasUsage := "", ""
 	if requireUsage {
 		usage, aliasUsage = " AND usage_count > 0", " AND c.usage_count > 0"
@@ -158,15 +163,18 @@ func Candidates(categoryName string, requireUsage bool) func(pat, notLike string
 			leg = append(leg, notLike)
 		}
 		leg = append(leg, n)
+		direct := `SELECT id, name, category_id, usage_count, 1 AS own, '' AS via_alias
+			FROM tags
+			WHERE is_alias = 0 AND rejected = 0` + usage + `
+			  AND name LIKE ? ESCAPE '\'` + own + `
+			ORDER BY usage_count DESC, name ASC
+			LIMIT ?`
+		if opts.HideAliases {
+			return direct, leg
+		}
 		return `SELECT id, name, category_id, usage_count,
 			       CASE WHEN MAX(own) = 1 THEN '' ELSE MIN(via_alias) END AS via_alias
-			FROM (SELECT * FROM (
-			          SELECT id, name, category_id, usage_count, 1 AS own, '' AS via_alias
-			          FROM tags
-			          WHERE is_alias = 0 AND rejected = 0` + usage + `
-			            AND name LIKE ? ESCAPE '\'` + own + `
-			          ORDER BY usage_count DESC, name ASC
-			          LIMIT ?)
+			FROM (SELECT * FROM (` + direct + `)
 			      UNION ALL
 			      SELECT * FROM (
 			          SELECT c.id, c.name, c.category_id, c.usage_count, 0 AS own, MIN(a.name) AS via_alias

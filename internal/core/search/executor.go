@@ -1112,12 +1112,12 @@ const SuggestContextCap = 1000
 
 // SuggestTagsWithFilter's UsageCount counts the images matching both expr
 // and the tag.
-func SuggestTagsWithFilter(src Source, expr Expr, prefix, categoryName string, limit int) ([]tags.Tag, error) {
+func SuggestTagsWithFilter(src Source, expr Expr, prefix, categoryName string, opts tags.SuggestOptions) ([]tags.Tag, error) {
 	database := src.DB
 	prefix = tags.NormalizeTagName(prefix)
 	// With no context the combination count is the global usage count.
 	if expr == nil {
-		return tags.SuggestUsageRanked(database, prefix, categoryName, true, limit)
+		return tags.SuggestUsageRanked(database, prefix, categoryName, true, opts)
 	}
 
 	where, args, hasMissingFilter := BuildWhereDB(expr, src)
@@ -1153,8 +1153,8 @@ func SuggestTagsWithFilter(src Source, expr Expr, prefix, categoryName string, l
 	            ORDER BY sampled DESC, combo DESC, usage_count DESC, name ASC
 	            LIMIT ?`
 
-	candidates := tags.Candidates(categoryName, false)
-	return tags.SuggestTwoPass(db.EscapeLike(prefix), limit, func(pat, notLike string, n int) ([]tags.Tag, error) {
+	candidates := opts.Candidates(categoryName, false)
+	return tags.SuggestTwoPass(db.EscapeLike(prefix), opts.Limit, func(pat, notLike string, n int) ([]tags.Tag, error) {
 		cand, candArgs := candidates(pat, notLike, SuggestCandidateCap)
 		// One row past the cap tells a sample from the whole context.
 		qargs := slices.Concat(args, []any{SuggestContextCap + 1}, candArgs,
