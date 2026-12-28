@@ -1295,10 +1295,10 @@ func TestEnrichImage_PersistsSourceMD5(t *testing.T) {
 }
 
 func TestFetchSummaryTaglessSourceOnly(t *testing.T) {
-	if got := fetchSummary(picture.MergeSummary{SourceAdded: true}, 0); got != "Recorded the source; no tags were fetched." {
+	if got := fetchSummary(loader.MergeSummary{SourceAdded: true}, 0); got != "Recorded the source; no tags were fetched." {
 		t.Errorf("tagless summary = %q", got)
 	}
-	if got := fetchSummary(picture.MergeSummary{SourceAdded: true}, 2); got != "Fetched tags from the source." {
+	if got := fetchSummary(loader.MergeSummary{SourceAdded: true}, 2); got != "Fetched tags from the source." {
 		t.Errorf("unchanged-tags summary = %q", got)
 	}
 }

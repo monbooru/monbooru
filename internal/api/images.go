@@ -191,7 +191,7 @@ func (h *Handler) enrichImage(w http.ResponseWriter, r *http.Request) {
 	h.recordFetch(g, id, "ok", fetchSummary(sum, len(body.Tags)))
 	// A hash lookup reports its hit by enriching.
 	recordLookupHit(g, id, prov.source)
-	httpx.WriteJSON(w, http.StatusOK, withWarnings(map[string]any{"merge": sum, "verified": verified}, tagWarnings))
+	httpx.WriteJSON(w, http.StatusOK, loader.EnrichResponse{Merge: sum, TagWarnings: tagWarnings, Verified: verified})
 }
 
 func applySourceProvenance(g *gallery.Gallery, id int64, p provenance) (string, error) {
@@ -204,7 +204,7 @@ func applySourceProvenance(g *gallery.Gallery, id int64, p provenance) (string, 
 	return step, err
 }
 
-func fetchSummary(sum picture.MergeSummary, tagsSent int) string {
+func fetchSummary(sum loader.MergeSummary, tagsSent int) string {
 	switch {
 	case tagsSent == 0 && sum.SourceAdded:
 		return "Recorded the source; no tags were fetched."
@@ -366,7 +366,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 	newMD5 := hex.EncodeToString(md5H.Sum(nil))
 	upstreamMD5, rescued := newMD5, false
 
-	applyMeta := func() (picture.MergeSummary, []string, bool) {
+	applyMeta := func() (loader.MergeSummary, []string, bool) {
 		sum, tagWarnings, err := h.mergeSource(g, id, prov.source, prov.postID, prov.url, claimedMD5, prov.parentURL, prov.postFile, tags, prov.withheld, via)
 		if err != nil {
 			h.refuse(w, g, id, "replace failed while applying tags", http.StatusInternalServerError, monwire.CodeInternal, err.Error())
@@ -402,7 +402,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 			msg += " " + fetchSummary(sum, len(tags))
 		}
 		h.recordFetch(g, id, "ok", msg)
-		httpx.WriteJSON(w, http.StatusOK, withWarnings(map[string]any{"replaced": false, "merge": sum}, tagWarnings))
+		httpx.WriteJSON(w, http.StatusOK, loader.ReplaceResponse{Merge: sum, TagWarnings: tagWarnings})
 		return
 	}
 
@@ -490,7 +490,7 @@ func (h *Handler) replaceImageFile(w http.ResponseWriter, r *http.Request) {
 		msg += " " + fetchSummary(sum, len(tags))
 	}
 	h.recordFetch(g, id, "ok", msg)
-	httpx.WriteJSON(w, http.StatusOK, withWarnings(map[string]any{"replaced": true, "merge": sum}, tagWarnings))
+	httpx.WriteJSON(w, http.StatusOK, loader.ReplaceResponse{Merge: sum, Replaced: true, TagWarnings: tagWarnings})
 }
 
 func dimsLabel(w, h *int) string {
@@ -565,6 +565,14 @@ func rescueJPEG(dir string, src io.Reader) (*os.File, string, error) {
 	}
 	_ = os.Remove(staged.Name())
 	return nil, "", err
+}
+
+func (h *Handler) imageJSON(g *gallery.Gallery, imageID int64) (json.RawMessage, error) {
+	resp, err := h.buildImageResponse(g, imageID)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(resp)
 }
 
 func (h *Handler) buildImageResponse(g *gallery.Gallery, imageID int64) (*imageResponse, error) {
@@ -1137,16 +1145,12 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		resp, respErr := h.buildImageResponse(g, img.ID)
+		image, respErr := h.imageJSON(g, img.ID)
 		if respErr != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "failed to build response")
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, withRejected(withWarnings(map[string]any{
-			"image":       resp,
-			"alias_added": aliasAdded,
-			"merge":       sum,
-		}, tagWarnings), rejected))
+		httpx.WriteJSON(w, http.StatusOK, loader.PushDuplicate{AliasAdded: aliasAdded, Image: image, Merge: sum, RejectedTags: rejected, TagWarnings: tagWarnings})
 		return
 	}
 
@@ -1204,21 +1208,17 @@ func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp, err := h.buildImageResponse(g, img.ID)
+	image, err := h.imageJSON(g, img.ID)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "failed to build response")
 		return
 	}
 
 	if len(tagWarnings) > 0 || len(rejected) > 0 || autotagNote != "" {
-		envelope := withRejected(withWarnings(map[string]any{"image": resp}, tagWarnings), rejected)
-		if autotagNote != "" {
-			envelope["autotag"] = autotagNote
-		}
-		httpx.WriteJSON(w, http.StatusCreated, envelope)
+		httpx.WriteJSON(w, http.StatusCreated, loader.PushCreated{Autotag: autotagNote, Image: image, RejectedTags: rejected, TagWarnings: tagWarnings})
 		return
 	}
-	httpx.WriteJSON(w, http.StatusCreated, resp)
+	httpx.WriteJSON(w, http.StatusCreated, image)
 }
 
 func isTrue(v string) bool {
@@ -1612,8 +1612,8 @@ func (h *Handler) applyInitialTags(g *gallery.Gallery, imgID int64, rawTags []st
 
 // A source owns the tags it pushes; tags pushed without one, and a plugin's,
 // go on add-only under via.
-func (h *Handler) mergeSource(g *gallery.Gallery, id int64, source, postID, url, md5, parentURL string, post picture.PostFile, rawTags []string, withheld picture.Withheld, via string) (picture.MergeSummary, []string, error) {
-	var sum picture.MergeSummary
+func (h *Handler) mergeSource(g *gallery.Gallery, id int64, source, postID, url, md5, parentURL string, post picture.PostFile, rawTags []string, withheld picture.Withheld, via string) (loader.MergeSummary, []string, error) {
+	var sum loader.MergeSummary
 	var warnings []string
 	bySource := rawTags
 	if source == "" || plugins.OwnedSource(via) {

@@ -11,15 +11,6 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-type MergeSummary struct {
-	TagsAdded    int  `json:"tags_added"`
-	TagsRetired  int  `json:"tags_retired"`
-	RatingFilled bool `json:"rating_filled"`
-	SourceAdded  bool `json:"source_added"`
-	// Names the gallery rejects, dropped without a warning.
-	RejectedTags []string `json:"rejected_tags,omitempty"`
-}
-
 func writeSourceProvenance(database *db.DB, imageID int64, source, postID, url, md5, parentURL string, post PostFile) error {
 	if err := AddSourceMembership(database, imageID, source, postID, url); err != nil {
 		return err
@@ -89,8 +80,8 @@ type Withheld struct {
 // MergeSource returns unresolvable tags as warnings. A booru origin takes
 // the primary over from the url-less ptr row, so a lookup that hit both
 // backends leads with the booru post.
-func MergeSource(database *db.DB, tagSvc *tags.Service, imageID int64, source, postID, url, md5, parentURL string, post PostFile, rawTags []string, withheld Withheld) (MergeSummary, []string, error) {
-	var sum MergeSummary
+func MergeSource(database *db.DB, tagSvc *tags.Service, imageID int64, source, postID, url, md5, parentURL string, post PostFile, rawTags []string, withheld Withheld) (loader.MergeSummary, []string, error) {
+	var sum loader.MergeSummary
 	if source != "" || url != "" {
 		if err := writeSourceProvenance(database, imageID, source, postID, url, md5, parentURL, post); err != nil {
 			return sum, nil, err
