@@ -68,6 +68,11 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	if total := web.UploadMaxBytes(maxFileSizeMB); total > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, total+1<<20)
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		shell.WriteInlineFlash(w, "err", "Upload too large or invalid.")
 		return

@@ -127,6 +127,11 @@ func (h *Handler) bodyThenLock(next http.HandlerFunc) http.HandlerFunc {
 			if maxBytes := int64(h.cfg().Gallery.MaxFileSizeMB) * 1024 * 1024; maxBytes > 0 {
 				r.Body = http.MaxBytesReader(w, r.Body, maxBytes+multipartMetaSlack)
 			}
+			defer func() {
+				if r.MultipartForm != nil {
+					_ = r.MultipartForm.RemoveAll()
+				}
+			}()
 			if err := r.ParseMultipartForm(32 << 20); err != nil {
 				if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 					httpx.WriteError(w, http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge, "file exceeds max size")

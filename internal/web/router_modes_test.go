@@ -1,12 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"image/color"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -343,6 +345,34 @@ func TestUploadsReadTheirBodyOutsideTheGalleryLock(t *testing.T) {
 		_ = mw.Close()
 		_ = pw.Close()
 		<-done
+	}
+}
+
+func TestUploadsLeaveNoTempFile(t *testing.T) {
+	srv := newTestServer(t)
+	setTokens(srv, []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("bearer-1"), Scopes: config.AllScopes}})
+	for _, tc := range []struct{ path, field string }{
+		{"/upload", "files"}, {"/api/v1/images", "file"}, {"/api/v1/images/1/file", "file"},
+		{"/upload?q=%zz", "files"}, {"/api/v1/images?q=%zz", "file"},
+	} {
+		dir := t.TempDir()
+		t.Setenv("TMPDIR", dir)
+		t.Setenv("TMP", dir)
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		part, _ := mw.CreateFormFile(tc.field, "big.png")
+		_, _ = part.Write(make([]byte, 33<<20))
+		_ = mw.Close()
+		req := httptest.NewRequest("POST", tc.path, &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
+		req.Header.Set("Authorization", "Bearer bearer-1")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		left, err := os.ReadDir(dir)
+		if err != nil || len(left) > 0 {
+			t.Errorf("%s: %d, %d temp files left (%v)", tc.path, w.Code, len(left), err)
+		}
 	}
 }
 
