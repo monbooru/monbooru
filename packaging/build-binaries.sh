@@ -52,8 +52,8 @@ build() {
 }
 
 compile() {
-  ldflags="-s -w $gui $LDFLAGS -X '$MOD.Package=$1' -X 'main.defaultDesktop=true'"
-  GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
+  ldflags="-s -w $gui $STATIC_LDFLAGS $LDFLAGS -X '$MOD.Package=$1' -X 'main.defaultDesktop=true'"
+  GOOS=$os GOARCH=$arch CGO_ENABLED=1 go build -trimpath -tags "$STATIC_TAGS" \
     -ldflags="$ldflags" -o "$2" ./cmd/monbooru
 }
 
