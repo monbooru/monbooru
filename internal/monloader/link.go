@@ -71,7 +71,7 @@ func (l *Link) Usable() bool {
 	if c.Paused {
 		return false
 	}
-	return c.Paired && conn != link.ConnDown && conn != link.ConnRejected
+	return c.Paired && conn != link.ConnDown && conn != link.ConnRejected && conn != link.ConnUnconfigured
 }
 
 func (l *Link) PTRReady() bool { return l.Cache.Seed().PTR }
@@ -111,7 +111,10 @@ var contribRefusals = map[string]string{
 func (l *Link) Probe(ctx context.Context) Status {
 	base := strings.TrimRight(l.Base(), "/")
 	if base == "" {
-		return Status{}
+		if l.Paused() {
+			return Status{}
+		}
+		return Status{Conn: link.ConnUnconfigured}
 	}
 	h, up := link.Health(ctx, base)
 	if !up {

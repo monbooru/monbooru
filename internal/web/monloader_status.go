@@ -42,7 +42,7 @@ func (s *Server) monloaderLight(conn, version, mismatch, seen string) link.Light
 	if base := s.monloaderWebBase(); base != "" {
 		l.Href = base + "/queue"
 	}
-	if conn == link.ConnPaused || conn == link.ConnDown || conn == link.ConnRejected {
+	if conn == link.ConnPaused || conn == link.ConnDown || conn == link.ConnRejected || conn == link.ConnUnconfigured {
 		l.OffReason = monloaderOffReason(conn)
 	}
 	return l

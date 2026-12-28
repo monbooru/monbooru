@@ -12,8 +12,9 @@ import (
 )
 
 var monloaderOffReasons = map[string]string{
-	link.ConnPaused:   "monloader is paused",
-	link.ConnRejected: "monloader rejected the token",
+	link.ConnPaused:       "monloader is paused",
+	link.ConnRejected:     "monloader rejected the token",
+	link.ConnUnconfigured: "monloader has no address",
 }
 
 func monloaderOffReason(conn string) string {

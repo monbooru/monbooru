@@ -50,6 +50,29 @@ func TestMonloaderStatusLight(t *testing.T) {
 	}
 }
 
+func TestAPairingWithNoAddressStopsChecking(t *testing.T) {
+	srv := newTestServer(t)
+	pairPeer(srv, "monloader")
+	light := func() string {
+		rr := httptest.NewRecorder()
+		srv.monloaderStatusHandler(rr, httptest.NewRequest("GET", "/internal/monloader-status", nil))
+		return rr.Body.String()
+	}
+	for _, want := range []string{`hx-trigger="every 15s"`, `data-peer-off="monloader has no address"`, "not configured"} {
+		wantIn(t, light(), want)
+	}
+	if srv.ml.Usable() {
+		t.Error("a link with no address reads usable")
+	}
+	srv.cfg.Monloader.APIURL = healthStub(t, "v1.2.3").URL
+	body := light()
+	wantIn(t, body, "v1.2.3")
+	wantIn(t, body, `data-peer-off=""`)
+	if !srv.ml.Usable() {
+		t.Error("an address just saved is not used")
+	}
+}
+
 func TestMonloaderLightNamesAnAPIMismatch(t *testing.T) {
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"version":"v9","api":9,"min_peer_api":9}`))
