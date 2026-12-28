@@ -23,13 +23,13 @@ import (
 const taggerSetsFresh = 30 * time.Second
 
 type taggerSets struct {
-	mu    sync.Mutex
-	at    time.Time
-	rules []loader.TaggerRule
+	mu   sync.Mutex
+	at   time.Time
+	last loader.TaggerRules
 	// answered is a monloader that served the call, which ships with its
 	// Registry and Share pages.
 	answered bool
-	// away is a monloader that did not answer the last call: rules are the
+	// away is a monloader that did not answer the last call: last is the
 	// answer before.
 	away bool
 	// read is the answer kept in the data folder, read once.
@@ -41,11 +41,22 @@ type taggerSets struct {
 // While monloader is paused or does not answer, its last answer serves, kept
 // across a restart.
 func (s *Server) taggerSetRules(name string) []tagger.SetMapping {
-	rules, kept := s.taggerSets(false)
+	answer, kept := s.taggerSets(false)
 	var out []tagger.SetMapping
-	for _, r := range rules {
+	for _, r := range answer.Rules {
 		if r.Tagger == name {
 			out = append(out, tagger.SetMapping{Set: r.Set, Mapping: worker.Mapping{Source: r.Label, Category: r.Category, Name: r.Name}, Kept: kept})
+		}
+	}
+	return out
+}
+
+func (s *Server) taggerRulesOff(name string) map[string]string {
+	answer, _ := s.taggerSets(false)
+	out := map[string]string{}
+	for _, r := range answer.Off {
+		if r.Tagger == name {
+			out[r.Label] = r.Group
 		}
 	}
 	return out
@@ -56,16 +67,16 @@ func (s *Server) taggerSetsFile() string { return filepath.Join(s.dataPath(), "t
 // kept marks an answer from before monloader went away. While a call is out, a
 // caller with an answer in hand and no need of a fresh one takes it rather than
 // wait.
-func (s *Server) taggerSets(fresh bool) (rules []loader.TaggerRule, kept bool) {
+func (s *Server) taggerSets(fresh bool) (last loader.TaggerRules, kept bool) {
 	if s.ml == nil || !s.PairedWith(monloader.App) {
-		return nil, false
+		return loader.TaggerRules{}, false
 	}
 	file := s.taggerSetsFile()
 	s.tsets.mu.Lock()
 	s.readTaggerSets(file)
 	if s.ml.Paused() || !s.ml.Usable() {
 		defer s.tsets.mu.Unlock()
-		return s.tsets.rules, len(s.tsets.rules) > 0
+		return s.tsets.last, len(s.tsets.last.Rules) > 0
 	}
 	asked := !s.tsets.at.IsZero()
 	if !fresh && asked && time.Since(s.tsets.at) < taggerSetsFresh {
@@ -73,10 +84,10 @@ func (s *Server) taggerSets(fresh bool) (rules []loader.TaggerRule, kept bool) {
 		return s.tsets.answer()
 	}
 	if wait := s.tsets.asking; wait != nil {
-		rules, kept := s.tsets.answer()
+		last, kept := s.tsets.answer()
 		s.tsets.mu.Unlock()
 		if !fresh && asked {
-			return rules, kept
+			return last, kept
 		}
 		<-wait
 		s.tsets.mu.Lock()
@@ -95,24 +106,24 @@ func (s *Server) taggerSets(fresh bool) (rules []loader.TaggerRule, kept bool) {
 	s.tsets.asking = nil
 	switch {
 	case errors.Is(err, monloader.ErrNoRules):
-		keepTaggerSets(file, nil)
-		s.tsets.rules, s.tsets.answered, s.tsets.away = nil, false, false
+		keepTaggerSets(file, loader.TaggerRules{})
+		s.tsets.last, s.tsets.answered, s.tsets.away = loader.TaggerRules{}, false, false
 	case err != nil:
 		logx.Debugf("monloader tagger rules: %v", err)
 		s.tsets.away = true
 	default:
-		if !slices.Equal(answer, s.tsets.rules) {
+		if !slices.Equal(answer.Rules, s.tsets.last.Rules) || !slices.Equal(answer.Off, s.tsets.last.Off) {
 			keepTaggerSets(file, answer)
 		}
-		s.tsets.rules, s.tsets.answered, s.tsets.away = answer, true, false
+		s.tsets.last, s.tsets.answered, s.tsets.away = answer, true, false
 	}
 	s.tsets.at = time.Now()
 	return s.tsets.answer()
 }
 
 // Caller holds t.mu.
-func (t *taggerSets) answer() ([]loader.TaggerRule, bool) {
-	return t.rules, t.away && len(t.rules) > 0
+func (t *taggerSets) answer() (loader.TaggerRules, bool) {
+	return t.last, t.away && len(t.last.Rules) > 0
 }
 
 // Caller holds s.tsets.mu.
@@ -133,18 +144,18 @@ func (s *Server) readTaggerSets(file string) {
 		logx.Warnf("monloader tagger rules: %s: %v", file, err)
 		return
 	}
-	s.tsets.rules = kept.Rules
+	s.tsets.last = kept
 }
 
-func keepTaggerSets(file string, rules []loader.TaggerRule) {
+func keepTaggerSets(file string, answer loader.TaggerRules) {
 	var err error
-	if len(rules) == 0 {
+	if len(answer.Rules)+len(answer.Off) == 0 {
 		if err = os.Remove(file); os.IsNotExist(err) {
 			err = nil
 		}
 	} else {
 		var data []byte
-		if data, err = json.Marshal(loader.TaggerRules{Rules: rules}); err == nil {
+		if data, err = json.Marshal(answer); err == nil {
 			err = fsx.WriteFile(file, data)
 		}
 	}
@@ -157,8 +168,8 @@ func (s *Server) forgetTaggerSets() {
 	file := s.taggerSetsFile()
 	s.tsets.mu.Lock()
 	defer s.tsets.mu.Unlock()
-	s.tsets.rules, s.tsets.at, s.tsets.answered, s.tsets.away, s.tsets.read = nil, time.Time{}, false, false, true
-	keepTaggerSets(file, nil)
+	s.tsets.last, s.tsets.at, s.tsets.answered, s.tsets.away, s.tsets.read = loader.TaggerRules{}, time.Time{}, false, false, true
+	keepTaggerSets(file, loader.TaggerRules{})
 }
 
 // taggerSetsAnswered is whether the paired monloader served its sets'

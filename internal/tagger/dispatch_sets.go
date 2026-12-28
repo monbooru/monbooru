@@ -34,6 +34,28 @@ func setMappings(taggerName string) []SetMapping {
 	return nil
 }
 
+var offSource atomic.Pointer[func(tagger string) map[string]string]
+
+// SetOffSource gives the tagging the labels whose overlay rule a group
+// switched off in monloader, with the group's name.
+func SetOffSource(f func(tagger string) map[string]string) { offSource.Store(&f) }
+
+func offLabels(taggerName string) map[string]string {
+	if f := offSource.Load(); f != nil {
+		return (*f)(taggerName)
+	}
+	return nil
+}
+
+// overlayLayer is the overlay without the rules a group switched off.
+func overlayLayer(dataPath, taggerName string) []worker.Mapping {
+	off := offLabels(taggerName)
+	return slices.DeleteFunc(OverlayDispatchRules(dataPath, taggerName), func(m worker.Mapping) bool {
+		_, ok := off[m.Source]
+		return ok
+	})
+}
+
 // setLayer lays the sets' rules out for a map keyed on the label, the
 // last entry kept: the first set's rule comes last. A set never touches a
 // rating, so a rule on a rating label or into rating is left out.

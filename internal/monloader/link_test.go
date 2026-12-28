@@ -447,15 +447,15 @@ func TestTaggerRulesReadsTheSetsRulesInOrder(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/rules/taggers" {
 			t.Errorf("%s %s, want GET /api/v1/rules/taggers", r.Method, r.URL.Path)
 		}
-		_, _ = io.WriteString(w, `{"rules":[{"set":"a","tagger":"wd-swinv2","label":"monochrome","category":"medium"},{"set":"b","tagger":"joytag","label":"photo"}]}`)
+		_, _ = io.WriteString(w, `{"rules":[{"set":"a","tagger":"wd-swinv2","label":"monochrome","category":"medium"},{"set":"b","tagger":"joytag","label":"photo"}],"off":[{"tagger":"wd-swinv2","label":"jacket","group":"clothes"}]}`)
 	})
 	got, err := l.TaggerRules(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []loader.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "monochrome", Category: "medium"}, {Set: "b", Tagger: "joytag", Label: "photo"}}
-	if !slices.Equal(got, want) {
-		t.Errorf("got %+v, want %+v", got, want)
+	if off := []loader.TaggerOff{{Tagger: "wd-swinv2", Label: "jacket", Group: "clothes"}}; !slices.Equal(got.Rules, want) || !slices.Equal(got.Off, off) {
+		t.Errorf("got %+v, want %+v and %+v off", got, want, off)
 	}
 	old := stubLink(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNotFound) })
 	if _, err := old.TaggerRules(t.Context()); !errors.Is(err, ErrNoRules) {

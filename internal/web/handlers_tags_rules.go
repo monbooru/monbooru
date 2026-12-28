@@ -725,6 +725,9 @@ func taggerLane(t tagger.TaggerStatus, v tagger.LabelView, name, cat string, cat
 	lane := pathLane{Kind: "tagger", Name: t.Name, NameClass: "tg"}
 	configure := "/settings?tagger=" + url.QueryEscape(t.Name) + "&panel="
 	layer := map[string]string{"custom": "yours", "default": "bundled", "set": "set " + v.Set}[v.Rule]
+	if v.OffGroup != "" {
+		layer = "yours off"
+	}
 	maps := &pathBox{Href: configure + "mappings&q=" + url.QueryEscape(v.Source), Right: layer}
 	switch {
 	case v.Muted:

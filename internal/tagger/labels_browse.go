@@ -16,6 +16,8 @@ type LabelView struct {
 	Muted   bool
 	Rule    string
 	Set     string
+	// OffGroup is monloader's group that switched the label's overlay rule off.
+	OffGroup string
 }
 
 // The single_general inferred-category lift needs a job's database, so
@@ -49,7 +51,13 @@ func labelViews(dataPath, taggerName string, catIDs map[string]int64, names map[
 			setOf[m.Source] = m.Set
 		}
 	}
-	overlay := compileEntries(OverlayDispatchRules(dataPath, taggerName), catIDs)
+	overlay := compileEntries(overlayLayer(dataPath, taggerName), catIDs)
+	offGroup := map[string]string{}
+	if off := offLabels(taggerName); len(off) > 0 {
+		for _, m := range OverlayDispatchRules(dataPath, taggerName) {
+			offGroup[m.Source] = off[m.Source]
+		}
+	}
 	empty := &DispatchTable{}
 
 	var out []LabelView
@@ -60,7 +68,7 @@ func labelViews(dataPath, taggerName string, catIDs map[string]int64, names map[
 		if l.placeholder {
 			continue
 		}
-		v := LabelView{Source: l.name, TagName: l.name}
+		v := LabelView{Source: l.name, TagName: l.name, OffGroup: offGroup[l.name]}
 		rule, ok := overlay[l.name]
 		if ok {
 			v.Rule = "custom"

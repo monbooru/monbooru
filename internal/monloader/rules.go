@@ -32,20 +32,21 @@ func (l *Link) TagRulesFor(ctx context.Context, names []loader.TagName) ([]loade
 }
 
 // TaggerRules are the tagger rules of monloader's rule sets that are on, in
-// their order; ErrNoRules when it does not have the call.
-func (l *Link) TaggerRules(ctx context.Context) ([]loader.TaggerRule, error) {
+// their order, and your rules a group switched off there; ErrNoRules when it
+// does not have the call.
+func (l *Link) TaggerRules(ctx context.Context) (loader.TaggerRules, error) {
+	var out loader.TaggerRules
 	resp, err := l.client.Do(ctx, http.MethodGet, "/api/v1/rules/taggers", nil)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotFound {
-		return nil, ErrNoRules
+		return out, ErrNoRules
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, refused(resp)
+		return out, refused(resp)
 	}
-	var out loader.TaggerRules
 	err = json.NewDecoder(resp.Body).Decode(&out)
-	return out.Rules, err
+	return out, err
 }

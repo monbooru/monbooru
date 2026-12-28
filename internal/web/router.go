@@ -148,6 +148,7 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 	s.syncWorkers()
 	tagger.SetPool(s.pool)
 	tagger.SetRuleSource(s.taggerSetRules)
+	tagger.SetOffSource(s.taggerRulesOff)
 	poolCtx, stopPool := context.WithCancel(context.Background())
 	go func() {
 		<-s.Done()

@@ -387,6 +387,46 @@ func TestAJobOnRuleSetsMonloaderSentBeforeItWentAwaySaysSo(t *testing.T) {
 	}
 }
 
+func TestAJobReadsTheSetsRuleForALabelWhoseOverlayRuleIsOff(t *testing.T) {
+	useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("baozi")})
+	data := t.TempDir()
+	if err := SaveDispatchOverlay(data, "wd", []worker.Mapping{{Source: "baozi", Category: "general", Name: "my_bun"}}); err != nil {
+		t.Fatal(err)
+	}
+	var sets []SetMapping
+	var off map[string]string
+	SetRuleSource(func(string) []SetMapping { return sets })
+	SetOffSource(func(string) map[string]string { return off })
+	t.Cleanup(func() {
+		SetRuleSource(func(string) []SetMapping { return nil })
+		SetOffSource(func(string) map[string]string { return nil })
+	})
+	catIDs := map[string]int64{"general": 1}
+	name := func() string {
+		planned, err := planTagger(data, TaggerStatus{Name: "wd"}, catIDs, 1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return planned.cands[0].Name
+	}
+	mine := []SetMapping{{Set: "mine", Mapping: worker.Mapping{Source: "baozi", Category: "general", Name: "steamed_bun"}}}
+	for _, c := range []struct {
+		sets []SetMapping
+		off  map[string]string
+		want string
+	}{
+		{mine, nil, "my_bun"},
+		{mine, map[string]string{"baozi": "food"}, "steamed_bun"},
+		{nil, map[string]string{"baozi": "food"}, "baozi"},
+		{mine, map[string]string{"dumpling": "food"}, "my_bun"},
+	} {
+		sets, off = c.sets, c.off
+		if got := name(); got != c.want {
+			t.Errorf("sets %v, off %v: %q, want %q", c.sets, c.off, got, c.want)
+		}
+	}
+}
+
 func TestATaggerWhoseEveryFrameIsRefusedKeepsItsTagsAndIsNotStamped(t *testing.T) {
 	database := setupStoreResultsDB(t)
 	ids := insertPNGImages(t, database, 1)

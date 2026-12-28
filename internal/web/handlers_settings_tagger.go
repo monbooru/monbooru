@@ -521,6 +521,7 @@ type taggerLabelRow struct {
 	CategoryOff bool
 	Rule        string
 	Set         string
+	OffGroup    string
 }
 
 // Growing stops at taggerLabelMaxRows: past it the table costs more to
@@ -577,7 +578,7 @@ func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst
 		catOff := !v.Muted && disabled[v.CatName]
 		switch filter {
 		case "customized":
-			if v.Rule != "custom" {
+			if v.Rule != "custom" && v.OffGroup == "" {
 				continue
 			}
 		case "muted":
@@ -598,6 +599,7 @@ func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst
 			CategoryOff: catOff,
 			Rule:        v.Rule,
 			Set:         v.Set,
+			OffGroup:    v.OffGroup,
 		})
 	}
 	s.RenderTemplate(w, "partials/tagger_labels_rows.html", map[string]any{
