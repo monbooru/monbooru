@@ -2,6 +2,7 @@ package monloader
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/app/link"
@@ -223,6 +225,27 @@ func TestProbeReadsTheThreeLinkStates(t *testing.T) {
 	paused := NewLink(func() LinkConfig { return LinkConfig{APIURL: "http://127.0.0.1:1", Paused: true, Paired: true} }, nil)
 	if st := paused.Probe(t.Context()); st.Conn != "" || paused.Usable() {
 		t.Errorf("paused link = %+v usable %v, want unprobed and unusable", st, paused.Usable())
+	}
+}
+
+func TestACancelledProbeStoresNothing(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	l := stubLink(t, func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		<-r.Context().Done()
+	})
+	l.Cache.Store(Status{Conn: link.ConnOK, Version: "v2"})
+	l.Cache.Expire()
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() { <-asked; cancel() }()
+	if st := l.Refresh(ctx); st.Conn != link.ConnOK || l.Status().Conn != link.ConnOK {
+		t.Errorf("a page left mid-probe: answered %q, cached %q, want ok kept", st.Conn, l.Status().Conn)
+	}
+	l.Cache.Expire()
+	ctx, cancel = context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if st := l.Refresh(ctx); st.Conn != link.ConnDown || l.Status().Conn != link.ConnDown {
+		t.Errorf("a monloader too slow to answer: %q, cached %q, want down", st.Conn, l.Status().Conn)
 	}
 }
 

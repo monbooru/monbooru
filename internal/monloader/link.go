@@ -163,6 +163,10 @@ func (l *Link) Refresh(ctx context.Context) Status {
 		return st
 	}
 	st := l.Probe(ctx)
+	// A page left mid-probe says nothing about monloader; a timeout does.
+	if ctx.Err() == context.Canceled {
+		return l.Cache.Seed()
+	}
 	if st.APIMismatch != "" && st.APIMismatch != l.Cache.Seed().APIMismatch {
 		logx.Warnf("monloader: %s", st.APIMismatch)
 	}
