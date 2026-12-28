@@ -142,7 +142,7 @@ func TestAPanelRequestHoldsNoGalleryLock(t *testing.T) {
 	go func() { do(srv, "GET", panelURL(id)); close(done) }()
 	<-asked
 	locked := make(chan struct{})
-	go func() { srv.Set.Lock(); srv.Set.Unlock(); close(locked) }() //nolint:staticcheck // only whether it can be had
+	go func() { srv.Set.Lock(); defer srv.Set.Unlock(); close(locked) }()
 	select {
 	case <-locked:
 	case <-time.After(time.Second):
