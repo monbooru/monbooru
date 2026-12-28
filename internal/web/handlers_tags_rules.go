@@ -299,7 +299,7 @@ func (s *Server) tagRulesAnswers(ctx context.Context, tag *tags.Tag, aliases []t
 		return nil, "unreachable"
 	}
 	names := []loader.TagName{{Tag: tag.Name, Category: tag.CategoryName}}
-	for _, a := range aliases[:min(len(aliases), maxRulesAliases)] {
+	for _, a := range aliases[:min(len(aliases), loader.MaxRuleNames-1)] {
 		names = append(names, loader.TagName{Tag: a.Name, Category: a.CategoryName})
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -570,7 +570,13 @@ func siteLane(name, cat string, r loader.TagRule, web mlWeb, catColor func(strin
 	if r.RuleList == loader.ListSite {
 		step3.Href = ruleHref
 	}
-	if !r.Kept {
+	switch {
+	case r.Kept:
+	case r.RenamedKept:
+		step3.Parts, step3.State = []pathPart{colored(cat+" ", catColor(cat)), part("off", "warn")}, "cond"
+		step3.Shared = false
+		step3.Note = "kept through your rule"
+	default:
 		step3.Parts, step3.State = []pathPart{colored(cat+" ", catColor(cat)), part("off", "err")}, "stop"
 		step3.Shared = false
 		step3.Note = "post sent without it"
@@ -584,9 +590,6 @@ func siteLane(name, cat string, r loader.TagRule, web mlWeb, catColor func(strin
 	lane.Steps[2] = step3
 	return lane
 }
-
-// maxRulesAliases keeps the batched call under monloader's limit of 50.
-const maxRulesAliases = 49
 
 const maxImplicationLanes = 6
 
@@ -1175,7 +1178,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 				if s3.Note != "" {
 					extra, noteYs = 10, append(noteYs, cy)
 				}
-				if s3.State == "" {
+				if s3.State != "stop" {
 					b.line(c.x3+tp3W, cy, c.bus, cy, false, false)
 					pass = append(pass, cy)
 				}

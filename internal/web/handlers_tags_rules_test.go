@@ -362,6 +362,19 @@ func TestTheSkipNoteIsMonloadersCondition(t *testing.T) {
 	}
 }
 
+func TestSiteLane_ARuleOfYoursGetsThroughTheDrop(t *testing.T) {
+	web := mlWeb{}
+	color := func(string) string { return "" }
+	r := loader.TagRule{Site: "danbooru", Kind: "booru", Rule: loader.RuleNone, RenamedFromGlobal: []string{"newtag"}}
+	if got := siteLane("nt", "meta", r, web, color).Steps[2]; got.State != "stop" || got.Note != "post sent without it" {
+		t.Errorf("a monloader that says nothing of the rule = %+v, want the drop alone", got)
+	}
+	r.RenamedKept = true
+	if got := siteLane("nt", "meta", r, web, color).Steps[2]; got.State != "cond" || got.Note != "kept through your rule" {
+		t.Errorf("a rule that gets through = %+v, want the lane to go on", got)
+	}
+}
+
 func TestTagRulesPanel_TaggerThresholdAndOffLanes(t *testing.T) {
 	srv, _ := newModelServer(t,
 		config.TaggerInstance{Name: "alpha", Enabled: true, ConfidenceThreshold: 0.35, CategoryThresholds: map[string]float64{"general": 0.6}},

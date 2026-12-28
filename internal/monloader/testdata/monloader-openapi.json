@@ -793,6 +793,10 @@
       },
       "type": "array"
      },
+     "renamed_kept": {
+      "description": "True when kept is false and a rule of yours that names the category still lands one of its names in this tag",
+      "type": "boolean"
+     },
      "rule": {
       "description": "none, drop, rename, move: the site's tag rule on the name",
       "type": "string"

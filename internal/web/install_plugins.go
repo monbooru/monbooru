@@ -26,6 +26,7 @@ import (
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
 	"github.com/monbooru/monwire/plugin"
 	"github.com/monbooru/monwire/registry"
 	wiresend "github.com/monbooru/monwire/send"
@@ -342,7 +343,7 @@ func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	p, ok := s.Effective(name)
 	if !plugin.ValidName(name) || !ok || !p.Installed {
-		httpx.WriteError(w, http.StatusNotFound, "not_installed", fmt.Sprintf("no plugin %q in the plugins folder", name))
+		httpx.WriteError(w, http.StatusNotFound, install.CodeNotInstalled, fmt.Sprintf("no plugin %q in the plugins folder", name))
 		return
 	}
 	if p.Contract2() || s.OwnsToken(name) {
