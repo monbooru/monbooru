@@ -11,18 +11,11 @@ import (
 	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/httpx"
 	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
-type categoryResponse struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Color     string `json:"color"`
-	IsBuiltin bool   `json:"is_builtin"`
-	Position  int    `json:"position"`
-}
-
-func toCategoryResponse(c tags.TagCategory) categoryResponse {
-	return categoryResponse{ID: c.ID, Name: c.Name, Color: c.Color, IsBuiltin: c.IsBuiltin, Position: c.Position}
+func toCategoryResponse(c tags.TagCategory) loader.Category {
+	return loader.Category{ID: c.ID, Name: c.Name, Color: c.Color, IsBuiltin: c.IsBuiltin, Position: c.Position}
 }
 
 // ErrCategoryNotFound is a 404 here but a 400 for a tag op, where the
@@ -60,7 +53,7 @@ func (h *Library) listCategories(w http.ResponseWriter, r *http.Request) {
 	if ServerError(w, err) {
 		return
 	}
-	out := make([]categoryResponse, 0, len(cats))
+	out := make([]loader.Category, 0, len(cats))
 	for _, c := range cats {
 		out = append(out, toCategoryResponse(c))
 	}
