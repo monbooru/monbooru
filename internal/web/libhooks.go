@@ -87,11 +87,13 @@ func (s *Server) baseExtra(*http.Request) any {
 	}
 	paired := s.PairedWith(monloader.App)
 	monloaderUsable := s.ml.Usable()
+	light := s.monloaderLight(ml.Conn, ml.Version, ml.APIMismatch, ml.Panels())
+	light.CheckNow = paired
 	return monbooruBase{
 		MonloaderPaired:     paired,
 		MonloaderUsable:     monloaderUsable,
 		MonloaderConn:       ml.Conn,
-		MonloaderLight:      s.monloaderLight(ml.Conn, ml.Version, ml.APIMismatch, ml.Panels()),
+		MonloaderLight:      light,
 		MonloaderPTR:        ml.PTR,
 		MonloaderPTRSyncing: ml.PTRSyncing,
 		MonloaderPTRPresent: paired && (ml.PTR || ml.PTRSyncing || !monloaderUsable),

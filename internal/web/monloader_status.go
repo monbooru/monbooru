@@ -37,7 +37,7 @@ func (s *Server) monloaderLight(conn, version, mismatch, seen string) link.Light
 		Peer: monloader.App, Conn: conn, Version: version, Mismatch: mismatch, Seen: seen,
 		StatusURL: "/internal/monloader-status",
 		PauseURL:  "/internal/monloader/disconnect", ResumeURL: "/internal/monloader/reconnect",
-		CheckNow: paired, Paired: paired,
+		CheckNow: paired && conn == "", Paired: paired,
 	}
 	if base := s.monloaderWebBase(); base != "" {
 		l.Href = base + "/queue"

@@ -285,8 +285,11 @@ func TestMonloaderLightPauseIsReversible(t *testing.T) {
 		t.Errorf("paused light should offer resume, got %q", body)
 	}
 
+	wantIn(t, pr.Body.String(), `hx-trigger="every 15s"`)
+
 	rr := httptest.NewRecorder()
 	srv.monloaderLightReconnect(rr, httptest.NewRequest("POST", "/internal/monloader/reconnect", nil))
+	wantIn(t, rr.Body.String(), `hx-trigger="load delay:1s, every 15s"`)
 	if srv.cfg.Monloader.Paused || srv.ml.Base() != "http://mon.example:7777" {
 		t.Errorf("resume did not restore connectivity: paused=%v base=%q", srv.cfg.Monloader.Paused, srv.ml.Base())
 	}

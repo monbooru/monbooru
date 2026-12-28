@@ -38,6 +38,8 @@ func TestMonloaderStatusLight(t *testing.T) {
 		t.Errorf("light should show connected + linked monloader + version, got %q", body)
 	}
 
+	wantIn(t, rr.Body.String(), `hx-trigger="every 15s"`)
+
 	setTokens(srv, nil)
 	rr2 := httptest.NewRecorder()
 	srv.monloaderStatusHandler(rr2, httptest.NewRequest("GET", "/internal/monloader-status", nil))
