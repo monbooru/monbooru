@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monbooru/moncore/markup"
 )
 
 func TestFromDText(t *testing.T) {
@@ -85,8 +87,8 @@ func TestFromDTextScalesWithLength(t *testing.T) {
 
 func TestFromDTextRoundTripsThroughParse(t *testing.T) {
 	src := "[b]t[/b] \"pixiv\":[https://www.pixiv.net/artworks/1] [[blue eyes]] {{solo}}"
-	doc := Parse(FromDText(src))
-	res := Resolver{Tags: map[string]TagRef{
+	doc := markup.Parse(FromDText(src))
+	res := markup.Resolver{Tags: map[string]markup.TagRef{
 		"blue_eyes": {Href: "/?q=blue_eyes", Known: true},
 		"solo":      {Href: "/?q=solo", Known: true},
 	}}

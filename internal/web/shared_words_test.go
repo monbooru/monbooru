@@ -12,16 +12,10 @@ import (
 )
 
 var sharedWordAliases = []string{
-	"config.ScopeRead",
-	"config.ScopeWrite",
 	"monloader.App",
 	"monloader.StateAlreadyExists",
 	"monloader.StateCanceled",
 	"monloader.StateHashNotFound",
-	"peer.ConnDown",
-	"peer.ConnOK",
-	"peer.ConnPaused",
-	"peer.ConnRejected",
 }
 
 func TestSharedWordsHaveOneSpelling(t *testing.T) {
@@ -47,17 +41,16 @@ func TestSharedWordsHaveOneSpelling(t *testing.T) {
 
 func sharedWordRespellings(t *testing.T, root string) map[string]string {
 	t.Helper()
-	const sharedPrefix = "github.com/monbooru/monbooru/internal/shared/"
 	fset := token.NewFileSet()
 	out := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		if d.IsDir() && path == filepath.Join("..", "core") {
+			return filepath.SkipDir
+		}
 		if d.IsDir() {
-			if filepath.Base(path) == "shared" && filepath.Base(filepath.Dir(path)) == "internal" {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -70,7 +63,7 @@ func sharedWordRespellings(t *testing.T, root string) map[string]string {
 		shared := map[string]bool{}
 		for _, imp := range f.Imports {
 			p, _ := strconv.Unquote(imp.Path.Value)
-			if !strings.HasPrefix(p, sharedPrefix) {
+			if !sharedModule(p) {
 				continue
 			}
 			name := filepath.Base(p)
@@ -113,4 +106,13 @@ func sharedWordRespellings(t *testing.T, root string) map[string]string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+func sharedModule(path string) bool {
+	for _, m := range []string{"github.com/monbooru/moncore", "github.com/monbooru/monwire"} {
+		if path == m || strings.HasPrefix(path, m+"/") {
+			return true
+		}
+	}
+	return false
 }

@@ -752,9 +752,17 @@
       "description": "The blacklist line that names the tag, as written; a line with other tags skips only the posts that also match them",
       "type": "string"
      },
+     "blacklist_set": {
+      "description": "The rule set whose skip line it is, absent for your own",
+      "type": "string"
+     },
      "builtin": {
       "description": "True for a site the history or a watch reached but the settings never set up: its rules are the built-in profile's",
       "type": "boolean"
+     },
+     "category_set": {
+      "description": "The rule set that dropped the tag's category for this site, when one did",
+      "type": "string"
      },
      "kept": {
       "description": "Whether the tag, as this site sends it after its rule, survives the global category drop",
@@ -785,6 +793,10 @@
       },
       "type": "array"
      },
+     "renamed_kept": {
+      "description": "True when kept is false and a rule of yours that names the category still lands one of its names in this tag",
+      "type": "boolean"
+     },
      "rule": {
       "description": "none, drop, rename, move: the site's tag rule on the name",
       "type": "string"
@@ -794,7 +806,11 @@
       "type": "string"
      },
      "rule_list": {
-      "description": "site for the site's own tag rules, global for the rules for all sites, read when none of the site's matches",
+      "description": "site for the site's own tag rules, global for the rules for all sites, read when none of the site's matches; a set's rule reads the same way; site too for a site whose kept differs from what the lists for all sites give",
+      "type": "string"
+     },
+     "rule_set": {
+      "description": "The rule set whose rule it is, absent for your own",
       "type": "string"
      },
      "site": {
@@ -824,6 +840,65 @@
      },
      "tag": {
       "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "TaggerOff": {
+    "properties": {
+     "group": {
+      "description": "The group that is off",
+      "type": "string"
+     },
+     "label": {
+      "description": "The label as the tagger sends it",
+      "type": "string"
+     },
+     "tagger": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "TaggerRule": {
+    "properties": {
+     "category": {
+      "description": "The category the label goes to; absent for a drop",
+      "type": "string"
+     },
+     "label": {
+      "description": "The label as the tagger sends it",
+      "type": "string"
+     },
+     "name": {
+      "description": "The tag name the label takes; absent to keep the label",
+      "type": "string"
+     },
+     "set": {
+      "description": "The rule set it comes from",
+      "type": "string"
+     },
+     "tagger": {
+      "description": "The auto-tagger's name, a folder of the registry's taggers/",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "TaggerRules": {
+    "properties": {
+     "off": {
+      "description": "Absent when no group that is off holds a tagger rule",
+      "items": {
+       "$ref": "#/components/schemas/TaggerOff"
+      },
+      "type": "array"
+     },
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/TaggerRule"
+      },
+      "type": "array"
      }
     },
     "type": "object"
@@ -4240,6 +4315,55 @@
      }
     },
     "summary": "What each site does with several tags"
+   }
+  },
+  "/api/v1/rules/taggers": {
+   "get": {
+    "description": "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your own. off names your own tagger rules, kept in monbooru, that a group switched off on the Rules page: monbooru leaves them out.",
+    "operationId": "taggerRules",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaggerRules"
+        }
+       }
+      },
+      "description": "Every tagger rule of the sets that are on"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "unauthorized: no bearer token, or one that matches none"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "insufficient_scope: the token lacks the scope this operation needs"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "api_disabled: no API token exists yet"
+     }
+    },
+    "summary": "The rule sets' rules for auto-taggers"
    }
   },
   "/api/v1/sites": {

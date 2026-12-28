@@ -14,7 +14,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
 
 func TestAutotagPeakIsTheJobs(t *testing.T) {

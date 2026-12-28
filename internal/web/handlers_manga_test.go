@@ -20,8 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func seedManga(t *testing.T, srv *Server, name string, pages [][]byte) int64 {
@@ -40,7 +43,7 @@ type mangaEntry struct {
 
 func seedMangaEntries(t *testing.T, srv *Server, name string, entries []mangaEntry) int64 {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	if cx == nil {
 		t.Fatal("no active gallery")
 	}
@@ -134,7 +137,7 @@ func TestReader_TracksResumeBookmark(t *testing.T) {
 	stored := func() *int {
 		t.Helper()
 		var v *int
-		if err := srv.db().Read.QueryRow(`SELECT last_read_page FROM images WHERE id = ?`, id).Scan(&v); err != nil {
+		if err := srv.Db().Read.QueryRow(`SELECT last_read_page FROM images WHERE id = ?`, id).Scan(&v); err != nil {
 			t.Fatal(err)
 		}
 		return v
@@ -161,7 +164,7 @@ func TestReader_TracksResumeBookmark(t *testing.T) {
 func TestMangaResume_StaleBookmarkClamped(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedManga(t, srv, "shrunk.cbz", blankPages(t, 3))
-	mustExec(t, srv.db().Write, `UPDATE images SET last_read_page = 99 WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET last_read_page = 99 WHERE id = ?`, id)
 
 	w := do(srv, "GET", fmt.Sprintf("/images/%d", id))
 	if body := w.Body.String(); strings.Contains(body, "read?page=99") || strings.Contains(body, "(p. 99)") {
@@ -178,7 +181,7 @@ func TestReader_BarePageResumes(t *testing.T) {
 	srv := newTestServer(t)
 	pages := blankPages(t, 5)
 	id := seedManga(t, srv, "bare-resume.cbz", pages)
-	mustExec(t, srv.db().Write, `UPDATE images SET last_read_page = 3 WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET last_read_page = 3 WHERE id = ?`, id)
 
 	w := do(srv, "GET", fmt.Sprintf("/images/%d/read", id))
 	if w.Code != 200 {
@@ -188,7 +191,7 @@ func TestReader_BarePageResumes(t *testing.T) {
 		t.Errorf("bare reader did not render page 3: %q", snippet(body, "reader"))
 	}
 	var stored *int
-	if err := srv.db().Read.QueryRow(`SELECT last_read_page FROM images WHERE id = ?`, id).Scan(&stored); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT last_read_page FROM images WHERE id = ?`, id).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if stored == nil || *stored != 3 {
@@ -196,7 +199,7 @@ func TestReader_BarePageResumes(t *testing.T) {
 	}
 
 	do(srv, "GET", fmt.Sprintf("/images/%d/read?page=1", id))
-	if err := srv.db().Read.QueryRow(`SELECT last_read_page FROM images WHERE id = ?`, id).Scan(&stored); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT last_read_page FROM images WHERE id = ?`, id).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if stored != nil {
@@ -217,7 +220,7 @@ func TestDetailPage_ResumeLink(t *testing.T) {
 	if body := detail(); !strings.Contains(body, fmt.Sprintf("/images/%d/read?page=1", id)) {
 		t.Errorf("unbookmarked detail lost the page-1 entry point: %q", snippet(body, "btn-read"))
 	}
-	mustExec(t, srv.db().Write, `UPDATE images SET last_read_page = 3 WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET last_read_page = 3 WHERE id = ?`, id)
 	body := detail()
 	if !strings.Contains(body, fmt.Sprintf("/images/%d/read?page=3", id)) {
 		t.Errorf("detail did not resume at page 3: %q", snippet(body, "btn-read"))
@@ -296,7 +299,7 @@ func TestServeMangaPage_NegotiatesAJPEGXLPage(t *testing.T) {
 		{"02.png", tinyPNG(t, 8, 8, color.RGBA{0, 0, 0, 255})},
 	})
 
-	lastThumb := filepath.Join(gallery.MangaCacheDir(srv.active().ThumbnailsPath), strconv.FormatInt(id, 10), "page_0002_thumb.jpg")
+	lastThumb := filepath.Join(picture.MangaCacheDir(srv.Active().ThumbnailsPath), strconv.FormatInt(id, 10), "page_0002_thumb.jpg")
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Stat(lastThumb); err == nil {
 			break
@@ -335,7 +338,7 @@ func TestServeMangaPage_RejectsTraversal(t *testing.T) {
 	id := seedManga(t, srv, "m.cbz", [][]byte{pic})
 
 	outside := filepath.Join(t.TempDir(), "evil.cbz")
-	cx := srv.active()
+	cx := srv.Active()
 	mustExec(t, cx.DB.Write, `UPDATE images SET canonical_path = ? WHERE id = ?`, outside, id)
 	w := do(srv, "GET", "/images/"+strconv.FormatInt(id, 10)+"/page/1")
 	if w.Code != 404 {
@@ -350,7 +353,7 @@ func TestSetCollection_Adds(t *testing.T) {
 	if w.Code != http.StatusSeeOther && w.Code != http.StatusOK && w.Code != http.StatusNoContent {
 		t.Fatalf("set collection status = %d, body = %s", w.Code, w.Body.String())
 	}
-	cx := srv.active()
+	cx := srv.Active()
 	var got string
 	if err := cx.DB.Read.QueryRow(`SELECT series FROM images WHERE id = ?`, id).Scan(&got); err != nil {
 		t.Fatal(err)
@@ -358,7 +361,7 @@ func TestSetCollection_Adds(t *testing.T) {
 	if got != "Naruto" {
 		t.Errorf("home collection (DB col 'series') = %q, want %q", got, "Naruto")
 	}
-	cols, err := gallery.CollectionsForImage(cx.DB, id)
+	cols, err := collections.CollectionsForImage(cx.DB, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +373,7 @@ func TestSetCollection_Adds(t *testing.T) {
 func TestCollectionMembership_PromoteHomeOnRemove(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "multi.png", 7, 7)
-	d := srv.active().DB
+	d := srv.Active().DB
 	mustAddCollection(t, d, id, "First", nil)
 	mustAddCollection(t, d, id, "Second", nil)
 	home := func() string {
@@ -383,16 +386,16 @@ func TestCollectionMembership_PromoteHomeOnRemove(t *testing.T) {
 	if home() != "First" {
 		t.Errorf("home = %q, want First", home())
 	}
-	if cols, _ := gallery.CollectionsForImage(d, id); len(cols) != 2 {
+	if cols, _ := collections.CollectionsForImage(d, id); len(cols) != 2 {
 		t.Fatalf("memberships = %d, want 2", len(cols))
 	}
-	if err := gallery.RemoveCollectionMembership(d, id, "First"); err != nil {
+	if err := collections.RemoveCollectionMembership(d, id, "First"); err != nil {
 		t.Fatal(err)
 	}
 	if home() != "Second" {
 		t.Errorf("after removing home, series = %q, want Second", home())
 	}
-	if err := gallery.RemoveCollectionMembership(d, id, "Second"); err != nil {
+	if err := collections.RemoveCollectionMembership(d, id, "Second"); err != nil {
 		t.Fatal(err)
 	}
 	if home() != "" {
@@ -422,7 +425,7 @@ func TestSetCollection_NonMangaWithOrder(t *testing.T) {
 
 	var collectionGot string
 	var orderGot sql.NullInt64
-	if err := srv.active().DB.Read.QueryRow(
+	if err := srv.Active().DB.Read.QueryRow(
 		`SELECT series, series_order FROM images WHERE id = ?`, id,
 	).Scan(&collectionGot, &orderGot); err != nil {
 		t.Fatal(err)
@@ -439,8 +442,8 @@ func TestCollectionSuggest_PrefixMatch(t *testing.T) {
 	srv := newTestServer(t)
 	id1 := seedImage(t, srv, "a.png", 4, 4)
 	id2 := seedImage(t, srv, "b.png", 5, 5)
-	mustSetHome(t, srv.active().DB, id1, "Naruto", nil)
-	mustSetHome(t, srv.active().DB, id2, "Bleach", nil)
+	mustSetHome(t, srv.Active().DB, id1, "Naruto", nil)
+	mustSetHome(t, srv.Active().DB, id2, "Bleach", nil)
 	w := do(srv, "GET", "/internal/collection/suggest?prefix=Nar")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), `data-series="Naruto"`)
@@ -450,7 +453,7 @@ func TestCollectionSuggest_PrefixMatch(t *testing.T) {
 func TestCollectionSuggest_CaseInsensitivePrefix(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 4, 4)
-	mustSetHome(t, srv.active().DB, id, "Cat Series", nil)
+	mustSetHome(t, srv.Active().DB, id, "Cat Series", nil)
 	for _, prefix := range []string{"cat", "Cat", "CAT"} {
 		w := do(srv, "GET", "/internal/collection/suggest?prefix="+prefix)
 		if w.Code != http.StatusOK {
@@ -482,7 +485,7 @@ func TestBatchCollection_AssignsLabel(t *testing.T) {
 	for i, id := range ids {
 		var collection string
 		var order sql.NullInt64
-		if err := srv.active().DB.Read.QueryRow(
+		if err := srv.Active().DB.Read.QueryRow(
 			`SELECT series, series_order FROM images WHERE id = ?`, id,
 		).Scan(&collection, &order); err != nil {
 			t.Fatal(err)
@@ -499,7 +502,7 @@ func TestBatchCollection_AssignsLabel(t *testing.T) {
 func TestBatchCollection_AddsKeepingExisting(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "existing.png", 9, 9)
-	mustSetHome(t, srv.active().DB, id, "Original", nil)
+	mustSetHome(t, srv.Active().DB, id, "Original", nil)
 	form := url.Values{
 		"scope":      {"selection"},
 		"collection": {"Added"},
@@ -509,14 +512,14 @@ func TestBatchCollection_AddsKeepingExisting(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 	var home string
-	if err := srv.active().DB.Read.QueryRow(`SELECT series FROM images WHERE id = ?`, id).Scan(&home); err != nil {
+	if err := srv.Active().DB.Read.QueryRow(`SELECT series FROM images WHERE id = ?`, id).Scan(&home); err != nil {
 		t.Fatal(err)
 	}
 	if home != "Original" {
 		t.Errorf("home = %q, want Original (unchanged)", home)
 	}
 	names := map[string]bool{}
-	cols, err := gallery.CollectionsForImage(srv.active().DB, id)
+	cols, err := collections.CollectionsForImage(srv.Active().DB, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +534,7 @@ func TestBatchCollection_AddsKeepingExisting(t *testing.T) {
 func TestBatchCollection_RemoveMode(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "rm.png", 11, 11)
-	d := srv.active().DB
+	d := srv.Active().DB
 	mustSetHome(t, d, id, "Drop", nil)
 	mustAddCollection(t, d, id, "Keep", nil)
 	form := url.Values{
@@ -543,7 +546,7 @@ func TestBatchCollection_RemoveMode(t *testing.T) {
 	w := postForm(t, srv, "/internal/batch-collection", form)
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	cols, err := gallery.CollectionsForImage(d, id)
+	cols, err := collections.CollectionsForImage(d, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -617,14 +620,14 @@ func TestReaderNavHrefs_DoNotURLEncodeBackParams(t *testing.T) {
 
 func extractPage(t *testing.T, srv *Server, id int64, n int) *httptest.ResponseRecorder {
 	t.Helper()
-	form := url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}}
+	form := url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}}
 	req := httptest.NewRequest(
 		"POST",
 		fmt.Sprintf("/images/%d/page/%d/extract", id, n),
 		strings.NewReader(form.Encode()),
 	)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 	return w
@@ -656,7 +659,7 @@ func TestExtractMangaPage_CreatesLinkedImage(t *testing.T) {
 
 	var canonPath, origin, fileType string
 	var isInbox int
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT canonical_path, origin, file_type, is_inbox FROM images WHERE id = ?`, newID,
 	).Scan(&canonPath, &origin, &fileType, &isInbox); err != nil {
 		t.Fatalf("load extracted row: %v", err)
@@ -678,7 +681,7 @@ func TestExtractMangaPage_CreatesLinkedImage(t *testing.T) {
 	}
 
 	var source int64
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT source_image_id FROM derivative_edges WHERE derivative_image_id = ?`, newID,
 	).Scan(&source); err != nil {
 		t.Fatalf("derivative edge missing: %v", err)
@@ -701,15 +704,15 @@ func TestExtractMangaPage_RepeatFoldsOntoExistingRow(t *testing.T) {
 		t.Fatalf("re-extract created a second row: %d then %d", first, second)
 	}
 
-	rows := countRows(t, srv.db(), "images WHERE origin = 'extract'")
+	rows := countRows(t, srv.Db(), "images WHERE origin = 'extract'")
 	if rows != 1 {
 		t.Errorf("extracted rows = %d, want 1", rows)
 	}
-	paths := countRows(t, srv.db(), "image_paths WHERE image_id = ?", first)
+	paths := countRows(t, srv.Db(), "image_paths WHERE image_id = ?", first)
 	if paths != 1 {
 		t.Errorf("image_paths rows = %d, want 1 (the redundant alias should be dropped)", paths)
 	}
-	if _, err := os.Stat(filepath.Join(srv.active().GalleryPath, "again_p0001_1.png")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.Active().GalleryPath, "again_p0001_1.png")); !os.IsNotExist(err) {
 		t.Error("the redundant copy stayed on disk")
 	}
 }
@@ -723,7 +726,7 @@ func TestExtractMangaPage_HTMXAnswersHXRedirect(t *testing.T) {
 		[2]string{"HX-Request", "true"})
 	mustCode(t, w, http.StatusNoContent)
 	var newID int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM images WHERE origin = 'extract'`).Scan(&newID); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM images WHERE origin = 'extract'`).Scan(&newID); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := w.Header().Get("HX-Redirect"), fmt.Sprintf("/images/%d", newID); got != want {
@@ -749,16 +752,16 @@ func TestExtractMangaPage_RejectsOutOfRangeAndNonManga(t *testing.T) {
 	}
 }
 
-func unmountedManga(t *testing.T, srv *Server) *models.Image {
+func unmountedManga(t *testing.T, srv *Server) *item.Image {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	id := seedManga(t, srv, "away.cbz", blankPages(t, 2))
-	img, err := loadImage(context.Background(), cx.DB, id)
+	img, err := web.LoadImage(context.Background(), cx.DB, id)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for n := 1; n <= 2; n++ {
-		if _, err := gallery.EnsureMangaPage(cx.ThumbnailsPath, img.CanonicalPath, id, n); err != nil {
+		if _, err := picture.EnsureMangaPage(cx.ThumbnailsPath, img.CanonicalPath, id, n); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -775,10 +778,10 @@ func TestExtractMangaPage_RefusedIntoAnUnreadableRoot(t *testing.T) {
 	if w := extractPage(t, srv, img.ID, 1); w.Code < 400 {
 		t.Errorf("extract answered %d, want it refused", w.Code)
 	}
-	if _, err := os.Stat(srv.active().GalleryPath); !os.IsNotExist(err) {
+	if _, err := os.Stat(srv.Active().GalleryPath); !os.IsNotExist(err) {
 		t.Errorf("the gallery root was created again (%v)", err)
 	}
-	if n := countRows(t, srv.db(), "images WHERE origin = 'extract'"); n != 0 {
+	if n := countRows(t, srv.Db(), "images WHERE origin = 'extract'"); n != 0 {
 		t.Errorf("extracted rows = %d, want 0", n)
 	}
 }
@@ -787,10 +790,10 @@ func TestMangaCollection_RefusedIntoAnUnreadableRoot(t *testing.T) {
 	srv := newTestServer(t)
 	img := unmountedManga(t, srv)
 
-	if _, _, err := srv.runMangaCollection(context.Background(), srv.active(), img, "set", "", gallery.Naming{}); !errors.Is(err, gallery.ErrRootUnreadable) {
+	if _, _, err := srv.runMangaCollection(context.Background(), srv.Active(), img, "set", "", files.Naming{}); !errors.Is(err, files.ErrRootUnreadable) {
 		t.Errorf("generate = %v, want ErrRootUnreadable", err)
 	}
-	if _, err := os.Stat(srv.active().GalleryPath); !os.IsNotExist(err) {
+	if _, err := os.Stat(srv.Active().GalleryPath); !os.IsNotExist(err) {
 		t.Errorf("the gallery root was created again (%v)", err)
 	}
 }
@@ -803,7 +806,7 @@ func TestExtractMangaPage_KeepsOperatorRelation(t *testing.T) {
 	})
 	pageID := redirectedImageID(t, extractPage(t, srv, id, 2))
 
-	svc := srv.active().RelationsSvc
+	svc := srv.Active().RelationsSvc
 	if err := svc.Overwrite("alternate", id, pageID); err != nil {
 		t.Fatalf("Overwrite: %v", err)
 	}
@@ -811,7 +814,7 @@ func TestExtractMangaPage_KeepsOperatorRelation(t *testing.T) {
 	if again := redirectedImageID(t, extractPage(t, srv, id, 2)); again != pageID {
 		t.Fatalf("re-extract landed on %d, want %d", again, pageID)
 	}
-	edges := countRows(t, srv.db(), "derivative_edges WHERE derivative_image_id = ?", pageID)
+	edges := countRows(t, srv.Db(), "derivative_edges WHERE derivative_image_id = ?", pageID)
 	if edges != 0 {
 		t.Errorf("derivative edge overrode the operator's alternate mark")
 	}
@@ -834,12 +837,12 @@ func TestExtractMangaPage_FeedsABuiltBKTree(t *testing.T) {
 func TestLoadMangaMeta_ReadsNullColumnsAsEmpty(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
-	if _, err := srv.db().Write.Exec(`INSERT INTO manga_metadata (image_id, title, year, month, community_rating, raw_xml)
+	if _, err := srv.Db().Write.Exec(`INSERT INTO manga_metadata (image_id, title, year, month, community_rating, raw_xml)
 		VALUES (?, 'Vol One', 2021, 0, 4.5, '<x/>')`, id); err != nil {
 		t.Fatal(err)
 	}
 
-	m := loadMangaMeta(t.Context(), srv.db(), id)
+	m := loadMangaMeta(t.Context(), srv.Db(), id)
 	if m == nil {
 		t.Fatal("loadMangaMeta = nil")
 	}
@@ -852,7 +855,7 @@ func TestLoadMangaMeta_ReadsNullColumnsAsEmpty(t *testing.T) {
 	if m.CommunityRating == nil || *m.CommunityRating != 4.5 {
 		t.Errorf("community rating = %v, want 4.5", m.CommunityRating)
 	}
-	if loadMangaMeta(t.Context(), srv.db(), id+1) != nil {
+	if loadMangaMeta(t.Context(), srv.Db(), id+1) != nil {
 		t.Error("an image without a row should read nil")
 	}
 }

@@ -16,17 +16,22 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/search/keys"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/search"
-	"github.com/monbooru/monbooru/internal/searchkw"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/apitoken"
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
+	wirebooru "github.com/monbooru/monwire/booru"
 )
 
 // The booru layer answers like a read-only Danbooru server, so booru client
@@ -61,8 +66,8 @@ const BooruClass = "danbooru"
 // BooruToken is the endpoint's token, whose key opens the layer; nil while
 // there is no endpoint. Its read is locked on, but a config edited by hand
 // can take it away.
-func BooruToken(auth config.AuthConfig) *apitoken.Token {
-	if t := auth.Tokens.ByClass(BooruClass); t != nil && t.HasScope(config.ScopeRead) {
+func BooruToken(auth appconfig.Auth) *apitoken.Token {
+	if t := auth.Tokens.ByClass(BooruClass); t != nil && t.HasScope(monwire.ScopeRead) {
 		return t
 	}
 	return nil
@@ -108,32 +113,32 @@ func splitBooruPath(path string) (gallery, route string, ok bool) {
 	return gallery, route, true
 }
 
-func booruKeyValid(auth config.AuthConfig, gallery, key string) bool {
+func booruKeyValid(auth appconfig.Auth, gallery, key string) bool {
 	t := BooruToken(auth)
 	return t != nil && subtle.ConstantTimeCompare([]byte(BooruKey(t.TokenHash, gallery)), []byte(key)) == 1
 }
 
-type booruHandler func(http.ResponseWriter, *http.Request, *library.Gallery)
+type booruHandler func(http.ResponseWriter, *http.Request, *gallery.Gallery)
 
-func (h *Handler) mountBooru(mux *http.ServeMux) {
+func (h *Handler) mountBooru(rt *shell.Routes) {
 	const at = "GET " + BooruPrefix + "{gallery}/{key}/"
-	mux.HandleFunc(at+"posts.json", h.booru(h.booruPosts))
-	mux.HandleFunc(at+"posts/{post}", h.booru(h.booruPost))
-	mux.HandleFunc(at+"counts/posts.json", h.booru(h.booruCount))
-	mux.HandleFunc(at+"autocomplete.json", h.booru(booruAutocomplete))
-	mux.HandleFunc(at+"tags.json", h.booru(booruTags))
-	mux.HandleFunc(at+"notes.json", h.booru(h.booruNotes))
-	mux.HandleFunc(at+"file/{name}", h.booruFile("file", booruReady(fileOf)))
-	mux.HandleFunc(at+"sample/{name}", h.booruFile("sample", booruSampleOf))
-	mux.HandleFunc(at+"mid/{name}", h.booruFile("mid", booruMidOf))
-	mux.HandleFunc(at+"thumb/{name}", h.booruFile("thumb", booruReady(thumbnailOf)))
-	mux.HandleFunc(at+"favicon.ico", h.booru(h.booruFavicon))
-	mux.HandleFunc(at+"{rest...}", h.booru(booruEmpty))
+	rt.Free(at+"posts.json", h.booru(h.booruPosts))
+	rt.Free(at+"posts/{post}", h.booru(h.booruPost))
+	rt.Free(at+"counts/posts.json", h.booru(h.booruCount))
+	rt.Free(at+"autocomplete.json", h.booru(booruAutocomplete))
+	rt.Free(at+"tags.json", h.booru(booruTags))
+	rt.Free(at+"notes.json", h.booru(h.booruNotes))
+	rt.Free(at+"file/{name}", h.booruFile("file", booruReady(fileOf)))
+	rt.Free(at+"sample/{name}", h.booruFile("sample", booruSampleOf))
+	rt.Free(at+"mid/{name}", h.booruFile("mid", booruMidOf))
+	rt.Free(at+"thumb/{name}", h.booruFile("thumb", booruReady(thumbnailOf)))
+	rt.Free(at+"favicon.ico", h.booru(h.booruFavicon))
+	rt.Free(at+"{rest...}", h.booru(booruEmpty))
 }
 
 // An app looks for the site's icon beside its address; it gets the one the
 // web UI shows, which the theme picks.
-func (h *Handler) booruFavicon(w http.ResponseWriter, r *http.Request, _ *library.Gallery) {
+func (h *Handler) booruFavicon(w http.ResponseWriter, r *http.Request, _ *gallery.Gallery) {
 	if h.favicon == nil {
 		http.NotFound(w, r)
 		return
@@ -156,19 +161,19 @@ func (h *Handler) booru(next booruHandler) http.HandlerFunc {
 // The key is checked before the gallery, so a wrong key learns nothing
 // about which galleries exist, and a gallery not turned on answers as one
 // that does not.
-func (h *Handler) booruGallery(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
+func (h *Handler) booruGallery(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, bool) {
 	cfg := h.cfg()
 	if !booruKeyValid(cfg.Auth, r.PathValue("gallery"), r.PathValue("key")) {
-		contract.WriteError(w, http.StatusUnauthorized, "unauthorized", "invalid key")
+		httpx.WriteError(w, http.StatusUnauthorized, monwire.CodeUnauthorized, "invalid key")
 		return nil, false
 	}
 	name := r.PathValue("gallery")
-	g, ok := h.resolver(name)
+	g, ok := h.Resolver(name)
 	if gc := cfg.FindGallery(name); gc == nil || !gc.Booru {
 		ok = false
 	}
 	if !ok {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "unknown gallery")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "unknown gallery")
 		return nil, false
 	}
 	return g, true
@@ -181,10 +186,10 @@ type booruMedia struct {
 	build          func(context.Context) (string, error)
 }
 
-type booruPlan func(http.ResponseWriter, *library.Gallery, int64) (booruMedia, bool)
+type booruPlan func(http.ResponseWriter, *gallery.Gallery, int64) (booruMedia, bool)
 
-func booruReady(of func(http.ResponseWriter, *library.Gallery, int64) (string, bool)) booruPlan {
-	return func(w http.ResponseWriter, g *library.Gallery, id int64) (booruMedia, bool) {
+func booruReady(of func(http.ResponseWriter, *gallery.Gallery, int64) (string, bool)) booruPlan {
+	return func(w http.ResponseWriter, g *gallery.Gallery, id int64) (booruMedia, bool) {
 		path, ok := of(w, g, id)
 		return booruMedia{path: path}, ok
 	}
@@ -198,7 +203,7 @@ func booruReady(of func(http.ResponseWriter, *library.Gallery, int64) (string, b
 // can come back with new bytes.
 func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var g *library.Gallery
+		var g *gallery.Gallery
 		var id int64
 		m, ok := func() (booruMedia, bool) {
 			if h.lock != nil {
@@ -211,7 +216,7 @@ func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 			stem, _, _ := strings.Cut(r.PathValue("name"), ".")
 			var err error
 			if id, err = strconv.ParseInt(stem, 10, 64); err != nil || id <= 0 {
-				contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+				httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 				return booruMedia{}, false
 			}
 			return plan(w, g, id)
@@ -231,7 +236,7 @@ func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 				if err == nil {
 					_ = os.Remove(built)
 				}
-				contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+				httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 				return
 			case err != nil:
 				// As the web UI does, a rendition that fails falls back to the file.
@@ -244,7 +249,7 @@ func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 				w.Header().Set("Content-Type", "image/jpeg")
 			}
 		}
-		SetGalleryScopedCache(w, g.Name, kind+"-"+strconv.FormatInt(id, 10), path)
+		httpx.SetFileETag(w, g.Name+"-"+kind+"-"+strconv.FormatInt(id, 10), path)
 		http.ServeFile(w, r, path)
 	}
 }
@@ -252,10 +257,10 @@ func (h *Handler) booruFile(kind string, plan booruPlan) http.HandlerFunc {
 // The apps take the file URLs as they come, so they are absolute, on the
 // host the app reached.
 func (h *Handler) booruBase(r *http.Request) string {
-	return ReachedOrigin(h.cfg().Server.BaseURL, r) + BooruPath(r.PathValue("gallery"), r.PathValue("key"))
+	return api.ReachedOrigin(h.cfg().Server.BaseURL, r) + BooruPath(r.PathValue("gallery"), r.PathValue("key"))
 }
 
-func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
+func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) {
 	q := r.URL.Query()
 	// As on Danbooru, an md5 looks one post up and answers it alone.
 	if md5 := strings.TrimSpace(q.Get("md5")); md5 != "" {
@@ -278,7 +283,7 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.
 	if pageSize == "" && bq.limit > 0 {
 		pageSize = strconv.Itoa(bq.limit)
 	}
-	page, limit := contract.PageParams(pageNum, pageSize, booruPageLimit, booruMaxLimit)
+	page, limit := httpx.PageParams(pageNum, pageSize, booruPageLimit, booruMaxLimit)
 	sq := search.Query{
 		Expr: search.Parse(bq.text), Sort: bq.sort, Order: bq.order, Page: page, Limit: limit, SkipCount: true,
 	}
@@ -292,7 +297,7 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	images := result.Results
@@ -305,10 +310,10 @@ func (h *Handler) booruPosts(w http.ResponseWriter, r *http.Request, g *library.
 		slices.Reverse(images)
 	}
 	posts, err := booruPostsOf(h.booruBase(r), g, images)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, posts)
+	httpx.WriteJSON(w, http.StatusOK, posts)
 }
 
 // The apps page a random search with page=, so the draw is seeded by the
@@ -342,7 +347,7 @@ func booruIDPage(page string) (before, after string) {
 // post's page, without .json, answers a missing post empty rather than 404,
 // like the routes the layer has no data for: one app tests a new site
 // with posts/100, which a small gallery does not hold.
-func (h *Handler) booruPost(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
+func (h *Handler) booruPost(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) {
 	name, isJSON := strings.CutSuffix(r.PathValue("post"), ".json")
 	if name == "random" {
 		bq := translateBooruQuery(r.URL.Query().Get("tags"), booruVocabularyOf(g))
@@ -351,7 +356,7 @@ func (h *Handler) booruPost(w http.ResponseWriter, r *http.Request, g *library.G
 	}
 	id, err := strconv.ParseInt(name, 10, 64)
 	if err != nil || id <= 0 {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "post not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "post not found")
 		return
 	}
 	h.booruOne(w, r, g, search.FilterExpr{Key: "id", Val: strconv.FormatInt(id, 10)}, "newest", !isJSON)
@@ -359,40 +364,40 @@ func (h *Handler) booruPost(w http.ResponseWriter, r *http.Request, g *library.G
 
 // booruOne answers the first post the search finds, as an object; none is
 // a 404, or an empty object when emptyIfNone.
-func (h *Handler) booruOne(w http.ResponseWriter, r *http.Request, g *library.Gallery, expr search.Expr, sort string, emptyIfNone bool) {
+func (h *Handler) booruOne(w http.ResponseWriter, r *http.Request, g *gallery.Gallery, expr search.Expr, sort string, emptyIfNone bool) {
 	result, err := search.Execute(r.Context(), h.searchSource(g), search.Query{
 		Expr: expr, Sort: sort, Page: 1, Limit: 1, SkipCount: true,
 	})
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	posts, err := booruPostsOf(h.booruBase(r), g, result.Results)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	switch {
 	case len(posts) > 0:
-		contract.WriteJSON(w, http.StatusOK, posts[0])
+		httpx.WriteJSON(w, http.StatusOK, posts[0])
 	case emptyIfNone:
-		contract.WriteJSON(w, http.StatusOK, map[string]any{})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{})
 	default:
-		contract.WriteError(w, http.StatusNotFound, "not_found", "post not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "post not found")
 	}
 }
 
-func (h *Handler) booruCount(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
+func (h *Handler) booruCount(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) {
 	bq := translateBooruQuery(r.URL.Query().Get("tags"), booruVocabularyOf(g))
 	n, err := search.Count(r.Context(), h.searchSource(g), search.Query{Expr: search.Parse(bq.text)})
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"counts": map[string]int{"posts": n}})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"counts": map[string]int{"posts": n}})
 }
 
 // Danbooru's category numbers. monbooru's other categories read as general,
@@ -427,7 +432,7 @@ func booruOnePerName[T any](rows []T, key func(T) (name, category string)) []T {
 	return out
 }
 
-func booruTagKey(t models.Tag) (string, string) { return t.Name, t.CategoryName }
+func booruTagKey(t tags.Tag) (string, string) { return t.Name, t.CategoryName }
 
 // The types are a real Danbooru post's: a client that casts strictly
 // empties a post with a field of another type.
@@ -514,16 +519,16 @@ type booruVariant struct {
 // a still.
 func booruVariants(p booruPost, video bool, mid string) []booruVariant {
 	w, h := p.ImageWidth, p.ImageHeight
-	tw, th := gallery.ThumbSize(w, h)
+	tw, th := picture.ThumbSize(w, h)
 	thumb := booruVariant{URL: p.PreviewFileURL, Width: tw, Height: th, FileExt: "jpg"}
 	large := booruVariant{URL: p.FileURL, Width: w, Height: h, FileExt: p.FileExt}
 	if p.HasLarge {
-		sw, sh := gallery.ViewRenditionSize(w, h)
+		sw, sh := picture.ViewRenditionSize(w, h)
 		large = booruVariant{URL: p.LargeFileURL, Width: sw, Height: sh, FileExt: "jpg"}
 	}
 	view := large
 	if mid != "" {
-		mw, mh := gallery.MidRenditionSize(w, h)
+		mw, mh := picture.MidRenditionSize(w, h)
 		view = booruVariant{URL: mid, Width: mw, Height: mh, FileExt: "jpg"}
 	}
 	if video {
@@ -550,7 +555,7 @@ func (s booruSeconds) MarshalJSON() ([]byte, error) {
 	return []byte(out), nil
 }
 
-func booruPostsOf(base string, g *library.Gallery, images []models.Image) ([]booruPost, error) {
+func booruPostsOf(base string, g *gallery.Gallery, images []item.Image) ([]booruPost, error) {
 	ids := make([]int64, len(images))
 	for i, img := range images {
 		ids[i] = img.ID
@@ -570,7 +575,7 @@ func booruPostsOf(base string, g *library.Gallery, images []models.Image) ([]boo
 	return posts, nil
 }
 
-func notedImages(g *library.Gallery, ids []int64) (map[int64]bool, error) {
+func notedImages(g *gallery.Gallery, ids []int64) (map[int64]bool, error) {
 	out := map[int64]bool{}
 	if len(ids) == 0 {
 		return out, nil
@@ -581,14 +586,15 @@ func notedImages(g *library.Gallery, ids []int64) (map[int64]bool, error) {
 	return out, err
 }
 
-func booruPostOf(base string, img models.Image, imageTags []imageTagJSON, noted bool) booruPost {
+func booruPostOf(base string, img item.Image, imageTags []imageTagJSON, noted bool) booruPost {
 	created := img.IngestedAt.Format(booruTimeLayout)
 	id := strconv.FormatInt(img.ID, 10)
 	ext := booruExt(img.FileType)
+	pic := models.PictureOf(img)
 	p := booruPost{
 		ID: img.ID, CreatedAt: created, UpdatedAt: created,
-		Source: img.URL, MD5: img.MD5,
-		ImageWidth: derefInt(img.Width), ImageHeight: derefInt(img.Height),
+		Source: pic.URL, MD5: img.MD5,
+		ImageWidth: derefInt(pic.Width), ImageHeight: derefInt(pic.Height),
 		FileExt: ext, FileSize: img.FileSize,
 		FileURL:        base + "/file/" + id + "." + ext,
 		PreviewFileURL: base + "/thumb/" + id + ".jpg",
@@ -607,14 +613,14 @@ func booruPostOf(base string, img models.Image, imageTags []imageTagJSON, noted 
 	p.MediaAsset = booruMediaAsset{
 		ID: img.ID, CreatedAt: created, UpdatedAt: created, MD5: img.MD5, FileExt: ext, FileSize: img.FileSize,
 		ImageWidth: p.ImageWidth, ImageHeight: p.ImageHeight, Duration: (*booruSeconds)(img.DurationSec), Status: "active", IsPublic: true,
-		Variants: booruVariants(p, gallery.IsVideoType(img.FileType), mid),
+		Variants: booruVariants(p, picture.IsVideoType(img.FileType), mid),
 	}
 
 	rating := -1
 	for _, t := range imageTags {
 		if t.Category == "rating" {
 			// The highest rating wins, as monbooru's own rating: filter reads it.
-			rating = max(rating, contract.RatingRank(t.Name))
+			rating = max(rating, wirebooru.RatingRank(t.Name))
 		}
 	}
 	byCategory := map[int][]string{}
@@ -627,7 +633,7 @@ func booruPostOf(base string, img models.Image, imageTags []imageTagJSON, noted 
 	// monbooru's ratings are Danbooru's spelled out, so the first letter is
 	// Danbooru's.
 	if rating >= 0 {
-		p.Rating = contract.RatingLevels[rating][:1]
+		p.Rating = wirebooru.RatingLevels[rating][:1]
 	}
 	slices.Sort(all)
 	p.TagString, p.TagCount = strings.Join(all, " "), len(all)
@@ -651,7 +657,7 @@ func booruExt(fileType string) string {
 	if fileType == models.FileTypeCBZ {
 		return "zip"
 	}
-	if ft, ok := models.LookupFileType(fileType); ok && len(ft.Exts) > 0 {
+	if ft, ok := item.LookupFileType(fileType); ok && len(ft.Exts) > 0 {
 		return strings.TrimPrefix(ft.Exts[0], ".")
 	}
 	return fileType
@@ -661,55 +667,55 @@ func booruExt(fileType string) string {
 // an archive, or the web UI's own cached JPEG of a format phones do not
 // decode or of an image too large to.
 func booruSampled(fileType string, width, height int) bool {
-	return fileType == models.FileTypeCBZ || gallery.IsFFmpegStill(fileType) ||
-		!gallery.IsVideoType(fileType) && gallery.NeedsViewRendition(width, height)
+	return fileType == models.FileTypeCBZ || picture.IsFFmpegStill(fileType) ||
+		!picture.IsVideoType(fileType) && picture.NeedsViewRendition(width, height)
 }
 
-func booruSampleOf(w http.ResponseWriter, g *library.Gallery, id int64) (booruMedia, bool) {
+func booruSampleOf(w http.ResponseWriter, g *gallery.Gallery, id int64) (booruMedia, bool) {
 	canonPath, fileType, ok := containedCanonical(w, g, id)
 	if !ok {
 		return booruMedia{}, false
 	}
 	if fileType == models.FileTypeCBZ {
-		page, err := gallery.EnsureMangaPage(g.ThumbnailsPath, canonPath, id, 1)
+		page, err := picture.EnsureMangaPage(g.ThumbnailsPath, canonPath, id, 1)
 		if err != nil {
-			contract.WriteError(w, http.StatusNotFound, "not_found", "page not found")
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "page not found")
 			return booruMedia{}, false
 		}
 		return booruMedia{path: page}, true
 	}
 	var width, height int
 	err := g.DB.Read.QueryRow(`SELECT COALESCE(width, 0), COALESCE(height, 0) FROM images WHERE id = ?`, id).Scan(&width, &height)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return booruMedia{}, false
 	}
 	if !booruSampled(fileType, width, height) {
 		return booruReady(fileOf)(w, g, id)
 	}
 	return booruMedia{path: canonPath, fileType: fileType, build: func(ctx context.Context) (string, error) {
-		return gallery.ViewRenditionFor(ctx, canonPath, g.ThumbnailsPath, id, fileType, width, height)
+		return picture.ViewRenditionFor(ctx, canonPath, g.ThumbnailsPath, id, fileType, width, height)
 	}}, true
 }
 
 func booruMidSized(fileType string, width, height int) bool {
-	return fileType != models.FileTypeCBZ && !gallery.IsVideoType(fileType) && gallery.NeedsMidRendition(width, height)
+	return fileType != models.FileTypeCBZ && !picture.IsVideoType(fileType) && picture.NeedsMidRendition(width, height)
 }
 
-func booruMidOf(w http.ResponseWriter, g *library.Gallery, id int64) (booruMedia, bool) {
+func booruMidOf(w http.ResponseWriter, g *gallery.Gallery, id int64) (booruMedia, bool) {
 	canonPath, fileType, ok := containedCanonical(w, g, id)
 	if !ok {
 		return booruMedia{}, false
 	}
 	var width, height int
 	err := g.DB.Read.QueryRow(`SELECT COALESCE(width, 0), COALESCE(height, 0) FROM images WHERE id = ?`, id).Scan(&width, &height)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return booruMedia{}, false
 	}
 	if !booruMidSized(fileType, width, height) {
 		return booruSampleOf(w, g, id)
 	}
 	return booruMedia{path: canonPath, fileType: fileType, build: func(ctx context.Context) (string, error) {
-		return gallery.EnsureMidRendition(ctx, canonPath, g.ThumbnailsPath, id, fileType)
+		return picture.EnsureMidRendition(ctx, canonPath, g.ThumbnailsPath, id, fileType)
 	}}, true
 }
 
@@ -723,17 +729,17 @@ type booruAutocompleteJSON struct {
 
 // One app wraps the term in wildcards; the suggestions already take the
 // names starting with it first, then those containing it.
-func booruAutocomplete(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
+func booruAutocomplete(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) {
 	q := r.URL.Query()
 	out := []booruAutocompleteJSON{}
 	term := strings.Trim(q.Get("search[query]"), "*")
 	if term == "" {
-		contract.WriteJSON(w, http.StatusOK, out)
+		httpx.WriteJSON(w, http.StatusOK, out)
 		return
 	}
-	_, limit := contract.PageParams("", q.Get("limit"), booruSuggest, booruMaxLimit)
+	_, limit := httpx.PageParams("", q.Get("limit"), booruSuggest, booruMaxLimit)
 	found, err := g.TagSvc.SuggestTags(term, "", limit)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	for _, t := range booruOnePerName(found, booruTagKey) {
@@ -742,7 +748,7 @@ func booruAutocomplete(w http.ResponseWriter, r *http.Request, g *library.Galler
 			Category: booruCategories[t.CategoryName], PostCount: t.UsageCount,
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 type booruTagJSON struct {
@@ -759,7 +765,7 @@ type booruTagJSON struct {
 // The apps look tags up by name, for their categories and counts, and list
 // them, the popular ones first under order=count. name_matches is a glob,
 // so one without a * is a name.
-func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
+func booruTags(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) {
 	q := r.URL.Query()
 	order := q.Get("search[order]")
 	pattern := tags.NormalizeTagName(q.Get("search[name_matches]"))
@@ -777,7 +783,7 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 			names = append(names, n)
 		}
 	}
-	var found []models.Tag
+	var found []tags.Tag
 	var err error
 	if len(names) > 0 {
 		found, err = g.TagSvc.NamedTags(names)
@@ -786,7 +792,7 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 		// Ratings are left out in the query, so a page stays full.
 		var rating int64
 		rating, _, err = tags.CategoryIDByName(g.DB, "rating")
-		page, limit := contract.PageParams(q.Get("page"), q.Get("limit"), booruPageLimit, booruMaxLimit)
+		page, limit := httpx.PageParams(q.Get("page"), q.Get("limit"), booruPageLimit, booruMaxLimit)
 		if err == nil {
 			found, _, err = g.TagSvc.ListTags(tags.TagFilter{
 				Prefix: pattern, Type: "tag", Sort: booruTagSort(order), PageIndex: page - 1, Limit: limit,
@@ -794,7 +800,7 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 			})
 		}
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	out := []booruTagJSON{}
@@ -804,7 +810,7 @@ func booruTags(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
 			Words: strings.Split(t.Name, "_"),
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // Danbooru's tag orders: count is the most used first, name A to Z, and
@@ -821,8 +827,8 @@ func booruTagSort(order string) string {
 
 // booruTagOrder sorts tags looked up by name in Danbooru's order, date by
 // id as Danbooru's is.
-func booruTagOrder(order string) func(a, b models.Tag) int {
-	return func(a, b models.Tag) int {
+func booruTagOrder(order string) func(a, b tags.Tag) int {
+	return func(a, b tags.Tag) int {
 		switch booruTagSort(order) {
 		case "usage":
 			return cmp.Or(b.UsageCount-a.UsageCount, strings.Compare(a.Name, b.Name))
@@ -847,11 +853,11 @@ type booruNoteJSON struct {
 	Version   int     `json:"version"`
 }
 
-func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.Gallery) {
+func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *gallery.Gallery) {
 	out := []booruNoteJSON{}
 	id, err := strconv.ParseInt(r.URL.Query().Get("search[post_id]"), 10, 64)
 	if err != nil || id <= 0 {
-		contract.WriteJSON(w, http.StatusOK, out)
+		httpx.WriteJSON(w, http.StatusOK, out)
 		return
 	}
 	result, err := search.Execute(r.Context(), h.searchSource(g), search.Query{
@@ -860,15 +866,15 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.
 	if err != nil && r.Context().Err() != nil {
 		return
 	}
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	if len(result.Results) == 0 {
-		contract.WriteJSON(w, http.StatusOK, out)
+		httpx.WriteJSON(w, http.StatusOK, out)
 		return
 	}
-	notes, err := gallery.AnnotationsForImage(g.DB, id)
-	if serverError(w, err) {
+	notes, err := picture.AnnotationsForImage(g.DB, id)
+	if api.ServerError(w, err) {
 		return
 	}
 	for _, n := range notes {
@@ -876,23 +882,23 @@ func (h *Handler) booruNotes(w http.ResponseWriter, r *http.Request, g *library.
 			ID: n.ID, X: n.X, Y: n.Y, Width: n.W, Height: n.H, IsActive: true, PostID: id, Body: n.Body, Version: 1,
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // Every other Danbooru route answers empty, a list or the object a single
 // record's route returns, so the apps' other screens stay empty instead of
 // failing.
-func booruEmpty(w http.ResponseWriter, r *http.Request, _ *library.Gallery) {
+func booruEmpty(w http.ResponseWriter, r *http.Request, _ *gallery.Gallery) {
 	route, ok := strings.CutSuffix(r.PathValue("rest"), ".json")
 	if !ok {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "not found")
 		return
 	}
 	if booruObjectRoute(route) {
-		contract.WriteJSON(w, http.StatusOK, map[string]any{})
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, []any{})
+	httpx.WriteJSON(w, http.StatusOK, []any{})
 }
 
 func booruObjectRoute(route string) bool {
@@ -953,10 +959,10 @@ type booruVocabulary struct {
 	collection func(name string) string
 }
 
-func booruVocabularyOf(g *library.Gallery) booruVocabulary {
+func booruVocabularyOf(g *gallery.Gallery) booruVocabulary {
 	return booruVocabulary{
 		known: func(key string) bool {
-			if searchkw.IsKeyword(key) {
+			if keys.IsKeyword(key) {
 				return true
 			}
 			_, ok, err := tags.CategoryIDByName(g.DB, key)
@@ -1102,7 +1108,7 @@ func booruPool(name string, vocab booruVocabulary) string {
 
 // Danbooru reads a rating by its first letter, so rating:safe is s.
 func booruRating(v string) string {
-	for _, r := range contract.RatingLevels {
+	for _, r := range wirebooru.RatingLevels {
 		if v != "" && strings.EqualFold(v[:1], r[:1]) {
 			return r
 		}
@@ -1261,7 +1267,7 @@ func booruDurationUnit(abbr string) int {
 // Danbooru names a file type by its extension. One monbooru does not know
 // is kept, so the filter matches nothing as Danbooru's would.
 func booruFileType(v string) string {
-	if ft := models.ExtFileType("." + strings.ToLower(v)); ft != "" {
+	if ft := item.ExtFileType("." + strings.ToLower(v)); ft != "" {
 		return ft
 	}
 	return v

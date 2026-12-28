@@ -1,0 +1,33 @@
+{{define "partials/implications_dialog.html"}}
+{{if .Implications}}
+<p class="field-hint">Adding {{.Parent.Name}} also adds these.</p>
+{{range groupImplicationsByOrigin .Implications}}
+{{if $.OriginKinds}}{{template "partials/implication_group_header.html" (dict "Group" . "OriginKinds" $.OriginKinds "BaseURL" (printf "/tags/%d/implications/group" $.Parent.ID))}}{{end}}
+<ul class="tag-list">
+  {{range .Implications}}
+  <li class="tag-item" style="color:{{catColor .ImpliedCategoryColor}}">
+    <a href="/tags/{{.ImpliedID}}" class="tag-chip-name" title="Tag details">{{.ImpliedName}}</a>
+    <button class="tag-remove-btn"
+            hx-delete="/tags/{{.ParentID}}/implications/{{.ImpliedID}}"
+            hx-target="#tag-flash"
+            hx-confirm="Remove the implication that {{$.Parent.Name}} implies {{.ImpliedName}}?"
+            data-confirm-ok="Remove"
+            hx-on::after-request="if(event.detail.successful){pruneRelationRow(this)}"
+            title="Remove this implication">×</button>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{else}}
+<p class="field-hint">This tag implies nothing.</p>
+{{end}}
+<form id="implication-add-form" class="add-tag-form"
+      hx-post="/tags/{{.Parent.ID}}/implications"
+      hx-target="#tag-flash"
+      hx-on::after-request="handleImplicationAdded(event)">
+  <div class="add-tag-input-wrap">
+    {{template "webui/tags_input" tagsInput "Name" "implied_id" "InputID" "implication-add-input" "SuggestID" "implication-add-suggest" "Placeholder" "Imply tags..." "Required" true "ValsKey" "q"}}
+  </div>
+  <button type="submit" class="btn-sm">Add</button>
+</form>
+{{end}}

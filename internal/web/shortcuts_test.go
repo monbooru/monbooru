@@ -3,13 +3,17 @@ package web
 import (
 	"html"
 	"io/fs"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/monbooru/internal/core/web"
 	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/webui"
 )
 
 type chordNode struct {
@@ -70,15 +74,37 @@ func parseChordMap(t *testing.T, js string) *chordNode {
 }
 
 func TestShortcutOverlayKeysAreBound(t *testing.T) {
-	layout, err := fs.ReadFile(webFS.FS, "templates/layout.html")
+	funcs := web.TemplateFuncs()
+	maps.Copy(funcs, appFuncs())
+	maps.Copy(funcs, webui.Funcs(assetVersion))
+	maps.Copy(funcs, link.Funcs)
+	tmpl, err := parseTemplates(funcs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay := string(layout)
+	var overlay string
+	for _, def := range tmpl.Templates() {
+		if def.Tree != nil && strings.Contains(def.Tree.Root.String(), `<dialog id="shortcuts-help">`) {
+			overlay = def.Tree.Root.String()
+		}
+	}
+	if overlay == "" {
+		t.Fatal("no frame template holds the overlay")
+	}
 	overlay = overlay[strings.Index(overlay, `<dialog id="shortcuts-help">`):]
 	overlay = overlay[:strings.Index(overlay, "</dialog>")]
+	slotCall := regexp.MustCompile(`\{\{template "(slot/[^"]+)" [^}]*\}\}`)
+	var fill func(name string) string
+	fill = func(name string) string {
+		return slotCall.ReplaceAllStringFunc(tmpl.Lookup(name).Tree.Root.String(), func(call string) string {
+			return fill(slotCall.FindStringSubmatch(call)[1])
+		})
+	}
+	for _, slot := range []string{"keys", "keys_end", "shortcuts", "shortcuts_end", "shortcuts_actions"} {
+		overlay += fill("slot/" + slot)
+	}
 
-	mainJS, err := fs.ReadFile(webFS.FS, "static/main.js")
+	mainJS, err := fs.ReadFile(webFS.Static, "main.js")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,24 +112,38 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	shellJS, err := fs.ReadFile(shell.Static, "shell.js")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var scripts strings.Builder
 	scripts.Write(baseJS)
+	scripts.Write(shellJS)
 	scripts.Write(mainJS)
-	for _, glob := range []string{"templates/*.html", "templates/partials/*.html"} {
-		files, _ := fs.Glob(webFS.FS, glob)
-		for _, f := range files {
-			b, _ := fs.ReadFile(webFS.FS, f)
-			for _, m := range regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`).FindAllStringSubmatch(string(b), -1) {
-				scripts.WriteString(m[1])
+	for _, layer := range []shell.Layer{web.Pages, webFS.Pages, webFS.Slots} {
+		for _, glob := range layer.Patterns {
+			files, _ := fs.Glob(layer.FS, glob)
+			for _, f := range files {
+				b, _ := fs.ReadFile(layer.FS, f)
+				for _, m := range regexp.MustCompile(`(?s)<script[^>]*>(.*?)</script>`).FindAllStringSubmatch(string(b), -1) {
+					scripts.WriteString(m[1])
+				}
 			}
 		}
 	}
 	src := scripts.String()
 
 	chords := parseChordMap(t, string(mainJS))
-	digitTargets := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)chordMap\.(\w+)\.(\w+) = \[(.*)\];$`).FindAllStringSubmatch(string(mainJS), -1) {
+		leaf := &chordNode{selectors: []string{}}
+		for _, sel := range regexp.MustCompile(`'([^']*)'`).FindAllStringSubmatch(m[3], -1) {
+			leaf.selectors = append(leaf.selectors, sel[1])
+		}
+		chords.children[m[1]].children[m[2]] = leaf
+	}
+	digitTargets := map[string][]string{}
 	for _, m := range regexp.MustCompile(`node === chordMap\.(\w+)\) return document\.querySelectorAll\('([^']+)'\)`).FindAllStringSubmatch(string(mainJS), -1) {
-		digitTargets[m[1]] = m[2]
+		digitTargets[m[1]] = append(digitTargets[m[1]], m[2])
 	}
 	stepKeys := map[string]bool{}
 	for _, m := range regexp.MustCompile(`\{([^{}]*)\}\[\w+\.key\]`).FindAllStringSubmatch(src, -1) {
@@ -170,8 +210,8 @@ func TestShortcutOverlayKeysAreBound(t *testing.T) {
 				t.Errorf("overlay row %q: data-when %q is not one of the chord's selectors %q", label, when, node.selectors)
 			}
 			continue
-		case len(path) > 0 && len(path) == len(keys)-1 && keys[len(keys)-1] == "1-9" && digitTargets[strings.Join(path, ".")] != "":
-			if want := digitTargets[strings.Join(path, ".")]; when != want {
+		case len(path) > 0 && len(path) == len(keys)-1 && keys[len(keys)-1] == "1-9" && digitTargets[strings.Join(path, ".")] != nil:
+			if want := digitTargets[strings.Join(path, ".")]; !slices.Contains(want, when) {
 				t.Errorf("overlay row %q: data-when %q, want the chord's digit targets %q", label, when, want)
 			}
 			continue

@@ -10,9 +10,9 @@ import (
 
 func TestTagNote_SavedNoteAndLinksRenderOnTheTagPage(t *testing.T) {
 	srv := newTestServer(t)
-	general := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "ahoge", general)
-	mustTag(t, srv.tagSvc(), "antenna_hair", general)
+	general := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "ahoge", general)
+	mustTag(t, srv.TagSvc(), "antenna_hair", general)
 	page := fmt.Sprintf("/tags/%d", tag.ID)
 
 	empty := do(srv, "GET", page).Body.String()
@@ -51,9 +51,9 @@ func TestTagNote_SavedNoteAndLinksRenderOnTheTagPage(t *testing.T) {
 
 func TestTagNote_RefusalsLeaveTheNoteAlone(t *testing.T) {
 	srv := newTestServer(t)
-	general := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "refused", general)
-	alias, err := srv.tagSvc().CreateAlias("refused_alias", general, tag.ID)
+	general := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "refused", general)
+	alias, err := srv.TagSvc().CreateAlias("refused_alias", general, tag.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,16 +79,16 @@ func TestTagNote_RefusalsLeaveTheNoteAlone(t *testing.T) {
 	gone := postHTMXForm(t, srv, "/tags/999999/note", url.Values{"note": {"text"}})
 	mustCode(t, gone, http.StatusOK)
 	wantIn(t, gone.Body.String(), "Tag not found.")
-	if n, _ := srv.tagSvc().TagNote(tag.ID); n.Body != "" || len(n.Links) != 0 {
+	if n, _ := srv.TagSvc().TagNote(tag.ID); n.Body != "" || len(n.Links) != 0 {
 		t.Errorf("a refused save stored %+v", n)
 	}
 }
 
 func TestTagNote_AliasPageHasNoNoteSection(t *testing.T) {
 	srv := newTestServer(t)
-	general := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "canon_note", general)
-	alias, err := srv.tagSvc().CreateAlias("alias_note", general, tag.ID)
+	general := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "canon_note", general)
+	alias, err := srv.TagSvc().CreateAlias("alias_note", general, tag.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,24 +100,10 @@ func TestTagNote_AliasPageHasNoNoteSection(t *testing.T) {
 
 func TestTagNote_PreviewRendersTheMarkup(t *testing.T) {
 	srv := newTestServer(t)
-	tag := mustTag(t, srv.tagSvc(), "previewed", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.TagSvc(), "previewed", srv.Active().GeneralCategoryID)
 	w := postHTMXForm(t, srv, fmt.Sprintf("/tags/%d/markup/preview", tag.ID), url.Values{"body": {"[i]draft[/i]"}})
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "<em>draft</em>")
-}
-
-func TestLinkLabel(t *testing.T) {
-	for raw, want := range map[string]string{
-		"https://www.pixiv.net/users/4461829":   "pixiv.net/users/4461829",
-		"https://x.com/kurobane_i/":             "x.com/kurobane_i",
-		"https://www.pixiv.net/member.php?id=5": "pixiv.net/member.php?id=5",
-		"https://example.com":                   "example.com",
-		"not a url":                             "not a url",
-	} {
-		if got := linkLabel(raw); got != want {
-			t.Errorf("linkLabel(%q) = %q, want %q", raw, got, want)
-		}
-	}
 }
 
 func TestDeleteTag_AMissingTagReachesTheFlashHeader(t *testing.T) {

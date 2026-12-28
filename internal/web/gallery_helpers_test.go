@@ -4,13 +4,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
 )
 
 func seedMergeTarget(t *testing.T, srv *Server, gallery string) (int64, string, string) {
 	t.Helper()
-	cx := srv.get(gallery)
+	cx := srv.Get(gallery)
 	if cx == nil {
 		t.Fatalf("gallery %q missing", gallery)
 	}
@@ -24,7 +24,7 @@ func seedMergeTarget(t *testing.T, srv *Server, gallery string) (int64, string, 
 	return img.ID, img.SHA256, imgPath
 }
 
-func galleryIngest(srv *Server, name, path string) (*models.Image, bool, error) {
-	cx := srv.get(name)
-	return gallery.Ingest(cx.Handle, path, models.OriginIngest)
+func galleryIngest(srv *Server, name, path string) (*item.Image, bool, error) {
+	cx := srv.Get(name)
+	return files.Ingest(cx.Handle, path, item.OriginIngest)
 }

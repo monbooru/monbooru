@@ -12,7 +12,7 @@ func TestReverseRelation_FlipsAVersionEdgeInPlace(t *testing.T) {
 	srv := newTestServer(t)
 	parent := seedImage(t, srv, "v1.png", 10, 10)
 	child := seedImage(t, srv, "v2.png", 11, 11)
-	cx := srv.active()
+	cx := srv.Active()
 	if err := cx.RelationsSvc.AddVersionEdge(parent, child); err != nil {
 		t.Fatalf("AddVersionEdge: %v", err)
 	}
@@ -25,11 +25,11 @@ func TestReverseRelation_FlipsAVersionEdgeInPlace(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 
 	var gotParent, gotChild int64
-	edges := countRows(t, srv.db(), "version_edges")
+	edges := countRows(t, srv.Db(), "version_edges")
 	if edges != 1 {
 		t.Fatalf("version_edges rows = %d, want the one edge flipped in place", edges)
 	}
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT parent_image_id, child_image_id FROM version_edges`).Scan(&gotParent, &gotChild); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestImageRelationsPage_OffersReverseOnlyOnATwoImageChain(t *testing.T) {
 	a := seedImage(t, srv, "c1.png", 10, 10)
 	b := seedImage(t, srv, "c2.png", 11, 11)
 	c := seedImage(t, srv, "c3.png", 12, 12)
-	svc := srv.active().RelationsSvc
+	svc := srv.Active().RelationsSvc
 	if err := svc.AddVersionEdge(a, b); err != nil {
 		t.Fatal(err)
 	}

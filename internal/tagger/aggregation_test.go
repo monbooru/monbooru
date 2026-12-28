@@ -6,7 +6,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestResolveTopK_FallsBackToDefault(t *testing.T) {

@@ -3,8 +3,10 @@ package web
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -17,27 +19,56 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/search"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	coregalleryio "github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/search"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/monbooru/internal/galleryext"
+	"github.com/monbooru/monbooru/internal/picture"
 )
+
+func editExport(t *testing.T, doc []byte, edit map[string]func(json.RawMessage) json.RawMessage) []byte {
+	t.Helper()
+	out := []byte{'{'}
+	err := coregalleryio.DecodeSections(bytes.NewReader(doc), func(key string, dec *json.Decoder) error {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return err
+		}
+		if f, ok := edit[key]; ok {
+			if raw = f(raw); raw == nil {
+				return nil
+			}
+		}
+		if len(out) > 1 {
+			out = append(out, ',')
+		}
+		out = append(append(append(out, mustMarshal(t, key)...), ':'), raw...)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(out, '}')
+}
 
 func mustExport(t *testing.T, srv *Server, name, format string) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer
-	write := map[string]func(*library.Gallery) error{
-		"db":    func(cx *library.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, &buf) },
-		"json":  func(cx *library.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, &buf, nil) },
-		"zip":   func(cx *library.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, "db", &buf) },
-		"light": func(cx *library.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, &buf) },
+	write := map[string]func(*gallery.Gallery) error{
+		"db":    func(cx *gallery.Gallery) error { return coregalleryio.ExportGalleryDB(cx.Handle, &buf) },
+		"json":  func(cx *gallery.Gallery) error { return coregalleryio.ExportGalleryJSON(cx.Handle, &buf, nil) },
+		"zip":   func(cx *gallery.Gallery) error { return coregalleryio.ExportGalleryArchive(cx.Handle, "db", &buf) },
+		"light": func(cx *gallery.Gallery) error { return coregalleryio.ExportGalleryLight(cx.Handle, &buf) },
 	}[format]
 	if write == nil {
 		t.Fatalf("no export format %q", format)
 	}
-	if err := srv.exportGallery(name, write); err != nil {
+	if err := srv.ExportGallery(name, write); err != nil {
 		t.Fatalf("export %s %s: %v", format, name, err)
 	}
 	return &buf
@@ -47,7 +78,7 @@ func postMultipart(t *testing.T, srv *Server, path string, body io.Reader, conte
 	t.Helper()
 	req := httptest.NewRequest("POST", path, body)
 	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 	return w
@@ -55,7 +86,7 @@ func postMultipart(t *testing.T, srv *Server, path string, body io.Reader, conte
 
 func seedImportExportFixture(t *testing.T, srv *Server) {
 	t.Helper()
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	if cx == nil {
 		t.Fatal("stock gallery missing")
 	}
@@ -89,7 +120,7 @@ func TestImportGalleryDB_RestoresRows(t *testing.T) {
 
 	mustImport(t, srv, "stock", "db", bytes.NewReader(buf.Bytes()))
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	n := countRows(t, cx.DB, "images")
 	if n != 1 {
 		t.Errorf("images after import = %d, want 1", n)
@@ -103,7 +134,7 @@ func TestImportGalleryDB_RestoresRows(t *testing.T) {
 func TestImportGalleryDB_NormalizesAliasChains(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 
 	insertTag := func(name string, isAlias int, canonical any) int64 {
 		t.Helper()
@@ -134,7 +165,7 @@ func TestImportGalleryDB_NormalizesAliasChains(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "db")
 	mustImport(t, srv, "stock", "db", bytes.NewReader(buf.Bytes()))
 
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	shape := func(id int64) (int, int64) {
 		t.Helper()
 		var alias int
@@ -171,7 +202,7 @@ func TestImportGalleryJSON_RestoresRows(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	imgCount := countRows(t, cx.DB, "images")
 	aliasCount := countRows(t, cx.DB, "tags WHERE is_alias = 1")
 	imageTagCount := countRows(t, cx.DB, "image_tags")
@@ -185,7 +216,7 @@ func TestImportGalleryJSON_RoundTripsProvenance(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	var imgID int64
 	if err := cx.DB.Read.QueryRow(`SELECT id FROM images WHERE sha256 = ?`, "seed-sha").Scan(&imgID); err != nil {
 		t.Fatal(err)
@@ -209,7 +240,7 @@ func TestImportGalleryJSON_RoundTripsProvenance(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
 
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	var site, postID, commentary, md5, note, primary string
 	if err := cx.DB.Read.QueryRow(
 		`SELECT site, post_id, commentary, md5 FROM image_sources WHERE image_id = ? ORDER BY rowid LIMIT 1`, imgID,
@@ -275,22 +306,10 @@ func (g *gateReader) Read(p []byte) (int, error) {
 	return g.r.Read(p)
 }
 
-func TestLeftOutNote_AgreesWithItsCount(t *testing.T) {
-	for n, want := range map[int]string{
-		0: "",
-		1: " 1 file in the archive sits in a folder this gallery leaves out and was not extracted.",
-		3: " 3 files in the archive sit in folders this gallery leaves out and were not extracted.",
-	} {
-		if got := leftOutNote(n); got != want {
-			t.Errorf("leftOutNote(%d) = %q, want %q", n, got, want)
-		}
-	}
-}
-
 func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedMergeTarget(t, srv, "stock")
-	body := mustMarshal(t, galleryio.LightManifest{Version: galleryio.LightManifestVersion})
+	body := mustMarshal(t, coregalleryio.LightManifest{Version: coregalleryio.LightManifestVersion})
 	gate := &gateReader{r: bytes.NewReader(body), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
@@ -298,16 +317,16 @@ func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 	}()
 
 	<-gate.opened
-	running := srv.jobs.Get()
+	running := srv.Jobs.Get()
 	close(gate.wait)
 	if err := <-done; err != nil {
 		t.Fatalf("mergeGallery: %v", err)
 	}
 
-	if running == nil || !running.Running || running.JobType != models.JobTypeMerge || !slices.Equal(running.Galleries, []string{"stock"}) {
+	if running == nil || !running.Running || running.JobType != jobs.JobTypeMerge || !slices.Equal(running.Galleries, []string{"stock"}) {
 		t.Errorf("job while merging = %+v, want a running merge naming stock", running)
 	}
-	if after := srv.jobs.Get(); after == nil || after.Running || !strings.Contains(after.Summary, "merged") {
+	if after := srv.Jobs.Get(); after == nil || after.Running || !strings.Contains(after.Summary, "merged") {
 		t.Errorf("job after the merge = %+v, want it complete with the summary", after)
 	}
 }
@@ -315,9 +334,9 @@ func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 func TestMergeGallery_CancelStopsBeforeTheNextRecord(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	_, sha, _ := seedMergeTarget(t, srv, "stock")
-	body := mustMarshal(t, galleryio.LightManifest{
-		Version: galleryio.LightManifestVersion,
-		Images:  []galleryio.LightManifestImage{{SHA256: sha, Tags: []string{"never_applied"}}},
+	body := mustMarshal(t, coregalleryio.LightManifest{
+		Version: coregalleryio.LightManifestVersion,
+		Images:  []coregalleryio.LightManifestImage{{SHA256: sha, Tags: []string{"never_applied"}}},
 	})
 	gate := &gateReader{r: bytes.NewReader(body), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
@@ -326,17 +345,17 @@ func TestMergeGallery_CancelStopsBeforeTheNextRecord(t *testing.T) {
 	}()
 
 	<-gate.opened
-	srv.jobs.Cancel()
+	srv.Jobs.Cancel()
 	close(gate.wait)
 	err := <-done
 
 	if err == nil || !strings.Contains(err.Error(), "merge cancelled after 0 of 1") {
 		t.Errorf("err = %v, want the cancelled merge's count", err)
 	}
-	if st := srv.jobs.Get(); st == nil || st.Running || st.Summary != "merge cancelled (0/1 records)" {
+	if st := srv.Jobs.Get(); st == nil || st.Running || st.Summary != "merge cancelled (0/1 records)" {
 		t.Errorf("job = %+v, want the cancelled summary", st)
 	}
-	if n := countRows(t, srv.get("stock").DB, "tags WHERE name = 'never_applied'"); n != 0 {
+	if n := countRows(t, srv.Get("stock").DB, "tags WHERE name = 'never_applied'"); n != 0 {
 		t.Error("a cancelled merge applied its record")
 	}
 }
@@ -351,9 +370,9 @@ func TestImportGallery_DoesNotHoldTheContextLock(t *testing.T) {
 	go func() { done <- importNow(srv, "stock", "json", gate) }()
 
 	<-gate.opened
-	locked := srv.set.TryRLock()
+	locked := srv.Set.TryRLock()
 	if locked {
-		srv.set.RUnlock()
+		srv.Set.RUnlock()
 	}
 	close(gate.wait)
 	if err := <-done; err != nil {
@@ -370,16 +389,16 @@ func TestGalleriesOpenedAtRuntimeReclaimTheirPageCache(t *testing.T) {
 
 	added := filepath.Join(t.TempDir(), "added")
 	mustMkdirAll(t, added, 0o755)
-	if err := srv.addGallery("added", added); err != nil {
+	if err := srv.AddGallery("added", added); err != nil {
 		t.Fatalf("AddGallery: %v", err)
 	}
-	if !srv.get("added").ReclaimerRunning() {
+	if !galleryext.ReclaimerRunning(srv.Get("added")) {
 		t.Error("a gallery added at runtime runs no page-cache reclaimer")
 	}
 
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
-	if !srv.get("stock").ReclaimerRunning() {
+	if !galleryext.ReclaimerRunning(srv.Get("stock")) {
 		t.Error("a gallery reopened by an import runs no page-cache reclaimer")
 	}
 }
@@ -388,7 +407,7 @@ func TestImportGalleryJSON_RoundTripsTagSourceLedger(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	var imgID, tagID int64
 	if err := cx.DB.Read.QueryRow(`SELECT id FROM images WHERE sha256 = ?`, "seed-sha").Scan(&imgID); err != nil {
 		t.Fatal(err)
@@ -401,7 +420,7 @@ func TestImportGalleryJSON_RoundTripsTagSourceLedger(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
 
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	sources, err := db.QueryStrings(cx.DB.Read,
 		`SELECT source FROM image_tag_sources WHERE image_id = ? AND tag_id = ? ORDER BY source`, imgID, tagID)
 	if err != nil {
@@ -415,7 +434,7 @@ func TestImportGalleryJSON_RoundTripsTagSourceLedger(t *testing.T) {
 func TestImportGalleryJSON_RoundTripsRelations(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 
 	var a int64
 	if err := cx.DB.Read.QueryRow(`SELECT id FROM images WHERE sha256 = 'seed-sha'`).Scan(&a); err != nil {
@@ -448,7 +467,7 @@ func TestImportGalleryJSON_RoundTripsRelations(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
 
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	for table, want := range map[string]int{
 		"dup_groups": 1, "dup_group_members": 2, "alt_groups": 1, "alt_group_members": 2,
 		"version_edges": 1, "derivative_edges": 2, "not_related_pairs": 1,
@@ -471,16 +490,15 @@ func TestImportGalleryJSON_SeedsCollectionsFromSeriesOnOldExports(t *testing.T) 
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	mustExec(t, cx.DB.Write, `UPDATE images SET series = 'oldbook', series_order = 3 WHERE sha256 = 'seed-sha'`)
 	buf := mustExport(t, srv, "stock", "json")
-	var exp galleryio.Export
-	mustUnmarshal(t, buf.Bytes(), &exp)
-	exp.Version = 2
-	exp.ImageCollections = nil
-	old := mustMarshal(t, exp)
+	old := editExport(t, buf.Bytes(), map[string]func(json.RawMessage) json.RawMessage{
+		"version":           func(json.RawMessage) json.RawMessage { return json.RawMessage("2") },
+		"image_collections": func(json.RawMessage) json.RawMessage { return nil },
+	})
 	mustImport(t, srv, "stock", "json", bytes.NewReader(old))
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	var name string
 	var pos int
 	if err := cx.DB.Read.QueryRow(
@@ -498,14 +516,13 @@ func TestImportGalleryJSON_DerivesTagSourcesOnOldExports(t *testing.T) {
 	seedImportExportFixture(t, srv)
 
 	buf := mustExport(t, srv, "stock", "json")
-	var exp galleryio.Export
-	mustUnmarshal(t, buf.Bytes(), &exp)
-	exp.Version = 10
-	exp.ImageTagSources = nil
-	old := mustMarshal(t, exp)
+	old := editExport(t, buf.Bytes(), map[string]func(json.RawMessage) json.RawMessage{
+		"version":           func(json.RawMessage) json.RawMessage { return json.RawMessage("10") },
+		"image_tag_sources": func(json.RawMessage) json.RawMessage { return nil },
+	})
 	mustImport(t, srv, "stock", "json", bytes.NewReader(old))
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	n := countRows(t, cx.DB, "image_tag_sources WHERE source = 'user'")
 	if n != 1 {
 		t.Errorf("derived ledger rows = %d, want 1", n)
@@ -536,7 +553,7 @@ func TestImportGalleryDB_FailedLoadLeavesTargetIntact(t *testing.T) {
 		t.Fatal("import of a foreign database succeeded, want error")
 	}
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	imgCount := countRows(t, cx.DB, "images")
 	tagCount := countRows(t, cx.DB, "image_tags")
 	if imgCount != 1 || tagCount != 1 {
@@ -550,18 +567,21 @@ func TestImportGalleryJSON_FailedLoadLeavesTargetIntact(t *testing.T) {
 
 	buf := mustExport(t, srv, "stock", "json")
 
-	var exp galleryio.Export
-	mustUnmarshal(t, buf.Bytes(), &exp)
-	row := exp.ImageTags[0]
-	row.TagID = 999999
-	exp.ImageTags = append(exp.ImageTags, row)
-	bad := mustMarshal(t, exp)
+	bad := editExport(t, buf.Bytes(), map[string]func(json.RawMessage) json.RawMessage{
+		"image_tags": func(raw json.RawMessage) json.RawMessage {
+			var rows []map[string]any
+			mustUnmarshal(t, raw, &rows)
+			row := maps.Clone(rows[0])
+			row["tag_id"] = 999999
+			return mustMarshal(t, append(rows, row))
+		},
+	})
 
 	if err := importNow(srv, "stock", "json", bytes.NewReader(bad)); err == nil {
 		t.Fatal("import of a bad export succeeded, want error")
 	}
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	imgCount := countRows(t, cx.DB, "images")
 	tagCount := countRows(t, cx.DB, "image_tags")
 	if imgCount != 1 || tagCount != 1 {
@@ -575,7 +595,7 @@ func TestImportGalleryArchive_RestoresImagesAndDB(t *testing.T) {
 
 	buf := mustExport(t, srv, "stock", "zip")
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	target := filepath.Join(cx.GalleryPath, "hello.txt")
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
@@ -590,7 +610,7 @@ func TestImportGalleryArchive_RestoresImagesAndDB(t *testing.T) {
 func TestImportGalleryArchive_KeepsTheDatabaseOfAGalleryOnItsDataDir(t *testing.T) {
 	srv, _ := newServerWithGalleryUnderData(t, "pics")
 	for _, name := range []string{"default", "pics"} {
-		cx := srv.get(name)
+		cx := srv.Get(name)
 		mustWriteFile(t, filepath.Join(cx.GalleryPath, name+".png"), []byte(name), 0o644)
 		mustExec(t, cx.DB.Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at) VALUES (?, ?, '', 'png', 5, datetime('now'))`, name+"-sha", filepath.Join(cx.GalleryPath, name+".png"))
 	}
@@ -608,14 +628,14 @@ func TestImportGalleryArchive_KeepsTheDatabaseOfAGalleryOnItsDataDir(t *testing.
 
 	mustImport(t, srv, "pics", "zip", bytes.NewReader(mustExport(t, srv, "default", "zip").Bytes()))
 	var n int
-	if err := srv.get("pics").DB.Read.QueryRow(`SELECT COUNT(*) FROM images WHERE sha256 = 'default-sha'`).Scan(&n); err != nil || n != 1 {
+	if err := srv.Get("pics").DB.Read.QueryRow(`SELECT COUNT(*) FROM images WHERE sha256 = 'default-sha'`).Scan(&n); err != nil || n != 1 {
 		t.Errorf("the imported database lost its row: count=%d err=%v", n, err)
 	}
 }
 
 func TestImportGalleryArchive_ClearsMissingAfterExtract(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "pic.png"), []byte("bytes"), 0o644)
 	mustExec(t, cx.DB.Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at) VALUES ('pic-sha', ?, '', 'png', 5, datetime('now'))`, filepath.Join(cx.GalleryPath, "pic.png"))
@@ -627,7 +647,7 @@ func TestImportGalleryArchive_ClearsMissingAfterExtract(t *testing.T) {
 	}
 
 	mustImport(t, srv, "stock", "zip", bytes.NewReader(buf.Bytes()))
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	var missing int
 	if err := cx.DB.Read.QueryRow(`SELECT is_missing FROM images WHERE sha256 = 'pic-sha'`).Scan(&missing); err != nil {
 		t.Fatal(err)
@@ -640,13 +660,13 @@ func TestImportGalleryArchive_ClearsMissingAfterExtract(t *testing.T) {
 func TestImportGallery_RebasesPathsToTargetGallery(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	mustExec(t, cx.DB.Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at) VALUES ('sha1', '/foreign/gallery/2024/foo.png', '2024', 'png', 10, datetime('now'))`)
 	mustExec(t, cx.DB.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES ((SELECT id FROM images WHERE sha256 = 'sha1'), '/foreign/gallery/2024/foo.png', 1)`)
 
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	wantPrefix := cx.GalleryPath
 	var got string
 	if err := cx.DB.Read.QueryRow(`SELECT canonical_path FROM images WHERE sha256 = 'sha1'`).Scan(&got); err != nil {
@@ -670,13 +690,13 @@ func TestImportGallery_RebasesPathsToTargetGallery(t *testing.T) {
 func TestImportGallery_RebasesWindowsPaths(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	mustExec(t, cx.DB.Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at) VALUES ('sha-win', 'D:\pics\2024\foo.png', '2024', 'png', 10, datetime('now'))`)
 	mustExec(t, cx.DB.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES ((SELECT id FROM images WHERE sha256 = 'sha-win'), 'D:\pics\2024\foo.png', 1)`)
 
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	want := cx.GalleryPath + "/2024/foo.png"
 	var got string
 	if err := cx.DB.Read.QueryRow(`SELECT canonical_path FROM images WHERE sha256 = 'sha-win'`).Scan(&got); err != nil {
@@ -690,14 +710,14 @@ func TestImportGallery_RebasesWindowsPaths(t *testing.T) {
 func TestImportGallery_PreservesAliasFolderOnRebase(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	mustExec(t, cx.DB.Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at) VALUES ('sha-alias', '/source/gallery/portraits/cat.jpg', 'portraits', 'jpeg', 10, datetime('now'))`)
 	mustExec(t, cx.DB.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES ((SELECT id FROM images WHERE sha256 = 'sha-alias'), '/source/gallery/portraits/cat.jpg', 1)`)
 	mustExec(t, cx.DB.Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES ((SELECT id FROM images WHERE sha256 = 'sha-alias'), '/source/gallery/photos/cat.jpg', 0)`)
 
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	prefix := cx.GalleryPath
 
 	var aliasPath string
@@ -717,7 +737,7 @@ func TestImportGallery_PreservesAliasFolderOnRebase(t *testing.T) {
 func TestImportGallery_PreservesWindowsAliasFolderOnRebase(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	mustExec(t, cx.DB.Write, `INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, ingested_at) VALUES ('sha-win-alias', 'D:\pics\portraits\cat.jpg', 'portraits', 'jpeg', 10, datetime('now'))`)
 	for _, p := range []struct {
 		path      string
@@ -732,7 +752,7 @@ func TestImportGallery_PreservesWindowsAliasFolderOnRebase(t *testing.T) {
 
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 
 	got, err := db.QueryStrings(cx.DB.Read,
 		`SELECT path FROM image_paths
@@ -752,26 +772,26 @@ func TestImportGallery_MakesTheThumbnailsInItsJob(t *testing.T) {
 	writeImportedImage(t, srv, "stock")
 	mustImport(t, srv, "stock", "zip", mustExport(t, srv, "stock", "zip"))
 
-	state := srv.jobs.Get()
-	if state == nil || state.JobType != models.JobTypeImport || state.Running || !state.Keep || !strings.Contains(state.Summary, "imported and now active") {
+	state := srv.Jobs.Get()
+	if state == nil || state.JobType != jobs.JobTypeImport || state.Running || !state.Keep || !strings.Contains(state.Summary, "imported and now active") {
 		t.Fatalf("job after the import = %+v, want a kept import", state)
 	}
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	var id int64
 	if err := cx.DB.Read.QueryRow(`SELECT id FROM images`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(gallery.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
+	if _, err := os.Stat(picture.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
 		t.Errorf("the import ended without its thumbnail: %v", err)
 	}
 }
 
 func writeImportedImage(t *testing.T, srv *Server, name string) string {
 	t.Helper()
-	cx := srv.get(name)
+	cx := srv.Get(name)
 	p := filepath.Join(cx.GalleryPath, "one.png")
 	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 9, 8, 7), 0o644)
-	if _, _, err := gallery.Ingest(cx.Handle, p, models.OriginIngest); err != nil {
+	if _, _, err := files.Ingest(cx.Handle, p, item.OriginIngest); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -780,18 +800,18 @@ func writeImportedImage(t *testing.T, srv *Server, name string) string {
 func TestImport_AnUploadCutShortLeavesTheGallery(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	cut := io.MultiReader(strings.NewReader("PK"), iotest.ErrReader(io.ErrUnexpectedEOF))
 
 	err := importNow(srv, "stock", "zip", cut)
 
-	if !errors.Is(err, errUploadCut) {
+	if !errors.Is(err, web.ErrUploadCut) {
 		t.Errorf("err = %v, want the cut upload", err)
 	}
-	if srv.get("stock") != cx || countRows(t, cx.DB, "images") != 1 {
+	if srv.Get("stock") != cx || countRows(t, cx.DB, "images") != 1 {
 		t.Error("a cut upload touched the gallery")
 	}
-	if st := srv.jobs.Get(); st == nil || st.Running || !st.Partial {
+	if st := srv.Jobs.Get(); st == nil || st.Running || !st.Partial {
 		t.Errorf("job = %+v, want it ended as partial", st)
 	}
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(cx.DBPath), "import-*"))
@@ -803,63 +823,63 @@ func TestImport_AnUploadCutShortLeavesTheGallery(t *testing.T) {
 func TestImport_CancelledWhileReceivingChangesNothing(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	p := writeImportedImage(t, srv, "stock")
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	gate := &gateReader{r: mustExport(t, srv, "stock", "zip"), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() { done <- importNow(srv, "stock", "zip", gate) }()
 
 	<-gate.opened
-	srv.jobs.Cancel()
+	srv.Jobs.Cancel()
 	close(gate.wait)
 	err := <-done
 
 	if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
 		t.Errorf("err = %v, want the cancelled import", err)
 	}
-	if _, statErr := os.Stat(p); statErr != nil || srv.get("stock") != cx || srv.activeGallery() != "default" {
+	if _, statErr := os.Stat(p); statErr != nil || srv.Get("stock") != cx || srv.ActiveGallery() != "default" {
 		t.Errorf("the cancelled import touched the gallery (%v)", statErr)
 	}
 }
 
 func TestImportHandler_AnswersBeforeALongImportEnds(t *testing.T) {
-	old := importAnswerWait
-	importAnswerWait = 0
-	t.Cleanup(func() { importAnswerWait = old })
+	old := web.ImportAnswerWait
+	web.ImportAnswerWait = 0
+	t.Cleanup(func() { web.ImportAnswerWait = old })
 	srv := newMultiGalleryServer(t)
 	writeImportedImage(t, srv, "stock")
 
-	body, ct := buildMultipart(t, map[string]string{"_csrf": srv.sessions.CSRFToken("anon"), "confirm_name": "stock"},
+	body, ct := buildMultipart(t, map[string]string{"_csrf": srv.Sessions.CSRFToken("anon"), "confirm_name": "stock"},
 		"file", "stock.zip", mustExport(t, srv, "stock", "zip").Bytes())
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
 
-	if !srv.jobs.WaitIdle(30 * time.Second) {
+	if !srv.Jobs.WaitIdle(30 * time.Second) {
 		t.Fatal("the import did not end")
 	}
 	if got := w.Body.String(); !strings.Contains(got, "data-import-running") && !strings.Contains(got, "imported and now active") {
 		t.Errorf("answer = %q, want the import followed or done", got)
 	}
-	if srv.activeGallery() != "stock" {
-		t.Errorf("active = %q, want stock", srv.activeGallery())
+	if srv.ActiveGallery() != "stock" {
+		t.Errorf("active = %q, want stock", srv.ActiveGallery())
 	}
 }
 
 func TestImportGallery_ActivatesImportedGallery(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
-	if srv.activeGallery() != "default" {
-		t.Fatalf("pre-import active gallery = %q, want default", srv.activeGallery())
+	if srv.ActiveGallery() != "default" {
+		t.Fatalf("pre-import active gallery = %q, want default", srv.ActiveGallery())
 	}
 
 	buf := mustExport(t, srv, "stock", "db")
 	mustImport(t, srv, "stock", "db", bytes.NewReader(buf.Bytes()))
-	if srv.activeGallery() != "stock" {
-		t.Errorf("post-import active gallery = %q, want stock", srv.activeGallery())
+	if srv.ActiveGallery() != "stock" {
+		t.Errorf("post-import active gallery = %q, want stock", srv.ActiveGallery())
 	}
 }
 
 func TestImportGallery_FlagsMissingFilesAfterRebase(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 
 	pngBytes := makePNGBytes(t, 8, 8, 1, 2, 3)
 	presentPath := filepath.Join(cx.GalleryPath, "present.png")
@@ -873,7 +893,7 @@ func TestImportGallery_FlagsMissingFilesAfterRebase(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
 
-	cx2 := srv.get("stock")
+	cx2 := srv.Get("stock")
 	rows := map[string]int{}
 	r, err := cx2.DB.Read.Query(`SELECT sha256, is_missing FROM images`)
 	if err != nil {
@@ -901,11 +921,11 @@ func TestImportGallery_DropsTheOldLibrarysMatchIDs(t *testing.T) {
 	seedImportExportFixture(t, srv)
 
 	q := search.Query{Cached: true, Text: "type:image", Sort: "newest", Order: "desc"}
-	srv.get("stock").Source().Cache.Seed(q, []int64{900_001, 900_002})
+	srv.Get("stock").Source().Cache.Seed(q, []int64{900_001, 900_002})
 
 	buf := mustExport(t, srv, "stock", "db")
 	mustImport(t, srv, "stock", "db", bytes.NewReader(buf.Bytes()))
-	if _, ok := search.PageOf(srv.get("stock").Source(), q, 900_001, 1); ok {
+	if _, ok := search.PageOf(srv.Get("stock").Source(), q, 900_001, 1); ok {
 		t.Error("the pre-import match ids are still served")
 	}
 }
@@ -936,7 +956,7 @@ func TestExportHandler_ServesDBDownload(t *testing.T) {
 func TestExportHandler_CutsOffAFailedExport(t *testing.T) {
 	srv := newTestServer(t)
 
-	mustExec(t, srv.get("default").DB.Write, `DROP TABLE image_lookups`)
+	mustExec(t, srv.Get("default").DB.Write, `DROP TABLE image_lookups`)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
@@ -955,7 +975,7 @@ func TestImportHandler_RoundTripsStockGallery(t *testing.T) {
 	seedImportExportFixture(t, srv)
 
 	body, ct := buildMultipart(t, map[string]string{
-		"_csrf":        srv.sessions.CSRFToken("anon"),
+		"_csrf":        srv.Sessions.CSRFToken("anon"),
 		"confirm_name": "stock",
 	}, "file", "stock.db", mustExport(t, srv, "stock", "db").Bytes())
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
@@ -973,14 +993,14 @@ func TestImportHandler_MergeKeepsTheActiveGallery(t *testing.T) {
 	seedMergeTarget(t, srv, "stock")
 
 	body, ct := buildMultipart(t, map[string]string{
-		"_csrf": srv.sessions.CSRFToken("anon"),
+		"_csrf": srv.Sessions.CSRFToken("anon"),
 		"mode":  "merge",
-	}, "file", "light.json", mustMarshal(t, galleryio.LightManifest{Version: galleryio.LightManifestVersion}))
+	}, "file", "light.json", mustMarshal(t, coregalleryio.LightManifest{Version: coregalleryio.LightManifestVersion}))
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
 
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "merged")
-	if got := srv.activeGallery(); got != "default" {
+	if got := srv.ActiveGallery(); got != "default" {
 		t.Errorf("active gallery after a merge = %q, want default", got)
 	}
 }
@@ -988,7 +1008,7 @@ func TestImportHandler_MergeKeepsTheActiveGallery(t *testing.T) {
 func TestImportHandler_RejectsBadConfirmName(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	body, ct := buildMultipart(t, map[string]string{
-		"_csrf":        srv.sessions.CSRFToken("anon"),
+		"_csrf":        srv.Sessions.CSRFToken("anon"),
 		"confirm_name": "wrong",
 	}, "file", "stock.db", []byte("whatever"))
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
@@ -1060,7 +1080,7 @@ func TestAddGalleryWithAnImportFile(t *testing.T) {
 			}
 
 			body, ct := buildMultipart(t, map[string]string{
-				"_csrf":        srv.sessions.CSRFToken("anon"),
+				"_csrf":        srv.Sessions.CSRFToken("anon"),
 				"name":         "fresh",
 				"gallery_path": dir,
 			}, "file", tc.filename, archive.Bytes())
@@ -1072,10 +1092,10 @@ func TestAddGalleryWithAnImportFile(t *testing.T) {
 					t.Errorf("%s did not survive the refused add (%v)", rel, err)
 				}
 			}
-			if added := srv.get("fresh") != nil; added != tc.added {
+			if added := srv.Get("fresh") != nil; added != tc.added {
 				t.Errorf("gallery added = %v, want %v", added, tc.added)
 			}
-			dataDir := filepath.Join(filepath.Dir(filepath.Dir(srv.get("stock").DBPath)), "fresh")
+			dataDir := filepath.Join(filepath.Dir(filepath.Dir(srv.Get("stock").DBPath)), "fresh")
 			if _, err := os.Stat(dataDir); (err == nil) != tc.added {
 				t.Errorf("data folder present = %v, want %v", err == nil, tc.added)
 			}
@@ -1093,7 +1113,7 @@ func TestImportJSONRecalculatesTagCountsForMissingFiles(t *testing.T) {
 	body := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(body.Bytes()))
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	if cx == nil {
 		t.Fatal("stock gallery missing")
 	}
@@ -1109,7 +1129,7 @@ func TestImportJSONRecalculatesTagCountsForMissingFiles(t *testing.T) {
 
 func TestImportGallery_WindowsJSONExport(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 
 	pngBytes := makePNGBytes(t, 8, 8, 1, 2, 3)
 	mustMkdirAll(t, filepath.Join(cx.GalleryPath, "2024", "jan"), 0o755)
@@ -1121,7 +1141,7 @@ func TestImportGallery_WindowsJSONExport(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
 
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	cases := []struct{ sha, wantPath, wantFolder string }{
 		{"w1", cx.GalleryPath + "/2024/jan/a.png", "2024/jan"},
 		{"w2", cx.GalleryPath + "/b.png", ""},
@@ -1176,7 +1196,7 @@ func TestImportGallery_WindowsDBFile(t *testing.T) {
 
 	mustImport(t, srv, "stock", "db", bytes.NewReader(raw))
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	cases := []struct{ sha, wantPath, wantFolder string }{
 		{"w1", cx.GalleryPath + "/2024/jan/a.png", "2024/jan"},
 		{"w2", cx.GalleryPath + "/b.png", ""},
@@ -1201,7 +1221,7 @@ func TestImportGalleryJSON_RoundTripsPerImageState(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	seedImportExportFixture(t, srv)
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	var imgID, tagID int64
 	if err := cx.DB.Read.QueryRow(`SELECT id FROM images WHERE sha256 = ?`, "seed-sha").Scan(&imgID); err != nil {
 		t.Fatal(err)
@@ -1229,7 +1249,7 @@ func TestImportGalleryJSON_RoundTripsPerImageState(t *testing.T) {
 	buf := mustExport(t, srv, "stock", "json")
 	mustImport(t, srv, "stock", "json", bytes.NewReader(buf.Bytes()))
 
-	cx = srv.get("stock")
+	cx = srv.Get("stock")
 	var phash, lastRead, uploadBatch, scheduled, scheduledPTR int64
 	if err := cx.DB.Read.QueryRow(
 		`SELECT phash, last_read_page, upload_batch, scheduled_lookup, scheduled_lookup_ptr
@@ -1292,7 +1312,7 @@ func TestImportGalleryJSON_PreV10KeepsScheduledLookupOn(t *testing.T) {
 	older := mustMarshal(t, doc)
 	mustImport(t, srv, "stock", "json", bytes.NewReader(older))
 
-	cx := srv.get("stock")
+	cx := srv.Get("stock")
 	off := countRows(t, cx.DB, "images WHERE scheduled_lookup = 0 OR scheduled_lookup_ptr = 0")
 	if off != 0 {
 		t.Errorf("%d image(s) came back opted out of the lookup ladder, want 0", off)
@@ -1301,11 +1321,11 @@ func TestImportGalleryJSON_PreV10KeepsScheduledLookupOn(t *testing.T) {
 
 func TestImportGallery_ARefusedUploadLeavesTheGalleryOpen(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	before := srv.get("stock")
+	before := srv.Get("stock")
 	if err := importNow(srv, "stock", "db", strings.NewReader("not a database")); err == nil {
 		t.Fatal("import of a file that is no database succeeded, want error")
 	}
-	if srv.get("stock") != before || before.Closed() {
+	if srv.Get("stock") != before || before.Closed() {
 		t.Error("a refused upload closed and reopened the gallery")
 	}
 }

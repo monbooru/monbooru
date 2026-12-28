@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func TestExportGalleryLight_RoundTripsImages(t *testing.T) {
@@ -30,13 +32,13 @@ func TestExportGalleryLight_RoundTripsImages(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := ExportGalleryLight(cx, &buf); err != nil {
+	if err := galleryio.ExportGalleryLight(cx, &buf); err != nil {
 		t.Fatalf("ExportGalleryLight: %v", err)
 	}
 
 	zr := readZip(t, &buf)
 	var sawManifest, sawImage bool
-	var manifest LightManifest
+	var manifest galleryio.LightManifest
 	for _, f := range zr.File {
 		switch f.Name {
 		case "tags.json":
@@ -79,15 +81,15 @@ func TestExportGalleryLightManifest_StreamsTagsJSON(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := ExportGalleryLightManifest(cx, &buf); err != nil {
+	if err := galleryio.ExportGalleryLightManifest(cx, &buf); err != nil {
 		t.Fatalf("ExportGalleryLightManifest: %v", err)
 	}
-	var manifest LightManifest
+	var manifest galleryio.LightManifest
 	if err := json.Unmarshal(buf.Bytes(), &manifest); err != nil {
 		t.Fatalf("decode manifest: %v (body=%q)", err, buf.String())
 	}
-	if manifest.Version != LightManifestVersion {
-		t.Errorf("manifest version = %d, want %d", manifest.Version, LightManifestVersion)
+	if manifest.Version != galleryio.LightManifestVersion {
+		t.Errorf("manifest version = %d, want %d", manifest.Version, galleryio.LightManifestVersion)
 	}
 	if len(manifest.Images) != 1 {
 		t.Fatalf("manifest images = %d, want 1", len(manifest.Images))
@@ -104,15 +106,15 @@ func TestExportGalleryLightManifest_LeavesMissingRowsOut(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	writeImage(t, cx, "here.png", makePNGBytes(t, 8, 8, 5, 6, 7))
 	gone := writeImage(t, cx, "gone.png", makePNGBytes(t, 8, 8, 1, 2, 3))
-	if _, err := gallery.SetMissing(cx.DB, gone.ID, true); err != nil {
+	if _, err := files.SetMissing(cx.DB, gone.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
 	var buf bytes.Buffer
-	if err := ExportGalleryLightManifest(cx, &buf); err != nil {
+	if err := galleryio.ExportGalleryLightManifest(cx, &buf); err != nil {
 		t.Fatalf("ExportGalleryLightManifest: %v", err)
 	}
-	var manifest LightManifest
+	var manifest galleryio.LightManifest
 	if err := json.Unmarshal(buf.Bytes(), &manifest); err != nil {
 		t.Fatalf("decode manifest: %v", err)
 	}
@@ -130,7 +132,7 @@ func TestLightManifest_AGeneralNameWithAColonComesBackGeneral(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := ExportGalleryLightManifest(cx, &buf); err != nil {
+	if err := galleryio.ExportGalleryLightManifest(cx, &buf); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), `"general:meta:highres"`) {
@@ -148,9 +150,9 @@ func TestMergeGalleryLightJSON_AppliesTagsBySha(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	imgID, sha, _ := seedMergeTarget(t, cx)
 
-	manifest := LightManifest{
-		Version: LightManifestVersion,
-		Images: []LightManifestImage{
+	manifest := galleryio.LightManifest{
+		Version: galleryio.LightManifestVersion,
+		Images: []galleryio.LightManifestImage{
 			{SHA256: sha, Path: "ignored.png", Tags: []string{"merged_via_json", "artist:painter"}},
 			{SHA256: "deadbeefnomatch", Path: "wherever.png", Tags: []string{"phantom"}},
 		},
@@ -194,8 +196,8 @@ func TestApplyLightReplace_NoFiles_PreservesGalleryDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mf := LightManifest{Version: LightManifestVersion}
-	if _, err := ApplyLightReplace(mf, nil, dbPath, thumbsPath, gallery.NewBoundary(galleryPath, nil, nil), ImportSourceNative, 0, noQuiesce); err != nil {
+	mf := galleryio.LightManifest{Version: galleryio.LightManifestVersion}
+	if _, err := galleryio.ApplyLightReplace(mf, nil, dbPath, thumbsPath, files.NewBoundary(galleryPath, nil, nil), galleryio.ImportSourceNative, 0, noQuiesce); err != nil {
 		t.Fatalf("ApplyLightReplace: %v", err)
 	}
 
@@ -206,15 +208,15 @@ func TestApplyLightReplace_NoFiles_PreservesGalleryDir(t *testing.T) {
 
 func TestApplyLightReplace_ClearsTheMangaCache(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
-	page := filepath.Join(gallery.MangaCacheDir(cx.ThumbnailsPath), "1", "page_0001.jpg")
+	page := filepath.Join(picture.MangaCacheDir(cx.ThumbnailsPath), "1", "page_0001.jpg")
 	mustMkdirAll(t, filepath.Dir(page), 0o755)
 	mustWriteFile(t, page, []byte("old library's page"), 0o644)
 	if err := cx.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	mf := LightManifest{Version: LightManifestVersion}
-	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, noQuiesce); err != nil {
+	mf := galleryio.LightManifest{Version: galleryio.LightManifestVersion}
+	if _, err := galleryio.ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, files.NewBoundary(cx.GalleryPath, nil, nil), galleryio.ImportSourceNative, 0, noQuiesce); err != nil {
 		t.Fatalf("ApplyLightReplace: %v", err)
 	}
 
@@ -223,7 +225,7 @@ func TestApplyLightReplace_ClearsTheMangaCache(t *testing.T) {
 	}
 }
 
-func importStrays(t *testing.T, cx gallery.Handle) []string {
+func importStrays(t *testing.T, cx files.Handle) []string {
 	t.Helper()
 	strays, err := filepath.Glob(filepath.Join(filepath.Dir(cx.DBPath), "*import-*"))
 	if err != nil {
@@ -237,16 +239,16 @@ func TestApplyLightReplace_AFailureBeforeTheInstallKeepsTheLiveGallery(t *testin
 	if _, err := cx.DB.Write.Exec(`INSERT INTO tags (name, category_id, origin) VALUES ('kept', 1, 'user')`); err != nil {
 		t.Fatal(err)
 	}
-	oldThumb := gallery.ThumbnailPath(cx.ThumbnailsPath, 1)
+	oldThumb := picture.ThumbnailPath(cx.ThumbnailsPath, 1)
 	mustWriteFile(t, oldThumb, []byte("old thumbnail"), 0o644)
 	if err := cx.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	plantWALDir := ReplaceRun{Quiesce: func() error { return os.MkdirAll(filepath.Join(cx.DBPath+"-wal", "x"), 0o755) }}
+	plantWALDir := galleryio.ReplaceRun{Quiesce: func() error { return os.MkdirAll(filepath.Join(cx.DBPath+"-wal", "x"), 0o755) }}
 
-	mf := LightManifest{Version: LightManifestVersion}
-	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, plantWALDir); err == nil {
+	mf := galleryio.LightManifest{Version: galleryio.LightManifestVersion}
+	if _, err := galleryio.ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, files.NewBoundary(cx.GalleryPath, nil, nil), galleryio.ImportSourceNative, 0, plantWALDir); err == nil {
 		t.Fatal("the install reported success over a -wal it could not remove")
 	}
 	if err := os.RemoveAll(cx.DBPath + "-wal"); err != nil {
@@ -267,21 +269,21 @@ func TestApplyLightReplace_InstallsTheThumbnailsItBuilt(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	body := makePNGBytes(t, 8, 8, 5, 6, 7)
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "kept.png"), body, 0o644)
-	stale := gallery.ThumbnailPath(cx.ThumbnailsPath, 99)
+	stale := picture.ThumbnailPath(cx.ThumbnailsPath, 99)
 	mustWriteFile(t, stale, []byte("old thumbnail"), 0o644)
 	if err := cx.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
 
-	mf := LightManifest{Version: LightManifestVersion, Images: []LightManifestImage{{SHA256: sha256OfBytes(t, body), Path: "kept.png"}}}
-	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, noQuiesce); err != nil {
+	mf := galleryio.LightManifest{Version: galleryio.LightManifestVersion, Images: []galleryio.LightManifestImage{{SHA256: sha256OfBytes(t, body), Path: "kept.png"}}}
+	if _, err := galleryio.ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, files.NewBoundary(cx.GalleryPath, nil, nil), galleryio.ImportSourceNative, 0, noQuiesce); err != nil {
 		t.Fatalf("ApplyLightReplace: %v", err)
 	}
 	var id int64
 	if err := reopen(t, cx.DBPath).Read.QueryRow(`SELECT id FROM images WHERE canonical_path LIKE '%kept.png'`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(gallery.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
+	if _, err := os.Stat(picture.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
 		t.Errorf("the rebuilt image has no thumbnail: %v", err)
 	}
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
@@ -297,11 +299,11 @@ func TestApplyLightReplace_SkipsAMissingEntryWhoseTypeCannotBeTold(t *testing.T)
 	if err := cx.DB.Close(); err != nil {
 		t.Fatal(err)
 	}
-	mf := LightManifest{Version: LightManifestVersion, Images: []LightManifestImage{
+	mf := galleryio.LightManifest{Version: galleryio.LightManifestVersion, Images: []galleryio.LightManifestImage{
 		{SHA256: strings.Repeat("a", 64), Path: "gone.png", Tags: []string{"kept"}},
 		{SHA256: strings.Repeat("b", 64), Path: "gone.jfif", Tags: []string{"lost"}},
 	}}
-	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, noQuiesce); err != nil {
+	if _, err := galleryio.ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, files.NewBoundary(cx.GalleryPath, nil, nil), galleryio.ImportSourceNative, 0, noQuiesce); err != nil {
 		t.Fatalf("ApplyLightReplace: %v", err)
 	}
 	database, err := db.Open(cx.DBPath)
@@ -323,11 +325,11 @@ func TestApplyLightReplace_ASecondMissingPathOfOneShaIsACopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	sha := strings.Repeat("a", 64)
-	mf := LightManifest{Version: LightManifestVersion, Images: []LightManifestImage{
+	mf := galleryio.LightManifest{Version: galleryio.LightManifestVersion, Images: []galleryio.LightManifestImage{
 		{SHA256: sha, Path: "a.png", Tags: []string{"x"}},
 		{SHA256: sha, Path: "b.png", Tags: []string{"y"}},
 	}}
-	if _, err := ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, gallery.NewBoundary(cx.GalleryPath, nil, nil), ImportSourceNative, 0, noQuiesce); err != nil {
+	if _, err := galleryio.ApplyLightReplace(mf, nil, cx.DBPath, cx.ThumbnailsPath, files.NewBoundary(cx.GalleryPath, nil, nil), galleryio.ImportSourceNative, 0, noQuiesce); err != nil {
 		t.Fatalf("ApplyLightReplace: %v", err)
 	}
 	database, err := db.Open(cx.DBPath)
@@ -371,7 +373,7 @@ func TestExportGalleryDB_RunsWhileAWriteIsOpen(t *testing.T) {
 
 	var buf bytes.Buffer
 	done := make(chan error, 1)
-	go func() { done <- ExportGalleryDB(cx, &buf) }()
+	go func() { done <- galleryio.ExportGalleryDB(cx, &buf) }()
 
 	select {
 	case err := <-done:
@@ -395,8 +397,8 @@ func TestExportGalleryJSON_RoundTripsAliases(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &exp); err != nil {
 		t.Fatalf("unmarshal: %v\nraw:\n%s", err, buf.String())
 	}
-	if exp.Version != ExportVersion {
-		t.Errorf("version = %d, want %d", exp.Version, ExportVersion)
+	if exp.Version != galleryio.ExportVersion {
+		t.Errorf("version = %d, want %d", exp.Version, galleryio.ExportVersion)
 	}
 	if len(exp.Images) != 1 {
 		t.Errorf("images = %d, want 1", len(exp.Images))
@@ -428,14 +430,14 @@ func TestExportGalleryJSON_IsOneSnapshot(t *testing.T) {
 		}
 	}}
 
-	if err := ExportGalleryJSON(cx, w, nil); err != nil {
+	if err := galleryio.ExportGalleryJSON(cx, w, nil); err != nil {
 		t.Fatal(err)
 	}
 
 	if !w.fired {
 		t.Fatal("the hook never ran")
 	}
-	if err := loadExportStream(openIOTestDB(t), &w.buf); err != nil {
+	if err := galleryio.LoadExportStream(openIOTestDB(t), &w.buf); err != nil {
 		t.Errorf("the export does not load: %v", err)
 	}
 }
@@ -466,7 +468,7 @@ func TestExportGalleryJSON_RoundTripsTagNotes(t *testing.T) {
 	}
 
 	restored := openIOTestDB(t)
-	if err := loadExportStream(restored, mustExportJSON(t, cx)); err != nil {
+	if err := galleryio.LoadExportStream(restored, mustExportJSON(t, cx)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := tags.New(restored, nil).TagNote(tag.ID)
@@ -492,7 +494,7 @@ func TestExportGalleryJSON_RoundTripsDistinctMarks(t *testing.T) {
 	}
 
 	restored := openIOTestDB(t)
-	if err := loadExportStream(restored, mustExportJSON(t, cx)); err != nil {
+	if err := galleryio.LoadExportStream(restored, mustExportJSON(t, cx)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := tags.New(restored, nil).DistinctPartners([]int64{a.ID})
@@ -545,9 +547,9 @@ func TestExportArchive_SkipsWhatItCannotRead(t *testing.T) {
 
 	for _, format := range []string{"db", "light"} {
 		var buf bytes.Buffer
-		export := func() error { return ExportGalleryArchive(cx, "db", &buf) }
+		export := func() error { return galleryio.ExportGalleryArchive(cx, "db", &buf) }
 		if format == "light" {
-			export = func() error { return ExportGalleryLight(cx, &buf) }
+			export = func() error { return galleryio.ExportGalleryLight(cx, &buf) }
 		}
 		if err := export(); err != nil {
 			t.Fatalf("%s: export: %v", format, err)
@@ -585,49 +587,14 @@ func TestExportArchive_ContainsFilesBehindALink(t *testing.T) {
 	t.Errorf("archive is missing gallery/outside/linked.txt (%d entries)", len(zr.File))
 }
 
-func TestSafeArchiveDest(t *testing.T) {
-	root := t.TempDir()
-
-	cases := []struct {
-		rel     string
-		wantErr bool
-	}{
-		{"a.png", false},
-		{"sub/a.png", false},
-		{"deeper/nested/photo.webp", false},
-		{"foo..bar.png", false},
-		{"a/b/c.png", false},
-		{"/etc/passwd", true},
-		{"../escape.txt", true},
-		{"a/../../escape.png", true},
-		{"a/../b/../../escape.png", true},
-	}
-	for _, tc := range cases {
-		dst, err := SafeArchiveDest(root, tc.rel)
-		gotErr := err != nil
-		if gotErr != tc.wantErr {
-			t.Errorf("SafeArchiveDest(root, %q) err=%v want err=%v (dst=%q)",
-				tc.rel, err, tc.wantErr, dst)
-			continue
-		}
-		if !tc.wantErr {
-			rootAbs, _ := filepath.Abs(root)
-			if !strings.HasPrefix(dst, rootAbs) {
-				t.Errorf("SafeArchiveDest(root, %q) returned %q, expected under %q",
-					tc.rel, dst, rootAbs)
-			}
-		}
-	}
-}
-
 func TestExportGalleryArchive_LeavesANestedGallerysFilesOut(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
 	inner := filepath.Join(cx.GalleryPath, ".H")
 	mustMkdirAll(t, inner, 0o755)
 	mustWriteFile(t, filepath.Join(cx.GalleryPath, "top.png"), makePNGBytes(t, 8, 8, 1, 2, 3), 0o644)
 	mustWriteFile(t, filepath.Join(inner, "in.png"), makePNGBytes(t, 8, 8, 4, 5, 6), 0o644)
-	cx.Bounds = new(atomic.Pointer[gallery.Boundary])
-	cx.Bounds.Store(gallery.NewBoundary(cx.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	cx.Bounds = new(atomic.Pointer[files.Boundary])
+	cx.Bounds.Store(files.NewBoundary(cx.GalleryPath, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 
 	buf := mustExportArchive(t, cx, "db")
 	zr := readZip(t, buf)

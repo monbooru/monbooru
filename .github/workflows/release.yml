@@ -212,7 +212,7 @@ jobs:
         env:
           NAME: ${{ steps.img.outputs.NAME }}
         run: |
-          for v in cpu: cuda:-cuda openvino:-openvino lite:-lite; do
+          for v in cpu: cuda:-cuda webgpu:-webgpu webgpu:-openvino lite:-lite; do
             variant="${v%%:*}"
             suffix="${v#*:}"
             refs=()
@@ -244,7 +244,7 @@ jobs:
         env:
           NAME: ${{ steps.img.outputs.NAME }}
         run: |
-          for suffix in "" -cuda -openvino; do
+          for suffix in "" -cuda -webgpu -openvino; do
             docker buildx imagetools create \
               --tag "ghcr.io/leqwin/monbooru:${VERSION}$suffix" \
               --tag "ghcr.io/leqwin/monbooru:latest$suffix" \

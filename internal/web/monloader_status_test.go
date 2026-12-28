@@ -38,6 +38,8 @@ func TestMonloaderStatusLight(t *testing.T) {
 		t.Errorf("light should show connected + linked monloader + version, got %q", body)
 	}
 
+	wantIn(t, rr.Body.String(), `hx-trigger="every 15s"`)
+
 	setTokens(srv, nil)
 	rr2 := httptest.NewRecorder()
 	srv.monloaderStatusHandler(rr2, httptest.NewRequest("GET", "/internal/monloader-status", nil))
@@ -45,6 +47,29 @@ func TestMonloaderStatusLight(t *testing.T) {
 	wantIn(t, body, `hx-trigger="every 15s"`)
 	if !regexp.MustCompile(`<span id="peer-light"[^>]*></span>`).MatchString(body) {
 		t.Errorf("unpaired light should be empty, got %q", body)
+	}
+}
+
+func TestAPairingWithNoAddressStopsChecking(t *testing.T) {
+	srv := newTestServer(t)
+	pairPeer(srv, "monloader")
+	light := func() string {
+		rr := httptest.NewRecorder()
+		srv.monloaderStatusHandler(rr, httptest.NewRequest("GET", "/internal/monloader-status", nil))
+		return rr.Body.String()
+	}
+	for _, want := range []string{`hx-trigger="every 15s"`, `data-peer-off="monloader has no address"`, "not configured"} {
+		wantIn(t, light(), want)
+	}
+	if srv.ml.Usable() {
+		t.Error("a link with no address reads usable")
+	}
+	srv.cfg.Monloader.APIURL = healthStub(t, "v1.2.3").URL
+	body := light()
+	wantIn(t, body, "v1.2.3")
+	wantIn(t, body, `data-peer-off=""`)
+	if !srv.ml.Usable() {
+		t.Error("an address just saved is not used")
 	}
 }
 
@@ -192,7 +217,7 @@ func TestBackgroundProbeRefreshesMonloader(t *testing.T) {
 
 	srv.ml.Cache.Store(monloader.Status{Conn: "down"})
 	srv.ml.Cache.Expire()
-	srv.refreshPluginProbes(t.Context())
+	srv.RefreshPluginProbes(t.Context())
 	if got := srv.ml.Cache.Seed().Conn; got != "ok" {
 		t.Errorf("background probe left the companion at %q, want ok", got)
 	}
@@ -203,7 +228,7 @@ func TestBackgroundProbeRefreshesMonloader(t *testing.T) {
 	srv.cfg.Monloader.Paused = true
 	srv.ml.Cache.Store(monloader.Status{Conn: "down"})
 	srv.ml.Cache.Expire()
-	srv.refreshPluginProbes(t.Context())
+	srv.RefreshPluginProbes(t.Context())
 	if got := srv.ml.Cache.Seed().Conn; got != "down" {
 		t.Errorf("a paused link was probed anyway: %q", got)
 	}
@@ -235,7 +260,7 @@ func TestMonloaderLightTriggersOnAChangeTheBackgroundProbeSaw(t *testing.T) {
 
 	status = `{"enabled":true,"state":"ready"}`
 	srv.ml.Cache.Expire()
-	srv.refreshPluginProbes(t.Context())
+	srv.RefreshPluginProbes(t.Context())
 	if !srv.ml.Cache.Seed().PTR {
 		t.Fatal("the background probe did not store the ready PTR")
 	}

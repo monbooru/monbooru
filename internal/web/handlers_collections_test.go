@@ -6,18 +6,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func collectionMirror(t *testing.T, srv *Server, id int64) (string, sql.NullInt64) {
 	t.Helper()
 	var series string
 	var order sql.NullInt64
-	if err := srv.db().Read.QueryRow(`SELECT series, series_order FROM images WHERE id = ?`, id).Scan(&series, &order); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT series, series_order FROM images WHERE id = ?`, id).Scan(&series, &order); err != nil {
 		t.Fatalf("read mirror for %d: %v", id, err)
 	}
 	return series, order
@@ -25,7 +27,7 @@ func collectionMirror(t *testing.T, srv *Server, id int64) (string, sql.NullInt6
 
 func membershipNames(t *testing.T, srv *Server, id int64) []string {
 	t.Helper()
-	cols, err := gallery.CollectionsForImage(srv.db(), id)
+	cols, err := collections.CollectionsForImage(srv.Db(), id)
 	if err != nil {
 		t.Fatalf("CollectionsForImage(%d): %v", id, err)
 	}
@@ -43,9 +45,9 @@ func TestCollectionsPage_ListsWithPreview(t *testing.T) {
 	c := seedImage(t, srv, "c.png", 12, 12)
 
 	seven, eight := 7, 8
-	mustSetHome(t, srv.db(), a, "Alpha", &seven)
-	mustAddCollection(t, srv.db(), b, "Alpha", &eight)
-	mustSetHome(t, srv.db(), c, "Beta", nil)
+	mustSetHome(t, srv.Db(), a, "Alpha", &seven)
+	mustAddCollection(t, srv.Db(), b, "Alpha", &eight)
+	mustSetHome(t, srv.Db(), c, "Beta", nil)
 
 	body := mustGetBody(t, srv, "/collections")
 	for _, want := range []string{
@@ -54,7 +56,7 @@ func TestCollectionsPage_ListsWithPreview(t *testing.T) {
 		"collection-preview",
 		`relations-card-id">#7<`,
 		"btn-rename-collection", "btn-dissolve-collection",
-		fmt.Sprintf("/thumbnails/%s/%d.jpg", srv.activeGallery(), a),
+		fmt.Sprintf("/thumbnails/%s/%d.jpg", srv.ActiveGallery(), a),
 		`href="/collections"`,
 	} {
 		wantIn(t, body, want)
@@ -67,9 +69,9 @@ func TestCollectionsPage_FilterAndSort(t *testing.T) {
 	b := seedImage(t, srv, "b.png", 11, 11)
 	c := seedImage(t, srv, "c.png", 12, 12)
 
-	mustSetHome(t, srv.db(), a, "Zebra", nil)
-	mustAddCollection(t, srv.db(), b, "Zebra", nil)
-	mustSetHome(t, srv.db(), c, "Apple", nil)
+	mustSetHome(t, srv.Db(), a, "Zebra", nil)
+	mustAddCollection(t, srv.Db(), b, "Zebra", nil)
+	mustSetHome(t, srv.Db(), c, "Apple", nil)
 
 	get := func(q string) string {
 		w := do(srv, "GET", "/collections"+q)
@@ -98,9 +100,9 @@ func TestCollectionsPage_FilterAndSort(t *testing.T) {
 func TestCollectionsPage_PaginationEscapesTheFilter(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "a.png", 10, 10)
-	mustSetHome(t, srv.db(), a, "Q&A #00", nil)
-	for i := 1; i <= collectionsPerPage; i++ {
-		mustAddCollection(t, srv.db(), a, fmt.Sprintf("Q&A #%02d", i), nil)
+	mustSetHome(t, srv.Db(), a, "Q&A #00", nil)
+	for i := 1; i <= web.CollectionsPerPage; i++ {
+		mustAddCollection(t, srv.Db(), a, fmt.Sprintf("Q&A #%02d", i), nil)
 	}
 
 	w := do(srv, "GET", "/collections?q="+url.QueryEscape("Q&A #"))
@@ -125,7 +127,7 @@ func TestCollectionsPage_Empty(t *testing.T) {
 
 func TestCollectionsPage_HonorsCeiling(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	mixedSafe := seedImage(t, srv, "mixed_safe.png", 10, 10)
 	mixedExpl := seedImage(t, srv, "mixed_expl.png", 11, 11)
@@ -137,9 +139,9 @@ func TestCollectionsPage_HonorsCeiling(t *testing.T) {
 	tag(mixedExpl, "explicit")
 	tag(spicy, "explicit")
 	for _, id := range []int64{mixedSafe, mixedExpl} {
-		mustSetHome(t, srv.db(), id, "Mixed", nil)
+		mustSetHome(t, srv.Db(), id, "Mixed", nil)
 	}
-	mustSetHome(t, srv.db(), spicy, "Spicy", nil)
+	mustSetHome(t, srv.Db(), spicy, "Spicy", nil)
 	cx.InvalidateCaches()
 
 	get := func(ceiling string) string {
@@ -173,17 +175,25 @@ func TestRenameCollection_PlainAndCase(t *testing.T) {
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 11, 11)
 	ord := 3
-	mustSetHome(t, srv.db(), a, "Old", &ord)
-	mustAddCollection(t, srv.db(), b, "Old", nil)
+	mustSetHome(t, srv.Db(), a, "Old", &ord)
+	mustCode(t, postForm(t, srv, "/internal/batch-collection", url.Values{
+		"scope": {"selection"}, "ids": {strconv.FormatInt(b, 10)}, "collection": {"Old"}}), http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+	if countRows(t, srv.Db(), "collections WHERE id = 1 AND name = 'Old'") != 1 {
+		t.Fatal("Old has no row of its own")
+	}
 
 	w := postForm(t, srv, "/collections/rename", url.Values{"prev": {"Old"}, "name": {"New"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
+	if countRows(t, srv.Db(), "collections WHERE id = 1 AND name = 'New'") != 1 {
+		t.Error("the rename did not keep the id")
+	}
 
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Old"); len(ids) != 0 {
+	if ids, _ := collections.CollectionMemberIDs(srv.Db(), "Old"); len(ids) != 0 {
 		t.Errorf("Old should have no members after rename, got %v", ids)
 	}
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "New"); len(ids) != 2 {
+	if ids, _ := collections.CollectionMemberIDs(srv.Db(), "New"); len(ids) != 2 {
 		t.Errorf("New should have 2 members, got %v", ids)
 	}
 	if s, o := collectionMirror(t, srv, a); s != "New" || !o.Valid || o.Int64 != 3 {
@@ -196,7 +206,7 @@ func TestRenameCollection_PlainAndCase(t *testing.T) {
 	w = postForm(t, srv, "/collections/rename", url.Values{"prev": {"New"}, "name": {"new"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "new"); len(ids) != 2 {
+	if ids, _ := collections.CollectionMemberIDs(srv.Db(), "new"); len(ids) != 2 {
 		t.Errorf("case rename: collection should still have 2 members, got %v", ids)
 	}
 	if names := membershipNames(t, srv, a); len(names) != 1 || names[0] != "new" {
@@ -210,18 +220,18 @@ func TestRenameCollection_MergesIntoExisting(t *testing.T) {
 	b := seedImage(t, srv, "b.png", 11, 11)
 	src, dst := 1, 5
 
-	mustSetHome(t, srv.db(), a, "Src", &src)
-	mustAddCollection(t, srv.db(), a, "Dst", &dst)
-	mustSetHome(t, srv.db(), b, "Src", nil)
+	mustSetHome(t, srv.Db(), a, "Src", &src)
+	mustAddCollection(t, srv.Db(), a, "Dst", &dst)
+	mustSetHome(t, srv.Db(), b, "Src", nil)
 
 	w := postForm(t, srv, "/collections/rename", url.Values{"prev": {"Src"}, "name": {"Dst"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Src"); len(ids) != 0 {
+	if ids, _ := collections.CollectionMemberIDs(srv.Db(), "Src"); len(ids) != 0 {
 		t.Errorf("Src should be gone after merge, got %v", ids)
 	}
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Dst"); len(ids) != 2 {
+	if ids, _ := collections.CollectionMemberIDs(srv.Db(), "Dst"); len(ids) != 2 {
 		t.Errorf("Dst should hold both images, got %v", ids)
 	}
 
@@ -241,7 +251,7 @@ func TestRenameCollection_MergeOntoACaseVariantKeepsTheTargetsSpelling(t *testin
 	var ids []int64
 	for i, label := range []string{"Src", "Src", "Dst Set", "Dst Set"} {
 		id := seedImage(t, srv, fmt.Sprintf("m%d.png", i), 10+i, 10+i)
-		mustSetHome(t, srv.db(), id, label, nil)
+		mustSetHome(t, srv.Db(), id, label, nil)
 		ids = append(ids, id)
 	}
 
@@ -265,12 +275,12 @@ func TestRenameCollection_MergeAppendsPositions(t *testing.T) {
 	var srcIDs, dstIDs []int64
 	for i := 1; i <= 3; i++ {
 		id := seedImage(t, srv, fmt.Sprintf("src%d.png", i), 10+i, 10+i)
-		mustSetHome(t, srv.db(), id, "Src", pos(i))
+		mustSetHome(t, srv.Db(), id, "Src", pos(i))
 		srcIDs = append(srcIDs, id)
 	}
 	for i := 1; i <= 2; i++ {
 		id := seedImage(t, srv, fmt.Sprintf("dst%d.png", i), 20+i, 20+i)
-		mustSetHome(t, srv.db(), id, "Dst", pos(i))
+		mustSetHome(t, srv.Db(), id, "Dst", pos(i))
 		dstIDs = append(dstIDs, id)
 	}
 
@@ -281,7 +291,7 @@ func TestRenameCollection_MergeAppendsPositions(t *testing.T) {
 	position := func(id int64) int {
 		t.Helper()
 		var p sql.NullInt64
-		if err := srv.db().Read.QueryRow(
+		if err := srv.Db().Read.QueryRow(
 			`SELECT position FROM image_collections WHERE image_id = ? AND name = 'Dst'`, id,
 		).Scan(&p); err != nil {
 			t.Fatalf("position for %d: %v", id, err)
@@ -310,23 +320,23 @@ func TestRenameCollection_MergeAppendsPositions(t *testing.T) {
 func TestDissolveCollection_ACancelledDissolveKeepsTheFindRelationsFlag(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "a.png", 10, 10)
-	mustSetHome(t, srv.db(), a, "Gone", nil)
-	if err := gallery.SetCollectionFindRelations(srv.db(), "Gone", true); err != nil {
+	mustSetHome(t, srv.Db(), a, "Gone", nil)
+	if err := collections.SetCollectionFindRelations(srv.Db(), "Gone", true); err != nil {
 		t.Fatal(err)
 	}
-	flagged := func() bool { return countRows(t, srv.db(), "collection_find_relations WHERE name = 'Gone'") == 1 }
+	flagged := func() bool { return countRows(t, srv.Db(), "collection_find_relations WHERE name = 'Gone'") == 1 }
 
-	mustExec(t, srv.db().Write, `CREATE TRIGGER refuse_removal BEFORE DELETE ON image_collections BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+	mustExec(t, srv.Db().Write, `CREATE TRIGGER refuse_removal BEFORE DELETE ON image_collections BEGIN SELECT RAISE(ABORT, 'refused'); END`)
 	mustCode(t, postForm(t, srv, "/collections/dissolve", url.Values{"collection": {"Gone"}}), http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 	if !flagged() {
 		t.Error("a failed dissolve cleared the find-relations flag")
 	}
-	mustExec(t, srv.db().Write, `DROP TRIGGER refuse_removal`)
+	mustExec(t, srv.Db().Write, `DROP TRIGGER refuse_removal`)
 
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
-	srv.jobs.Cancel()
-	srv.runBatchCollection([]int64{a}, "Gone", "remove", true)
+	mustStartJob(t, srv.Jobs, jobs.JobTypeTag)
+	srv.Jobs.Cancel()
+	srv.RunDissolveCollection([]int64{a}, "Gone")
 	if !flagged() {
 		t.Error("a cancelled dissolve cleared the find-relations flag")
 	}
@@ -341,17 +351,17 @@ func TestDissolveCollection_ACancelledDissolveKeepsTheFindRelationsFlag(t *testi
 func TestRenameCollection_ACancelledRenameKeepsTheFindRelationsFlag(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "a.png", 10, 10)
-	mustSetHome(t, srv.db(), a, "Old", nil)
-	if err := gallery.SetCollectionFindRelations(srv.db(), "Old", true); err != nil {
+	mustSetHome(t, srv.Db(), a, "Old", nil)
+	if err := collections.SetCollectionFindRelations(srv.Db(), "Old", true); err != nil {
 		t.Fatal(err)
 	}
 	flagged := func(name string) bool {
-		return countRows(t, srv.db(), "collection_find_relations WHERE name = ?", name) == 1
+		return countRows(t, srv.Db(), "collection_find_relations WHERE name = ?", name) == 1
 	}
 
-	mustStartJob(t, srv.jobs, models.JobTypeTag)
-	srv.jobs.Cancel()
-	srv.runRenameCollection([]int64{a}, "Old", "New")
+	mustStartJob(t, srv.Jobs, jobs.JobTypeTag)
+	srv.Jobs.Cancel()
+	srv.RunRenameCollection([]int64{a}, "Old", "New")
 	if !flagged("Old") || flagged("New") {
 		t.Error("a cancelled rename moved the find-relations flag")
 	}
@@ -368,21 +378,21 @@ func TestDissolveCollection_DropsLabelKeepsImages(t *testing.T) {
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 11, 11)
 
-	c, _ := mustExec(t, srv.db().Write,
+	c, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO images (canonical_path, file_type, file_size, sha256, is_missing, ingested_at)
 		 VALUES ('/gone/c.png', 'png', 10, 'sha_missing_c', 1, datetime('now'))`).LastInsertId()
 
 	pos := 2
-	mustSetHome(t, srv.db(), a, "Gone", nil)
-	mustAddCollection(t, srv.db(), a, "Keep", &pos)
-	mustSetHome(t, srv.db(), b, "Gone", nil)
-	mustAddCollection(t, srv.db(), c, "Gone", nil)
+	mustSetHome(t, srv.Db(), a, "Gone", nil)
+	mustAddCollection(t, srv.Db(), a, "Keep", &pos)
+	mustSetHome(t, srv.Db(), b, "Gone", nil)
+	mustAddCollection(t, srv.Db(), c, "Gone", nil)
 
 	w := postForm(t, srv, "/collections/dissolve", url.Values{"collection": {"Gone"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	if ids, _ := gallery.CollectionMemberIDs(srv.db(), "Gone"); len(ids) != 0 {
+	if ids, _ := collections.CollectionMemberIDs(srv.Db(), "Gone"); len(ids) != 0 {
 		t.Errorf("Gone should have no members after dissolve, got %v", ids)
 	}
 
@@ -400,7 +410,7 @@ func TestDissolveCollection_DropsLabelKeepsImages(t *testing.T) {
 		t.Errorf("c mirror = %q, want empty", s)
 	}
 	for _, id := range []int64{a, b, c} {
-		n := countRows(t, srv.db(), "images WHERE id = ?", id)
+		n := countRows(t, srv.Db(), "images WHERE id = ?", id)
 		if n != 1 {
 			t.Errorf("image %d should still exist after dissolve", id)
 		}
@@ -411,8 +421,8 @@ func TestReorderCollection_KeepsCeilingHiddenPositions(t *testing.T) {
 	srv := newTestServer(t)
 	safe, explicit := seedRatedPair(t, srv)
 	one, two := 1, 2
-	mustAddCollection(t, srv.db(), safe, "Ceil", &one)
-	mustAddCollection(t, srv.db(), explicit, "Ceil", &two)
+	mustAddCollection(t, srv.Db(), safe, "Ceil", &one)
+	mustAddCollection(t, srv.Db(), explicit, "Ceil", &two)
 
 	w := postCeilingRequest(t, srv, "/collections/order", url.Values{
 		"collection": {"Ceil"},
@@ -427,7 +437,7 @@ func TestReorderCollection_KeepsCeilingHiddenPositions(t *testing.T) {
 	position := func(id int64) sql.NullInt64 {
 		t.Helper()
 		var p sql.NullInt64
-		if err := srv.db().Read.QueryRow(
+		if err := srv.Db().Read.QueryRow(
 			`SELECT position FROM image_collections WHERE image_id = ? AND name = 'Ceil'`, id,
 		).Scan(&p); err != nil {
 			t.Fatalf("position for %d: %v", id, err)
@@ -446,10 +456,10 @@ func TestReorderCollection_KeepsCeilingHiddenPositions(t *testing.T) {
 
 func TestCollectionOrderDialogCapsTheLimit(t *testing.T) {
 	srv := newTestServer(t)
-	mustExec(t, srv.db().Write, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5001)
+	mustExec(t, srv.Db().Write, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5001)
 		INSERT INTO images (canonical_path, file_type, file_size, sha256, ingested_at)
 		SELECT 'c' || i || '.png', 'png', 1, 'sha-c' || i, datetime('now') FROM n`)
-	mustExec(t, srv.db().Write, `INSERT INTO image_collections (image_id, name) SELECT id, 'Big' FROM images`)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name) SELECT id, 'Big' FROM images`)
 
 	w := do(srv, "GET", "/collections/order?name=Big&limit=9223372036854775807", [2]string{"HX-Request", "true"})
 

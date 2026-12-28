@@ -1,0 +1,19 @@
+{{define "schedule_table"}}<div id="schedule-table"{{if .OOB}} hx-swap-oob="true"{{end}}>
+{{template "slot/schedule_steps_head" .}}
+<table class="data-table stack-table schedule-steps">
+  <thead><tr><th>Step</th>{{if .Galleries}}<th class="sc-g sc-all">All galleries</th>{{range .Galleries}}<th class="sc-g">{{.}}</th>{{end}}{{end}}</tr></thead>
+  <tbody>
+    {{range $row := .Rows}}
+    <tr{{if $row.Options}} class="sc-has-opts"{{end}}>
+      <td class="stack-head sc-step"><label class="{{$row.Accent}}{{if $row.Why}} label-off{{end}}"{{with $row.Why}} title="{{.}}"{{end}}><input type="checkbox" name="{{$row.Action}}"{{if $row.On}} checked{{end}}> {{$row.Label}}{{with $row.Plugin}}<span class="plugin-by">{{.}}</span>{{end}}</label>{{with $row.Hint}} <span class="field-hint">{{.}}</span>{{end}}{{if $row.PluginStep}}<input type="hidden" name="plugin_step" value="{{$row.Action}}">{{end}}</td>
+      {{if $.Galleries}}
+      <td class="sc-g sc-all{{if not $row.On}} scope-off{{end}}" data-scope-col="{{$row.Action}}"><input type="hidden" name="scope_action" value="{{$row.Action}}"><label><input type="checkbox" name="every_{{$row.Action}}" value="on" data-scope-every="{{$row.Action}}" aria-label="{{$row.Label}}: all galleries"{{if $row.Every}} checked{{end}}><span class="sc-gname">All galleries</span></label></td>
+      {{range $g := $.Galleries}}{{$idle := index $row.Idle $g}}<td class="sc-g{{if not $row.On}} scope-off{{end}}{{if $idle}} scope-idle{{end}}" data-scope-col="{{$row.Action}}"{{template "slot/schedule_idle" $idle}}><label><input type="checkbox" name="on_{{$row.Action}}" value="{{$g}}" aria-label="{{$row.Label}}: {{$g}}"{{if $row.Every}} checked disabled{{else if index $row.Picked $g}} checked{{end}}><span class="sc-gname">{{$g}}</span></label></td>
+      {{end}}
+      {{end}}
+    </tr>
+{{template "slot/schedule_steps_extra" (dict "Row" $row "Autotag" $.Autotag "Span" $.Span)}}
+    {{end}}
+  </tbody>
+</table>
+</div>{{end}}

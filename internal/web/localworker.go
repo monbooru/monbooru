@@ -8,14 +8,15 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 )
 
 // The supervisor's key for the local worker: the colon keeps it apart
@@ -56,6 +57,9 @@ func newLocalWorker() *localWorker {
 	if os.Getenv("MONBOORU_TAGGER_BACKEND") != "" {
 		logx.Warnf("MONBOORU_TAGGER_BACKEND is no longer read: the tagger runs on a monworker")
 	}
+	if os.Getenv("MONBOORU_TAGGER_DIRECTML_DEVICE_ID") != "" {
+		logx.Warnf("MONBOORU_TAGGER_DIRECTML_DEVICE_ID is no longer read: MONBOORU_TAGGER_WEBGPU_DEVICE_ID picks the card, numbered its own way")
+	}
 	w := &localWorker{path: findLocalWorker(), token: rand.Text()}
 	if l, err := net.Listen("tcp", "127.0.0.1:0"); err == nil {
 		w.addr = l.Addr().String()
@@ -91,10 +95,16 @@ func (w *localWorker) envFor(cfg *config.Config) []string {
 	if level != "" {
 		env = append(env, "MONWORKER_LOG="+level)
 	}
-	if v := os.Getenv("MONBOORU_TAGGER_DIRECTML_DEVICE_ID"); v != "" {
-		env = append(env, "MONWORKER_DIRECTML_DEVICE_ID="+v)
+	if v := os.Getenv("MONBOORU_TAGGER_WEBGPU_DEVICE_ID"); v != "" {
+		env = append(env, "MONWORKER_WEBGPU_DEVICE_ID="+v)
 	}
 	return env
+}
+
+// A MONWORKER_ variable set for a standalone worker on this machine would
+// have the one monbooru runs offer itself to a monbooru.
+func inheritedEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(strings.ToUpper(kv), "MONWORKER_") })
 }
 
 func (w *localWorker) apply(sup *plugins.Supervisor, cfg *config.Config) bool {
@@ -126,7 +136,7 @@ func (w *localWorker) apply(sup *plugins.Supervisor, cfg *config.Config) bool {
 }
 
 func (w *localWorker) start(sup *plugins.Supervisor) {
-	sup.Start(plugins.Launch{Name: localWorkerName, Command: w.path, Dir: w.dir, Env: w.env, Label: "local worker"})
+	sup.Start(plugins.Launch{Name: localWorkerName, Command: w.path, Dir: w.dir, Base: inheritedEnv(), Env: w.env, Label: "local worker"})
 	// The pool's first look then finds it up rather than marking it down.
 	listening(w.addr, 3*time.Second)
 }

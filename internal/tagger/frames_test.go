@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 var (

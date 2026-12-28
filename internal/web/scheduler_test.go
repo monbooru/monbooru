@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monbooru/internal/searchkeys"
 )
 
 func seedImage(t *testing.T, srv *Server, name string, w, h int) int64 {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	if cx == nil {
 		t.Fatal("no active gallery")
 	}
@@ -42,7 +44,7 @@ func TestScheduledRemoveOrphans_RemovesStrayFiles(t *testing.T) {
 
 	id := seedImage(t, srv, "keeper.png", 10, 10)
 
-	cx := srv.active()
+	cx := srv.Active()
 
 	orphanJpg := filepath.Join(cx.ThumbnailsPath, "999999.jpg")
 	orphanHover := filepath.Join(cx.ThumbnailsPath, "999999_hover.webp")
@@ -53,7 +55,7 @@ func TestScheduledRemoveOrphans_RemovesStrayFiles(t *testing.T) {
 	bystander := filepath.Join(cx.ThumbnailsPath, "note.txt")
 	mustWriteFile(t, bystander, []byte("keep me"), 0o644)
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
 	if _, err := os.Stat(orphanJpg); !os.IsNotExist(err) {
 		t.Error("orphan .jpg should have been removed")
@@ -64,7 +66,7 @@ func TestScheduledRemoveOrphans_RemovesStrayFiles(t *testing.T) {
 	if _, err := os.Stat(bystander); err != nil {
 		t.Error("bystander file (not matching the pattern) should be kept")
 	}
-	thumb := filepath.Join(cx.ThumbnailsPath, gallery.ThumbnailPath(cx.ThumbnailsPath, id)[len(cx.ThumbnailsPath)+1:])
+	thumb := filepath.Join(cx.ThumbnailsPath, picture.ThumbnailPath(cx.ThumbnailsPath, id)[len(cx.ThumbnailsPath)+1:])
 	if _, err := os.Stat(thumb); err != nil {
 		t.Errorf("real thumbnail should survive sweep: %v", err)
 	}
@@ -75,14 +77,14 @@ func TestScheduledRemoveOrphans_ReportsViaJobManager(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
 	srv.cfgMu.Unlock()
-	cx := srv.active()
+	cx := srv.Active()
 
 	orphanJpg := filepath.Join(cx.ThumbnailsPath, "424242.jpg")
 	mustWriteFile(t, orphanJpg, []byte("orphan"), 0o644)
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
-	state := srv.jobs.Get()
+	state := srv.Jobs.Get()
 	if state == nil {
 		t.Fatal("expected a job state after the orphan sweep")
 	}
@@ -100,12 +102,12 @@ func TestScheduledSync_IngestsNewFiles(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", SyncGallery: true}
 	srv.cfgMu.Unlock()
-	cx := srv.active()
+	cx := srv.Active()
 
 	path := filepath.Join(cx.GalleryPath, "dropped.png")
 	mustWriteFile(t, path, makePNGBytes(t, 10, 10, 0, 0, 0), 0o644)
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
 	count := countRows(t, cx.DB, "images WHERE canonical_path = ?", path)
 	if count != 1 {
@@ -119,11 +121,11 @@ func TestScheduleStatus_RecordsLastRun(t *testing.T) {
 	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
 	srv.cfgMu.Unlock()
 
-	if got := srv.sched.Status(); !got.LastRun.IsZero() {
+	if got := srv.Sched.Status(); !got.LastRun.IsZero() {
 		t.Fatalf("fresh server: LastRun should be zero, got %v", got.LastRun)
 	}
-	srv.sched.RunNow()
-	got := srv.sched.Status()
+	srv.Sched.RunNow()
+	got := srv.Sched.Status()
 	if got.LastRun.IsZero() {
 		t.Error("after a run: LastRun should be populated")
 	}
@@ -143,14 +145,14 @@ func TestScheduledRun_SkipsWhenJobRunning(t *testing.T) {
 	}
 	srv.cfgMu.Unlock()
 
-	mustStartJob(t, srv.jobs, "sync")
-	defer srv.jobs.Complete("test")
+	mustStartJob(t, srv.Jobs, "sync")
+	defer srv.Jobs.Complete("test")
 
-	cx := srv.active()
+	cx := srv.Active()
 	orphan := filepath.Join(cx.ThumbnailsPath, "77777.jpg")
 	mustWriteFile(t, orphan, []byte("x"), 0o644)
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
 	if _, err := os.Stat(orphan); err != nil {
 		t.Errorf("orphan should still exist when scheduler declines: %v", err)
@@ -167,16 +169,16 @@ func TestScheduledRun_CancelAbortsRemainingPhases(t *testing.T) {
 	}
 	srv.cfgMu.Unlock()
 
-	cx := srv.active()
+	cx := srv.Active()
 	orphan := filepath.Join(cx.ThumbnailsPath, "55555.jpg")
 	mustMkdirAll(t, cx.ThumbnailsPath, 0o755)
 	mustWriteFile(t, orphan, []byte("orphan"), 0o644)
 
-	r, err := srv.jobs.Reserve()
+	r, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.jobs.Cancel()
+	srv.Jobs.Cancel()
 	defer r.Release()
 
 	if !r.Cancelled() {
@@ -198,7 +200,7 @@ func TestScheduledRun_ExecutesEnabledPhases(t *testing.T) {
 	}
 	srv.cfgMu.Unlock()
 
-	cx := srv.active()
+	cx := srv.Active()
 
 	syncPath := filepath.Join(cx.GalleryPath, "phase_sync.png")
 	mustWriteFile(t, syncPath, makePNGBytes(t, 10, 10, 0, 0, 0), 0o644)
@@ -207,7 +209,7 @@ func TestScheduledRun_ExecutesEnabledPhases(t *testing.T) {
 	mustMkdirAll(t, cx.ThumbnailsPath, 0o755)
 	mustWriteFile(t, orphan, []byte("zz"), 0o644)
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
 	count := countRows(t, cx.DB, "images WHERE canonical_path = ?", syncPath)
 	if count != 1 {
@@ -225,15 +227,15 @@ func TestScheduledRunTakesEachActionToItsGalleries(t *testing.T) {
 	srv.cfg.Schedule = config.ScheduleConfig{
 		Time: "01:00", SyncGallery: true, RemoveOrphans: true,
 		Galleries: map[string][]string{
-			config.ActionSyncGallery:   {"default"},
-			config.ActionRemoveOrphans: {"photos"},
+			schedule.ActionSyncGallery:   {"default"},
+			schedule.ActionRemoveOrphans: {"photos"},
 		},
 	}
 	srv.cfgMu.Unlock()
 
 	dropped, orphans := map[string]string{}, map[string]string{}
 	for _, name := range []string{"default", "photos"} {
-		cx := srv.get(name)
+		cx := srv.Get(name)
 		dropped[name] = filepath.Join(cx.GalleryPath, "dropped.png")
 		mustWriteFile(t, dropped[name], makePNGBytes(t, 10, 10, 0, 0, 0), 0o644)
 		orphans[name] = filepath.Join(cx.ThumbnailsPath, "424242.jpg")
@@ -241,10 +243,10 @@ func TestScheduledRunTakesEachActionToItsGalleries(t *testing.T) {
 		mustWriteFile(t, orphans[name], []byte("orphan"), 0o644)
 	}
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
 	for name, synced := range map[string]bool{"default": true, "photos": false} {
-		n := countRows(t, srv.get(name).DB, "images WHERE canonical_path = ?", dropped[name])
+		n := countRows(t, srv.Get(name).DB, "images WHERE canonical_path = ?", dropped[name])
 		if (n == 1) != synced {
 			t.Errorf("%s: %d row(s) for the dropped file, want synced = %v", name, n, synced)
 		}
@@ -262,17 +264,17 @@ func TestScheduledRun_ReleasesTheLaneAndRecordsTheRun(t *testing.T) {
 	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
 	srv.cfgMu.Unlock()
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
-	if srv.jobs.IsRunning() {
+	if srv.Jobs.IsRunning() {
 		t.Error("the run kept the job lane")
 	}
-	if err := srv.jobs.Start("sync"); err != nil {
+	if err := srv.Jobs.Start("sync"); err != nil {
 		t.Errorf("a job after the run was refused: %v", err)
 	} else {
-		srv.jobs.Complete("done")
+		srv.Jobs.Complete("done")
 	}
-	if st := srv.sched.Status(); st.LastInfo != "OK" || st.LastRun.IsZero() {
+	if st := srv.Sched.Status(); st.LastInfo != "OK" || st.LastRun.IsZero() {
 		t.Errorf("recorded run = %q at %v, want OK", st.LastInfo, st.LastRun)
 	}
 }
@@ -284,22 +286,22 @@ func TestScheduledRun_AFailedPhaseLeavesTheRestToRun(t *testing.T) {
 	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
 	srv.cfgMu.Unlock()
 
-	broken := srv.get("default").ThumbnailsPath
+	broken := srv.Get("default").ThumbnailsPath
 	if err := os.RemoveAll(broken); err != nil {
 		t.Fatal(err)
 	}
 	mustWriteFile(t, broken, []byte("not a folder"), 0o644)
-	photos := srv.get("photos")
+	photos := srv.Get("photos")
 	orphan := filepath.Join(photos.ThumbnailsPath, "424242.jpg")
 	mustMkdirAll(t, photos.ThumbnailsPath, 0o755)
 	mustWriteFile(t, orphan, []byte("orphan"), 0o644)
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Error("the gallery after the failed one was not swept")
 	}
-	if info := srv.sched.Status().LastInfo; !strings.Contains(info, "remove-orphans default: read thumbnails dir") {
+	if info := srv.Sched.Status().LastInfo; !strings.Contains(info, "remove-orphans default: read thumbnails dir") {
 		t.Errorf("recorded run = %q, want the failed phase named", info)
 	}
 }
@@ -309,19 +311,19 @@ func TestScheduledRun_FindPairsQueuesANearDuplicate(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", FindRelationPairs: true}
 	srv.cfgMu.Unlock()
-	cx := srv.active()
+	cx := srv.Active()
 	a := seedImage(t, srv, "pair_a.png", 10, 10)
 	b := seedImage(t, srv, "pair_b.png", 12, 12)
 	mustExec(t, cx.DB.Write, `UPDATE images SET phash = 0 WHERE id = ?`, a)
 	mustExec(t, cx.DB.Write, `UPDATE images SET phash = 1 WHERE id = ?`, b)
-	cx.Source().Tree.Reset()
+	cx.Source().Ext.(searchkeys.AppExt).Tree.Reset()
 
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 
 	if n := countRows(t, cx.DB, "potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?", min(a, b), max(a, b)); n != 1 {
 		t.Errorf("queued pairs for the two images = %d, want 1", n)
 	}
-	if info := srv.sched.Status().LastInfo; info != "OK" {
+	if info := srv.Sched.Status().LastInfo; info != "OK" {
 		t.Errorf("recorded run = %q, want OK", info)
 	}
 }
@@ -329,10 +331,7 @@ func TestScheduledRun_FindPairsQueuesANearDuplicate(t *testing.T) {
 func TestScheduleStatusShowsThePersistedLastRun(t *testing.T) {
 	srv := newTestServer(t)
 	at := time.Date(2026, 9, 20, 3, 17, 0, 0, time.UTC)
-	mustWriteFile(t, filepath.Join(filepath.Dir(srv.configPath), "state.toml"), []byte("last_scheduled_run = "+at.Format(time.RFC3339)+"\n"), 0o644)
-	var buf strings.Builder
-	if err := srv.tmpl.ExecuteTemplate(&buf, "partials/schedule_status.html", map[string]any{"Status": srv.sched.Status()}); err != nil {
-		t.Fatal(err)
-	}
-	wantIn(t, buf.String(), "Last run: "+at.Local().Format("2006-01-02 15:04:05")+".")
+	mustWriteFile(t, filepath.Join(filepath.Dir(srv.ConfigPath), "state.toml"), []byte("last_scheduled_run = "+at.Format(time.RFC3339)+"\n"), 0o644)
+	html := srv.RenderHTML("partials/schedule_status.html", map[string]any{"Status": srv.schedSteps.Status()})
+	wantIn(t, string(html), "Last run: "+at.Local().Format("2006-01-02 15:04:05")+".")
 }

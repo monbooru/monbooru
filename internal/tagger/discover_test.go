@@ -2,9 +2,11 @@ package tagger
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestDiscoverTaggers_OneListOfWhatWorkersHoldAndTheConfigNames(t *testing.T) {
@@ -52,6 +54,55 @@ func TestDiscoverTaggers_AModelItsWorkerCannotRun(t *testing.T) {
 	CurrentPool().Refresh(context.Background())
 	if s := statusOf(t, "wd"); s.Available || s.Missing || s.Reason != "the workers that hold it are off" {
 		t.Errorf("wd with its worker down = %+v", s)
+	}
+}
+
+func TestDiscoverTaggers_ACopyThatFailedItsCheckIsNotUsable(t *testing.T) {
+	useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("a")})
+	CurrentPool().SetFailing("fake", "wd", "the model does not load")
+	if s := statusOf(t, "wd"); s.Available || s.Reason != "its check failed: the model does not load" {
+		t.Errorf("wd with a failing copy = %+v", s)
+	}
+	cfg := &config.Config{Tagger: config.TaggerConfig{Taggers: []config.TaggerInstance{{Name: "wd", Enabled: true}}}}
+	if IsAvailable(cfg) {
+		t.Error("available with its only copy failing")
+	}
+	CurrentPool().SetFailing("fake", "wd", "")
+	if s := statusOf(t, "wd"); !s.Available {
+		t.Errorf("wd once its check passed = %+v", s)
+	}
+}
+
+func TestDiscoverTaggers_OnlyATaggersModelIsOne(t *testing.T) {
+	f := useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("a")}, fakeModel{name: "old", labels: labelsOf("a")}, fakeModel{name: "realesrgan-x4"})
+	f.Mu.Lock()
+	f.Models[1].Kind, f.Models[2].Kind = "", "upscaler"
+	f.Catalog = []worker.CatalogEntry{{Name: "wd"}, {Name: "realesrgan-x4", Kind: "upscaler", Scale: 4}, {Name: "joytag", Kind: "tagger"}}
+	f.Mu.Unlock()
+	CurrentPool().Refresh(context.Background())
+	var names []string
+	for _, s := range DiscoverTaggers(&config.Config{}) {
+		names = append(names, s.Name)
+		if !s.Enabled {
+			t.Errorf("%s is not seeded enabled", s.Name)
+		}
+	}
+	if !slices.Equal(names, []string{"wd", "old"}) {
+		t.Errorf("taggers = %v, want wd and the model without a kind", names)
+	}
+	w := CurrentPool().Workers()[0]
+	if len(w.Others) != 1 || w.Others[0].Name != "realesrgan-x4" {
+		t.Errorf("others = %+v, want the upscaler", w.Others)
+	}
+	names = nil
+	for _, e := range LoadCatalog() {
+		names = append(names, e.Name)
+	}
+	if !slices.Equal(names, []string{"wd", "joytag"}) {
+		t.Errorf("taggers offered = %v, want no upscaler", names)
+	}
+	if all := CurrentPool().WorkerCatalog("fake"); len(all) != 3 {
+		t.Errorf("the worker's own catalog = %+v, want all three", all)
 	}
 }
 

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -12,20 +13,39 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 func rulesStub(t *testing.T, body string) *httptest.Server {
 	t.Helper()
+	return rulesStubAt(t, "v-stub", body)
+}
+
+func rulesStubAt(t *testing.T, version, body string) *httptest.Server {
+	t.Helper()
+	return rulesStubWith(t, version, body, "")
+}
+
+func rulesStubWith(t *testing.T, version, body, taggerRules string) *httptest.Server {
+	t.Helper()
 	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
-			_, _ = w.Write([]byte(`{"version":"v-stub"}`))
+			_, _ = w.Write([]byte(`{"version":"` + version + `"}`))
+		case "/api/v1/rules/taggers":
+			if taggerRules == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = w.Write([]byte(taggerRules))
 		case "/api/v1/rules":
 			var asked struct {
 				Names []struct{ Tag, Category string } `json:"names"`
@@ -61,7 +81,7 @@ func TestTagRulesPanel_DrawsEveryLane(t *testing.T) {
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
 	srv.cfg.Server.MonloaderURL = stub.URL
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 	text := mustTag(t, cx.TagSvc, "text", cx.GeneralCategoryID)
 	if _, err := cx.TagSvc.AddImplication(tag.ID, text.ID); err != nil {
@@ -99,14 +119,14 @@ func TestTagRulesPanel_DrawsEveryLane(t *testing.T) {
 	} {
 		wantIn(t, body, want)
 	}
-	shared := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(stub.URL) + `/settings#rules" target="_blank" rel="noopener"><rect x="` + fmt.Sprint(tpColumns(true, 0).x3) + `" y="[0-9.]+" width="` + fmt.Sprint(tp3W) + `" height="62"`)
+	shared := regexp.MustCompile(`<a href="` + regexp.QuoteMeta(stub.URL) + `/settings#rules" target="_blank" rel="noopener"><rect x="[0-9.]+" y="[0-9.]+" width="` + fmt.Sprint(tp3W) + `" height="62"`)
 	if !shared.MatchString(body) {
 		t.Error("the step-3 box two lanes share does not open monloader's Rules")
 	}
 	wantIn(t, body, `<a href="#tag-aliases" onclick="document.getElementById('alias-add-input').focus();return false"><text`)
 	wantIn(t, body, `<a href="#tag-implied-by" onclick="document.getElementById('implied-by-add-input').focus();return false"><text`)
 	wantNotIn(t, body, ">konachan<")
-	wantNotIn(t, body, "Configure → mappings")
+	wantNotIn(t, body, "Configure → rules")
 }
 
 func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
@@ -121,7 +141,7 @@ func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
 	srv.cfg.Server.MonloaderURL = stub.URL
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
@@ -146,7 +166,7 @@ func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
 	srv.cfg.Monloader.APIURL = alone.URL
 	srv.cfg.Server.MonloaderURL = alone.URL
 	body = do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
-	for _, want := range []string{">gelbooru<", ">danbooru<", ">wm, wm_text<", ">wm_text<", "> → here<", "site=danbooru&amp;tab=mapping&amp;q=watermark"} {
+	for _, want := range []string{">gelbooru<", ">danbooru<", ">wm, wm_text<", ">wm_text<", "> → here<", "site=danbooru&amp;tab=mapping&amp;q=wm\""} {
 		wantIn(t, body, want)
 	}
 	for _, gone := range []string{">all sites<", "site=gelbooru", "site=ptr"} {
@@ -158,7 +178,7 @@ var hxRules = [2]string{"HX-Request", "true"}
 
 func TestTagRulesPanel_RedirectsAPlainGetAndRefusesAStalePage(t *testing.T) {
 	srv := newTestServer(t)
-	tag := mustTag(t, srv.active().TagSvc, "plain_get", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.Active().TagSvc, "plain_get", srv.Active().GeneralCategoryID)
 	w := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID))
 	mustCode(t, w, http.StatusSeeOther)
 	if loc := w.Header().Get("Location"); loc != fmt.Sprintf("/tags/%d#tag-path", tag.ID) {
@@ -170,7 +190,7 @@ func TestTagRulesPanel_RedirectsAPlainGetAndRefusesAStalePage(t *testing.T) {
 
 func TestTagRulesPanel_UnpairedAndRejectedAndAlias(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 	alias, err := cx.TagSvc.CreateAlias("wm", cx.GeneralCategoryID, tag.ID)
 	if err != nil {
@@ -222,7 +242,7 @@ func TestTagRulesPanel_NamesAMonloaderTooOldForRules(t *testing.T) {
 	pairPeer(srv, "monloader")
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
-	tag := mustTag(t, srv.active().TagSvc, "old_peer", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.Active().TagSvc, "old_peer", srv.Active().GeneralCategoryID)
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 	wantIn(t, body, "monloader too old")
@@ -238,15 +258,15 @@ func TestTagRulesPanel_NamesWhyAPairedMonloaderDrawsNoSiteLanes(t *testing.T) {
 		badge, lane string
 	}{
 		{"paused", true, "", "monloader paused", "paused, no site lanes"},
-		{"down", false, peer.ConnDown, "monloader unreachable", "unreachable, no site lanes"},
-		{"rejected", false, peer.ConnRejected, "monloader auth rejected", "auth rejected, no site lanes"},
+		{"down", false, link.ConnDown, "monloader unreachable", "unreachable, no site lanes"},
+		{"rejected", false, link.ConnRejected, "monloader auth rejected", "auth rejected, no site lanes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
 			pairPeer(srv, "monloader")
 			srv.cfg.Monloader.Paused = tc.paused
 			srv.ml.Cache.Store(monloader.Status{Conn: tc.conn})
-			tag := mustTag(t, srv.active().TagSvc, "solo", srv.active().GeneralCategoryID)
+			tag := mustTag(t, srv.Active().TagSvc, "solo", srv.Active().GeneralCategoryID)
 
 			body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 			wantIn(t, body, tc.badge)
@@ -286,7 +306,7 @@ func TestTagRulesPanel_DrawsTheAliasBand(t *testing.T) {
 	pairPeer(srv, "monloader")
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.cfg.Monloader.APIToken = "tok"
-	cx := srv.active()
+	cx := srv.Active()
 	charID := galleryio.LookupCategoryID(cx.DB, "character")
 	tag := mustTag(t, cx.TagSvc, "hatsune_m", charID)
 	for _, a := range []string{"miku", "hatsune"} {
@@ -334,11 +354,24 @@ func TestTheSkipNoteIsMonloadersCondition(t *testing.T) {
 		{"watermark rating:explicit", nil, "cond", "watermark rating:explicit"},
 		{"watermark", nil, "stop", "global list: post skipped"},
 	} {
-		r := contract.TagRule{Site: "danbooru", Kind: "booru", Rule: contract.RuleNone, Blacklist: contract.ListGlobal, BlacklistLine: c.line, BlacklistCondition: c.condition, Kept: true}
-		step := siteLane("watermark", "general", r, "", func(string) string { return "" }).Steps[1]
+		r := loader.TagRule{Site: "danbooru", Kind: "booru", Rule: loader.RuleNone, Blacklist: loader.ListGlobal, BlacklistLine: c.line, BlacklistCondition: c.condition, Kept: true}
+		step := siteLane("watermark", "general", r, mlWeb{}, func(string) string { return "" }).Steps[1]
 		if step.State != c.state || step.Note != c.note {
 			t.Errorf("%q with condition %v = %s %q, want %s %q", c.line, c.condition, step.State, step.Note, c.state, c.note)
 		}
+	}
+}
+
+func TestSiteLane_ARuleOfYoursGetsThroughTheDrop(t *testing.T) {
+	web := mlWeb{}
+	color := func(string) string { return "" }
+	r := loader.TagRule{Site: "danbooru", Kind: "booru", Rule: loader.RuleNone, RenamedFromGlobal: []string{"newtag"}}
+	if got := siteLane("nt", "meta", r, web, color).Steps[2]; got.State != "stop" || got.Note != "post sent without it" {
+		t.Errorf("a monloader that says nothing of the rule = %+v, want the drop alone", got)
+	}
+	r.RenamedKept = true
+	if got := siteLane("nt", "meta", r, web, color).Steps[2]; got.State != "cond" || got.Note != "kept through your rule" {
+		t.Errorf("a rule that gets through = %+v, want the lane to go on", got)
 	}
 }
 
@@ -350,14 +383,14 @@ func TestTagRulesPanel_TaggerThresholdAndOffLanes(t *testing.T) {
 		config.TaggerInstance{Name: "delta", Enabled: true, ConfidenceThreshold: 0.35},
 	)
 	taggertest.Use(t, map[string][]string{"alpha": {"watermark"}, "beta": {"watermark"}, "gamma": {"watermark"}, "delta": {"other"}})
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
 	w := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules)
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
 	for _, want := range []string{
-		"1 tagger", ">1 mappings<", ">3 categories kept<", "Configure → mappings", "Configure → thresholds",
+		"1 tagger", ">1 rules<", ">3 categories kept<", "Configure → rules", "Configure → thresholds",
 		">alpha<", "≥ 0.60", `href="/settings?tagger=alpha&amp;panel=thresholds" target="_blank" rel="noopener"`,
 		">beta<", "off for this gallery ", `href="/settings?tagger=beta&amp;panel=galleries"`,
 		">gamma<", "turned off ", `href="/settings#tagger" target="_blank" rel="noopener"`,
@@ -367,9 +400,39 @@ func TestTagRulesPanel_TaggerThresholdAndOffLanes(t *testing.T) {
 	wantNotIn(t, body, ">delta<")
 }
 
+func TestTagRulesPanel_ATaggerRuleThatMovesTheLabelNamesTheCategory(t *testing.T) {
+	srv, _ := newModelServer(t,
+		config.TaggerInstance{Name: "alpha", Enabled: true, ConfidenceThreshold: 0.35},
+		config.TaggerInstance{Name: "beta", Enabled: true, ConfidenceThreshold: 0.35},
+	)
+	taggertest.Use(t, map[string][]string{"alpha": {"english_text"}, "beta": {"english_text"}})
+	tagger.SetRuleSource(func(name string) []tagger.SetMapping {
+		if name != "alpha" {
+			return nil
+		}
+		return []tagger.SetMapping{{Set: "example", Mapping: worker.Mapping{Source: "english_text", Category: "meta"}}}
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	if err := tagger.SaveDispatchOverlay(srv.dataPath(), "beta", []worker.Mapping{{Source: "english_text", Category: "meta"}}); err != nil {
+		t.Fatal(err)
+	}
+	tag := mustTag(t, srv.Active().TagSvc, "english_text", categoryIDByName(t, srv, "meta"))
+
+	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+	for _, lane := range []string{">alpha<", ">beta<"} {
+		wantIn(t, body, lane)
+	}
+	if n := strings.Count(body, `-fg">to </`); n != 4 {
+		t.Errorf("%d lanes read \"to <category>\" across the drawing and the list, want 2 each", n)
+	}
+	wantIn(t, body, ">set example<")
+	wantIn(t, body, ">yours<")
+	wantNotIn(t, body, "no rule")
+}
+
 func TestTagPathSVG_GalleryFrameStaysInsideTheDrawing(t *testing.T) {
 	frame := regexp.MustCompile(`<rect x="([0-9.]+)" y="[0-9.]+" width="([0-9.]+)" height="[0-9.]+" fill="none" class="tp-slink" stroke-dasharray="2 3"`)
-	tag := &models.Tag{Name: "watermark", CategoryName: "general"}
+	tag := &tags.Tag{Name: "watermark", CategoryName: "general"}
 	for _, ml := range []string{"live", "unpaired"} {
 		for _, avail := range []float64{0, 1700} {
 			svg := string(tagPathSVG(tag, tagPath{Monloader: ml, GalleryName: "default", Category: "general"}, avail))
@@ -447,7 +510,7 @@ func TestSpans_PinTheFittedLength(t *testing.T) {
 
 func TestTagRulesPanel_DrawsToThePageWidth(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
 	w := do(srv, "GET", fmt.Sprintf("/tags/%d/rules?w=1630", tag.ID), hxRules)
@@ -456,4 +519,132 @@ func TestTagRulesPanel_DrawsToThePageWidth(t *testing.T) {
 	w = do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules)
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), fmt.Sprintf(`<svg viewBox="0 0 %g `, tpColumns(false, 0).w))
+}
+
+func TestTagRulesPanel_NamesTheSetBehindEachStep(t *testing.T) {
+	stub := rulesStub(t, `{"category_kept":true,"sites":[
+ {"site":"danbooru","kind":"booru","rule":"move","target":"meta:watermark","rule_key":"watermark","rule_list":"global","rule_set":"less-noise","kept":true},
+ {"site":"e621","kind":"booru","rule":"drop","rule_key":"watermark","rule_list":"site","rule_set":"furry","kept":false},
+ {"site":"gelbooru","kind":"booru","rule":"move","target":"meta:watermark","rule_key":"watermark","rule_list":"global","rule_set":"less-noise","kept":true},
+ {"site":"konachan","kind":"booru","rule":"none","rule_list":"site","kept":true},
+ {"site":"pixiv","kind":"booru","rule":"none","mapped_from":["meta"],"kept":true},
+ {"site":"rule34","kind":"booru","rule":"none","kept":true},
+ {"site":"sankaku","kind":"booru","rule":"none","blacklist":"global","blacklist_line":"watermark","blacklist_set":"no-ai","kept":true},
+ {"site":"yandere","kind":"booru","rule":"none","rule_list":"site","category_set":"less-noise","kept":false},
+ {"site":"zerochan","kind":"booru","rule":"none","kept":true},
+ {"site":"ptr","kind":"lookup","rule":"none","kept":true}]}`)
+	srv := newTestServer(t)
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	srv.cfg.Server.MonloaderURL = stub.URL
+	cx := srv.Active()
+	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
+
+	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+	for _, want := range []string{
+		">Sites, Rules<", "1 rename, drop", "your rules, then the sets", "2 skip post", "every list", "3 category", "your rules, the sets",
+		">all sites<", "less-noise → ", "meta:watermark",
+		">e621<", "furry: ", ">drop<",
+		">sankaku<", "no-ai: post skipped",
+		">yandere<", "less-noise: post sent without it",
+		">konachan<", "2 other sites",
+		`href="` + stub.URL + `/rules?q=watermark"`,
+		`href="` + stub.URL + `/rules?q=watermark&amp;site=e621"`,
+		`href="` + stub.URL + `/rules?q=watermark&amp;site=konachan"`,
+		`href="` + stub.URL + `/sites?site=pixiv"`,
+	} {
+		wantIn(t, body, want)
+	}
+	for _, gone := range []string{"/settings", "1 mappings", ">tag rule", ">rule34<", ">zerochan<"} {
+		wantNotIn(t, body, gone)
+	}
+}
+
+func TestTagRulesPanel_AMonloaderFromV2LinksToItsPages(t *testing.T) {
+	for _, c := range []struct {
+		version, taggerRules string
+		pages                bool
+	}{{"v2.0.0", "", true}, {"v1.15.1", "", false}, {"v1.15.1", `{"rules":[]}`, true}} {
+		stub := rulesStubWith(t, c.version, rulesAnswer, c.taggerRules)
+		srv := newTestServer(t)
+		pairPeer(srv, "monloader")
+		srv.cfg.Monloader.APIURL = stub.URL
+		srv.cfg.Monloader.APIToken = "tok"
+		srv.cfg.Server.MonloaderURL = stub.URL
+		tag := mustTag(t, srv.Active().TagSvc, "watermark", srv.Active().GeneralCategoryID)
+		srv.ml.Refresh(context.Background())
+		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+		if got := strings.Contains(body, `href="`+stub.URL+`/rules?q=watermark&amp;site=danbooru"`); got != c.pages {
+			t.Errorf("%s %q: links to the Rules page = %v, want %v", c.version, c.taggerRules, got, c.pages)
+		}
+		if got := strings.Contains(body, "site=danbooru&amp;tab=mapping"); got == c.pages {
+			t.Errorf("%s %q: links to the Settings tab = %v, want %v", c.version, c.taggerRules, got, !c.pages)
+		}
+		if got := strings.Contains(body, ">Sites, Rules<") && strings.Contains(body, "1 rename, drop"); got != c.pages {
+			t.Errorf("%s %q: draws the Rules page heads = %v, want %v", c.version, c.taggerRules, got, c.pages)
+		}
+	}
+}
+
+func TestTagRulesPanel_LinksThroughThePairedAddressAndARenamesSourceName(t *testing.T) {
+	stub := rulesStubAt(t, "v2.0.0", rulesAnswer)
+	srv := newTestServer(t)
+	tok := pairPeer(srv, "monloader")
+	tok.PeerURL = stub.URL + "/"
+	setTokens(srv, []apitoken.Token{tok})
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	tag := mustTag(t, srv.Active().TagSvc, "watermark", srv.Active().GeneralCategoryID)
+	srv.ml.Refresh(context.Background())
+	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
+	wantIn(t, body, `href="`+stub.URL+`/rules?q=watermark&amp;site=danbooru"`)
+	wantIn(t, body, `href="`+stub.URL+`/rules?q=wm_text&amp;site=e621"`)
+	wantNotIn(t, body, `/rules?q=watermark&amp;site=e621"`)
+}
+
+func TestVersionAtLeast(t *testing.T) {
+	for v, want := range map[string]bool{"v2.0.0": true, "v2.0.0-rc1": true, "v3.0.0": true, "2.1.3": true, "v1.99.0": false, "v0.99.0": false, "v-stub": false, "dev": false, "": false} {
+		if got := versionAtLeast(v, 2, 0); got != want {
+			t.Errorf("versionAtLeast(%q) = %v", v, got)
+		}
+	}
+}
+
+func TestTagRulesPanel_ASetsRuleShowsTheSetWhole(t *testing.T) {
+	srv, _ := newModelServer(t,
+		config.TaggerInstance{Name: "alpha", Enabled: true, ConfidenceThreshold: 0.35},
+		config.TaggerInstance{Name: "beta", Enabled: true, ConfidenceThreshold: 0.35},
+	)
+	taggertest.Use(t, map[string][]string{"alpha": {"watermark"}, "beta": {"english_text"}})
+	tagger.SetRuleSource(func(name string) []tagger.SetMapping {
+		switch name {
+		case "alpha":
+			return []tagger.SetMapping{{Set: "verify-two", Mapping: worker.Mapping{Source: "watermark"}}}
+		case "beta":
+			return []tagger.SetMapping{{Set: "verify-two", Mapping: worker.Mapping{Source: "english_text", Category: "copyright"}}}
+		}
+		return nil
+	})
+	t.Cleanup(func() { tagger.SetRuleSource(func(string) []tagger.SetMapping { return nil }) })
+	cx := srv.Active()
+	for _, c := range []struct{ name, cat string }{{"watermark", "general"}, {"english_text", "copyright"}} {
+		tag := mustTag(t, cx.TagSvc, c.name, categoryIDByName(t, srv, c.cat))
+		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules?w=1150", tag.ID), hxRules).Body.String()
+		if n := strings.Count(body, "set verify-two"); n != 2 {
+			t.Errorf("%s: the set is named %d times across the drawing and the list, want 2", c.name, n)
+		}
+		wantNotIn(t, body, "<title>")
+	}
+}
+
+func TestTagPathSVG_AStepOneRunIsNotCutWithMonloaderBeside(t *testing.T) {
+	lane := pathLane{Kind: "tagger", Name: "wd-swinv2", Steps: [3]*pathBox{
+		{Parts: []pathPart{part("to ", "fg"), part("copyright", "fg")}, Right: "set verify-two"},
+		{Parts: []pathPart{part("copyright ≥ 0.35", "fg")}},
+	}}
+	p := tagPath{Monloader: "live", GalleryName: "default", Category: "copyright", Bands: []pathBand{{Label: "as english_text", Lanes: []pathLane{lane}}}}
+	svg := string(tagPathSVG(&tags.Tag{Name: "english_text", CategoryName: "copyright"}, p, 1150))
+	wantNotIn(t, svg, "<title>")
+	wantIn(t, svg, ">set verify-two<")
 }

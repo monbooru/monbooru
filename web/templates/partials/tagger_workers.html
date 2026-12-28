@@ -1,15 +1,5 @@
 {{define "partials/tagger_workers.html"}}
 <div id="tagger-workers" class="settings-sub" hx-get="/internal/workers" hx-trigger="every 5s [!confirmOpen()]" hx-swap="outerHTML"{{if .OOB}} hx-swap-oob="true"{{end}}>
-  <div class="sub-with-action">
-    <h4>Workers</h4>
-    {{if not .None}}
-    <form id="tagger-jobs" class="tagger-jobs" hx-post="/settings/tagger/jobs" hx-target="#flash-tagger" hx-swap="innerHTML" hx-preserve="true">
-      {{template "partials/range_field.html" dict "Name" "prepare_parallel" "Label" "Images prepared at once" "Min" 0 "Max" .CPUCount "Step" 1 "Value" .PrepareParallel "ZeroLabel" "auto"}}
-      <button type="submit" class="btn-sm">Save</button>
-    </form>
-    {{end}}
-    <button type="button" class="btn-sm pair-window-toggle" onclick="document.getElementById('worker-add-dialog').showModal()">Add a worker</button>
-  </div>
   {{if .Pending}}
   <div class="pairing-pending">
   <p class="pairing-pending-msg">{{with len .Pending}}{{if eq . 1}}A worker wants{{else}}{{.}} workers want{{end}}{{end}} to pair.</p>
@@ -19,7 +9,7 @@
     <tbody>
       {{range .Pending}}
       <tr>
-        <td class="stack-head"><strong>{{.WorkerName}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}
+        <td class="stack-head"><strong>{{.Name}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}
           {{if .Repair}}<span class="status-badge status-warn">re-pair</span>{{end}}</td>
         <td data-label="Address"><code class="peer-address">{{.Address}}</code></td>
         <td data-label="Expires">{{minutesLeft .ExpiresAt}}</td>
@@ -47,9 +37,9 @@
     <tbody>
       {{range .Rows}}
       <tr data-worker="{{.Name}}">
-        <td class="stack-head worker-name"><span class="footer-dot footer-dot-{{.Dot}}"></span> <strong>{{.Name}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}{{if .OnDemand}} <span class="status-badge" title="Not polled: started only by a job that names it">on demand</span>{{end}}</td>
+        <td class="stack-head worker-name"><span class="footer-dot footer-dot-{{.Dot}}"></span> <strong>{{.Name}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}{{if .OnDemand}} <span class="status-badge" title="Started only by a job that names it">on demand</span>{{end}}</td>
         <td data-label="Where">{{if .Local}}this machine{{else}}<code class="peer-address">{{.URL}}</code>{{end}}</td>
-        <td data-label="Provider">{{or .Provider "-"}}</td>
+        <td data-label="Provider">{{if .Provider}}<span class="status-badge {{if .OnGPU}}status-ok{{else}}status-off{{end}}">{{.Provider}}</span>{{else}}-{{end}}</td>
         <td data-label="State"{{if eq .State "standby"}} title="Takes calls only when no paired worker can"{{end}}>{{.State}}</td>
         <td data-label="Models">{{if .Missing}}<span class="field-hint">No monworker beside monbooru or on PATH.</span>{{else}}{{range $i, $m := .Models}}{{if $i}}, {{end}}{{$m.Name}}{{with $m.Differs}} <span class="status-badge status-warn" title="Not the files {{.}} holds under this name">differs</span>{{end}}{{else}}<span class="status-dim">-</span>{{end}}{{end}}</td>
         <td class="cell-action">
@@ -87,7 +77,7 @@
     <label><input type="radio" name="worker_add_way" value="add"> monbooru reaches the worker</label>
   </div>
   <div data-worker-way="pair">
-    <p class="field-hint">For a worker on your network. Start it with monbooru's address, then approve it in the Workers block.</p>
+    <p class="field-hint">For a worker on your network. Approve it here once it asks to pair.</p>
     <p class="code-block-label"><strong>On the worker</strong>
       <button type="button" class="btn-sm code-block-copy" data-copy-from="#worker-add-pair-cmd" title="Copy command">Copy</button>
       <span class="copy-flash" hidden>copied</span>
@@ -99,7 +89,7 @@
     </div>
   </div>
   <form data-worker-way="add" hidden hx-post="/settings/workers/add" hx-target="#worker-add-flash" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
-    <p class="field-hint">For a rented or remote machine. Start it with a token of your choice, then give its address here.</p>
+    <p class="field-hint">For a rented or remote machine, with a token of your choice.</p>
     <p class="code-block-label"><strong>On the worker</strong>
       <button type="button" class="btn-sm code-block-copy" data-copy-from="#worker-add-token-cmd" title="Copy command">Copy</button>
       <span class="copy-flash" hidden>copied</span>
@@ -112,15 +102,23 @@
       <span class="field-hint">Only for a worker behind a gateway that wants its own key.</span></div>
     <div class="field">
       <label><input type="checkbox" name="on_demand"> On demand</label>
-      <span class="field-hint">For a worker billed while it runs: monbooru leaves it alone until a job that names it starts.</span>
+      <span class="field-hint">For a worker billed while it runs. Only a job that names it starts it.</span>
     </div>
     <div id="worker-add-flash"></div>
     {{template "webui/dialog_actions" dict "ID" "worker-add-dialog" "Submit" "Add"}}
   </form>
 </dialog>
 <script>
+function openWorkerAdd() {
+  var dlg = document.getElementById('worker-add-dialog');
+  dlg.querySelector('form').reset();
+  dlg.querySelector('input[name=worker_add_way][value=pair]').checked = true;
+  workerAddWay(dlg);
+  clearSlots('worker-add-flash');
+  dlg.showModal();
+}
 function workerAddWay(group) {
-  var way = group.querySelector('input:checked').value;
+  var way = group.querySelector('input[name=worker_add_way]:checked').value;
   document.querySelectorAll('#worker-add-dialog [data-worker-way]').forEach(function(el) {
     el.hidden = el.dataset.workerWay !== way;
   });

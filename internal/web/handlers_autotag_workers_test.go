@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/worker"
 )
 
 func enableOnWorkers(t *testing.T, srv *Server, defs ...tagger.WorkerDef) []*taggertest.Worker {
@@ -72,7 +72,7 @@ func TestAJobOnTheTickedWorkersLeavesTheOthersAlone(t *testing.T) {
 			tagged[name] = n
 		}
 	}
-	if st, want := srv.jobs.Get(), "auto-tagged 4 images"+(tagger.Result{Tagged: tagged}).Shares(); st == nil || st.Summary != want {
+	if st, want := srv.Jobs.Get(), "auto-tagged 4 images"+(tagger.Result{Tagged: tagged}).Shares(); st == nil || st.Summary != want {
 		t.Errorf("job = %+v, want %q", st, want)
 	}
 }
@@ -111,7 +111,7 @@ func TestAddAWorkerByAddressOnceItAnswersWithItsToken(t *testing.T) {
 		t.Helper()
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {url_}, "token": {token}, "gateway_token": {""}})
 		mustCode(t, w, http.StatusOK)
-		if w.Header().Get("HX-Refresh") == "true" {
+		if w.Header().Get("HX-Trigger") != "" {
 			return ""
 		}
 		return w.Body.String()
@@ -155,20 +155,20 @@ func TestAddingAWorkerByAddressDropsTheOffersUnderItsName(t *testing.T) {
 	addr := tagger.CurrentPool().Workers()[0].URL
 	pending := workerOffer(t, srv, p, "rented")
 	approved := workerOffer(t, srv, p, "rented-too")
-	srv.pairs.SetState(approved, pairing.Approved)
+	srv.Answer.Pairs.SetState(approved, pair.Approved)
 	other := workerOffer(t, srv, p, "laptop")
 	for _, name := range []string{"rented", "rented-too"} {
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {addr}, "token": {"tok"}})
-		if w.Header().Get("HX-Refresh") != "true" {
+		if !strings.Contains(w.Body.String(), name+" added.") {
 			t.Fatalf("add %s: %s", name, w.Body.String())
 		}
 	}
 	for _, id := range []string{pending, approved} {
-		if _, ok := srv.pairs.Get(id); ok {
+		if _, ok := srv.Answer.Pairs.Get(id); ok {
 			t.Errorf("request %s is still there", id)
 		}
 	}
-	if _, ok := srv.pairs.Get(other); !ok {
+	if _, ok := srv.Answer.Pairs.Get(other); !ok {
 		t.Error("the offer under another name was dropped")
 	}
 }
@@ -190,15 +190,89 @@ func TestAnOnDemandWorkerShowsAsleepAndIsOfferedUnticked(t *testing.T) {
 	_, body = getBody(t, srv, "/")
 	box := workerBox(t, body, "rented")
 	wantIn(t, box, `data-on-demand="1"`)
-	wantIn(t, body, "2 at once, on demand: starts with the job</span>")
+	wantIn(t, body, "2 at once, on demand</span>")
 	wantNotIn(t, workerBox(t, body, "gpu-box"), "data-on-demand")
 
 	id := strconv.FormatInt(seedImage(t, srv, "one.png", 32, 32), 10)
 	w := postHTMXForm(t, srv, "/internal/autotag", url.Values{"scope": {"selection"}, "ids": {id}, "workers": {"rented"}})
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	if msg := srv.jobs.Get().Summary; !strings.Contains(msg, "(rented 1) in ") || !strings.HasSuffix(msg, " s") {
+	if msg := srv.Jobs.Get().Summary; !strings.Contains(msg, "(rented 1) in ") || !strings.HasSuffix(msg, " s") {
 		t.Errorf("the job on a started worker ended on %q, want its time", msg)
+	}
+}
+
+func TestTheAutotagDialogOffersALoneOnDemandWorker(t *testing.T) {
+	srv := newTestServer(t)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "rented", OnDemand: true})
+	if err := tagger.CurrentPool().Wake(t.Context(), []string{"rented"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, body := getBody(t, srv, "/")
+	wantIn(t, workerBox(t, body, "rented"), `data-holds="wd14" data-on-demand="1"`)
+	wantNotIn(t, body, "The ticked workers share the images.")
+}
+
+func TestTheImagePageOffersWorkersOnceOneIsOnDemand(t *testing.T) {
+	srv := newTestServer(t)
+	page := "/images/" + strconv.FormatInt(seedImage(t, srv, "one.png", 32, 32), 10)
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"}, tagger.WorkerDef{Name: "laptop"})
+	_, body := getBody(t, srv, page)
+	wantIn(t, body, `<form id="autotag-form"`)
+	wantNotIn(t, body, `name="workers"`)
+
+	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "rented", OnDemand: true})
+	if err := tagger.CurrentPool().Wake(t.Context(), []string{"rented"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	_, body = getBody(t, srv, page)
+	wantIn(t, workerBox(t, body, "rented"), `data-holds="wd14" data-on-demand="1"`)
+	wantNotIn(t, body, "The ticked workers share the images.")
+
+	w := postHTMXForm(t, srv, page+"/autotag", url.Values{"workers": {"attic"}})
+	mustCode(t, w, http.StatusOK)
+	wantIn(t, w.Body.String(), "Worker attic cannot take a job now.")
+
+	mustCode(t, postHTMXForm(t, srv, page+"/autotag", url.Values{"workers": {"rented"}}), http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+	if msg := srv.Jobs.Get().Summary; !strings.HasPrefix(msg, "auto-tagged image #") || !strings.Contains(msg, " in ") {
+		t.Errorf("the job on a started worker ended on %q, want its time", msg)
+	}
+}
+
+func TestAnImageJobLeavesOutATaggerOnlyAnUntickedOnDemandWorkerHolds(t *testing.T) {
+	srv := newTestServer(t)
+	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd14", Enabled: true, ConfidenceThreshold: 0.1}, {Name: "px", Enabled: true, ConfidenceThreshold: 0.1}}
+	defs := []tagger.WorkerDef{{Name: "gpu-box"}, {Name: "rented", OnDemand: true}}
+	taggertest.UsePool(t, map[string][]string{"wd14": {"landscape"}}, defs[:1]...)
+	taggertest.UsePool(t, map[string][]string{"px": {"sky"}}, defs[1:]...)
+	p := tagger.NewPool("")
+	p.Set(defs)
+	p.Refresh(t.Context())
+	if err := p.Wake(t.Context(), []string{"rented"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	tagger.SetPool(p)
+	post := "/images/" + strconv.FormatInt(seedImage(t, srv, "one.png", 32, 32), 10) + "/autotag"
+
+	for _, c := range []struct {
+		form url.Values
+		read string
+		code int
+	}{
+		{url.Values{"workers": {"gpu-box"}}, "wd14", http.StatusAccepted},
+		{url.Values{"workers": {"gpu-box"}, "tagger_name": {"px"}}, "wd14", http.StatusOK},
+		{url.Values{"workers": {"gpu-box", "rented"}}, "px,wd14", http.StatusAccepted},
+	} {
+		mustCode(t, postHTMXForm(t, srv, post, c.form), c.code)
+		awaitJobsDrain(t, srv)
+		var got string
+		if err := srv.Active().DB.Read.QueryRow(`SELECT COALESCE(group_concat(tagger_name), '') FROM (SELECT tagger_name FROM image_tagger_runs ORDER BY 1)`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != c.read {
+			t.Errorf("%v: read by %q, want %q", c.form, got, c.read)
+		}
 	}
 }
 
@@ -212,9 +286,7 @@ func TestAnOnDemandWorkerAddedByAddressCanBeNamedAtOnce(t *testing.T) {
 	srv.pool = tagger.CurrentPool()
 	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"tok"}, "on_demand": {"on"}})
 	mustCode(t, w, http.StatusOK)
-	if w.Header().Get("HX-Refresh") != "true" {
-		t.Fatalf("add: %s", w.Body.String())
-	}
+	wantIn(t, w.Body.String(), "rented added.")
 	_, body := getBody(t, srv, "/")
 	wantIn(t, workerBox(t, body, "rented"), `data-holds="wd14"`)
 }
@@ -239,5 +311,5 @@ func TestTheAutotagDialogSaysWhichTaggersShareACall(t *testing.T) {
 	if key := tagger.CallKey("wd14"); key == "" || !strings.Contains(radio, `data-call="`+key+`"`) {
 		t.Errorf("radio carries %q, want the call key %q", radio, key)
 	}
-	wantIn(t, body, `id="batch-autotag-workers" onchange="if (event.target.hasAttribute('data-local')) hintAutotagWorkers(); else updateAutotagWorkers()"`)
+	wantIn(t, body, `id="batch-autotag-workers" onchange="if (event.target.hasAttribute('data-local')) hintAutotagWorkers(this.closest('form')); else updateAutotagWorkers(this.closest('form'))"`)
 }

@@ -8,10 +8,11 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
 // Both halves share the job slot the caller already holds.
@@ -56,9 +57,9 @@ func ptrLookupCands(svc *tags.Service, ids []int64) ([]ptrLookupCand, error) {
 // An orphan spelling answers known with nothing behind it, so a connected
 // candidate beats it wherever it turns up; otherwise the tag's own orphan
 // name would shadow an alias holding the whole cluster.
-func resolvePTRSpelling(graph map[string]contract.PTRTagInfo, own string, aliases []string) (string, contract.PTRTagInfo, bool) {
-	bareName, bareInfo, haveBare := "", contract.PTRTagInfo{}, false
-	connected := func(name string, info contract.PTRTagInfo) bool {
+func resolvePTRSpelling(graph map[string]loader.PTRTagInfo, own string, aliases []string) (string, loader.PTRTagInfo, bool) {
+	bareName, bareInfo, haveBare := "", loader.PTRTagInfo{}, false
+	connected := func(name string, info loader.PTRTagInfo) bool {
 		if ptrConnected(name, info) {
 			return true
 		}
@@ -87,10 +88,10 @@ func resolvePTRSpelling(graph map[string]contract.PTRTagInfo, own string, aliase
 	if haveBare {
 		return bareName, bareInfo, true
 	}
-	return "", contract.PTRTagInfo{}, false
+	return "", loader.PTRTagInfo{}, false
 }
 
-func ptrConnected(name string, info contract.PTRTagInfo) bool {
+func ptrConnected(name string, info loader.PTRTagInfo) bool {
 	return len(info.Aliases)+len(info.Implications)+len(info.ImpliedBy) > 0 || (info.Ideal != "" && info.Ideal != name)
 }
 
@@ -102,7 +103,7 @@ func ptrAliasForms(svc *tags.Service, ids []int64) (map[int64][]string, error) {
 	forms := make(map[int64][]string, len(aliases))
 	for id, rows := range aliases {
 		for _, a := range rows {
-			forms[id] = append(forms[id], contract.TagForm(a.CategoryName, a.Name))
+			forms[id] = append(forms[id], tagname.Form(a.CategoryName, a.Name))
 		}
 	}
 	return forms, nil
@@ -111,7 +112,7 @@ func ptrAliasForms(svc *tags.Service, ids []int64) (map[int64][]string, error) {
 // A spelling that answered for the tag joins its aliases, so the pull
 // adopts it and the staleness sync never retires it. An `as` the operator
 // named gets no alias fallback.
-func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []ptrLookupCand, as string) (map[int64]contract.PTRTagInfo, error) {
+func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []ptrLookupCand, as string) (map[int64]loader.PTRTagInfo, error) {
 	if as != "" && len(chunk) == 1 {
 		graph, err := l.PTRTagLookup(ctx, []string{as})
 		if err != nil {
@@ -119,12 +120,12 @@ func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []p
 		}
 		info := graph[as]
 		if !info.Known {
-			return map[int64]contract.PTRTagInfo{}, nil
+			return map[int64]loader.PTRTagInfo{}, nil
 		}
 		if as != chunk[0].name {
 			info.Aliases = append(info.Aliases, as)
 		}
-		return map[int64]contract.PTRTagInfo{chunk[0].id: info}, nil
+		return map[int64]loader.PTRTagInfo{chunk[0].id: info}, nil
 	}
 	names := make([]string, len(chunk))
 	for i, c := range chunk {
@@ -134,7 +135,7 @@ func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []p
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[int64]contract.PTRTagInfo, len(chunk))
+	out := make(map[int64]loader.PTRTagInfo, len(chunk))
 	// An orphan own name retries too, as the tag card resolves it: an
 	// alias may carry the cluster.
 	var retry []int64
@@ -156,8 +157,8 @@ func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []p
 	for _, id := range retry {
 		all = append(all, forms[id]...)
 	}
-	for start := 0; start < len(all); start += contract.MaxPTRTags {
-		part, err := l.PTRTagLookup(ctx, all[start:min(start+contract.MaxPTRTags, len(all))])
+	for start := 0; start < len(all); start += loader.MaxPTRTags {
+		part, err := l.PTRTagLookup(ctx, all[start:min(start+loader.MaxPTRTags, len(all))])
 		if err != nil {
 			return nil, err
 		}
@@ -206,12 +207,12 @@ func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string) {
 	l.jobs.Update(0, total, "PTR lookup…")
 	for len(cands) > 0 && !cancelled && !unavailable {
 		createdTags := map[int64]struct{}{}
-		for start := 0; start < len(cands) && !cancelled; start += contract.MaxPTRTags {
+		for start := 0; start < len(cands) && !cancelled; start += loader.MaxPTRTags {
 			if ctx.Err() != nil {
 				cancelled = true
 				break
 			}
-			chunk := cands[start:min(start+contract.MaxPTRTags, len(cands))]
+			chunk := cands[start:min(start+loader.MaxPTRTags, len(cands))]
 			results, err := l.ptrResolveChunk(ctx, svc, chunk, as)
 			var support map[int64]map[int64]bool
 			if err == nil {
@@ -276,8 +277,8 @@ func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string) {
 		cancelled = len(fanOutParents) > 0 && ctx.Err() != nil
 	}
 
-	msg := fmt.Sprintf("PTR: added %d %s and %d %s across %d %s", aliases, models.Plural(aliases, "alias", "aliases"),
-		implications, models.Plural(implications, "implication", "implications"), processed, models.Plural(processed, "tag", "tags"))
+	msg := fmt.Sprintf("PTR: added %d %s and %d %s across %d %s", aliases, webui.Plural(aliases, "alias", "aliases"),
+		implications, webui.Plural(implications, "implication", "implications"), processed, webui.Plural(processed, "tag", "tags"))
 	if lookedUpAs != "" {
 		msg += ", looked up as " + lookedUpAs
 	}
@@ -285,13 +286,13 @@ func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string) {
 		msg += fmt.Sprintf("; %d unknown to the PTR", unknown)
 	}
 	if dropped > 0 {
-		msg += fmt.Sprintf("; %d %s not representable", dropped, models.Plural(dropped, "spelling", "spellings"))
+		msg += fmt.Sprintf("; %d %s not representable", dropped, webui.Plural(dropped, "spelling", "spellings"))
 	}
 	if aliased > 0 {
-		msg += fmt.Sprintf("; %d %s skipped, an alias here points elsewhere", aliased, models.Plural(aliased, "relation", "relations"))
+		msg += fmt.Sprintf("; %d %s skipped, an alias here points elsewhere", aliased, webui.Plural(aliased, "relation", "relations"))
 	}
 	if retired > 0 {
-		msg += fmt.Sprintf("; %d %s no longer on the PTR", retired, models.Plural(retired, "relation", "relations"))
+		msg += fmt.Sprintf("; %d %s no longer on the PTR", retired, webui.Plural(retired, "relation", "relations"))
 	}
 	msg += "."
 	if unavailable && !cancelled {
@@ -355,7 +356,7 @@ func ptrResolve(svc *tags.Service, name string) (catID int64, normalized string,
 // The PTR ideal becomes an alias too, since locally this tag stays the
 // canonical. An alias only takes an unused name, so the operator's
 // catalog wins; AddImplicationFrom guards cycles and aliases.
-func applyPTRTagInfo(svc *tags.Service, tagID int64, info contract.PTRTagInfo, supported map[int64]bool, fanOutParents, createdTags map[int64]struct{}, pullImpliedBy bool) (aliases, implications, dropped, aliased, retired int) {
+func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, supported map[int64]bool, fanOutParents, createdTags map[int64]struct{}, pullImpliedBy bool) (aliases, implications, dropped, aliased, retired int) {
 	freshAliases := map[tags.AliasKey]bool{}
 	freshImplied := maps.Clone(supported)
 	if freshImplied == nil {
@@ -463,7 +464,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info contract.PTRTagInfo, s
 // A child's own answer and its target's implied_by spell a cluster
 // differently whenever its ideal is a separate tag here, so an edge stays
 // current while either answer lists it.
-func (l *Link) ptrImpliedBySupport(ctx context.Context, svc *tags.Service, chunk []ptrLookupCand, results map[int64]contract.PTRTagInfo) (map[int64]map[int64]bool, error) {
+func (l *Link) ptrImpliedBySupport(ctx context.Context, svc *tags.Service, chunk []ptrLookupCand, results map[int64]loader.PTRTagInfo) (map[int64]map[int64]bool, error) {
 	support := map[int64]map[int64]bool{}
 	mark := func(child, target int64) {
 		if support[child] == nil {
@@ -495,15 +496,15 @@ func (l *Link) ptrImpliedBySupport(ctx context.Context, svc *tags.Service, chunk
 			return nil, err
 		}
 		for _, r := range rows {
-			form := contract.TagForm(r.ImpliedCategoryName, r.ImpliedName)
-			if _, swept := inChunk[form]; r.Origin == contract.SourcePTR && !swept && !slices.Contains(results[c.id].Implications, form) {
+			form := tagname.Form(r.ImpliedCategoryName, r.ImpliedName)
+			if _, swept := inChunk[form]; r.Origin == loader.SourcePTR && !swept && !slices.Contains(results[c.id].Implications, form) {
 				byTarget[form] = append(byTarget[form], edge{c.id, r.ImpliedID, c.name})
 			}
 		}
 	}
 	targets := slices.Sorted(maps.Keys(byTarget))
-	for start := 0; start < len(targets); start += contract.MaxPTRTags {
-		graph, err := l.PTRTagLookup(ctx, targets[start:min(start+contract.MaxPTRTags, len(targets))])
+	for start := 0; start < len(targets); start += loader.MaxPTRTags {
+		graph, err := l.PTRTagLookup(ctx, targets[start:min(start+loader.MaxPTRTags, len(targets))])
 		if err != nil {
 			return nil, err
 		}
@@ -521,7 +522,7 @@ func (l *Link) ptrImpliedBySupport(ctx context.Context, svc *tags.Service, chunk
 // A redirected name is an alias here: storing the edge on its canonical
 // would assert one neither source declares, which the contribution dialog
 // would then offer back as new.
-func redirected(got *models.Tag, name string, categoryID int64) bool {
+func redirected(got *tags.Tag, name string, categoryID int64) bool {
 	return got.Name != name || got.CategoryID != categoryID
 }
 

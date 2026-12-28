@@ -12,15 +12,16 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func workerOffer(t *testing.T, srv *Server, p *httptest.Server, name string) string {
 	t.Helper()
 	u, _ := url.Parse(p.URL)
 	id, st := offerFrom(t, srv, "127.0.0.1:50000", `{"app":"monworker","label":"`+name+`","url":"http://localhost:`+u.Port()+`","requested_scopes":["read","write"],"peer_token":"tok-`+name+`","version":"v1.0.0"}`)
-	if st != pairing.Pending {
+	if st != pair.Pending {
 		t.Fatalf("%s: state = %q, want pending", name, st)
 	}
 	return id
@@ -33,7 +34,7 @@ func TestTwoWorkersPairUnderTheirNames(t *testing.T) {
 	for _, name := range []string{"gpu-box", "desktop"} {
 		ids[name] = workerOffer(t, srv, p, name)
 	}
-	if n := len(srv.pairs.ListPending()); n != 2 {
+	if n := len(srv.Answer.Pairs.ListPending()); n != 2 {
 		t.Fatalf("pending = %d, want both workers waiting", n)
 	}
 	for name, id := range ids {
@@ -87,7 +88,7 @@ func TestAWorkersTokenOpensNoRouteButItsOwnRemoval(t *testing.T) {
 }
 
 func TestASecondWorkerUnderAPairedNameWaitsOnlyWhileTheFirstIsGone(t *testing.T) {
-	f := &worker.Fake{Token: "tok-gpu-box", Info: worker.Info{Slots: 1}}
+	f := &workertest.Fake{Token: "tok-gpu-box", Info: worker.Info{Slots: 1}}
 	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/health" {
 			f.ServeHTTP(w, r)
@@ -109,10 +110,10 @@ func TestASecondWorkerUnderAPairedNameWaitsOnlyWhileTheFirstIsGone(t *testing.T)
 	}
 
 	first.Close()
-	if _, st := offerFrom(t, srv, "127.0.0.1:50001", second); st != pairing.Pending {
+	if _, st := offerFrom(t, srv, "127.0.0.1:50001", second); st != pair.Pending {
 		t.Fatalf("second gpu-box once the first is gone: %q, want a pending re-pair", st)
 	}
-	if reqs := srv.pairs.ListPending(); len(reqs) != 1 || !reqs[0].Repair {
+	if reqs := srv.Answer.Pairs.ListPending(); len(reqs) != 1 || !reqs[0].Repair {
 		t.Errorf("pending = %+v, want one re-pair", reqs)
 	}
 }
@@ -166,7 +167,7 @@ func TestAnOfferUnderTheNameOfAWorkerAddedByAddressIsRefused(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
 	rented := config.WorkerConfig{Name: "rented", URL: "https://pod.example", Token: "operator-secret", GatewayToken: "gw-key", Manual: true, OnDemand: true}
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Workers = append(c.Workers, rented)
 		return nil
 	}); err != nil {
@@ -180,7 +181,7 @@ func TestAnOfferUnderTheNameOfAWorkerAddedByAddressIsRefused(t *testing.T) {
 	mustCode(t, rr, http.StatusConflict)
 	wantIn(t, rr.Body.String(), `"code":"name_taken"`)
 	wantIn(t, rr.Body.String(), "a worker named rented is already listed, added by address; set MONWORKER_NAME to another name")
-	if n := len(srv.pairs.ListPending()); n != 0 {
+	if n := len(srv.Answer.Pairs.ListPending()); n != 0 {
 		t.Errorf("pending = %d, want the offer refused", n)
 	}
 	if ws := srv.cfgSnapshot().Workers; len(ws) != 1 || ws[0] != rented {
@@ -192,10 +193,10 @@ func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testin
 	p := healthPeer(t)
 	srv := newTestServer(t)
 	approved := workerOffer(t, srv, p, "rented")
-	srv.pairs.SetState(approved, pairing.Approved)
+	srv.Answer.Pairs.SetState(approved, pair.Approved)
 	pending := workerOffer(t, srv, p, "rented-too")
 	rented := config.WorkerConfig{Name: "rented", URL: "https://pod.example", Token: "operator-secret", GatewayToken: "gw-key", Manual: true, OnDemand: true}
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Workers = append(c.Workers, rented, config.WorkerConfig{Name: "rented-too", URL: "https://pod2.example", Token: "secret-2", Manual: true})
 		return nil
 	}); err != nil {
@@ -204,7 +205,7 @@ func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testin
 	w := pairApprove(srv, pending)
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "rented-too is already listed, added by address; pairing not completed.")
-	if req, _ := srv.pairs.Get(pending); req.State != pairing.Pending {
+	if req, _ := srv.Answer.Pairs.Get(pending); req.State != pair.Pending {
 		t.Errorf("the refused approval left the request %q", req.State)
 	}
 	code, out := pairStatus(t, srv, approved)
@@ -229,7 +230,7 @@ func TestARePairKeepsOnDemandAndTheGatewayToken(t *testing.T) {
 	id := workerOffer(t, srv, p, "gpu-box")
 	mustCode(t, pairApprove(srv, id), http.StatusOK)
 	pairStatus(t, srv, id)
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		w := peer.FindWorker(c, "gpu-box")
 		w.OnDemand, w.GatewayToken, w.Paused = true, "gw-key", true
 		return nil
@@ -265,10 +266,10 @@ func TestRemovingAWorkerTellsItOnlyOnceTheSaveWorked(t *testing.T) {
 	mustCode(t, pairApprove(srv, id), http.StatusOK)
 	pairStatus(t, srv, id)
 
-	configPath := srv.configPath
+	configPath := srv.ConfigPath
 	notADir := filepath.Join(t.TempDir(), "file")
 	mustWriteFile(t, notADir, nil, 0o644)
-	srv.configPath = filepath.Join(notADir, "monbooru.toml")
+	srv.Conf.Persist(filepath.Join(notADir, "monbooru.toml"), "")
 	rm := postHTMXForm(t, srv, "/settings/workers/gpu-box/remove", url.Values{})
 	wantIn(t, rm.Body.String(), "Could not save: ")
 	if told.Load() {
@@ -278,7 +279,7 @@ func TestRemovingAWorkerTellsItOnlyOnceTheSaveWorked(t *testing.T) {
 		t.Errorf("workers = %+v, want gpu-box kept", srv.cfgSnapshot().Workers)
 	}
 
-	srv.configPath = configPath
+	srv.Conf.Persist(configPath, "")
 	postHTMXForm(t, srv, "/settings/workers/gpu-box/remove", url.Values{})
 	if !told.Load() || len(srv.cfgSnapshot().Workers) != 0 {
 		t.Errorf("once saved: told = %v, workers = %+v", told.Load(), srv.cfgSnapshot().Workers)

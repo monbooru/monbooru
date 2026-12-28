@@ -29,9 +29,9 @@ func TestSlideshow_SearchPlaysInViewOrder(t *testing.T) {
 	small := seedImage(t, srv, "small.png", 10, 10)
 	big := seedImage(t, srv, "big.png", 11, 11)
 	mid := seedImage(t, srv, "mid.png", 12, 12)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_size = 100 WHERE id = ?`, small)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_size = 300 WHERE id = ?`, big)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_size = 200 WHERE id = ?`, mid)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_size = 100 WHERE id = ?`, small)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_size = 300 WHERE id = ?`, big)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_size = 200 WHERE id = ?`, mid)
 
 	got := decodeSlideshow(t, postForm(t, srv, "/internal/slideshow", url.Values{
 		"scope": {"search"}, "q": {""}, "sort": {"filesize"}, "order": {"desc"},
@@ -58,9 +58,9 @@ func TestSlideshow_SelectionKeepsPickOrderAndDropsWhatCannotPlay(t *testing.T) {
 	archive := seedImage(t, srv, "archive.png", 12, 12)
 	gone := seedImage(t, srv, "gone.png", 13, 13)
 	b := seedImage(t, srv, "b.png", 14, 14)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_type = 'webm' WHERE id = ?`, clip)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_type = 'cbz' WHERE id = ?`, archive)
-	mustExec(t, srv.db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, gone)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_type = 'webm' WHERE id = ?`, clip)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_type = 'cbz' WHERE id = ?`, archive)
+	mustExec(t, srv.Db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, gone)
 
 	got := decodeSlideshow(t, postForm(t, srv, "/internal/slideshow", url.Values{
 		"scope": {"selection"}, "ids": {idCSV(b, archive, clip, gone, a)},
@@ -79,7 +79,7 @@ func TestSlideshow_StartsAtThePlaceOfTheStartImage(t *testing.T) {
 	archive := seedImage(t, srv, "archive.png", 11, 11)
 	b := seedImage(t, srv, "b.png", 12, 12)
 	last := seedImage(t, srv, "last.png", 13, 13)
-	mustExec(t, srv.db().Write, `UPDATE images SET file_type = 'cbz' WHERE id IN (?, ?)`, archive, last)
+	mustExec(t, srv.Db().Write, `UPDATE images SET file_type = 'cbz' WHERE id IN (?, ?)`, archive, last)
 	const outside = 999999
 
 	for _, c := range []struct {

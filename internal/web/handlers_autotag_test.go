@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
 )
 
@@ -49,7 +49,7 @@ func TestServerClose_CancelsTheRunningJob(t *testing.T) {
 
 func autoTagsOf(t *testing.T, srv *Server, id int64) []string {
 	t.Helper()
-	out, err := db.QueryStrings(srv.db().Read,
+	out, err := db.QueryStrings(srv.Db().Read,
 		`SELECT t.name FROM image_tags it JOIN tags t ON t.id = it.tag_id
 		 WHERE it.image_id = ? AND it.is_auto = 1 ORDER BY t.name`, id)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestAutotagImage_ReportsASkippedImage(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	st := srv.jobs.Get()
+	st := srv.Jobs.Get()
 	if want := "auto-tagger skipped image #" + strconv.FormatInt(id, 10); st == nil || st.Summary != want {
 		t.Errorf("job = %+v, want it completed with %q", st, want)
 	}
@@ -140,8 +140,8 @@ func TestAutotagTrigger_TagsTheSelectionAndNothingElse(t *testing.T) {
 func TestAutotagImage_FansOutImplications(t *testing.T) {
 	srv := newTestServer(t)
 	enableDummyTagger(t, srv, "cat")
-	svc := srv.tagSvc()
-	generalID := srv.active().GeneralCategoryID
+	svc := srv.TagSvc()
+	generalID := srv.Active().GeneralCategoryID
 	parent := mustTag(t, svc, "cat", generalID)
 	implied := mustTag(t, svc, "animal", generalID)
 	mustAddImply(t, svc, parent.ID, implied.ID)
@@ -151,7 +151,7 @@ func TestAutotagImage_FansOutImplications(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	implCount := countRows(t, srv.db(), "image_tags WHERE image_id = ? AND tag_id = ? AND is_implied = 1", id, implied.ID)
+	implCount := countRows(t, srv.Db(), "image_tags WHERE image_id = ? AND tag_id = ? AND is_implied = 1", id, implied.ID)
 	if implCount != 1 {
 		t.Errorf("implied rows = %d, want the tagger's parent to have fanned out", implCount)
 	}
@@ -189,8 +189,8 @@ func TestAutotagTrigger_RefusalsAnswerTheDialogWithAFlash(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.busy {
-				mustStartJob(t, srv.jobs, "sync")
-				defer srv.jobs.Complete("")
+				mustStartJob(t, srv.Jobs, "sync")
+				defer srv.Jobs.Complete("")
 			}
 			w := postForm(t, srv, "/internal/autotag", c.form)
 			wantCode(t, w, c.code)

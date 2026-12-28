@@ -20,17 +20,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 var metaEndpoints = []string{"GET /docs", "GET /openapi.json", "OPTIONS /"}
 
 func TestOpenAPIDeclaresEveryMountedRoute(t *testing.T) {
-	src, err := os.ReadFile("api.go")
-	if err != nil {
-		t.Fatal(err)
+	var src []byte
+	for _, name := range []string{"api.go", "../core/api/library.go"} {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, b...)
 	}
-	mounted := regexp.MustCompile(`mux\.HandleFunc\("((?:GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD) /api/v1[^"]*)"`).
+	mounted := regexp.MustCompile(`rt\.(?:API|Unguarded)\("((?:GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD) /api/v1[^"]*)"`).
 		FindAllStringSubmatch(string(src), -1)
 	if len(mounted) < 30 {
 		t.Fatalf("found %d registrations; the pattern stopped matching Mount", len(mounted))
@@ -108,10 +112,14 @@ var cannotReach = map[string][]int{
 func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 	fset := token.NewFileSet()
 	funcs := map[string][]*ast.FuncDecl{}
-	var mount *ast.FuncDecl
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
+	var mounts []*ast.FuncDecl
+	var files []string
+	for _, pattern := range []string{"*.go", "../core/api/*.go"} {
+		names, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, names...)
 	}
 	for _, name := range files {
 		if strings.HasSuffix(name, "_test.go") {
@@ -125,12 +133,12 @@ func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 			if fd, ok := d.(*ast.FuncDecl); ok {
 				funcs[fd.Name.Name] = append(funcs[fd.Name.Name], fd)
 				if fd.Name.Name == "Mount" {
-					mount = fd
+					mounts = append(mounts, fd)
 				}
 			}
 		}
 	}
-	if mount == nil {
+	if len(mounts) == 0 {
 		t.Fatal("no Mount in the package")
 	}
 
@@ -164,7 +172,7 @@ func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 	}
 
 	friendly := map[int]bool{}
-	rel, err := parser.ParseFile(fset, "../relations/service.go", nil, 0)
+	rel, err := parser.ParseFile(fset, "../core/relations/service.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,65 +291,64 @@ func TestOpenAPIDeclaresEveryEmittedStatus(t *testing.T) {
 	paths, _ := doc["paths"].(map[string]any)
 
 	checked := 0
-	ast.Inspect(mount.Body, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || calleeName(call.Fun) != "HandleFunc" || len(call.Args) != 2 {
-			return true
-		}
-		lit, ok := call.Args[0].(*ast.BasicLit)
-		if !ok {
-			return false
-		}
-		route, _ := strconv.Unquote(lit.Value)
-		verb, path, _ := strings.Cut(route, " ")
-		path = cmp.Or(strings.TrimPrefix(path, "/api/v1"), "/")
-		if slices.Contains(metaEndpoints, verb+" "+path) {
-			return false
-		}
-		want := map[int]bool{}
-		for e := call.Args[1]; e != nil; {
-			inner, ok := e.(*ast.CallExpr)
-			var name string
-			if ok {
-				name = calleeName(inner.Fun)
-				e = nil
-				if len(inner.Args) == 1 {
-					e = inner.Args[0]
+	for _, mount := range mounts {
+		ast.Inspect(mount.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || calleeName(call.Fun) != "API" || len(call.Args) != 3 {
+				return true
+			}
+			lit, ok := call.Args[0].(*ast.BasicLit)
+			if !ok {
+				return false
+			}
+			route, _ := strconv.Unquote(lit.Value)
+			verb, path, _ := strings.Cut(route, " ")
+			path = cmp.Or(strings.TrimPrefix(path, "/api/v1"), "/")
+			if slices.Contains(metaEndpoints, verb+" "+path) {
+				return false
+			}
+			want := map[int]bool{}
+			for e := call.Args[2]; e != nil; {
+				inner, ok := e.(*ast.CallExpr)
+				var name string
+				if ok {
+					name = calleeName(inner.Fun)
+					e = nil
+					if len(inner.Args) == 1 {
+						e = inner.Args[0]
+					}
+				} else if sel, ok := e.(*ast.SelectorExpr); ok {
+					name, e = sel.Sel.Name, nil
+				} else {
+					break
 				}
-			} else if sel, ok := e.(*ast.SelectorExpr); ok {
-				name, e = sel.Sel.Name, nil
-			} else {
-				break
+				for c := range emitted(name) {
+					want[c] = true
+				}
 			}
-			if name == "auth" {
-				continue
+			for _, c := range cannotReach[verb+" "+path] {
+				delete(want, c)
 			}
-			for c := range emitted(name) {
-				want[c] = true
+			if len(want) == 0 {
+				return false
 			}
-		}
-		for _, c := range cannotReach[verb+" "+path] {
-			delete(want, c)
-		}
-		if len(want) == 0 {
+			checked++
+			op, _ := paths[path].(map[string]any)[strings.ToLower(verb)].(map[string]any)
+			responses, _ := op["responses"].(map[string]any)
+			var missing []int
+			for c := range want {
+				if _, ok := responses[strconv.Itoa(c)]; !ok && c != http.StatusInternalServerError {
+					missing = append(missing, c)
+				}
+			}
+			slices.Sort(missing)
+			if len(missing) > 0 {
+				t.Errorf("%s %s answers %v, which the document does not declare", verb, path, missing)
+			}
 			return false
-		}
-		checked++
-		op, _ := paths[path].(map[string]any)[strings.ToLower(verb)].(map[string]any)
-		responses, _ := op["responses"].(map[string]any)
-		var missing []int
-		for c := range want {
-			if _, ok := responses[strconv.Itoa(c)]; !ok && c != http.StatusInternalServerError {
-				missing = append(missing, c)
-			}
-		}
-		slices.Sort(missing)
-		if len(missing) > 0 {
-			t.Errorf("%s %s answers %v, which the document does not declare", verb, path, missing)
-		}
-		return false
-	})
-	if checked < 30 {
+		})
+	}
+	if checked < 50 {
 		t.Fatalf("checked %d routes; the walk stopped matching Mount", checked)
 	}
 }
@@ -364,7 +371,7 @@ func TestOpenAPIEnrichBodyDeclaresEveryDecodedField(t *testing.T) {
 			}
 		}
 	}
-	walk(reflect.TypeFor[contract.EnrichRequest]())
+	walk(reflect.TypeFor[loader.EnrichRequest]())
 }
 
 func TestOpenAPIRootInfoDeclaresEveryField(t *testing.T) {

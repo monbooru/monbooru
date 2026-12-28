@@ -11,9 +11,12 @@ import (
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/monloader"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/monwire"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -47,7 +50,7 @@ func TestLoginPost_AcceptsCorrectPassword(t *testing.T) {
 		t.Fatal("login did not set monbooru_session cookie")
 	}
 	wantNotIn(t, w.Header().Get("Set-Cookie"), "Secure")
-	if !srv.sessions.Valid(sess) {
+	if !srv.Sessions.Valid(sess) {
 		t.Error("session store should contain the issued session ID")
 	}
 }
@@ -71,33 +74,15 @@ func TestLoginPost_RejectsWrongPasswordAndRecordsFailure(t *testing.T) {
 
 	wantCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Invalid password")
-	if srv.loginRL.Wait("10.0.0.11") == 0 {
+	if again := postLogin(t, srv, "s3cret", "10.0.0.11:443"); !strings.Contains(again.Body.String(), "before trying again") {
 		t.Error("a bad login left its IP free to try again at once")
-	}
-}
-
-func TestLoginPost_RateLimitedAfterRepeatedFailures(t *testing.T) {
-	srv := newTestServer(t)
-	setTestPassword(t, srv, "s3cret")
-
-	for range 3 {
-		srv.loginRL.Fail("10.0.0.12")
-	}
-
-	w := postLogin(t, srv, "s3cret", "10.0.0.12:443")
-
-	wantIn(t, w.Body.String(), "Wait 4 seconds before trying again.")
-	for _, c := range w.Result().Cookies() {
-		if c.Name == "monbooru_session" {
-			t.Error("rate-limited login must not issue a session cookie")
-		}
 	}
 }
 
 func TestLoginPost_OneFailureNamesTheSecondLeft(t *testing.T) {
 	srv := newTestServer(t)
 	setTestPassword(t, srv, "s3cret")
-	srv.loginRL.Fail("10.0.0.13")
+	postLogin(t, srv, "WRONG", "10.0.0.13:443")
 
 	w := postLogin(t, srv, "s3cret", "10.0.0.13:443")
 
@@ -121,16 +106,16 @@ func TestLogoutPost_ClearsSession(t *testing.T) {
 	srv := newTestServer(t)
 	setTestPassword(t, srv, "pw")
 	h := srv.Handler()
-	sessID := srv.sessions.Create(1)
+	sessID := srv.Sessions.Create(1)
 
 	req := httptest.NewRequest("POST", "/logout", nil)
 	req.AddCookie(&http.Cookie{Name: "monbooru_session", Value: sessID})
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken(sessID))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken(sessID))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 
 	wantCode(t, w, http.StatusSeeOther)
-	if srv.sessions.Valid(sessID) {
+	if srv.Sessions.Valid(sessID) {
 		t.Error("session should be gone after logout")
 	}
 	cookies := w.Result().Cookies()
@@ -144,7 +129,7 @@ func TestSettingsPasswordPost_RejectsWrongCurrent(t *testing.T) {
 	srv := newTestServer(t)
 	setTestPassword(t, srv, "initial")
 
-	sessID := srv.sessions.Create(1)
+	sessID := srv.Sessions.Create(1)
 
 	w := postFormAs(t, srv, sessID, "/settings/auth/password", url.Values{
 		"current_password": {"WRONG"},
@@ -180,15 +165,15 @@ func TestSettingsPasswordPost_ChecksAHashLeftWithAuthOff(t *testing.T) {
 func TestSettingsPasswordPost_EndsOtherSessions(t *testing.T) {
 	srv := newTestServer(t)
 	setTestPassword(t, srv, "initial")
-	mine := srv.sessions.Create(1)
-	other := srv.sessions.Create(1)
+	mine := srv.Sessions.Create(1)
+	other := srv.Sessions.Create(1)
 
 	postFormAs(t, srv, mine, "/settings/auth/password", url.Values{"current_password": {"initial"}, "new_password": {"replacement"}})
 
-	if srv.sessions.Valid(other) {
+	if srv.Sessions.Valid(other) {
 		t.Error("another session outlived the password change")
 	}
-	if !srv.sessions.Valid(mine) {
+	if !srv.Sessions.Valid(mine) {
 		t.Error("the session that changed the password was logged out")
 	}
 }
@@ -249,7 +234,7 @@ func TestSettingsPasswordPost_RejectsEmptyNewPassword(t *testing.T) {
 func TestSettingsRemovePasswordPost_RequiresCorrectCurrent(t *testing.T) {
 	srv := newTestServer(t)
 	setTestPassword(t, srv, "original")
-	sessID := srv.sessions.Create(1)
+	sessID := srv.Sessions.Create(1)
 
 	w := postFormAs(t, srv, sessID, "/settings/auth/remove-password", url.Values{"current_password": {"WRONG"}})
 
@@ -272,7 +257,7 @@ func TestSessionMiddleware_PassesAuthenticatedRequest(t *testing.T) {
 	srv := newTestServer(t)
 	setTestPassword(t, srv, "pw")
 
-	sessID := srv.sessions.Create(1)
+	sessID := srv.Sessions.Create(1)
 	w := do(srv, "GET", "/settings", [2]string{"Cookie", "monbooru_session=" + sessID})
 
 	wantCode(t, w, http.StatusOK)
@@ -341,7 +326,7 @@ func TestCSRFMiddleware_AcceptsHeaderToken(t *testing.T) {
 
 	req := httptest.NewRequest("POST", "/settings/general", strings.NewReader("page_size=25"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 
@@ -352,7 +337,7 @@ func TestCSRFMiddleware_AcceptsFormFieldToken(t *testing.T) {
 	srv := newTestServer(t)
 	h := srv.Handler()
 
-	form := url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "page_size": {"25"}}
+	form := url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "page_size": {"25"}}
 	req := httptest.NewRequest("POST", "/settings/general", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
@@ -379,7 +364,7 @@ func TestCSRFMiddleware_RejectsForeignToken(t *testing.T) {
 
 	req := httptest.NewRequest("POST", "/settings/general", strings.NewReader("page_size=25"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srvB.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srvB.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
 	srvA.Handler().ServeHTTP(w, req)
 
@@ -401,7 +386,7 @@ func TestCSRFMiddleware_AStaleTokenPassesOnlyFromThisOrigin(t *testing.T) {
 	} {
 		req := httptest.NewRequest("POST", "/settings/general", strings.NewReader("page_size=25"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("X-CSRF-Token", srvB.sessions.CSRFToken("anon"))
+		req.Header.Set("X-CSRF-Token", srvB.Sessions.CSRFToken("anon"))
 		if tc.header != "" {
 			req.Header.Set(tc.header, tc.value)
 		}
@@ -451,8 +436,8 @@ func TestSameOriginReferer(t *testing.T) {
 			if tc.ref != "" {
 				req.Header.Set("Referer", tc.ref)
 			}
-			if got := sameOriginReferer(req); got != tc.want {
-				t.Errorf("sameOriginReferer(%q) = %q, want %q", tc.ref, got, tc.want)
+			if got := shell.SameOriginReferer(req); got != tc.want {
+				t.Errorf("shell.SameOriginReferer(%q) = %q, want %q", tc.ref, got, tc.want)
 			}
 		})
 	}
@@ -460,9 +445,9 @@ func TestSameOriginReferer(t *testing.T) {
 
 func revokeToken(srv *Server, id string) string {
 	req := httptest.NewRequest("DELETE", "/settings/auth/tokens/"+id, nil)
-	req.SetPathValue("id", id)
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
-	srv.settingsTokenRevoke(w, req)
+	srv.Handler().ServeHTTP(w, req)
 	return w.Body.String()
 }
 
@@ -475,13 +460,13 @@ func TestRevokingAPluginTokenRemovesItsPairing(t *testing.T) {
 	}))
 	defer peer.Close()
 	srv := newTestServerWith(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: peer.URL}}
+		c.Plugins = []plugins.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: peer.URL}}
 	})
 	tok := pairPeer(srv, "relay")
 
 	body := revokeToken(srv, tok.ID)
 
-	if srv.pairedWith("relay") {
+	if srv.PairedWith("relay") {
 		t.Error("the token outlived its revoke")
 	}
 	if teardown != "Bearer sek" {
@@ -501,25 +486,25 @@ func TestRemovingAPairingTellsNoPeerWhenTheSaveFails(t *testing.T) {
 				}
 			}))
 			srv := newTestServerWith(t, false, func(c *config.Config) {
-				c.Plugins = []config.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: stub.URL}}
+				c.Plugins = []plugins.PluginConfig{{Name: "relay", PeerToken: "sek", APIURL: stub.URL}}
 				c.Monloader.APIURL, c.Monloader.APIToken = stub.URL, "sek"
 			})
 			tok := pairPeer(srv, app)
 			notADir := filepath.Join(t.TempDir(), "file")
 			mustWriteFile(t, notADir, nil, 0o644)
-			srv.configPath = filepath.Join(notADir, "monbooru.toml")
+			srv.Conf.Persist(filepath.Join(notADir, "monbooru.toml"), "")
 
 			var body string
 			if route == "revoke" {
 				body = revokeToken(srv, tok.ID)
 			} else {
 				w := httptest.NewRecorder()
-				srv.pluginPairRemove(w, pluginRemoveRequest(app))
+				srv.PluginPairRemove(w, pluginRemoveRequest(app))
 				body = w.Body.String()
 			}
 			stub.Close()
 
-			if !srv.pairedWith(app) {
+			if !srv.PairedWith(app) {
 				t.Errorf("%s %s: the pairing went with an unsaved change", route, app)
 			}
 			if told.Load() {
@@ -534,13 +519,13 @@ func TestRemovingAPairingTellsNoPeerWhenTheSaveFails(t *testing.T) {
 
 func TestRevokingAPeerWithNoPeerToken(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "script"}}
+		c.Plugins = []plugins.PluginConfig{{Name: "script"}}
 	})
 	tok := pairPeer(srv, "script")
 
 	body := revokeToken(srv, tok.ID)
 
-	if srv.pairedWith("script") {
+	if srv.PairedWith("script") {
 		t.Errorf("the token outlived its revoke: %s", body)
 	}
 	wantIn(t, body, "script pairing removed")
@@ -555,7 +540,7 @@ func TestRevokingTheMonloaderTokenWarnsWhenUnreachable(t *testing.T) {
 
 	body := revokeToken(srv, tok.ID)
 
-	if srv.pairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
+	if srv.PairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
 		t.Errorf("the monloader pairing outlived its revoke: %+v", srv.cfg.Monloader)
 	}
 	wantIn(t, body, "could not reach monloader")
@@ -565,12 +550,7 @@ func TestPairedTokenPrivilegesLocked(t *testing.T) {
 	srv := newTestServer(t)
 	tok := pairPeer(srv, "monloader")
 
-	form := url.Values{"scope": {config.ScopeRead}}
-	req := httptest.NewRequest("POST", "/settings/auth/tokens/"+tok.ID+"/privileges", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.SetPathValue("id", tok.ID)
-	w := httptest.NewRecorder()
-	srv.settingsTokenPrivilegesPost(w, req)
+	w := postForm(t, srv, "/settings/auth/tokens/"+tok.ID+"/privileges", url.Values{"scope": {monwire.ScopeRead}})
 
 	if got := strings.Join(srv.cfg.Auth.Tokens[0].Scopes, " "); got != strings.Join(config.AllScopes, " ") {
 		t.Fatalf("paired token scopes changed to %q; want them unchanged (manage via pairing)", got)
@@ -583,7 +563,7 @@ func wantBooruURL(srv *Server, tok apitoken.Token) string {
 }
 
 func newBooruEndpointToken() apitoken.Token {
-	tok, _ := apitoken.New(booruTokenName, []string{config.ScopeRead})
+	tok, _ := apitoken.New(booruTokenName, []string{monwire.ScopeRead})
 	tok.Class = api.BooruClass
 	return tok
 }
@@ -594,6 +574,7 @@ func shareBooruGalleries(srv *Server) {
 		srv.cfg.Galleries[i].Booru = true
 	}
 	srv.cfgMu.Unlock()
+	saveConfigFile(srv)
 }
 
 func TestBooruEndpointInSettings(t *testing.T) {
@@ -607,7 +588,7 @@ func TestBooruEndpointInSettings(t *testing.T) {
 			[]string{"[+ create danbooru compatible endpoint]"},
 			[]string{"Remove endpoint"}},
 		{"an endpoint", []apitoken.Token{tok},
-			[]string{"Remove endpoint", "the Danbooru compatible addresses are disabled", `status-badge status-ok">danbooru</span>`, booruRevokeNote},
+			[]string{"Remove endpoint", "Apps using its addresses stop working.", `status-badge status-ok">danbooru</span>`, booruRevokeNote},
 			[]string{"[+ create danbooru compatible endpoint]"}},
 	}
 	for _, tc := range cases {
@@ -642,9 +623,10 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	srv := newTestServer(t)
 	shareBooruGalleries(srv)
 	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
-	wantIn(t, body, "endpoint created")
+	wantIn(t, body, "endpoint created. Turn on the galleries to share.")
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Turn a gallery on, then add its address as a Danbooru site")
 	tok := srv.cfg.Auth.Tokens.ByClass(api.BooruClass)
-	if tok == nil || len(tok.Scopes) != 1 || !tok.HasScope(config.ScopeRead) {
+	if tok == nil || len(tok.Scopes) != 1 || !tok.HasScope(monwire.ScopeRead) {
 		t.Fatalf("the endpoint's token = %+v, want one locked to read", tok)
 	}
 
@@ -665,15 +647,16 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 func TestRemovingTheBooruEndpointRevokesItsToken(t *testing.T) {
 	srv := newTestServer(t)
 	tok := newBooruEndpointToken()
-	reader, _ := apitoken.New("reader", []string{config.ScopeRead})
+	reader, _ := apitoken.New("reader", []string{monwire.ScopeRead})
 	setTokens(srv, []apitoken.Token{reader, tok})
 	shareBooruGalleries(srv)
+	saveConfigFile(srv)
 	block := httptest.NewRecorder()
 	srv.renderBooruEndpointsOOB(block, httptest.NewRequest("GET", "/settings", nil))
 	wantIn(t, block.Body.String(), `hx-delete="/settings/auth/tokens/`+tok.ID+`"`)
 
 	body := sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+tok.ID, url.Values{}, [2]string{"HX-Request", "true"}).Body.String()
-	wantIn(t, body, "Danbooru compatible endpoint removed, its addresses are disabled.")
+	wantIn(t, body, "Danbooru compatible endpoint removed.")
 	wantIn(t, body, "[+ create danbooru compatible endpoint]")
 	if srv.cfg.Auth.Tokens.ByClass(api.BooruClass) != nil || srv.cfg.Auth.Tokens.ByID(reader.ID) == nil {
 		t.Errorf("tokens left: %+v, want only reader", srv.cfg.Auth.Tokens)
@@ -689,13 +672,10 @@ func TestBooruEndpointTokenPrivilegesLocked(t *testing.T) {
 	srv := newTestServer(t)
 	tok := newBooruEndpointToken()
 	setTokens(srv, []apitoken.Token{tok})
-	req := httptest.NewRequest("GET", "/settings/auth/tokens/"+tok.ID+"/privileges", nil)
-	req.SetPathValue("id", tok.ID)
-	w := httptest.NewRecorder()
-	srv.settingsTokenPrivilegesGet(w, req)
+	w := do(srv, "GET", "/settings/auth/tokens/"+tok.ID+"/privileges")
 	wantIn(t, w.Body.String(), "Managed by the Danbooru compatible endpoint.")
 
-	body := setTokenScopes(t, srv, tok.ID, config.ScopeRead, config.ScopeWrite)
+	body := setTokenScopes(t, srv, tok.ID, monwire.ScopeRead, monwire.ScopeWrite)
 	wantIn(t, body, "managed by the Danbooru compatible endpoint")
 	if got := srv.cfg.Auth.Tokens.ByID(tok.ID).Scopes; len(got) != 1 {
 		t.Errorf("scopes = %v, want read only", got)
@@ -749,6 +729,7 @@ func TestTurningABooruGalleryOn(t *testing.T) {
 			srv.cfgMu.Lock()
 			srv.cfg.Galleries[0].Booru = tc.before
 			srv.cfgMu.Unlock()
+			saveConfigFile(srv)
 			form := url.Values{"gallery": {tc.gallery}, "on": {tc.on}}
 			body := postHTMXForm(t, srv, "/settings/auth/booru-gallery", form).Body.String()
 			wantIn(t, body, tc.flash)
@@ -814,7 +795,7 @@ func TestHealth_AnswersWithPasswordAuthOn(t *testing.T) {
 
 func postFormAs(t *testing.T, srv *Server, sessID, path string, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
-	csrf := srv.sessions.CSRFToken(sessID)
+	csrf := srv.Sessions.CSRFToken(sessID)
 	form.Set("_csrf", csrf)
 	req := httptest.NewRequest("POST", path, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -827,10 +808,10 @@ func postFormAs(t *testing.T, srv *Server, sessID, path string, form url.Values)
 
 func postLogin(t *testing.T, srv *Server, password, remoteAddr string, extra ...[2]string) *httptest.ResponseRecorder {
 	t.Helper()
-	form := url.Values{"_csrf": {srv.sessions.CSRFToken("anon")}, "password": {password}}
+	form := url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "password": {password}}
 	req := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	for _, h := range extra {
 		req.Header.Set(h[0], h[1])
 	}
@@ -883,12 +864,26 @@ func TestNetworkBindRefusesOnlyAPublicName(t *testing.T) {
 	}
 }
 
+func TestEveryAnswerRefusesAFrameFromAnotherSite(t *testing.T) {
+	srv := newTestServer(t)
+	for _, path := range []string{"/settings", "/health", "/static/main.css", "/no-such-page"} {
+		w := do(srv, "GET", path)
+		if got := w.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
+			t.Errorf("%s: Content-Security-Policy = %q", path, got)
+		}
+		if got := w.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+			t.Errorf("%s: X-Frame-Options = %q", path, got)
+		}
+	}
+}
+
 func TestACreatedTokenResetsItsFormThroughAnEvent(t *testing.T) {
 	srv := newTestServer(t)
 	w := postHTMXForm(t, srv, "/settings/auth/tokens", url.Values{"name": {"ci"}})
 	if trig := w.Header().Get("HX-Trigger"); trig != "token-created" {
 		t.Errorf("HX-Trigger = %q, want token-created", trig)
 	}
+	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Token ci created.</div><div hx-swap-oob="beforeend:#new-token"><div data-token="`+srv.cfg.Auth.Tokens[len(srv.cfg.Auth.Tokens)-1].ID+`"><p class="field-hint"><strong>ci</strong></p>`)
 	wantIn(t, w.Body.String(), "Token generated")
 	wantNotIn(t, w.Body.String(), "<script")
 }

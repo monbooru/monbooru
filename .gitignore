@@ -1,6 +1,7 @@
 # Built binary
 /monbooru
 /monbooru.exe
+/run-monbooru
 
 /dist/
 /stage/
@@ -32,3 +33,6 @@ coverage.out
 .vscode/
 .trae/
 .idea/
+
+/go.work
+/go.work.sum

@@ -1,0 +1,234 @@
+package web
+
+import (
+	"cmp"
+	"fmt"
+	"html"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/plugin"
+)
+
+// A 204 with a flash, not an error status: the click swaps nothing, and
+// htmx would discard an error body unseen.
+func relayRefused(w http.ResponseWriter, msg string) {
+	shell.SetFlashHeader(w, msg, "err", nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func pluginSays(name, text string) string {
+	if text = strings.TrimSpace(text); text == "" {
+		return ""
+	}
+	return name + ": " + text
+}
+
+type relayPlan struct {
+	name, target, token string
+	request             plugins.RelayRequest
+	narrowed            string
+}
+
+func (s *Library[C]) PluginRelay(w http.ResponseWriter, r *http.Request) {
+	plan, ok := s.planRelay(w, r)
+	if !ok {
+		return
+	}
+	name := plan.name
+	answer, err := plugins.CallRelay(s.ForViewer(r).Context(), name, plan.target, plan.token, plan.request)
+	err = s.Peers.MaskError(name, err)
+	if r.Context().Err() == nil {
+		s.Peers.Note(name, "relay "+plan.request.Button, err)
+	}
+	switch {
+	case err != nil && r.Context().Err() != nil:
+		return
+	case link.IsStatusError(err):
+		logx.Warnf("plugin relay %s: %v", name, err)
+		relayRefused(w, err.Error())
+		return
+	case err != nil:
+		if plugins.Refused(err) {
+			s.Peers.MarkDown(name)
+		}
+		logx.Warnf("plugin relay %s: %v", name, err)
+		relayRefused(w, "plugin "+name+" did not answer")
+		return
+	}
+	said := pluginSays(name, LinkedText(answer.Message, plugins.MessageMax)+html.EscapeString(plan.narrowed))
+	// The page then redraws the plugin's boxes, the form that was sent too.
+	kind, then := "ok", map[string]any{"plugin-relayed": map[string]string{"plugin": name, "handle": r.FormValue("handle")}}
+	if !answer.OK {
+		kind, then = "err", nil
+		if answer.Message == "" {
+			said = html.EscapeString("plugin " + name + " refused the request" + plan.narrowed)
+		}
+		if answer.Level == plugins.LevelWarn {
+			kind, said = "warn", `<div class="flash flash-warn">`+said+`</div>`
+		}
+	}
+	shell.SetFlashHTML(w, said, kind, then)
+	if answer.OK && answer.Refresh {
+		w.Header().Set("HX-Refresh", "true")
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// The route is gallery-free so the peer call never runs under the set's
+// lock; the plan holds it so the stale check, the narrowing and the
+// payload's gallery all read one gallery.
+func (s *Library[C]) planRelay(w http.ResponseWriter, r *http.Request) (*relayPlan, bool) {
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	galleryName := s.ActiveGallery()
+	if !shell.ParseFormOK(w, r) || s.PageGalleryStale(w, r, galleryName) {
+		return nil, false
+	}
+	name := r.FormValue("plugin")
+	p, ok := s.Plugin(name)
+	if why, shown := s.Peers.Standing(s.conf().Plugins, p); !ok || !shown || why != "" {
+		relayRefused(w, "plugin "+name+" is "+cmp.Or(why, "not available"))
+		return nil, false
+	}
+	button, ok := pluginButton(p, r.FormValue("button"))
+	var form map[string]any
+	if handle := r.FormValue("handle"); handle != "" {
+		var fields plugin.Settings
+		if button, fields, ok = s.panelButton(p, r.FormValue("slot"), handle); !ok {
+			http.Error(w, "This box is out of date. Reload the page.", http.StatusBadRequest)
+			return nil, false
+		}
+		if len(fields) > 0 {
+			values, err := s.readSettings(r, plugin.Manifest{Settings: fields}, nil)
+			if err != nil {
+				relayRefused(w, pluginSays(name, err.Error()))
+				return nil, false
+			}
+			form = values
+			all := plugins.Values(plugin.Manifest{Settings: fields}, values)
+			for _, f := range fields {
+				if f.Type == plugin.TypeSecret {
+					form[f.Key] = all[f.Key]
+				}
+			}
+		}
+	}
+	if !ok {
+		relayRefused(w, "unknown plugin button")
+		return nil, false
+	}
+	at, scope, err := s.PluginSubject(r, button.Slot)
+	if err != nil {
+		relayRefused(w, err.Error())
+		return nil, false
+	}
+	// The peer never hears of the rows its media excluded, so its message
+	// cannot account for them.
+	var narrowed string
+	if ids := scope.ImageIDs; button.Media != "" && len(ids) > 0 {
+		all := len(ids)
+		ids = plugins.Fitting(ids, button.AppliesTo, func(ids []int64) (map[int64]string, error) { return files.FileTypes(s.Db(), ids) })
+		if len(ids) == 0 {
+			relayRefused(w, "nothing selected that "+name+" handles")
+			return nil, false
+		}
+		if n := all - len(ids); n > 0 {
+			narrowed = fmt.Sprintf(" (%d of %d sent; %d not handled by %s)", len(ids), all, n, name)
+		}
+		scope.ImageIDs = ids
+	}
+	base := s.PluginBase(p)
+	if base == "" || p.PeerToken == "" {
+		relayRefused(w, "plugin "+name+" has no address to call")
+		return nil, false
+	}
+	plan := &relayPlan{name: name, target: base + button.Path, token: p.PeerToken, narrowed: narrowed, request: plugins.RelayRequest{
+		Payload:  plugins.PayloadVersion,
+		Version:  s.O.Plugins.Version,
+		Gallery:  galleryName,
+		Slot:     button.Slot,
+		Button:   button.Label,
+		ImageIDs: append([]int64{}, scope.ImageIDs...),
+	}}
+	if p.Contract >= 2 {
+		plan.request.Scope, plan.request.Form = &scope, form
+		plan.target = base + plugin.Substitute(button.Path, at.Values)
+	}
+	return plan, true
+}
+
+func (s *Library[C]) panelButton(p plugins.PluginConfig, slotID, handle string) (plugin.Button, plugin.Settings, bool) {
+	m, _ := p.Approved()
+	slot, ok := m.Slot(slotID)
+	a, sealed := s.Peers.Unseal(p.Name, slotID, handle)
+	if !ok || !sealed {
+		return plugin.Button{}, nil, false
+	}
+	var fields plugin.Settings
+	if len(a.Fields) > 0 {
+		var err error
+		if fields, err = plugins.ParseFields(a.Fields); err != nil {
+			return plugin.Button{}, nil, false
+		}
+	}
+	return plugin.Button{Slot: slot.Slot, Label: a.Label, Path: a.Path}, fields, true
+}
+
+// pluginButton is the relay button key names: an index in what a contract 1
+// plugin offered, a slot id in a contract 2 manifest.
+func pluginButton(p plugins.PluginConfig, key string) (plugin.Button, bool) {
+	if m, ok := p.Approved(); ok {
+		s, ok := m.Slot(key)
+		return plugin.Button{Slot: s.Slot, Label: s.Label, Mode: s.Mode, Path: s.Path, Media: s.Media}, ok && s.Mode == plugin.ModeRelay
+	}
+	idx, err := strconv.Atoi(key)
+	if err != nil || idx < 0 || idx >= len(p.Buttons) {
+		return plugin.Button{}, false
+	}
+	return p.Buttons[idx], p.Buttons[idx].Mode == plugin.ModeRelay
+}
+
+// Byte length bounds rune count, so a short string skips the conversion.
+func truncateRunes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= n {
+		return s
+	}
+	return string(runes[:n])
+}
+
+var webAddress = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"]+`)
+
+// An address the limit cuts gets no link: it would lead elsewhere.
+func LinkedText(text string, limit int) string {
+	shown := truncateRunes(text, limit)
+	var b strings.Builder
+	at := 0
+	for _, m := range webAddress.FindAllStringIndex(shown, -1) {
+		if m[1] == len(shown) && len(shown) < len(text) {
+			break
+		}
+		address, after := shown[m[0]:m[1]], ".,;:!?'"
+		if !strings.Contains(address, "(") {
+			after += ")"
+		}
+		address = strings.TrimRight(address, after)
+		b.WriteString(html.EscapeString(shown[at:m[0]]))
+		a := html.EscapeString(address)
+		b.WriteString(`<a href="` + a + `" target="_blank" rel="noopener noreferrer">` + a + `</a>`)
+		at = m[0] + len(address)
+	}
+	b.WriteString(html.EscapeString(shown[at:]))
+	return b.String()
+}

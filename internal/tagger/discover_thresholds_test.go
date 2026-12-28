@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestSeedTaggerInstance_NoCatalog(t *testing.T) {

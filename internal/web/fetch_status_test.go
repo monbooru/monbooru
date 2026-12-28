@@ -8,7 +8,7 @@ import (
 
 func TestFetchStatusHandler_PendingThenReloadOnOk(t *testing.T) {
 	srv := newTestServer(t)
-	g := srv.activeGallery()
+	g := srv.ActiveGallery()
 
 	srv.ml.Fetches.Record(g, 7, "pending", "")
 	rec := do(srv, "GET", "/internal/images/7/fetch-status?n=0")
@@ -33,7 +33,7 @@ func TestFetchStatusHandler_PendingThenReloadOnOk(t *testing.T) {
 
 func TestFetchStatusHandler_SurfacesReportedFailure(t *testing.T) {
 	srv := newTestServer(t)
-	g := srv.activeGallery()
+	g := srv.ActiveGallery()
 
 	srv.ml.Fetches.Record(g, 11, "unsupported_url", "no suitable extractor found")
 	rec := do(srv, "GET", "/internal/images/11/fetch-status?n=3")
@@ -49,7 +49,7 @@ func TestFetchStatusHandler_SurfacesReportedFailure(t *testing.T) {
 
 func TestFetchStatusHandler_HashNotFoundListsTrailAndHashes(t *testing.T) {
 	srv := newTestServer(t)
-	g := srv.activeGallery()
+	g := srv.ActiveGallery()
 
 	srv.ml.Fetches.RecordLookup(g, 12, "md5 0123abcd")
 	srv.ml.Fetches.Record(g, 12, "hash_not_found", "Public Tag Repository: no match; danbooru: no match")
@@ -73,7 +73,7 @@ func TestFetchStatusHandler_HashNotFoundListsTrailAndHashes(t *testing.T) {
 
 func TestFetchStatusHandler_MissHintOnlyWithoutSimilarity(t *testing.T) {
 	srv := newTestServer(t)
-	g := srv.activeGallery()
+	g := srv.ActiveGallery()
 
 	srv.ml.Fetches.Record(g, 13, "hash_not_found", "danbooru: no match; iqdb: no match")
 	rec := do(srv, "GET", "/internal/images/13/fetch-status?n=1")
@@ -90,7 +90,7 @@ func TestFetchStatusHandler_MissHintOnlyWithoutSimilarity(t *testing.T) {
 
 func TestFetchStatusHandler_PTROnlyMissOffersNoSimilarityService(t *testing.T) {
 	srv := newTestServer(t)
-	g := srv.activeGallery()
+	g := srv.ActiveGallery()
 
 	srv.ml.Fetches.Record(g, 15, "hash_not_found", "Public Tag Repository: no match")
 	body := do(srv, "GET", "/internal/images/15/fetch-status?n=1").Body.String()
@@ -100,7 +100,7 @@ func TestFetchStatusHandler_PTROnlyMissOffersNoSimilarityService(t *testing.T) {
 
 func TestFetchStatusHandler_PTRMatchAndCandidateLinks(t *testing.T) {
 	srv := newTestServer(t)
-	g := srv.activeGallery()
+	g := srv.ActiveGallery()
 
 	srv.ml.Fetches.RecordLookup(g, 14, "md5 0123abcd, sha256 4567ef")
 	srv.ml.Fetches.Record(g, 14, "hash_not_found",
@@ -125,7 +125,7 @@ func TestFetchStatusHandler_PTRMatchAndCandidateLinks(t *testing.T) {
 
 func TestFetchStatusHandler_SurfacesMismatch(t *testing.T) {
 	srv := newTestServer(t)
-	g := srv.activeGallery()
+	g := srv.ActiveGallery()
 
 	srv.ml.Fetches.Record(g, 9, "mismatch", "the source returned a different file (hash mismatch); no tags applied")
 	rec := do(srv, "GET", "/internal/images/9/fetch-status?n=2")
@@ -153,7 +153,7 @@ func TestFetchStatusHandler_NotInFlightStopsPolling(t *testing.T) {
 
 func TestFetchStatusHandler_PollCapStopsPolling(t *testing.T) {
 	srv := newTestServer(t)
-	srv.ml.Fetches.Record(srv.activeGallery(), 12, "pending", "")
+	srv.ml.Fetches.Record(srv.ActiveGallery(), 12, "pending", "")
 	rr := do(srv, "GET", "/internal/images/12/fetch-status?n=30")
 	body := rr.Body.String()
 	wantNotIn(t, body, "hx-get")

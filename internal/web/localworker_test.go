@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 )
 
 func standIn(t *testing.T) (path, envFile string) {
@@ -51,13 +51,14 @@ func TestTheLocalWorkerRunsAsTheConfigSays(t *testing.T) {
 		t.Fatal("the worker runs while local_worker is off")
 	}
 	cfg.Tagger.LocalWorker = true
+	t.Setenv("MONBOORU_TAGGER_WEBGPU_DEVICE_ID", "1")
 	if !w.apply(sup, cfg) {
 		t.Fatal("the worker does not run once local_worker is on")
 	}
 	env := waitEnv(t, envFile, "MONWORKER_PARALLEL=4")
 	for _, want := range []string{
 		"MONWORKER_LISTEN=127.0.0.1:47000", "MONWORKER_TOKEN=secret", "MONWORKER_MODELS=" + cfg.Paths.ModelPath,
-		"MONWORKER_CACHE=" + cfg.Paths.DataPath, "MONWORKER_PROVIDER=cpu", "MONWORKER_EXIT_ON_STDIN_EOF=1", "MONWORKER_NAME=local", "MONWORKER_THREADS=0",
+		"MONWORKER_CACHE=" + cfg.Paths.DataPath, "MONWORKER_PROVIDER=cpu", "MONWORKER_EXIT_ON_STDIN_EOF=1", "MONWORKER_NAME=local", "MONWORKER_THREADS=0", "MONWORKER_WEBGPU_DEVICE_ID=1",
 	} {
 		if !strings.Contains(env, want+"\n") {
 			t.Errorf("environment lacks %s", want)
@@ -74,6 +75,31 @@ func TestTheLocalWorkerRunsAsTheConfigSays(t *testing.T) {
 	cfg.Tagger.LocalWorker = false
 	if w.apply(sup, cfg) || sup.State(localWorkerName) != "stopped" {
 		t.Errorf("after the switch off the worker is %s", sup.State(localWorkerName))
+	}
+}
+
+func TestTheLocalWorkerTakesNoMonworkerVariableFromMonbooru(t *testing.T) {
+	path, envFile := standIn(t)
+	sup := plugins.New(func() string { return "http://127.0.0.1:8455" }, make(chan struct{}))
+	t.Cleanup(sup.StopAll)
+	t.Setenv("MONWORKER_MONBOORU_URL", "http://10.0.2.2:50941")
+	t.Setenv("MONWORKER_ADVERTISE", "http://10.0.2.15:8457")
+	t.Setenv("MONWORKER_CACHE", "/elsewhere")
+	w := &localWorker{path: path, token: "secret", addr: "127.0.0.1:47002"}
+	cfg := &config.Config{}
+	cfg.Paths.ModelPath, cfg.Paths.DataPath = t.TempDir(), t.TempDir()
+	cfg.Tagger.LocalWorker, cfg.Tagger.ExecutionProvider = true, "cpu"
+	if !w.apply(sup, cfg) {
+		t.Fatal("the worker does not run")
+	}
+	env := waitEnv(t, envFile, "MONWORKER_TOKEN=secret")
+	for _, gone := range []string{"MONWORKER_MONBOORU_URL=", "MONWORKER_ADVERTISE=", "MONWORKER_CACHE=/elsewhere"} {
+		if strings.Contains(env, gone) {
+			t.Errorf("the worker's environment holds %s from monbooru's", gone)
+		}
+	}
+	if !strings.Contains(env, "MONWORKER_CACHE="+cfg.Paths.DataPath+"\n") || !strings.Contains(env, "PATH=") {
+		t.Errorf("the worker lost what monbooru gives it:\n%s", env)
 	}
 }
 
@@ -103,7 +129,7 @@ func TestTheServerGivesThePoolItsLocalWorker(t *testing.T) {
 	if names := workerNames(srv); !slices.Equal(names, []string{"local"}) {
 		t.Errorf("pool = %v, want the local worker", names)
 	}
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Tagger.LocalWorker = false
 		return nil
 	}); err != nil {
@@ -119,12 +145,12 @@ func TestFreeMemoryRestartsTheLocalWorker(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(path)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Tagger.LocalWorker = true })
 	waitEnv(t, envFile, "MONWORKER_TOKEN=")
-	before := srv.peers.PID(localWorkerName)
+	before := srv.Peers.PID(localWorkerName)
 
 	if w := postForm(t, srv, "/settings/maintenance/free-memory", url.Values{}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "flash-ok") {
 		t.Fatalf("free memory: %d %s", w.Code, w.Body)
 	}
-	if after := srv.peers.PID(localWorkerName); after == 0 || after == before {
+	if after := srv.Peers.PID(localWorkerName); after == 0 || after == before {
 		t.Errorf("the worker's pid is %d after, %d before: it did not restart", after, before)
 	}
 }
@@ -137,7 +163,7 @@ func TestFreeMemoryStartsNoWorkerWhileItIsOff(t *testing.T) {
 	if w := postForm(t, srv, "/settings/maintenance/free-memory", url.Values{}); w.Code != http.StatusOK {
 		t.Fatalf("free memory: %d %s", w.Code, w.Body)
 	}
-	if state := srv.peers.State(localWorkerName); state != "stopped" {
+	if state := srv.Peers.State(localWorkerName); state != "stopped" {
 		t.Errorf("the worker is %s after a free memory with local_worker off", state)
 	}
 }

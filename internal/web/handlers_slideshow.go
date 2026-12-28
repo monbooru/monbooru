@@ -5,29 +5,31 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
 )
 
 func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	cx := s.active()
+	cx := s.Active()
 	if cx == nil || cx.Degraded {
-		flashStatus(w, http.StatusServiceUnavailable, "Slideshow unavailable: gallery path is unreadable.")
+		shell.FlashStatus(w, http.StatusServiceUnavailable, "Slideshow unavailable: gallery path is unreadable.")
 		return
 	}
-	ids, ok := s.resolveBatchScope(w, r, "slideshow", true)
+	ids, ok := s.ResolveBatchScope(w, r, "slideshow", true)
 	if !ok {
 		return
 	}
-	types, err := gallery.PresentFileTypes(cx.DB, ids)
+	types, err := files.PresentFileTypes(cx.DB, ids)
 	if err != nil {
 		logx.Errorf("slideshow: %v", err)
-		flashStatus(w, http.StatusInternalServerError, "Search error.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Search error.")
 		return
 	}
 	// A start that cannot play, or has left the scope, opens on the first
@@ -46,20 +48,20 @@ func (s *Server) slideshowItems(w http.ResponseWriter, r *http.Request) {
 			start = len(play)
 		}
 		ft, ok := types[id]
-		if !ok || models.MediaKind(ft) == "archive" {
+		if !ok || item.MediaKind(ft) == "archive" {
 			continue
 		}
 		play = append(play, id)
-		if gallery.IsVideoType(ft) {
+		if picture.IsVideoType(ft) {
 			videos = append(videos, id)
 		}
 	}
 	start = max(min(start, len(play)-1), 0)
-	silent, err := gallery.SilentVideos(cx.DB, videos)
+	silent, err := picture.SilentVideos(cx.DB, videos)
 	if err != nil {
 		logx.Errorf("slideshow: %v", err)
-		flashStatus(w, http.StatusInternalServerError, "Search error.")
+		shell.FlashStatus(w, http.StatusInternalServerError, "Search error.")
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"ids": play, "videos": videos, "silent": silent, "start": start})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"ids": play, "videos": videos, "silent": silent, "start": start})
 }

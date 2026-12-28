@@ -20,14 +20,16 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/markup"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/markup"
 )
 
 func TestDetailPage_NamesTheRefusedPreview(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	oversize := filepath.Join(cx.GalleryPath, "huge.png")
 	mustWriteFile(t, oversize, makePNGHeader(50000, 50000), 0o644)
 	refused, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, oversize, "")
@@ -45,7 +47,7 @@ func TestDetailPage_NamesTheRefusedPreview(t *testing.T) {
 
 func TestDetailPage_NamesWhatAnFFmpegStillNeeds(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	src := filepath.Join(cx.GalleryPath, "broken.avif")
 	mustWriteFile(t, src, avifHeader, 0o644)
 	img, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, src, "")
@@ -59,7 +61,7 @@ func TestDetailPage_NamesWhatAnFFmpegStillNeeds(t *testing.T) {
 
 func TestDetailPage_NamesWhatAVideoOrACbzCoverNeeds(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	ffmpegNote := "none - ffmpeg could not decode it"
 	if !ffmpegOnPath() {
 		ffmpegNote = "none - needs ffmpeg"
@@ -85,7 +87,7 @@ func detailBody(t *testing.T, srv *Server, id int64) string {
 
 func TestDetailPage_HoldsTheImageBoxBeforeItLoads(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	wantIn(t, detailBody(t, srv, seedImage(t, srv, "wide.png", 40, 10)), `<div class="detail-media-frame detail-media-sized" style="--w:40;--h:10">`)
 
 	var buf bytes.Buffer
@@ -108,11 +110,11 @@ func TestDetailPage_HoldsTheImageBoxBeforeItLoads(t *testing.T) {
 
 func TestDetailPage_DrawsTheThumbnailWhileTheImageLoads(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	id := seedImage(t, srv, "wide.png", 40, 10)
 	wantIn(t, detailBody(t, srv, id), fmt.Sprintf(`style="background-image:url('/thumbnails/default/%d.jpg');color:transparent" onload="this.style.backgroundImage='none'"`, id))
 
-	if err := os.Remove(gallery.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
+	if err := os.Remove(picture.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
 		t.Fatal(err)
 	}
 	wantNotIn(t, detailBody(t, srv, id), "background-image")
@@ -120,12 +122,12 @@ func TestDetailPage_DrawsTheThumbnailWhileTheImageLoads(t *testing.T) {
 
 func TestDetailPage_HoldsTheVideoBoxAndPostersItsThumbnail(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	src := filepath.Join(cx.GalleryPath, "clip.mp4")
 	mustWriteFile(t, src, append([]byte("\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"), make([]byte, 64)...), 0o644)
 	video, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, src, "")
 	mustExec(t, cx.DB.Write, `UPDATE images SET width = 1920, height = 1080 WHERE id = ?`, video.ID)
-	thumb := gallery.ThumbnailPath(cx.ThumbnailsPath, video.ID)
+	thumb := picture.ThumbnailPath(cx.ThumbnailsPath, video.ID)
 	if err := os.MkdirAll(filepath.Dir(thumb), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -143,13 +145,13 @@ func TestDetailPage_HoldsTheVideoBoxAndPostersItsThumbnail(t *testing.T) {
 
 func TestDetailPage_HoldsTheMangaCoverBoxAndDrawsItsThumbnail(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	id := seedManga(t, srv, "m.cbz", [][]byte{tinyPNG(t, 30, 40, color.RGBA{0, 0, 0, 255}), tinyPNG(t, 8, 8, color.RGBA{0, 0, 0, 255})})
 	body := detailBody(t, srv, id)
 	wantIn(t, body, `<div class="detail-media-frame detail-media-sized" style="--w:30;--h:40">`)
 	wantIn(t, body, fmt.Sprintf(`alt="Cover of manga %d" class="detail-img"`+"\n"+`               style="background-image:url('/thumbnails/default/%d.jpg');color:transparent"`, id, id))
 
-	if err := os.Remove(gallery.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
+	if err := os.Remove(picture.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
 		t.Fatal(err)
 	}
 	wantNotIn(t, detailBody(t, srv, id), "background-image")
@@ -157,7 +159,7 @@ func TestDetailPage_HoldsTheMangaCoverBoxAndDrawsItsThumbnail(t *testing.T) {
 
 func TestBuildAnnotationViews_ClampsToImageBounds(t *testing.T) {
 	w, h := 40, 30
-	img := &models.Image{Width: &w, Height: &h}
+	img := &item.Image{Ext: models.Picture{Width: &w, Height: &h}}
 	views := buildAnnotationViews(img, []models.Annotation{
 		{X: 10, Y: 20, W: 100, H: 40, Body: "overflow"},
 		{X: -5, Y: -5, W: 10, H: 10, Body: "negative"},
@@ -178,7 +180,7 @@ func TestMD5Cell_DefersARowOverTheSizeCap(t *testing.T) {
 		cfg.Gallery.MaxFileSizeMB = 1
 	})
 	id := seedImage(t, srv, "small.png", 10, 10)
-	mustExec(t, srv.db().Write, `UPDATE images SET md5 = '' WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET md5 = '' WHERE id = ?`, id)
 
 	cell := func(id int64) string {
 		w := do(srv, "GET", fmt.Sprintf("/internal/images/%d/md5", id))
@@ -189,11 +191,11 @@ func TestMD5Cell_DefersARowOverTheSizeCap(t *testing.T) {
 		t.Errorf("under the cap the cell should carry the digest, got %q", got)
 	}
 
-	mustExec(t, srv.db().Write, `UPDATE images SET md5 = '', file_size = ? WHERE id = ?`, 2*1024*1024, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET md5 = '', file_size = ? WHERE id = ?`, 2*1024*1024, id)
 	got := cell(id)
 	wantIn(t, got, "over the size limit")
 	var stored string
-	if err := srv.db().Read.QueryRow(`SELECT md5 FROM images WHERE id = ?`, id).Scan(&stored); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT md5 FROM images WHERE id = ?`, id).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if stored != "" {
@@ -204,7 +206,7 @@ func TestMD5Cell_DefersARowOverTheSizeCap(t *testing.T) {
 func TestMD5Cell_DropsCachedSearches(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 10, 10)
-	mustExec(t, srv.db().Write, `UPDATE images SET md5 = '' WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET md5 = '' WHERE id = ?`, id)
 	if got := galleryResultCount(t, srv, "-md5:"); got != "1" {
 		t.Fatalf("-md5: = %s before the cell, want 1", got)
 	}
@@ -221,10 +223,10 @@ func TestDeleteConfirmNamesTheDedupedCopies(t *testing.T) {
 	body := detailBody(t, srv, id)
 	wantNotIn(t, body, "Deletes 2 files")
 
-	copyPath := filepath.Join(srv.active().GalleryPath, "shapes", "tiny.png")
+	copyPath := filepath.Join(srv.Active().GalleryPath, "shapes", "tiny.png")
 	mustMkdirAll(t, filepath.Dir(copyPath), 0o755)
 	mustWriteFile(t, copyPath, []byte("x"), 0o644)
-	mustExec(t, srv.db().Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, copyPath)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_paths (image_id, path, is_canonical) VALUES (?, ?, 0)`, id, copyPath)
 	body = detailBody(t, srv, id)
 	wantIn(t, body, "Deletes 2 files: this one and 1 identical copy filed elsewhere.")
 }
@@ -238,7 +240,7 @@ func TestDetailPage_TitlesARootFileByItsNameAlone(t *testing.T) {
 
 	foldered := seedImage(t, srv, "in-folder.png", 12, 12)
 	folder := "misc"
-	if _, err := gallery.PlaceImage(srv.active().DB, srv.active().Boundary(), foldered, &folder, nil); err != nil {
+	if _, err := files.PlaceImage(srv.Active().DB, srv.Active().Boundary(), foldered, &folder, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(detailBody(t, srv, foldered), "<title>misc/in-folder.png - ") {
@@ -248,21 +250,21 @@ func TestDetailPage_TitlesARootFileByItsNameAlone(t *testing.T) {
 
 func TestDetailPage_NamesTheImageWhoseBytesItsFileNowHolds(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 12, 12)
-	wantNotIn(t, detailBody(t, srv, a), "now holds the bytes of")
+	wantNotIn(t, detailBody(t, srv, a), "is now the same as")
 
 	mustExec(t, cx.DB.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, b)
 	if err := os.Rename(filepath.Join(cx.GalleryPath, "b.png"), filepath.Join(cx.GalleryPath, "a.png")); err != nil {
 		t.Fatal(err)
 	}
-	wantIn(t, detailBody(t, srv, a), fmt.Sprintf(`now holds the bytes of <a href="/images/%d">image #%d</a>`, b, b))
+	wantIn(t, detailBody(t, srv, a), fmt.Sprintf(`is now the same as <a href="/images/%d">image #%d</a>`, b, b))
 }
 
 func TestDetailDeleteConfirm_RewrittenFileSaysTheFileStays(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 12, 12)
 	mustExec(t, cx.DB.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, b)
@@ -292,11 +294,11 @@ func TestRelatedEntries_CollectionStepsWalkTheCollection(t *testing.T) {
 	var ids []int64
 	for i := 1; i <= 3; i++ {
 		id := seedImage(t, srv, fmt.Sprintf("s%d.png", i), 10+i, 10)
-		mustAddCollection(t, srv.db(), id, name, &i)
+		mustAddCollection(t, srv.Db(), id, name, &i)
 		ids = append(ids, id)
 	}
 	lone := seedImage(t, srv, "lone.png", 20, 20)
-	mustAddCollection(t, srv.db(), lone, "Solo", nil)
+	mustAddCollection(t, srv.Db(), lone, "Solo", nil)
 
 	w := do(srv, "GET", fmt.Sprintf("/internal/images/%d/related-entries?back_q=1girl&back_sort=newest", ids[1]),
 		[2]string{"Cookie", "monbooru_page_size=20"})
@@ -327,7 +329,7 @@ func TestDetail_AFailedReadIsNotANotFound(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "read_fail.png", 10, 10)
-	if err := srv.active().DB.Read.Close(); err != nil {
+	if err := srv.Active().DB.Read.Close(); err != nil {
 		t.Fatal(err)
 	}
 

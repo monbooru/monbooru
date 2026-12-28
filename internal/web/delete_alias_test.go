@@ -20,7 +20,7 @@ func TestDeleteAlias_RemovesTheCopyAndRefusesTheCanonical(t *testing.T) {
 	}
 
 	var canonicalPathID int64
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT id FROM image_paths WHERE image_id = ? AND is_canonical = 1`, id,
 	).Scan(&canonicalPathID); err != nil {
 		t.Fatal(err)

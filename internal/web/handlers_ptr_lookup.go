@@ -8,23 +8,25 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
 func (s *Server) ptrLookupSearchPost(w http.ResponseWriter, r *http.Request) {
-	s.startTagScopeRun(w, r, func(ids []int64) { s.ml.PTRTagSweep(s.tagSvc(), ids, "") })
+	s.StartTagScopeRun(w, r, func(ids []int64) { s.ml.PTRTagSweep(s.TagSvc(), ids, "") })
 }
 
 func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
 	id, _, ok := s.ptrTagTarget(w, r, s.ml.PTRReady, "the Public Tag Repository is unavailable")
-	if !ok || !parseFormOK(w, r) {
+	if !ok || !shell.ParseFormOK(w, r) {
 		return
 	}
 	as := strings.TrimSpace(r.FormValue("as"))
 	if as != "" {
-		form, ok := s.tagSvc().NormalizeForm(as)
+		form, ok := s.TagSvc().NormalizeForm(as)
 		if !ok {
 			http.Error(w, "not a tag name", http.StatusBadRequest)
 			return
@@ -36,11 +38,11 @@ func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not a tag name", http.StatusBadRequest)
 		return
 	}
-	if !s.startJob(w, models.JobTypeTag) {
+	if !s.StartJob(w, jobs.JobTypeTag) {
 		return
 	}
-	svc := s.tagSvc()
-	s.goJobWork(models.JobTypeTag, func(context.Context) {
+	svc := s.TagSvc()
+	s.GoJobWork(jobs.JobTypeTag, func(context.Context) {
 		if merge {
 			s.ml.PTRMergeSweep(svc, id, as)
 		} else {
@@ -134,7 +136,7 @@ type ptrSearchRow struct {
 	Note     string
 }
 
-func (s *Server) ptrSearchRows(clusters []contract.PTRCluster) []ptrSearchRow {
+func (s *Server) ptrSearchRows(clusters []loader.PTRCluster) []ptrSearchRow {
 	color := s.contribTagColor()
 	rows := make([]ptrSearchRow, 0, len(clusters))
 	for _, c := range clusters {
@@ -171,9 +173,9 @@ func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	typed, isTypeahead := query["q"]
 	data := map[string]any{"TagID": id, "Seed": !isTypeahead}
-	render := func() { s.renderTemplate(w, "partials/tag_ptr_lookup_search.html", data) }
+	render := func() { s.RenderTemplate(w, "partials/tag_ptr_lookup_search.html", data) }
 
-	tagForm := contract.TagForm(tag.CategoryName, tag.Name)
+	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	q := strings.TrimSpace(strings.Join(typed, ""))
 	if isTypeahead && q == "" {
 		render()
@@ -184,7 +186,7 @@ func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
-	var clusters []contract.PTRCluster
+	var clusters []loader.PTRCluster
 	var truncated bool
 	var err error
 	var ownHeld bool
@@ -192,9 +194,9 @@ func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
 	if isTypeahead {
 		mode := ""
 		if query.Get("anywhere") != "" {
-			mode = contract.SearchContains
+			mode = loader.SearchContains
 		}
-		clusters, truncated, err = s.ml.PTRSpellingSearch(ctx, q, mode, contract.PTRSearchLimit)
+		clusters, truncated, err = s.ml.PTRSpellingSearch(ctx, q, mode, loader.PTRSearchLimit)
 	} else {
 		clusters, stem, truncated, ownHeld, err = s.ml.PTRSeedSearch(ctx, tagForm)
 	}
@@ -233,7 +235,7 @@ func (s *Server) tagPtrLookupDialog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderTemplate(w, "partials/tag_ptr_lookup_dialog.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_ptr_lookup_dialog.html", map[string]any{
 		"TagID":   id,
 		"TagName": tag.Name,
 	})
@@ -245,10 +247,10 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := map[string]any{"TagID": id, "TagName": tag.Name}
-	spelling, ok := s.tagSvc().NormalizeForm(r.URL.Query().Get("as"))
+	spelling, ok := s.TagSvc().NormalizeForm(r.URL.Query().Get("as"))
 	if !ok {
 		data["Err"] = "not a tag name"
-		s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+		s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
@@ -256,20 +258,20 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	graph, err := s.ml.PTRTagLookup(ctx, []string{spelling})
 	if err != nil {
 		data["Err"] = "the Public Tag Repository is unavailable"
-		s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+		s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 		return
 	}
 	data["Spelling"] = spelling
 	info := graph[spelling]
 	if !info.Known {
-		s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+		s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 		return
 	}
-	tagForm := contract.TagForm(tag.CategoryName, tag.Name)
+	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	data["TagForm"] = tagForm
-	found, err := monloader.LookupGroups(s.tagSvc, id, tagForm, spelling, info)
+	found, err := monloader.LookupGroups(s.TagSvc, id, tagForm, spelling, info)
 	if err != nil {
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
+		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	color := s.contribTagColor()
@@ -298,12 +300,12 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	data["Ideal"] = info.Ideal
 	data["SpellingColor"] = color(spelling)
 	data["IdealColor"] = color(info.Ideal)
-	local := monloader.LookupLocalStatus(s.tagSvc, id, tagForm, spelling)
+	local := monloader.LookupLocalStatus(s.TagSvc, id, tagForm, spelling)
 	data["LocalStatus"], data["CanAlias"] = ptrLookupStatusText(local), local.Adds
 	data["Groups"] = groups
 	data["AliasAdds"] = aliasAdds
 	data["ImplAdds"] = implAdds
 	data["Declared"] = declared
 	data["Skipped"] = skipped
-	s.renderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+	s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
 }

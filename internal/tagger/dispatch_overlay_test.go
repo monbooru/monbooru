@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 func readOverlayDoc(t *testing.T, dataPath, taggerName string) dispatchDoc {
@@ -76,6 +76,29 @@ func TestSaveDispatchOverlay_DropsRulesIdenticalToStock(t *testing.T) {
 	}
 	if err := SaveDispatchOverlay(dataPath, "wd-swinv2", nil); err != nil {
 		t.Fatalf("SaveDispatchOverlay on empty: %v", err)
+	}
+}
+
+func TestSaveDispatchOverlay_KeepsStockOverASetsRule(t *testing.T) {
+	useFakeWorker(t, wdModel())
+	SetRuleSource(func(string) []SetMapping {
+		return []SetMapping{{Set: "mine", Mapping: worker.Mapping{Source: "monochrome", Category: "meta"}}}
+	})
+	t.Cleanup(func() { SetRuleSource(func(string) []SetMapping { return nil }) })
+	dataPath := t.TempDir()
+	if err := UpdateDispatchOverlay(dataPath, "wd-swinv2", func(o map[string]worker.Mapping) error {
+		o["monochrome"] = worker.Mapping{Source: "monochrome", Category: "medium"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	views, err := BrowseLabels(dataPath, "wd-swinv2", canonicalCatIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(views, func(v LabelView) bool { return v.Source == "monochrome" })
+	if i < 0 || views[i].Rule != "custom" || views[i].CatName != "medium" {
+		t.Errorf("monochrome = %+v, want your medium over the set's meta", views)
 	}
 }
 

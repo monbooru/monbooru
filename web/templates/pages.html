@@ -1,11 +1,12 @@
 {{define "pages.html"}}
-{{template "layout_head" .}}
+{{template "shell/layout_head" .}}
 <div id="sidebar-inner" class="detail-sidebar-inner">
   {{template "partials/detail_sidebar.html" .}}
 </div>
-{{template "layout_mid" .}}
+{{template "shell/layout_mid" .}}
 
 <div id="pages-grid-page">
+  <div id="detail-flash" data-action-flash role="status"></div>
   <div class="detail-topbar">
     <div class="detail-nav-group">
       <a href="/images/{{.Image.ID}}{{.BackQS}}" class="back-link">‹ Image</a>
@@ -13,8 +14,8 @@
       <span class="detail-filename mono-small">{{.Filename}} ({{.PageCount}} pages{{if .LastReadPage}}, read to {{.LastReadPage}}{{end}})</span>
     </div>
   </div>
-  {{/* The sidebar's tag buttons target this slot and land their flash
-       in it; htmx drops the request outright when the slot is missing. */}}
+  {{/* The sidebar's tag buttons target this slot; htmx drops the request
+       outright when it is missing. */}}
   {{template "partials/tag_list.html" (dict "ImageID" .Image.ID)}}
   <ul class="manga-pages-grid">
     {{range $i := seq 1 .PageCount}}
@@ -28,5 +29,5 @@
   </ul>
 </div>
 
-{{template "layout_end" .}}
+{{template "shell/layout_end" .}}
 {{end}}

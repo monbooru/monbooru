@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monwire/worker"
 )
 
 // The name becomes a TOML key and a folder under the model path, which the
 // settings delete hands to os.RemoveAll.
-func ValidateTaggerName(name string) error { return config.ValidateFolderName("tagger", name) }
+func ValidateTaggerName(name string) error { return gallery.ValidateFolderName("tagger", name) }
 
 type TaggerStatus struct {
 	config.TaggerInstance
@@ -62,6 +64,9 @@ func DiscoverTaggers(cfg *config.Config) []TaggerStatus {
 		case h == nil:
 			status.Available, status.Missing = false, true
 			status.Reason = "no worker holds it"
+		case !h.usable && h.failing != "":
+			status.Available = false
+			status.Reason = "its check failed: " + h.failing
 		case !h.usable && h.model.Reason != "" && h.model.Reason != reasonReading:
 			status.Available, status.Malformed = false, true
 			status.Reason = h.model.Reason
@@ -72,6 +77,20 @@ func DiscoverTaggers(cfg *config.Config) []TaggerStatus {
 		out = append(out, status)
 	}
 	return out
+}
+
+// InSettingsOrder sorts list as Settings -> Models does: the catalog's
+// taggers first, in its order, then the others as they came.
+func InSettingsOrder(list []TaggerStatus) []TaggerStatus {
+	catalog := LoadCatalog()
+	rank := func(name string) int {
+		if i := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == name }); i >= 0 {
+			return i
+		}
+		return len(catalog)
+	}
+	slices.SortStableFunc(list, func(a, b TaggerStatus) int { return cmp.Compare(rank(a.Name), rank(b.Name)) })
+	return list
 }
 
 // The worker's reason while it reads a model's weights for its digest.
@@ -101,9 +120,17 @@ func SelectForGallery(cfg *config.Config, gallery, name string) ([]TaggerStatus,
 }
 
 // WithoutOnDemand is taggers less those a job that names no worker cannot
-// reach.
-func WithoutOnDemand(taggers []TaggerStatus) []TaggerStatus {
-	return slices.DeleteFunc(slices.Clone(taggers), func(t TaggerStatus) bool { return t.OnDemand })
+// reach, an error when that leaves none.
+func WithoutOnDemand(taggers []TaggerStatus) ([]TaggerStatus, error) {
+	left := slices.DeleteFunc(slices.Clone(taggers), func(t TaggerStatus) bool { return t.OnDemand })
+	if len(left) > 0 {
+		return left, nil
+	}
+	names := make([]string, len(taggers))
+	for i, t := range taggers {
+		names[i] = t.Name
+	}
+	return nil, fmt.Errorf("only an on-demand worker holds %s, and this job names no worker", strings.Join(names, ", "))
 }
 
 func EnabledTaggersForGallery(cfg *config.Config, gallery string) []TaggerStatus {

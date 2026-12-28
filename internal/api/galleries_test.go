@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/send"
 )
 
 func TestListGalleries(t *testing.T) {
@@ -77,7 +77,7 @@ func TestListFolders(t *testing.T) {
 			}
 			var page struct {
 				Page, Limit, Total int
-				Results            []contract.Folder
+				Results            []send.Folder
 			}
 			mustDecode(t, w, &page)
 			got := []string{}
@@ -114,7 +114,7 @@ func TestListFoldersPages(t *testing.T) {
 		var page struct {
 			Total   int
 			Limit   int
-			Results []contract.Folder
+			Results []send.Folder
 		}
 		mustDecode(t, w, &page)
 		got := []string{}
@@ -151,7 +151,7 @@ func TestSearchFolders(t *testing.T) {
 			if !strings.Contains(w.Body.String(), `"results":[`) {
 				t.Errorf("results should be an array, never null: %s", w.Body.String())
 			}
-			var out struct{ Results []contract.Folder }
+			var out struct{ Results []send.Folder }
 			mustDecode(t, w, &out)
 			got := []string{}
 			for _, f := range out.Results {

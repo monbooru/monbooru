@@ -3,7 +3,7 @@
 Your own private, lightweight and fast booru: a Danbooru-style tag-based gallery for your local media.
 
 Organize images, videos, animated GIFs and manga archives in one searchable library. Tag media by hand or automatically with local ONNX models (WD14, PixAI, etc.), manage tag relationships and provenance, and search by tags, metadata and more.
-Monbooru is fully functional as a standalone application. The app itself never touches the internet; online features (downloading from boorus, reverse image lookup) are handled by [monloader](https://github.com/monbooru/monloader), while local and remote auto-tagging is available through [monworker](https://github.com/monbooru/monworker), both optional companions.
+Monbooru is fully functional as a standalone application. The app itself never touches the internet, unless you add a tagging worker on a remote machine; online features (downloading from boorus, reverse image lookup) are handled by [monloader](https://github.com/monbooru/monloader), while local and remote auto-tagging is available through [monworker](https://github.com/monbooru/monworker), both optional companions.
 
 **[Demo](https://monbooru.github.io/demo/)** · **[Documentation](https://monbooru.github.io/mondocs/)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monbooru/releases)** · **[Changelog](CHANGELOG.md)**
 
@@ -37,7 +37,7 @@ Monbooru is fully functional as a standalone application. The app itself never t
 ### Tags
 
 - **Tag management**: merge duplicates, aliases, implications, custom categories, cleanup tools, global tags shared by every gallery; a page per tag with your note, links and a usage graph
-- **Tag provenance**: each tag remembers what applied it (you, an auto-tagger, a booru); view, map, search and remove tags by source, and reject a tag to keep it off every image
+- **Tag provenance**: each tag remembers what applied it (you, a tagger, a booru); view, map, search and remove tags by source, and reject a tag to keep it off every image
 - **Rating tags** (general / sensitive / questionable / explicit), with a SFW ceiling in the footer that hides anything rated above it
 - **Meta tags** set automatically from the file itself, under Danbooru's names: `highres`, `absurdres`, `animated`, `sound` and more
 - **Auto-tagging** with ONNX models (WD14 SwinV2, animetimm EVA02, JoyTag, Camie v2, PixAI, or any compatible model), on CPU or GPU, on this machine or on others through monworker; several models can run together, on videos and archive pages too
@@ -61,7 +61,7 @@ Monbooru is fully functional as a standalone application. The app itself never t
 - **Optional password login**
 - **REST API** with scoped tokens, an OpenAPI spec, and built-in docs
 - **Booru client apps**: a read-only Danbooru-compatible address per gallery, for Boorusama, LoliSnatcher, Grabber and others
-- **Plugins and themes**: drop one in the plugins or themes folder and turn it on in Settings; monbooru launches and supervises plugins for you
+- **Plugins and themes**: drop one in the plugins or themes folder, or install one the registry lists from monloader's Registry tab, and turn it on in Settings; monbooru launches and supervises plugins for you
 - **Downloads and reverse lookup** through the optional [monloader](#related-applications) companion
 
 ## Install
@@ -74,7 +74,7 @@ Edit the volume paths in [`docker/docker-compose.yml`](docker/docker-compose.yml
 
 The standard images include monworker for local auto-tagging, except for `latest-lite` which requires a separate monworker instance that can run either locally or remotely. Auto-tagging is entirely optional.
 
-For GPU-accelerated auto-tagging, use `latest-cuda` (NVIDIA GPUs) or `latest-openvino` (Intel GPUs). The default `latest` image supports CPU inference only.
+For GPU-accelerated auto-tagging, use `latest-cuda` (NVIDIA GPUs) or `latest-webgpu` (AMD and Intel GPUs). The default `latest` image supports CPU inference only.
 
 ### Download
 
@@ -97,7 +97,7 @@ The [documentation](https://monbooru.github.io/mondocs/) covers the first steps.
 
 ## Technical overview
 
-Monbooru is a single self-contained Go binary, web assets embedded, with six direct dependencies. Each gallery is one SQLite file: no database server, no cache layer, nothing else to run. Your images stay ordinary files and folders; the database and thumbnails live in a separate data directory, so backing up means copying that directory, and removing monbooru leaves your images where they were. The UI is server-rendered with htmx, with no JS framework and no frontend build step.
+Monbooru is a single self-contained Go binary, web assets embedded, with few dependencies. Each gallery is one SQLite file: no database server, no cache layer, nothing else to run. Your images stay ordinary files and folders; the database and thumbnails live in a separate data directory, so backing up means copying that directory, and removing monbooru leaves your images where they were. The UI is server-rendered with htmx, with no JS framework and no frontend build step.
 
 ## Related applications
 
@@ -148,8 +148,8 @@ contribute back`"| loader
 - **[monloader](https://github.com/monbooru/monloader)**: downloader and online lookup companion. Fetches files and metadata from supported boorus and galleries through gallery-dl, then pushes them into Monbooru.
 It also handles reverse image lookups through boorus, IQDB and SauceNAO, and synchronizes tags, aliases and implications with the Hydrus Public Tag Repository. When a matched post has a better-quality file, you can replace your local copy with one click.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
-- **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru, on the same machine or on another one.
-- **[monbooru-plugins](https://github.com/monbooru/monbooru-plugins)**: community registry of plugins, themes and extra taggers.
+- **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru and the models its plugins ask for, on the same machine or on another one.
+- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes and taggers shared by the community.
 
 ## Contributing
 
@@ -161,7 +161,9 @@ Bugs and feature requests go in the GitHub issue tracker.
 
 Feel free to ask questions or discuss your setup in [Discussions](https://github.com/monbooru/monbooru/discussions), or on MonBooru Central, the community-run Discord. 
 
+<p align="center">
 <a href="https://discord.gg/t4TmGtKRzK"><img src="/.github/assets/discord.webp" width="640" alt="MonBooru Central, the community-run Discord. Join"/></a>
+</p>
 
 ## License
 
@@ -169,9 +171,13 @@ Feel free to ask questions or discuss your setup in [Discussions](https://github
 
 ## Acknowledgements
 
-These cover monbooru and its companion repos ([monloader](https://github.com/monbooru/monloader), [monworker](https://github.com/monbooru/monworker), [monsender](https://github.com/monbooru/monsender), [mondocs](https://github.com/monbooru/mondocs), [monbooru-plugins](https://github.com/monbooru/monbooru-plugins)).
+These cover monbooru and its companion repos ([monloader](https://github.com/monbooru/monloader), [monworker](https://github.com/monbooru/monworker), [monsender](https://github.com/monbooru/monsender), [mondocs](https://github.com/monbooru/mondocs), [monbooru registry](https://github.com/monbooru/registry)).
 
 Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helped once or many times, and special thanks to [@gary-host-laptop](https://github.com/gary-host-laptop), [@CeareDelafont](https://github.com/CeareDelafont) and [@IkariDevGIT](https://github.com/IkariDevGIT) for their outstanding contributions.
+
+<p align="center">
+<a href="CONTRIBUTORS.md"><img src="/.github/assets/contributors.svg" alt="Avatars of everyone listed in CONTRIBUTORS"/></a>
+</p>
 
 Thanks to tamaki for the mon-chan visuals.
 
@@ -180,7 +186,7 @@ Thanks to [Danbooru](https://danbooru.donmai.us/) for shaping the booru style, a
 This project is built on the work of others:
 
 - [htmx](https://htmx.org/) powers the server-rendered UI.
-- [SQLite](https://sqlite.org/), through the pure-Go [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) driver, stores each gallery.
+- [SQLite](https://sqlite.org/), through the [go-sqlite3](https://github.com/mattn/go-sqlite3) driver, stores each gallery.
 - [ONNX Runtime](https://onnxruntime.ai/), through [onnxruntime_go](https://github.com/yalue/onnxruntime_go), runs the auto-tagger in [monworker](https://github.com/monbooru/monworker). The supported models are the work of [SmilingWolf](https://huggingface.co/SmilingWolf) (WD SwinV2 v3), [animetimm](https://huggingface.co/animetimm) (EVA02), [fancyfeast](https://huggingface.co/fancyfeast) (JoyTag), [Camais03](https://huggingface.co/Camais03) (Camie Tagger v2), and [PixAI](https://huggingface.co/pixai-labs) (PixAI Tagger v1.0, in [noaione](https://huggingface.co/noaione)'s ONNX export).
 - [ffmpeg](https://ffmpeg.org/) decodes video, AVIF and JPEG XL for thumbnails and hover previews; the bundled downloads carry a trimmed build of it from [ffmpeg-builds](https://github.com/monbooru/ffmpeg-builds), statically linked with [libwebp](https://chromium.googlesource.com/webm/libwebp), [dav1d](https://code.videolan.org/videolan/dav1d) and [libjxl](https://github.com/libjxl/libjxl).
 - monloader is mostly a wrapper for [gallery-dl](https://github.com/mikf/gallery-dl), which does the actual scraping. Reverse lookups by image similarity are answered by [IQDB](https://iqdb.org/) and [SauceNAO](https://saucenao.com/); md5 lookups by the boorus themselves. The PTR tag lookup syncs against the [Hydrus Public Tag Repository](https://hydrusnetwork.github.io/hydrus/PTR.html) (PTR) via [Hydrus Network](https://github.com/hydrusnetwork/hydrus)'s repository protocol; the tags, aliases, and implications it serves are the work of the hydrus community.

@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 const dispatchSchemaVersion = 1
@@ -23,7 +23,7 @@ type dispatchDoc struct {
 func DispatchTargetCategories(dataPath, taggerName string) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, e := range allDispatchRules(dataPath, taggerName) {
+	for _, e := range slices.Concat(allDispatchRules(dataPath, taggerName), setLayer(setMappings(taggerName))) {
 		if e.Category == "" || seen[e.Category] {
 			continue
 		}

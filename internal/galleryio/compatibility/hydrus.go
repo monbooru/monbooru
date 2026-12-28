@@ -1,3 +1,6 @@
+// Package compatibility translates foreign gallery exports into the
+// light-import manifest. Each application is one file whose Provider Wire
+// registers.
 package compatibility
 
 import (
@@ -9,24 +12,23 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/moncore/logx"
 )
 
-func init() {
-	Register(Provider{
-		Name:      "hydrus",
-		Detect:    detectHydrus,
-		Translate: translateHydrus,
-	})
+var hydrus = galleryio.Provider{
+	Name:      "hydrus",
+	Detect:    detectHydrus,
+	Translate: translateHydrus,
 }
 
-func detectHydrus(entries []NormalizedEntry) bool {
+func detectHydrus(entries []galleryio.NormalizedEntry) bool {
 	hasImage, hasSidecar := false, false
 	for _, e := range entries {
 		switch {
-		case models.ExtFileType(e.Rel) != "":
+		case item.ExtFileType(e.Rel) != "":
 			hasImage = true
 		case strings.HasSuffix(strings.ToLower(e.Rel), ".txt"):
 			hasSidecar = true
@@ -38,18 +40,18 @@ func detectHydrus(entries []NormalizedEntry) bool {
 	return false
 }
 
-func translateHydrus(entries []NormalizedEntry) (Result, error) {
+func translateHydrus(entries []galleryio.NormalizedEntry) (galleryio.Result, error) {
 	images := map[string]*zip.File{}
 	sidecars := map[string]*zip.File{}
 	for _, e := range entries {
-		if models.ExtFileType(e.Rel) != "" {
+		if item.ExtFileType(e.Rel) != "" {
 			images[e.Rel] = e.File
 			continue
 		}
 		if strings.HasSuffix(strings.ToLower(e.Rel), ".txt") {
 			// Sliced by length: TrimSuffix would miss a .Txt suffix.
 			imgRel := e.Rel[:len(e.Rel)-len(".txt")]
-			if models.ExtFileType(imgRel) != "" {
+			if item.ExtFileType(imgRel) != "" {
 				sidecars[imgRel] = e.File
 			}
 		}
@@ -57,23 +59,23 @@ func translateHydrus(entries []NormalizedEntry) (Result, error) {
 
 	rels := slices.Sorted(maps.Keys(images))
 
-	out := Result{Files: map[string]*zip.File{}}
+	out := galleryio.Result{Files: map[string]*zip.File{}}
 	for _, rel := range rels {
 		zf := images[rel]
 		base := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
 		var tagsList []string
 		if sc, ok := sidecars[rel]; ok {
 			t, err := readHydrusSidecar(sc)
-			if errors.Is(err, errDocumentTooLarge) {
-				return Result{}, err
+			if errors.Is(err, galleryio.ErrDocumentTooLarge) {
+				return galleryio.Result{}, err
 			}
 			if err != nil {
 				logx.Warnf("hydrus import: read sidecar %q: %v", rel+".txt", err)
 			}
 			tagsList = t
 		}
-		out.Manifest.Images = append(out.Manifest.Images, ManifestImage{
-			SHA256: PickValidSHA256(base),
+		out.Manifest.Images = append(out.Manifest.Images, galleryio.ManifestImage{
+			SHA256: galleryio.PickValidSHA256(base),
 			Path:   rel,
 			Tags:   tagsList,
 		})
@@ -83,7 +85,7 @@ func translateHydrus(entries []NormalizedEntry) (Result, error) {
 }
 
 func readHydrusSidecar(f *zip.File) ([]string, error) {
-	rc, err := openDocument(f)
+	rc, err := galleryio.OpenDocument(f)
 	if err != nil {
 		return nil, err
 	}

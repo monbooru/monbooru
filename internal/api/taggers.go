@@ -3,8 +3,9 @@ package api
 import (
 	"net/http"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire/loader"
 )
 
 type taggerResponse struct {
@@ -16,20 +17,31 @@ type taggerResponse struct {
 }
 
 func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
-	list := tagger.DiscoverTaggers(h.cfg())
+	list := tagger.InSettingsOrder(tagger.DiscoverTaggers(h.cfg()))
 	out := make([]taggerResponse, 0, len(list))
 	for _, t := range list {
 		out = append(out, taggerResponse{
 			Name:      t.Name,
 			Enabled:   t.Enabled,
 			Available: t.Available,
-			Applies:   t.Enabled && t.Available && t.AppliesToGallery(g.Name),
+			Applies:   t.Enabled && t.Available && !t.OnDemand && t.AppliesToGallery(g.Name),
 			Reason:    t.Reason,
 		})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
+}
+
+// listTaggerRules serves your rules for every tagger as a rule set writes
+// them, in the taggers' order.
+func (h *Handler) listTaggerRules(w http.ResponseWriter, r *http.Request) {
+	cfg := h.cfg()
+	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}
+	for _, t := range tagger.InSettingsOrder(tagger.DiscoverTaggers(cfg)) {
+		out.Rules = append(out.Rules, tagger.LabelRules(t.Name, tagger.OverlayDispatchRules(cfg.Paths.DataPath, t.Name))...)
+	}
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
