@@ -12,6 +12,16 @@
       <span class="field-hint"><strong>{{.Remaining}}</strong> {{plural .Remaining "pair" "pairs"}} remaining</span>
       {{end}}
     </div>
+    {{if .CanRollback}}
+    <form method="post" action="/relations/session/rollback" class="session-rollback-form"
+          hx-post="/relations/session/rollback" hx-target="#flash-relations" hx-swap="innerHTML"
+          hx-on::after-request="if(event.detail.successful){var r=event.detail.xhr.getResponseHeader('HX-Redirect');if(r){window.location.href=r;}}">
+      <input type="hidden" name="_csrf" value="{{.CSRFToken}}">
+      <input type="hidden" name="order" value="{{.Order}}">
+      {{if .TagPairs}}<input type="hidden" name="detector" value="{{.Detector}}">{{end}}
+      <button type="submit" class="btn-sm btn-danger" title="Undo the last decision">↩ Rollback</button>
+    </form>
+    {{end}}
     {{if .TagPairs}}
     <form method="get" action="/relations/session" class="session-order-form session-detector-form">
       <span class="field-hint">Found by</span>
