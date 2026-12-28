@@ -323,12 +323,12 @@ func buildSpec(baseURL string) map[string]any {
 					"is_favorited":         map[string]any{"type": "boolean"},
 					"is_inbox":             map[string]any{"type": "boolean", "description": "true = needs triage (sits in the inbox); false = curated. New ingests default to true."},
 					"is_missing":           map[string]any{"type": "boolean"},
-					"scheduled_lookup":     map[string]any{"type": "boolean", "description": "Whether the nightly online-booru lookup considers this image. Single-image GET only. Settable via PATCH /images/{id}; setting it true also resets an exhausted retry ladder."},
+					"scheduled_lookup":     map[string]any{"type": "boolean", "description": "Whether the nightly online-booru lookup considers this image. Absent from search results. Settable via PATCH /images/{id}; setting it true also resets an exhausted retry ladder."},
 					"data":                 map[string]any{"type": "object", "additionalProperties": dataValueSchema(), "description": "What plugins keep on the image, by PLUGIN.KEY; absent without any. q takes it as data:PLUGIN.KEY, data:PLUGIN.KEY:>0.4 or data:PLUGIN.KEY:text"},
-					"scheduled_lookup_ptr": map[string]any{"type": "boolean", "description": "The same opt-in for the nightly PTR lookup, which is free per image and has its own ladder. Single-image GET only, settable the same way."},
+					"scheduled_lookup_ptr": map[string]any{"type": "boolean", "description": "The same opt-in for the nightly PTR lookup, which is free per image and has its own ladder. Absent from search results, settable the same way."},
 					"lookup": map[string]any{
 						"type":        "object",
-						"description": "Recorded lookup history per backend ('ptr' / 'booru'), absent when nothing has ever been tried. Single-image GET only.",
+						"description": "Recorded lookup history per backend ('ptr' / 'booru'), absent when nothing has ever been tried. Absent from search results.",
 						"additionalProperties": objectSchema(nil, map[string]any{
 							"last_at":     map[string]any{"type": "string", "format": "date-time", "description": "When the last attempt concluded"},
 							"last_result": map[string]any{"type": "string", "description": "'hit' or 'miss'; absent while nothing has concluded"},
@@ -346,7 +346,7 @@ func buildSpec(baseURL string) map[string]any {
 					"collection_order": map[string]any{"type": "integer", "nullable": true, "description": "1-based position within the home collection. Null when unset. Settable on create and via PATCH /images/{id}."},
 					"collections": map[string]any{
 						"type":        "array",
-						"description": "Every collection the image belongs to. The scalar collection / collection_order fields mirror the home membership. Managed through the web UI; the API sets the home via collection / collection_order, and a duplicate push files the image into its collection as a further membership.",
+						"description": "Every collection the image belongs to. The scalar collection / collection_order fields mirror the home membership. Managed through the web UI; the API sets the home via collection / collection_order, and a duplicate push files the image into its collection as a further membership. Absent from search results.",
 						"items": objectSchema(nil, map[string]any{
 							"name":  map[string]any{"type": "string"},
 							"order": map[string]any{"type": "integer", "nullable": true, "description": "1-based position within this collection. Null when unset."},
@@ -369,7 +369,7 @@ func buildSpec(baseURL string) map[string]any {
 					"original_source": map[string]any{"type": "string", "description": "Legacy image-level original source URL. Read-only: only a gallery transfer still carries it."},
 					"annotations": map[string]any{
 						"type":        "array",
-						"description": "Positional note boxes pulled per source, in original-image pixel coordinates. Omitted when empty.",
+						"description": "Positional note boxes pulled per source, in original-image pixel coordinates. Omitted when empty. Absent from search results.",
 						"items": objectSchema(nil, map[string]any{
 							"site":      map[string]any{"type": "string", "description": "The source site the note came from."},
 							"post_id":   map[string]any{"type": "string", "description": "The post on that site; omitted when the source has none."},
@@ -387,7 +387,7 @@ func buildSpec(baseURL string) map[string]any {
 					"tags":          map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Tag"}},
 					"tag_sources": map[string]any{
 						"type":                 "object",
-						"description":          "Per-tag source ledger keyed by the tag's category:name form (bare for general): every source that applied or re-confirmed the tag. Present on the single-image GET only.",
+						"description":          "Per-tag source ledger keyed by the tag's category:name form (bare for general): every source that applied or re-confirmed the tag. Absent from search results.",
 						"additionalProperties": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					},
 				}),

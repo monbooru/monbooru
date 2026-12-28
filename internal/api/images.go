@@ -608,13 +608,10 @@ func (h *Handler) buildImageResponse(g *gallery.Gallery, imageID int64) (*imageR
 			resp.Collections = append(resp.Collections, collectionJSON{Name: c.Name, Order: c.Order})
 		}
 	}
-	if srcs, err := picture.SourcesForImage(g.DB, imageID); err != nil {
+	if srcs, err := loadSourcesForImages(g, []int64{imageID}); err != nil {
 		logx.Warnf("buildImageResponse sources: %v", err)
 	} else {
-		for _, s := range srcs {
-			resp.Sources = append(resp.Sources, sourceJSON{Site: s.Site, PostID: s.PostID, URL: s.URL, Commentary: s.Commentary,
-				CommentaryTranslated: s.CommentaryTranslated, Original: s.Original, Similarity: s.Similarity})
-		}
+		resp.Sources = srcs[imageID]
 	}
 	if anns, err := picture.AnnotationsForImage(g.DB, imageID); err != nil {
 		logx.Warnf("buildImageResponse annotations: %v", err)
@@ -1332,10 +1329,16 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 		logx.Warnf("api searchImages plugin data load: %v", dataErr)
 	}
 
+	srcsByID, srcErr := loadSourcesForImages(g, ids)
+	if srcErr != nil {
+		logx.Warnf("api searchImages source load: %v", srcErr)
+	}
+
 	images := make([]imageResponse, 0, len(result.Results))
 	for _, img := range result.Results {
 		resp := makeImageResponse(g, img, tagsByID[img.ID], aliasesByID[img.ID])
 		resp.Data = dataByID[img.ID]
+		resp.Sources = srcsByID[img.ID]
 		images = append(images, resp)
 	}
 
@@ -1388,6 +1391,29 @@ func loadAliasesForImages(g *gallery.Gallery, ids []int64) (map[int64][]string, 
 	}
 	for _, r := range rows {
 		out[r.imageID] = append(out[r.imageID], r.path)
+	}
+	return out, nil
+}
+
+func loadSourcesForImages(g *gallery.Gallery, ids []int64) (map[int64][]sourceJSON, error) {
+	out := make(map[int64][]sourceJSON, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	type sourceRow struct {
+		imageID int64
+		sourceJSON
+	}
+	placeholders, args := db.InPlaceholders(ids)
+	rows, err := db.QueryAll(g.DB.Read, db.ScanRow(func(r *sourceRow) []any {
+		return []any{&r.imageID, &r.Site, &r.PostID, &r.URL, &r.Commentary, &r.CommentaryTranslated, &r.Original, &r.Similarity}
+	}), `SELECT image_id, site, post_id, url, commentary, commentary_translated, original, similarity
+		FROM image_sources WHERE image_id IN (`+placeholders+`) ORDER BY image_id, rowid`, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[r.imageID] = append(out[r.imageID], r.sourceJSON)
 	}
 	return out, nil
 }
