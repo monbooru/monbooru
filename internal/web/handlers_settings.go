@@ -538,6 +538,7 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 		shell.WriteInlineFlash(w, "err", "monloader is not paired.")
 		return
 	}
+	switched := false
 	if err := s.WithConfig(func(c *config.Config) error {
 		if c.EnvPinned("server.monloader_url") == "" {
 			c.Server.MonloaderURL = webURL
@@ -546,6 +547,7 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 			c.Monloader.APIURL = apiURL
 		}
 		if drawn {
+			switched = c.Monloader.InstallsOff == allow
 			c.Monloader.InstallsOff = !allow
 		}
 		return nil
@@ -556,6 +558,9 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 	logx.Infof("settings: monloader link updated")
 	if drawn {
 		logx.Infof("plugins: monloader installs %s from %s", map[bool]string{true: "allowed", false: "refused"}[allow], session.ClientIP(r))
+	}
+	if switched {
+		shell.SetSettingsChanged(w, "", "themes", "tagger", "plugins-registry")
 	}
 	shell.WriteInlineFlash(w, "ok", "Saved.")
 	s.RenderPluginRows(w, r, true)
@@ -639,7 +644,7 @@ func (s *Server) monloaderShare() string {
 }
 
 func (s *Server) monloaderRegistry() string {
-	if web := s.monloaderPages(); web != "" {
+	if web := s.monloaderPages(); web != "" && !s.cfgSnapshot().Monloader.InstallsOff {
 		return web + "/registry"
 	}
 	return ""

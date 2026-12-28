@@ -46,7 +46,7 @@
 
 {{define "slot/themes_registry"}}{{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}{{end}}
 
-{{define "slot/plugins_registry"}}      {{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a></p>{{end}}{{end}}
+{{define "slot/plugins_registry"}}      <div id="plugins-registry">{{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=plugins" target="_blank" rel="noopener" id="registry-plugins">Get plugins in monloader's Registry ↗</a></p>{{end}}</div>{{end}}
 
 {{define "slot/plugin_scripts"}}  if (location.hash === '#plugins-monloader') {
     document.querySelector('#plugins-monloader .pl-more').open = true;

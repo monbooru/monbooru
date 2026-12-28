@@ -94,6 +94,14 @@ func TestSettingsLinksToMonloadersRegistryOnlyWhenItCanAnswer(t *testing.T) {
 		wantIn(t, page, l)
 	}
 	wantIn(t, page, `href="`+stub.URL+`/registry?view=themes"`)
+	saved := postForm(t, srv, "/settings/monloader", url.Values{"monloader_url": {stub.URL}, "api_url": {stub.URL}, "install_drawn": {"1"}})
+	wantIn(t, saved.Header().Get("HX-Trigger"), `"blocks":["themes","tagger","plugins-registry"]`)
+	page = do(srv, "GET", "/settings").Body.String()
+	for _, l := range links {
+		wantNotIn(t, page, l)
+	}
+	wantIn(t, page, `id="monloader-allow-install"`)
+	srv.cfg.Monloader.InstallsOff = false
 	srv.cfg.Server.MonloaderURL = ""
 	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), links[0])
 	old := rulesStubAt(t, "v1.15.1", `{"category_kept":true,"sites":[]}`)
