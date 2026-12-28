@@ -427,6 +427,10 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
   .tagger-labels-table tr[data-source] td { width: auto; padding: 2px 0; white-space: normal; overflow-wrap: anywhere; }
   .tagger-labels-table td.tc-rule { grid-column: 2; grid-row: 1; justify-self: end; }
   .tagger-labels-table td.tc-actions { display: grid; grid-column: 2; justify-self: end; }
+  .tagger-labels-table tr:has(.tc-off) td.tc-source { grid-column: 1 / -1; }
+  .tagger-labels-table tr:has(.tc-off) td.tc-emits { grid-column: 1; grid-row: 3; }
+  .tagger-labels-table tr:has(.tc-off) td.tc-rule { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  .tagger-labels-table tr:has(.tc-off) td.tc-actions { grid-row: 3; }
 }
 .status-badge.status-custom { color: var(--tagger); border-color: var(--tagger); }
 .tc-editor-row td { background: var(--bg); padding: 8px; }

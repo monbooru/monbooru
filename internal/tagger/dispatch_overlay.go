@@ -128,7 +128,7 @@ func MoveDispatchOverlays(modelPath, dataPath string) {
 			logx.Warnf("tagger: copy %s to %s: %v", src, dst, err)
 			return
 		}
-		logx.Infof("tagger: mappings of %s copied to %s", name, dst)
+		logx.Infof("tagger: rules of %s copied to %s", name, dst)
 	}
 	if !seen {
 		return

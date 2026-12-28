@@ -126,7 +126,7 @@ func TestTagRulesPanel_DrawsEveryLane(t *testing.T) {
 	wantIn(t, body, `<a href="#tag-aliases" onclick="document.getElementById('alias-add-input').focus();return false"><text`)
 	wantIn(t, body, `<a href="#tag-implied-by" onclick="document.getElementById('implied-by-add-input').focus();return false"><text`)
 	wantNotIn(t, body, ">konachan<")
-	wantNotIn(t, body, "Configure → mappings")
+	wantNotIn(t, body, "Configure → rules")
 }
 
 func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
@@ -390,7 +390,7 @@ func TestTagRulesPanel_TaggerThresholdAndOffLanes(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
 	for _, want := range []string{
-		"1 tagger", ">1 mappings<", ">3 categories kept<", "Configure → mappings", "Configure → thresholds",
+		"1 tagger", ">1 rules<", ">3 categories kept<", "Configure → rules", "Configure → thresholds",
 		">alpha<", "≥ 0.60", `href="/settings?tagger=alpha&amp;panel=thresholds" target="_blank" rel="noopener"`,
 		">beta<", "off for this gallery ", `href="/settings?tagger=beta&amp;panel=galleries"`,
 		">gamma<", "turned off ", `href="/settings#tagger" target="_blank" rel="noopener"`,

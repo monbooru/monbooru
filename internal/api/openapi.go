@@ -1356,10 +1356,10 @@ func buildSpec(baseURL string) map[string]any {
 					}),
 			},
 			"/tagger/rules": map[string]any{
-				"get": op("List your mappings as rule set rules", "listTaggerRules",
+				"get": op("List your tagger rules", "listTaggerRules",
 					nil,
 					map[string]any{
-						"200": map[string]any{"description": "Every tagger's mappings (Settings -> Models -> Configure -> mappings) in the taggers' order, each tagger's by label, those a rule set may not hold included: a rule on a rating label, into rating, or into a category that is not built in", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema(nil, map[string]any{
+						"200": map[string]any{"description": "Your rules for every tagger (Settings -> Models -> Configure -> rules) in the taggers' order, each tagger's by label, those a rule set may not hold included: a rule on a rating label, into rating, or into a category that is not built in", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema(nil, map[string]any{
 							"rules": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/TaggerRule"}},
 						})}}},
 					}),

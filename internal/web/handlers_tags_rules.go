@@ -47,7 +47,7 @@ type pathBox struct {
 }
 
 // A lane's kind decides its columns: site runs the three monloader steps,
-// tagger the tagger's mappings and categories, span one box on the
+// tagger the tagger's rules and categories, span one box on the
 // monbooru side, any the quiet spellings, implies a line straight to the
 // gallery's step 6, note a line of text.
 type pathLane struct {
@@ -1097,7 +1097,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 		heads = append(heads, head{c.x1, "1 mappings", "per site: its tags tab"}, head{c.x2, "2 blacklist", "global + site"}, head{c.x3, "3 categories kept", "global"})
 	}
 	if p.hasTaggerLane() {
-		heads = append(heads, head{c.tx, "1 mappings", "Configure → mappings"}, head{c.tcx, "3 categories kept", "Configure → thresholds"})
+		heads = append(heads, head{c.tx, "1 rules", "Configure → rules"}, head{c.tcx, "3 categories kept", "Configure → thresholds"})
 	}
 	heads = append(heads, head{c.gx, "4-6 gallery rules · " + p.GalleryName, "this gallery"})
 	for _, h := range heads {

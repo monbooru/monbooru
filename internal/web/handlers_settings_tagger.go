@@ -790,7 +790,7 @@ func (s *Server) importRuleSet(name, file string) (msg, errMsg string) {
 func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) {
 	source := strings.TrimSpace(r.FormValue("rule_source"))
 	if source == "" {
-		return "Malformed mapping rule."
+		return "Malformed rule."
 	}
 	// Validated before the overlay lock, so the locked section is only
 	// read, swap, write.
@@ -826,7 +826,7 @@ func (s *Server) applyMappingRule(name string, r *http.Request) (errMsg string) 
 	}); err != nil {
 		return "Could not save dispatch.json: " + err.Error()
 	}
-	logx.Infof("settings: tagger %q mapping rule for %q updated", name, source)
+	logx.Infof("settings: tagger %q rule for %q updated", name, source)
 	return ""
 }
 

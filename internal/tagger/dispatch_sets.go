@@ -70,7 +70,7 @@ func setLayer(sets []SetMapping) []worker.Mapping {
 	return out
 }
 
-// ShareableRules are a tagger's mappings as a rule set's tagger rules, left
+// ShareableRules are your rules for a tagger as a rule set's, left
 // out what a set may not hold: a rating label, a rule into rating, a
 // category that is not built in.
 func ShareableRules(taggerName string, mappings []worker.Mapping) []loader.TaggerRule {
