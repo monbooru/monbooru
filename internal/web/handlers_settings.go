@@ -546,7 +546,7 @@ func (s *Server) settingsMonloaderPost(w http.ResponseWriter, r *http.Request) {
 			c.Monloader.APIURL = apiURL
 		}
 		if drawn {
-			c.Monloader.AllowInstall = allow
+			c.Monloader.InstallsOff = !allow
 		}
 		return nil
 	}); err != nil {

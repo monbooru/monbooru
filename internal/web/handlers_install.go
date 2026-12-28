@@ -63,9 +63,9 @@ func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 		switch {
 		case tok.Paired != monloader.App:
 			httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "only the paired monloader installs")
-		case !cfg.Monloader.AllowInstall && off != nil:
+		case cfg.Monloader.InstallsOff && off != nil:
 			off(w, r)
-		case !cfg.Monloader.AllowInstall:
+		case cfg.Monloader.InstallsOff:
 			installsOff(w)
 		default:
 			next(w, r)
@@ -105,7 +105,7 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
 		return
-	case len(b.Files) > 0 && !s.cfgSnapshot().Monloader.AllowInstall:
+	case len(b.Files) > 0 && s.cfgSnapshot().Monloader.InstallsOff:
 		installsOff(w)
 		return
 	}

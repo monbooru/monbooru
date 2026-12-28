@@ -36,7 +36,7 @@ func installServer(t *testing.T, allow bool) (*Server, installTokens) {
 	pl.Paired = "monedit"
 	setTokens(srv, []apitoken.Token{ml, hand, pl})
 	srv.cfgMu.Lock()
-	srv.cfg.Monloader.AllowInstall = allow
+	srv.cfg.Monloader.InstallsOff = !allow
 	srv.cfgMu.Unlock()
 	return srv, installTokens{"Bearer " + mlSecret, "Bearer " + handSecret, "Bearer " + plSecret}
 }
@@ -78,7 +78,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 		mustCode(t, send(srv, c.method, c.path, tok.monloader, tarball), http.StatusForbidden)
 	}
 	srv.cfgMu.Lock()
-	srv.cfg.Monloader.AllowInstall = true
+	srv.cfg.Monloader.InstallsOff = false
 	srv.cfgMu.Unlock()
 	for _, bearer := range []string{tok.handMade, tok.plugin} {
 		mustCode(t, send(srv, "GET", "/api/v1/install", bearer, nil), http.StatusForbidden)

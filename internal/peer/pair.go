@@ -40,7 +40,7 @@ func Grant(c *config.Config, req link.Offer, tok apitoken.Token) {
 		if c.EnvPinned("monloader.api_token") == "" {
 			c.Monloader.APIToken = req.PeerToken
 		}
-		c.Monloader.Paused, c.Monloader.AllowInstall = false, false
+		c.Monloader.Paused = false
 		return
 	}
 	p := c.FindPlugin(req.App)
@@ -69,7 +69,7 @@ func Revoke(c *config.Config, app string) {
 		if c.EnvPinned("monloader.api_token") == "" {
 			c.Monloader.APIToken = ""
 		}
-		c.Monloader.AllowInstall = false
+		c.Monloader.InstallsOff = false
 		return
 	}
 	plugins.Revoke(c, app)

@@ -266,7 +266,8 @@ func (s *Library[C]) pendingOffers() link.Requests {
 	out := link.Requests{Route: "/settings/plugins/pair", Target: "plugin-pairing", Extra: "Buttons"}
 	var managed, left map[string]bool
 	out.Rows = s.Answer.Pending(func(req link.Offer) (template.HTML, bool) {
-		if k := s.kindOf(req.Paired()); k != nil && k.Section != "" {
+		k := s.kindOf(req.Paired())
+		if k != nil && k.Section != "" {
 			return "", false
 		}
 		if managed == nil {
@@ -280,6 +281,9 @@ func (s *Library[C]) pendingOffers() link.Requests {
 		local := managed[req.App] && ip != nil && ip.IsLoopback()
 		offered := plugins.KeptOf(req)
 		offer := pendingOffer{Offer: req, Buttons: offered.Buttons, Warnings: offered.Warnings, SessionNote: plugins.OpenOutranksScopes(req) && !local}
+		if k != nil && k.Asks != "" {
+			offer.About, out.Extra = k.Asks, "Asks for"
+		}
 		if m, r := plugins.Host().ParseJSON([]byte(offered.Manifest)); offered.Manifest != "" && r.Err() == nil {
 			asks := plugins.ConsentFor(m)
 			offer.Asks, offer.About, out.Extra = &asks, m.Description, "Asks for"

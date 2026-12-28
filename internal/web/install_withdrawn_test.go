@@ -70,7 +70,7 @@ func TestAWithdrawnTaggerIsTurnedOff(t *testing.T) {
 	ml.Paired = "monloader"
 	setTokens(srv, []apitoken.Token{ml})
 	srv.cfgMu.Lock()
-	srv.cfg.Monloader.AllowInstall = true
+	srv.cfg.Monloader.InstallsOff = false
 	srv.cfgMu.Unlock()
 	_, priv := useTestKey(t, srv)
 

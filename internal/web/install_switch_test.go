@@ -24,24 +24,22 @@ func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
 		t.Error("a refused save kept the address")
 	}
 	pairPeer(srv, "monloader")
-	w := postForm(t, srv, "/settings/monloader", tick)
-	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), `id="monloader-allow-install" checked`)
-	if !srv.cfg.Monloader.AllowInstall {
-		t.Fatal("the switch is not saved")
-	}
-	postForm(t, srv, "/settings/monloader", url.Values{})
-	if !srv.cfg.Monloader.AllowInstall {
-		t.Error("a form that did not draw the switch turned it off")
+	off := func() bool { return srv.cfg.Monloader.InstallsOff }
+	if off() {
+		t.Fatal("a monloader just paired may not install")
 	}
 	postForm(t, srv, "/settings/monloader", url.Values{"install_drawn": {"1"}})
-	if srv.cfg.Monloader.AllowInstall {
-		t.Error("the switch does not go off")
+	if !off() {
+		t.Fatal("the switch does not go off")
 	}
-	postForm(t, srv, "/settings/monloader", tick)
-	pairPeer(srv, "monloader")
-	if !srv.cfg.Monloader.AllowInstall {
-		t.Error("pairing again over a standing pairing cleared the switch")
+	mustCode(t, postForm(t, srv, "/settings/monloader", tick), http.StatusOK)
+	if off() {
+		t.Fatal("the switch does not come back on")
+	}
+	postForm(t, srv, "/settings/monloader", url.Values{"install_drawn": {"1"}})
+	postForm(t, srv, "/settings/monloader", url.Values{})
+	if !off() {
+		t.Error("a form that did not draw the switch turned it on")
 	}
 	if err := srv.WithConfig(func(c *config.Config) error {
 		peer.Revoke(c, "monloader")
@@ -49,8 +47,8 @@ func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if srv.cfg.Monloader.AllowInstall {
-		t.Error("removing the pairing kept the switch")
+	if off() {
+		t.Error("removing the pairing kept the switch off")
 	}
 }
 
@@ -68,12 +66,12 @@ func TestMonloadersFoldNamesWhatItHoldsAndTheSwitch(t *testing.T) {
 	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.ml.Refresh(context.Background())
-	if got := summary(); got != "addresses · may read, edit and delete from the library · installs off" {
-		t.Errorf("switch off: %q", got)
-	}
-	srv.cfg.Monloader.AllowInstall = true
 	if got := summary(); got != "addresses · may read, edit and delete from the library · installs on" {
 		t.Errorf("switch on: %q", got)
+	}
+	srv.cfg.Monloader.InstallsOff = true
+	if got := summary(); got != "addresses · may read, edit and delete from the library · installs off" {
+		t.Errorf("switch off: %q", got)
 	}
 }
 
@@ -237,7 +235,7 @@ func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
 		}
 	}
 	page := do(srv, "GET", "/settings").Body.String()
-	wantIn(t, page, `id="monloader-allow-install"`)
+	wantIn(t, page, `id="monloader-allow-install" checked`)
 	wantIn(t, page, `href="http://192.168.1.20:8456/registry?view=themes"`)
 }
 

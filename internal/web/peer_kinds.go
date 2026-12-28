@@ -29,6 +29,7 @@ func (s *Server) monbooruHost() *web.PluginHost[config.Config] {
 		Kinds: []web.PeerKind[config.Config]{{
 			Owns: func(paired string) bool { return paired == monloader.App },
 			Row:  s.monloaderRow,
+			Asks: "Can also install plugins, themes and models from the monbooru registry.",
 			// The scheduled lookup phases gate on monloader's cached state and
 			// run with no page open to poll the light, so without this a
 			// monloader down once is skipped every night after.
@@ -67,7 +68,7 @@ func (s *Server) monbooruHost() *web.PluginHost[config.Config] {
 		},
 		Redrawn:  s.renderScheduleOOB,
 		CORS:     s.pairCORS,
-		PairHint: "Approves monloader and workers automatically.",
+		PairHint: "Approves monloader, which can then install from the registry, and workers automatically.",
 		Version:  Version,
 	}
 }
@@ -91,10 +92,10 @@ func (s *Server) monloaderRow() web.PluginRowView {
 	s.cfgMu.RLock()
 	apiURL, webURL := s.cfg.Monloader.APIURL, s.cfg.Server.MonloaderURL
 	apiPinned, webPinned := s.cfg.EnvPinned("monloader.api_url"), s.cfg.EnvPinned("server.monloader_url")
-	paused, allow := s.cfg.Monloader.Paused, s.cfg.Monloader.AllowInstall
+	paused, allow := s.cfg.Monloader.Paused, !s.cfg.Monloader.InstallsOff
 	s.cfgMu.RUnlock()
 	name, scopes := s.PairedTokenInfo(monloader.App)
-	paired, offered := s.PairedWith(monloader.App), allow || s.monloaderHasRegistry()
+	paired, offered := s.PairedWith(monloader.App), !allow || s.monloaderHasRegistry()
 	summary := append([]string{"addresses"}, web.PeerSummary(scopes, 0)...)
 	if paired && offered {
 		installs := "installs off"

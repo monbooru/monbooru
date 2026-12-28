@@ -81,6 +81,9 @@ func TestPairingHandshake(t *testing.T) {
 	if len(pending) != 1 || !pending[0].Repair {
 		t.Fatalf("pending = %+v, want one request marked as a re-pair", pending)
 	}
+	card := do(srv, "GET", "/internal/plugins/pairing").Body.String()
+	wantIn(t, card, "<th>Asks for</th>")
+	wantIn(t, card, "Can also install plugins, themes and models from the monbooru registry.")
 	if !srv.Answer.Pairs.SetState(again["request_id"], pair.Approved) {
 		t.Fatal("setState approved failed")
 	}

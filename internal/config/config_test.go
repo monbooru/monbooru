@@ -1056,6 +1056,16 @@ enable_password = true
 	}
 }
 
+func TestAConfigWithoutTheInstallsSwitchLetsMonloaderInstall(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monbooru.toml")
+	if err := os.WriteFile(path, []byte("[[galleries]]\nname = \"default\"\ngallery_path = \"/g\"\n\n[monloader]\napi_url = \"http://loader:8456\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if mustLoad(t, path).Monloader.InstallsOff {
+		t.Error("an upgrade keeps the paired monloader from installing")
+	}
+}
+
 func TestLoadWarnsOnAnUnknownKey(t *testing.T) {
 	var buf bytes.Buffer
 	log.SetOutput(&buf)

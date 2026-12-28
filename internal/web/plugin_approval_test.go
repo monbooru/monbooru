@@ -385,7 +385,7 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 	ml.Paired = "monloader"
 	setTokens(srv, append(srv.cfgSnapshot().Auth.Tokens, ml))
 	srv.cfgMu.Lock()
-	srv.cfg.Monloader.AllowInstall = true
+	srv.cfg.Monloader.InstallsOff = false
 	srv.cfgMu.Unlock()
 	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")

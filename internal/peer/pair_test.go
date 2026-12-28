@@ -32,15 +32,15 @@ func TestGrantResumesAPausedLink(t *testing.T) {
 	}
 }
 
-func TestARepairTurnsMonloadersInstallsOff(t *testing.T) {
+func TestARepairKeepsMonloadersInstallsOff(t *testing.T) {
 	c := pairedConfig(monwire.AppMonloader)
-	c.Monloader.AllowInstall = true
+	c.Monloader.InstallsOff = true
 	tok, _ := apitoken.New(monwire.AppMonloader+" (paired)", config.AllScopes)
 	tok.Paired = monwire.AppMonloader
 
 	Grant(c, link.Offer{Request: pairing.Request{App: monwire.AppMonloader, PeerToken: "another-secret"}}, tok)
-	if c.Monloader.AllowInstall {
-		t.Error("the monloader of a re-pair may install as the one before it did")
+	if !c.Monloader.InstallsOff {
+		t.Error("pairing again turned the installs back on")
 	}
 }
 

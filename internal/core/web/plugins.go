@@ -76,6 +76,8 @@ type PeerKind[C any] struct {
 	Owns func(paired string) bool
 	// Row is its line atop the plugins', nil for none.
 	Row func() PluginRowView
+	// Asks says on its offer what a pairing lets it do beside its scopes.
+	Asks string
 	// Probe asks it how it is with the plugins, nil when nothing has to.
 	Probe func(ctx context.Context)
 	// Pause holds or resumes it, nil when it cannot be paused.
