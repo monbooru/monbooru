@@ -189,10 +189,10 @@ type sessionPageData struct {
 	HiddenByCeiling int
 	Skipped         int
 	Ceiling         string
+	CanRollback     bool
 	Order           string
 	Detector        string
 	TagPairs        bool
-	CanRollback     bool
 	Left            relationCompareFacts
 	Right           relationCompareFacts
 	SharedTags      []tags.SharedTag
@@ -389,11 +389,12 @@ func (s *Server) sessionDecidePost(w http.ResponseWriter, r *http.Request) {
 
 	// Left is the original, the parent or the source; the symmetric kinds
 	// ignore the order.
-	if err := cx.RelationsSvc.SessionDecide(decision, left, right); err != nil {
-		if errors.Is(err, relations.ErrUnknownKind) {
-			externalErr(w, r, "Unknown decision.", http.StatusBadRequest)
-			return
-		}
+	err := cx.RelationsSvc.SessionDecide(decision, left, right)
+	if errors.Is(err, relations.ErrUnknownKind) {
+		externalErr(w, r, "Unknown decision.", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
 		writeRelationError(w, err)
 		return
 	}
@@ -427,20 +428,10 @@ func writeDuplicatePostDecideHeaders(w http.ResponseWriter, cx *library.Gallery,
 	return true
 }
 
-func sessionRedirect(w http.ResponseWriter, r *http.Request) {
-	dest := "/relations/session?order=" + url.QueryEscape(r.FormValue("order"))
-	// Carried through, or a decision inside one detector's walk drops
-	// back to both.
-	if d := r.FormValue("detector"); validDetectors[d] {
-		dest += "&detector=" + url.QueryEscape(d)
-	}
-	hxRedirect(w, r, dest)
-}
-
-// sessionRollbackPost puts back what the last decision changed. The pair it
+// SessionRollbackPost puts back what the last decision changed. The pair it
 // touched is pinned, and the walk keeps its order and its Found by scope.
-func (s *Server) sessionRollbackPost(w http.ResponseWriter, r *http.Request) {
-	cx, ok := s.relationsForm(w, r)
+func (s *Library[C]) SessionRollbackPost(w http.ResponseWriter, r *http.Request) {
+	cx, ok := s.RelationsForm(w, r)
 	if !ok {
 		return
 	}
@@ -454,7 +445,7 @@ func (s *Server) sessionRollbackPost(w http.ResponseWriter, r *http.Request) {
 		q.Set("a", strconv.FormatInt(min(a, b), 10))
 		q.Set("b", strconv.FormatInt(max(a, b), 10))
 	}
-	if order := r.FormValue("order"); validOrderModes[order] {
+	if order := r.FormValue("order"); ValidOrderModes[order] {
 		q.Set("order", order)
 	}
 	if detector := r.FormValue("detector"); validDetectors[detector] {
@@ -463,6 +454,16 @@ func (s *Server) sessionRollbackPost(w http.ResponseWriter, r *http.Request) {
 	dest := "/relations/session"
 	if enc := q.Encode(); enc != "" {
 		dest += "?" + enc
+	}
+	shell.HXRedirect(w, r, dest)
+}
+
+func sessionRedirect(w http.ResponseWriter, r *http.Request) {
+	dest := "/relations/session?order=" + url.QueryEscape(r.FormValue("order"))
+	// Carried through, or a decision inside one detector's walk drops
+	// back to both.
+	if d := r.FormValue("detector"); validDetectors[d] {
+		dest += "&detector=" + url.QueryEscape(d)
 	}
 	hxRedirect(w, r, dest)
 }
