@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
@@ -162,6 +161,7 @@ func (s *Library[C]) SessionPage(w http.ResponseWriter, r *http.Request) {
 		Order:           order,
 		Detector:        detector,
 		TagPairs:        tagPairs,
+		CanRollback:     cx.RelationsSvc.HasUndo(),
 		Left:            leftFacts,
 		Right:           rightFacts,
 		SharedTags:      sharedTags,
@@ -192,6 +192,7 @@ type sessionPageData struct {
 	HiddenByCeiling int
 	Skipped         int
 	Ceiling         string
+	CanRollback     bool
 	Order           string
 	Detector        string
 	TagPairs        bool
@@ -381,10 +382,9 @@ func (s *Library[C]) SessionDecidePost(w http.ResponseWriter, r *http.Request) {
 	if left == a {
 		right = b
 	}
-	now := time.Now().UTC().Format(time.RFC3339)
 
 	if decision == "skip" {
-		if err := cx.RelationsSvc.SkipPair(a, b, now); err != nil {
+		if err := cx.RelationsSvc.SessionDecide("skip", a, b); err != nil {
 			logx.Warnf("session skip: %v", err)
 			writeRelationError(w, err)
 			return
@@ -395,12 +395,7 @@ func (s *Library[C]) SessionDecidePost(w http.ResponseWriter, r *http.Request) {
 
 	// Left is the original, the parent or the source; the symmetric kinds
 	// ignore the order.
-	var err error
-	if decision == "duplicate" {
-		err = cx.RelationsSvc.AddDuplicateOf(left, right)
-	} else {
-		err = cx.RelationsSvc.Add(decision, left, right)
-	}
+	err := cx.RelationsSvc.SessionDecide(decision, left, right)
 	if errors.Is(err, relations.ErrUnknownKind) {
 		shell.ExternalErr(w, r, "Unknown decision.", http.StatusBadRequest)
 		return
@@ -437,6 +432,36 @@ func writeDuplicatePostDecideHeaders(w http.ResponseWriter, cx *gallery.Gallery,
 	w.Header().Set("X-Relations-Duplicate-GroupID", strconv.FormatInt(gid, 10))
 	w.WriteHeader(http.StatusNoContent)
 	return true
+}
+
+// SessionRollbackPost puts back what the last decision changed. The pair it
+// touched is pinned, and the walk keeps its order and its Found by scope.
+func (s *Library[C]) SessionRollbackPost(w http.ResponseWriter, r *http.Request) {
+	cx, ok := s.RelationsForm(w, r)
+	if !ok {
+		return
+	}
+	a, b, undone, err := cx.RelationsSvc.UndoLastSessionDecision()
+	if err != nil {
+		writeRelationError(w, err)
+		return
+	}
+	q := url.Values{}
+	if undone {
+		q.Set("a", strconv.FormatInt(min(a, b), 10))
+		q.Set("b", strconv.FormatInt(max(a, b), 10))
+	}
+	if order := r.FormValue("order"); ValidOrderModes[order] {
+		q.Set("order", order)
+	}
+	if detector := r.FormValue("detector"); validDetectors[detector] {
+		q.Set("detector", detector)
+	}
+	dest := "/relations/session"
+	if enc := q.Encode(); enc != "" {
+		dest += "?" + enc
+	}
+	shell.HXRedirect(w, r, dest)
 }
 
 func sessionRedirect(w http.ResponseWriter, r *http.Request) {

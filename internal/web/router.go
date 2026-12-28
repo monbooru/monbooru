@@ -385,6 +385,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
 	rt.Free("GET /internal/plugins/{name}/variant", s.pluginVariant)
 	rt.Free("DELETE /internal/plugins/{name}/variant", s.pluginVariantLeave)
+	rt.Read("POST /relations/session/rollback", s.SessionRollbackPost)
 
 	rt.Unguarded("GET /api/v1/install", s.Answer.Note(s.installAuth(s.installGet, s.installGetOff)))
 	rt.Unguarded("PUT /api/v1/install/manifest", s.Answer.Note(s.installAuth(s.installManifestPut, s.installManifestPut)))
