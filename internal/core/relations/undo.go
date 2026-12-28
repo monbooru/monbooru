@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 )
 
 // undoSnapshot is the relation state one session decision is about to
@@ -97,7 +97,7 @@ func (s *Service) SessionDecide(kind string, left, right int64) error {
 	}
 	switch kind {
 	case "skip":
-		err = s.SkipPair(left, right, nowISO())
+		err = s.SkipPair(left, right, NowISO())
 	case "duplicate":
 		err = s.AddDuplicateOf(left, right)
 	default:
@@ -174,7 +174,7 @@ func (s *Service) captureGroups(snap *undoSnapshot, membersTbl, groupTbl string,
 	if withOriginal {
 		cols = "g.id, g.original_image_id, g.created_at"
 	}
-	rows, err := s.db.Read.Query(`
+	rows, err := s.Db.Read.Query(`
 		SELECT `+cols+`, m.image_id, m.created_at
 		FROM `+groupTbl+` g
 		JOIN `+membersTbl+` m ON m.group_id = g.id
@@ -217,7 +217,7 @@ func (s *Service) captureGroups(snap *undoSnapshot, membersTbl, groupTbl string,
 func (s *Service) captureGroupQueue(snap *undoSnapshot, membersTbl string) error {
 	inGroup := `SELECT image_id FROM ` + membersTbl + `
 		WHERE group_id IN (SELECT group_id FROM ` + membersTbl + ` WHERE image_id IN (?, ?))`
-	rows, err := s.db.Read.Query(`SELECT `+undoQueueColumns+` FROM potential_relation_pairs
+	rows, err := s.Db.Read.Query(`SELECT `+undoQueueColumns+` FROM potential_relation_pairs
 		WHERE a_image_id IN (`+inGroup+`) AND b_image_id IN (`+inGroup+`)`,
 		snap.a, snap.b, snap.a, snap.b)
 	if err != nil {
@@ -229,17 +229,17 @@ func (s *Service) captureGroupQueue(snap *undoSnapshot, membersTbl string) error
 // captureChainQueue keeps the queued pairs an edge is about to prune: every
 // ancestor of the parent and every descendant of the child.
 func (s *Service) captureChainQueue(snap *undoSnapshot, table, parentCol, childCol string) error {
-	above, _, err := chainSpan(s.db.Read, table, parentCol, childCol, snap.a)
+	above, _, err := chainSpan(s.Db.Read, table, parentCol, childCol, snap.a)
 	if err != nil {
 		return err
 	}
-	below, _, err := chainSpan(s.db.Read, table, childCol, parentCol, snap.b)
+	below, _, err := chainSpan(s.Db.Read, table, childCol, parentCol, snap.b)
 	if err != nil {
 		return err
 	}
 	aIn, aArgs := db.InPlaceholders(above)
 	bIn, bArgs := db.InPlaceholders(below)
-	rows, err := s.db.Read.Query(`SELECT `+undoQueueColumns+` FROM potential_relation_pairs
+	rows, err := s.Db.Read.Query(`SELECT `+undoQueueColumns+` FROM potential_relation_pairs
 		WHERE (a_image_id IN (`+aIn+`) AND b_image_id IN (`+bIn+`))
 		   OR (a_image_id IN (`+bIn+`) AND b_image_id IN (`+aIn+`))`,
 		slices.Concat(aArgs, bArgs, bArgs, aArgs)...)
@@ -250,7 +250,7 @@ func (s *Service) captureChainQueue(snap *undoSnapshot, table, parentCol, childC
 }
 
 func (s *Service) captureEdges(snap *undoSnapshot, table, parentCol, childCol string) error {
-	rows, err := s.db.Read.Query(
+	rows, err := s.Db.Read.Query(
 		`SELECT `+parentCol+`, `+childCol+`, created_at FROM `+table+`
 		 WHERE `+eitherWay(parentCol, childCol), snap.a, snap.b, snap.b, snap.a)
 	if err != nil {
@@ -272,9 +272,9 @@ func (s *Service) captureEdges(snap *undoSnapshot, table, parentCol, childCol st
 }
 
 func (s *Service) captureNotRelated(snap *undoSnapshot) error {
-	lo, hi := canonicalPair(snap.a, snap.b)
+	lo, hi := CanonicalPair(snap.a, snap.b)
 	var created string
-	err := s.db.Read.QueryRow(
+	err := s.Db.Read.QueryRow(
 		`SELECT created_at FROM not_related_pairs WHERE a_image_id = ? AND b_image_id = ?`, lo, hi,
 	).Scan(&created)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -288,8 +288,8 @@ func (s *Service) captureNotRelated(snap *undoSnapshot) error {
 }
 
 func (s *Service) captureQueuePair(snap *undoSnapshot) error {
-	lo, hi := canonicalPair(snap.a, snap.b)
-	rows, err := s.db.Read.Query(`SELECT `+undoQueueColumns+` FROM potential_relation_pairs
+	lo, hi := CanonicalPair(snap.a, snap.b)
+	rows, err := s.Db.Read.Query(`SELECT `+undoQueueColumns+` FROM potential_relation_pairs
 		WHERE a_image_id = ? AND b_image_id = ?`, lo, hi)
 	if err != nil {
 		return err
@@ -298,7 +298,7 @@ func (s *Service) captureQueuePair(snap *undoSnapshot) error {
 }
 
 func (s *Service) restoreUndo(snap *undoSnapshot) error {
-	return s.inWriteTx(func(tx *sql.Tx) error {
+	return s.InWriteTx(func(tx *sql.Tx) error {
 		switch snap.kind {
 		case "duplicate":
 			if err := restoreGroupsTx(tx, snap, "dup_group_members", "dup_groups", true); err != nil {
@@ -317,7 +317,7 @@ func (s *Service) restoreUndo(snap *undoSnapshot) error {
 				return err
 			}
 		case "not_related":
-			lo, hi := canonicalPair(snap.a, snap.b)
+			lo, hi := CanonicalPair(snap.a, snap.b)
 			if _, err := tx.Exec(`DELETE FROM not_related_pairs WHERE a_image_id = ? AND b_image_id = ?`, lo, hi); err != nil {
 				return err
 			}
