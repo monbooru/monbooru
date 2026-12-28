@@ -1410,6 +1410,7 @@ keyHooks.keys.push(function(e) {
 keyHooks.space.push(function(e) {
   var vid = document.querySelector('.detail-video');
   if (!vid) return false;
+  if (e.target === vid) return true;
   e.preventDefault();
   if (vid.paused) vid.play(); else vid.pause();
   return true;
