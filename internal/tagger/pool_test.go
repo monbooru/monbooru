@@ -313,6 +313,26 @@ func TestAWorkersRefusalIsFinal(t *testing.T) {
 	}
 }
 
+func TestACallGoesToAnotherWorkerWhileOneReceivesTheModel(t *testing.T) {
+	receiving, whole := newFake(t, wd()), newFake(t, wd())
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, receiving), Token: "tok"}, WorkerDef{Name: "b", URL: serve(t, whole), Token: "tok"})
+	for _, f := range []*workertest.Fake{receiving, whole} {
+		if _, err := tagOne(t, p, worker.PriorityBatch); err != nil {
+			t.Fatalf("with a worker that is ready: %v", err)
+		}
+		f.Mu.Lock()
+		f.Models = nil
+		f.Mu.Unlock()
+	}
+	var se *worker.StatusError
+	if _, err := tagOne(t, p, worker.PriorityBatch); !errors.As(err, &se) || se.Code != worker.CodeNotReady {
+		t.Errorf("with none ready: %v, want the worker's not_ready", err)
+	}
+	if ws := p.Workers(); !ws[0].Up || !ws[1].Up {
+		t.Error("a worker that is not ready was marked down")
+	}
+}
+
 func TestTheLocalWorkerStandsByWhileARemoteHoldsTheModel(t *testing.T) {
 	local := &counting{f: newFake(t, wd())}
 	remote := &counting{f: newFake(t, wd())}
@@ -450,12 +470,19 @@ func TestTheCacheFileIsWrittenWhenTheAnswerChanged(t *testing.T) {
 	waitFor(t, func() bool { return !saved().IsZero() })
 	first := saved()
 
+	free := int64(7 << 30)
+	f.Mu.Lock()
+	f.Info.FreeBytes, f.Info.Busy, f.Info.Loaded = &free, true, []string{"wd"}
+	f.Mu.Unlock()
 	p.Refresh(context.Background())
 	p.mu.Lock()
 	scheduled := p.workers[0].seenSaved
 	p.mu.Unlock()
 	if !scheduled.Equal(first) || !saved().Equal(first) {
 		t.Fatalf("the same answer was saved again: file seen %v, scheduled %v, first %v", saved(), scheduled, first)
+	}
+	if got := p.Workers()[0].Info; got.FreeBytes == nil || *got.FreeBytes != free || !got.Busy || len(got.Loaded) != 1 {
+		t.Errorf("the pool holds %+v, want the worker's last answer", got)
 	}
 
 	f.Mu.Lock()

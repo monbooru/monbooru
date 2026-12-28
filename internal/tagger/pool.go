@@ -387,8 +387,11 @@ func (p *Pool) answered(w *poolWorker) {
 	}
 }
 
+// sameAnswer leaves out what moves while a worker only runs.
 func sameAnswer(a, b workerCache) bool {
-	a.Seen, b.Seen = time.Time{}, time.Time{}
+	for _, c := range []*workerCache{&a, &b} {
+		c.Seen, c.Info.FreeBytes, c.Info.Busy, c.Info.Loaded = time.Time{}, nil, false, nil
+	}
 	return reflect.DeepEqual(a, b)
 }
 
@@ -892,7 +895,8 @@ func (p *Pool) takers(groups [][]string, only []string) []*poolWorker {
 // a free slot, and names the worker that answered; a call lost in transport
 // is retried on its worker, then on others, three workers at most. A 5xx
 // goes to another worker at once, or is retried on a worker alone in
-// holding the models, which stays up.
+// holding the models, which stays up. A model a worker is not ready to run
+// goes to another worker too, and fails the call on a worker alone.
 func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, only []string) (worker.TagResponse, string, error) {
 	if parts := p.split(req.Models, only); len(parts) > 1 {
 		return p.tagParts(ctx, req, frames, only, parts)
@@ -924,13 +928,14 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 		silent := errors.Is(err, context.DeadlineExceeded)
 		var se *worker.StatusError
 		faulted := errors.As(err, &se) && se.Status >= http.StatusInternalServerError
-		if !worker.IsTransport(err) && !silent && !faulted {
+		notReady := se != nil && se.Code == worker.CodeNotReady
+		if !worker.IsTransport(err) && !silent && !faulted && !notReady {
 			return worker.TagResponse{}, "", fmt.Errorf("worker %s: %w", name, err)
 		}
 		lastErr = fmt.Errorf("worker %s stopped answering", name)
 		again = nil
 		fails[w]++
-		if faulted {
+		if faulted || notReady {
 			lastErr = fmt.Errorf("worker %s: %w", name, err)
 			skip[w] = true
 			p.mu.Lock()
@@ -939,6 +944,9 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 			if others {
 				logx.Infof("tagger: worker %s: %v; trying another", name, err)
 				continue
+			}
+			if notReady {
+				return worker.TagResponse{}, "", lastErr
 			}
 			delete(skip, w)
 		}
