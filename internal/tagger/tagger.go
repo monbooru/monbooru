@@ -151,7 +151,7 @@ func RunOn(ctx context.Context, h files.Handle, cfg *config.Config, ids []int64,
 			SELECT t.name, t.category_id
 			FROM tags t
 			JOIN tag_categories tc ON tc.id = t.category_id
-			WHERE t.is_alias = 0
+			WHERE t.is_alias = 0 AND t.rejected = 0
 			  AND tc.name NOT IN ('general', 'meta')
 			  AND NOT EXISTS (
 			      SELECT 1 FROM tags g

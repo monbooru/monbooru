@@ -3,6 +3,7 @@ package tagger
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"maps"
@@ -464,5 +465,68 @@ func TestAFailedCallDoesNotCountTheImagesItCancelsAsSkipped(t *testing.T) {
 	}
 	if res.Skipped != 0 {
 		t.Errorf("skipped = %d, want the cancelled images left out of the count", res.Skipped)
+	}
+}
+
+func TestRunOn_ARejectedNamesakeTakesNoSingleGeneralLabel(t *testing.T) {
+	database := setupStoreResultsDB(t)
+	svc := tags.New(database, nil)
+	f := newFake(t, fakeModel{name: "joytag", labels: labelsOf("fox")})
+	f.Models[0].Profile = json.RawMessage(`{"category_scheme":"single_general"}`)
+	labels := f.Labels["joytag"]
+	labels.CategoryScheme = joytagProfile.CategoryScheme
+	f.Labels["joytag"] = labels
+	usePool(t, "", WorkerDef{Name: "fake", URL: serve(t, f), Token: "tok"})
+	cfg := &config.Config{}
+	cfg.Paths.DataPath = t.TempDir()
+	cfg.Tagger.CPUThreads = 1
+	ids := insertPNGImages(t, database, 3)
+
+	tagged := func(id int64) string {
+		t.Helper()
+		mgr := jobs.NewManager()
+		if err := mgr.Start("autotag"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RunOn(context.Background(), files.Handle{DB: database, TagSvc: svc, ThumbnailsPath: t.TempDir()}, cfg, []int64{id},
+			[]TaggerStatus{{TaggerInstance: config.TaggerInstance{Name: "joytag", Enabled: true, ConfidenceThreshold: 0.35}}}, nil, mgr); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := database.Read.QueryRow(`SELECT COALESCE(GROUP_CONCAT(c.name || ':' || t.name), '') FROM image_tags it
+			JOIN tags t ON t.id = it.tag_id JOIN tag_categories c ON c.id = t.category_id WHERE it.image_id = ?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	reject := func(category string) {
+		t.Helper()
+		catID, ok, err := tags.CategoryIDByName(database, category)
+		if err != nil || !ok {
+			t.Fatalf("category %s: %v %v", category, ok, err)
+		}
+		if _, err := svc.RejectTagName("fox", catID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reject("artist")
+	if got := tagged(ids[0]); got != "general:fox" {
+		t.Errorf("artist:fox rejected: image tags = %q, want general:fox", got)
+	}
+	character, _, err := tags.CategoryIDByName(database, "character")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetOrCreateTag("fox", character); err != nil {
+		t.Fatal(err)
+	}
+	if got := tagged(ids[1]); got != "character:fox" {
+		t.Errorf("one live namesake left: image tags = %q, want character:fox", got)
+	}
+	reject("character")
+	reject("general")
+	if got := tagged(ids[2]); got != "" {
+		t.Errorf("general:fox rejected: image tags = %q, want none", got)
 	}
 }
