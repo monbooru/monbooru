@@ -23,6 +23,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/monwire/install"
 	"github.com/monbooru/monwire/plugin"
 	"github.com/monbooru/monwire/registry"
 )
@@ -133,7 +134,7 @@ func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 	installPluginFolder(t, srv, "by-hand", "command = \"./run.sh\"\n", "")
 	of := func() map[string]string {
 		t.Helper()
-		var st installView
+		var st install.View
 		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &st); err != nil {
 			t.Fatal(err)
 		}

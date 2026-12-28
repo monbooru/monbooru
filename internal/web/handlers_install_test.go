@@ -87,7 +87,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 	mustCode(t, send(srv, "GET", "/api/v1/install", "", nil), http.StatusUnauthorized)
 	w = send(srv, "GET", "/api/v1/install", tok.monloader, nil)
 	mustCode(t, w, http.StatusOK)
-	var v installView
+	var v install.View
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || !v.Allowed || v.Version == "" || !strings.Contains(v.Platform, "_") || len(v.Themes) < 2 || !v.Signed {
 		t.Errorf("answer = %s (%v)", w.Body.String(), err)
 	}
@@ -187,7 +187,7 @@ func TestTheAnswerListsAWorkersOwnCatalog(t *testing.T) {
 	w.Refresh()
 	resp := send(srv, "GET", "/api/v1/install", tok.monloader, nil)
 	mustCode(t, resp, http.StatusOK)
-	var v installView
+	var v install.View
 	_ = json.Unmarshal(resp.Body.Bytes(), &v)
 	if len(v.Workers) != 1 {
 		t.Fatalf("workers = %s", resp.Body.String())
@@ -213,8 +213,8 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for schema, typ := range map[string]reflect.Type{
-		"InstallState":  reflect.TypeFor[installView](),
-		"InstallWorker": reflect.TypeFor[installWorker](),
+		"InstallState":  reflect.TypeFor[install.View](),
+		"InstallWorker": reflect.TypeFor[install.Worker](),
 		"InstallTheme":  reflect.TypeFor[install.Theme](),
 		"InstallPlugin": reflect.TypeFor[install.Plugin](),
 		"PluginAsset":   reflect.TypeFor[install.PluginAsset](),
@@ -278,7 +278,7 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	srv, tok := installServer(t, true)
 	edited := func(name string) []string {
 		t.Helper()
-		var v installView
+		var v install.View
 		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &v); err != nil {
 			t.Fatal(err)
 		}

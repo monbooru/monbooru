@@ -77,28 +77,8 @@ func installsOff(w http.ResponseWriter) {
 	httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "installs are off on monloader's row in Settings > Plugins")
 }
 
-type installWorker struct {
-	Name      string                `json:"name"`
-	State     install.WorkerState   `json:"state"`
-	Version   string                `json:"version,omitempty"`
-	FreeBytes *int64                `json:"free_bytes,omitempty"`
-	Writable  bool                  `json:"writable"`
-	Catalog   []worker.CatalogEntry `json:"catalog"`
-	Models    []install.Model       `json:"models"`
-}
-
-type installView struct {
-	Allowed  bool             `json:"allowed"`
-	Version  string           `json:"version"`
-	Platform string           `json:"platform"`
-	Themes   []install.Theme  `json:"themes"`
-	Plugins  []install.Plugin `json:"plugins"`
-	Signed   bool             `json:"signed"`
-	Workers  []installWorker  `json:"workers"`
-}
-
 func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
-	v := installView{Allowed: true, Version: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH,
+	v := install.View{Allowed: true, Version: Version, Platform: runtime.GOOS + "_" + runtime.GOARCH,
 		Themes: s.installThemes(), Plugins: s.installPlugins(), Signed: true, Workers: s.installWorkers()}
 	httpx.WriteJSON(w, http.StatusOK, v)
 }
@@ -107,7 +87,7 @@ func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
 // off, so it goes on passing the manifest that may withdraw them.
 func (s *Server) installGetOff(w http.ResponseWriter, _ *http.Request) {
 	byHand := func(p install.Plugin) bool { return p.SHA256 == "" }
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"allowed": false, "signed": true, "plugins": slices.DeleteFunc(s.installPlugins(), byHand)})
+	httpx.WriteJSON(w, http.StatusOK, install.Off{Plugins: slices.DeleteFunc(s.installPlugins(), byHand), Signed: true})
 }
 
 const maxBundle = 4 << 20
@@ -231,12 +211,12 @@ func installWorkerState(v tagger.WorkerView) install.WorkerState {
 	return install.WorkerOffline
 }
 
-func (s *Server) installWorkers() []installWorker {
+func (s *Server) installWorkers() []install.Worker {
 	pool := tagger.CurrentPool()
 	enabled := s.taggerEnabled()
-	out := []installWorker{}
+	out := []install.Worker{}
 	for _, v := range pool.Workers() {
-		iw := installWorker{Name: v.Name, State: installWorkerState(v), Version: v.Info.Version, Writable: v.Info.ModelsWritable,
+		iw := install.Worker{Name: v.Name, State: installWorkerState(v), Version: v.Info.Version, Writable: v.Info.ModelsWritable,
 			Catalog: pool.WorkerCatalog(v.Name)}
 		if v.Up {
 			iw.FreeBytes = v.Info.FreeBytes
