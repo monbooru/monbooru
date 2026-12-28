@@ -1407,13 +1407,26 @@ keyHooks.keys.push(function(e) {
   return false;
 });
 
+var pausedAtSpace = null;
+
+function togglePlay(vid) {
+  if (vid.paused) vid.play(); else vid.pause();
+}
+
 keyHooks.space.push(function(e) {
   var vid = document.querySelector('.detail-video');
   if (!vid) return false;
-  if (e.target === vid) return true;
   e.preventDefault();
-  if (vid.paused) vid.play(); else vid.pause();
+  if (e.target !== vid) togglePlay(vid);
+  else if (!e.repeat) pausedAtSpace = vid.paused;
   return true;
+});
+
+document.addEventListener('keyup', function(e) {
+  if (e.key !== ' ' || pausedAtSpace === null) return;
+  var untouched = e.target.paused === pausedAtSpace;
+  pausedAtSpace = null;
+  if (untouched) togglePlay(e.target);
 });
 
 chordMap.t.p = ['#tag-batch-bar:not([hidden]) #btn-batch-ptr:not([disabled])'];
