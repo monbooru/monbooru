@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/tags"
 )
 
@@ -39,7 +39,7 @@ func crossFilesystemDir(t *testing.T, src string) string {
 		renameErr := os.Rename(probe, moved)
 		_ = os.Remove(probe)
 		_ = os.Remove(moved)
-		if fsx.IsCrossDevice(renameErr) {
+		if errors.Is(renameErr, syscall.EXDEV) {
 			return dir
 		}
 	}
