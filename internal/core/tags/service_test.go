@@ -3904,7 +3904,7 @@ func TestAliasMatchFrom_PlanStartsFromTheAliases(t *testing.T) {
 	for _, stat := range [][2]string{
 		{"idx_tags_alias_canonical", "13401 6 1"},
 		{"idx_tags_active_usage", "16595 6 1"},
-		{"idx_tags_active_name", "16595 1"},
+		{"idx_tags_active_name_rejected", "16595 1 1"},
 		{"idx_tags_name", "29996 2"},
 		{"sqlite_autoindex_tags_1", "29996 2 1"},
 	} {

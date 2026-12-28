@@ -11,20 +11,20 @@ import (
 // carry one whose tags no longer share a name. CROSS JOIN keeps the few
 // pairs as the driver instead of every active tag.
 const liveDistinctPairs = `tag_distinct_pairs dp
-	CROSS JOIN tags ta ON ta.id = dp.a_tag_id AND ta.is_alias = 0
-	CROSS JOIN tags tb ON tb.id = dp.b_tag_id AND tb.is_alias = 0 AND tb.name = ta.name`
+	CROSS JOIN tags ta ON ta.id = dp.a_tag_id AND ta.is_alias = 0 AND ta.rejected = 0
+	CROSS JOIN tags tb ON tb.id = dp.b_tag_id AND tb.is_alias = 0 AND tb.rejected = 0 AND tb.name = ta.name`
 
 const distinctTagIDs = `SELECT dp.a_tag_id FROM ` + liveDistinctPairs + `
 	UNION SELECT dp.b_tag_id FROM ` + liveDistinctPairs
 
 // A row conflicts while one same-name tag holds no distinct mark with it.
-// The IN narrows to shared names off idx_tags_active_name before the
+// The IN narrows to shared names off idx_tags_active_name_rejected before the
 // per-row probe.
-const conflictWhere = `t.is_alias = 0 AND t.name IN (
-		SELECT name FROM tags WHERE is_alias = 0
+const conflictWhere = `t.is_alias = 0 AND t.rejected = 0 AND t.name IN (
+		SELECT name FROM tags WHERE is_alias = 0 AND rejected = 0
 		GROUP BY name HAVING COUNT(*) >= 2)
 	AND EXISTS (SELECT 1 FROM tags u
-		WHERE u.name = t.name AND u.is_alias = 0 AND u.id <> t.id
+		WHERE u.name = t.name AND u.is_alias = 0 AND u.rejected = 0 AND u.id <> t.id
 		  AND NOT EXISTS (SELECT 1 FROM tag_distinct_pairs dp
 		                  WHERE dp.a_tag_id = min(t.id, u.id) AND dp.b_tag_id = max(t.id, u.id)))`
 
@@ -176,8 +176,8 @@ func (s *Service) SameNameTags(id int64) ([]Tag, error) {
 	}),
 		`SELECT u.id, u.name, u.category_id, tc.name, tc.color, u.usage_count
 		 FROM tags t
-		 JOIN tags u ON u.name = t.name AND u.is_alias = 0 AND u.id <> t.id
+		 JOIN tags u ON u.name = t.name AND u.is_alias = 0 AND u.rejected = 0 AND u.id <> t.id
 		 JOIN tag_categories tc ON tc.id = u.category_id
-		 WHERE t.id = ? AND t.is_alias = 0
+		 WHERE t.id = ? AND t.is_alias = 0 AND t.rejected = 0
 		 ORDER BY tc.name`, id)
 }

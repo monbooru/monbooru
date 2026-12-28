@@ -1,6 +1,7 @@
 package tags
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -157,12 +158,68 @@ func TestUnmarkDistinctAndSameNameTags(t *testing.T) {
 	mustCount(t, "DistinctCount", svc.DistinctCount, 0)
 }
 
+func TestRejectedTagsLeaveTheConflictsAndTheDistinctPairs(t *testing.T) {
+	_, svc := setupTestDB(t)
+	a := mustTag(t, svc, "kirin", categoryIDOf(t, svc, "artist"))
+	c := mustTag(t, svc, "kirin", categoryIDOf(t, svc, "character"))
+	g := mustTag(t, svc, "kirin", generalCategoryID(t, svc))
+	mustMarkDistinct(t, svc, a.ID, c.ID)
+	reject := func(id int64) {
+		t.Helper()
+		if err := svc.RejectTag(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sameName := func(id int64, want ...int64) {
+		t.Helper()
+		same, err := svc.SameNameTags(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, tg := range same {
+			got = append(got, tg.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("SameNameTags(%d) = %v; want %v", id, got, want)
+		}
+	}
+
+	reject(a.ID)
+	mustCount(t, "ConflictsCount", svc.ConflictsCount, 2)
+	mustCount(t, "DistinctCount", svc.DistinctCount, 0)
+	if _, total := mustListTags(t, svc, TagFilter{ConflictsOnly: true, ShowZero: true}); total != 2 {
+		t.Errorf("conflicts listing total = %d; want 2", total)
+	}
+	if _, total := mustListTags(t, svc, TagFilter{DistinctOnly: true, ShowZero: true}); total != 0 {
+		t.Errorf("distinct listing total = %d; want 0", total)
+	}
+	if partners, err := svc.DistinctPartners([]int64{c.ID}); err != nil || len(partners) != 0 {
+		t.Errorf("DistinctPartners = %v, %v; want none", partners, err)
+	}
+	sameName(a.ID)
+	sameName(g.ID, c.ID)
+
+	reject(c.ID)
+	mustCount(t, "ConflictsCount", svc.ConflictsCount, 0)
+	reject(g.ID)
+	mustCount(t, "ConflictsCount", svc.ConflictsCount, 0)
+
+	for _, id := range []int64{a.ID, c.ID} {
+		if err := svc.UnrejectTag(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustCount(t, "ConflictsCount", svc.ConflictsCount, 0)
+	mustCount(t, "DistinctCount", svc.DistinctCount, 2)
+}
+
 func TestDistinctCountDrivesFromThePairs(t *testing.T) {
 	database, _ := setupTestDB(t)
 
 	if _, err := database.Write.Exec(`ANALYZE; DELETE FROM sqlite_stat1; DELETE FROM sqlite_stat4;
 		INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES
-			('tags', 'idx_tags_active_name', '152000 1'),
+			('tags', 'idx_tags_active_name_rejected', '152000 1 1'),
 			('tags', 'idx_tags_name', '160000 1'),
 			('tags', 'sqlite_autoindex_tags_1', '160000 1 1');
 		ANALYZE sqlite_schema`); err != nil {

@@ -230,8 +230,9 @@ func Bootstrap(db *DB) error {
 	b.Exec("create idx_image_tags_stale_image",
 		`CREATE INDEX IF NOT EXISTS idx_image_tags_stale_image ON image_tags(image_id) WHERE stale = 1`)
 	// Keeps the /tags sidebar's two whole-catalog scans inside an index.
-	b.Exec("create idx_tags_active_name",
-		`CREATE INDEX IF NOT EXISTS idx_tags_active_name ON tags(name) WHERE is_alias = 0`)
+	b.Exec("create idx_tags_active_name_rejected",
+		`CREATE INDEX IF NOT EXISTS idx_tags_active_name_rejected ON tags(name, rejected) WHERE is_alias = 0`)
+	b.Exec("drop idx_tags_active_name", `DROP INDEX IF EXISTS idx_tags_active_name`)
 	b.Exec("create idx_tags_origin",
 		`CREATE INDEX IF NOT EXISTS idx_tags_origin ON tags(origin)`)
 	// Without it the created_at sort temp-sorts the catalog. last_used_at

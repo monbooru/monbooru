@@ -115,3 +115,26 @@ func TestTagCategoryConflicts_CountsTheMarkedTagsApart(t *testing.T) {
 	wantIn(t, body, "<strong>2</strong> tags share a name")
 	wantIn(t, body, `<strong>2</strong> more are <a href="/tags?conflicts=distinct">marked distinct</a>`)
 }
+
+func TestTagsConflicts_LeaveRejectedTagsOut(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	for _, cat := range []string{"artist", "character", "copyright"} {
+		tag := mustTag(t, srv.TagSvc(), "dash", galleryio.LookupCategoryID(cx.DB, cat))
+		if err := srv.TagSvc().RejectTag(tag.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustTag(t, srv.TagSvc(), "fox", cx.GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "fox", galleryio.LookupCategoryID(cx.DB, "species"))
+
+	body := do(srv, "GET", "/tags?conflicts=1&type=").Body.String()
+	wantNotIn(t, body, `>dash</a>`)
+	if got := strings.Count(body, `>fox</a>`); got != 2 {
+		t.Errorf("conflicts view lists %d fox rows, want 2", got)
+	}
+	wantIn(t, body, `Only conflicts <span class="count-badge">2</span>`)
+
+	body = postForm(t, srv, "/settings/maintenance/tag-conflicts", url.Values{}).Body.String()
+	wantIn(t, body, "<strong>2</strong> tags share a name")
+}
