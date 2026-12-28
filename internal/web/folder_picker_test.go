@@ -54,6 +54,8 @@ func TestFolderPickerInTheMoveDialogsAndSettings(t *testing.T) {
 			[]string{`id="batch-place-folder-input" name="folder"`, `hx-get="/internal/folder-picker/level?kind=batch-place`, `change from:#batch-place-folder-input`}},
 		{"the image move", "/images/" + strconv.FormatInt(id, 10),
 			[]string{`id="place-image-folder-input" name="folder"`, `hx-get="/internal/folder-picker/level?kind=place-image`, `change from:#place-image-folder-input`}},
+		{"the image move, redrawn after a tag edit", "/images/" + strconv.FormatInt(id, 10) + "/tags",
+			[]string{`id="place-image-folder-input" name="folder"`, `hx-get="/internal/folder-picker/level?kind=place-image`}},
 		{"the default upload folder, holding its template", "/settings",
 			[]string{`id="default-upload-folder-input" name="default_upload_folder" value="art/{year}"`, `hx-get="/internal/folder-picker/level?kind=default-upload`, `change from:#default-upload-folder-input`}},
 	}

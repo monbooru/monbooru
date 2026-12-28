@@ -17,6 +17,6 @@
 {{end}}
 {{with .TagCount}}<span id="footer-count-tags" hx-swap-oob="true">{{.}} tags</span>{{end}}
 {{if .DangerZone}}
-{{template "partials/detail_danger_zone.html" (dict "ImageID" .ImageID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "AutoSources" .AutoSources "ImageSources" .ImageSources "CanTransfer" .CanTransfer "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .CurrentFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy "OOB" true)}}
+{{template "partials/detail_danger_zone.html" (dict "ImageID" .ImageID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "AutoSources" .AutoSources "ImageSources" .ImageSources "CanTransfer" .CanTransfer "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .CurrentFolder "PlaceFolder" .PlaceFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy "OOB" true)}}
 {{end}}
 {{end}}

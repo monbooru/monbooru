@@ -294,6 +294,7 @@ func (s *Library[C]) renderTagList(w http.ResponseWriter, r *http.Request, id in
 		"SetInput":         input != nil,
 		"Input":            inputText,
 		"CurrentFolder":    folderPath,
+		"PlaceFolder":      s.FolderPicker("place-image"),
 		"Filename":         filename,
 		"ExtraPaths":       extraPaths,
 		"RewrittenBy":      files.RewrittenBy(s.Db().Read, id),
