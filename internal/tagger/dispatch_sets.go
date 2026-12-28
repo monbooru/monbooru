@@ -52,11 +52,14 @@ func setLayer(sets []SetMapping) []worker.Mapping {
 // out what a set may not hold: a rating label, a rule into rating, a
 // category that is not built in.
 func ShareableRules(taggerName string, mappings []worker.Mapping) []loader.TaggerRule {
-	out := []loader.TaggerRule{}
+	return slices.DeleteFunc(LabelRules(taggerName, mappings), func(r loader.TaggerRule) bool {
+		return booru.RatingRank(r.Label) >= 0 || r.Category != "" && (r.Category == "rating" || !slices.Contains(booru.BuiltinCategories, r.Category))
+	})
+}
+
+func LabelRules(taggerName string, mappings []worker.Mapping) []loader.TaggerRule {
+	out := make([]loader.TaggerRule, 0, len(mappings))
 	for _, m := range mappings {
-		if booru.RatingRank(m.Source) >= 0 || m.Category != "" && (m.Category == "rating" || !slices.Contains(booru.BuiltinCategories, m.Category)) {
-			continue
-		}
 		out = append(out, loader.TaggerRule{Tagger: taggerName, Label: m.Source, Category: m.Category, Name: m.Name})
 	}
 	return out

@@ -102,7 +102,7 @@ func TestAutotagImages_RefusesBadIDsBeforeQueueing(t *testing.T) {
 	wantCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/autotag", id), []byte(`{"tagger_name":`)), http.StatusBadRequest)
 }
 
-func TestTaggerRulesServeTheMappingsASetMayHold(t *testing.T) {
+func TestTaggerRulesServeEveryMapping(t *testing.T) {
 	env := newTestEnv(t)
 	env.cfg.Paths.ModelPath = t.TempDir()
 	env.cfg.Paths.DataPath = t.TempDir()
@@ -126,8 +126,11 @@ func TestTaggerRulesServeTheMappingsASetMayHold(t *testing.T) {
 	var got loader.TaggerRules
 	mustDecode(t, w, &got)
 	want := []loader.TaggerRule{
+		{Tagger: "wd-swinv2", Label: "cat_ears", Category: "kemono"},
+		{Tagger: "wd-swinv2", Label: "explicit", Category: "general"},
 		{Tagger: "wd-swinv2", Label: "jacket", Category: "general", Name: "jacket_set"},
 		{Tagger: "wd-swinv2", Label: "monochrome", Category: "meta"},
+		{Tagger: "wd-swinv2", Label: "nsfw", Category: "rating", Name: "explicit"},
 		{Tagger: "wd-swinv2", Label: "simple_background"},
 		{Tagger: "camie", Label: "miku", Category: "character", Name: "hatsune_miku"},
 	}

@@ -41,7 +41,7 @@ func (h *Handler) listTaggerRules(w http.ResponseWriter, r *http.Request) {
 	cfg := h.cfg()
 	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}
 	for _, t := range tagger.InSettingsOrder(tagger.DiscoverTaggers(cfg)) {
-		out.Rules = append(out.Rules, tagger.ShareableRules(t.Name, tagger.OverlayDispatchRules(cfg.Paths.DataPath, t.Name))...)
+		out.Rules = append(out.Rules, tagger.LabelRules(t.Name, tagger.OverlayDispatchRules(cfg.Paths.DataPath, t.Name))...)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
