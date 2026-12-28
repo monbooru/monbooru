@@ -184,25 +184,11 @@ func (l *Link) ptrIndexCursor(ctx context.Context) (uint64, error) {
 	if resp.StatusCode != http.StatusOK {
 		return 0, refused(resp)
 	}
-	var out ptrStatus
+	var out loader.PTRStatus
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return 0, err
 	}
 	return out.Progress.UpdateIndex, nil
-}
-
-type ptrStatus struct {
-	Enabled  bool `json:"enabled"`
-	Progress struct {
-		UpdateIndex uint64 `json:"update_index"`
-	} `json:"progress"`
-	State     loader.PTRState `json:"state"`
-	Queryable bool            `json:"queryable"`
-	Contrib   *struct {
-		Account bool `json:"account"`
-		Banned  bool `json:"banned"`
-		Failed  int  `json:"failed"`
-	} `json:"contrib"`
 }
 
 // false leaves the row in flight. An empty result is inconclusive: moving

@@ -128,7 +128,7 @@ func (l *Link) Probe(ctx context.Context) Status {
 			}
 		}
 		if presp, perr := l.client.Do(ctx, http.MethodGet, "/api/v1/ptr/status", nil); perr == nil {
-			var p ptrStatus
+			var p loader.PTRStatus
 			_ = json.NewDecoder(presp.Body).Decode(&p)
 			_ = presp.Body.Close()
 			on := presp.StatusCode == http.StatusOK && p.Enabled

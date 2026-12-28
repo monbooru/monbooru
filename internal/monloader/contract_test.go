@@ -86,7 +86,7 @@ func TestMonloaderDocumentsEveryFieldThisClientUses(t *testing.T) {
 		{"post", "/api/v1/ptr/contrib/pair-preview", reflect.TypeFor[loader.PairPreviewRequest](), reflect.TypeFor[loader.PairPreviewResponse]()},
 		{"get", "/health", nil, reflect.TypeFor[monwire.Health]()},
 		{"get", "/api/v1/queue/{id}", nil, reflect.TypeFor[send.Job]()},
-		{"get", "/api/v1/ptr/status", nil, reflect.TypeFor[ptrStatus]()},
+		{"get", "/api/v1/ptr/status", nil, reflect.TypeFor[loader.PTRStatus]()},
 		{"get", "/api/v1/rules", nil, reflect.TypeFor[loader.TagRules]()},
 		{"post", "/api/v1/rules", reflect.TypeFor[loader.TagRulesRequest](), reflect.TypeFor[loader.TagRulesBatch]()},
 		{"get", "/api/v1/rules/taggers", nil, reflect.TypeFor[loader.TaggerRules]()},
