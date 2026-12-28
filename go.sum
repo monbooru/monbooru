@@ -4,10 +4,10 @@ github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx5
 github.com/fsnotify/fsnotify v1.10.1/go.mod h1:TLheqan6HD6GBK6PrDWyDPBaEV8LspOxvPSjC+bVfgo=
 github.com/mattn/go-sqlite3 v1.14.55 h1:U2ipyCnQu8LPVzG8ukhA10DbSje3G/Dr9NOV4oGd31g=
 github.com/mattn/go-sqlite3 v1.14.55/go.mod h1:6JTjA44L93a0QCyJef5YvlPoKXntQPjzWv5gtm9sB6w=
-github.com/monbooru/moncore v0.0.0-20261227102006-8ccfcaf5957b h1:1nv3q8yUtZAxXuOltQh/Weo/ZRWAl5DrR0E4yoICiAQ=
-github.com/monbooru/moncore v0.0.0-20261227102006-8ccfcaf5957b/go.mod h1:1TdmGMIcEyUogsd1YjlijN/h7E0wAn701WR2uVf9Dqo=
-github.com/monbooru/monwire v0.0.0-20261227101258-de5dec84948a h1:mtY/69j9ZvQbx7BwjhTTl4Xx6/doMJFXE5mcKeMIhSM=
-github.com/monbooru/monwire v0.0.0-20261227101258-de5dec84948a/go.mod h1:jaWd+YABf1Ua+m5yOeWZnXRRgIz5YDlJlN3Csr/ji1c=
+github.com/monbooru/moncore v0.0.0-20261227143926-fd3dab6c931d h1:R8qs7h5l3dIMa6e07Nlbz11/A2QQXti/xIikRS1pk80=
+github.com/monbooru/moncore v0.0.0-20261227143926-fd3dab6c931d/go.mod h1:D+CSxQFTqa0FqD1MjVu1Ucgt/ZxAVaTCHrlnfOcmkGo=
+github.com/monbooru/monwire v0.0.0-20261227142921-ac6f29d35659 h1:K5NsMlVqN2PMe+QAAikqnqV7QVAnAQ2ks6w/9wiVFgs=
+github.com/monbooru/monwire v0.0.0-20261227142921-ac6f29d35659/go.mod h1:jaWd+YABf1Ua+m5yOeWZnXRRgIz5YDlJlN3Csr/ji1c=
 golang.org/x/crypto v0.58.0 h1:COkYLr4k7nDI4r6QtMML2AfzeIswWHAJthLS6K/M/54=
 golang.org/x/crypto v0.58.0/go.mod h1:Xh+kl5A+M0gMiWDytH2Hhr5Z7WbNCpv/eB/EFgfSk+w=
 golang.org/x/image v0.48.0 h1:1AvuPcuoOTJpA7s4VZ5umrb90T3So0rkB/bSGmxkxik=
