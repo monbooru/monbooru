@@ -13,7 +13,6 @@ import (
 	"github.com/monbooru/monbooru/internal/db"
 	"github.com/monbooru/monbooru/internal/lookup"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
 	"github.com/monbooru/monbooru/internal/shared/logx"
 )
 
@@ -175,8 +174,9 @@ func moveIntoPlace(src, dst string) error {
 	if err == nil {
 		return nil
 	}
-	// Only cross-device moves may fall back to a non-atomic copy and unlink.
-	if !fsx.IsCrossDevice(err) {
+	// Only across devices: a copy that succeeds where the rename failed turns an
+	// atomic move into a copy plus an unlink.
+	if !crossDevice(err) {
 		return err
 	}
 	if err := CopyFileContents(src, dst); err != nil {
