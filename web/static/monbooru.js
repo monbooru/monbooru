@@ -1367,6 +1367,7 @@ keyHooks.first.push(handleReaderKey, handlePagesGridKey);
 backPageIds.push('pages-grid-page');
 
 keyHooks.keys.push(function(e) {
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.matches('.detail-video') && !focusedTagRow()) return true;
   if (e.key === ',') { if (cycleRatingCeiling(-1)) { e.preventDefault(); return true; } }
   if (e.key === '.') { if (cycleRatingCeiling(+1)) { e.preventDefault(); return true; } }
   if (e.key === 'R') {
