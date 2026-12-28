@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/item"
@@ -156,9 +155,9 @@ func MoveIntoPlace(src, dst string) error {
 	if err == nil {
 		return nil
 	}
-	// Only EXDEV: a copy that succeeds where the rename failed turns an
+	// Only across devices: a copy that succeeds where the rename failed turns an
 	// atomic move into a copy plus an unlink.
-	if !errors.Is(err, syscall.EXDEV) {
+	if !crossDevice(err) {
 		return err
 	}
 	if err := CopyFileContents(src, dst); err != nil {
