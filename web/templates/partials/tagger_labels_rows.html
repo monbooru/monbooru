@@ -4,7 +4,7 @@
 <p class="field-hint">{{.Err}}</p>
 {{else}}
 <table class="tagger-labels-table">
-  <thead><tr><th>Label</th><th>Emits as</th><th>Rule</th><th></th></tr></thead>
+  <thead><tr><th>Label</th><th>Becomes</th><th>Rule</th><th></th></tr></thead>
   <tbody>
     {{range .Rows}}
     <tr data-source="{{.Source}}" data-category="{{.CatName}}" data-name="{{.TagName}}" data-rule="{{.Rule}}"{{if .Muted}} data-muted="1"{{end}}>
@@ -14,11 +14,12 @@
         {{- else}}<span style="color:{{catColor .Color}}">{{.CatName}}:{{.TagName}}</span>{{if .CategoryOff}} <span class="status-dim">dropped (category off)</span>{{end}}{{end -}}
       </td>
       <td class="tc-rule">
-        {{- if eq .Rule "custom"}}<span class="status-badge status-custom">custom</span>{{else if eq .Rule "set"}}<span class="status-badge" title="From monloader's rule set {{.Set}}">set {{.Set}}</span>{{else}}<span class="status-badge">default</span>{{end -}}
+        {{- if eq .Rule "custom"}}<span class="status-badge status-custom">yours</span>{{else if eq .Rule "set"}}<span class="status-badge" title="From monloader's rule set {{.Set}}">set {{.Set}}</span>{{else}}<span class="status-badge">default</span>{{end}}
+        {{- with .OffGroup}} <span class="status-dim tc-off">yours is off: group {{.}}, in monloader</span>{{end -}}
       </td>
       <td class="tc-actions">
         <button type="button" class="btn-sm tc-edit">Edit</button>
-        {{- if eq .Rule "custom"}}
+        {{- if or .OffGroup (eq .Rule "custom")}}
         <button type="button" class="btn-sm tc-reset" name="rule_source" value="{{.Source}}"
                 hx-post="/settings/tagger/{{$.Name}}/mapping" hx-vals='{"rule_reset":"1"}'
                 hx-target="#tc-labels-{{$.Name}}" hx-swap="innerHTML">Reset</button>

@@ -793,6 +793,10 @@
       },
       "type": "array"
      },
+     "renamed_kept": {
+      "description": "True when kept is false and a rule of yours that names the category still lands one of its names in this tag",
+      "type": "boolean"
+     },
      "rule": {
       "description": "none, drop, rename, move: the site's tag rule on the name",
       "type": "string"
@@ -840,6 +844,22 @@
     },
     "type": "object"
    },
+   "TaggerOff": {
+    "properties": {
+     "group": {
+      "description": "The group that is off",
+      "type": "string"
+     },
+     "label": {
+      "description": "The label as the tagger sends it",
+      "type": "string"
+     },
+     "tagger": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
    "TaggerRule": {
     "properties": {
      "category": {
@@ -867,6 +887,13 @@
    },
    "TaggerRules": {
     "properties": {
+     "off": {
+      "description": "Absent when no group that is off holds a tagger rule",
+      "items": {
+       "$ref": "#/components/schemas/TaggerOff"
+      },
+      "type": "array"
+     },
      "rules": {
       "items": {
        "$ref": "#/components/schemas/TaggerRule"
@@ -4292,7 +4319,7 @@
   },
   "/api/v1/rules/taggers": {
    "get": {
-    "description": "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your mappings.",
+    "description": "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your own. off names your own tagger rules, kept in monbooru, that a group switched off on the Rules page: monbooru leaves them out.",
     "operationId": "taggerRules",
     "responses": {
      "200": {

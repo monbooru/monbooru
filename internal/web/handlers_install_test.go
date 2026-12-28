@@ -15,12 +15,13 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/webui"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/worker"
 )
 
 type installTokens struct{ monloader, handMade, plugin string }
@@ -35,7 +36,7 @@ func installServer(t *testing.T, allow bool) (*Server, installTokens) {
 	pl.Paired = "monedit"
 	setTokens(srv, []apitoken.Token{ml, hand, pl})
 	srv.cfgMu.Lock()
-	srv.cfg.Monloader.AllowInstall = allow
+	srv.cfg.Monloader.InstallsOff = !allow
 	srv.cfgMu.Unlock()
 	return srv, installTokens{"Bearer " + mlSecret, "Bearer " + handSecret, "Bearer " + plSecret}
 }
@@ -77,7 +78,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 		mustCode(t, send(srv, c.method, c.path, tok.monloader, tarball), http.StatusForbidden)
 	}
 	srv.cfgMu.Lock()
-	srv.cfg.Monloader.AllowInstall = true
+	srv.cfg.Monloader.InstallsOff = false
 	srv.cfgMu.Unlock()
 	for _, bearer := range []string{tok.handMade, tok.plugin} {
 		mustCode(t, send(srv, "GET", "/api/v1/install", bearer, nil), http.StatusForbidden)
@@ -86,7 +87,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 	mustCode(t, send(srv, "GET", "/api/v1/install", "", nil), http.StatusUnauthorized)
 	w = send(srv, "GET", "/api/v1/install", tok.monloader, nil)
 	mustCode(t, w, http.StatusOK)
-	var v installView
+	var v install.View
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || !v.Allowed || v.Version == "" || !strings.Contains(v.Platform, "_") || len(v.Themes) < 2 || !v.Signed {
 		t.Errorf("answer = %s (%v)", w.Body.String(), err)
 	}
@@ -96,8 +97,8 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	srv, tok := installServer(t, true)
 	good := map[string]string{"theme.css": okThemeCSS, "logo.png": "\x89PNG\r\n\x1a\nxx", "LICENSE": "x"}
 	mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, good)), http.StatusNoContent)
-	themes, _ := webui.ListThemes(builtinThemes, srv.themesDir())
-	if _, found := webui.FindTheme(themes, "mine"); !found {
+	themes, _ := theme.List(srv.Themes.Builtin, srv.ThemesDir())
+	if _, found := theme.Find(themes, "mine"); !found {
 		t.Fatal("the theme is not in the picker's list")
 	}
 	page := do(srv, "GET", "/settings")
@@ -115,7 +116,7 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
-	if _, err := os.Stat(filepath.Join(srv.themesDir(), "other")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.ThemesDir(), "other")); !os.IsNotExist(err) {
 		t.Error("a refused theme left a folder")
 	}
 	for _, name := range []string{"light", "dark", "con", "nul", "aux.x", "abc."} {
@@ -131,10 +132,10 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusNoContent)
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/light/remove", tok.monloader, nil), http.StatusNotFound)
 	if os.Geteuid() != 0 {
-		if err := os.Chmod(srv.themesDir(), 0o555); err != nil {
+		if err := os.Chmod(srv.ThemesDir(), 0o555); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(srv.themesDir(), 0o755) })
+		t.Cleanup(func() { _ = os.Chmod(srv.ThemesDir(), 0o755) })
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", tok.monloader, themeTar(t, good)), http.StatusConflict)
 	}
 }
@@ -156,7 +157,7 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 		}
 		return ""
 	})
-	want := []contract.InstallModel{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
+	want := []install.Model{{Name: "ready", State: "installed", Enabled: true}, {Name: "half", State: "partial"},
 		{Name: "broken", State: "failing", Reason: "bad labels"}, {Name: "checked", State: "failing", Reason: "tagged nothing"},
 		{Name: "half", State: "installed", Reason: "reading the weights"}}
 	for i := range want {
@@ -164,7 +165,7 @@ func TestAWorkersModelsReadInstalledPartialOrFailing(t *testing.T) {
 			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	for v, want := range map[*tagger.WorkerView]string{
+	for v, want := range map[*tagger.WorkerView]install.WorkerState{
 		{Up: true}: "online", {OnDemand: true}: "asleep", {Paused: true, Up: true}: "paused", {}: "offline",
 		{OnDemand: true, Up: true}: "asleep", {OnDemand: true, Up: true, InUse: true}: "online",
 	} {
@@ -186,7 +187,7 @@ func TestTheAnswerListsAWorkersOwnCatalog(t *testing.T) {
 	w.Refresh()
 	resp := send(srv, "GET", "/api/v1/install", tok.monloader, nil)
 	mustCode(t, resp, http.StatusOK)
-	var v installView
+	var v install.View
 	_ = json.Unmarshal(resp.Body.Bytes(), &v)
 	if len(v.Workers) != 1 {
 		t.Fatalf("workers = %s", resp.Body.String())
@@ -212,14 +213,14 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 		t.Fatal(err)
 	}
 	for schema, typ := range map[string]reflect.Type{
-		"InstallState":  reflect.TypeFor[installView](),
-		"InstallWorker": reflect.TypeFor[installWorker](),
-		"InstallTheme":  reflect.TypeFor[contract.InstallTheme](),
-		"InstallPlugin": reflect.TypeFor[contract.InstallPlugin](),
-		"PluginAsset":   reflect.TypeFor[contract.PluginAsset](),
-		"InstallModel":  reflect.TypeFor[contract.InstallModel](),
-		"InstallCheck":  reflect.TypeFor[contract.InstallCheck](),
-		"PluginHello":   reflect.TypeFor[helloAnswer](),
+		"InstallState":  reflect.TypeFor[install.View](),
+		"InstallWorker": reflect.TypeFor[install.Worker](),
+		"InstallTheme":  reflect.TypeFor[install.Theme](),
+		"InstallPlugin": reflect.TypeFor[install.Plugin](),
+		"PluginAsset":   reflect.TypeFor[install.PluginAsset](),
+		"InstallModel":  reflect.TypeFor[install.Model](),
+		"InstallCheck":  reflect.TypeFor[install.Result](),
+		"PluginHello":   reflect.TypeFor[web.HelloAnswer](),
 	} {
 		var names []string
 		for _, f := range reflect.VisibleFields(typ) {
@@ -242,9 +243,9 @@ func TestInstallingAThemeLeavesOneNamedAfterItAndOld(t *testing.T) {
 	for _, name := range []string{"blue.old", "blue", "blue"} {
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, tarball), http.StatusNoContent)
 	}
-	themes, _ := webui.ListThemes(builtinThemes, srv.themesDir())
+	themes, _ := theme.List(srv.Themes.Builtin, srv.ThemesDir())
 	for _, name := range []string{"blue", "blue.old"} {
-		if _, found := webui.FindTheme(themes, name); !found {
+		if _, found := theme.Find(themes, name); !found {
 			t.Errorf("%s is gone after installing blue twice", name)
 		}
 	}
@@ -252,7 +253,7 @@ func TestInstallingAThemeLeavesOneNamedAfterItAndOld(t *testing.T) {
 
 func TestAThemeDoesNotReplaceACSSOnlyOne(t *testing.T) {
 	srv, tok := installServer(t, true)
-	own := filepath.Join(srv.themesDir(), "solo2.css")
+	own := filepath.Join(srv.ThemesDir(), "solo2.css")
 	mustWriteFile(t, own, []byte(okThemeCSS), 0o644)
 	tarball := themeTar(t, map[string]string{"theme.css": okThemeCSS})
 	for _, name := range []string{"solo2.css", "solo2"} {
@@ -277,7 +278,7 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	srv, tok := installServer(t, true)
 	edited := func(name string) []string {
 		t.Helper()
-		var v installView
+		var v install.View
 		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &v); err != nil {
 			t.Fatal(err)
 		}
@@ -293,14 +294,14 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	if got := edited("mine"); got != nil {
 		t.Errorf("as installed: %v, want nothing edited", got)
 	}
-	dir := filepath.Join(srv.themesDir(), "mine")
+	dir := filepath.Join(srv.ThemesDir(), "mine")
 	mustWriteFile(t, filepath.Join(dir, "theme.css"), []byte(":root { --bg: #ff0000; }\n"), 0o644)
 	mustWriteFile(t, filepath.Join(dir, "my-notes.txt"), []byte("mine"), 0o644)
 	if got := edited("mine"); !slices.Equal(got, []string{"my-notes.txt", "theme.css"}) {
 		t.Errorf("edited by hand: %v, want the two files", got)
 	}
 
-	hand := filepath.Join(srv.themesDir(), "sea_glass")
+	hand := filepath.Join(srv.ThemesDir(), "sea_glass")
 	if err := os.MkdirAll(hand, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/schedule"
 	"github.com/monbooru/monbooru/internal/tagger"
 )
 
@@ -29,7 +30,7 @@ func TestScheduleTableShowsOnceThereIsAChoice(t *testing.T) {
 	}
 
 	srv.cfgMu.Lock()
-	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionSyncGallery: {}}
+	srv.cfg.Schedule.Galleries = map[string][]string{schedule.ActionSyncGallery: {}}
 	srv.cfgMu.Unlock()
 	wantIn(t, settings(), `name="every_sync_gallery"`)
 
@@ -53,8 +54,9 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "photos", filepath.Join(t.TempDir(), "photos"))
 	srv.cfgMu.Lock()
-	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionLookupPTR: {"photos"}, config.ActionSyncGallery: {"photos"}}
+	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionLookupPTR: {"photos"}, schedule.ActionSyncGallery: {"photos"}}
 	srv.cfgMu.Unlock()
+	saveConfigFile(srv)
 
 	mustCode(t, postForm(t, srv, "/settings/schedule", url.Values{
 		"time":                   {"02:00"},
@@ -67,9 +69,9 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 		"on_vacuum":              {"default"},
 	}), http.StatusOK)
 	want := map[string][]string{
-		config.ActionRemoveOrphans:     {"photos"},
-		config.ActionFindRelationPairs: {},
-		config.ActionLookupPTR:         {"photos"},
+		schedule.ActionRemoveOrphans:     {"photos"},
+		schedule.ActionFindRelationPairs: {},
+		config.ActionLookupPTR:           {"photos"},
 	}
 	got := srv.cfgSnapshot().Schedule
 	if !maps.EqualFunc(got.Galleries, want, slices.Equal) {
@@ -79,7 +81,7 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 		t.Errorf("schedule = %+v, want the switches and time saved beside the table", got)
 	}
 
-	saved, err := config.LoadWithDefaults(srv.configPath, nil)
+	saved, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +129,7 @@ func TestGeneralSaveKeepsAnEnvPinnedKey(t *testing.T) {
 		t.Errorf("running max_file_size_mb = %d, want the environment's 300", got)
 	}
 	t.Setenv("MONBOORU_GALLERY_MAX_FILE_SIZE_MB", "")
-	saved, err := config.LoadWithDefaults(path, nil)
+	saved, err := config.File().Load(path, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,15 +161,15 @@ func newEnvPinnedServer(t *testing.T, env, value string, edit func(*config.Confi
 	file.Gallery.WatchEnabled = false
 	file.Server.BaseURL = "http://example.com"
 	edit(file)
-	if err := config.Save(file, path); err != nil {
+	if err := config.File().Save(file, path); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(env, value)
-	cfg, err := config.LoadWithDefaults(path, nil)
+	cfg, err := config.File().Load(path, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv, err := NewServer(cfg, path, jobs.NewManager(), Desktop{})
+	srv, err := NewServer(persisted(cfg, path), path, jobs.NewManager(), testProfile, "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,7 +14,7 @@ func TestRelationsHub_PhashMissingHonoursCeiling(t *testing.T) {
 	srv := newTestServer(t)
 	seedRatedPair(t, srv)
 
-	mustExec(t, srv.db().Write, `UPDATE images SET phash = NULL`)
+	mustExec(t, srv.Db().Write, `UPDATE images SET phash = NULL`)
 
 	body := mustGetBody(t, srv, "/relations")
 	if !strings.Contains(body, "<strong>2</strong>") || !strings.Contains(body, "without a perceptual hash") {
@@ -66,7 +66,7 @@ func TestGallery_HiddenByCeilingIndicator(t *testing.T) {
 func TestGallery_HiddenByCeilingIndicator_FilteredQuery(t *testing.T) {
 	raiseHiddenIndicatorBudget(t)
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	safe, explicit := seedRatedPair(t, srv)
 
 	generalCat := cx.GeneralCategoryID
@@ -96,7 +96,7 @@ func TestGallery_HiddenByCeilingIndicator_FilteredQuery(t *testing.T) {
 func TestGallery_HiddenByCeilingIndicator_KeptUntilTheCachesDrop(t *testing.T) {
 	raiseHiddenIndicatorBudget(t)
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	safe, explicit := seedRatedPair(t, srv)
 	tag := mustTag(t, cx.TagSvc, "shared", cx.GeneralCategoryID)
 	mustAddTag(t, cx.TagSvc, safe, tag.ID, false, nil)
@@ -113,7 +113,7 @@ func TestGallery_HiddenByCeilingIndicator_KeptUntilTheCachesDrop(t *testing.T) {
 	if got := hidden(); !strings.Contains(got, `1 hidden<span class="footer-wide"> image in the current search`) {
 		t.Fatalf("expected 1 hidden; got: %s", got)
 	}
-	mustExec(t, srv.db().Write, `UPDATE images SET rating_rank = (SELECT rating_rank FROM images WHERE id = ?) WHERE id = ?`, explicit, safe)
+	mustExec(t, srv.Db().Write, `UPDATE images SET rating_rank = (SELECT rating_rank FROM images WHERE id = ?) WHERE id = ?`, explicit, safe)
 	if got := hidden(); !strings.Contains(got, `1 hidden<span class="footer-wide"> image in the current search`) {
 		t.Errorf("before the caches drop: expected the kept 1 hidden; got: %s", got)
 	}
@@ -126,7 +126,7 @@ func TestGallery_HiddenByCeilingIndicator_KeptUntilTheCachesDrop(t *testing.T) {
 func TestGallery_HiddenByCeilingIndicator_BoundedTotal(t *testing.T) {
 	raiseHiddenIndicatorBudget(t)
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	generalCat := cx.GeneralCategoryID
 	tagA := mustTag(t, cx.TagSvc, "bound_a", generalCat)
 	tagB := mustTag(t, cx.TagSvc, "bound_b", generalCat)
@@ -137,7 +137,7 @@ func TestGallery_HiddenByCeilingIndicator_BoundedTotal(t *testing.T) {
 		mustAddTag(t, cx.TagSvc, id, tagB.ID, false, nil)
 	}
 
-	mustExec(t, srv.db().Write, `UPDATE tags SET usage_count = 50001 WHERE id IN (?, ?)`, tagA.ID, tagB.ID)
+	mustExec(t, srv.Db().Write, `UPDATE tags SET usage_count = 50001 WHERE id IN (?, ?)`, tagA.ID, tagB.ID)
 	cx.InvalidateCaches()
 
 	cookie := [2]string{"Cookie", "monbooru_rating_ceiling=sensitive"}
@@ -211,7 +211,7 @@ func ceilingGet(t *testing.T, srv *Server, path, ceiling string) string {
 
 func TestRelationsHub_DeclaredCountersHonourCeiling(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	rel := cx.RelationsSvc
 
 	dim := 7
@@ -309,7 +309,7 @@ func TestRelationsHub_DeclaredCountersHonourCeiling(t *testing.T) {
 
 func TestRelationsHub_ChainTreeCountsMatchBrowseCards(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	rel := cx.RelationsSvc
 
 	dim := 11
@@ -378,10 +378,10 @@ func TestSameCollection_HonoursCeiling(t *testing.T) {
 	safe, explicit := seedRatedPair(t, srv)
 	self := seedImage(t, srv, "self.png", 12, 12)
 	for _, id := range []int64{self, safe, explicit} {
-		mustAddCollection(t, srv.db(), id, "Saga", nil)
+		mustAddCollection(t, srv.Db(), id, "Saga", nil)
 	}
-	explicitTile := fmt.Sprintf(`/thumbnails/%s/%d.jpg`, srv.activeGallery(), explicit)
-	safeTile := fmt.Sprintf(`/thumbnails/%s/%d.jpg`, srv.activeGallery(), safe)
+	explicitTile := fmt.Sprintf(`/thumbnails/%s/%d.jpg`, srv.ActiveGallery(), explicit)
+	safeTile := fmt.Sprintf(`/thumbnails/%s/%d.jpg`, srv.ActiveGallery(), safe)
 	for _, path := range []string{
 		fmt.Sprintf("/internal/images/%d/related-entries", self),
 		fmt.Sprintf("/images/%d/relations", self),

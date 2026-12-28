@@ -1,0 +1,252 @@
+{{define "slot/body"}} data-gallery="{{.ActiveGallery}}" data-gallery-header="{{.GalleryHeader}}"{{end}}
+
+{{define "slot/nav"}}<a href="/" class="nav-images{{if and (eq .ActiveNav "gallery") (not .InboxNavActive)}} active{{end}}">Images</a>
+      <a id="inbox-nav" href="/?q=inbox:true" class="nav-inbox{{if .InboxNavActive}} active{{end}}">Inbox<span id="inbox-nav-count">{{if gt .InboxCount 0}} ({{.InboxCount}}){{end}}</span></a>
+      <a href="/categories" class="nav-categories{{if eq .ActiveNav "categories"}} active{{end}}">Categories</a>
+      <a href="/tags" class="nav-tags{{if eq .ActiveNav "tags"}} active{{end}}">Tags</a>
+      <a href="/collections" class="nav-collections{{if eq .ActiveNav "collections"}} active{{end}}">Collections</a>
+      <a href="/relations" class="nav-relations{{if eq .ActiveNav "relations"}} active{{end}}">Relations</a>
+      {{range .PluginNav}}<a href="{{.Href}}" data-plugin="{{.Plugin}}" class="nav-plugin{{if .Named}} plugin-named{{end}}{{if .Why}} plugin-off{{end}}{{if eq $.ActiveNav .Href}} active{{end}}" title="{{or .Why (printf "from %s" .Plugin)}}">{{if .Named}}{{.Plugin}} {{end}}{{.Label}}</a>
+      {{end}}{{end}}
+
+{{define "slot/nav_notices"}}{{end}}
+
+{{define "slot/topbar_right"}}<div id="job-status"
+           hx-get="/internal/job/status"
+           hx-trigger="load, every 2s"
+           hx-swap="outerHTML"
+           hx-vals='{"pair":"{{.NoticesKey}}","states":"{{.FooterStates.Key}}"}'></div>
+      {{if not .Degraded}}
+      <form id="sync-form" hx-post="/internal/sync" hx-swap="none"
+            hx-on:htmx:before-request="document.getElementById('job-status').innerHTML='<span class=&quot;st-running&quot;>syncing…</span>'"
+            hx-on:sync-started="document.getElementById('job-status').setAttribute('hx-trigger','every 2s');htmx.process('#job-status')"
+            hx-on:htmx:response-error="if(document.querySelector('[data-action-flash]')){event.preventDefault();showActionFlash(event.detail.xhr.responseText,'err')}refreshJobStatus()"
+            style="display:inline">
+        <button type="submit" class="topbar-action" title="Look for files added, moved or deleted in the gallery folder (Y)">[⟳ sync]</button>
+      </form>
+      {{end}}{{end}}
+
+{{define "slot/banners"}}{{if .Degraded}}
+  <div id="degraded-banner" class="degraded-banner">
+    ⚠ Gallery path is unreadable - sync and watch are disabled. Check your configuration.
+  </div>
+  {{end}}
+  {{end}}
+
+{{define "slot/banners_end"}}
+  <div id="plugin-notices" role="status"></div>{{end}}
+
+{{define "footer_version"}}<span id="footer-version"{{if .OOB}} hx-swap-oob="true"{{end}} title="page loaded in {{pageLoadMs .D.RequestStart}} ms">{{template "shell/version_link" .D}}</span>{{end}}
+
+
+{{define "footer_counts"}}<span id="footer-count-images" hx-swap-oob="true">{{.VisibleCount}} img</span>
+<span id="footer-count-tags" hx-swap-oob="true">{{.TagCount}} tags</span>
+<span id="footer-count-collections" hx-swap-oob="true">{{.CollectionsCount}} collections</span>{{end}}
+
+{{define "slot/footer_left"}}
+      {{with .Galleries}}{{if gt (len .) 1}}
+      <button id="gallery-switch-btn" class="footer-gallery" type="button" title="Switch gallery"
+              onclick="document.getElementById('gallery-switch-dialog').showModal()">[{{$.ActiveGallery}}]</button>
+      {{else}}
+      <span class="footer-gallery">[{{$.ActiveGallery}}]</span>
+      {{end}}{{end}}
+      <span class="footer-wide">
+      <span class="footer-sep">·</span>
+      <span id="footer-count-images">{{.VisibleCount}} img</span>
+      <span class="footer-sep">·</span>
+      <span id="footer-count-tags">{{.TagCount}} tags</span>
+      <span class="footer-sep">·</span>
+      <span id="footer-count-collections">{{.CollectionsCount}} collections</span>
+      </span>
+      {{if .Degraded}}<span class="footer-sep">·</span><span class="footer-degraded">degraded</span>{{end}}
+{{template "slot/footer_left_end" .}}
+    {{end}}
+
+{{define "slot/footer_right"}}
+      {{template "footer_plugins" .FooterStates}}{{template "slot/footer_peer" .}}<span class="footer-wide">{{template "footer_version" dict "D" .}} · </span>{{end}}
+
+{{define "slot/keys"}}<li data-when="#search-input, #sidebar-inner input[name=&#34;q&#34;]"><kbd>s</kbd><kbd>/</kbd><span>Focus search</span></li>
+          <li><kbd>b</kbd><span>Show / hide sidebar</span></li>
+          <li><kbd>Esc</kbd><span>Close dialog &middot; back</span></li>
+          <li><kbd>g</kbd><kbd>g</kbd><span>Gallery</span></li>
+          <li><kbd>g</kbd><kbd>i</kbd><span>Inbox</span></li>
+          <li><kbd>g</kbd><kbd>c</kbd><kbd>a</kbd><span>Categories</span></li>
+          <li><kbd>g</kbd><kbd>c</kbd><kbd>o</kbd><span>Collections</span></li>
+          <li><kbd>g</kbd><kbd>t</kbd><span>Tags</span></li>
+          <li><kbd>g</kbd><kbd>r</kbd><span>Relations</span></li>
+          {{end}}
+
+{{define "slot/keys_end"}}
+          <li data-when="form[hx-post=&#34;/internal/sync&#34;]"><kbd>Y</kbd><span>Sync gallery</span></li>
+{{template "slot/keys_rating" .}}
+          <li data-when="#gallery-switch-dialog"><kbd>\</kbd><span>Switch gallery</span></li>
+          <li data-when=".pagination"><kbd>[</kbd><kbd>]</kbd><span>Previous / next page</span></li>
+          <li data-when=".pagination"><kbd>G</kbd><span>Last page</span></li>
+          <li data-when=".pagination"><kbd>p</kbd><span>Page-jump dialog</span></li>
+          <li data-when=".plugin-btn:not(:disabled, dialog *, details:not([open]) *, #plugin-batch-bar:not(.visible) *)"><kbd>x</kbd><kbd>1-9</kbd><span>Run Nth plugin</span></li>{{end}}
+
+{{define "slot/shortcuts"}}
+      <section data-surface="gallery">
+        <h4>Gallery</h4>
+        <ul>
+          <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Move grid cursor</span></li>
+          <li><kbd>h</kbd><kbd>j</kbd><kbd>k</kbd><kbd>l</kbd><span>Move grid cursor</span></li>
+          <li><kbd>Enter</kbd><kbd>o</kbd><span>Open focused image</span></li>
+          <li><kbd>Space</kbd><span>Toggle selection</span></li>
+          <li><kbd>Drag</kbd><span>Rubber-band select</span></li>
+          <li><kbd>Alt</kbd>+<kbd>Drag</kbd><span>Rubber-band remove</span></li>
+          <li><kbd>Home</kbd><kbd>End</kbd><span>First / last visible</span></li>
+          <li><kbd>F</kbd><span>Toggle favorites filter</span></li>
+          <li><kbd>R</kbd><span>Random sort</span></li>
+{{template "slot/shortcuts_gallery" .}}
+          <li><kbd>O</kbd><span>Cycle sort</span></li>
+          <li><kbd>D</kbd><span>Flip direction</span></li>
+          <li data-when="#thumb-size-ramp"><kbd>-</kbd><kbd>=</kbd><span>Thumbnail size</span></li>
+          <li data-when="#select-mode-btn"><kbd>V</kbd><span>Select mode</span></li>
+          <li data-when="#batch-bar:not(.visible)"><kbd>S</kbd><span>Save search dialog</span></li>
+          <li><kbd>Ctrl</kbd>+<kbd>A</kbd><span>Select page</span></li>
+          <li data-when="#batch-select-all-matching:not([hidden])"><kbd>A</kbd><span>Select all matching</span></li>
+        </ul>
+      </section>
+      <section data-surface="selection">
+        <h4>Selection active</h4>
+        <ul>
+          <li data-when="#batch-bar.visible"><kbd>a</kbd><span>Add tags</span></li>
+          <li data-when="#batch-bar.visible"><kbd>r</kbd><span>Remove tags</span></li>
+{{template "slot/shortcuts_selection" .}}
+          <li data-when="#batch-bar.visible"><kbd>m</kbd><span>Rename / move</span></li>
+          <li data-when="#batch-bar.visible"><kbd>i</kbd><span>Toggle archive</span></li>
+          <li data-when="#batch-bar.visible"><kbd>f</kbd><span>Toggle favorite</span></li>
+          <li data-when="#batch-bar.visible"><kbd>c</kbd><span>Set collection</span></li>
+{{template "slot/shortcuts_selection_sources" .}}
+          <li data-when="#batch-bar.visible"><kbd>d</kbd><span>Download as a zip</span></li>
+          <li data-when="#batch-bar.visible #batch-transfer"><kbd>T</kbd><span>Transfer</span></li>
+          <li data-when="#batch-invert"><kbd>I</kbd><span>Invert</span></li>
+{{template "slot/shortcuts_selection_lookup" .}}
+          <li data-when="#batch-bar.visible"><kbd>Delete</kbd><span>Delete</span></li>
+          <li><kbd>Shift</kbd>+<kbd>click</kbd><span>Extend the selection</span></li>
+          <li><kbd>Esc</kbd><span>Clear selection</span></li>
+        </ul>
+      </section>
+      <section data-surface="detail">
+        <h4>Image detail</h4>
+        <ul>
+          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>h</kbd><kbd>l</kbd><kbd>j</kbd><kbd>k</kbd><span>Previous / next</span></li>
+          <li data-when=".coll-nav-keyed .coll-step"><kbd>[</kbd><kbd>]</kbd><span>Previous / next in collection</span></li>
+          <li><kbd>Esc</kbd><kbd>Backspace</kbd><span>Back to gallery</span></li>
+          <li data-when="#detail-open"><kbd>o</kbd><span>Open in a new tab</span></li>
+          <li data-when=".detail-actions a[download]"><kbd>d</kbd><span>Download</span></li>
+          <li data-when=".tag-mode-toggle"><kbd>B</kbd><span>Group tags by...</span></li>
+          <li><kbd>a</kbd><span>Focus tag input</span></li>
+          <li><kbd>r</kbd><span>Tag-focus mode</span></li>
+{{template "slot/shortcuts_detail" .}}
+          <li><kbd>f</kbd><kbd>i</kbd><span>Toggle fav / inbox</span></li>
+          <li><kbd>m</kbd><span>Rename / move dialog</span></li>
+          <li><kbd>Delete</kbd><span>Delete image</span></li>
+{{template "slot/shortcuts_detail_media" .}}
+          <li><kbd>e</kbd><kbd>c</kbd><span>Add to collection</span></li>
+          <li><kbd>e</kbd><kbd>n</kbd><span>Edit Note</span></li>
+{{template "slot/shortcuts_detail_notes" .}}
+          <li data-when="[data-relations-add]"><kbd>e</kbd><kbd>r</kbd><span>Add a relation</span></li>
+          <li data-when="#remove-tags-btn"><kbd>e</kbd><kbd>t</kbd><span>Remove tags</span></li>
+          <li data-when="#transfer-image-btn"><kbd>e</kbd><kbd>g</kbd><span>Transfer gallery</span></li>
+          <li data-when=".btn-edit-collection"><kbd>e</kbd><kbd>1-9</kbd><span>Edit Nth collection</span></li>
+{{template "slot/shortcuts_detail_end" .}}
+        </ul>
+      </section>
+{{template "slot/shortcuts_viewer" .}}
+      <section data-surface="tags">
+        <h4>Tags page</h4>
+        <ul>
+          <li><kbd>s</kbd><span>Focus filter</span></li>
+          <li data-when=".tag-row"><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>j</kbd><kbd>k</kbd><span>Move row cursor</span></li>
+          <li data-when=".tag-row"><kbd>Space</kbd><span>Toggle selection</span></li>
+          <li data-when=".tag-row"><kbd>Enter</kbd><span>Open the tag</span></li>
+          <li data-when="#tag-select-page"><kbd>Ctrl</kbd>+<kbd>A</kbd><span>Select page</span></li>
+          <li><kbd>n</kbd><kbd>N</kbd><span>New tag / alias</span></li>
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-category"><kbd>t</kbd><kbd>c</kbd><span>Change category</span></li>
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-merge"><kbd>t</kbd><kbd>m</kbd><span>Merge</span></li>
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-alias"><kbd>t</kbd><kbd>a</kbd><span>Alias to</span></li>
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-imply"><kbd>t</kbd><kbd>i</kbd><span>Imply</span></li>
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-merge-folded"><kbd>t</kbd><kbd>f</kbd><span>Merge old spellings</span></li>
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-distinct"><kbd>t</kbd><kbd>d</kbd><span>Mark distinct</span></li>
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-undistinct"><kbd>t</kbd><kbd>d</kbd><span>Unmark distinct</span></li>
+{{template "slot/shortcuts_tags" .}}
+          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-delete"><kbd>Delete</kbd><span>Delete selected</span></li>
+        </ul>
+      </section>
+      <section data-surface="tag-detail">
+        <h4>Tag detail</h4>
+        <ul>
+          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>h</kbd><kbd>l</kbd><span>Previous / next tag</span></li>
+          <li data-when="#btn-detail-rename"><kbd>t</kbd><kbd>r</kbd><span>Rename</span></li>
+          <li data-when="#btn-detail-category"><kbd>t</kbd><kbd>c</kbd><span>Change category</span></li>
+          <li data-when="#btn-detail-alias"><kbd>t</kbd><kbd>a</kbd><span>Alias / repoint</span></li>
+          <li data-when="#btn-detail-note"><kbd>t</kbd><kbd>n</kbd><span>Note</span></li>
+          <li data-when="#btn-detail-delete"><kbd>Delete</kbd><span>Delete tag</span></li>
+          <li><kbd>Esc</kbd><kbd>Backspace</kbd><span>Back to the listing</span></li>
+        </ul>
+      </section>
+      <section data-surface="categories">
+        <h4>Categories page</h4>
+        <ul>
+          <li><kbd>n</kbd><span>Focus Add category</span></li>
+          <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><span>Move the category whose &equiv; has focus</span></li>
+        </ul>
+      </section>{{end}}
+
+{{define "slot/shortcuts_end"}}
+{{template "slot/shortcuts_reader" .}}
+      <section data-surface="relations">
+        <h4>Relations session</h4>
+        <ul>
+          <li><kbd>1</kbd><span>Right duplicates left</span></li>
+          <li><kbd>2</kbd><span>Right is an alternate</span></li>
+          <li><kbd>3</kbd><span>Right is newer version</span></li>
+          <li><kbd>4</kbd><span>Right is based on left</span></li>
+          <li><kbd>5</kbd><span>Not related</span></li>
+          <li><kbd>6</kbd><kbd>Space</kbd><span>Skip</span></li>
+          <li><kbd>W</kbd><span>Swap sides</span></li>
+{{template "slot/shortcuts_relations" .}}
+          <li><kbd>Esc</kbd><span>Back to Relations</span></li>
+        </ul>
+      </section>{{end}}
+
+{{define "slot/shortcuts_actions"}}<button type="button" id="shortcuts-all" class="btn-link-accent">[all surfaces]</button>
+      {{end}}
+
+{{define "slot/body_end"}}
+  <dialog id="page-jump-dialog">
+    <form id="page-jump-form" onsubmit="event.preventDefault(); submitPageJump();">
+      <p class="dlg-title">Go to page (1–<span id="page-jump-total">1</span>){{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <input type="number" id="page-jump-input" name="page" min="1" required>
+      </div>
+      {{template "webui/dialog_actions" dict "ID" "page-jump-dialog" "Submit" "Go"}}
+    </form>
+  </dialog>
+  {{with .Galleries}}{{if gt (len .) 1}}
+  <dialog id="gallery-switch-dialog">
+    <p class="dlg-title">Switch gallery{{template "webui/dialog_x"}}</p>
+    <ul class="gallery-switch-list">
+      {{range .}}
+      <li>
+        {{if eq .Name $.ActiveGallery}}
+          <span class="gallery-switch-current">[current] {{.Name}}</span>
+        {{else}}
+          <form hx-post="/internal/gallery/switch"
+                hx-target="#gallery-switch-flash" hx-swap="innerHTML"
+                style="display:inline">
+            <input type="hidden" name="name" value="{{.Name}}">
+            <button type="submit">{{.Name}}</button>
+          </form>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+    <div id="gallery-switch-flash"></div>
+    <div class="dialog-actions">
+      <button type="button" onclick="document.getElementById('gallery-switch-dialog').close()">Cancel</button>
+    </div>
+  </dialog>
+  {{end}}{{end}}{{end}}

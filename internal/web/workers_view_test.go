@@ -11,14 +11,15 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func fakeWorker(t *testing.T, provider, digest string) *httptest.Server {
 	t.Helper()
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.0.0", Provider: provider, Slots: 1, ModelsDir: "/models"},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: "v1.0.0", Provider: provider, Slots: 1, ModelsDir: "/models"},
 		Models: []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: digest, Ready: true}}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
@@ -94,7 +95,7 @@ func TestTheWorkersBlockFollowsAWorkerThatStartsOrStopsTagging(t *testing.T) {
 	srv := newTestServer(t)
 	busy := fakeWorker(t, "cuda", "a")
 	usePool(t, tagger.WorkerDef{Name: "gpu-box", URL: busy.URL, Token: "tok"})
-	f := busy.Config.Handler.(*worker.Fake)
+	f := busy.Config.Handler.(*workertest.Fake)
 	for _, state := range []string{"tagging", "idle"} {
 		f.Mu.Lock()
 		f.Info.Busy = state == "tagging"
@@ -241,7 +242,7 @@ func TestATaggerOnOneOfTwoWorkersCanStillBeAddedToTheOther(t *testing.T) {
 	srv := newTestServer(t)
 	entry := worker.CatalogEntry{Name: "wd-swinv2", Description: "Anime tagger", Files: []worker.CatalogFile{{URL: "https://example.com/model.onnx", Filename: "model.onnx", Size: 10}}}
 	serve := func(holds bool) string {
-		f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"}}
+		f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"}}
 		e := entry
 		if holds {
 			f.Models = []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "a", Ready: true}}
@@ -308,7 +309,7 @@ func TestTheStatsBlockListsEveryWorker(t *testing.T) {
 		tagger.WorkerDef{Name: "laptop", URL: fakeWorker(t, "cpu", "a").URL, Token: "tok"},
 		tagger.WorkerDef{Name: "attic", URL: gone.URL, Token: "tok"},
 	)
-	f := busy.Config.Handler.(*worker.Fake)
+	f := busy.Config.Handler.(*workertest.Fake)
 	f.Mu.Lock()
 	f.Info.Loaded, f.Info.Busy = []string{"wd-swinv2"}, true
 	f.Mu.Unlock()
@@ -387,7 +388,7 @@ func TestTheTaggersTableNamesTheWorkersThatHoldEach(t *testing.T) {
 func TestTheProvidersTheLocalWorkerCannotLoadAreGreyed(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Tagger.ExecutionProvider = "cuda" })
 	srv.local = &localWorker{env: []string{"MONWORKER_PROVIDER=cuda"}}
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cuda", Slots: 1}}
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cuda", Slots: 1}}
 	local := httptest.NewServer(f)
 	t.Cleanup(local.Close)
 	usePool(t, tagger.WorkerDef{Name: tagger.LocalWorker, URL: local.URL, Token: "tok", Local: true})

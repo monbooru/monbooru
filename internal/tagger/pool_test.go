@@ -21,11 +21,12 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func tagOne(t *testing.T, p *Pool, priority string) (worker.TagResponse, error) {
@@ -35,7 +36,7 @@ func tagOne(t *testing.T, p *Pool, priority string) (worker.TagResponse, error) 
 }
 
 type counting struct {
-	f     *worker.Fake
+	f     *workertest.Fake
 	mu    sync.Mutex
 	calls int
 	gate  chan struct{}
@@ -86,7 +87,7 @@ func TestATransportFailureGoesToAnotherWorker(t *testing.T) {
 }
 
 type resetting struct {
-	f     *worker.Fake
+	f     *workertest.Fake
 	fail  int
 	calls atomic.Int32
 }
@@ -312,6 +313,26 @@ func TestAWorkersRefusalIsFinal(t *testing.T) {
 	}
 }
 
+func TestACallGoesToAnotherWorkerWhileOneReceivesTheModel(t *testing.T) {
+	receiving, whole := newFake(t, wd()), newFake(t, wd())
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, receiving), Token: "tok"}, WorkerDef{Name: "b", URL: serve(t, whole), Token: "tok"})
+	for _, f := range []*workertest.Fake{receiving, whole} {
+		if _, err := tagOne(t, p, worker.PriorityBatch); err != nil {
+			t.Fatalf("with a worker that is ready: %v", err)
+		}
+		f.Mu.Lock()
+		f.Models = nil
+		f.Mu.Unlock()
+	}
+	var se *worker.StatusError
+	if _, err := tagOne(t, p, worker.PriorityBatch); !errors.As(err, &se) || se.Code != worker.CodeNotReady {
+		t.Errorf("with none ready: %v, want the worker's not_ready", err)
+	}
+	if ws := p.Workers(); !ws[0].Up || !ws[1].Up {
+		t.Error("a worker that is not ready was marked down")
+	}
+}
+
 func TestTheLocalWorkerStandsByWhileARemoteHoldsTheModel(t *testing.T) {
 	local := &counting{f: newFake(t, wd())}
 	remote := &counting{f: newFake(t, wd())}
@@ -449,12 +470,19 @@ func TestTheCacheFileIsWrittenWhenTheAnswerChanged(t *testing.T) {
 	waitFor(t, func() bool { return !saved().IsZero() })
 	first := saved()
 
+	free := int64(7 << 30)
+	f.Mu.Lock()
+	f.Info.FreeBytes, f.Info.Busy, f.Info.Loaded = &free, true, []string{"wd"}
+	f.Mu.Unlock()
 	p.Refresh(context.Background())
 	p.mu.Lock()
 	scheduled := p.workers[0].seenSaved
 	p.mu.Unlock()
 	if !scheduled.Equal(first) || !saved().Equal(first) {
 		t.Fatalf("the same answer was saved again: file seen %v, scheduled %v, first %v", saved(), scheduled, first)
+	}
+	if got := p.Workers()[0].Info; got.FreeBytes == nil || *got.FreeBytes != free || !got.Busy || len(got.Loaded) != 1 {
+		t.Errorf("the pool holds %+v, want the worker's last answer", got)
 	}
 
 	f.Mu.Lock()
@@ -842,14 +870,14 @@ func TestLoadCountsTheFreeSlotsOfTheRunningJobsWorkersOnly(t *testing.T) {
 func TestAFarWorkerThatListsPNGGetsItsFramesCompressed(t *testing.T) {
 	lists, plain := newFake(t, wd()), newFake(t, wd())
 	lists.Info.Formats = []string{worker.FormatRGB8, worker.FormatPNG}
-	lastFormat := func(f *worker.Fake) string {
+	lastFormat := func(f *workertest.Fake) string {
 		f.Mu.Lock()
 		defer f.Mu.Unlock()
 		return f.Calls[len(f.Calls)-1].Frames.Format
 	}
 	for _, tc := range []struct {
 		name string
-		f    *worker.Fake
+		f    *workertest.Fake
 		far  bool
 		want string
 	}{
@@ -942,7 +970,7 @@ func TestAWorkersRedirectIsNotFollowed(t *testing.T) {
 }
 
 type asleep struct {
-	f    *worker.Fake
+	f    *workertest.Fake
 	mu   sync.Mutex
 	hits int
 	wake int
@@ -1045,7 +1073,7 @@ func TestAJobNamingNoWorkerLeavesOutATaggerOnlyAnOnDemandWorkerHolds(t *testing.
 		if err := mgr.Start("autotag"); err != nil {
 			t.Fatal(err)
 		}
-		return RunOn(context.Background(), gallery.Handle{DB: database, TagSvc: tags.New(database, nil)}, cfg, ids, taggers, only, mgr)
+		return RunOn(context.Background(), files.Handle{DB: database, TagSvc: tags.New(database, nil)}, cfg, ids, taggers, only, mgr)
 	}
 	stamped := func() (out string) {
 		t.Helper()

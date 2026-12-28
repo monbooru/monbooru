@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
-func seedLookupImage(t *testing.T, cx *library.Gallery, id int64) {
+func seedLookupImage(t *testing.T, cx *gallery.Gallery, id int64) {
 	t.Helper()
 	mustExec(t, cx.DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, '/g/a.png', 'png', 1)`, id, strings.Repeat("a", 63)+string(rune('0'+id)))
 }
@@ -44,7 +44,7 @@ func TestReconcileLookupsResolvesEachJobState(t *testing.T) {
 			cx := testGallery(t)
 			seedLookupImage(t, cx, 1)
 			stale := time.Now().Add(-lookupGrace - time.Hour)
-			if err := lookup.Enqueued(cx.DB, 1, []string{contract.LookupBooru}, 42, stale); err != nil {
+			if err := lookup.Enqueued(cx.DB, 1, []string{loader.LookupBooru}, 42, stale); err != nil {
 				t.Fatal(err)
 			}
 
@@ -54,7 +54,7 @@ func TestReconcileLookupsResolvesEachJobState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			row := rows[contract.LookupBooru]
+			row := rows[loader.LookupBooru]
 			if row.LastResult != tc.wantResult {
 				t.Errorf("last_result = %q, want %q", row.LastResult, tc.wantResult)
 			}
@@ -82,7 +82,7 @@ func TestReconcileLookupsLeavesAHitOverBothBackendsInconclusive(t *testing.T) {
 	if err := lookup.Enqueued(cx.DB, 1, lookup.Backends("all"), 42, stale); err != nil {
 		t.Fatal(err)
 	}
-	if err := lookup.RecordInFlight(cx.DB, 1, contract.LookupBooru, lookup.ResultHit, stale); err != nil {
+	if err := lookup.RecordInFlight(cx.DB, 1, loader.LookupBooru, lookup.ResultHit, stale); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,10 +91,10 @@ func TestReconcileLookupsLeavesAHitOverBothBackendsInconclusive(t *testing.T) {
 		t.Fatalf("resolved = %d inconclusive = %d, want 1 and 1", resolved, inconclusive)
 	}
 	rows, _ := lookup.ForImage(cx.DB, 1)
-	if row := rows[contract.LookupPTR]; row.LastResult != "" || !row.QueuedAt.IsZero() {
+	if row := rows[loader.LookupPTR]; row.LastResult != "" || !row.QueuedAt.IsZero() {
 		t.Errorf("ptr row = %+v, want it out of flight with no result: the online walk made the hit", row)
 	}
-	if row := rows[contract.LookupBooru]; row.LastResult != lookup.ResultHit {
+	if row := rows[loader.LookupBooru]; row.LastResult != lookup.ResultHit {
 		t.Errorf("booru row = %+v, want its hit kept", row)
 	}
 }
@@ -106,10 +106,10 @@ func TestReconcileLookupsTreatsAMissingJobAsInconclusive(t *testing.T) {
 	cx := testGallery(t)
 	seedLookupImage(t, cx, 1)
 	now := time.Now()
-	if err := lookup.Record(cx.DB, 1, contract.LookupBooru, lookup.ResultMiss, 0, now); err != nil {
+	if err := lookup.Record(cx.DB, 1, loader.LookupBooru, lookup.ResultMiss, 0, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := lookup.Enqueued(cx.DB, 1, []string{contract.LookupBooru}, 42, now.Add(-lookupGrace-time.Hour)); err != nil {
+	if err := lookup.Enqueued(cx.DB, 1, []string{loader.LookupBooru}, 42, now.Add(-lookupGrace-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -118,7 +118,7 @@ func TestReconcileLookupsTreatsAMissingJobAsInconclusive(t *testing.T) {
 		t.Fatalf("resolved = %d inconclusive = %d, want 1 and 1", resolved, inconclusive)
 	}
 	rows, _ := lookup.ForImage(cx.DB, 1)
-	row := rows[contract.LookupBooru]
+	row := rows[loader.LookupBooru]
 	if row.Attempts != 1 || row.LastResult != lookup.ResultMiss {
 		t.Errorf("row = %+v, want the one recorded miss untouched", row)
 	}
@@ -135,7 +135,7 @@ func TestReconcileLookupsRespectsTheGrace(t *testing.T) {
 	})
 	cx := testGallery(t)
 	seedLookupImage(t, cx, 1)
-	if err := lookup.Enqueued(cx.DB, 1, []string{contract.LookupBooru}, 42, time.Now()); err != nil {
+	if err := lookup.Enqueued(cx.DB, 1, []string{loader.LookupBooru}, 42, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if resolved, _ := l.reconcileLookups(context.Background(), cx); resolved != 0 || asked {
@@ -158,21 +158,21 @@ func TestReconcileAllLookupsResolvesStaleRowsWhileTheLinkIsUp(t *testing.T) {
 	}, nil)
 	cx := testGallery(t)
 	seedLookupImage(t, cx, 1)
-	if err := lookup.Enqueued(cx.DB, 1, []string{contract.LookupBooru}, 42, time.Now().Add(-lookupGrace-time.Hour)); err != nil {
+	if err := lookup.Enqueued(cx.DB, 1, []string{loader.LookupBooru}, 42, time.Now().Add(-lookupGrace-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
 	paused.Store(true)
-	l.ReconcileAll([]*library.Gallery{cx})
+	l.ReconcileAll([]*gallery.Gallery{cx})
 	rows, _ := lookup.ForImage(cx.DB, 1)
-	if row := rows[contract.LookupBooru]; row.QueuedAt.IsZero() {
+	if row := rows[loader.LookupBooru]; row.QueuedAt.IsZero() {
 		t.Fatalf("row = %+v, want it left in flight while the link is paused", row)
 	}
 
 	paused.Store(false)
-	l.ReconcileAll([]*library.Gallery{cx})
+	l.ReconcileAll([]*gallery.Gallery{cx})
 	rows, _ = lookup.ForImage(cx.DB, 1)
-	if row := rows[contract.LookupBooru]; !row.QueuedAt.IsZero() || row.LastResult != lookup.ResultHit {
+	if row := rows[loader.LookupBooru]; !row.QueuedAt.IsZero() || row.LastResult != lookup.ResultHit {
 		t.Errorf("row = %+v, want the enriched job recorded as a hit", row)
 	}
 }

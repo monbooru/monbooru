@@ -1,13 +1,15 @@
 package galleryio
 
 import (
+	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
 )
 
 var exportedTables = []struct {
@@ -15,48 +17,54 @@ var exportedTables = []struct {
 	row     any
 	exclude []string
 }{
-	{"tag_categories", tagCategoryRow{}, nil},
-	{"tags", tagRow{}, nil},
-	{"tag_implications", tagImplicationRow{}, nil},
-	{"tag_notes", tagNoteRow{}, nil},
 
-	{"images", imageRow{}, []string{"series", "series_order", "tag_count", "rating_rank"}},
-	{"image_collections", imageCollectionRow{}, nil},
-	{"collection_find_relations", findRelationsRow{}, nil},
+	{"images", nil, []string{"series", "series_order", "tag_count", "rating_rank"}},
 	{"image_sources", imageSourceRow{}, nil},
 
 	{"image_annotations", imageAnnotationRow{}, []string{"id"}},
-	{"image_paths", imagePathRow{}, nil},
-	{"image_tags", imageTagRow{}, nil},
-	{"image_tag_sources", imageTagSourceRow{}, nil},
 	{"sd_metadata", sdMetadataRow{}, nil},
 
 	{"comfyui_metadata", comfyMetadataRow{}, []string{"terms_version"}},
 	{"manga_metadata", mangaMetadataRow{}, nil},
-	{"dup_groups", dupGroupRow{}, nil},
-	{"dup_group_members", dupGroupMemberRow{}, nil},
-	{"alt_groups", altGroupRow{}, nil},
-	{"alt_group_members", altGroupMemberRow{}, nil},
-	{"version_edges", versionEdgeRow{}, nil},
-	{"derivative_edges", derivativeEdgeRow{}, nil},
-	{"not_related_pairs", notRelatedPairRow{}, nil},
-	{"saved_searches", savedSearchRow{}, nil},
 	{"image_lookups", imageLookupRow{}, nil},
-	{"image_plugin_data", imagePluginDataRow{}, nil},
 }
 
 func TestExportCarriesEverySchemaColumn(t *testing.T) {
 	g := newGallery(t, t.TempDir(), "cover")
 
 	for _, tc := range exportedTables {
-		carried := jsonKeys(tc.row)
+		carried, by := map[string]bool(nil), "the exported images"
+		if tc.row == nil {
+			carried = exportedImageKeys(t, g)
+		} else {
+			carried, by = jsonKeys(tc.row), fmt.Sprintf("%T", tc.row)
+		}
 		for _, col := range tableColumns(t, g, tc.table) {
 			if carried[col] || slices.Contains(tc.exclude, col) {
 				continue
 			}
-			t.Errorf("%s.%s is neither carried by %T nor excluded", tc.table, col, tc.row)
+			t.Errorf("%s.%s is neither carried by %s nor excluded", tc.table, col, by)
 		}
 	}
+}
+
+func exportedImageKeys(t *testing.T, g files.Handle) map[string]bool {
+	t.Helper()
+	img := seedRichImage(t, g)
+	if _, err := g.DB.Write.Exec(`UPDATE images SET md5 = 'm', series = 's', original_source = 'o' WHERE id = ?`, img.ID); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Images []map[string]json.RawMessage `json:"images"`
+	}
+	if err := json.Unmarshal(mustExportJSON(t, g).Bytes(), &doc); err != nil || len(doc.Images) != 1 {
+		t.Fatalf("export: %d images, %v", len(doc.Images), err)
+	}
+	out := map[string]bool{}
+	for k := range doc.Images[0] {
+		out[k] = true
+	}
+	return out
 }
 
 func jsonKeys(row any) map[string]bool {
@@ -71,7 +79,7 @@ func jsonKeys(row any) map[string]bool {
 	return out
 }
 
-func tableColumns(t *testing.T, g gallery.Handle, table string) []string {
+func tableColumns(t *testing.T, g files.Handle, table string) []string {
 	t.Helper()
 	out, err := db.QueryStrings(g.DB.Read, `SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {

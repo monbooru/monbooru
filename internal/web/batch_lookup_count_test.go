@@ -19,12 +19,12 @@ func TestBatchLookupCount_SplitsTheScopeBySource(t *testing.T) {
 		seedImage(t, srv, "bare_c.png", 14, 14),
 	}
 	for i, id := range sourced {
-		mustExec(t, srv.db().Write,
+		mustExec(t, srv.Db().Write,
 			`INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'danbooru', ?, ?)`,
 			id, strconv.Itoa(i), "https://danbooru.donmai.us/posts/"+strconv.Itoa(i))
 	}
 
-	mustExec(t, srv.db().Write,
+	mustExec(t, srv.Db().Write,
 		`INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'manual', '', '')`, unsourced[0])
 
 	all := append(append([]int64{}, sourced...), unsourced...)

@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -9,25 +10,35 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
 )
 
-var registryKey = manifest.Key
+// registryKey checks what monloader passes of the registry's signed
+// manifest; a string, so a build can name another key.
+var registryKey = registry.PublicKey
+
+func signingKey() ed25519.PublicKey {
+	key, err := registry.ParseKey(registryKey)
+	if err != nil {
+		logx.Warnf("registry: the signing key: %v", err)
+	}
+	return key
+}
 
 func (s *Server) turnOffWithdrawn() {
-	for _, p := range s.effectivePlugins() {
+	for _, p := range s.EffectivePlugins() {
 		if p.Installed && p.Enabled && s.signed.Withdraws("plugins", p.Name) {
 			if p.Contract2() {
-				if err := s.disablePlugin(p.Name); err != nil {
+				if err := s.DisablePlugin(p.Name); err != nil {
 					logx.Errorf("plugins: persist enabled=false for %s: %v", p.Name, err)
 				}
 			} else {
-				_ = s.setPluginEnabled(p.Name, false)
-				s.peers.Halt(p.Name)
+				_ = s.SetPluginEnabled(p.Name, false)
+				s.Peers.Halt(p.Name)
 			}
 			logx.Infof("install: turned off plugin %s, withdrawn by the registry", p.Name)
 		}
@@ -36,16 +47,22 @@ func (s *Server) turnOffWithdrawn() {
 	if !slices.ContainsFunc(s.cfgSnapshot().Tagger.Taggers, withdrawn) {
 		return
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	var off []string
+	if err := s.WithConfig(func(c *config.Config) error {
+		off = nil
 		for i, t := range c.Tagger.Taggers {
 			if withdrawn(t) {
 				c.Tagger.Taggers[i].Enabled = false
-				logx.Infof("install: turned off tagger %q, withdrawn by the registry", t.Name)
+				off = append(off, t.Name)
 			}
 		}
 		return nil
 	}); err != nil {
 		logx.Warnf("install: turn off withdrawn taggers: %v", err)
+		return
+	}
+	for _, name := range off {
+		logx.Infof("install: turned off tagger %q, withdrawn by the registry", name)
 	}
 }
 
@@ -58,7 +75,7 @@ func (s *Server) passManifest(ctx context.Context) {
 	signed, at := s.signed.Kept()
 	var wg sync.WaitGroup
 	for _, v := range tagger.CurrentPool().Workers() {
-		if state := installWorkerState(v); state != contract.WorkerOnline {
+		if state := installWorkerState(v); state != install.WorkerOnline {
 			logx.Infof("install: the registry's manifest waits for %s, %s", v.Name, state)
 			continue
 		}
@@ -74,12 +91,12 @@ func (s *Server) passKept(name string) {
 	}
 }
 
-func (s *Server) passTo(ctx context.Context, name string, signed manifest.Signed, at time.Time) {
+func (s *Server) passTo(ctx context.Context, name string, signed registry.Signed, at time.Time) {
 	client, ok := tagger.CurrentPool().InstallClient(name)
 	if !ok || !s.passing(name, at) {
 		return
 	}
-	data, err := json.Marshal(manifest.Bundle{Signed: signed, Files: map[string][]byte{}})
+	data, err := json.Marshal(registry.Bundle{Signed: signed, Files: map[string][]byte{}})
 	if err != nil {
 		logx.Warnf("install: %v", err)
 		return

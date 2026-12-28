@@ -10,9 +10,10 @@ import (
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
@@ -23,33 +24,31 @@ func TestTheInstallSwitchIsSetOnTheRowAndGoesWithThePairing(t *testing.T) {
 		t.Error("a refused save kept the address")
 	}
 	pairPeer(srv, "monloader")
-	w := postForm(t, srv, "/settings/monloader", tick)
-	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), `id="monloader-allow-install" checked`)
-	if !srv.cfg.Monloader.AllowInstall {
-		t.Fatal("the switch is not saved")
-	}
-	postForm(t, srv, "/settings/monloader", url.Values{})
-	if !srv.cfg.Monloader.AllowInstall {
-		t.Error("a form that did not draw the switch turned it off")
+	off := func() bool { return srv.cfg.Monloader.InstallsOff }
+	if off() {
+		t.Fatal("a monloader just paired may not install")
 	}
 	postForm(t, srv, "/settings/monloader", url.Values{"install_drawn": {"1"}})
-	if srv.cfg.Monloader.AllowInstall {
-		t.Error("the switch does not go off")
+	if !off() {
+		t.Fatal("the switch does not go off")
 	}
-	postForm(t, srv, "/settings/monloader", tick)
-	pairPeer(srv, "monloader")
-	if !srv.cfg.Monloader.AllowInstall {
-		t.Error("pairing again over a standing pairing cleared the switch")
+	mustCode(t, postForm(t, srv, "/settings/monloader", tick), http.StatusOK)
+	if off() {
+		t.Fatal("the switch does not come back on")
 	}
-	if err := srv.withConfig(func(c *config.Config) error {
+	postForm(t, srv, "/settings/monloader", url.Values{"install_drawn": {"1"}})
+	postForm(t, srv, "/settings/monloader", url.Values{})
+	if !off() {
+		t.Error("a form that did not draw the switch turned it on")
+	}
+	if err := srv.WithConfig(func(c *config.Config) error {
 		peer.Revoke(c, "monloader")
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if srv.cfg.Monloader.AllowInstall {
-		t.Error("removing the pairing kept the switch")
+	if off() {
+		t.Error("removing the pairing kept the switch off")
 	}
 }
 
@@ -67,12 +66,12 @@ func TestMonloadersFoldNamesWhatItHoldsAndTheSwitch(t *testing.T) {
 	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv.cfg.Monloader.APIURL = stub.URL
 	srv.ml.Refresh(context.Background())
-	if got := summary(); got != "addresses · may read, edit and delete from the library · installs off" {
-		t.Errorf("switch off: %q", got)
-	}
-	srv.cfg.Monloader.AllowInstall = true
 	if got := summary(); got != "addresses · may read, edit and delete from the library · installs on" {
 		t.Errorf("switch on: %q", got)
+	}
+	srv.cfg.Monloader.InstallsOff = true
+	if got := summary(); got != "addresses · may read, edit and delete from the library · installs off" {
+		t.Errorf("switch off: %q", got)
 	}
 }
 
@@ -95,6 +94,14 @@ func TestSettingsLinksToMonloadersRegistryOnlyWhenItCanAnswer(t *testing.T) {
 		wantIn(t, page, l)
 	}
 	wantIn(t, page, `href="`+stub.URL+`/registry?view=themes"`)
+	saved := postForm(t, srv, "/settings/monloader", url.Values{"monloader_url": {stub.URL}, "api_url": {stub.URL}, "install_drawn": {"1"}})
+	wantIn(t, saved.Header().Get("HX-Trigger"), `"blocks":["themes","tagger","plugins-registry"]`)
+	page = do(srv, "GET", "/settings").Body.String()
+	for _, l := range links {
+		wantNotIn(t, page, l)
+	}
+	wantIn(t, page, `id="monloader-allow-install"`)
+	srv.cfg.Monloader.InstallsOff = false
 	srv.cfg.Server.MonloaderURL = ""
 	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), links[0])
 	old := rulesStubAt(t, "v1.15.1", `{"category_kept":true,"sites":[]}`)
@@ -139,7 +146,7 @@ func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
 		srv := newTestServer(t)
 		if desktop {
 			isolateDesktopHome(t)
-			srv.desktop = true
+			srv.Desktop = true
 			srv.cfg.SetupDone = true
 			isolateDesktopApp(t, srv)
 		}
@@ -236,7 +243,7 @@ func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
 		}
 	}
 	page := do(srv, "GET", "/settings").Body.String()
-	wantIn(t, page, `id="monloader-allow-install"`)
+	wantIn(t, page, `id="monloader-allow-install" checked`)
 	wantIn(t, page, `href="http://192.168.1.20:8456/registry?view=themes"`)
 }
 
@@ -254,7 +261,7 @@ func taggerOrder(body string) []string {
 func TestTheTaggerTableListsTheInstalledOnesAloneWithMonloader(t *testing.T) {
 	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv := newTestServer(t)
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: "v1.1.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
 		Models: []worker.Model{{Name: "joytag", Kind: worker.KindTagger, Digest: "a", Ready: true}}}
 	for _, name := range []string{"wd-swinv2", "animetimm-eva02", "joytag"} {
 		e := worker.CatalogEntry{Name: name, Description: name + " tagger"}
@@ -289,7 +296,7 @@ func TestTheTaggerTableListsTheInstalledOnesAloneWithMonloader(t *testing.T) {
 
 func TestATaggerOnTheWorkersLegacyFilesIsMarked(t *testing.T) {
 	srv := newTestServer(t)
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Version: "v1.2.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: "v1.2.0", Provider: "cpu", Slots: 1, ModelsDir: "/models"},
 		Models:  []worker.Model{{Name: "joytag", Kind: worker.KindTagger, Digest: "a", Ready: true}, {Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "b", Ready: true}},
 		Catalog: []worker.CatalogEntry{{Name: "joytag", Legacy: true}, {Name: "wd-swinv2"}}}
 	w := httptest.NewServer(f)
@@ -313,7 +320,7 @@ func TestATaggerRowReadsEveryWorkersCopy(t *testing.T) {
 		if !ready {
 			m.Reason = "missing tags.csv"
 		}
-		f := &worker.Fake{Token: "tok", Info: worker.Info{Version: version, Provider: "cpu", Slots: 1, ModelsDir: "/models"},
+		f := &workertest.Fake{Token: "tok", Info: worker.Info{Version: version, Provider: "cpu", Slots: 1, ModelsDir: "/models"},
 			Models:  []worker.Model{m},
 			Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Legacy: legacy, Description: desc, Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size}}}}}
 		w := httptest.NewServer(f)

@@ -16,21 +16,22 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
 )
 
-func allEvents(t *testing.T, cx *library.Gallery) {
+func allEvents(t *testing.T, cx *gallery.Gallery) {
 	t.Helper()
-	if err := cx.DB.SetEventTypes(plugin.Events); err != nil {
+	if err := cx.DB.SetEventTypes(plugins.Host().Events); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, cx.DB.Write, `DELETE FROM events`)
 }
 
-func takeEvents(t *testing.T, cx *library.Gallery) []string {
+func takeEvents(t *testing.T, cx *gallery.Gallery) []string {
 	t.Helper()
 	out, err := db.QueryStrings(cx.DB.Read, `SELECT type || ' ' || COALESCE(image_id, '-') || ' ' || COALESCE(source, '-') || ' ' || data FROM events
 		WHERE type != 'image.tags' OR json_extract(data, '$.category') != 'meta' ORDER BY seq`)
@@ -81,7 +82,7 @@ func sendFile(t *testing.T, srv *Server, target, bearer, name string, data []byt
 	return w
 }
 
-func shaOf(t *testing.T, cx *library.Gallery, id int64) string {
+func shaOf(t *testing.T, cx *gallery.Gallery, id int64) string {
 	t.Helper()
 	var sha string
 	if err := cx.DB.Read.QueryRow(`SELECT sha256 FROM images WHERE id = ?`, id).Scan(&sha); err != nil {
@@ -92,7 +93,7 @@ func shaOf(t *testing.T, cx *library.Gallery, id int64) string {
 
 func TestEvents_OfEachImageWriter(t *testing.T) {
 	srv, bearer := apiServer(t, nil)
-	cx := srv.active()
+	cx := srv.Active()
 	allEvents(t, cx)
 
 	mustCode(t, sendFile(t, srv, "/api/v1/images", bearer, "a.png", makePNGBytes(t, 12, 10, 1, 2, 3), map[string]string{"tags": `["sea"]`}), http.StatusCreated)
@@ -179,7 +180,7 @@ func TestEvents_OfEachImageWriter(t *testing.T) {
 
 func TestEvents_OfAFileRenamedUnderTheWatcher(t *testing.T) {
 	srv, _ := apiServer(t, func(c *config.Config) { c.Gallery.WatchEnabled = true })
-	cx := srv.active()
+	cx := srv.Active()
 	id := seedImage(t, srv, "a.png", 12, 10)
 	srv.StartWatchers()
 	allEvents(t, cx)
@@ -254,7 +255,7 @@ func TestEventsRoute_ReadsPastACursor(t *testing.T) {
 	srv := newTestServer(t)
 	one, two := keepEvents(t, srv)
 	seedImage(t, srv, "a.png", 12, 10)
-	mustExec(t, srv.db().Write, `DELETE FROM events`)
+	mustExec(t, srv.Db().Write, `DELETE FROM events`)
 	start := readEvents(t, srv, one, "gallery=default", http.StatusOK)
 	if start.LogID == "" || len(start.Events) != 0 {
 		t.Fatalf("an empty log = %+v", start)
@@ -341,7 +342,7 @@ func TestEventsRoute_AWaitHoldsNoLock(t *testing.T) {
 	if took := time.Since(started); took > time.Second {
 		t.Errorf("a switch took %s under a wait", took)
 	}
-	if srv.activeGallery() != "second" {
+	if srv.ActiveGallery() != "second" {
 		t.Fatal("the switch did not take")
 	}
 	for range 16 {
@@ -353,7 +354,7 @@ func TestEventsRoute_AWaitHoldsNoLock(t *testing.T) {
 		t.Errorf("a wait after the others ended = %d", code)
 	}
 
-	mustExec(t, srv.get("default").DB.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('x', '/x.png', 'png', 1)`)
+	mustExec(t, srv.Get("default").DB.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('x', '/x.png', 'png', 1)`)
 	select {
 	case code := <-answered:
 		if code != http.StatusOK {
@@ -369,9 +370,9 @@ func TestEventsRoute_AGapIsGone(t *testing.T) {
 	one, _ := keepEvents(t, srv)
 	seedImage(t, srv, "a.png", 12, 10)
 	seedImage(t, srv, "b.png", 13, 10)
-	cx := srv.active()
+	cx := srv.Active()
 	mustExec(t, cx.DB.Write, `UPDATE events SET at = unixepoch() - 8 * 86400 WHERE seq <= 3`)
-	srv.trimEvents(t.Context())
+	srv.TrimEvents(t.Context())
 	gone := readEvents(t, srv, one, "gallery=default&after=1", http.StatusGone)
 	if gone.Oldest != 3 {
 		t.Errorf("oldest = %d, want 3", gone.Oldest)
@@ -403,7 +404,7 @@ func TestEventsRoute_AGapIsGone(t *testing.T) {
 	_ = d.Close()
 
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
-	if err := srv.switchGallery("second"); err != nil {
+	if err := srv.SwitchGallery("second"); err != nil {
 		t.Fatal(err)
 	}
 	postForm(t, srv, "/settings/galleries/second/default", url.Values{})
@@ -414,8 +415,8 @@ func TestEventsRoute_AGapIsGone(t *testing.T) {
 	if after.LogID == page.LogID || after.LogID == "" {
 		t.Errorf("log_id after an import = %q, was %q", after.LogID, page.LogID)
 	}
-	fresh := srv.get("default")
-	if n := countRows(t, fresh.DB, "event_types_on"); n != len(plugin.Events) {
+	fresh := srv.Get("default")
+	if n := countRows(t, fresh.DB, "event_types_on"); n != len(plugins.Host().Events) {
 		t.Errorf("%d types on after the import, want all", n)
 	}
 	if n := countRows(t, fresh.DB, "events"); n != 0 {
@@ -430,7 +431,7 @@ func TestEventsRoute_AGalleryClosedDuringTheWaitIsGone(t *testing.T) {
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() { answered <- send(srv, "GET", "/api/v1/events?gallery=second&wait=30", one, nil) }()
 	time.Sleep(300 * time.Millisecond)
-	if _, err := srv.removeGallery("second", false); err != nil {
+	if _, err := srv.RemoveGallery("second", false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -446,42 +447,42 @@ func TestEventsRoute_AGalleryClosedDuringTheWaitIsGone(t *testing.T) {
 
 func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 	srv := newTestServer(t)
-	on := func(name string) int { return countRows(t, srv.get(name).DB, "event_types_on") }
+	on := func(name string) int { return countRows(t, srv.Get(name).DB, "event_types_on") }
 	if n := on("default"); n != 0 {
 		t.Errorf("%d types on by default", n)
 	}
 	keepEvents(t, srv)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
-	if err := srv.renameGallery("second", "third"); err != nil {
+	if err := srv.RenameGallery("second", "third"); err != nil {
 		t.Fatal(err)
 	}
-	if a, b := on("default"), on("third"); a != len(plugin.Events) || b != a {
-		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugin.Events))
+	if a, b := on("default"), on("third"); a != len(plugins.Host().Events) || b != a {
+		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugins.Host().Events))
 	}
 	today := time.Now().Format(time.DateOnly)
 	if got := srv.cfgSnapshot().API.EventsRead; got != today {
 		t.Errorf("events_read = %q, want %s", got, today)
 	}
 
-	before, err := os.ReadFile(srv.configPath)
+	before, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	marked := "# untouched\n" + string(before)
-	mustWriteFile(t, srv.configPath, []byte(marked), 0o644)
+	mustWriteFile(t, srv.ConfigPath, []byte(marked), 0o644)
 	one, _ := keepEvents(t, srv)
 	readEvents(t, srv, one, "gallery=default", http.StatusOK)
-	if got, _ := os.ReadFile(srv.configPath); string(got) != marked {
+	if got, _ := os.ReadFile(srv.ConfigPath); string(got) != marked {
 		t.Error("a second read the same day wrote the file again")
 	}
 
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.API.EventsRead = time.Now().AddDate(0, 0, -8).Format(time.DateOnly)
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	srv.syncEventTypes()
+	srv.SyncEventTypes()
 	if a, b := on("default"), on("third"); a != 0 || b != 0 {
 		t.Errorf("types on = %d and %d a week after the last read", a, b)
 	}
@@ -489,29 +490,29 @@ func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 
 func TestAPluginsReadLogsNoOtherType(t *testing.T) {
 	srv := newTestServer(t)
-	tok, secret := apitoken.New("upscale", []string{config.ScopeRead})
+	tok, secret := apitoken.New("upscale", []string{monwire.ScopeRead})
 	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
 	setTokens(srv, []apitoken.Token{tok})
 	readEvents(t, srv, "Bearer "+secret, "gallery=default", http.StatusOK)
-	if n := countRows(t, srv.db(), "event_types_on"); n != 0 || srv.cfgSnapshot().API.EventsRead != "" {
+	if n := countRows(t, srv.Db(), "event_types_on"); n != 0 || srv.cfgSnapshot().API.EventsRead != "" {
 		t.Errorf("a plugin's read turned %d types on, events_read %q", n, srv.cfgSnapshot().API.EventsRead)
 	}
 }
 
 func TestAPluginReadsTheTypesItWasApprovedForAlone(t *testing.T) {
 	srv := newTestServer(t)
-	if err := srv.withConfig(func(c *config.Config) error {
-		c.Plugins = []config.PluginConfig{{Name: "upscale", Contract: 2, Manifest: `{"contract":2,"grants":["read"],"events":["image.added"]}`}}
+	if err := srv.WithConfig(func(c *config.Config) error {
+		c.Plugins = []plugins.PluginConfig{{Name: "upscale", Contract: 2, Manifest: `{"contract":2,"grants":["read"],"events":["image.added"]}`}}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	tok, secret := apitoken.New("upscale (paired)", []string{config.ScopeRead})
+	tok, secret := apitoken.New("upscale (paired)", []string{monwire.ScopeRead})
 	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
-	old, oldSecret := apitoken.New("notes (paired)", []string{config.ScopeRead})
+	old, oldSecret := apitoken.New("notes (paired)", []string{monwire.ScopeRead})
 	old.Paired = "notes"
 	setTokens(srv, []apitoken.Token{tok, old})
-	srv.syncEventTypes()
+	srv.SyncEventTypes()
 	bearer := "Bearer " + secret
 
 	start := readEvents(t, srv, bearer, "gallery=default&limit=1", http.StatusOK)
@@ -526,14 +527,5 @@ func TestAPluginReadsTheTypesItWasApprovedForAlone(t *testing.T) {
 
 	for _, after := range []int64{0, start.Newest} {
 		readEvents(t, srv, "Bearer "+oldSecret, fmt.Sprintf("gallery=default&types=image.tags&after=%d", after), http.StatusGone)
-	}
-}
-
-func TestClientReadsLastAWeek(t *testing.T) {
-	now := time.Date(2026, 12, 19, 15, 0, 0, 0, time.Local)
-	for day, want := range map[string]bool{"": false, "2026-12-19": true, "2026-12-12": true, "2026-12-11": false, "bad": false} {
-		if got := clientReads(day, now); got != want {
-			t.Errorf("clientReads(%q) = %v", day, got)
-		}
 	}
 }

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 func readOverlayDoc(t *testing.T, dataPath, taggerName string) dispatchDoc {

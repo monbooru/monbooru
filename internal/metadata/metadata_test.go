@@ -14,8 +14,8 @@ import (
 	"testing"
 	"unicode/utf16"
 
+	"github.com/monbooru/monbooru/internal/core/search/keys"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/searchkw"
 )
 
 func TestParseA1111Parameters(t *testing.T) {
@@ -1492,7 +1492,7 @@ func TestParseComfyPromptChunk_SeedPastInt64(t *testing.T) {
 
 func TestEveryGeneratorIsAnAIFilterValue(t *testing.T) {
 	for _, p := range pngTextParsers {
-		if !slices.Contains(searchkw.Expansions["ai"], p.Source) {
+		if !slices.Contains(keys.Expansions["ai"], p.Source) {
 			t.Errorf("chunk %q fills source %q, which ai: does not offer", p.Key, p.Source)
 		}
 	}

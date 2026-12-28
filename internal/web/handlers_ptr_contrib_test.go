@@ -68,7 +68,7 @@ func pairContribServer(t *testing.T, srv *Server, stub *stubContribMonloader) {
 func seedContribImage(t *testing.T, srv *Server, sha, fileType string) int64 {
 	t.Helper()
 	var id int64
-	if err := srv.db().Write.QueryRow(
+	if err := srv.Db().Write.QueryRow(
 		`INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES (?, ?, ?, 10) RETURNING id`,
 		sha, "/g/"+sha+"."+fileType, fileType,
 	).Scan(&id); err != nil {
@@ -270,11 +270,11 @@ func TestContribPreviewCarriesImpliedContext(t *testing.T) {
 	stub := newStubContribMonloader(t)
 	srv := newTestServer(t)
 	imgID := seedContribImage(t, srv, strings.Repeat("a", 64), "png")
-	genID := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "blonde_hair", genID)
-	implied := mustTag(t, srv.tagSvc(), "hair", genID)
-	mustAddImply(t, srv.tagSvc(), tag.ID, implied.ID)
-	mustAddTag(t, srv.tagSvc(), imgID, tag.ID, false, nil)
+	genID := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "blonde_hair", genID)
+	implied := mustTag(t, srv.TagSvc(), "hair", genID)
+	mustAddImply(t, srv.TagSvc(), tag.ID, implied.ID)
+	mustAddTag(t, srv.TagSvc(), imgID, tag.ID, false, nil)
 	pairContribServer(t, srv, stub)
 
 	mustGetBody(t, srv, "/images/1/ptr-contrib-dialog")
@@ -288,8 +288,8 @@ func TestContribPreviewCarriesRatingAsContext(t *testing.T) {
 	stub := newStubContribMonloader(t)
 	srv := newTestServer(t)
 	imgID := seedContribImage(t, srv, strings.Repeat("a", 64), "png")
-	rating := mustTag(t, srv.tagSvc(), "explicit", srv.tagSvc().RatingCategoryID())
-	mustAddTag(t, srv.tagSvc(), imgID, rating.ID, false, nil)
+	rating := mustTag(t, srv.TagSvc(), "explicit", srv.TagSvc().RatingCategoryID())
+	mustAddTag(t, srv.TagSvc(), imgID, rating.ID, false, nil)
 	pairContribServer(t, srv, stub)
 
 	mustGetBody(t, srv, "/images/1/ptr-contrib-dialog")
@@ -304,19 +304,19 @@ func TestContribPanelFoldsAliasedPTRTags(t *testing.T) {
 	srv := newTestServer(t)
 	imgID := seedContribImage(t, srv, strings.Repeat("a", 64), "png")
 	pairContribServer(t, srv, stub)
-	charID, _, ok := srv.tagSvc().ParseForm("character:x")
+	charID, _, ok := srv.TagSvc().ParseForm("character:x")
 	if !ok {
 		t.Fatal("no character category")
 	}
-	tag := mustTag(t, srv.tagSvc(), "samus_aran_(metroid)", charID)
-	mustAddTag(t, srv.tagSvc(), imgID, tag.ID, false, nil)
+	tag := mustTag(t, srv.TagSvc(), "samus_aran_(metroid)", charID)
+	mustAddTag(t, srv.TagSvc(), imgID, tag.ID, false, nil)
 
 	_, body := getBody(t, srv, "/images/1/ptr-contrib-panel")
 	if !strings.Contains(body, "is new to the Public Tag Repository") || !strings.Contains(body, `>2</span> tags this image does not carry`) {
 		t.Fatalf("panel = %q", body)
 	}
 
-	if _, err := srv.tagSvc().CreateAliasFrom("samus_aran", charID, tag.ID, "ptr"); err != nil {
+	if _, err := srv.TagSvc().CreateAliasFrom("samus_aran", charID, tag.ID, "ptr"); err != nil {
 		t.Fatal(err)
 	}
 	_, body = getBody(t, srv, "/images/1/ptr-contrib-panel")
@@ -335,9 +335,9 @@ func TestContribPanelUnattributedSkipsTagsThePTRFilesUnderAnotherSpelling(t *tes
 	srv := newTestServer(t)
 	imgID := seedContribImage(t, srv, strings.Repeat("a", 64), "png")
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	generalID, _, _ := srv.tagSvc().ParseForm("x")
+	generalID, _, _ := srv.TagSvc().ParseForm("x")
 	for _, name := range []string{"1girl", "blonde_hair"} {
-		mustAddTag(t, srv.tagSvc(), imgID, mustTag(t, srv.tagSvc(), name, generalID).ID, false, nil)
+		mustAddTag(t, srv.TagSvc(), imgID, mustTag(t, srv.TagSvc(), name, generalID).ID, false, nil)
 	}
 
 	_, body := getBody(t, srv, "/images/1/ptr-contrib-panel")
@@ -353,13 +353,13 @@ func TestContribPreviewSubmitsThePTRSpelling(t *testing.T) {
 	srv := newTestServer(t)
 	imgID := seedContribImage(t, srv, strings.Repeat("a", 64), "png")
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	charID, _, ok := srv.tagSvc().ParseForm("character:x")
+	charID, _, ok := srv.TagSvc().ParseForm("character:x")
 	if !ok {
 		t.Fatal("no character category")
 	}
-	tag := mustTag(t, srv.tagSvc(), "samus_aran_(metroid)", charID)
-	mustAddTag(t, srv.tagSvc(), imgID, tag.ID, false, nil)
-	if _, err := srv.tagSvc().CreateAliasFrom("samus_aran", charID, tag.ID, "ptr"); err != nil {
+	tag := mustTag(t, srv.TagSvc(), "samus_aran_(metroid)", charID)
+	mustAddTag(t, srv.TagSvc(), imgID, tag.ID, false, nil)
+	if _, err := srv.TagSvc().CreateAliasFrom("samus_aran", charID, tag.ID, "ptr"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -573,14 +573,14 @@ func newStubPairMonloader(t *testing.T, direction string) *stubPairMonloader {
 
 func seedContribTag(t *testing.T, srv *Server) (tagID int64) {
 	t.Helper()
-	genID := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "blonde_hair", genID)
-	mustCreateAlias(t, srv.tagSvc(), "blond_hair", genID, tag.ID)
-	implied := mustTag(t, srv.tagSvc(), "hair", genID)
-	mustAddImply(t, srv.tagSvc(), tag.ID, implied.ID)
+	genID := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "blonde_hair", genID)
+	mustCreateAlias(t, srv.TagSvc(), "blond_hair", genID, tag.ID)
+	implied := mustTag(t, srv.TagSvc(), "hair", genID)
+	mustAddImply(t, srv.TagSvc(), tag.ID, implied.ID)
 
 	for _, name := range []string{"yellow_hair", "golden_hair", "long_hair", "dirty_blonde"} {
-		mustTag(t, srv.tagSvc(), name, genID)
+		mustTag(t, srv.TagSvc(), name, genID)
 	}
 	return tag.ID
 }
@@ -620,10 +620,10 @@ func TestTagContribRows_PreviewsRunInParallel(t *testing.T) {
 	})
 	srv := newTestServer(t)
 	pairContribServer(t, srv, base)
-	genID := srv.active().GeneralCategoryID
-	hub := mustTag(t, srv.tagSvc(), "hub_tag", genID)
+	genID := srv.Active().GeneralCategoryID
+	hub := mustTag(t, srv.TagSvc(), "hub_tag", genID)
 	for i := range 20 {
-		mustCreateAlias(t, srv.tagSvc(), fmt.Sprintf("hub_alias_%d", i), genID, hub.ID)
+		mustCreateAlias(t, srv.TagSvc(), fmt.Sprintf("hub_alias_%d", i), genID, hub.ID)
 	}
 
 	if code, body := getBody(t, srv, "/tags/"+strconv.FormatInt(hub.ID, 10)+"/ptr-contrib-panel"); code != 200 {
@@ -675,11 +675,11 @@ func TestTagContribPanelKnownThroughAlias(t *testing.T) {
 	srv, tagID := contribTagServer(t, stub.stubContribMonloader)
 	stub.graph = `{"results":{"blonde_hair":{"known":false},"blond_hair":{"known":true,"ideal":"blond_hair","aliases":["yellow_hair"],"implications":["long_hair"]}}}`
 
-	golden, err := srv.tagSvc().FindTag("golden_hair", srv.active().GeneralCategoryID)
+	golden, err := srv.TagSvc().FindTag("golden_hair", srv.Active().GeneralCategoryID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustCreateAlias(t, srv.tagSvc(), "yellow_hair", srv.active().GeneralCategoryID, golden.ID)
+	mustCreateAlias(t, srv.TagSvc(), "yellow_hair", srv.Active().GeneralCategoryID, golden.ID)
 
 	code, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tagID, 10)+"/ptr-contrib-panel")
 	if code != 200 || !strings.Contains(body, `known to the Public Tag Repository as <span class="ptr-known-as">blond_hair</span>, an alias here.`) {
@@ -691,8 +691,8 @@ func TestTagContribPanelKnownThroughAlias(t *testing.T) {
 	}
 	wantIn(t, body, `class="ptr-count" title="yellow_hair -&gt; blond_hair"`)
 
-	longHair := mustTag(t, srv.tagSvc(), "long_hair", srv.active().GeneralCategoryID)
-	mustAddImply(t, srv.tagSvc(), tagID, longHair.ID)
+	longHair := mustTag(t, srv.TagSvc(), "long_hair", srv.Active().GeneralCategoryID)
+	mustAddImply(t, srv.TagSvc(), tagID, longHair.ID)
 	_, body = getBody(t, srv, "/tags/"+strconv.FormatInt(tagID, 10)+"/ptr-contrib-panel")
 	if !strings.Contains(body, `>1</span> of this tag's relations is new`) || !strings.Contains(body, `title="blonde_hair =&gt; hair"`) {
 		t.Errorf("cluster-held relations still read as new: %q", body)
@@ -711,9 +711,9 @@ func TestTagContribPanelSkipsLocallyDeclaredIdeal(t *testing.T) {
 	stub := newStubPairMonloader(t, "petition")
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	genID := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "1girl", genID)
-	mustCreateAlias(t, srv.tagSvc(), "1_female", genID, tag.ID)
+	genID := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "1girl", genID)
+	mustCreateAlias(t, srv.TagSvc(), "1_female", genID, tag.ID)
 	stub.graph = `{"results":{"1girl":{"known":true,"ideal":"1_female","aliases":["1_female"]}}}`
 
 	code, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
@@ -727,9 +727,9 @@ func TestTagContribPanelIdealIsAnotherTagHere(t *testing.T) {
 	stub := newStubPairMonloader(t, "petition")
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	genID := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "1girl", genID)
-	mustTag(t, srv.tagSvc(), "1_female", genID)
+	genID := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "1girl", genID)
+	mustTag(t, srv.TagSvc(), "1_female", genID)
 	stub.graph = `{"results":{"1girl":{"known":true,"ideal":"1_female"}}}`
 
 	code, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
@@ -744,10 +744,10 @@ func TestTagContribPanelSkipsImplicationAliasedHere(t *testing.T) {
 	stub := newStubPairMonloader(t, "petition")
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	genID := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "blonde_hair", genID)
-	hair := mustTag(t, srv.tagSvc(), "hair", genID)
-	mustCreateAlias(t, srv.tagSvc(), "long_hair", genID, hair.ID)
+	genID := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "blonde_hair", genID)
+	hair := mustTag(t, srv.TagSvc(), "hair", genID)
+	mustCreateAlias(t, srv.TagSvc(), "long_hair", genID, hair.ID)
 	stub.graph = `{"results":{"blonde_hair":{"known":true,"ideal":"blonde_hair","implications":["long_hair"]}}}`
 
 	_, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
@@ -759,18 +759,18 @@ func TestTagContribPanelPullGating(t *testing.T) {
 	stub := newStubPairMonloader(t, "covered")
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	genID := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "1girl", genID)
+	genID := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "1girl", genID)
 	stub.graph = `{"results":{"1girl":{"known":true,"ideal":"1_female","aliases":["1girls"],"implied_by":["sole_female"]}}}`
 
 	_, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
 	wantIn(t, body, "Pull aliases and implications")
 	wantNotIn(t, body, "nothing new to contribute")
 
-	mustCreateAlias(t, srv.tagSvc(), "1girls", genID, tag.ID)
-	mustCreateAlias(t, srv.tagSvc(), "1_female", genID, tag.ID)
-	parent := mustTag(t, srv.tagSvc(), "sole_female", genID)
-	mustAddImply(t, srv.tagSvc(), parent.ID, tag.ID)
+	mustCreateAlias(t, srv.TagSvc(), "1girls", genID, tag.ID)
+	mustCreateAlias(t, srv.TagSvc(), "1_female", genID, tag.ID)
+	parent := mustTag(t, srv.TagSvc(), "sole_female", genID)
+	mustAddImply(t, srv.TagSvc(), parent.ID, tag.ID)
 	_, body = getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
 	wantNotIn(t, body, "Pull aliases and implications")
 	wantIn(t, body, "nothing new to contribute")
@@ -781,7 +781,7 @@ func TestTagContribPanelPullWaitsForTheSync(t *testing.T) {
 	stub.statusBody = `{"enabled":true,"state":"syncing","contrib":{"account":true,"banned":false}}`
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	tag := mustTag(t, srv.tagSvc(), "1girl", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.TagSvc(), "1girl", srv.Active().GeneralCategoryID)
 	stub.graph = `{"results":{"1girl":{"known":true,"ideal":"1_female","aliases":["1girls"],"implied_by":["sole_female"]}}}`
 
 	_, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
@@ -794,10 +794,10 @@ func TestTagContribPanelPullSkipsAliasedRelation(t *testing.T) {
 	stub := newStubPairMonloader(t, "covered")
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	genID := srv.active().GeneralCategoryID
-	solo := mustTag(t, srv.tagSvc(), "solo", genID)
-	futanari := mustTag(t, srv.tagSvc(), "futanari", genID)
-	mustCreateAlias(t, srv.tagSvc(), "solo_futanari", genID, futanari.ID)
+	genID := srv.Active().GeneralCategoryID
+	solo := mustTag(t, srv.TagSvc(), "solo", genID)
+	futanari := mustTag(t, srv.TagSvc(), "futanari", genID)
+	mustCreateAlias(t, srv.TagSvc(), "solo_futanari", genID, futanari.ID)
 	stub.graph = `{"results":{"solo":{"known":true,"ideal":"solo","implied_by":["solo_futanari"]}}}`
 
 	_, body := getBody(t, srv, "/tags/"+strconv.FormatInt(solo.ID, 10)+"/ptr-contrib-panel")
@@ -844,11 +844,11 @@ func TestTagContribDialogOffersNoPetitionForADeclaredImpliedBy(t *testing.T) {
 	stub := newStubPairMonloader(t, "petition")
 	srv, tagID := contribTagServer(t, stub.stubContribMonloader)
 	stub.graph = `{"results":{"blonde_hair":{"known":true,"ideal":"blonde_hair","implied_by":["dirty_blonde"]}}}`
-	dirty, err := srv.tagSvc().FindTag("dirty_blonde", srv.active().GeneralCategoryID)
+	dirty, err := srv.TagSvc().FindTag("dirty_blonde", srv.Active().GeneralCategoryID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustAddImply(t, srv.tagSvc(), dirty.ID, tagID)
+	mustAddImply(t, srv.TagSvc(), dirty.ID, tagID)
 
 	_, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tagID, 10)+"/ptr-contrib-dialog")
 	wantNotIn(t, body, `name="pair_petition" value="parent dirty_blonde blonde_hair"`)
@@ -867,10 +867,10 @@ func TestTagContribDialogFoldsCoveredImplication(t *testing.T) {
 	stub := newStubPairMonloader(t, "suggest")
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	genID := srv.active().GeneralCategoryID
-	hair := mustTag(t, srv.tagSvc(), "hair", genID)
-	beard := mustTag(t, srv.tagSvc(), "beard", genID)
-	mustAddImply(t, srv.tagSvc(), beard.ID, hair.ID)
+	genID := srv.Active().GeneralCategoryID
+	hair := mustTag(t, srv.TagSvc(), "hair", genID)
+	beard := mustTag(t, srv.TagSvc(), "beard", genID)
+	mustAddImply(t, srv.TagSvc(), beard.ID, hair.ID)
 
 	stub.directions = map[string]string{"beard=>hair": "covered"}
 
@@ -1058,10 +1058,10 @@ func TestTagContribPanelPullTracksNormalizedAndInvalidNames(t *testing.T) {
 	stub := newStubPairMonloader(t, "covered")
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	genID := srv.active().GeneralCategoryID
-	tag := mustTag(t, srv.tagSvc(), "short_hair", genID)
-	parent := mustTag(t, srv.tagSvc(), "very_short_hair", genID)
-	mustAddImply(t, srv.tagSvc(), parent.ID, tag.ID)
+	genID := srv.Active().GeneralCategoryID
+	tag := mustTag(t, srv.TagSvc(), "short_hair", genID)
+	parent := mustTag(t, srv.TagSvc(), "very_short_hair", genID)
+	mustAddImply(t, srv.TagSvc(), parent.ID, tag.ID)
 
 	stub.graph = `{"results":{"short_hair":{"known":true,"ideal":"short_hair","implied_by":["short*hair","very_short_hair\u200b"]}}}`
 
@@ -1081,7 +1081,7 @@ func TestTagPTRLookupSearchSeedsFromTheTag(t *testing.T) {
 	}
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	tag := mustTag(t, srv.tagSvc(), "blonde_hair_(long)", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.TagSvc(), "blonde_hair_(long)", srv.Active().GeneralCategoryID)
 	path := "/tags/" + strconv.FormatInt(tag.ID, 10) + "/ptr-lookup-search"
 
 	code, body := getBody(t, srv, path)
@@ -1117,7 +1117,7 @@ func TestTagPTRLookupSearchSubstringAndRefusals(t *testing.T) {
 	}
 	srv := newTestServer(t)
 	pairContribServer(t, srv, stub.stubContribMonloader)
-	tag := mustTag(t, srv.tagSvc(), "blonde_hair", srv.active().GeneralCategoryID)
+	tag := mustTag(t, srv.TagSvc(), "blonde_hair", srv.Active().GeneralCategoryID)
 	path := "/tags/" + strconv.FormatInt(tag.ID, 10) + "/ptr-lookup-search"
 
 	_, body := getBody(t, srv, path+"?q=blonde_hair&anywhere=1")
@@ -1130,7 +1130,7 @@ func TestTagPTRLookupSearchSubstringAndRefusals(t *testing.T) {
 	stub2 := newStubPairMonloader(t, "suggest")
 	stub2.noSearch = true
 	pairContribServer(t, srv2, stub2.stubContribMonloader)
-	tag2 := mustTag(t, srv2.tagSvc(), "blonde_hair", srv2.active().GeneralCategoryID)
+	tag2 := mustTag(t, srv2.TagSvc(), "blonde_hair", srv2.Active().GeneralCategoryID)
 
 	code, old := getBody(t, srv2, "/tags/"+strconv.FormatInt(tag2.ID, 10)+"/ptr-lookup-search")
 	if code != 200 || strings.Contains(old, "suggest-item") || strings.Contains(old, "ptr-lookup-note") {

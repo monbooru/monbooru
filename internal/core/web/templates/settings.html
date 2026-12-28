@@ -1,0 +1,988 @@
+{{define "maintenance_row"}}
+        <tr>
+          <td><strong{{if .Accent}} class="{{.Accent}}"{{end}}>{{.Title}}</strong>{{if .Mark}}<span class="status-badge status-faint">{{.Mark}}</span>{{end}} <span class="field-hint">{{.Desc}}{{with .View}} (<a href="{{.}}">view</a>){{end}}</span></td>
+          <td>
+            {{if .Dialog}}
+            <button type="button" class="btn-sm" onclick="openMaintenanceDialog({{.Dialog}})">{{.Verb}}</button>
+            {{else}}
+            <form hx-post="{{.URL}}" hx-target="#action-flash" hx-swap="innerHTML"
+                  {{if .JobKick}}hx-on::after-request="if(event.detail.successful){refreshJobStatus()}"
+                  {{end}}{{if .Confirm}}hx-confirm="{{.Confirm}}"
+                  {{if .ConfirmDanger}}data-confirm-danger="{{.ConfirmDanger}}"
+                  {{else if not .Danger}}data-confirm-note="{{with .ConfirmNote}}{{.}}{{end}}"
+                  {{end}}data-confirm-ok="{{.ConfirmOK}}"
+                  {{end}}style="display:inline">
+              <button type="submit" class="{{if .Danger}}btn-danger {{end}}btn-sm{{if .Accent}} {{.Accent}}{{end}}"{{if .MlGated}} data-peer-title=""{{end}}{{if .Disabled}} disabled title="{{.DisabledReason}}"{{end}}>{{.Verb}}</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+{{end}}
+{{define "slot/settings_top"}}  {{template "webui/action_flash" .Flash}}
+{{end}}
+{{define "settings/general"}}{{$cfg  := .Config}}
+  <section id="general" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "General"}}
+    <form hx-post="/settings/general" hx-target="#action-flash" hx-swap="innerHTML">
+      <div class="settings-grid">
+        {{$sizeHint := "Larger files are skipped."}}{{if eq $cfg.Gallery.MaxFileSizeMB 0}}{{$sizeHint = "0 = no limit."}}{{end}}
+        {{template "shell/range_field" dict "Name" "max_file_size_mb" "Label" "Max file size (MB)" "Min" 1 "Max" 5120 "Step" 1 "Value" $cfg.Gallery.MaxFileSizeMB "Ticks" (list 512 1024 2048 3072 4096 5120) "Hint" $sizeHint "Pinned" ($cfg.EnvPinned "gallery.max_file_size_mb")}}
+        {{template "shell/range_field" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
+        <div class="field">
+          <div class="field-title">
+            <label>Ignored files and folders</label>
+            <button type="button" class="btn-link-accent" id="ignore-edit" onclick="openIgnoreDialog()">[edit]</button>
+          </div>
+          {{template "partials/ignore_list.html" (dict "Ignore" $cfg.Gallery.Ignore)}}
+        </div>
+        <div class="field">
+          <label>Thumbnails</label>
+          <div class="radio-row">
+            <label><input type="radio" name="thumbnail_fit" value="square" {{if ne $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Square (cropped)</label>
+            <label><input type="radio" name="thumbnail_fit" value="natural" {{if eq $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Real aspect ratio</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>
+            {{$pin := $cfg.EnvPinned "gallery.watch_enabled"}}
+            <input type="checkbox" name="watch_enabled" {{if $cfg.Gallery.WatchEnabled}}checked{{end}}{{if $pin}} disabled{{end}}>
+            Watch gallery for new files automatically
+          </label>
+          <span class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Takes effect after a restart.{{end}}</span>
+        </div>
+{{template "slot/general_fields" .}}
+        <div class="field">
+          <label>Where received files go</label>
+          <span class="field-hint">Uploads, and files sent {{template "slot/general_senders" .}}through the API.</span>
+          {{template "partials/name_tokens.html" (dict "Targets" "default-upload-folder-input default_upload_name" "Received" true)}}
+          <div class="dest-row">
+            <div class="dest-part">
+              {{template "webui/folder_picker" .UploadFolder}}
+            </div>
+            <span class="dest-sep" aria-hidden="true">/</span>
+            <div class="dest-part">
+              <label for="default_upload_name">name</label>
+              <input type="text" name="default_upload_name" id="default_upload_name" value="{{$cfg.Gallery.DefaultUploadName}}" placeholder="(the sender's name)">
+            </div>
+          </div>
+          <div class="dest-hints">
+            <span class="field-hint">Blank = the gallery root.</span>
+            <span class="field-hint">Blank = the sender's name.</span>
+          </div>
+          <div id="upload-dest-preview"
+               hx-get="/internal/name/preview"
+               hx-trigger="input delay:200ms from:#default-upload-folder-input, change from:#default-upload-folder-input, input delay:200ms from:#default_upload_name"
+               hx-target="this"
+               hx-vals='js:{scope: "upload", folder: document.getElementById("default-upload-folder-input").value, name: document.getElementById("default_upload_name").value}'></div>
+        </div>
+        <div class="field">
+          <label>
+            <input type="checkbox" name="rename_on_ingest" {{if $cfg.Gallery.RenameOnIngest}}checked{{end}}>
+            Apply to files found on disk too
+          </label>
+          <span class="field-hint">Also file new images that appear in the gallery folder (sync or watcher).</span>
+        </div>
+      </div>
+      <div class="settings-actions"><button type="submit">Save</button></div>
+    </form>
+  </section>
+
+  <dialog id="ignore-dialog">
+    <form id="ignore-form" hx-post="/settings/general/ignore" hx-target="#flash-ignore" hx-swap="innerHTML"
+          hx-on::after-request="onIgnoreSaved()">
+      <p class="dlg-title">Ignored files and folders{{template "webui/dialog_x"}}</p>
+      <textarea name="ignore" id="ignore" rows="12" spellcheck="false" aria-label="Ignored files and folders"></textarea>
+      <ul class="ignore-rules">
+        <li>One name or path per line.</li>
+        <li>A name is left out wherever it appears.</li>
+        <li>A path with / counts from each gallery's root.</li>
+        <li>* and ? are wildcards; case does not matter.</li>
+        <li>A sync applies it at once, the watcher after a restart.</li>
+      </ul>
+      <div id="flash-ignore"></div>
+      {{template "webui/dialog_actions" dict "ID" "ignore-dialog" "Submit" "Save"}}
+    </form>
+  </dialog>
+  <script>
+  function openIgnoreDialog() {
+    var field = document.getElementById('ignore');
+    var list = document.querySelector('#ignore-list span[title]');
+    var lines = list ? list.title.split('\n') : [];
+    field.value = lines.join('\n');
+    field.rows = Math.min(Math.max(lines.length + 1, 6), 20);
+    clearSlots('flash-ignore');
+    document.getElementById('ignore-dialog').showModal();
+    field.focus();
+    field.setSelectionRange(0, 0);
+    field.scrollTop = 0;
+  }
+  function onIgnoreSaved() {
+    var flash = document.getElementById('flash-ignore');
+    if (flash && flash.querySelector('.flash-ok')) {
+      showActionFlash(flash.innerHTML);
+      flash.innerHTML = '';
+      document.getElementById('ignore-dialog').close();
+    }
+  }
+  </script>
+{{end}}
+{{define "settings/galleries"}}{{$cfg  := .Config}}{{$galleries := .Galleries}}{{$active := .ActiveGallery}}
+  <section id="galleries" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Galleries"}}
+    <div class="table-scroll">
+    <table class="gallery-table stack-table">
+      <thead>
+        <tr>
+          <th>Name</th><th>Gallery path</th><th>Status</th><th>Content</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range $galleries}}
+        <tr>
+          <td class="stack-head"><strong>{{.Name}}</strong></td>
+          <td class="gallery-path-cell" data-label="Gallery path"><code>{{.GalleryPath}}</code>{{range .LeavesOut}}<span class="gallery-leaves">leaves out {{.}}</span>{{end}}</td>
+          <td class="gallery-status-cell" data-label="Status">
+            {{- if eq .Name $active}}<span class="status-badge status-ok">active</span>{{end}}
+            {{- if eq .Name $cfg.DefaultGallery}}<span class="status-badge status-ok">default</span>{{end -}}
+          </td>
+          <td class="gallery-info" data-label="Content"><span>{{.Images}} img{{if .Images}} · {{.Tags}} tags{{end}}</span></td>
+          <td>
+            <div class="gallery-actions">
+            {{if ne .Name $active}}
+            <form hx-post="/internal/gallery/switch" hx-target="#action-flash" hx-swap="innerHTML" data-reloads>
+              <input type="hidden" name="name" value="{{.Name}}">
+              <button type="submit" class="btn-sm">Switch</button>
+            </form>
+            {{else}}
+            <button class="btn-sm gallery-action-spacer" tabindex="-1" aria-hidden="true">Switch</button>
+            {{end}}
+            {{if ne .Name $cfg.DefaultGallery}}
+            <form hx-post="/settings/galleries/{{.Name}}/default" hx-target="#action-flash" hx-swap="innerHTML">
+              <button type="submit" class="btn-sm btn-success">Set default</button>
+            </form>
+            {{else}}
+            <button class="btn-sm gallery-action-spacer" tabindex="-1" aria-hidden="true">Set default</button>
+            {{end}}
+            <button class="btn-sm btn-gallery-rename" data-name="{{.Name}}">Rename</button>
+            <button class="btn-sm btn-gallery-export" data-name="{{.Name}}">Export</button>
+            <button class="btn-sm btn-danger btn-gallery-import"
+                    data-name="{{.Name}}"
+                    data-can-replace="{{if or (eq .Name $active) (eq .Name $cfg.DefaultGallery)}}false{{else}}true{{end}}">Import</button>
+            {{if and (ne .Name $active) (ne .Name $cfg.DefaultGallery) (gt (len $galleries) 1)}}
+            <button class="btn-sm btn-danger btn-gallery-delete" data-name="{{.Name}}" data-keeps="{{range $i, $k := .LeavesOut}}{{if $i}}, {{end}}{{$k}}{{end}}">Delete</button>
+            {{else}}
+            <button class="btn-sm btn-danger" disabled title="{{if le (len $galleries) 1}}The last gallery cannot be deleted{{else if eq .Name $active}}Switch to another gallery first{{else}}Set another gallery as the default first{{end}}">Delete</button>
+            {{end}}
+            </div>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    </div>
+    <div class="settings-actions">
+      <button type="button" id="add-gallery-btn"
+              onclick="openAddGalleryDialog()">Add gallery</button>
+    </div>
+  </section>
+
+  <dialog id="gallery-add-dialog">
+    <form hx-post="/settings/galleries" hx-target="#flash-gallery-add" hx-swap="innerHTML" data-reloads
+          hx-encoding="multipart/form-data" class="add-gallery-form"
+          data-free="{{.DataFree}}"
+          hx-on::before-request="if (importFits(this, event, 'import_file', 'flash-gallery-add')) setAddGalleryBusy(this, true)"
+          hx-on:htmx:xhr:progress="showImportProgress(this, event)"
+          hx-on::after-request="onAddGalleryResponse(this, event)">
+      <p class="dlg-title">Add a new gallery{{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <label>Name</label>
+        <input type="text" name="name" required pattern="[A-Za-z0-9_\-]+"
+               title="Letters, digits, underscore, dash"
+               placeholder="letters / digits / _ / -">
+      </div>
+      <div class="field">
+        <label>Gallery path</label>
+        <div class="path-row">
+          <input type="text" name="gallery_path" id="gallery-add-path" required>
+          {{if .Settings.DesktopProfile}}
+          <button type="button" class="btn-sm dir-picker-open" data-into="gallery-add-path"
+                  hx-get="/internal/browse?into=gallery-add-path" hx-vals='js:{path: document.getElementById("gallery-add-path").value}' hx-target="#dir-picker-body">Browse</button>
+          {{end}}
+        </div>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" id="gallery-add-import-toggle" onchange="syncImportToggle()"> Import an existing gallery</label>
+      </div>
+      <div class="field" id="gallery-add-import-row" hidden>
+        <label>Import file (.db / .json / .zip)</label>
+        <input type="file" name="import_file" accept=".db,.sqlite,.json,.zip" onchange="dropServerFile(this.form)">
+      </div>
+      <div class="field" data-import-files hidden></div>
+      <p class="field-hint" data-import-progress hidden></p>
+      <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
+      <div id="flash-gallery-add"></div>
+      {{template "webui/dialog_actions" dict "ID" "gallery-add-dialog" "Submit" "Add"}}
+    </form>
+  </dialog>
+  <script>
+  function openAddGalleryDialog() {
+    var dlg = document.getElementById('gallery-add-dialog');
+    var form = dlg.querySelector('form');
+    form.reset();
+    setAddGalleryBusy(form, false);
+    clearSlots('flash-gallery-add');
+    syncImportToggle();
+    loadImportFiles(form);
+    dlg.showModal();
+  }
+  function syncImportToggle() {
+    var toggle = document.getElementById('gallery-add-import-toggle');
+    var row = document.getElementById('gallery-add-import-row');
+    if (!toggle || !row) return;
+    var file = row.querySelector('input[type=file]');
+    row.hidden = !toggle.checked;
+    file.disabled = !toggle.checked;
+    if (!toggle.checked) file.value = '';
+    var slot = toggle.form.querySelector('[data-import-files]');
+    slot.hidden = !toggle.checked;
+    if (!toggle.checked) dropServerFile(toggle.form);
+  }
+  function setAddGalleryBusy(form, busy) {
+    startImportProgress(form, busy && (form.elements.import_file.files.length > 0 || serverFile(form) !== ''));
+    var submit = form.querySelector('button[type=submit]');
+    if (!submit) return;
+    submit.disabled = busy;
+    submit.textContent = busy ? 'Adding…' : 'Add';
+  }
+  function onAddGalleryResponse(form, e) {
+    if (e.target !== form) return;
+    setAddGalleryBusy(form, false);
+    explainImportFailure('flash-gallery-add', e);
+    reloadWithGalleryFlash('flash-gallery-add', 'gallery-add-dialog', '.flash-ok');
+  }
+  </script>
+
+  <dialog id="gallery-rename-dialog">
+    <form id="gallery-rename-form" hx-post="" hx-target="#flash-gallery-rename" hx-swap="innerHTML" data-reloads
+          hx-on::after-request="onRenameGalleryResponse()">
+      <p class="dlg-title">Rename <strong id="gallery-rename-src"></strong>{{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <label>New name</label>
+        <input type="text" name="new_name" id="gallery-rename-input" required pattern="[A-Za-z0-9_\-]+" autocomplete="off"
+               title="Letters, digits, underscore, dash"
+               placeholder="letters / digits / _ / -">
+      </div>
+      <div id="flash-gallery-rename"></div>
+      {{template "webui/dialog_actions" dict "ID" "gallery-rename-dialog" "Submit" "Rename"}}
+    </form>
+  </dialog>
+
+  <dialog id="gallery-delete-dialog">
+    <form id="gallery-delete-form" hx-post="" hx-target="#flash-gallery-delete" hx-swap="innerHTML" data-reloads
+          hx-on::after-request="onDeleteGalleryResponse()">
+      <p class="dlg-title">Delete gallery <strong id="gallery-delete-src"></strong>?{{template "webui/dialog_x"}}</p>
+      <p class="confirm-dialog-danger">The database and thumbnails will be erased.</p>
+      <div class="field">
+        <label><input type="checkbox" name="remove_folder"> Also delete the gallery folder and everything in it</label>
+        <span class="field-hint" id="gallery-delete-keeps"></span>
+      </div>
+      <div class="field">
+        <label>Type the gallery name to confirm</label>
+        <input type="text" name="confirm_name" id="gallery-delete-confirm" required autocomplete="off">
+      </div>
+      <div id="flash-gallery-delete"></div>
+      {{template "webui/dialog_actions" dict "ID" "gallery-delete-dialog" "Submit" "Delete" "Class" "btn-danger"}}
+    </form>
+  </dialog>
+
+  <dialog id="gallery-export-dialog">
+    <form id="gallery-export-form" method="get" action=""
+          onsubmit="setTimeout(function(){document.getElementById('gallery-export-dialog').close()}, 100)">
+      <p class="dlg-title">Export gallery <strong id="gallery-export-src"></strong>{{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <label><input type="radio" name="format" value="db" checked> Database (.db): SQLite snapshot, {{.Frame.App}} format</label>
+      </div>
+      <div class="field">
+        <label><input type="radio" name="format" value="json"> JSON (.json): human-readable dump, {{.Frame.App}} format</label>
+      </div>
+      <div class="field">
+        <label><input type="radio" name="format" value="light"> Light (.json): images and their tags only, missing images left out</label>
+      </div>
+      <div class="field">
+        <label><input type="checkbox" name="with_images" value="true" id="gallery-export-with-images"> Include image files (bundled in a .zip)</label>
+      </div>
+      {{template "webui/dialog_actions" dict "ID" "gallery-export-dialog" "Submit" "Download"}}
+    </form>
+  </dialog>
+
+  <dialog id="gallery-import-dialog">
+    <form id="gallery-import-form" hx-post="" hx-target="#flash-gallery-import" hx-swap="innerHTML" data-reloads
+          hx-encoding="multipart/form-data"
+          data-free="{{.DataFree}}"
+          hx-on::before-request="if (importFits(this, event, 'file', 'flash-gallery-import')) setImportBusy(this, true)"
+          hx-on:htmx:xhr:progress="showImportProgress(this, event)"
+          hx-on::after-request="onImportResponse(this, event)">
+      <p class="dlg-title">Import into gallery <strong id="gallery-import-src"></strong>{{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <label><input type="radio" name="mode" value="merge" checked onchange="syncImportModeFields()"> Merge: add tags from the uploaded file, and images too when it carries their files (.zip)</label>
+      </div>
+      <div class="field">
+        <label><input type="radio" name="mode" value="replace" onchange="syncImportModeFields()"> Replace: wipe this gallery and restore from the uploaded file</label>
+      </div>
+      <p id="gallery-import-danger" class="confirm-dialog-danger">The current database is replaced. With a .zip that has images, the gallery folder too.</p>
+      <div class="field" id="gallery-import-confirm-row">
+        <label>Type the gallery name to confirm</label>
+        <input type="text" name="confirm_name" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>File (.db, .json, or .zip)</label>
+        <input type="file" name="file" accept=".db,.sqlite,.json,.zip" required onchange="dropServerFile(this.form)">
+      </div>
+      <div class="field" data-import-files></div>
+      <p class="field-hint" data-import-progress hidden></p>
+      <div class="meter" data-import-meter hidden><div class="meter-fill"></div></div>
+      <div id="flash-gallery-import"></div>
+      {{template "webui/dialog_actions" dict "ID" "gallery-import-dialog" "Submit" "Import" "Class" "btn-danger"}}
+    </form>
+  </dialog>
+
+  <script>
+  function openGalleryRename(btn) {
+    openNameDialog({src: 'gallery-rename-src', err: 'flash-gallery-rename', input: 'gallery-rename-input',
+                    form: 'gallery-rename-form', dialog: 'gallery-rename-dialog'},
+                   btn.dataset.name, '/settings/galleries/' + btn.dataset.name + '/rename');
+  }
+  function openGalleryDelete(btn) {
+    var name = btn.dataset.name;
+    var form = document.getElementById('gallery-delete-form');
+    document.getElementById('gallery-delete-src').textContent = name;
+    var keeps = btn.dataset.keeps;
+    document.getElementById('gallery-delete-keeps').textContent = keeps
+      ? 'Kept: the folders it leaves out, ' + keeps + ', and anything the ignore list names.'
+      : 'Anything the ignore list names is kept.';
+    clearSlots('flash-gallery-delete');
+    form.querySelector('input[name="remove_folder"]').checked = false;
+    form.querySelector('input[name="confirm_name"]').value = '';
+    openHxRewriteDialog('gallery-delete-form', 'hx-post', '/settings/galleries/' + name + '/delete', 'gallery-delete-dialog');
+    document.getElementById('gallery-delete-confirm').focus();
+  }
+  function openGalleryExport(btn) {
+    var name = btn.dataset.name;
+    var form = document.getElementById('gallery-export-form');
+    form.setAttribute('action', '/settings/galleries/' + name + '/export');
+    document.getElementById('gallery-export-src').textContent = name;
+    form.querySelector('input[name="format"][value="db"]').checked = true;
+    form.querySelector('input[name="with_images"]').checked = false;
+    document.getElementById('gallery-export-dialog').showModal();
+  }
+  function openGalleryImport(btn) {
+    var name = btn.dataset.name;
+    var canReplace = btn.dataset.canReplace !== 'false';
+    var form = document.getElementById('gallery-import-form');
+    document.getElementById('gallery-import-src').textContent = name;
+    clearSlots('flash-gallery-import');
+    form.reset();
+    setImportBusy(form, false);
+    var replaceRadio = form.querySelector('input[name="mode"][value="replace"]');
+    var mergeRadio = form.querySelector('input[name="mode"][value="merge"]');
+    var replaceLabel = replaceRadio.parentElement;
+    replaceRadio.disabled = !canReplace;
+    replaceLabel.title = canReplace ? '' : 'Replace is not allowed on the active or default gallery; switch to another first.';
+    mergeRadio.checked = true;
+    syncImportModeFields();
+    loadImportFiles(form);
+    openHxRewriteDialog('gallery-import-form', 'hx-post', '/settings/galleries/' + name + '/import', 'gallery-import-dialog');
+  }
+  var galleryRowRoutes = [
+    ['.btn-gallery-rename', openGalleryRename],
+    ['.btn-gallery-delete', openGalleryDelete],
+    ['.btn-gallery-export', openGalleryExport],
+    ['.btn-gallery-import', openGalleryImport],
+  ];
+  document.addEventListener('click', function(e) {
+    for (var i = 0; i < galleryRowRoutes.length; i++) {
+      var btn = e.target.closest(galleryRowRoutes[i][0]);
+      if (btn) { galleryRowRoutes[i][1](btn); return; }
+    }
+  });
+
+  function syncImportModeFields() {
+    var form = document.getElementById('gallery-import-form');
+    if (!form) return;
+    var mode = form.querySelector('input[name="mode"]:checked').value;
+    var confirmRow = document.getElementById('gallery-import-confirm-row');
+    var confirmInput = confirmRow.querySelector('input[name="confirm_name"]');
+    var danger = document.getElementById('gallery-import-danger');
+    var submit = form.querySelector('button[type=submit]');
+    if (mode === 'merge') {
+      confirmRow.hidden = true;
+      confirmInput.required = false;
+      confirmInput.value = '';
+      danger.hidden = true;
+      submit.classList.remove('btn-danger');
+    } else {
+      confirmRow.hidden = false;
+      confirmInput.required = true;
+      danger.hidden = false;
+      submit.classList.add('btn-danger');
+    }
+  }
+  function loadImportFiles(form) {
+    var slot = form.querySelector('[data-import-files]');
+    slot.innerHTML = '';
+    pickServerFile(form);
+    htmx.ajax('GET', '/internal/import-files', {source: slot, target: slot, swap: 'innerHTML'});
+  }
+  function serverFile(form) {
+    var sel = form.elements.server_file;
+    return sel ? sel.value : '';
+  }
+  function pickServerFile(form) {
+    var file = form.querySelector('input[type=file]');
+    var picked = serverFile(form);
+    if (picked) file.value = '';
+    if (form.id === 'gallery-import-form') file.required = !picked;
+  }
+  function dropServerFile(form) {
+    if (form.elements.server_file) form.elements.server_file.value = '';
+    pickServerFile(form);
+  }
+  function importFits(form, e, field, flashId) {
+    if (e.target !== form) return false;
+    var file = form.elements[field].files[0];
+    var free = Number(form.dataset.free);
+    var why = '';
+    if ((file || serverFile(form)) && document.querySelector('#job-status.job-running')) why = 'A job is running: import once it finishes.';
+    else if (file && free && file.size > free) why = file.name + ' is ' + humanBytes(file.size) + ' and the data folder has ' + humanBytes(free) + ' free.';
+    if (!why) return true;
+    e.preventDefault();
+    setFlashText(document.getElementById(flashId), 'err', why + (file ? ' Nothing was sent.' : ''));
+    return false;
+  }
+  var importSending = false;
+  function startImportProgress(form, on) {
+    var hint = form.querySelector('[data-import-progress]');
+    var local = on && serverFile(form) !== '';
+    importSending = on && !local;
+    hint.hidden = !on;
+    hint.textContent = local ? 'Reading the file. You can leave this page.' : on ? 'Uploading...' : '';
+    setImportMeter(form, importSending ? 0 : -1);
+  }
+  function setImportMeter(form, pct) {
+    var meter = form.querySelector('[data-import-meter]');
+    meter.hidden = pct < 0;
+    meter.firstElementChild.style.width = Math.max(pct, 0) + '%';
+  }
+  function showImportProgress(form, e) {
+    if (e.target !== form || !importSending || !e.detail.lengthComputable || !e.detail.total) return;
+    var hint = form.querySelector('[data-import-progress]');
+    if (e.detail.loaded < e.detail.total) {
+      var pct = Math.floor(100 * e.detail.loaded / e.detail.total);
+      hint.textContent = 'Uploading: ' + humanBytes(e.detail.loaded) + ' of ' + humanBytes(e.detail.total) +
+        ' (' + pct + '%). Keep this tab open.';
+      setImportMeter(form, pct);
+      return;
+    }
+    importSending = false;
+    setImportMeter(form, -1);
+    hint.textContent = 'Uploaded. You can leave this page.';
+  }
+  function explainImportFailure(flashId, e) {
+    if (e.detail.successful) return;
+    var status = e.detail.xhr ? e.detail.xhr.status : 0;
+    setFlashText(document.getElementById(flashId), 'err',
+      status === 413 ? 'Refused as too large by a proxy in front of {{.Frame.App}}: raise its upload limit, or open {{.Frame.App}} at its own address.'
+        : status === 502 || status === 504 ? 'A proxy in front of {{.Frame.App}} stopped waiting (HTTP ' + status + '). The import may still be running.'
+        : status ? 'The import failed (HTTP ' + status + ').'
+        : 'The connection was lost. If the upload was not finished, nothing was imported.');
+  }
+  window.addEventListener('beforeunload', function(e) { if (importSending) e.preventDefault(); });
+  ['gallery-import-dialog', 'gallery-add-dialog'].forEach(function(id) {
+    var dlg = document.getElementById(id);
+    dlg.addEventListener('cancel', function(e) { if (importSending && e.isTrusted && e.target === dlg) e.preventDefault(); });
+    dlg.addEventListener('close', function() { if (importSending) htmx.trigger(dlg.querySelector('form'), 'htmx:abort'); });
+  });
+  function reloadKeepingImport() {
+    var at = document.activeElement;
+    if (document.querySelector('dialog[open]') || (at && at.matches('input, select, textarea')) || unsavedSections().length) return;
+    writeStash('{{.Frame.App}}_import_flash', {h: document.getElementById('action-flash').innerHTML});
+    window.location.reload();
+  }
+  function importEnded(kind, text) {
+    showActionFlash('<div class="flash flash-' + kind + '">' + escapeHTML(text) + '</div>', kind);
+    reloadKeepingImport();
+  }
+  document.body.addEventListener('htmx:responseError', function(e) {
+    if (e.detail.xhr.status !== 409 || !document.querySelector('[data-import-running]')) return;
+    e.preventDefault();
+    reloadKeepingImport();
+  });
+  function setImportBusy(form, busy) {
+    var submit = form.querySelector('button[type=submit]');
+    submit.disabled = busy;
+    submit.textContent = busy ? 'Importing…' : 'Import';
+    form.querySelector('input[name=file]').disabled = busy;
+    form.querySelector('input[name=confirm_name]').disabled = busy;
+    if (form.elements.server_file) form.elements.server_file.disabled = busy;
+    startImportProgress(form, busy);
+  }
+
+  // A dialog flash matching sel moves to the corner across the reload.
+  function reloadWithGalleryFlash(flashId, dialogId, sel) {
+    var flash = document.getElementById(flashId);
+    if (!flash || !flash.querySelector(sel)) return;
+    writeStash('{{.Frame.App}}_import_flash', {h: flash.innerHTML});
+    flash.innerHTML = '';
+    document.getElementById(dialogId).close();
+    window.location.reload();
+  }
+
+  // A successful import reloads the page to repaint the table, and the
+  // summary rides the stash.
+  function onImportResponse(form, e) {
+    if (e.target !== form) return;
+    setImportBusy(form, false);
+    explainImportFailure('flash-gallery-import', e);
+    reloadWithGalleryFlash('flash-gallery-import', 'gallery-import-dialog', '.flash-ok');
+  }
+
+  // Only a delete that kept folders answers with a flash; a plain one
+  // answers with a refresh.
+  function onDeleteGalleryResponse() {
+    reloadWithGalleryFlash('flash-gallery-delete', 'gallery-delete-dialog', '.flash-ok');
+  }
+
+  // A rename that came back with a warning still renamed: the page reloads
+  // onto the new name and keeps the warning.
+  function onRenameGalleryResponse() {
+    reloadWithGalleryFlash('flash-gallery-rename', 'gallery-rename-dialog', '.flash-warn');
+  }
+
+  document.addEventListener('DOMContentLoaded', function() {
+    var stash = readStash('{{.Frame.App}}_import_flash', 30000, true);
+    if (stash) showActionFlash(stash.h);
+  });
+  </script>
+{{end}}
+{{define "settings/plugins"}}{{$pluginRows := .PluginRows}}
+  <section id="plugins" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Plugins"}}
+    <div class="settings-sub">
+      {{template "link/panel" .PluginPairing}}
+    </div>
+    <div class="settings-sub">
+      <h4>Installed</h4>
+      {{template "partials/plugin_rows.html" (dict "Rows" $pluginRows)}}
+{{template "slot/plugins_registry" .}}
+      <dialog id="plugin-dialog" class="plugin-dialog"><div id="plugin-dialog-body"></div></dialog>
+    </div>
+
+    {{template "shell/themes_block" .}}
+  </section>
+  <script>
+  // Counted from the seconds the server sent, not its clock, which the
+  // browser's may not match. The panel's poll renders it afresh every 3 s.
+  setInterval(function() {
+    document.querySelectorAll('#plugin-pairing [data-left]').forEach(function(el) {
+      if (!el.closesAt) el.closesAt = Date.now() + Number(el.dataset.left) * 1000;
+      var left = Math.max(0, Math.round((el.closesAt - Date.now()) / 1000));
+      el.textContent = 'Closes in ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    });
+  }, 1000);
+  function replaceSecret(btn) {
+    var field = btn.closest('.field');
+    var input = field.querySelector('input[type=password]');
+    field.querySelector('input[type=hidden]').value = '1';
+    btn.parentElement.hidden = true;
+    input.hidden = false;
+    input.focus();
+  }
+  function openPluginDialog() {
+    document.getElementById('plugin-dialog-body').textContent = 'Loading...';
+    document.getElementById('plugin-dialog').showModal();
+  }
+{{template "slot/plugin_scripts_workers" .}}
+  var openPluginRows = [];
+  document.addEventListener('click', function(e) {
+    var summary = e.target.closest('#plugin-rows .pl-more > summary');
+    if (!summary) return;
+    var name = summary.closest('[data-plugin]').dataset.plugin;
+    openPluginRows = openPluginRows.filter(function(n) { return n !== name; });
+    if (!summary.parentNode.open) openPluginRows.push(name);
+  });
+  document.body.addEventListener('htmx:load', function(e) {
+    if (e.detail.elt.id !== 'plugin-rows') return;
+    e.detail.elt.querySelectorAll('[data-plugin]').forEach(function(row) {
+      var more = row.querySelector('.pl-more');
+      if (more && openPluginRows.indexOf(row.dataset.plugin) !== -1) more.open = true;
+    });
+  });
+  // Inline, htmx has not wired the button yet.
+  document.body.addEventListener('htmx:load', function onEnable(e) {
+    if (e.detail.elt !== document.body) return;
+    document.body.removeEventListener('htmx:load', onEnable);
+    var name = new URLSearchParams(location.search).get('enable');
+    var btn = name && Array.prototype.find.call(document.querySelectorAll('#plugin-rows button[hx-get]'), function(b) {
+      return b.getAttribute('hx-get') === '/settings/plugins/' + name + '/enable';
+    });
+    if (btn) btn.click();
+  });
+  if (location.hash === '#themes') {
+    window.addEventListener('load', function() { document.getElementById('themes').scrollIntoView(); });
+  }
+{{template "slot/plugin_scripts" .}}
+  </script>
+{{end}}
+{{define "settings/relations"}}{{$cfg  := .Config}}
+  <section id="relations" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Relations"}}
+    <form hx-post="/settings/relations" hx-target="#action-flash" hx-swap="innerHTML">
+      <div class="settings-cols">
+        <div class="settings-sub">
+          <h4>Default session order</h4>
+          <div class="field">
+{{template "slot/relations_orders" .}}
+            <label><input type="radio" name="default_session_order" value="random" {{if eq $cfg.Relations.DefaultSessionOrder "random"}}checked{{end}}> Random</label>
+          </div>
+        </div>
+        <div class="settings-sub">
+          <h4>Rare tag similarity pairs</h4>
+          <div class="field">
+            <label><input type="checkbox" name="tag_pairs" {{if $cfg.Relations.TagPairs}}checked{{end}}> Also queue pairs that share rare tags</label>
+            <p class="field-hint">Finds recolours and redraws that image similarity misses. Find new pairs takes longer.</p>
+          </div>
+        </div>
+      </div>
+      <div class="settings-cols">
+{{template "slot/relations_settings" .}}
+        <div class="settings-sub">
+          <h4>Rare tag similarity match strength</h4>
+          {{template "shell/range_field" dict "Name" "tag_pair_threshold" "Label" "Strength (%)" "Min" 70 "Max" 100 "Step" 1 "Value" (pct $cfg.Relations.TagPairThreshold) "Ticks" (list 70 80 90 100) "Hint" "100 = exactly the same rare tags."}}
+        </div>
+      </div>
+      <div class="settings-actions"><button type="submit">Save</button></div>
+    </form>
+  </section>
+{{end}}
+{{define "settings/maintenance"}}
+  <section id="maintenance" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Maintenance" "Hint" "For the current gallery."}}
+    <div class="settings-cols">
+      <div class="settings-col">
+        <div class="settings-sub">
+          <h4>Disk</h4>
+          <div class="table-scroll">
+          <table class="maintenance-table">
+            <tbody>
+              {{template "maintenance_row" dict "Title" "Missing images" "Desc" "Forget images whose file is gone from disk, with their tags and notes" "View" "/?q=missing:true" "URL" "/settings/maintenance/prune-missing" "Verb" "Remove" "Danger" true "Confirm" "Remove the images marked missing whose file is gone from disk?" "ConfirmDanger" "Their tags, sources and notes go too." "ConfirmOK" "Remove"}}
+              {{template "maintenance_row" dict "Title" "Orphaned thumbnails" "Desc" "Remove thumbnail files with no matching image" "URL" "/settings/maintenance/prune-orphaned-thumbnails" "Verb" "Remove" "Confirm" "Remove every thumbnail file with no matching image?" "ConfirmOK" "Remove"}}
+              {{template "maintenance_row" dict "Title" "Empty folders" "Desc" "List empty folders in the gallery, then remove the ones you pick" "URL" "/settings/maintenance/empty-folders" "Verb" "Scan" "Mark" "report"}}
+              {{template "maintenance_row" dict "Title" "Apply destination" "Desc" "Rename and move existing images to Where received files go" "Dialog" "apply-dest-dialog" "Verb" "Preview" "Mark" "long job"}}
+              {{template "maintenance_row" dict "Title" "Rebuild thumbnails" "Desc" "Regenerate thumbnail files for every image" "URL" "/settings/maintenance/rebuild-thumbnails" "Verb" "Rebuild" "Mark" "long job" "JobKick" true "Confirm" "Rebuild thumbnails for every image in this gallery?" "ConfirmNote" "Other jobs wait until it finishes." "ConfirmOK" "Rebuild"}}
+            </tbody>
+          </table>
+          </div>
+        </div>
+
+        <div class="settings-sub">
+          <h4>Tags</h4>
+          <div class="table-scroll">
+          <table class="maintenance-table">
+            <tbody>
+              {{template "maintenance_row" dict "Title" "Tag counts" "Desc" "Fix the image counts shown next to tags" "URL" "/settings/maintenance/recalc-tags" "Verb" "Recalculate"}}
+              {{template "maintenance_row" dict "Title" "Category conflicts" "Desc" "List tag names used in more than one category" "URL" "/settings/maintenance/tag-conflicts" "Verb" "List" "Mark" "report"}}
+              {{template "maintenance_row" dict "Title" "Find old tag spellings" "Desc" "Find tags an older version saved simplified, then merge them on the Tags page (Old spellings filter)" "URL" "/settings/maintenance/find-folded-duplicates" "Verb" "Scan" "Mark" "report" "JobKick" true}}
+              {{template "maintenance_row" dict "Title" "Unused tags" "Desc" "Delete the tags no image carries" "Verb" "Remove…" "Dialog" "unused-tags-dialog"}}
+              {{template "maintenance_row" dict "Title" "Reset tags" "Desc" "Delete every tag, alias and implication in the gallery" "Verb" "Reset…" "Dialog" "reset-tags-dialog" "Mark" "long job"}}
+            </tbody>
+          </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-col">
+        <div class="settings-sub">
+          <h4>Derived data</h4>
+          <div class="table-scroll">
+          <table class="maintenance-table">
+            <tbody>
+{{template "slot/maintenance_rows" .}}
+            </tbody>
+          </table>
+          </div>
+        </div>
+
+{{template "slot/maintenance_rows_sources" .}}
+
+        <div class="settings-sub">
+          <h4>Database</h4>
+          <div class="table-scroll">
+          <table class="maintenance-table">
+            <tbody>
+              {{template "maintenance_row" dict "Title" "Vacuum database" "Desc" "Shrink the database file after deleting many images" "URL" "/settings/maintenance/vacuum-db" "Verb" "Vacuum" "Mark" "long job" "Confirm" "Compact the SQLite database now?" "ConfirmNote" "Edits and other jobs wait until it finishes." "ConfirmOK" "Vacuum"}}
+{{template "slot/maintenance_rows_database" .}}
+            </tbody>
+          </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="flash-empty-folders"></div>
+  </section>
+  <script>
+  // Delegated: the empty-folder list is swapped in after load.
+  function emptyFolderBoxes() {
+    return Array.prototype.slice.call(document.querySelectorAll('.empty-folders-list input[name="folder"]'));
+  }
+  function updateEmptyFolderCount() {
+    var boxes = emptyFolderBoxes();
+    var picked = boxes.filter(function(b) { return b.checked; }).length;
+    var out = document.getElementById('empty-folders-count');
+    if (out) out.textContent = picked + ' of ' + boxes.length + ' selected';
+    var submit = document.querySelector('.empty-folders button[type="submit"]');
+    if (submit) submit.disabled = picked === 0;
+  }
+  document.addEventListener('change', function(e) {
+    var box = e.target;
+    if (!box.closest || box.name !== 'folder' || !box.closest('.empty-folders-list')) return;
+    // A kept child keeps its parent, and a removed folder takes its subtree.
+    emptyFolderBoxes().forEach(function(other) {
+      if (other === box) return;
+      if (!box.checked && box.value.indexOf(other.value + '/') === 0) other.checked = false;
+      if (box.checked && other.value.indexOf(box.value + '/') === 0) other.checked = true;
+    });
+    updateEmptyFolderCount();
+  });
+  document.addEventListener('click', function(e) {
+    var btn = e.target.closest('[data-empty-all]');
+    if (!btn) return;
+    var on = btn.dataset.emptyAll === '1';
+    emptyFolderBoxes().forEach(function(b) { b.checked = on; });
+    updateEmptyFolderCount();
+  });
+  // The body is fetched on open: General saves without a reload, so a
+  // render from page load could show a destination since replaced.
+  function openMaintenanceDialog(id) {
+    var body = document.getElementById(id + '-body');
+    delete body.dataset.rows;
+    clearSlots(id + '-body', id + '-flash');
+    htmx.trigger(body, 'preview');
+    var dlg = document.getElementById(id);
+    dlg.showModal();
+    dlg.querySelector('.dialog-actions button[type="button"]').focus();
+  }
+  function onApplyDestChecked() {
+    if (document.querySelector('#apply-dest-dialog-flash .flash-ok')) {
+      refreshJobStatus();
+      mirrorJobSummary('apply-dest-dialog-flash');
+    }
+  }
+  function onMaintenanceDialogStarted(id) {
+    var flash = document.getElementById(id + '-flash');
+    if (!flash.querySelector('.flash-ok')) return;
+    showActionFlash(flash.innerHTML);
+    flash.innerHTML = '';
+    document.getElementById(id).close();
+    refreshJobStatus();
+  }
+  </script>
+
+  <dialog id="apply-dest-dialog">
+    <p class="dlg-title">Apply the received-file destination to every image in the gallery{{template "webui/dialog_x"}}</p>
+    <p class="field-hint"><a href="#general" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in General]</a></p>
+    <div id="apply-dest-dialog-body"
+         hx-get="/settings/maintenance/apply-destination"
+         hx-trigger="preview"
+         hx-vals='js:{rows: document.getElementById("apply-dest-dialog-body").dataset.rows || 5}'></div>
+    <button type="button" class="name-preview-more"
+            hx-post="/settings/maintenance/apply-destination" hx-vals='{"check": "1"}'
+            hx-target="#apply-dest-dialog-flash" hx-swap="innerHTML"
+            hx-on::after-request="onApplyDestChecked()">check the whole gallery for name clashes</button>
+    <div id="apply-dest-dialog-flash"></div>
+    <form hx-post="/settings/maintenance/apply-destination" hx-target="#apply-dest-dialog-flash" hx-swap="innerHTML"
+          hx-confirm="Rename and move the images that do not follow the received-file destination?"
+          data-confirm-danger="Other jobs wait until it finishes."
+          data-confirm-ok="Apply"
+          hx-on::after-request="onMaintenanceDialogStarted('apply-dest-dialog')">
+      {{template "webui/dialog_actions" dict "ID" "apply-dest-dialog" "Submit" "Apply"}}
+    </form>
+  </dialog>
+
+  <dialog id="unused-tags-dialog">
+    <form hx-post="/settings/maintenance/unused-tags" hx-target="#unused-tags-dialog-flash" hx-swap="innerHTML"
+          hx-on::after-request="onMaintenanceDialogStarted('unused-tags-dialog')">
+      <div id="unused-tags-dialog-body" hx-get="/settings/maintenance/unused-tags" hx-trigger="preview" hx-target="this"></div>
+      <div id="unused-tags-dialog-flash"></div>
+      {{template "webui/dialog_actions" dict "ID" "unused-tags-dialog" "Submit" "Delete" "Class" "btn-danger"}}
+    </form>
+  </dialog>
+
+  <dialog id="reset-tags-dialog">
+    <form hx-post="/settings/maintenance/reset-tags" hx-target="#reset-tags-dialog-flash" hx-swap="innerHTML"
+          hx-on::after-request="onMaintenanceDialogStarted('reset-tags-dialog')">
+      <div id="reset-tags-dialog-body" hx-get="/settings/maintenance/reset-tags" hx-trigger="preview" hx-target="this"></div>
+      <div id="reset-tags-dialog-flash"></div>
+      {{template "webui/dialog_actions" dict "ID" "reset-tags-dialog" "Submit" "Reset tags" "Class" "btn-danger"}}
+    </form>
+  </dialog>{{end}}
+{{define "settings/schedule"}}{{$cfg  := .Config}}
+
+  {{$sched := $cfg.Schedule}}
+  {{$schedSt := .ScheduleStatus}}
+  <section id="schedule" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Schedule"}}
+    {{template "partials/schedule_status.html" (dict "Status" $schedSt)}}
+{{template "slot/schedule_info" .}}
+    <form hx-post="/settings/schedule" hx-target="#action-flash" hx-swap="innerHTML">
+      {{template "schedule_table" .Schedule}}
+      <div class="field schedule-when">
+        <label for="schedule-time">Run time</label>
+        <input type="text" id="schedule-time" name="time" value="{{$sched.Time}}"
+               pattern="^([01]\d|2[0-3]):[0-5]\d$" placeholder="HH:MM" maxlength="5"
+               class="schedule-time-input" required>
+        {{$mode := $sched.EffectiveMode}}
+        {{range .ScheduleModes}}
+        <label><input type="radio" name="mode" value="{{.Name}}"{{if eq $mode .Name}} checked{{end}}> {{.Label}}</label>
+        {{end}}
+      </div>
+      <div class="settings-actions">
+        <button type="button" hx-post="/settings/schedule/run"
+                hx-target="#action-flash" hx-swap="innerHTML">Run now</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>
+  <script>
+  // A switched-off column only dims: a disabled box submits nothing, and
+  // the save would read it as unticked.
+  document.addEventListener('change', function(e) {
+    var box = e.target;
+    var form = box.closest && box.closest('#schedule form');
+    if (!form) return;
+    var every = box.dataset.scopeEvery;
+    if (every) {
+      form.querySelectorAll('input[name="on_' + every + '"]').forEach(function(b) {
+        b.disabled = box.checked;
+        if (box.checked) b.checked = true;
+      });
+      return;
+    }
+{{template "slot/schedule_scripts" .}}
+    form.querySelectorAll('[data-scope-col="' + box.name + '"]').forEach(function(c) {
+      c.classList.toggle('scope-off', !box.checked);
+    });
+  });
+  </script>
+  </section>{{end}}
+{{define "settings/stats"}}
+
+  {{$stats := .Stats}}
+  <section id="stats" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Stats"}}
+    <div class="stats-cols">
+    {{template "webui/memory_table" $stats.Mem}}
+{{template "slot/stats_tables" .}}
+    <div class="settings-sub">
+      <h4>Database size per gallery</h4>
+      <div class="table-scroll">
+      <table class="stats-table stack-table">
+        <thead><tr><th>Gallery</th><th>DB path</th><th>Size</th></tr></thead>
+        <tbody>
+          {{range $stats.Galleries}}
+          <tr>
+            <td class="stack-head"><strong>{{.Name}}</strong></td>
+            <td class="stats-path" data-label="DB path"><code>{{.DBPath}}</code></td>
+            <td data-label="Size">{{humanBytes .DBSize}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+    </div>
+    <div class="settings-sub">
+      <h4>Filesystem free space</h4>
+      {{if $stats.Mounts}}
+      <div class="table-scroll">
+      <table class="stats-table stack-table">
+        <thead><tr><th>Mount</th><th>Used</th><th>Free</th><th>Total</th><th>Used %</th></tr></thead>
+        <tbody>
+          {{range $stats.Mounts}}
+          <tr>
+            <td class="stack-head">{{range $i, $l := .Labels}}{{if $i}}, {{end}}{{$l}}{{end}}</td>
+            <td data-label="Used">{{humanBytes .UsedSize}}</td>
+            <td data-label="Free">{{humanBytes .FreeSize}}</td>
+            <td data-label="Total">{{humanBytes .TotalSize}}</td>
+            <td data-label="Used %">{{.UsedPct}}%</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+      </div>
+      {{end}}
+      {{range $stats.FSWarnings}}<p class="field-hint">{{.}}</p>{{end}}
+    </div>
+    </div>
+  </section>
+  <script>
+  var drafts = [];
+  var savedForm = null;
+  function draftKey(form) { return form.id || form.getAttribute('hx-post'); }
+  function draftForms(root) {
+    var forms = Array.from(root.querySelectorAll('form'));
+    var outer = root.closest('form');
+    if (outer) forms.unshift(outer);
+    return forms;
+  }
+  function holdDrafts(root) {
+    draftForms(root).forEach(function(form) {
+      var key = draftKey(form);
+      drafts = drafts.filter(function(d) { return d.key !== key; });
+      if (form === savedForm || form.closest('dialog')) return;
+      Array.from(form.elements).filter(function(el) { return root.contains(el) && fieldChanged(el); }).forEach(function(el) {
+        drafts.push({key: key, name: el.name, value: el.value, box: 'defaultChecked' in el && /checkbox|radio/.test(el.type), checked: el.checked});
+      });
+    });
+  }
+  function restoreDrafts(root) {
+    draftForms(root).forEach(function(form) {
+      var key = draftKey(form);
+      drafts.filter(function(d) { return d.key === key; }).forEach(function(d) {
+        var el = Array.from(form.elements).find(function(el) { return el.name === d.name && (!d.box || el.value === d.value); });
+        if (!el || d.box && !d.checked && el.type === 'radio') return;
+        if (d.box) el.checked = d.checked;
+        else el.value = d.value;
+        el.dispatchEvent(new Event(d.box ? 'change' : 'input', {bubbles: true}));
+      });
+      drafts = drafts.filter(function(d) { return d.key !== key; });
+    });
+  }
+  function refreshBlocks(ids) {
+    var open = document.querySelector(ids.map(function(id) { return '#' + id + ' dialog[open]'; }).join(','));
+    if (open) {
+      open.addEventListener('close', function() { refreshBlocks(ids); }, {once: true});
+      return;
+    }
+    htmx.ajax('GET', '/settings', {
+      target: '#' + ids[0], select: '#' + ids[0], swap: 'outerHTML ignoreTitle:true',
+      selectOOB: ids.slice(1).map(function(id) { return '#' + id; }).join(','),
+    });
+  }
+  document.body.addEventListener('settings-changed', function(e) { refreshBlocks(e.detail.blocks); });
+  var jobFinishedAt = null;
+  document.body.addEventListener('htmx:afterSettle', function(e) {
+    if (!e.detail.elt || e.detail.elt.id !== 'job-status') return;
+    var at = e.detail.elt.dataset.finishedAt || '';
+    if (jobFinishedAt !== null && at && at !== jobFinishedAt) refreshBlocks(['schedule-status']);
+    jobFinishedAt = at;
+  });
+  document.body.addEventListener('htmx:beforeSwap', function(e) {
+    var elt = e.detail.requestConfig && e.detail.requestConfig.elt;
+    savedForm = elt && elt.tagName === 'FORM' && !/flash-err/.test(e.detail.xhr.responseText) ? elt : null;
+    if (e.detail.shouldSwap && e.detail.target.matches('#settings-page *')) holdDrafts(e.detail.target);
+  });
+  document.body.addEventListener('htmx:oobBeforeSwap', function(e) {
+    if (e.detail.shouldSwap && e.detail.target.matches('#settings-page *')) holdDrafts(e.detail.target);
+  });
+  document.body.addEventListener('htmx:load', function(e) {
+    if (drafts.length && e.detail.elt.matches('#settings-page *')) restoreDrafts(e.detail.elt);
+  });
+  </script>{{end}}

@@ -9,7 +9,7 @@
 | `aur/` | the PKGBUILD the AUR package is stamped from, and the licence for those packaging sources |
 | `windows/` | the Inno Setup script; the workflow stages the installer's own copy of the archive's contents under `windows/payload/` first |
 | `release-env.sh` | the version and the ldflags every artifact is stamped with |
-| `fetch-tools.sh` | downloads the ffmpeg and ONNX Runtime the bundled build carries, for one target, into `tools/` |
+| `fetch-tools.sh` | downloads what the bundled build carries, for one target: ffmpeg into `tools/` and monworker into `worker/` |
 | `build-binaries.sh` | assembles the portable archives into `dist/`, one shape per run. Each carries an empty `monbooru.toml`, which is what makes unpacking one keep its data in the folder |
 | `build-installer.sh` | runs ISCC over one staged payload to produce a Windows installer |
 | `flatpak-bundle.sh` | installs the runtime and builds the Flatpak bundle; must run unprivileged |

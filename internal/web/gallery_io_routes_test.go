@@ -9,7 +9,7 @@ import (
 
 func imageCount(t *testing.T, srv *Server, gallery string) int {
 	t.Helper()
-	return countRows(t, srv.get(gallery).DB, "images")
+	return countRows(t, srv.Get(gallery).DB, "images")
 }
 
 func TestBatchTransfer_CopiesTheScopeAndKeepsTheSource(t *testing.T) {

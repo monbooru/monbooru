@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
 )
 
 type BatchLookupOpts struct {
@@ -23,7 +23,7 @@ type BatchLookupOpts struct {
 
 // Hash lookups take the background lane, being bulk work, but no budget: the
 // operator asked for them, so the nightly budget must not refuse them.
-func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchLookupOpts, ids []int64) {
+func (l *Link) BatchLookup(ctx context.Context, cx *gallery.Gallery, opts BatchLookupOpts, ids []int64) {
 	if opts.Mode == "hash" && opts.Unsourced {
 		ids = unsourcedOnly(cx, ids)
 	}
@@ -77,7 +77,7 @@ func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchL
 						refused++
 						continue
 					}
-					if peer.IsStatusError(qErr) {
+					if link.IsStatusError(qErr) {
 						skipped++
 						continue
 					}
@@ -96,14 +96,14 @@ func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchL
 					skipped++
 					continue
 				}
-				err = l.EnqueueLookup(ctx, cx, id, contract.LookupBooru, md5, sha, true, false)
+				err = l.EnqueueLookup(ctx, cx, id, loader.LookupBooru, md5, sha, true, false)
 			}
 			if err != nil {
 				if authRefused(err) {
 					refused++
 					continue
 				}
-				if peer.IsStatusError(err) {
+				if link.IsStatusError(err) {
 					skipped++
 					continue
 				}
@@ -114,7 +114,7 @@ func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchL
 		}
 	}
 	if opts.Mode == "refresh" {
-		msg := fmt.Sprintf("Queued %d source %s on monloader; skipped %d without a fetchable source", enqueued, models.Plural(enqueued, "fetch", "fetches"), skipped)
+		msg := fmt.Sprintf("Queued %d source %s on monloader; skipped %d without a fetchable source", enqueued, webui.Plural(enqueued, "fetch", "fetches"), skipped)
 		if refused > 0 {
 			msg += fmt.Sprintf("; monloader refused %d", refused)
 		}
@@ -137,15 +137,15 @@ func (l *Link) BatchLookup(ctx context.Context, cx *library.Gallery, opts BatchL
 	if refused > 0 {
 		parts = append(parts, fmt.Sprintf("%d refused by monloader", refused))
 	}
-	l.jobs.Complete(fmt.Sprintf("Looked up %d %s: %s.", total, models.Plural(total, "image", "images"), strings.Join(parts, ", ")))
+	l.jobs.Complete(fmt.Sprintf("Looked up %d %s: %s.", total, webui.Plural(total, "image", "images"), strings.Join(parts, ", ")))
 }
 
 func authRefused(err error) bool {
-	var se peer.StatusError
+	var se link.StatusError
 	return errors.As(err, &se) && (strings.HasPrefix(se.Status, "401") || strings.HasPrefix(se.Status, "403"))
 }
 
-func unsourcedOnly(cx *library.Gallery, ids []int64) []int64 {
+func unsourcedOnly(cx *gallery.Gallery, ids []int64) []int64 {
 	var out []int64
 	for start := 0; start < len(ids); start += 500 {
 		chunk := ids[start:min(start+500, len(ids))]
@@ -162,19 +162,19 @@ func unsourcedOnly(cx *library.Gallery, ids []int64) []int64 {
 	return out
 }
 
-func (l *Link) batchPTRLookup(ctx context.Context, cx *library.Gallery, ids []int64) (int, error) {
+func (l *Link) batchPTRLookup(ctx context.Context, cx *gallery.Gallery, ids []int64) (int, error) {
 	matched := 0
-	for start := 0; start < len(ids) && ctx.Err() == nil; start += contract.MaxPTRHashes {
-		chunk := ids[start:min(start+contract.MaxPTRHashes, len(ids))]
+	for start := 0; start < len(ids) && ctx.Err() == nil; start += loader.MaxPTRHashes {
+		chunk := ids[start:min(start+loader.MaxPTRHashes, len(ids))]
 		placeholders, args := db.InPlaceholders(chunk)
-		hashes, err := db.QueryAll(cx.DB.Read, db.ScanRow(func(v *contract.PTRLookupImage) []any {
+		hashes, err := db.QueryAll(cx.DB.Read, db.ScanRow(func(v *loader.PTRLookupImage) []any {
 			return []any{&v.ImageID, &v.SHA256}
 		}), `SELECT id, sha256 FROM images WHERE id IN (`+placeholders+`)`, args...)
 		if err != nil {
 			return matched, err
 		}
 		byHash := make(map[string]int64, len(hashes))
-		images := make([]contract.PTRLookupImage, 0, len(hashes))
+		images := make([]loader.PTRLookupImage, 0, len(hashes))
 		for _, h := range hashes {
 			byHash[h.SHA256] = h.ImageID
 			images = append(images, h)
@@ -193,7 +193,7 @@ func (l *Link) batchPTRLookup(ctx context.Context, cx *library.Gallery, ids []in
 	return matched, nil
 }
 
-func (l *Link) enqueueSourceFetches(ctx context.Context, cx *library.Gallery, id int64, sha string) (int, error) {
+func (l *Link) enqueueSourceFetches(ctx context.Context, cx *gallery.Gallery, id int64, sha string) (int, error) {
 	galleryName := cx.Name
 	type origin struct{ site, url string }
 	// All or nothing: queueing what a partial read reached would go unreported.
@@ -219,12 +219,12 @@ func (l *Link) enqueueSourceFetches(ctx context.Context, cx *library.Gallery, id
 			if err := l.EnqueueMetadataFetch(ctx, id, galleryName, u); err != nil {
 				return queued, err
 			}
-		case strings.EqualFold(strings.TrimSpace(o.site), contract.LookupPTR):
+		case strings.EqualFold(strings.TrimSpace(o.site), loader.LookupPTR):
 			if ptrDone {
 				continue
 			}
 			ptrDone = true
-			if err := l.EnqueueLookup(ctx, cx, id, contract.LookupPTR, "", sha, true, false); err != nil {
+			if err := l.EnqueueLookup(ctx, cx, id, loader.LookupPTR, "", sha, true, false); err != nil {
 				if errors.Is(err, ErrPTRUnavailable) {
 					continue
 				}

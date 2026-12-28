@@ -11,7 +11,9 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/monwire/loader"
+	wiresend "github.com/monbooru/monwire/send"
 )
 
 const (
@@ -27,7 +29,7 @@ func writeFetchPending(w http.ResponseWriter, id, n int64) {
 }
 
 func respondFetchPending(w http.ResponseWriter, r *http.Request, id int64) {
-	if isHTMXRequest(r) {
+	if shell.IsHTMXRequest(r) {
 		writeFetchPending(w, id, 0)
 		return
 	}
@@ -42,12 +44,12 @@ func writeFetchOutcome(w http.ResponseWriter, kind, body string) {
 }
 
 func (s *Server) fetchStatusHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
 	n, _ := strconv.ParseInt(r.URL.Query().Get("n"), 10, 64)
-	e, ok := s.ml.Fetches.Load(s.activeGallery(), id)
+	e, ok := s.ml.Fetches.Load(s.ActiveGallery(), id)
 	if !ok {
 		// Nothing in flight: an empty body stops the poll and clears the slot.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -62,24 +64,24 @@ func (s *Server) fetchStatusHandler(w http.ResponseWriter, r *http.Request) {
 		writeFetchPending(w, id, n)
 	case monloader.StateOK:
 		// The flash survives HX-Refresh through the stash-and-show bridge.
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		msg := cmp.Or(e.Msg, "Fetched tags from the source.")
-		setFlashHeader(w, msg, "ok", nil)
+		shell.SetFlashHeader(w, msg, "ok", nil)
 		w.Header().Set("HX-Refresh", "true")
 		w.WriteHeader(http.StatusOK)
 	case monloader.StateHashNotFound:
 		// Common and expected, since an altered copy never matches, so it
 		// reads as a result, not an error.
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "warn", lookupMissBody(e.Msg, e.Hashes))
 	case monloader.StateCanceled:
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "warn", "monloader dropped this job before it ran; nothing was looked up.")
 	case monloader.StateAlreadyExists:
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "warn", alreadyExistsBody(e.Msg))
 	default:
-		s.ml.Fetches.Clear(s.activeGallery(), id)
+		s.ml.Fetches.Clear(s.ActiveGallery(), id)
 		writeFetchOutcome(w, "err", html.EscapeString(fetchFailureMessage(e.State, e.Msg)))
 	}
 }
@@ -100,7 +102,7 @@ func lookupMissBody(trail, hashes string) string {
 			// A PTR match sets no source URL, so the lookup reports a
 			// miss even though its tags landed.
 			b.WriteString("<div>" + html.EscapeString(entry))
-			if strings.HasPrefix(entry, contract.TrailPTR+contract.TrailMatch) {
+			if strings.HasPrefix(entry, loader.TrailPTR+loader.TrailMatch) {
 				b.WriteString(" (reload the page to see them)")
 			}
 			b.WriteString("</div>")
@@ -156,15 +158,15 @@ func linkifyTrailEntry(entry string) string {
 
 // Keyed on monloader's stable queue error codes.
 var fetchFailureMessages = map[string]string{
-	contract.CodeUnsupportedURL:      "monloader can't fetch this source URL.",
-	contract.CodeNetworkUnreachable:  "monloader couldn't reach the source.",
-	contract.CodeAuthRequired:        "The source needs a login monloader doesn't have.",
-	contract.CodeBlocked:             "The source blocked monloader's fetch.",
-	contract.CodeRateLimited:         "The source is rate-limiting; try again later.",
-	contract.CodeDownloadFailed:      "The source fetch failed on monloader.",
-	contract.CodeMonbooruUnreachable: "monloader fetched the source but couldn't apply the tags.",
-	contract.CodeMonbooruRejected:    "monloader fetched the source but couldn't apply the tags.",
-	contract.CodeMappingFailed:       "monloader couldn't read the source's metadata.",
+	wiresend.CodeUnsupportedURL:      "monloader can't fetch this source URL.",
+	wiresend.CodeNetworkUnreachable:  "monloader couldn't reach the source.",
+	wiresend.CodeAuthRequired:        "The source needs a login monloader doesn't have.",
+	wiresend.CodeBlocked:             "The source blocked monloader's fetch.",
+	wiresend.CodeRateLimited:         "The source is rate-limiting; try again later.",
+	wiresend.CodeDownloadFailed:      "The source fetch failed on monloader.",
+	wiresend.CodeMonbooruUnreachable: "monloader fetched the source but couldn't apply the tags.",
+	wiresend.CodeMonbooruRejected:    "monloader fetched the source but couldn't apply the tags.",
+	wiresend.CodeMappingFailed:       "monloader couldn't read the source's metadata.",
 }
 
 func fetchFailureMessage(state, msg string) string {

@@ -10,10 +10,15 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func buildSpec(baseURL string) map[string]any {
@@ -136,7 +141,7 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"InstallPlugin": objectSchema(nil, map[string]any{
 					"name":   map[string]any{"type": "string"},
-					"state":  map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallWaiting, contract.InstallStarting, contract.InstallRunning, contract.InstallStopped, contract.InstallFailing, contract.InstallAsksMore}, "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved"},
+					"state":  map[string]any{"type": "string", "enum": []install.State{install.Installed, install.Waiting, install.Starting, install.Running, install.Stopped, install.Failing, install.AsksMore}, "description": "waiting is a contract 1 plugin whose pairing request waits for a click, starting a contract 2 one that did not say hello yet, asks_more one whose update asks for more than was approved"},
 					"reason": map[string]any{"type": "string", "description": "Why it is failing, what it asks for more, or withdrawn by the registry for one turned off that the kept manifest withdraws"},
 					"sha256": map[string]any{"type": "string", "description": "Of the archive it was installed from; absent for a folder put there by hand"},
 				}),
@@ -147,7 +152,7 @@ func buildSpec(baseURL string) map[string]any {
 				}),
 				"InstallWorker": objectSchema(nil, map[string]any{
 					"name":       map[string]any{"type": "string"},
-					"state":      map[string]any{"type": "string", "enum": []string{contract.WorkerOnline, contract.WorkerOffline, contract.WorkerPaused, contract.WorkerAsleep}},
+					"state":      map[string]any{"type": "string", "enum": []install.WorkerState{install.WorkerOnline, install.WorkerOffline, install.WorkerPaused, install.WorkerAsleep}},
 					"version":    map[string]any{"type": "string"},
 					"free_bytes": map[string]any{"type": "integer", "description": "When the worker says"},
 					"writable":   map[string]any{"type": "boolean"},
@@ -157,7 +162,7 @@ func buildSpec(baseURL string) map[string]any {
 				"InstallModel": objectSchema(nil, map[string]any{
 					"name":    map[string]any{"type": "string"},
 					"kind":    map[string]any{"type": "string", "description": "What the model does when it is no tagger; absent for a tagger"},
-					"state":   map[string]any{"type": "string", "enum": []string{contract.InstallInstalled, contract.InstallPartial, contract.InstallFailing}},
+					"state":   map[string]any{"type": "string", "enum": []install.State{install.Installed, install.Partial, install.Failing}},
 					"reason":  map[string]any{"type": "string", "description": "Why it is failing, reading the weights for one installed, or withdrawn by the registry for a tagger turned off that the kept manifest withdraws"},
 					"enabled": map[string]any{"type": "boolean", "description": "Of a tagger; false for another kind, which has no switch"},
 				}),
@@ -199,7 +204,7 @@ func buildSpec(baseURL string) map[string]any {
 				"Event": objectSchema([]string{"seq", "at", "type", "data"}, map[string]any{
 					"seq":      map[string]any{"type": "integer"},
 					"at":       map[string]any{"type": "string", "format": "date-time"},
-					"type":     map[string]any{"type": "string", "enum": plugin.Events},
+					"type":     map[string]any{"type": "string", "enum": plugin.Monbooru.Events},
 					"image_id": map[string]any{"type": "integer", "description": "Of an image.* event. An id comes back once its image is deleted; sha256 does not"},
 					"source":   map[string]any{"type": "string", "description": "Whose call caused it: plugin:NAME, a paired app's name or token:NAME. Absent for the web UI and monbooru's own work"},
 					"data": map[string]any{"type": "object", "description": "image.added {path, origin, sha256, type, transfer?}; image.tags {added?, removed?}, each a list of {tag, category}, a run of one image and source folded into one; " +
@@ -318,12 +323,12 @@ func buildSpec(baseURL string) map[string]any {
 					"is_favorited":         map[string]any{"type": "boolean"},
 					"is_inbox":             map[string]any{"type": "boolean", "description": "true = needs triage (sits in the inbox); false = curated. New ingests default to true."},
 					"is_missing":           map[string]any{"type": "boolean"},
-					"scheduled_lookup":     map[string]any{"type": "boolean", "description": "Whether the nightly online-booru lookup considers this image. Single-image GET only. Settable via PATCH /images/{id}; setting it true also resets an exhausted retry ladder."},
+					"scheduled_lookup":     map[string]any{"type": "boolean", "description": "Whether the nightly online-booru lookup considers this image. Absent from search results. Settable via PATCH /images/{id}; setting it true also resets an exhausted retry ladder."},
 					"data":                 map[string]any{"type": "object", "additionalProperties": dataValueSchema(), "description": "What plugins keep on the image, by PLUGIN.KEY; absent without any. q takes it as data:PLUGIN.KEY, data:PLUGIN.KEY:>0.4 or data:PLUGIN.KEY:text"},
-					"scheduled_lookup_ptr": map[string]any{"type": "boolean", "description": "The same opt-in for the nightly PTR lookup, which is free per image and has its own ladder. Single-image GET only, settable the same way."},
+					"scheduled_lookup_ptr": map[string]any{"type": "boolean", "description": "The same opt-in for the nightly PTR lookup, which is free per image and has its own ladder. Absent from search results, settable the same way."},
 					"lookup": map[string]any{
 						"type":        "object",
-						"description": "Recorded lookup history per backend ('ptr' / 'booru'), absent when nothing has ever been tried. Single-image GET only.",
+						"description": "Recorded lookup history per backend ('ptr' / 'booru'), absent when nothing has ever been tried. Absent from search results.",
 						"additionalProperties": objectSchema(nil, map[string]any{
 							"last_at":     map[string]any{"type": "string", "format": "date-time", "description": "When the last attempt concluded"},
 							"last_result": map[string]any{"type": "string", "description": "'hit' or 'miss'; absent while nothing has concluded"},
@@ -341,7 +346,7 @@ func buildSpec(baseURL string) map[string]any {
 					"collection_order": map[string]any{"type": "integer", "nullable": true, "description": "1-based position within the home collection. Null when unset. Settable on create and via PATCH /images/{id}."},
 					"collections": map[string]any{
 						"type":        "array",
-						"description": "Every collection the image belongs to. The scalar collection / collection_order fields mirror the home membership. Managed through the web UI; the API sets the home via collection / collection_order, and a duplicate push files the image into its collection as a further membership.",
+						"description": "Every collection the image belongs to. The scalar collection / collection_order fields mirror the home membership. Managed through the web UI; the API sets the home via collection / collection_order, and a duplicate push files the image into its collection as a further membership. Absent from search results.",
 						"items": objectSchema(nil, map[string]any{
 							"name":  map[string]any{"type": "string"},
 							"order": map[string]any{"type": "integer", "nullable": true, "description": "1-based position within this collection. Null when unset."},
@@ -364,7 +369,7 @@ func buildSpec(baseURL string) map[string]any {
 					"original_source": map[string]any{"type": "string", "description": "Legacy image-level original source URL. Read-only: only a gallery transfer still carries it."},
 					"annotations": map[string]any{
 						"type":        "array",
-						"description": "Positional note boxes pulled per source, in original-image pixel coordinates. Omitted when empty.",
+						"description": "Positional note boxes pulled per source, in original-image pixel coordinates. Omitted when empty. Absent from search results.",
 						"items": objectSchema(nil, map[string]any{
 							"site":      map[string]any{"type": "string", "description": "The source site the note came from."},
 							"post_id":   map[string]any{"type": "string", "description": "The post on that site; omitted when the source has none."},
@@ -382,7 +387,7 @@ func buildSpec(baseURL string) map[string]any {
 					"tags":          map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/Tag"}},
 					"tag_sources": map[string]any{
 						"type":                 "object",
-						"description":          "Per-tag source ledger keyed by the tag's category:name form (bare for general): every source that applied or re-confirmed the tag. Present on the single-image GET only.",
+						"description":          "Per-tag source ledger keyed by the tag's category:name form (bare for general): every source that applied or re-confirmed the tag. Absent from search results.",
 						"additionalProperties": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 					},
 				}),
@@ -1133,7 +1138,7 @@ func buildSpec(baseURL string) map[string]any {
 						"409": resp("A moved tag collides with a same-named tag in the target category", "#/components/schemas/Error"),
 					}),
 			},
-			"/health": map[string]any{
+			monwire.PathHealth: map[string]any{
 				"servers": []map[string]any{{"url": baseURL, "description": "This server, outside /api/v1"}},
 				"get": withoutAuth(op("Liveness and API version", "health",
 					nil,
@@ -1219,7 +1224,7 @@ func buildSpec(baseURL string) map[string]any {
 				"patch": opBody("Rename a collection", "patchCollection",
 					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
 					jsonBodySchema(true, objectSchema([]string{"name"}, map[string]any{
-						"name": map[string]any{"type": "string", "maxLength": contract.MaxCollection, "description": "The new label, which keeps the id. One another collection holds merges into it, under that one's id"},
+						"name": map[string]any{"type": "string", "maxLength": loader.MaxCollection, "description": "The new label, which keeps the id. One another collection holds merges into it, under that one's id"},
 					})),
 					map[string]any{
 						"200": resp("The name is already that one", "#/components/schemas/Collection"),
@@ -1241,7 +1246,7 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{pathParam("id", "Collection ID"), galleryParam()},
 					jsonBodySchema(true, objectSchema([]string{"ids"}, map[string]any{
 						"ids":      idListSchema("Image ids; an unknown one is skipped"),
-						"position": map[string]any{"type": "integer", "minimum": 1, "maximum": maxPosition, "description": "Where the first id goes, the others after it in the order given, an unknown id taking no place; a member already there moves, and the members from there on move down. Omitted, a new member has no position and a present one keeps its own"},
+						"position": map[string]any{"type": "integer", "minimum": 1, "maximum": api.MaxPosition, "description": "Where the first id goes, the others after it in the order given, an unknown id taking no place; a member already there moves, and the members from there on move down. Omitted, a new member has no position and a present one keeps its own"},
 					})),
 					map[string]any{
 						"200": resp("The collection, with its new count", "#/components/schemas/Collection"),
@@ -1285,7 +1290,7 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{
 						requiredParam("gallery", "Gallery name, also accepted as X-Monbooru-Gallery header"),
 						queryParam("after", "Cursor: the next of the last answer, or 0 (default) for the oldest event kept"),
-						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Events, ", ")),
+						queryParam("types", "Comma-separated event types; when empty every type logged, for a contract 2 plugin those its manifest was approved for: "+strings.Join(plugin.Monbooru.Events, ", ")),
 						queryParam("self", "1 includes the events this token caused; without it they are left out, a plugin's own from its earlier runs too"),
 						queryParam("log_id", "The log_id of the answer after comes from; another log now answers 410"),
 						queryParam("wait", "Seconds to wait for an event, 0 (default) to 30; a token may keep a call waiting per gallery and one more, 16 at least"),
@@ -1351,10 +1356,10 @@ func buildSpec(baseURL string) map[string]any {
 					}),
 			},
 			"/tagger/rules": map[string]any{
-				"get": op("List your mappings as rule set rules", "listTaggerRules",
+				"get": op("List your tagger rules", "listTaggerRules",
 					nil,
 					map[string]any{
-						"200": map[string]any{"description": "Every tagger's mappings (Settings -> Models -> Configure -> mappings) in the taggers' order, each tagger's by label, leaving out what a rule set may not hold: a rule on a rating label, into rating, or into a category that is not built in", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema(nil, map[string]any{
+						"200": map[string]any{"description": "Your rules for every tagger (Settings -> Models -> Configure -> rules) in the taggers' order, each tagger's by label, those a rule set may not hold included: a rule on a rating label, into rating, or into a category that is not built in", "content": map[string]any{"application/json": map[string]any{"schema": objectSchema(nil, map[string]any{
 							"rules": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/TaggerRule"}},
 						})}}},
 					}),
@@ -1699,11 +1704,11 @@ func inferJobGone() map[string]any {
 const dataKeyDescription = "A key of the calling plugin's own: a lower-case letter, then up to 31 of a-z, 0-9 and _"
 
 func dataValueSchema() map[string]any {
-	return map[string]any{"oneOf": []map[string]any{{"type": "number"}, {"type": "string", "maxLength": models.MaxDataText}}}
+	return map[string]any{"oneOf": []map[string]any{{"type": "number"}, {"type": "string", "maxLength": item.MaxDataText}}}
 }
 
 func idListSchema(desc string) map[string]any {
-	return map[string]any{"type": "array", "minItems": 1, "maxItems": maxBatchIDs, "items": map[string]any{"type": "integer"}, "description": desc}
+	return map[string]any{"type": "array", "minItems": 1, "maxItems": api.MaxBatchIDs, "items": map[string]any{"type": "integer"}, "description": desc}
 }
 
 func propagateParam() map[string]any {
@@ -1792,7 +1797,7 @@ func (h *Handler) openAPIJSON(w http.ResponseWriter, r *http.Request) {
 	if !CORSOK(w, r, cfg) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, buildSpec(cfg.Server.BaseURL))
+	httpx.WriteJSON(w, http.StatusOK, buildSpec(cfg.Server.BaseURL))
 }
 
 // No external assets, so the page works offline.

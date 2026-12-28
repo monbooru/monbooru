@@ -1,12 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"image/color"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,7 +17,9 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
 )
 
 var wantWriteRoutes = []string{
@@ -121,9 +125,9 @@ var wantFreeRoutes = []string{
 	"POST /settings/plugins/{name}/restart",
 	"POST /settings/plugins/{name}/uninstall",
 
-	"GET " + pluginMountPrefix + "{name}/",
-	"POST " + pluginMountPrefix + "{name}/",
-	"DELETE " + pluginMountPrefix + "{name}/",
+	"GET " + web.PluginMountPrefix + "{name}/",
+	"POST " + web.PluginMountPrefix + "{name}/",
+	"DELETE " + web.PluginMountPrefix + "{name}/",
 	"GET /images/{id}/ptr-contrib-dialog",
 	"GET /images/{id}/ptr-contrib-panel",
 	"GET /internal/monloader-status",
@@ -157,36 +161,50 @@ var wantFreeRoutes = []string{
 	"POST /tags/{id}/ptr-contrib",
 }
 
+type routeModes map[string]shell.Mode
+
+func (m routeModes) Read(pattern string, _ http.HandlerFunc)      { m[pattern] = shell.ModeRead }
+func (m routeModes) Write(pattern string, _ http.HandlerFunc)     { m[pattern] = shell.ModeWrite }
+func (m routeModes) Free(pattern string, _ http.HandlerFunc)      { m[pattern] = shell.ModeFree }
+func (m routeModes) Unguarded(pattern string, _ http.HandlerFunc) { m[pattern] = shell.ModeFree }
+func (m routeModes) Mount(pattern string, mode shell.Mode, _ *shell.Routes, _ func(http.HandlerFunc) http.HandlerFunc) {
+	m[pattern] = mode
+}
+
+func registeredModes(srv *Server) routeModes {
+	m := routeModes{}
+	srv.registerRoutes(m)
+	return m
+}
+
 func TestRouteModes(t *testing.T) {
 	srv := newTestServer(t)
-	rt := srv.newRoutes()
-	srv.registerRoutes(rt)
 
-	got := map[routeMode][]string{}
-	for pattern, mode := range rt.modes {
+	got := map[shell.Mode][]string{}
+	for pattern, mode := range registeredModes(srv) {
 		got[mode] = append(got[mode], pattern)
 	}
 	for _, c := range []struct {
-		mode routeMode
+		mode shell.Mode
 		name string
 		want []string
 	}{
-		{modeWrite, "gallery-write", wantWriteRoutes},
-		{modeFree, "gallery-free", wantFreeRoutes},
+		{shell.ModeWrite, "gallery-write", wantWriteRoutes},
+		{shell.ModeFree, "gallery-free", wantFreeRoutes},
 	} {
 		have, want := slices.Sorted(slices.Values(got[c.mode])), slices.Sorted(slices.Values(c.want))
 		if !slices.Equal(have, want) {
 			t.Errorf("%s routes:\n got %q\nwant %q", c.name, have, want)
 		}
 	}
-	if len(got[modeRead]) == 0 {
+	if len(got[shell.ModeRead]) == 0 {
 		t.Error("no route registered gallery-read")
 	}
 }
 
 func TestGalleryFreeRoutesAnswerWhileASwitchWaits(t *testing.T) {
 	srv := newTestServer(t)
-	csrf := srv.sessions.CSRFToken("anon")
+	csrf := srv.Sessions.CSRFToken("anon")
 	for _, tc := range []struct {
 		method, path, body string
 	}{
@@ -194,12 +212,12 @@ func TestGalleryFreeRoutesAnswerWhileASwitchWaits(t *testing.T) {
 		{"POST", "/settings/schedule", "time=02:00&mode=at_time"},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
-			srv.set.RLock()
+			srv.Set.RLock()
 			locked := make(chan struct{})
 			go func() {
-				srv.set.Lock()
+				srv.Set.Lock()
 				close(locked)
-				srv.set.Unlock()
+				srv.Set.Unlock()
 			}()
 
 			time.Sleep(50 * time.Millisecond)
@@ -220,7 +238,7 @@ func TestGalleryFreeRoutesAnswerWhileASwitchWaits(t *testing.T) {
 			case <-time.After(time.Second):
 				t.Errorf("%s waited behind the pending switch", tc.path)
 			}
-			srv.set.RUnlock()
+			srv.Set.RUnlock()
 			<-locked
 		})
 	}
@@ -241,19 +259,19 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 		t.Fatal("the export never started streaming")
 	}
 
-	if !srv.set.TryLock() {
+	if !srv.Set.TryLock() {
 		close(sw.release)
 		<-done
 		t.Fatal("the export holds the gallery lock while it streams")
 	}
-	srv.set.Unlock()
+	srv.Set.Unlock()
 	for _, tc := range []struct {
 		what string
 		call func() error
 	}{
-		{"remove", func() error { _, err := srv.removeGallery("stock", false); return err }},
-		{"rename", func() error { return srv.renameGallery("stock", "other") }},
-		{"repoint", func() error { return srv.repointGallery("stock", t.TempDir()) }},
+		{"remove", func() error { _, err := srv.RemoveGallery("stock", false); return err }},
+		{"rename", func() error { return srv.RenameGallery("stock", "other") }},
+		{"repoint", func() error { return srv.RepointGallery("stock", t.TempDir()) }},
 		{"import over", func() error { return importNow(srv, "stock", "json", strings.NewReader(upload)) }},
 	} {
 		if err := tc.call(); err == nil || !strings.Contains(err.Error(), "is being exported") {
@@ -263,32 +281,30 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 
 	close(sw.release)
 	<-done
-	if _, err := srv.removeGallery("stock", false); err != nil {
+	if _, err := srv.RemoveGallery("stock", false); err != nil {
 		t.Errorf("remove once the export ended: %v", err)
 	}
 }
 
 func TestWritesFromAPageOfAnotherGalleryAreRefused(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	rt := srv.newRoutes()
-	srv.registerRoutes(rt)
 	checkedFree := []string{
 		"POST /images/{id}/lookup", "POST /images/{id}/replace", "POST /images/{id}/sources/fetch",
 		"POST /internal/batch-download", "POST /internal/plugin/relay",
 	}
 	wildcard := regexp.MustCompile(`\{[^}]*\}`)
-	for pattern, mode := range rt.modes {
+	for pattern, mode := range registeredModes(srv) {
 		method, path, _ := strings.Cut(pattern, " ")
 		if method == http.MethodGet || strings.HasPrefix(path, "/api/") {
 			continue
 		}
-		if mode != modeRead && !slices.Contains(checkedFree, pattern) {
+		if mode != shell.ModeRead && !slices.Contains(checkedFree, pattern) {
 			continue
 		}
 		body := url.Values{"url": {"http://example.com/post/1"}}.Encode()
 		req := httptest.NewRequest(method, wildcard.ReplaceAllString(path, "1"), strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 		req.Header.Set("X-Monbooru-Gallery", "stock")
 		w := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(w, req)
@@ -306,7 +322,7 @@ func TestUploadsReadTheirBodyOutsideTheGalleryLock(t *testing.T) {
 		mw := multipart.NewWriter(pw)
 		req := httptest.NewRequest("POST", tc.path, pr)
 		req.Header.Set("Content-Type", mw.FormDataContentType())
-		req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 		req.Header.Set("Authorization", "Bearer bearer-1")
 		done := make(chan struct{})
 		go func() {
@@ -321,14 +337,42 @@ func TestUploadsReadTheirBodyOutsideTheGalleryLock(t *testing.T) {
 		if _, err := part.Write([]byte("the first bytes")); err != nil {
 			t.Fatal(err)
 		}
-		if srv.set.TryLock() {
-			srv.set.Unlock()
+		if srv.Set.TryLock() {
+			srv.Set.Unlock()
 		} else {
 			t.Errorf("%s holds the gallery lock while its body streams", tc.path)
 		}
 		_ = mw.Close()
 		_ = pw.Close()
 		<-done
+	}
+}
+
+func TestUploadsLeaveNoTempFile(t *testing.T) {
+	srv := newTestServer(t)
+	setTokens(srv, []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("bearer-1"), Scopes: config.AllScopes}})
+	for _, tc := range []struct{ path, field string }{
+		{"/upload", "files"}, {"/api/v1/images", "file"}, {"/api/v1/images/1/file", "file"},
+		{"/upload?q=%zz", "files"}, {"/api/v1/images?q=%zz", "file"},
+	} {
+		dir := t.TempDir()
+		t.Setenv("TMPDIR", dir)
+		t.Setenv("TMP", dir)
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		part, _ := mw.CreateFormFile(tc.field, "big.png")
+		_, _ = part.Write(make([]byte, 33<<20))
+		_ = mw.Close()
+		req := httptest.NewRequest("POST", tc.path, &body)
+		req.Header.Set("Content-Type", mw.FormDataContentType())
+		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
+		req.Header.Set("Authorization", "Bearer bearer-1")
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		left, err := os.ReadDir(dir)
+		if err != nil || len(left) > 0 {
+			t.Errorf("%s: %d, %d temp files left (%v)", tc.path, w.Code, len(left), err)
+		}
 	}
 }
 
@@ -353,8 +397,8 @@ func TestImageBytesStreamWithoutTheGalleryLock(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("%s never started streaming", path)
 		}
-		if srv.set.TryLock() {
-			srv.set.Unlock()
+		if srv.Set.TryLock() {
+			srv.Set.Unlock()
 		} else {
 			t.Errorf("%s holds the gallery lock while it streams", path)
 		}

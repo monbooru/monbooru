@@ -6,17 +6,16 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/moncore/app/link"
 )
 
 func (s *Server) monloaderStatusHandler(w http.ResponseWriter, r *http.Request) {
-	if !s.pairedWith(monloader.App) {
-		s.renderTemplate(w, "webui/peer_light", s.monloaderLight("", "", "", ""))
+	if !s.PairedWith(monloader.App) {
+		s.RenderTemplate(w, "link/light", s.monloaderLight("", "", "", ""))
 		return
 	}
 	if s.ml.Paused() {
-		s.renderMonloaderLight(w, r, peer.ConnPaused, "")
+		s.renderMonloaderLight(w, r, link.ConnPaused, "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -29,21 +28,21 @@ func (s *Server) monloaderStatusHandler(w http.ResponseWriter, r *http.Request) 
 	if r.FormValue("seen") != seen {
 		w.Header().Set("HX-Trigger", "monloader-status-changed")
 	}
-	s.renderTemplate(w, "webui/peer_light", s.monloaderLight(st.Conn, st.Version, st.APIMismatch, seen))
+	s.RenderTemplate(w, "link/light", s.monloaderLight(st.Conn, st.Version, st.APIMismatch, seen))
 }
 
-func (s *Server) monloaderLight(conn, version, mismatch, seen string) webui.PeerLight {
-	paired := s.pairedWith(monloader.App)
-	l := webui.PeerLight{
+func (s *Server) monloaderLight(conn, version, mismatch, seen string) link.Light {
+	paired := s.PairedWith(monloader.App)
+	l := link.Light{
 		Peer: monloader.App, Conn: conn, Version: version, Mismatch: mismatch, Seen: seen,
 		StatusURL: "/internal/monloader-status",
 		PauseURL:  "/internal/monloader/disconnect", ResumeURL: "/internal/monloader/reconnect",
-		CheckNow: paired, Paired: paired,
+		CheckNow: paired && conn == "", Paired: paired,
 	}
 	if base := s.monloaderWebBase(); base != "" {
 		l.Href = base + "/queue"
 	}
-	if conn == peer.ConnPaused || conn == peer.ConnDown || conn == peer.ConnRejected {
+	if conn == link.ConnPaused || conn == link.ConnDown || conn == link.ConnRejected || conn == link.ConnUnconfigured {
 		l.OffReason = monloaderOffReason(conn)
 	}
 	return l

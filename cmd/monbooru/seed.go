@@ -5,13 +5,8 @@ import (
 	"path/filepath"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/logx"
 )
-
-// The images bake MONBOORU_CONTAINER and nothing else sets it.
-func inContainer() bool {
-	return os.Getenv("MONBOORU_CONTAINER") != ""
-}
 
 // Absolute, so a service unit's working directory cannot move the paths later.
 func hostSeed(configPath string) func(*config.Config) {

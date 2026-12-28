@@ -14,11 +14,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestBatchDelete_TakesASelectionPastTheFormParameterCap(t *testing.T) {
@@ -35,14 +35,14 @@ func TestBatchDelete_TakesASelectionPastTheFormParameterCap(t *testing.T) {
 		t.Fatalf("batch-delete with %d ids = %d, want 202: %s", len(ids), w.Code, w.Body.String())
 	}
 	awaitJobsDrain(t, srv)
-	if rows := countRows(t, srv.db(), "images WHERE id = ?", id); rows != 0 {
+	if rows := countRows(t, srv.Db(), "images WHERE id = ?", id); rows != 0 {
 		t.Error("the one real id in the list was not deleted")
 	}
 }
 
 func TestRunBulkDeleteClearsDuplicateGroupsInScope(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	var ids []int64
 	for _, name := range []string{"dup_a", "dup_b", "loner"} {
@@ -61,7 +61,7 @@ func TestRunBulkDeleteClearsDuplicateGroupsInScope(t *testing.T) {
 		t.Fatalf("AddDuplicate: %v", err)
 	}
 
-	srv.runBulkDelete(ids)
+	srv.RunBulkDelete(ids)
 
 	remaining := countRows(t, cx.DB, "images")
 	if remaining != 0 {
@@ -80,7 +80,7 @@ func TestDeleteRemovesTheRowsOtherCopies(t *testing.T) {
 	}{{"single", false}, {"batch", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			cx := srv.active()
+			cx := srv.Active()
 
 			canonical := filepath.Join(cx.GalleryPath, "curated.png")
 			copy1 := filepath.Join(cx.GalleryPath, "sub", "same-bytes.png")
@@ -99,8 +99,8 @@ func TestDeleteRemovesTheRowsOtherCopies(t *testing.T) {
 			}
 
 			if tc.batch {
-				srv.runBulkDelete([]int64{id})
-			} else if _, err := cx.DeleteImages(context.Background(), []int64{id}, library.DeleteOptions{}, nil); err != nil {
+				srv.RunBulkDelete([]int64{id})
+			} else if _, err := cx.DeleteImages(context.Background(), []int64{id}, gallery.DeleteOptions{}, nil); err != nil {
 				t.Fatalf("DeleteImages: %v", err)
 			}
 
@@ -117,7 +117,7 @@ const bytesSHA = "277089d91c0bdf4f2e6862ba7e4a07605119431f5d13f726dd352b06f1b206
 
 func TestRunBulkDeleteRefusesFileOutsideGalleryRoot(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	outside := filepath.Join(t.TempDir(), "outside.png")
 	mustWriteFile(t, outside, []byte("bytes"), 0o644)
@@ -135,7 +135,7 @@ func TestRunBulkDeleteRefusesFileOutsideGalleryRoot(t *testing.T) {
 			 VALUES (?, ?, 'png', 5, datetime('now'))`, tc.sha, tc.path).LastInsertId()
 	}
 
-	srv.runBulkDelete([]int64{outID, inID})
+	srv.RunBulkDelete([]int64{outID, inID})
 
 	if _, err := os.Stat(outside); err != nil {
 		t.Errorf("file outside the gallery root was removed: %v", err)
@@ -161,7 +161,7 @@ func TestDeleteSearch_HonoursComfyUITerm(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	left, err := db.QueryIDs(srv.db().Read, `SELECT id FROM images ORDER BY id`)
+	left, err := db.QueryIDs(srv.Db().Read, `SELECT id FROM images ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,8 +172,8 @@ func TestDeleteSearch_HonoursComfyUITerm(t *testing.T) {
 
 func seedWorkflow(t *testing.T, srv *Server, imageID int64, raw string) {
 	t.Helper()
-	mustExec(t, srv.db().Write, `INSERT INTO comfyui_metadata (image_id, raw_workflow) VALUES (?, ?)`, imageID, raw)
-	if _, err := gallery.BackfillComfyTerms(context.Background(), srv.db(), nil); err != nil {
+	mustExec(t, srv.Db().Write, `INSERT INTO comfyui_metadata (image_id, raw_workflow) VALUES (?, ?)`, imageID, raw)
+	if _, err := picture.BackfillComfyTerms(context.Background(), srv.Db(), nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -259,7 +259,7 @@ func stubBatchLookup(t *testing.T, srv *Server, ptrStatus int, hits map[string][
 
 func seedLookupCandidate(t *testing.T, srv *Server, id int64, sha string) {
 	t.Helper()
-	mustExec(t, srv.db().Write, `INSERT INTO images (id, sha256, md5, canonical_path, file_type, file_size) VALUES (?, ?, ?, ?, 'png', 1)`,
+	mustExec(t, srv.Db().Write, `INSERT INTO images (id, sha256, md5, canonical_path, file_type, file_size) VALUES (?, ?, ?, ?, 'png', 1)`,
 		id, sha, sha[:32], "/g/"+sha+".png")
 }
 
@@ -268,7 +268,7 @@ func runBatchLookupForm(t *testing.T, srv *Server, form url.Values) (summary, fa
 	w := postForm(t, srv, "/internal/batch-lookup", form)
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
-	st := srv.jobs.Get()
+	st := srv.Jobs.Get()
 	return st.Summary, st.Error
 }
 
@@ -291,9 +291,9 @@ func TestBatchLookup_PTRFirstThenOnline(t *testing.T) {
 	if want := "Looked up 2 images: 1 matched in the PTR, 2 queued on monloader."; summary != want {
 		t.Errorf("summary = %q, want %q", summary, want)
 	}
-	rows, _ := lookup.ForImage(srv.active().DB, 2)
-	if rows[contract.LookupBooru].QueuedAt.IsZero() {
-		t.Errorf("image 2 booru row = %+v, want the enqueue recorded in flight", rows[contract.LookupBooru])
+	rows, _ := lookup.ForImage(srv.Active().DB, 2)
+	if rows[loader.LookupBooru].QueuedAt.IsZero() {
+		t.Errorf("image 2 booru row = %+v, want the enqueue recorded in flight", rows[loader.LookupBooru])
 	}
 }
 
@@ -303,9 +303,9 @@ func TestBatchLookup_UnsourcedOnlySkipsSourcedImages(t *testing.T) {
 	for id := int64(1); id <= 3; id++ {
 		seedLookupCandidate(t, srv, id, strings.Repeat(strconv.FormatInt(id, 10), 64))
 	}
-	mustExec(t, srv.db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (1, 'danbooru', '1', 'https://danbooru.donmai.us/posts/1')`)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (1, 'danbooru', '1', 'https://danbooru.donmai.us/posts/1')`)
 
-	mustExec(t, srv.db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (3, 'ptr', '', '')`)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (3, 'ptr', '', '')`)
 
 	summary, failure := runBatchLookupForm(t, srv, url.Values{
 		"scope": {"selection"}, "ids": {"1,2,3"}, "mode": {"hash"}, "booru": {"1"}, "unsourced": {"1"},
@@ -365,7 +365,7 @@ func TestBatchLookup_RefreshQueuesEachSourceOnce(t *testing.T) {
 	seedLookupCandidate(t, srv, 1, strings.Repeat("d", 64))
 	seedLookupCandidate(t, srv, 2, strings.Repeat("e", 64))
 	post := "https://danbooru.donmai.us/posts/9"
-	mustExec(t, srv.db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (1, 'danbooru', '9', ?), (1, 'gelbooru', '9', ?), (1, 'ptr', '', '')`, post, " "+post+" ")
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (1, 'danbooru', '9', ?), (1, 'gelbooru', '9', ?), (1, 'ptr', '', '')`, post, " "+post+" ")
 
 	summary, failure := runBatchLookupForm(t, srv, url.Values{
 		"scope": {"selection"}, "ids": {"1,2"}, "mode": {"refresh"},
@@ -383,7 +383,7 @@ func TestBatchLookup_RefreshQueuesEachSourceOnce(t *testing.T) {
 
 func seedDistinctImage(t *testing.T, srv *Server, name string, r, g, b uint8) int64 {
 	t.Helper()
-	cx := srv.active()
+	cx := srv.Active()
 	if cx == nil {
 		t.Fatal("no active gallery")
 	}
@@ -413,7 +413,7 @@ func TestBatchSource_SelectionAppliesToAll(t *testing.T) {
 	awaitJobsDrain(t, srv)
 
 	for _, id := range []int64{id1, id2} {
-		srcs, err := gallery.SourcesForImage(srv.db(), id)
+		srcs, err := picture.SourcesForImage(srv.Db(), id)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,7 +421,7 @@ func TestBatchSource_SelectionAppliesToAll(t *testing.T) {
 			t.Errorf("image %d sources = %+v, want pixiv", id, srcs)
 		}
 		var s, u string
-		if err := srv.db().Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id).Scan(&s, &u); err != nil {
+		if err := srv.Db().Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id).Scan(&s, &u); err != nil {
 			t.Fatal(err)
 		}
 		if s != "pixiv" || u != "https://www.pixiv.net/artworks/12345" {
@@ -429,7 +429,7 @@ func TestBatchSource_SelectionAppliesToAll(t *testing.T) {
 		}
 	}
 
-	srcs, err := gallery.SourcesForImage(srv.db(), unselected)
+	srcs, err := picture.SourcesForImage(srv.Db(), unselected)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	id1 := seedDistinctImage(t, srv, "dup.png", 11, 22, 33)
 	id2 := seedDistinctImage(t, srv, "fresh.png", 44, 55, 66)
 
-	mustExec(t, srv.db().Write,
+	mustExec(t, srv.Db().Write,
 		`INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, 'danbooru', '', 'https://danbooru/old', 'keep me')`, id1)
 
 	form := url.Values{
@@ -456,7 +456,7 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	srcs1, err := gallery.SourcesForImage(srv.db(), id1)
+	srcs1, err := picture.SourcesForImage(srv.Db(), id1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +464,7 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 		t.Errorf("image %d was mutated: %+v", id1, srcs1)
 	}
 
-	srcs2, err := gallery.SourcesForImage(srv.db(), id2)
+	srcs2, err := picture.SourcesForImage(srv.Db(), id2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,9 +478,9 @@ func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 	id1 := seedDistinctImage(t, srv, "url_existing.png", 15, 25, 35)
 	id2 := seedDistinctImage(t, srv, "url_fresh.png", 45, 55, 65)
 
-	mustExec(t, srv.db().Write,
+	mustExec(t, srv.Db().Write,
 		`INSERT INTO image_sources (image_id, site, post_id, url, commentary) VALUES (?, '', '', 'https://first.example/1', 'keep me')`, id1)
-	mustExec(t, srv.db().Write, `UPDATE images SET source = '', url = 'https://first.example/1' WHERE id = ?`, id1)
+	mustExec(t, srv.Db().Write, `UPDATE images SET source = '', url = 'https://first.example/1' WHERE id = ?`, id1)
 
 	form := url.Values{
 		"scope": {"selection"},
@@ -491,7 +491,7 @@ func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	st := srv.jobs.Get()
+	st := srv.Jobs.Get()
 	if st.Error != "" {
 		t.Fatalf("batch source job failed: %s", st.Error)
 	}
@@ -499,7 +499,7 @@ func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 		t.Errorf("summary = %q, want %q", st.Summary, want)
 	}
 
-	srcs1, err := gallery.SourcesForImage(srv.db(), id1)
+	srcs1, err := picture.SourcesForImage(srv.Db(), id1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +507,7 @@ func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 		t.Errorf("image %d url-only row was modified: %+v", id1, srcs1)
 	}
 
-	srcs2, err := gallery.SourcesForImage(srv.db(), id2)
+	srcs2, err := picture.SourcesForImage(srv.Db(), id2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 		t.Errorf("image %d did not receive url-only source: %+v", id2, srcs2)
 	}
 	var s, u string
-	if err := srv.db().Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id2).Scan(&s, &u); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT source, url FROM images WHERE id = ?`, id2).Scan(&s, &u); err != nil {
 		t.Fatal(err)
 	}
 	if s != "" || u != "https://second.example/2" {
@@ -568,7 +568,7 @@ func TestBatchSource_EmptySelection(t *testing.T) {
 
 func TestBatchSource_SearchScope(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	match := seedDistinctImage(t, srv, "match.png", 21, 31, 41)
 	other := seedDistinctImage(t, srv, "other.png", 51, 61, 71)
 	tg := mustTag(t, cx.TagSvc, "source_target", cx.GeneralCategoryID)
@@ -583,14 +583,14 @@ func TestBatchSource_SearchScope(t *testing.T) {
 	mustCode(t, w, http.StatusAccepted)
 	awaitJobsDrain(t, srv)
 
-	srcsMatch, err := gallery.SourcesForImage(srv.db(), match)
+	srcsMatch, err := picture.SourcesForImage(srv.Db(), match)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(srcsMatch) != 1 || srcsMatch[0].Site != "gelbooru" {
 		t.Errorf("matching image sources = %+v, want gelbooru", srcsMatch)
 	}
-	srcsOther, err := gallery.SourcesForImage(srv.db(), other)
+	srcsOther, err := picture.SourcesForImage(srv.Db(), other)
 	if err != nil {
 		t.Fatal(err)
 	}

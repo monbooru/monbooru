@@ -10,14 +10,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestPromoteCanonical_MissingFileFlashesForHTMX(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	imgPath := filepath.Join(cx.GalleryPath, "pc.png")
 	mustWriteFile(t, imgPath, tinyPNG(t, 8, 8, color.RGBA{1, 2, 3, 255}), 0o644)
 	rec, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, imgPath, "")
@@ -74,10 +76,10 @@ func TestAnnotationWrites_StayOnTheURLImage(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "own.png", 20, 20)
 	b := seedImage(t, srv, "other.png", 21, 21)
-	if err := gallery.AddManualAnnotation(srv.db(), a, 1, 1, 5, 5, "a's box"); err != nil {
+	if err := picture.AddManualAnnotation(srv.Db(), a, 1, 1, 5, 5, "a's box"); err != nil {
 		t.Fatal(err)
 	}
-	anns, err := gallery.AnnotationsForImage(srv.db(), a)
+	anns, err := picture.AnnotationsForImage(srv.Db(), a)
 	if err != nil || len(anns) != 1 {
 		t.Fatalf("seeded boxes = %v (%v)", anns, err)
 	}
@@ -89,14 +91,14 @@ func TestAnnotationWrites_StayOnTheURLImage(t *testing.T) {
 	if w := postForm(t, srv, onB+"/annotations/remove", url.Values{"id": {box}}); w.Code != http.StatusNotFound {
 		t.Errorf("remove through another image = %d, want 404", w.Code)
 	}
-	if after, _ := gallery.AnnotationsForImage(srv.db(), a); len(after) != 1 || after[0].Body != "a's box" || after[0].W != 5 {
+	if after, _ := picture.AnnotationsForImage(srv.Db(), a); len(after) != 1 || after[0].Body != "a's box" || after[0].W != 5 {
 		t.Errorf("a's boxes = %+v, want its box untouched", after)
 	}
 }
 
 func TestChangeTagCategory_UnknownCategory400s(t *testing.T) {
 	srv := newTestServer(t)
-	tag := mustTag(t, srv.tagSvc(), "mover", 1)
+	tag := mustTag(t, srv.TagSvc(), "mover", 1)
 	w := sendForm(t, srv, "PATCH", "/tags/"+strconv.FormatInt(tag.ID, 10)+"/category", url.Values{"category_id": {"999999"}})
 	mustCode(t, w, http.StatusBadRequest)
 }
@@ -109,7 +111,7 @@ func TestSetNote_PersistsAndFlashes(t *testing.T) {
 	w := postHTMXForm(t, srv, "/images/"+strconv.FormatInt(id, 10)+"/note", form)
 	mustCode(t, w, http.StatusNoContent)
 	var note string
-	if err := srv.active().DB.Read.QueryRow(`SELECT note FROM images WHERE id = ?`, id).Scan(&note); err != nil {
+	if err := srv.Active().DB.Read.QueryRow(`SELECT note FROM images WHERE id = ?`, id).Scan(&note); err != nil {
 		t.Fatal(err)
 	}
 	if note != "keep this" {
@@ -120,7 +122,7 @@ func TestSetNote_PersistsAndFlashes(t *testing.T) {
 func TestTextLimitsCountCharactersNotBytes(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "caps.png", 20, 20)
-	if err := gallery.AddSourceMembership(srv.db(), id, "danbooru", "", "https://d/1"); err != nil {
+	if err := picture.AddSourceMembership(srv.Db(), id, "danbooru", "", "https://d/1"); err != nil {
 		t.Fatal(err)
 	}
 	base := "/images/" + strconv.FormatInt(id, 10)
@@ -129,8 +131,8 @@ func TestTextLimitsCountCharactersNotBytes(t *testing.T) {
 		max         int
 		extra       url.Values
 	}{
-		{"/note", "note", maxImageNoteLen, nil},
-		{"/commentary/set", "commentary", contract.MaxCommentary, url.Values{"site": {"danbooru"}}},
+		{"/note", "note", web.MaxImageNoteLen, nil},
+		{"/commentary/set", "commentary", loader.MaxCommentary, url.Values{"site": {"danbooru"}}},
 		{"/annotations/set", "body", maxAnnotationBodyLen, url.Values{"x": {"1"}, "y": {"1"}, "w": {"5"}, "h": {"5"}}},
 	} {
 		post := func(n int) *httptest.ResponseRecorder {
@@ -162,31 +164,31 @@ func TestLabelLimitsCountCharactersNotBytes(t *testing.T) {
 		max  int
 		post func(n int) *httptest.ResponseRecorder
 	}{
-		{"source label", contract.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
+		{"source label", loader.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/sources/set", url.Values{"site": {kanji(n)}})
 		}},
-		{"source url", contract.MaxURL, func(n int) *httptest.ResponseRecorder {
+		{"source url", loader.MaxURL, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/sources/set", url.Values{"url": {prefix + kanji(n-len(prefix))}})
 		}},
-		{"source post id", contract.MaxPostID, func(n int) *httptest.ResponseRecorder {
+		{"source post id", loader.MaxPostID, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/sources/set", url.Values{"site": {"danbooru"}, "post_id": {kanji(n)}})
 		}},
-		{"collection", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"collection", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postHTMXForm(t, srv, img+"/collections/set", url.Values{"collection": {kanji(n)}})
 		}},
-		{"batch collection", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"batch collection", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/internal/batch-collection", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "collection": {kanji(n)}})
 		}},
-		{"batch source label", contract.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
+		{"batch source label", loader.MaxSourceLabel, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/internal/batch-source", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "site": {kanji(n)}})
 		}},
-		{"batch source url", contract.MaxURL, func(n int) *httptest.ResponseRecorder {
+		{"batch source url", loader.MaxURL, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/internal/batch-source", url.Values{"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "url": {prefix + kanji(n-len(prefix))}})
 		}},
-		{"collection rename", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"collection rename", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/collections/rename", url.Values{"prev": {"Old"}, "name": {kanji(n)}})
 		}},
-		{"generate collection", contract.MaxCollection, func(n int) *httptest.ResponseRecorder {
+		{"generate collection", loader.MaxCollection, func(n int) *httptest.ResponseRecorder {
 			return postForm(t, srv, "/images/"+strconv.FormatInt(manga, 10)+"/generate-collection", url.Values{"collection": {kanji(n)}})
 		}},
 	} {
@@ -211,7 +213,7 @@ func TestAnnotationHandlers_AddEditRemove(t *testing.T) {
 	if w := post(url.Values{"x": {"5"}, "y": {"6"}, "w": {"10"}, "h": {"12"}, "body": {"hello"}}); w.Code != http.StatusNoContent {
 		t.Fatalf("add: %d %s", w.Code, w.Body.String())
 	}
-	anns, _ := gallery.AnnotationsForImage(srv.db(), id)
+	anns, _ := picture.AnnotationsForImage(srv.Db(), id)
 	if len(anns) != 1 || !anns[0].Manual || anns[0].Body != "hello" {
 		t.Fatalf("want one manual box, got %+v", anns)
 	}
@@ -220,20 +222,20 @@ func TestAnnotationHandlers_AddEditRemove(t *testing.T) {
 	if w := post(url.Values{"id": {strconv.FormatInt(annID, 10)}, "x": {"1"}, "y": {"2"}, "w": {"3"}, "h": {"4"}, "body": {"edited"}}); w.Code != http.StatusNoContent {
 		t.Fatalf("edit: %d %s", w.Code, w.Body.String())
 	}
-	if anns, _ = gallery.AnnotationsForImage(srv.db(), id); anns[0].Body != "edited" || anns[0].X != 1 {
+	if anns, _ = picture.AnnotationsForImage(srv.Db(), id); anns[0].Body != "edited" || anns[0].X != 1 {
 		t.Fatalf("edit did not apply: %+v", anns)
 	}
 
 	post(url.Values{"x": {"200"}, "y": {"0"}, "w": {"10"}, "h": {"10"}})
 	post(url.Values{"x": {"-1"}, "y": {"0"}, "w": {"10"}, "h": {"10"}})
-	if anns, _ := gallery.AnnotationsForImage(srv.db(), id); len(anns) != 1 {
+	if anns, _ := picture.AnnotationsForImage(srv.Db(), id); len(anns) != 1 {
 		t.Errorf("invalid boxes must be rejected; want 1 box, got %d", len(anns))
 	}
 
 	rem := url.Values{"id": {strconv.FormatInt(annID, 10)}}
 	w := postHTMXForm(t, srv, "/images/"+strconv.FormatInt(id, 10)+"/annotations/remove", rem)
 	mustCode(t, w, http.StatusNoContent)
-	if anns, _ := gallery.AnnotationsForImage(srv.db(), id); len(anns) != 0 {
+	if anns, _ := picture.AnnotationsForImage(srv.Db(), id); len(anns) != 0 {
 		t.Fatalf("want 0 after remove, got %d", len(anns))
 	}
 }
@@ -241,11 +243,11 @@ func TestAnnotationHandlers_AddEditRemove(t *testing.T) {
 func TestAnnotationHandler_DimensionlessAccepts(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "dim.png", 10, 10)
-	mustExec(t, srv.db().Write, `UPDATE images SET width = NULL, height = NULL WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET width = NULL, height = NULL WHERE id = ?`, id)
 	form := url.Values{"x": {"3"}, "y": {"4"}, "w": {"5"}, "h": {"6"}, "body": {"no-dims"}}
 	w := postHTMXForm(t, srv, "/images/"+strconv.FormatInt(id, 10)+"/annotations/set", form)
 	mustCode(t, w, http.StatusNoContent)
-	if anns, _ := gallery.AnnotationsForImage(srv.db(), id); len(anns) != 1 {
+	if anns, _ := picture.AnnotationsForImage(srv.Db(), id); len(anns) != 1 {
 		t.Fatalf("a dimensionless image should still accept the box, got %d", len(anns))
 	}
 }
@@ -253,14 +255,14 @@ func TestAnnotationHandler_DimensionlessAccepts(t *testing.T) {
 func TestSetSourceCommentary_SetAndRemove(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "comm1.png", 6, 6)
-	if err := gallery.AddSourceMembership(srv.db(), id, "danbooru", "", "https://d/1"); err != nil {
+	if err := picture.AddSourceMembership(srv.Db(), id, "danbooru", "", "https://d/1"); err != nil {
 		t.Fatal(err)
 	}
 	post := func(path string, form url.Values) *httptest.ResponseRecorder { return postHTMXForm(t, srv, path, form) }
 	commentary := func() string {
 		t.Helper()
 		var c string
-		if err := srv.active().DB.Read.QueryRow(
+		if err := srv.Active().DB.Read.QueryRow(
 			`SELECT commentary FROM image_sources WHERE image_id = ? AND site = 'danbooru'`, id).Scan(&c); err != nil {
 			t.Fatal(err)
 		}
@@ -285,14 +287,14 @@ func TestSetSourceCommentary_SetAndRemove(t *testing.T) {
 func TestSetSourceOriginal_SetAndRemove(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "orig1.png", 6, 6)
-	if err := gallery.AddSourceMembership(srv.db(), id, "danbooru", "", "https://d/1"); err != nil {
+	if err := picture.AddSourceMembership(srv.Db(), id, "danbooru", "", "https://d/1"); err != nil {
 		t.Fatal(err)
 	}
 	post := func(path string, form url.Values) *httptest.ResponseRecorder { return postHTMXForm(t, srv, path, form) }
 	original := func() string {
 		t.Helper()
 		var o string
-		if err := srv.active().DB.Read.QueryRow(
+		if err := srv.Active().DB.Read.QueryRow(
 			`SELECT original FROM image_sources WHERE image_id = ? AND site = 'danbooru'`, id).Scan(&o); err != nil {
 			t.Fatal(err)
 		}
@@ -325,10 +327,10 @@ func TestSetSourceOriginal_SetAndRemove(t *testing.T) {
 func TestRemoveSource_HandlerCascadesAnnotations(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "remsrc.png", 6, 6)
-	if err := gallery.AddSourceMembership(srv.db(), id, "danbooru", "", "https://d/1"); err != nil {
+	if err := picture.AddSourceMembership(srv.Db(), id, "danbooru", "", "https://d/1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := gallery.ReplaceSourceAnnotations(srv.db(), id, "danbooru", "",
+	if err := picture.ReplaceSourceAnnotations(srv.Db(), id, "danbooru", "",
 		[]models.Annotation{{X: 1, Y: 1, W: 2, H: 2, Body: "b"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +338,7 @@ func TestRemoveSource_HandlerCascadesAnnotations(t *testing.T) {
 	form := url.Values{"site": {"danbooru"}}
 	w := postHTMXForm(t, srv, "/images/"+strconv.FormatInt(id, 10)+"/sources/remove", form)
 	mustCode(t, w, http.StatusNoContent)
-	n := countRows(t, srv.active().DB, "image_annotations WHERE image_id = ?", id)
+	n := countRows(t, srv.Active().DB, "image_annotations WHERE image_id = ?", id)
 	if n != 0 {
 		t.Errorf("annotations after source remove = %d, want 0", n)
 	}
@@ -397,11 +399,11 @@ func TestLookupImage_EnqueuesHashOnMonloader(t *testing.T) {
 	}
 
 	var canonPath, sha string
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT canonical_path, sha256 FROM images WHERE id = ?`, id).Scan(&canonPath, &sha); err != nil {
 		t.Fatal(err)
 	}
-	md5, err := gallery.Md5File(canonPath)
+	md5, err := files.Md5File(canonPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -431,13 +433,13 @@ func TestLookupImage_EnqueuesHashOnMonloader(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 	}))
 	defer refuse.Close()
-	srv.ml.Fetches.Clear(srv.activeGallery(), id)
+	srv.ml.Fetches.Clear(srv.ActiveGallery(), id)
 	srv.cfg.Monloader.APIURL = refuse.URL
 	w = post("ptr")
 	if body := w.Body.String(); !strings.Contains(body, "PTR lookup is unavailable") {
 		t.Errorf("expected the ptr-unavailable message inline, got %q", body)
 	}
-	if _, ok := srv.ml.Fetches.Load(srv.activeGallery(), id); ok {
+	if _, ok := srv.ml.Fetches.Load(srv.ActiveGallery(), id); ok {
 		t.Error("a refused lookup must not record a pending fetch")
 	}
 }
@@ -445,10 +447,10 @@ func TestLookupImage_EnqueuesHashOnMonloader(t *testing.T) {
 func TestKeepLocalFile_HandlerWithholdsTheReplace(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "keep.png", 6, 6)
-	if err := gallery.AddSourceMembership(srv.db(), id, "danbooru", "", "https://d/1"); err != nil {
+	if err := picture.AddSourceMembership(srv.Db(), id, "danbooru", "", "https://d/1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := gallery.SetSourceMD5Match(srv.db(), id, "danbooru", "", "differ"); err != nil {
+	if err := picture.SetSourceMD5Match(srv.Db(), id, "danbooru", "", "differ"); err != nil {
 		t.Fatal(err)
 	}
 	base := "/images/" + strconv.FormatInt(id, 10)
@@ -456,7 +458,7 @@ func TestKeepLocalFile_HandlerWithholdsTheReplace(t *testing.T) {
 		return postHTMXForm(t, srv, path, form)
 	}
 	kept := func() bool {
-		srcs, err := gallery.SourcesForImage(srv.db(), id)
+		srcs, err := picture.SourcesForImage(srv.Db(), id)
 		if err != nil || len(srcs) != 1 {
 			t.Fatalf("sources = %+v (err %v)", srcs, err)
 		}
@@ -496,7 +498,7 @@ func TestHTMXRefusalsThatSwapNothingFlashTheirReason(t *testing.T) {
 		t.Errorf("a plain post got markup: %q", plain.Body.String())
 	}
 
-	srv.active().Degraded = true
+	srv.Active().Degraded = true
 	sync := postForm(t, srv, "/internal/sync", url.Values{}, hx)
 	mustCode(t, sync, http.StatusServiceUnavailable)
 	wantIn(t, sync.Header().Get("HX-Trigger"), "Sync unavailable")

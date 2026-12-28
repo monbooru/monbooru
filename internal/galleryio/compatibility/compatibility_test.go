@@ -3,12 +3,12 @@ package compatibility
 import (
 	"archive/zip"
 	"bytes"
-	"errors"
-	"io"
 	"reflect"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 )
 
 func buildZip(t *testing.T, entries map[string]string) *zip.Reader {
@@ -41,25 +41,6 @@ func buildZip(t *testing.T, entries map[string]string) *zip.Reader {
 	return zr
 }
 
-func TestPickValidSHA256(t *testing.T) {
-	cases := []struct {
-		in   string
-		want string
-	}{
-		{"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
-		{"E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855", ""},
-		{"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85", ""},
-		{"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8550", ""},
-		{"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85g", ""},
-		{"", ""},
-	}
-	for _, c := range cases {
-		if got := PickValidSHA256(c.in); got != c.want {
-			t.Errorf("PickValidSHA256(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
 func TestNormalizeEntries(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -83,7 +64,7 @@ func TestNormalizeEntries(t *testing.T) {
 		}, []string{"a/x.png", "b/y.png", "backup.json"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := NormalizeEntries(buildZip(t, tc.entries).File)
+			got := galleryio.NormalizeEntries(buildZip(t, tc.entries).File)
 			rels := make([]string, len(got))
 			for i, e := range got {
 				rels[i] = e.Rel
@@ -115,7 +96,7 @@ func TestDetect(t *testing.T) {
 		}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Detect(buildZip(t, tc.entries).File); got != tc.want {
+			if got := galleryio.Detect(buildZip(t, tc.entries).File); got != tc.want {
 				t.Errorf("Detect = %q, want %q", got, tc.want)
 			}
 		})
@@ -153,7 +134,7 @@ func TestTranslate_BlombooruHappyPath(t *testing.T) {
 		"tags.csv":      csvText,
 		"media/cat.png": "PNGBYTES",
 	})
-	res, err := Translate(zr.File, "blombooru")
+	res, err := galleryio.Translate(zr.File, "blombooru")
 	if err != nil {
 		t.Fatalf("Translate: %v", err)
 	}
@@ -191,7 +172,7 @@ func TestTranslate_BlombooruRefusesADocumentOverTheImportCap(t *testing.T) {
 					f.UncompressedSize64 = 16<<30 + 1
 				}
 			}
-			if _, err := Translate(zr.File, "blombooru"); err == nil || !strings.Contains(err.Error(), doc+`" exceeds`) {
+			if _, err := galleryio.Translate(zr.File, "blombooru"); err == nil || !strings.Contains(err.Error(), doc+`" exceeds`) {
 				t.Fatalf("err = %v, want %s refused over the cap", err, doc)
 			}
 		})
@@ -208,20 +189,8 @@ func TestTranslate_HydrusRefusesASidecarOverTheImportCap(t *testing.T) {
 			f.UncompressedSize64 = 16<<30 + 1
 		}
 	}
-	if _, err := Translate(zr.File, "hydrus"); err == nil || !strings.Contains(err.Error(), `cat.png.txt" exceeds`) {
+	if _, err := galleryio.Translate(zr.File, "hydrus"); err == nil || !strings.Contains(err.Error(), `cat.png.txt" exceeds`) {
 		t.Fatalf("err = %v, want the sidecar refused over the cap", err)
-	}
-}
-
-func TestCappedReader_RefusesTheByteAfterTheCap(t *testing.T) {
-	for _, tc := range []struct {
-		left    int64
-		refused bool
-	}{{5, false}, {4, true}} {
-		got, err := io.ReadAll(&cappedReader{r: strings.NewReader("12345"), left: tc.left, name: "doc"})
-		if refused := errors.Is(err, errDocumentTooLarge); refused != tc.refused {
-			t.Errorf("cap %d: read %q, err %v, want refused %t", tc.left, got, err, tc.refused)
-		}
 	}
 }
 
@@ -247,7 +216,7 @@ func TestTranslate_BlombooruRejectsBadHash(t *testing.T) {
 		"backup.json": backup,
 		"media/x.png": "x",
 	})
-	res, err := Translate(zr.File, "blombooru")
+	res, err := galleryio.Translate(zr.File, "blombooru")
 	if err != nil {
 		t.Fatalf("Translate: %v", err)
 	}
@@ -262,7 +231,7 @@ func TestTranslate_HydrusHappyPath(t *testing.T) {
 		sha + ".png":     "PNGBYTES",
 		sha + ".png.txt": "cat\n# comment line\n\nartist:foo\n",
 	})
-	res, err := Translate(zr.File, "hydrus")
+	res, err := galleryio.Translate(zr.File, "hydrus")
 	if err != nil {
 		t.Fatalf("Translate: %v", err)
 	}
@@ -284,7 +253,7 @@ func TestTranslate_HydrusMixedCaseSidecar(t *testing.T) {
 		"a.png":     "PNGBYTES",
 		"a.png.Txt": "cat\n",
 	})
-	res, err := Translate(zr.File, "hydrus")
+	res, err := galleryio.Translate(zr.File, "hydrus")
 	if err != nil {
 		t.Fatalf("Translate: %v", err)
 	}
@@ -301,7 +270,7 @@ func TestTranslate_HydrusNoSidecar(t *testing.T) {
 		"plain.png": "x",
 	})
 
-	res, err := Translate(zr.File, "hydrus")
+	res, err := galleryio.Translate(zr.File, "hydrus")
 	if err != nil {
 		t.Fatalf("Translate: %v", err)
 	}
@@ -319,7 +288,7 @@ func TestTranslate_HydrusNoSidecar(t *testing.T) {
 
 func TestTranslate_UnknownFormat(t *testing.T) {
 	zr := buildZip(t, map[string]string{"x": "y"})
-	if _, err := Translate(zr.File, "wat"); err == nil {
+	if _, err := galleryio.Translate(zr.File, "wat"); err == nil {
 		t.Error("Translate(unknown) returned nil error")
 	}
 }
@@ -334,7 +303,7 @@ func TestTranslate_HydrusKeepsArchives(t *testing.T) {
 		"folder/":     "",
 		"noext":       "x",
 	})
-	res, err := Translate(zr.File, "hydrus")
+	res, err := galleryio.Translate(zr.File, "hydrus")
 	if err != nil {
 		t.Fatalf("Translate: %v", err)
 	}

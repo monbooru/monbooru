@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/wiring"
 )
 
 func TestMain(m *testing.M) {
@@ -12,5 +14,6 @@ func TestMain(m *testing.M) {
 			os.Unsetenv(name)
 		}
 	}
+	wiring.Monbooru()
 	os.Exit(m.Run())
 }

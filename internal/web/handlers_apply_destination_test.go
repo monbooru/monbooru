@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func setDestination(srv *Server, folder, name string) {
@@ -26,18 +27,18 @@ func applyDestination(t *testing.T, srv *Server, check bool) string {
 	}
 	mustCode(t, postForm(t, srv, "/settings/maintenance/apply-destination", form), http.StatusOK)
 	awaitJobsDrain(t, srv)
-	return srv.jobs.Get().Summary
+	return srv.Jobs.Get().Summary
 }
 
 func canonicalOf(t *testing.T, srv *Server, id int64) string {
 	t.Helper()
-	rel, _ := filepath.Rel(srv.active().GalleryPath, canonicalPathOf(t, srv, id))
+	rel, _ := filepath.Rel(srv.Active().GalleryPath, canonicalPathOf(t, srv, id))
 	return filepath.ToSlash(rel)
 }
 
 func TestApplyDestination_RenamesWhatDoesNotFollowAndAReRunChangesNothing(t *testing.T) {
 	srv := newTestServer(t)
-	mustMkdirAll(t, filepath.Join(srv.active().GalleryPath, "sub"), 0o755)
+	mustMkdirAll(t, filepath.Join(srv.Active().GalleryPath, "sub"), 0o755)
 	root := seedImage(t, srv, "a.png", 10, 10)
 	sub := seedImage(t, srv, "sub/b.png", 11, 11)
 	setDestination(srv, "", "pic-{id}")
@@ -59,7 +60,7 @@ func TestApplyDestination_RenamesWhatDoesNotFollowAndAReRunChangesNothing(t *tes
 
 func TestApplyDestination_AFolderMovesImagesOutOfEveryFolder(t *testing.T) {
 	srv := newTestServer(t)
-	mustMkdirAll(t, filepath.Join(srv.active().GalleryPath, "sub"), 0o755)
+	mustMkdirAll(t, filepath.Join(srv.Active().GalleryPath, "sub"), 0o755)
 	root := seedImage(t, srv, "a.png", 10, 10)
 	sub := seedImage(t, srv, "sub/b.png", 11, 11)
 	setDestination(srv, "sorted", "")
@@ -120,7 +121,7 @@ func TestApplyDestinationCheck_CountsAndChangesNothing(t *testing.T) {
 			t.Errorf("check moved image %d to %q", id, got)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(srv.active().GalleryPath, "default.png")); err == nil {
+	if _, err := os.Stat(filepath.Join(srv.Active().GalleryPath, "default.png")); err == nil {
 		t.Error("the check wrote a file")
 	}
 }
@@ -133,7 +134,7 @@ func TestApplyDestination_RefusesWithoutADestination(t *testing.T) {
 	w := postForm(t, srv, "/settings/maintenance/apply-destination", url.Values{})
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "flash-err")
-	if srv.jobs.Get() != nil {
+	if srv.Jobs.Get() != nil {
 		t.Error("a job started with nothing to apply")
 	}
 	wantIn(t, do(srv, "GET", "/settings/maintenance/apply-destination", [2]string{"HX-Request", "true"}).Body.String(), "in General first")
@@ -145,7 +146,7 @@ func TestApplyDestinationPreview_ListsOnlyWhatChanges(t *testing.T) {
 	other := seedImage(t, srv, "b.png", 11, 11)
 	setDestination(srv, "", "pic-{id}")
 	name := fmt.Sprintf("pic-%d", placed)
-	if _, err := srv.active().PlaceImage(placed, nil, &name); err != nil {
+	if _, err := srv.Active().PlaceImage(placed, nil, &name); err != nil {
 		t.Fatal(err)
 	}
 
@@ -191,7 +192,7 @@ func TestApplyDestinationNotes(t *testing.T) {
 		{"{folder}", "{id}", nil, []string{nests, "subfolders included"}},
 		{"", "{name}-{source}", []string{"{name} is the name", "{source} and {post_id}"}, []string{nests}},
 	} {
-		got := applyDestinationNotes(gallery.IngestNaming("default", tc.folder, tc.name), tc.folder)
+		got := web.ApplyDestinationNotes(files.IngestNaming("default", tc.folder, tc.name), tc.folder)
 		for _, want := range tc.want {
 			if !strings.Contains(got, want) {
 				t.Errorf("folder %q name %q: notes = %q, want %q", tc.folder, tc.name, got, want)

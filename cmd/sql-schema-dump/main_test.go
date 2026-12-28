@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
+	"github.com/monbooru/monbooru/internal/core/db"
 )
 
 func openLibrary(t *testing.T) *db.DB {

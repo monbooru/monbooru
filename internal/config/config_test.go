@@ -10,8 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const baseTOML = `
@@ -174,8 +179,8 @@ func TestPageSizeClampsAboveMax(t *testing.T) {
 page_size = 50000
 `)
 	cfg := mustLoad(t, path)
-	if cfg.UI.PageSize != MaxPageSize {
-		t.Errorf("PageSize = %d, want %d (clamped)", cfg.UI.PageSize, MaxPageSize)
+	if cfg.UI.PageSize != gallery.MaxPageSize {
+		t.Errorf("PageSize = %d, want %d (clamped)", cfg.UI.PageSize, gallery.MaxPageSize)
 	}
 }
 
@@ -345,7 +350,7 @@ func TestGalleryRefsFollowARenameAndARemoval(t *testing.T) {
 		{Name: "one", Galleries: []string{"anime"}},
 		{Name: "stale", Galleries: []string{"anime", "art"}},
 	}
-	cfg.Schedule.Galleries = map[string][]string{ActionSyncGallery: {"anime", "stock"}, ActionLookupPTR: {"anime"}}
+	cfg.Schedule.Galleries = map[string][]string{schedule.ActionSyncGallery: {"anime", "stock"}, ActionLookupPTR: {"anime"}}
 	old, oldLists := cfg.Tagger.Taggers[1].Galleries, cfg.Schedule.Galleries
 	check := func(step string, want [][]string, wantLists map[string][]string) {
 		t.Helper()
@@ -364,14 +369,14 @@ func TestGalleryRefsFollowARenameAndARemoval(t *testing.T) {
 
 	cfg.RenameGalleryRefs("anime", "art")
 	check("rename", [][]string{nil, {"art", "stock"}, {"art"}, {"art"}},
-		map[string][]string{ActionSyncGallery: {"art", "stock"}, ActionLookupPTR: {"art"}})
+		map[string][]string{schedule.ActionSyncGallery: {"art", "stock"}, ActionLookupPTR: {"art"}})
 	if !slices.Equal(old, []string{"anime", "stock"}) || !slices.Equal(oldLists[ActionLookupPTR], []string{"anime"}) {
 		t.Errorf("the rename wrote through the lists a snapshot holds: %q, %q", old, oldLists)
 	}
 
 	cfg.DropGalleryRefs("art")
 	check("removal", [][]string{nil, {"stock"}, {}, {}},
-		map[string][]string{ActionSyncGallery: {"stock"}, ActionLookupPTR: {}})
+		map[string][]string{schedule.ActionSyncGallery: {"stock"}, ActionLookupPTR: {}})
 }
 
 func TestScheduleRunsOnFollowsTheSwitchAndTheList(t *testing.T) {
@@ -380,22 +385,22 @@ func TestScheduleRunsOnFollowsTheSwitchAndTheList(t *testing.T) {
 		RemoveOrphans: true,
 		LookupBooru:   true,
 		Galleries: map[string][]string{
-			ActionRemoveOrphans: {"anime"},
-			ActionLookupBooru:   {},
-			ActionLookupPTR:     {"anime"},
+			schedule.ActionRemoveOrphans: {"anime"},
+			ActionLookupBooru:            {},
+			ActionLookupPTR:              {"anime"},
 		},
 	}
 	for _, c := range []struct {
 		action, gallery string
 		want            bool
 	}{
-		{ActionSyncGallery, "anime", true},
-		{ActionSyncGallery, "added-tomorrow", true},
-		{ActionRemoveOrphans, "anime", true},
-		{ActionRemoveOrphans, "photos", false},
+		{schedule.ActionSyncGallery, "anime", true},
+		{schedule.ActionSyncGallery, "added-tomorrow", true},
+		{schedule.ActionRemoveOrphans, "anime", true},
+		{schedule.ActionRemoveOrphans, "photos", false},
 		{ActionLookupBooru, "anime", false},
 		{ActionLookupPTR, "anime", false},
-		{ActionFindRelationPairs, "anime", false},
+		{schedule.ActionFindRelationPairs, "anime", false},
 		{"vacuum", "anime", false},
 	} {
 		if got := sc.RunsOn(c.action, c.gallery); got != c.want {
@@ -415,14 +420,14 @@ func TestLookupBackendsNeedThePairingAndThePhase(t *testing.T) {
 	if cfg.MonloaderPaired() {
 		t.Error("another app's pairing reads as monloader's")
 	}
-	cfg.Auth.Tokens = append(cfg.Auth.Tokens, apitoken.Token{Name: "monloader", Paired: contract.AppMonloader})
+	cfg.Auth.Tokens = append(cfg.Auth.Tokens, apitoken.Token{Name: "monloader", Paired: monwire.AppMonloader})
 	if !cfg.MonloaderPaired() {
 		t.Fatal("monloader's pairing is not seen")
 	}
-	if got, want := cfg.LookupBackends("anime"), []string{contract.LookupPTR, contract.LookupBooru}; !slices.Equal(got, want) {
+	if got, want := cfg.LookupBackends("anime"), []string{loader.LookupPTR, loader.LookupBooru}; !slices.Equal(got, want) {
 		t.Errorf("anime: %v, want %v", got, want)
 	}
-	if got, want := cfg.LookupBackends("photos"), []string{contract.LookupPTR}; !slices.Equal(got, want) {
+	if got, want := cfg.LookupBackends("photos"), []string{loader.LookupPTR}; !slices.Equal(got, want) {
 		t.Errorf("photos, off the booru list: %v, want %v", got, want)
 	}
 	cfg.Schedule.LookupPTR = false
@@ -491,34 +496,12 @@ gallery_path = "/gallery2"
 
 func TestDerivePaths(t *testing.T) {
 	cfg := Default()
-	db, thumbs := cfg.DerivePaths("stock")
+	db, thumbs := cfg.Paths.DerivePaths("stock")
 	if db != "/data/stock/monbooru.db" {
 		t.Errorf("DerivePaths db = %q", db)
 	}
 	if thumbs != "/data/stock/thumbnails" {
 		t.Errorf("DerivePaths thumbs = %q", thumbs)
-	}
-}
-
-func TestValidateGalleryName(t *testing.T) {
-	t.Parallel()
-	valid := []string{"default", "a", "stock_1", "StockSet-2"}
-	invalid := []string{"", "with space", "weird/slash", "dot.name", "accénté"}
-	for _, n := range valid {
-		t.Run("valid/"+n, func(t *testing.T) {
-			t.Parallel()
-			if err := ValidateGalleryName(n); err != nil {
-				t.Errorf("ValidateGalleryName(%q) = %v, want nil", n, err)
-			}
-		})
-	}
-	for _, n := range invalid {
-		t.Run("invalid/"+n, func(t *testing.T) {
-			t.Parallel()
-			if err := ValidateGalleryName(n); err == nil {
-				t.Errorf("ValidateGalleryName(%q) = nil, want error", n)
-			}
-		})
 	}
 }
 
@@ -725,7 +708,7 @@ data_path = "/my/data"
 func TestSaveOmitsEmptyArraysOfTables(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "monbooru.toml")
 	cfg := Default()
-	cfg.Plugins = []PluginConfig{{Name: "monedit", PeerToken: "sek"}}
+	cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "sek"}}
 	if err := Save(cfg, path); err != nil {
 		t.Fatal(err)
 	}
@@ -769,11 +752,11 @@ func TestPluginBlockRoundTrips(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "monbooru.toml")
 	cfg := Default()
-	cfg.Plugins = []PluginConfig{{
+	cfg.Plugins = []plugins.PluginConfig{{
 		Name: "monedit", Version: "0.3.1", PeerToken: "sek", Enabled: true,
-		Buttons: []PluginButton{
-			{Slot: SlotDetailActions, Label: "crop", Mode: ModeOpen, Path: "/edit?image={image_id}&back={back_url}"},
-			{Slot: SlotBatchBar, Label: "rotate 90", Mode: ModeRelay},
+		Buttons: []plugin.Button{
+			{Slot: plugin.SlotDetailActions, Label: "crop", Mode: plugin.ModeOpen, Path: "/edit?image={image_id}&back={back_url}"},
+			{Slot: plugin.SlotBatchBar, Label: "rotate 90", Mode: plugin.ModeRelay},
 		},
 	}}
 	if err := Save(cfg, path); err != nil {
@@ -935,7 +918,7 @@ func TestLoadWithDefaultsSeedsOnlyAFreshFile(t *testing.T) {
 }
 
 func TestIgnoreDefaultsAndAnEmptyListRoundTrips(t *testing.T) {
-	if got := mustLoad(t, writeConfig(t, baseTOML)).Gallery.Ignore; !slices.Equal(got, defaultIgnore) {
+	if got := mustLoad(t, writeConfig(t, baseTOML)).Gallery.Ignore; !slices.Equal(got, gallery.DefaultIgnore) {
 		t.Errorf("absent ignore = %q, want the default list", got)
 	}
 
@@ -960,18 +943,6 @@ ignore = ["@eaDir", " drafts/ ", "[abc", "*", "*/?", "@EADIR", "", "/wip", "2024
 	want := []string{"@eaDir", "drafts", "/wip", "2024/*/raw"}
 	if got := mustLoad(t, path).Gallery.Ignore; !slices.Equal(got, want) {
 		t.Errorf("ignore = %q, want %q", got, want)
-	}
-}
-
-func TestNormalizeIgnoreNamesTheEntryItRefuses(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"[abc", `"[abc" is not a valid pattern`},
-		{"*", `"*" would leave out every file`},
-		{"/**/", `"/**" would leave out every file`},
-	} {
-		if _, err := NormalizeIgnore([]string{"ok", c.in}); err == nil || err.Error() != c.want {
-			t.Errorf("NormalizeIgnore(%q) = %v, want %q", c.in, err, c.want)
-		}
 	}
 }
 
@@ -1048,12 +1019,13 @@ api_token = "file-token"
 	if got := cfg.EnvPinned("ui.page_size"); got != "" {
 		t.Errorf("EnvPinned(page_size) = %q, want empty", got)
 	}
-	cfg.UI.PageSize = 60
-	if err := Save(cfg, path); err != nil {
+	pr := NewProvider(cfg)
+	pr.Persist(path, "")
+	if err := pr.Update(func(c *Config) error { c.UI.PageSize = 60; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Server.BindAddress != "0.0.0.0:9000" {
-		t.Errorf("Save changed the running bind address to %q", cfg.Server.BindAddress)
+	if got := pr.Current().Server.BindAddress; got != "0.0.0.0:9000" {
+		t.Errorf("the save changed the running bind address to %q", got)
 	}
 
 	for _, k := range []string{"MONBOORU_SERVER_BIND_ADDRESS", "MONBOORU_GALLERY_MAX_FILE_SIZE_MB", "MONBOORU_MONLOADER_API_TOKEN"} {
@@ -1081,6 +1053,16 @@ enable_password = true
 	}
 	if cfg.Auth.PasswordHash != hash {
 		t.Errorf("password_hash = %q, want the environment's", cfg.Auth.PasswordHash)
+	}
+}
+
+func TestAConfigWithoutTheInstallsSwitchLetsMonloaderInstall(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monbooru.toml")
+	if err := os.WriteFile(path, []byte("[[galleries]]\nname = \"default\"\ngallery_path = \"/g\"\n\n[monloader]\napi_url = \"http://loader:8456\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if mustLoad(t, path).Monloader.InstallsOff {
+		t.Error("an upgrade keeps the paired monloader from installing")
 	}
 }
 
@@ -1266,7 +1248,7 @@ func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "monbooru.toml")
 	cfg := Default()
 	approved := `{"contract":2,"grants":["read"],"slot":[{"id":"box","slot":"tag-panel","label":"Box","path":"/t/{tag}"}]}`
-	cfg.Plugins = []PluginConfig{
+	cfg.Plugins = []plugins.PluginConfig{
 		{Name: "good", Enabled: true, Contract: 2, Manifest: approved, Settings: map[string]any{"size": int64(3), "tags": []string{"a", "b"}}},
 		{Name: "later", Enabled: true, Contract: 3, Manifest: `{"contract":3}`},
 		{Name: "user", Enabled: true},
@@ -1296,7 +1278,7 @@ func TestLoadKeepsAContract2ApprovalAndDropsOneItCannotRead(t *testing.T) {
 
 func TestAGalleryRenameFollowsIntoPluginSettings(t *testing.T) {
 	before := map[string]any{"where": "old", "word": "old"}
-	cfg := &Config{Plugins: []PluginConfig{{Name: "notes", Contract: 2, Settings: before,
+	cfg := &Config{Plugins: []plugins.PluginConfig{{Name: "notes", Contract: 2, Settings: before,
 		Manifest: `{"contract":2,"settings":{"where":{"type":"gallery","label":"Where"},"word":{"type":"text","label":"Word"}}}`}}}
 	cfg.RenameGalleryRefs("old", "new")
 	if got := cfg.Plugins[0].Settings; got["where"] != "new" || got["word"] != "old" {
@@ -1304,14 +1286,6 @@ func TestAGalleryRenameFollowsIntoPluginSettings(t *testing.T) {
 	}
 	if before["where"] != "old" {
 		t.Error("a snapshot's settings were written into")
-	}
-}
-
-func TestANewGalleryCannotTakeThePluginsDataFolder(t *testing.T) {
-	for name, ok := range map[string]bool{"plugin-data": false, "Plugin-Data": false, "plugins": true, "a b": false} {
-		if err := ValidateNewGalleryName(name); (err == nil) != ok {
-			t.Errorf("%s: %v", name, err)
-		}
 	}
 }
 
@@ -1331,5 +1305,36 @@ func TestScheduleKeepsWhatNamesAPluginsStep(t *testing.T) {
 	}
 	if len(before.Plugins) != 1 || len(before.Galleries) != 2 {
 		t.Error("a copy of the schedule was written through")
+	}
+}
+
+func TestASaveKeepsWhatWasEditedByHandWhileRunning(t *testing.T) {
+	path := writeConfig(t, `
+[[galleries]]
+name = "default"
+gallery_path = "/gallery"
+
+[server]
+bind_address = "127.0.0.1:8455"
+
+[paths]
+data_path = "/data"
+`)
+	pr := NewProvider(mustLoad(t, path))
+	pr.Persist(path, "")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(raw), "[paths]", "[ui]\npage_size = 100\n\n[paths]", 1)
+	if err := os.WriteFile(path, []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := pr.Update(func(c *Config) error { c.Gallery.MaxFileSizeMB = 300; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	file := mustLoad(t, path)
+	if file.UI.PageSize != 100 || file.Gallery.MaxFileSizeMB != 300 {
+		t.Errorf("file page_size %d max_file_size_mb %d, want the hand edit 100 and the saved 300", file.UI.PageSize, file.Gallery.MaxFileSizeMB)
 	}
 }

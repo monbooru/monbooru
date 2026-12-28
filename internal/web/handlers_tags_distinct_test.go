@@ -7,16 +7,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/galleryio"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
 )
 
 func TestBatchDistinct_MarksThePairAndTheFiltersFollow(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
-	artist := mustTag(t, srv.tagSvc(), "kirin", galleryio.LookupCategoryID(cx.DB, "artist"))
-	character := mustTag(t, srv.tagSvc(), "kirin", galleryio.LookupCategoryID(cx.DB, "character"))
-	fox := mustTag(t, srv.tagSvc(), "fox", cx.GeneralCategoryID)
-	mustTag(t, srv.tagSvc(), "fox", galleryio.LookupCategoryID(cx.DB, "species"))
+	cx := srv.Active()
+	artist := mustTag(t, srv.TagSvc(), "kirin", galleryio.LookupCategoryID(cx.DB, "artist"))
+	character := mustTag(t, srv.TagSvc(), "kirin", galleryio.LookupCategoryID(cx.DB, "character"))
+	fox := mustTag(t, srv.TagSvc(), "fox", cx.GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "fox", galleryio.LookupCategoryID(cx.DB, "species"))
 
 	w := postHTMXForm(t, srv, "/tags/batch-distinct", url.Values{"ids": {fmt.Sprintf("%d,%d,%d", artist.ID, character.ID, fox.ID)}})
 	mustCode(t, w, http.StatusNoContent)
@@ -52,9 +52,9 @@ func TestBatchDistinct_MarksThePairAndTheFiltersFollow(t *testing.T) {
 
 func TestBatchDistinct_RefusesASelectionWithNothingToMark(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
-	a := mustTag(t, srv.tagSvc(), "saber", cx.GeneralCategoryID)
-	c := mustTag(t, srv.tagSvc(), "saber", galleryio.LookupCategoryID(cx.DB, "character"))
+	cx := srv.Active()
+	a := mustTag(t, srv.TagSvc(), "saber", cx.GeneralCategoryID)
+	c := mustTag(t, srv.TagSvc(), "saber", galleryio.LookupCategoryID(cx.DB, "character"))
 
 	w := postHTMXForm(t, srv, "/tags/batch-distinct", url.Values{"ids": {fmt.Sprint(a.ID)}})
 	mustCode(t, w, http.StatusBadRequest)
@@ -73,12 +73,12 @@ func TestBatchDistinct_RefusesASelectionWithNothingToMark(t *testing.T) {
 
 func TestTagDetail_SameNameBlockMarksAndUnmarks(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
-	a := mustTag(t, srv.tagSvc(), "yoshida", galleryio.LookupCategoryID(cx.DB, "artist"))
-	c := mustTag(t, srv.tagSvc(), "yoshida", galleryio.LookupCategoryID(cx.DB, "character"))
-	g := mustTag(t, srv.tagSvc(), "yoshida", cx.GeneralCategoryID)
-	lone := mustTag(t, srv.tagSvc(), "lonely", cx.GeneralCategoryID)
-	if _, _, err := srv.tagSvc().MarkDistinct([]int64{a.ID, c.ID}); err != nil {
+	cx := srv.Active()
+	a := mustTag(t, srv.TagSvc(), "yoshida", galleryio.LookupCategoryID(cx.DB, "artist"))
+	c := mustTag(t, srv.TagSvc(), "yoshida", galleryio.LookupCategoryID(cx.DB, "character"))
+	g := mustTag(t, srv.TagSvc(), "yoshida", cx.GeneralCategoryID)
+	lone := mustTag(t, srv.TagSvc(), "lonely", cx.GeneralCategoryID)
+	if _, _, err := srv.TagSvc().MarkDistinct([]int64{a.ID, c.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,19 +89,19 @@ func TestTagDetail_SameNameBlockMarksAndUnmarks(t *testing.T) {
 	wantIn(t, body, `openDetailAlias('general:yoshida')`)
 	wantNotIn(t, do(srv, "GET", fmt.Sprintf("/tags/%d", lone.ID)).Body.String(), `id="tag-same-name"`)
 
-	w := do(srv, "DELETE", fmt.Sprintf("/tags/%d/distinct/%d", a.ID, c.ID), [2]string{"HX-Request", "true"}, [2]string{"X-CSRF-Token", srv.sessions.CSRFToken("anon")})
+	w := do(srv, "DELETE", fmt.Sprintf("/tags/%d/distinct/%d", a.ID, c.ID), [2]string{"HX-Request", "true"}, [2]string{"X-CSRF-Token", srv.Sessions.CSRFToken("anon")})
 	mustCode(t, w, http.StatusNoContent)
-	if n, err := srv.tagSvc().DistinctCount(); err != nil || n != 0 {
+	if n, err := srv.TagSvc().DistinctCount(); err != nil || n != 0 {
 		t.Errorf("DistinctCount = %d, %v after the unmark; want 0", n, err)
 	}
 }
 
 func TestTagCategoryConflicts_CountsTheMarkedTagsApart(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
-	a := mustTag(t, srv.tagSvc(), "ruby", cx.GeneralCategoryID)
-	c := mustTag(t, srv.tagSvc(), "ruby", galleryio.LookupCategoryID(cx.DB, "character"))
-	if _, _, err := srv.tagSvc().MarkDistinct([]int64{a.ID, c.ID}); err != nil {
+	cx := srv.Active()
+	a := mustTag(t, srv.TagSvc(), "ruby", cx.GeneralCategoryID)
+	c := mustTag(t, srv.TagSvc(), "ruby", galleryio.LookupCategoryID(cx.DB, "character"))
+	if _, _, err := srv.TagSvc().MarkDistinct([]int64{a.ID, c.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -109,9 +109,32 @@ func TestTagCategoryConflicts_CountsTheMarkedTagsApart(t *testing.T) {
 	wantIn(t, body, "No tags share a name across categories.")
 	wantIn(t, body, `<strong>2</strong> tags are <a href="/tags?conflicts=distinct">marked distinct</a> and not counted.`)
 
-	mustTag(t, srv.tagSvc(), "mercy", cx.GeneralCategoryID)
-	mustTag(t, srv.tagSvc(), "mercy", galleryio.LookupCategoryID(cx.DB, "character"))
+	mustTag(t, srv.TagSvc(), "mercy", cx.GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "mercy", galleryio.LookupCategoryID(cx.DB, "character"))
 	body = postForm(t, srv, "/settings/maintenance/tag-conflicts", url.Values{}).Body.String()
 	wantIn(t, body, "<strong>2</strong> tags share a name")
 	wantIn(t, body, `<strong>2</strong> more are <a href="/tags?conflicts=distinct">marked distinct</a>`)
+}
+
+func TestTagsConflicts_LeaveRejectedTagsOut(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	for _, cat := range []string{"artist", "character", "copyright"} {
+		tag := mustTag(t, srv.TagSvc(), "dash", galleryio.LookupCategoryID(cx.DB, cat))
+		if err := srv.TagSvc().RejectTag(tag.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustTag(t, srv.TagSvc(), "fox", cx.GeneralCategoryID)
+	mustTag(t, srv.TagSvc(), "fox", galleryio.LookupCategoryID(cx.DB, "species"))
+
+	body := do(srv, "GET", "/tags?conflicts=1&type=").Body.String()
+	wantNotIn(t, body, `>dash</a>`)
+	if got := strings.Count(body, `>fox</a>`); got != 2 {
+		t.Errorf("conflicts view lists %d fox rows, want 2", got)
+	}
+	wantIn(t, body, `Only conflicts <span class="count-badge">2</span>`)
+
+	body = postForm(t, srv, "/settings/maintenance/tag-conflicts", url.Values{}).Body.String()
+	wantIn(t, body, "<strong>2</strong> tags share a name")
 }

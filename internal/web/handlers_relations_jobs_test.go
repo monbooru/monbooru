@@ -8,22 +8,23 @@ import (
 	"os"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/galleryext"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func TestFindRelationPairsPost_ReplaceNeedsTheConfirm(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "pair_a.png", 10, 10)
 	b := seedImage(t, srv, "pair_b.png", 11, 11)
-	queueRow(t, srv.db(), a, b, 2)
+	queueRow(t, srv.Db(), a, b, 2)
 
 	w := postForm(t, srv, "/relations/find-pairs", url.Values{"replace": {"true"}})
 	wantCode(t, w, http.StatusBadRequest)
 	wantIn(t, w.Body.String(), "replace=true requires confirm=REBUILD.")
-	if n := countRows(t, srv.db(), "potential_relation_pairs"); n != 1 {
+	if n := countRows(t, srv.Db(), "potential_relation_pairs"); n != 1 {
 		t.Errorf("queue holds %d row(s) after a refused rebuild, want the 1 it had", n)
 	}
-	if srv.jobs.IsRunning() {
+	if srv.Jobs.IsRunning() {
 		t.Error("the refused rebuild took the job lane")
 	}
 }
@@ -32,8 +33,8 @@ func TestFindRelationPairsPost_ReplaceDropsTheSkipDecisions(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "pair_a.png", 10, 10)
 	b := seedImage(t, srv, "pair_b.png", 40, 40)
-	queueRow(t, srv.db(), a, b, 2)
-	mustExec(t, srv.db().Write, `UPDATE potential_relation_pairs SET skipped_at = datetime('now')`)
+	queueRow(t, srv.Db(), a, b, 2)
+	mustExec(t, srv.Db().Write, `UPDATE potential_relation_pairs SET skipped_at = datetime('now')`)
 
 	w := postForm(t, srv, "/relations/find-pairs", url.Values{
 		"replace": {"true"}, "confirm": {"REBUILD"},
@@ -42,10 +43,10 @@ func TestFindRelationPairsPost_ReplaceDropsTheSkipDecisions(t *testing.T) {
 	wantIn(t, w.Body.String(), "Find-pairs started.")
 	awaitJobsDrain(t, srv)
 
-	if st := srv.jobs.Get(); st.Error != "" {
+	if st := srv.Jobs.Get(); st.Error != "" {
 		t.Fatalf("the rebuild failed: %s", st.Error)
 	}
-	if n := countRows(t, srv.db(), "potential_relation_pairs WHERE skipped_at IS NOT NULL"); n != 0 {
+	if n := countRows(t, srv.Db(), "potential_relation_pairs WHERE skipped_at IS NOT NULL"); n != 0 {
 		t.Errorf("%d skipped row(s) survived the rebuild", n)
 	}
 }
@@ -53,17 +54,17 @@ func TestFindRelationPairsPost_ReplaceDropsTheSkipDecisions(t *testing.T) {
 func TestFindPairsJob_DropsThePhashMissingCount(t *testing.T) {
 	srv := newTestServer(t)
 	seedImage(t, srv, "unhashed.png", 32, 32)
-	cx := srv.active()
-	mustExec(t, srv.db().Write, `UPDATE images SET phash = NULL`)
+	cx := srv.Active()
+	mustExec(t, srv.Db().Write, `UPDATE images SET phash = NULL`)
 	cx.InvalidateCaches()
-	if n, err := cx.PhashMissingUnder(nil); err != nil || n != 1 {
+	if n, err := galleryext.PhashMissingUnder(cx, nil); err != nil || n != 1 {
 		t.Fatalf("test premise broken: %d missing (%v), want 1", n, err)
 	}
 
 	mustCode(t, postForm(t, srv, "/relations/find-pairs", url.Values{}), http.StatusOK)
 	awaitJobsDrain(t, srv)
 
-	if n, err := cx.PhashMissingUnder(nil); err != nil || n != 0 {
+	if n, err := galleryext.PhashMissingUnder(cx, nil); err != nil || n != 0 {
 		t.Errorf("phash missing after find-pairs = %d (%v), want 0", n, err)
 	}
 }
@@ -71,24 +72,24 @@ func TestFindPairsJob_DropsThePhashMissingCount(t *testing.T) {
 func TestRecomputePhashPost_RestoresTheStoredHash(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "phash_subject.png", 32, 32)
-	cx := srv.active()
-	if _, err := gallery.RecomputeAndStorePhash(t.Context(), cx.DB, id, cx.ThumbnailsPath); err != nil {
+	cx := srv.Active()
+	if _, err := picture.RecomputeAndStorePhash(t.Context(), cx.DB, id, cx.ThumbnailsPath); err != nil {
 		t.Fatalf("seed the phash: %v", err)
 	}
 	var want sql.NullInt64
-	if err := srv.db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&want); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
 	if !want.Valid {
 		t.Fatal("test premise broken: the row has no phash to restore")
 	}
-	mustExec(t, srv.db().Write, `UPDATE images SET phash = NULL WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET phash = NULL WHERE id = ?`, id)
 
 	w := postForm(t, srv, fmt.Sprintf("/relations/phash/%d/recompute", id), url.Values{})
 	mustCode(t, w, http.StatusSeeOther)
 
 	var got sql.NullInt64
-	if err := srv.db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&got); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if got != want {
@@ -99,15 +100,15 @@ func TestRecomputePhashPost_RestoresTheStoredHash(t *testing.T) {
 func TestRecomputePhashPost_KeepsTheHashWhenTheThumbnailIsGone(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "phash_gone.png", 32, 32)
-	cx := srv.active()
-	if _, err := gallery.RecomputeAndStorePhash(t.Context(), cx.DB, id, cx.ThumbnailsPath); err != nil {
+	cx := srv.Active()
+	if _, err := picture.RecomputeAndStorePhash(t.Context(), cx.DB, id, cx.ThumbnailsPath); err != nil {
 		t.Fatalf("seed the phash: %v", err)
 	}
 	var want sql.NullInt64
-	if err := srv.db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&want); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&want); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(gallery.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
+	if err := os.Remove(picture.ThumbnailPath(cx.ThumbnailsPath, id)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,7 +117,7 @@ func TestRecomputePhashPost_KeepsTheHashWhenTheThumbnailIsGone(t *testing.T) {
 	wantIn(t, w.Header().Get("HX-Trigger"), "phash recompute failed")
 
 	var got sql.NullInt64
-	if err := srv.db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&got); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if got != want {

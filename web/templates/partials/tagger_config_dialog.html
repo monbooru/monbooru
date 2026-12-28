@@ -4,7 +4,7 @@
   <div class="dialog-tabs">
     <button type="button" class="dialog-tab active" data-panel="tc-galleries-{{.Name}}">galleries</button>
     <button type="button" class="dialog-tab" data-panel="tc-thresholds-{{.Name}}">thresholds</button>
-    <button type="button" class="dialog-tab" data-panel="tc-mappings-{{.Name}}">mappings</button>
+    <button type="button" class="dialog-tab" data-panel="tc-mappings-{{.Name}}">rules</button>
     <button type="button" class="dialog-tab" data-panel="tc-export-{{.Name}}">share</button>
   </div>
   <div class="dialog-panel" id="tc-galleries-{{.Name}}">
@@ -77,7 +77,7 @@
     </div>
   </div>
   <div class="dialog-panel tc-mappings" id="tc-mappings-{{.Name}}" hidden>
-    <div class="tc-head"><p class="field-hint">{{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
+    <div class="tc-head"><p class="field-hint">{{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> yours.</p>
       <button type="button" class="btn-sm tc-import-open" aria-expanded="false">Import rules</button></div>
     <div class="tc-import" hidden>
       <p class="field-hint">Adds a rule set's rules for {{.Name}} to yours. A label you already have a rule for keeps it.</p>
@@ -100,7 +100,7 @@
       <input type="hidden" name="limit" value="">
       <span class="tc-filters">
         <button type="button" class="tc-filter active" data-filter="">all</button>
-        <button type="button" class="tc-filter" data-filter="customized">customized</button>
+        <button type="button" class="tc-filter" data-filter="customized">yours</button>
         <button type="button" class="tc-filter" data-filter="muted">dropped</button>
       </span>
     </div>
@@ -129,7 +129,7 @@
     </template>
   </div>
   {{template "tagger_export_panel" .}}
-  <div id="flash-tagger-config-{{.Name}}">{{if .OverlayErr}}<div class="flash flash-err">dispatch.json cannot be read, so mapping edits are refused: {{.OverlayErr}}</div>{{end}}</div>
+  <div id="flash-tagger-config-{{.Name}}">{{if .OverlayErr}}<div class="flash flash-err">dispatch.json cannot be read, so rule edits are refused: {{.OverlayErr}}</div>{{end}}</div>
   <div class="dialog-actions">
     <button type="submit">Save</button>
     <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
@@ -171,6 +171,6 @@
   <button type="button" class="btn-sm"
           hx-post="/settings/tagger/{{.Name}}/reset" hx-target="#action-flash" hx-swap="innerHTML"
           hx-confirm="Reset tagger {{.Name}} to stock?"
-          data-confirm-danger="Thresholds, gallery scope and custom mapping rules will be discarded."
+          data-confirm-danger="Thresholds, gallery scope and your rules will be discarded."
           data-confirm-ok="Reset">Reset</button>
 {{end}}</span>{{end}}

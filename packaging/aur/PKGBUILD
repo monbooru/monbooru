@@ -6,7 +6,7 @@ pkgdesc='Private, lightweight and fast booru for a local media collection'
 arch=('x86_64' 'aarch64')
 url='https://github.com/monbooru/monbooru'
 license=('AGPL-3.0-only')
-depends=()
+depends=('glibc')
 makedepends=('go')
 optdepends=('monworker: auto-tagging on this machine'
             'ffmpeg: video thumbnails and animated previews')
@@ -15,11 +15,10 @@ sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
 
 build() {
   cd "$pkgname-$pkgver"
-  export CGO_ENABLED=0
   export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
 
   local mod='github.com/monbooru/monbooru/internal/web'
-  go build \
+  go build -tags sqlite_fts5,sqlite_stat4,sqlite_omit_load_extension \
     -ldflags "-X '$mod.Version=$(tr -d '[:space:]' < VERSION.md)' \
       -X '$mod.RepoURL=$(tr -d '[:space:]' < REPOSITORY.md)' \
       -X '$mod.DocURL=$(tr -d '[:space:]' < DOC.md)' \

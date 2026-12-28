@@ -151,7 +151,7 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Test
-        run: go test -race -timeout 60m ./...
+        run: make test-race
 
   test:
     name: Status on the commit

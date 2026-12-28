@@ -7,8 +7,9 @@ import (
 	"slices"
 	"sync/atomic"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/booru"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 // SetMapping is a rule set's rule for a tagger's label, as the paired
@@ -33,13 +34,35 @@ func setMappings(taggerName string) []SetMapping {
 	return nil
 }
 
+var offSource atomic.Pointer[func(tagger string) map[string]string]
+
+// SetOffSource gives the tagging the labels whose overlay rule a group
+// switched off in monloader, with the group's name.
+func SetOffSource(f func(tagger string) map[string]string) { offSource.Store(&f) }
+
+func offLabels(taggerName string) map[string]string {
+	if f := offSource.Load(); f != nil {
+		return (*f)(taggerName)
+	}
+	return nil
+}
+
+// overlayLayer is the overlay without the rules a group switched off.
+func overlayLayer(dataPath, taggerName string) []worker.Mapping {
+	off := offLabels(taggerName)
+	return slices.DeleteFunc(OverlayDispatchRules(dataPath, taggerName), func(m worker.Mapping) bool {
+		_, ok := off[m.Source]
+		return ok
+	})
+}
+
 // setLayer lays the sets' rules out for a map keyed on the label, the
 // last entry kept: the first set's rule comes last. A set never touches a
 // rating, so a rule on a rating label or into rating is left out.
 func setLayer(sets []SetMapping) []worker.Mapping {
 	out := make([]worker.Mapping, 0, len(sets))
 	for _, m := range slices.Backward(sets) {
-		if contract.RatingRank(m.Source) >= 0 || m.Category == "rating" {
+		if booru.RatingRank(m.Source) >= 0 || m.Category == "rating" {
 			continue
 		}
 		out = append(out, m.Mapping)
@@ -47,16 +70,19 @@ func setLayer(sets []SetMapping) []worker.Mapping {
 	return out
 }
 
-// ShareableRules are a tagger's mappings as a rule set's tagger rules, left
+// ShareableRules are your rules for a tagger as a rule set's, left
 // out what a set may not hold: a rating label, a rule into rating, a
 // category that is not built in.
-func ShareableRules(taggerName string, mappings []worker.Mapping) []contract.TaggerRule {
-	out := []contract.TaggerRule{}
+func ShareableRules(taggerName string, mappings []worker.Mapping) []loader.TaggerRule {
+	return slices.DeleteFunc(LabelRules(taggerName, mappings), func(r loader.TaggerRule) bool {
+		return booru.RatingRank(r.Label) >= 0 || r.Category != "" && (r.Category == "rating" || !slices.Contains(booru.BuiltinCategories, r.Category))
+	})
+}
+
+func LabelRules(taggerName string, mappings []worker.Mapping) []loader.TaggerRule {
+	out := make([]loader.TaggerRule, 0, len(mappings))
 	for _, m := range mappings {
-		if contract.RatingRank(m.Source) >= 0 || m.Category != "" && (m.Category == "rating" || !slices.Contains(contract.BuiltinCategories, m.Category)) {
-			continue
-		}
-		out = append(out, contract.TaggerRule{Tagger: taggerName, Label: m.Source, Category: m.Category, Name: m.Name})
+		out = append(out, loader.TaggerRule{Tagger: taggerName, Label: m.Source, Category: m.Category, Name: m.Name})
 	}
 	return out
 }

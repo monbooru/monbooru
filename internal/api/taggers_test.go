@@ -8,10 +8,11 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestListTaggers_AConfiguredTaggerWithNoModelDoesNotApply(t *testing.T) {
@@ -81,7 +82,7 @@ func TestAutotagImage_NoTaggerIs503(t *testing.T) {
 		mustCode(t, w, http.StatusServiceUnavailable)
 		wantIn(t, w.Body.String(), `"code":"tagger_unavailable"`)
 	}
-	if env.handler.jobs.Get() != nil {
+	if env.handler.Jobs.Get() != nil {
 		t.Error("a refused call started a job")
 	}
 }
@@ -101,7 +102,7 @@ func TestAutotagImages_RefusesBadIDsBeforeQueueing(t *testing.T) {
 	wantCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/autotag", id), []byte(`{"tagger_name":`)), http.StatusBadRequest)
 }
 
-func TestTaggerRulesServeTheMappingsASetMayHold(t *testing.T) {
+func TestTaggerRulesServeEveryMapping(t *testing.T) {
 	env := newTestEnv(t)
 	env.cfg.Paths.ModelPath = t.TempDir()
 	env.cfg.Paths.DataPath = t.TempDir()
@@ -122,11 +123,14 @@ func TestTaggerRulesServeTheMappingsASetMayHold(t *testing.T) {
 
 	w := env.do("GET", "/api/v1/tagger/rules")
 	mustCode(t, w, http.StatusOK)
-	var got contract.TaggerRules
+	var got loader.TaggerRules
 	mustDecode(t, w, &got)
-	want := []contract.TaggerRule{
+	want := []loader.TaggerRule{
+		{Tagger: "wd-swinv2", Label: "cat_ears", Category: "kemono"},
+		{Tagger: "wd-swinv2", Label: "explicit", Category: "general"},
 		{Tagger: "wd-swinv2", Label: "jacket", Category: "general", Name: "jacket_set"},
 		{Tagger: "wd-swinv2", Label: "monochrome", Category: "meta"},
+		{Tagger: "wd-swinv2", Label: "nsfw", Category: "rating", Name: "explicit"},
 		{Tagger: "wd-swinv2", Label: "simple_background"},
 		{Tagger: "camie", Label: "miku", Category: "character", Name: "hatsune_miku"},
 	}
@@ -145,8 +149,8 @@ func TestTaggerRulesAreAnEmptyListWithoutMappings(t *testing.T) {
 }
 
 func TestTaggerRulesTakeAReadToken(t *testing.T) {
-	wantCode(t, scopedRequest(t, []string{config.ScopeRead}, "GET", "/api/v1/tagger/rules", ""), http.StatusOK)
-	w := scopedRequest(t, []string{config.ScopeWrite}, "GET", "/api/v1/tagger/rules", "")
+	wantCode(t, scopedRequest(t, []string{monwire.ScopeRead}, "GET", "/api/v1/tagger/rules", ""), http.StatusOK)
+	w := scopedRequest(t, []string{monwire.ScopeWrite}, "GET", "/api/v1/tagger/rules", "")
 	wantCode(t, w, http.StatusForbidden)
 	wantIn(t, w.Body.String(), "insufficient_scope")
 	req := httptest.NewRequest("GET", "/api/v1/tagger/rules", nil)

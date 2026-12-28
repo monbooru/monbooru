@@ -23,9 +23,10 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/registry"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	wireregistry "github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 var signedAt = time.Now().UTC().Truncate(time.Second)
@@ -36,19 +37,19 @@ func useTestKey(t *testing.T, srv *Server) (ed25519.PublicKey, ed25519.PrivateKe
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 	return pub, priv
 }
 
-func signedBundle(t *testing.T, priv ed25519.PrivateKey, at time.Time, files map[string]string, withdrawn ...manifest.Withdrawn) []byte {
+func signedBundle(t *testing.T, priv ed25519.PrivateKey, at time.Time, files map[string]string, withdrawn ...wireregistry.Withdrawn) []byte {
 	t.Helper()
-	m := manifest.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: withdrawn}
-	b := manifest.Bundle{Files: map[string][]byte{}}
+	m := wireregistry.Manifest{Format: 1, At: at, Files: map[string]string{}, Withdrawn: withdrawn}
+	b := wireregistry.Bundle{Files: map[string][]byte{}}
 	for p, data := range files {
 		m.Files[p], b.Files[p] = sha(data), []byte(data)
 	}
 	body, _ := json.Marshal(m)
-	b.Signed = manifest.Signed{Manifest: body, Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body))}
+	b.Signed = wireregistry.Signed{Manifest: body, Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body))}
 	out, err := json.Marshal(b)
 	if err != nil {
 		t.Fatal(err)
@@ -73,10 +74,10 @@ func TestAPluginOnlyTheSignedManifestListsInstallsDisabled(t *testing.T) {
 	mustCode(t, send(srv, "PUT", manifestPath, tok.handMade, bundle), http.StatusForbidden)
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, bundle), http.StatusNoContent)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-	if p, ok := srv.effective("simple-edit"); !ok || !p.Installed || p.Enabled {
+	if p, ok := srv.Effective("simple-edit"); !ok || !p.Installed || p.Enabled {
 		t.Errorf("plugin = %+v, %v: installed and not enabled", p, ok)
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/simple-edit/remove", tok.monloader, nil), http.StatusNoContent)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 }
@@ -87,7 +88,7 @@ func TestAManifestThatDoesNotCheckIsRefused(t *testing.T) {
 	_, other, _ := ed25519.GenerateKey(rand.Reader)
 	files := map[string]string{"plugins/simple-edit.json": pluginJSON([]byte("x"))}
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, files)), http.StatusNoContent)
-	var tampered manifest.Bundle
+	var tampered wireregistry.Bundle
 	_ = json.Unmarshal(signedBundle(t, priv, signedAt, files), &tampered)
 	tampered.Files["plugins/simple-edit.json"] = []byte(pluginJSON([]byte("y")))
 	tamperedBody, _ := json.Marshal(tampered)
@@ -105,7 +106,7 @@ func TestAManifestThatDoesNotCheckIsRefused(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 	if w := send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt.Add(-time.Hour), files)); w.Code != http.StatusConflict {
 		t.Errorf("an older manifest after a restart: %d %s", w.Code, w.Body.String())
 	}
@@ -120,11 +121,11 @@ func TestAPluginTheSignedManifestDoesNotVouchForIsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		files     map[string]string
-		withdrawn []manifest.Withdrawn
+		withdrawn []wireregistry.Withdrawn
 		code      string
 	}{
 		{"another archive's sha256", map[string]string{"plugins/simple-edit.json": pluginJSON(other)}, nil, "hash_mismatch"},
-		{"withdrawn", map[string]string{"plugins/simple-edit.json": pluginJSON(archive)}, []manifest.Withdrawn{{Kind: "plugins", Name: "simple-edit"}}, "withdrawn"},
+		{"withdrawn", map[string]string{"plugins/simple-edit.json": pluginJSON(archive)}, []wireregistry.Withdrawn{{Kind: "plugins", Name: "simple-edit"}}, "withdrawn"},
 		{"another plugin's entry", map[string]string{"plugins/other.json": pluginJSON(archive)}, nil, "not_listed"},
 	} {
 		at = at.Add(time.Minute)
@@ -132,7 +133,7 @@ func TestAPluginTheSignedManifestDoesNotVouchForIsRefused(t *testing.T) {
 		if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"`+tc.code+`"`) {
 			t.Errorf("%s: %d %s", tc.name, w.Code, w.Body.String())
 		}
-		if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "simple-edit")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(srv.PluginsDir(), "simple-edit")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("%s left a folder", tc.name)
 		}
 	}
@@ -154,7 +155,7 @@ const newTaggerPath = "/api/v1/install/workers/NAS/models/new-tagger"
 func TestATaggerTheWorkersReleaseLacksGoesWithItsRegistryFiles(t *testing.T) {
 	srv, tok, f := installPool(t, 1024)
 	pub, priv := useTestKey(t, srv)
-	var got manifest.Bundle
+	var got wireregistry.Bundle
 	f.Mu.Lock()
 	f.Registry = func(body []byte) error {
 		if err := json.Unmarshal(body, &got); err != nil {
@@ -226,16 +227,16 @@ func TestAWorkersRefusalOfTheManifestReachesMonloader(t *testing.T) {
 
 func keepStale(t *testing.T, srv *Server, pub ed25519.PublicKey, priv ed25519.PrivateKey, files map[string]string) {
 	t.Helper()
-	if err := os.WriteFile(srv.configSubdir("registry.json"), signedBundle(t, priv, time.Now().Add(-manifest.MaxAge-time.Hour), files), 0o644); err != nil {
+	if err := os.WriteFile(srv.ConfigSubdir("registry.json"), signedBundle(t, priv, time.Now().Add(-wireregistry.MaxAge-time.Hour), files), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	srv.signed = registry.OpenSigned(srv.configSubdir("registry.json"), pub)
+	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 }
 
 func TestAManifestMoreThanAWeekOldIsRefused(t *testing.T) {
 	srv, tok := installServer(t, true)
 	_, priv := useTestKey(t, srv)
-	old := signedBundle(t, priv, time.Now().Add(-manifest.MaxAge-time.Hour), map[string]string{"plugins/simple-edit.json": pluginJSON([]byte("x"))})
+	old := signedBundle(t, priv, time.Now().Add(-wireregistry.MaxAge-time.Hour), map[string]string{"plugins/simple-edit.json": pluginJSON([]byte("x"))})
 	if w := send(srv, "PUT", manifestPath, tok.monloader, old); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"stale_manifest"`) || !strings.Contains(w.Body.String(), "more than 7 days old") {
 		t.Errorf("a stale manifest: %d %s", w.Code, w.Body.String())
 	}
@@ -281,7 +282,7 @@ func sha(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func takeRegistry(f *worker.Fake, got *manifest.Bundle) {
+func takeRegistry(f *workertest.Fake, got *wireregistry.Bundle) {
 	f.Mu.Lock()
 	defer f.Mu.Unlock()
 	f.Registry = func(body []byte) error {
@@ -306,7 +307,7 @@ func takeRegistry(f *worker.Fake, got *manifest.Bundle) {
 func TestAnUpdateSendsTheKeptRegistryFilesOfATaggerTheWorkerHas(t *testing.T) {
 	srv, tok, f := installPool(t, 1024)
 	pub, priv := useTestKey(t, srv)
-	var got manifest.Bundle
+	var got wireregistry.Bundle
 	takeRegistry(f, &got)
 	if w := send(srv, "POST", updatePath, tok.monloader, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"not_kept"`) {
 		t.Fatalf("without kept files: %d %s", w.Code, w.Body.String())
@@ -361,7 +362,7 @@ func TestAnUpscalerInstallsAndIsRemovedAsATagger(t *testing.T) {
 	const path = "/api/v1/install/workers/NAS/models/new-x4"
 	srv, tok, f := installPool(t, 1024)
 	_, priv := useTestKey(t, srv)
-	var got manifest.Bundle
+	var got wireregistry.Bundle
 	f.Mu.Lock()
 	f.Registry = func(body []byte) error {
 		if err := json.Unmarshal(body, &got); err != nil {

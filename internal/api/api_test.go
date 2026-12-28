@@ -30,24 +30,32 @@ import (
 	"unicode/utf8"
 
 	"github.com/fsnotify/fsnotify"
-
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/monbooru/internal/galleryext"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/phash"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monbooru/internal/searchkeys"
 	"github.com/monbooru/monbooru/internal/upgrade"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/theme"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
 )
 
-func fixedResolver(g *library.Gallery) ResolverFunc {
-	return func(name string) (*library.Gallery, bool) {
+func fixedResolver(g *gallery.Gallery) api.ResolverFunc {
+	return func(name string) (*gallery.Gallery, bool) {
 		if name == "" || name == g.Name {
 			return g, true
 		}
@@ -55,8 +63,8 @@ func fixedResolver(g *library.Gallery) ResolverFunc {
 	}
 }
 
-func testGallery(name string, database *db.DB) *library.Gallery {
-	g, err := library.New(gallery.Handle{Name: name, DB: database})
+func testGallery(name string, database *db.DB) *gallery.Gallery {
+	g, err := gallery.New(files.Handle{Name: name, DB: database})
 	if err != nil {
 		panic(err)
 	}
@@ -70,18 +78,31 @@ type testEnv struct {
 	cfg        *config.Config
 	galleryDir string
 	thumbDir   string
-	bounds     *atomic.Pointer[gallery.Boundary]
-	gallery    *library.Gallery
+	bounds     *atomic.Pointer[files.Boundary]
+	gallery    *gallery.Gallery
 }
 
-func newBareEnv(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *library.Gallery)) http.Handler {
+func newBareEnv(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *gallery.Gallery)) http.Handler {
 	t.Helper()
-	mux := http.NewServeMux()
-	newBareHandler(t, cfgMu, mutate).Mount(mux)
-	return mux
+	return mount(t, newBareHandler(t, cfgMu, mutate))
 }
 
-func newBareHandler(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *library.Gallery)) *Handler {
+func mount(t *testing.T, h *Handler) *shell.Routes {
+	t.Helper()
+	g := Guard(h.cfg)
+	g.Tokens = func() apitoken.List { return h.cfg().Auth.Tokens }
+	srv := shell.New(shell.Options[config.Config]{
+		App: "monbooru", Settings: config.File(), Conf: config.File().Provider(config.Default()),
+		Themes: shell.Themes{Builtin: []theme.Theme{{Name: "dark", Builtin: true}}},
+		API:    g,
+	})
+	t.Cleanup(srv.EndWaits)
+	rt := srv.NewRoutes()
+	h.Mount(rt)
+	return rt
+}
+
+func newBareHandler(t *testing.T, cfgMu *sync.RWMutex, mutate func(*config.Config, *gallery.Gallery)) *Handler {
 	t.Helper()
 	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -144,7 +165,7 @@ func doJSON(mux http.Handler, method, target string, body []byte) *httptest.Resp
 	return w
 }
 
-func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *models.Tag {
+func mustTag(t *testing.T, svc *tags.Service, name string, categoryID int64) *tags.Tag {
 	t.Helper()
 	tag, err := svc.GetOrCreateTag(name, categoryID)
 	if err != nil {
@@ -184,7 +205,7 @@ func wantNotIn(t *testing.T, haystack, unwanted string) {
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	dir := t.TempDir()
-	t.Cleanup(func() { gallery.WaitPageThumbs(10 * time.Second) })
+	t.Cleanup(func() { picture.WaitPageThumbs(10 * time.Second) })
 
 	galleryDir := filepath.Join(dir, "gallery")
 	thumbDir := filepath.Join(dir, "thumbs")
@@ -207,12 +228,11 @@ func newTestEnv(t *testing.T) *testEnv {
 	cfg.Gallery.MaxFileSizeMB = 100
 	cfg.Auth.Tokens = []apitoken.Token{{ID: "test", Name: "test", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
 
-	bounds := new(atomic.Pointer[gallery.Boundary])
+	bounds := new(atomic.Pointer[files.Boundary])
 	g := testGallery(cfg.DefaultGallery, database)
 	g.GalleryPath, g.ThumbnailsPath, g.Bounds = galleryDir, thumbDir, bounds
 	h := New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), fixedResolver(g), "v-test")
-	raw := http.NewServeMux()
-	h.Mount(raw)
+	raw := mount(t, h)
 	mux := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") == "" {
 			r.Header.Set("Authorization", "Bearer "+testAPIToken)
@@ -251,7 +271,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 	}
 	first, second := testGallery("default", open()), testGallery("second", open())
 	mustExec(t, second.DB.Write, `INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('second-sha', '/second/a.png', 'png', 1)`)
-	named := ResolverFunc(func(name string) (*library.Gallery, bool) {
+	named := api.ResolverFunc(func(name string) (*gallery.Gallery, bool) {
 		switch name {
 		case "", "default":
 			return first, true
@@ -260,11 +280,10 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 		}
 		return nil, false
 	})
-	serve := func(resolver ResolverFunc, target, header string) *httptest.ResponseRecorder {
+	serve := func(resolver api.ResolverFunc, target, header string) *httptest.ResponseRecorder {
 		cfg := config.Default()
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "test", Name: "test", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
-		mux := http.NewServeMux()
-		New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), resolver, "v-test").Mount(mux)
+		mux := mount(t, New(testSnapshot(cfg, new(sync.RWMutex)), jobs.NewManager(), resolver, "v-test"))
 		req := httptest.NewRequest("GET", target, nil)
 		req.Header.Set("Authorization", "Bearer "+testAPIToken)
 		if header != "" {
@@ -301,7 +320,7 @@ func TestResolveGallery_PicksTheNamedGallery(t *testing.T) {
 	mustCode(t, w, http.StatusBadRequest)
 	wantIn(t, w.Body.String(), `"invalid_gallery"`)
 
-	none := ResolverFunc(func(string) (*library.Gallery, bool) { return nil, false })
+	none := api.ResolverFunc(func(string) (*gallery.Gallery, bool) { return nil, false })
 	w = serve(none, "/api/v1/images/search?q=", "")
 	mustCode(t, w, http.StatusServiceUnavailable)
 	wantIn(t, w.Body.String(), `"api_disabled"`)
@@ -506,7 +525,7 @@ func TestListTagsReturnsEnvelope(t *testing.T) {
 }
 
 func TestAPIDisabledWhenNoToken(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *gallery.Gallery) {
 		cfg.Auth.Tokens = nil
 	})
 
@@ -519,7 +538,7 @@ func TestAPIDisabledWhenNoToken(t *testing.T) {
 }
 
 func TestBearerAuth(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *gallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("secret-token"), Scopes: config.AllScopes}}
 	})
 	for _, tc := range []struct {
@@ -540,8 +559,8 @@ func TestBearerAuth(t *testing.T) {
 }
 
 func TestBearerAuthEnforcesScopes(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, g *library.Gallery) {
-		cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{config.ScopeRead}}}
+	mux := newBareEnv(t, nil, func(cfg *config.Config, g *gallery.Gallery) {
+		cfg.Auth.Tokens = []apitoken.Token{{ID: "ro", Name: "ro", TokenHash: apitoken.Hash("ro-token"), Scopes: []string{monwire.ScopeRead}}}
 	})
 
 	get := httptest.NewRequest("GET", "/api/v1/tags", nil)
@@ -563,7 +582,7 @@ func TestBearerAuthTokenReadRaceFree(t *testing.T) {
 	var mu sync.RWMutex
 
 	var cfg *config.Config
-	mux := newBareEnv(t, &mu, func(c *config.Config, g *library.Gallery) {
+	mux := newBareEnv(t, &mu, func(c *config.Config, g *gallery.Gallery) {
 		c.Auth.Tokens = []apitoken.Token{tok}
 		cfg = c
 	})
@@ -595,7 +614,7 @@ func TestBearerAuthTokenReadRaceFree(t *testing.T) {
 func TestSettingsChurnReadRaceFree(t *testing.T) {
 	var mu sync.RWMutex
 	var cfg *config.Config
-	h := newBareHandler(t, &mu, func(c *config.Config, g *library.Gallery) {
+	h := newBareHandler(t, &mu, func(c *config.Config, g *gallery.Gallery) {
 		c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
 		cfg = c
 	})
@@ -651,11 +670,11 @@ func TestGetImage_ValidID(t *testing.T) {
 func TestGetImage_IncludesCollectionsArray(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "collections_api.png", 10, 10)
-	if err := gallery.AddCollectionMembership(env.database, id, "Alpha", nil); err != nil {
+	if err := collections.AddCollectionMembership(env.database, id, "Alpha", nil); err != nil {
 		t.Fatal(err)
 	}
 	order := 4
-	if err := gallery.AddCollectionMembership(env.database, id, "Beta", &order); err != nil {
+	if err := collections.AddCollectionMembership(env.database, id, "Beta", &order); err != nil {
 		t.Fatal(err)
 	}
 
@@ -818,7 +837,7 @@ func TestCreateImage_DuplicateMergesTagsAndSource(t *testing.T) {
 
 func TestCreateImage_ADuplicateKeepsItsIndexEntry(t *testing.T) {
 	env := newTestEnv(t)
-	tree := env.gallery.Source().Tree
+	tree := env.gallery.Source().Ext.(searchkeys.AppExt).Tree
 	id := env.createTestImage(t, "indexed.png", 20, 20)
 	var canonPath string
 	var phash sql.NullInt64
@@ -1276,10 +1295,10 @@ func TestEnrichImage_PersistsSourceMD5(t *testing.T) {
 }
 
 func TestFetchSummaryTaglessSourceOnly(t *testing.T) {
-	if got := fetchSummary(gallery.MergeSummary{SourceAdded: true}, 0); got != "Recorded the source; no tags were fetched." {
+	if got := fetchSummary(loader.MergeSummary{SourceAdded: true}, 0); got != "Recorded the source; no tags were fetched." {
 		t.Errorf("tagless summary = %q", got)
 	}
-	if got := fetchSummary(gallery.MergeSummary{SourceAdded: true}, 2); got != "Fetched tags from the source." {
+	if got := fetchSummary(loader.MergeSummary{SourceAdded: true}, 2); got != "Fetched tags from the source." {
 		t.Errorf("unchanged-tags summary = %q", got)
 	}
 }
@@ -1395,7 +1414,7 @@ func TestEnrichImage_RefreshesASourceCopiedFromADuplicate(t *testing.T) {
 
 	dupMD5 := strings.Repeat("d", 32)
 	mustExec(t, env.database.Write, `INSERT INTO image_sources (image_id, site, post_id, url, md5) VALUES (?, 'site_b', '7', 'https://b.example/7', ?)`, dup, dupMD5)
-	if added, err := svc.CopySourcesFromDuplicatesToOriginal(gid); err != nil || added != 1 {
+	if added, err := phash.CopySourcesFromDuplicatesToOriginal(svc, gid); err != nil || added != 1 {
 		t.Fatalf("copy = %d, %v", added, err)
 	}
 
@@ -1455,7 +1474,7 @@ func TestEnrichImage_VerifyTrimsTheSourceHash(t *testing.T) {
 		`SELECT canonical_path FROM images WHERE id = ?`, id).Scan(&path); err != nil {
 		t.Fatal(err)
 	}
-	sum, err := gallery.Md5File(path)
+	sum, err := files.Md5File(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1542,10 +1561,9 @@ func TestEnrichImage_AdoptsLegacyOriginByURL(t *testing.T) {
 func TestFetchStatusReport_RecordsOutcome(t *testing.T) {
 	var gotID int64
 	var gotState, gotMsg string
-	mux := http.NewServeMux()
-	newBareHandler(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := mount(t, newBareHandler(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash(testAPIToken), Scopes: config.AllScopes}}
-	}).WithFetchStatus(func(_ string, id int64, state, msg string) { gotID, gotState, gotMsg = id, state, msg }).Mount(mux)
+	}).WithFetchStatus(func(_ string, id int64, state, msg string) { gotID, gotState, gotMsg = id, state, msg }))
 
 	body, _ := json.Marshal(map[string]any{"state": "unsupported_url", "message": "no extractor"})
 	req := httptest.NewRequest("POST", "/api/v1/images/42/fetch-status", bytes.NewReader(body))
@@ -1573,10 +1591,10 @@ func TestFetchStatusConcludesOnlyTheBackendItNames(t *testing.T) {
 	both := env.createTestImage(t, "fetch_status_all.png", 11, 11)
 	now := time.Now()
 	for _, img := range []int64{id, both} {
-		if err := lookup.Enqueued(env.database, img, []string{contract.LookupBooru}, 11, now); err != nil {
+		if err := lookup.Enqueued(env.database, img, []string{loader.LookupBooru}, 11, now); err != nil {
 			t.Fatal(err)
 		}
-		if err := lookup.Enqueued(env.database, img, []string{contract.LookupPTR}, 22, now); err != nil {
+		if err := lookup.Enqueued(env.database, img, []string{loader.LookupPTR}, 22, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1586,24 +1604,24 @@ func TestFetchStatusConcludesOnlyTheBackendItNames(t *testing.T) {
 		mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", img), body), http.StatusOK)
 	}
 
-	report(id, contract.LookupPTR)
+	report(id, loader.LookupPTR)
 	rows, _ := lookup.ForImage(env.database, id)
-	if ptr := rows[contract.LookupPTR]; ptr.LastResult != lookup.ResultMiss || !ptr.QueuedAt.IsZero() {
+	if ptr := rows[loader.LookupPTR]; ptr.LastResult != lookup.ResultMiss || !ptr.QueuedAt.IsZero() {
 		t.Errorf("ptr row = %+v, want the miss recorded", ptr)
 	}
-	if booru := rows[contract.LookupBooru]; booru.QueuedAt.IsZero() || booru.LastResult != "" {
+	if booru := rows[loader.LookupBooru]; booru.QueuedAt.IsZero() || booru.LastResult != "" {
 		t.Errorf("booru row = %+v, want it still in flight", booru)
 	}
 	body, _ := json.Marshal(map[string]any{"source": "danbooru", "url": "https://danbooru.donmai.us/posts/1"})
 	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/enrich", id), body), http.StatusOK)
 	rows, _ = lookup.ForImage(env.database, id)
-	if booru := rows[contract.LookupBooru]; booru.LastResult != lookup.ResultHit {
+	if booru := rows[loader.LookupBooru]; booru.LastResult != lookup.ResultHit {
 		t.Errorf("booru row = %+v, want the later hit recorded", booru)
 	}
 
 	report(both, "all")
 	rows, _ = lookup.ForImage(env.database, both)
-	for _, b := range []string{contract.LookupPTR, contract.LookupBooru} {
+	for _, b := range []string{loader.LookupPTR, loader.LookupBooru} {
 		if rows[b].LastResult != lookup.ResultMiss {
 			t.Errorf("%s row = %+v, want an all job's miss on both", b, rows[b])
 		}
@@ -1613,13 +1631,13 @@ func TestFetchStatusConcludesOnlyTheBackendItNames(t *testing.T) {
 func TestFetchStatusWithoutABackendConcludesEveryInFlightRow(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "fetch_status_any.png", 10, 10)
-	if err := lookup.Enqueued(env.database, id, []string{contract.LookupBooru, contract.LookupPTR}, 11, time.Now()); err != nil {
+	if err := lookup.Enqueued(env.database, id, []string{loader.LookupBooru, loader.LookupPTR}, 11, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	body, _ := json.Marshal(map[string]any{"state": "hash_not_found"})
 	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", id), body), http.StatusOK)
 	rows, _ := lookup.ForImage(env.database, id)
-	for _, b := range []string{contract.LookupPTR, contract.LookupBooru} {
+	for _, b := range []string{loader.LookupPTR, loader.LookupBooru} {
 		if rows[b].LastResult != lookup.ResultMiss || !rows[b].QueuedAt.IsZero() {
 			t.Errorf("%s row = %+v, want the miss recorded", b, rows[b])
 		}
@@ -1629,7 +1647,7 @@ func TestFetchStatusWithoutABackendConcludesEveryInFlightRow(t *testing.T) {
 func TestFetchStatusOfAJobOtherThanALookupConcludesNoLookup(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "fetch_status_kind.png", 10, 10)
-	if err := lookup.Enqueued(env.database, id, []string{contract.LookupBooru, contract.LookupPTR}, 11, time.Now()); err != nil {
+	if err := lookup.Enqueued(env.database, id, []string{loader.LookupBooru, loader.LookupPTR}, 11, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for _, kind := range []string{"metadata", "replace"} {
@@ -1637,16 +1655,16 @@ func TestFetchStatusOfAJobOtherThanALookupConcludesNoLookup(t *testing.T) {
 		mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", id), body), http.StatusOK)
 	}
 	rows, _ := lookup.ForImage(env.database, id)
-	for _, b := range []string{contract.LookupPTR, contract.LookupBooru} {
+	for _, b := range []string{loader.LookupPTR, loader.LookupBooru} {
 		if rows[b].QueuedAt.IsZero() || rows[b].LastResult != "" {
 			t.Errorf("%s row = %+v, want it still in flight", b, rows[b])
 		}
 	}
 
-	body, _ := json.Marshal(map[string]any{"state": "hash_not_found", "kind": "lookup", "backend": contract.LookupBooru})
+	body, _ := json.Marshal(map[string]any{"state": "hash_not_found", "kind": "lookup", "backend": loader.LookupBooru})
 	mustCode(t, doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/fetch-status", id), body), http.StatusOK)
 	rows, _ = lookup.ForImage(env.database, id)
-	if booru := rows[contract.LookupBooru]; booru.LastResult != lookup.ResultMiss {
+	if booru := rows[loader.LookupBooru]; booru.LastResult != lookup.ResultMiss {
 		t.Errorf("booru row = %+v, want the lookup's miss recorded", booru)
 	}
 }
@@ -1676,7 +1694,7 @@ func TestCreateImage_RefusesAFolderAnotherGalleryOwns(t *testing.T) {
 	env := newTestEnv(t)
 	inner := filepath.Join(env.galleryDir, ".H")
 	mustMkdirAll(t, inner, 0o755)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 	imgPath := filepath.Join(inner, "theirs.png")
 	mustWriteFile(t, imgPath, pngFileBytes(t, 8, 8), 0o644)
 
@@ -2286,34 +2304,8 @@ func TestSearchImages_LimitCapped(t *testing.T) {
 	}
 }
 
-func TestParsePage(t *testing.T) {
-	for _, tc := range []struct {
-		name, query         string
-		maxLimit            int
-		wantOffset, wantLim int
-	}{
-		{"page and limit", "?page=3&limit=20", 200, 40, 20},
-		{"defaults", "", 200, 0, 40},
-		{"a default over the cap is held to it", "", 30, 0, 30},
-		{"limit capped", "?limit=9999", 100, 0, 100},
-		{"page_size alias", "?page=2&page_size=50", 200, 50, 50},
-		{"limit wins over page_size", "?limit=20&page_size=50", 200, 0, 20},
-		{"invalid values fall back to the defaults", "?page=bad&limit=also_bad", 200, 0, 40},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			offset, limit := parsePage(httptest.NewRequest("GET", "/"+tc.query, nil), 40, tc.maxLimit)
-			if offset != tc.wantOffset {
-				t.Errorf("offset = %d, want %d", offset, tc.wantOffset)
-			}
-			if limit != tc.wantLim {
-				t.Errorf("limit = %d, want %d", limit, tc.wantLim)
-			}
-		})
-	}
-}
-
 func TestCORSRefusesBeforeTheTokenCheck(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
 		cfg.Server.BaseURL = "https://myapp.example.com"
 	})
 	req := httptest.NewRequest("GET", "/api/v1/tags", nil)
@@ -2327,7 +2319,7 @@ func TestCORSRefusesBeforeTheTokenCheck(t *testing.T) {
 
 func corsRequest(t *testing.T, base, method, target, origin string, allowed ...string) *httptest.ResponseRecorder {
 	t.Helper()
-	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
 		cfg.Server.BaseURL = base
 		cfg.Server.CORSOrigins = allowed
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("tok"), Scopes: config.AllScopes}}
@@ -2446,7 +2438,7 @@ func TestCORSUnlistedOriginStillRefused(t *testing.T) {
 }
 
 func TestBearerAuth_MissingHeader(t *testing.T) {
-	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *library.Gallery) {
+	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
 		cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("required-token"), Scopes: config.AllScopes}}
 	})
 
@@ -2472,7 +2464,7 @@ func TestCreateImage_Multipart(t *testing.T) {
 
 func TestCreateImage_Multipart_RefusesANameOnTheIgnoreList(t *testing.T) {
 	env := newTestEnv(t)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, nil, []string{"._*"}))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, nil, []string{"._*"}))
 	imgBytes := pngFileBytes(t, 12, 12)
 
 	w := env.postUpload(t, "._shot.png", imgBytes, nil)
@@ -3004,15 +2996,15 @@ func TestPatchImage_UpdatesFields(t *testing.T) {
 func TestPatchImage_RefreshesTheSourceCounts(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "patch_counts.png", 10, 10)
-	if _, err := env.gallery.SourceLabelCounts(); err != nil {
+	if _, err := galleryext.SourceLabelCounts(env.gallery); err != nil {
 		t.Fatal(err)
 	}
 	patchImage(t, env, id, map[string]any{"source": "booru", "url": "https://example.com/x"}, http.StatusOK)
-	labels, err := env.gallery.SourceLabelCounts()
+	labels, err := galleryext.SourceLabelCounts(env.gallery)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(labels, gallery.SourceLabelCount{Source: "booru", Count: 1}) {
+	if !slices.Contains(labels, picture.SourceLabelCount{Source: "booru", Count: 1}) {
 		t.Errorf("source counts %+v, want booru counted once", labels)
 	}
 }
@@ -3066,7 +3058,7 @@ func TestPatchImage_ARefusedRelabelWritesNothing(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "patch_relabel.png", 10, 10)
 	for _, site := range []string{"first", "second"} {
-		if err := gallery.AddSourceMembership(env.database, id, site, "", "https://"+site+".example.com/1"); err != nil {
+		if err := picture.AddSourceMembership(env.database, id, site, "", "https://"+site+".example.com/1"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -3238,15 +3230,15 @@ func TestReplaceImageFile_SwapsBytesAndRederives(t *testing.T) {
 	if newPath != oldPath || fileType != "png" || width != 20 {
 		t.Errorf("row = (%q, %q, %d), want same path, png, width 20", newPath, fileType, width)
 	}
-	if got, err := gallery.HashFile(newPath); err != nil || got != newSHA {
+	if got, err := files.HashFile(newPath); err != nil || got != newSHA {
 		t.Errorf("disk sha = %q (%v), want %q", got, err, newSHA)
 	}
 
-	srcs, err := gallery.SourcesForImage(env.database, id)
+	srcs, err := picture.SourcesForImage(env.database, id)
 	if err != nil || len(srcs) != 1 {
 		t.Fatalf("sources = %+v (%v)", srcs, err)
 	}
-	wantMD5, _ := gallery.Md5File(newPath)
+	wantMD5, _ := files.Md5File(newPath)
 	if srcs[0].Similarity != 0 || srcs[0].MD5Match != "match" || srcs[0].MD5 != wantMD5 {
 		t.Errorf("origin = %+v, want similarity 0, match, md5 %q", srcs[0], wantMD5)
 	}
@@ -3323,7 +3315,7 @@ func TestReplaceImageFile_ShaNoopStillMerges(t *testing.T) {
 	if newSHA != oldSHA {
 		t.Error("sha changed on a byte-identical replace")
 	}
-	srcs, _ := gallery.SourcesForImage(env.database, id)
+	srcs, _ := picture.SourcesForImage(env.database, id)
 	if len(srcs) != 1 || srcs[0].MD5Match != "match" {
 		t.Errorf("sources = %+v, want one origin marked match", srcs)
 	}
@@ -3358,12 +3350,12 @@ func TestReplaceImageFile_AFailedThumbnailLeavesNoStaleHash(t *testing.T) {
 	if err := env.database.Read.QueryRow(`SELECT phash FROM images WHERE id = ?`, id).Scan(&oldPhash); err != nil {
 		t.Fatal(err)
 	}
-	tree := env.gallery.Source().Tree
+	tree := env.gallery.Source().Ext.(searchkeys.AppExt).Tree
 	if err := tree.BuildFromDB(env.database); err != nil {
 		t.Fatal(err)
 	}
 
-	thumb := gallery.ThumbnailPath(env.thumbDir, id)
+	thumb := picture.ThumbnailPath(env.thumbDir, id)
 	if err := os.Remove(thumb); err != nil {
 		t.Fatal(err)
 	}
@@ -3403,7 +3395,7 @@ func TestReplaceImageFile_CollisionRecordsDuplicate(t *testing.T) {
 	if curSHA != shaA {
 		t.Error("target row changed on a refused replace")
 	}
-	if got, err := gallery.HashFile(pathA); err != nil || got != shaA {
+	if got, err := files.HashFile(pathA); err != nil || got != shaA {
 		t.Error("target file changed on a refused replace")
 	}
 	var groups int
@@ -3424,7 +3416,7 @@ func TestReplaceImageFile_RefusesAnOverlongPostExt(t *testing.T) {
 	oldSHA, _, _, _, _ := env.imageRow(t, id)
 
 	w := env.postReplace(t, id, "post.png", pngFileBytes(t, 12, 12), map[string]string{
-		"source": "danbooru", "post_ext": strings.Repeat("x", contract.MaxPostExt+1),
+		"source": "danbooru", "post_ext": strings.Repeat("x", loader.MaxPostExt+1),
 	})
 	mustCode(t, w, http.StatusBadRequest)
 	if !strings.Contains(w.Body.String(), "post_ext") {
@@ -3569,7 +3561,7 @@ func TestCreateImage_ARescuedJPEGStillRefreshesFromItsSource(t *testing.T) {
 
 func wantNoUpgradeOffered(t *testing.T, env *testEnv, id int64) {
 	t.Helper()
-	srcs, err := gallery.SourcesForImage(env.database, id)
+	srcs, err := picture.SourcesForImage(env.database, id)
 	if err != nil || len(srcs) == 0 {
 		t.Fatalf("sources: %v %v", srcs, err)
 	}
@@ -3636,7 +3628,7 @@ func TestReplaceImageFile_RefusesAFileAnotherGalleryOwns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 
 	w := env.postReplace(t, id, "new.png", pngFileBytes(t, 12, 12), nil)
 	wantCode(t, w, http.StatusConflict)
@@ -3654,7 +3646,7 @@ func TestReplaceImageFile_RefusesANewTypeWhoseNameTheGalleryIgnores(t *testing.T
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "pic.png", 10, 10)
 	oldSHA, oldPath, _, _, _ := env.imageRow(t, id)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, nil, []string{"*.jpg"}))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, nil, []string{"*.jpg"}))
 
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 16, 16)), nil); err != nil {
@@ -3702,7 +3694,7 @@ func TestEnrichImage_RecordsMd5Verdict(t *testing.T) {
 	env := newTestEnv(t)
 	id := env.createTestImage(t, "verdict.png", 10, 10)
 	_, path, _, _, _ := env.imageRow(t, id)
-	localMD5, err := gallery.Md5File(path)
+	localMD5, err := files.Md5File(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3711,7 +3703,7 @@ func TestEnrichImage_RecordsMd5Verdict(t *testing.T) {
 		"source": "danbooru", "post_id": "1", "url": "https://danbooru.example/posts/1",
 		"source_md5": localMD5, "verify": true,
 	}, http.StatusOK)
-	srcs, _ := gallery.SourcesForImage(env.database, id)
+	srcs, _ := picture.SourcesForImage(env.database, id)
 	if len(srcs) != 1 || srcs[0].MD5Match != "match" {
 		t.Fatalf("after match enrich: %+v, want match", srcs)
 	}
@@ -3720,7 +3712,7 @@ func TestEnrichImage_RecordsMd5Verdict(t *testing.T) {
 		"source": "danbooru", "post_id": "1", "url": "https://danbooru.example/posts/1",
 		"source_md5": "ffffffffffffffffffffffffffffffff", "verify": true, "similarity": 88.0,
 	}, http.StatusOK)
-	srcs, _ = gallery.SourcesForImage(env.database, id)
+	srcs, _ = picture.SourcesForImage(env.database, id)
 	if len(srcs) != 1 || srcs[0].MD5Match != "differ" || srcs[0].Similarity != 88 {
 		t.Fatalf("after waived mismatch: %+v, want differ at ~88", srcs)
 	}
@@ -3730,7 +3722,7 @@ func TestEnrichImage_RecordsMd5Verdict(t *testing.T) {
 		"source": "danbooru", "post_id": "1", "url": "https://danbooru.example/posts/1",
 		"source_md5": "ffffffffffffffffffffffffffffffff", "verify": true,
 	}, http.StatusConflict)
-	srcs, _ = gallery.SourcesForImage(env.database, id)
+	srcs, _ = picture.SourcesForImage(env.database, id)
 	if len(srcs) != 1 || srcs[0].MD5Match != "differ" {
 		t.Fatalf("after refused mismatch: %+v, want differ", srcs)
 	}
@@ -3787,7 +3779,7 @@ func TestImageScheduledLookupRoundTrip(t *testing.T) {
 
 	now := time.Now()
 	for range lookup.BooruMaxAttempts {
-		if err := lookup.Record(env.database, id, contract.LookupBooru, lookup.ResultMiss, 0, now); err != nil {
+		if err := lookup.Record(env.database, id, loader.LookupBooru, lookup.ResultMiss, 0, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -3856,7 +3848,7 @@ func TestImageLookupDueOnlyWhileARunWillRetry(t *testing.T) {
 			env := newTestEnv(t)
 			pairScheduledLookups(env)
 			id := env.createTestImage(t, "due.png", 10, 10)
-			if err := lookup.Record(env.database, id, contract.LookupBooru, lookup.ResultMiss, 0, time.Now()); err != nil {
+			if err := lookup.Record(env.database, id, loader.LookupBooru, lookup.ResultMiss, 0, time.Now()); err != nil {
 				t.Fatal(err)
 			}
 			tc.setup(env, id)
@@ -3973,7 +3965,7 @@ func TestEnrichImage_DTextSupersedesAnOversizedPlainCommentary(t *testing.T) {
 	provenance := map[string]any{
 		"source":           "danbooru",
 		"url":              "https://danbooru.donmai.us/posts/6",
-		"commentary":       strings.Repeat("x", contract.MaxCommentary+1),
+		"commentary":       strings.Repeat("x", loader.MaxCommentary+1),
 		"commentary_dtext": "[b]short[/b]",
 	}
 	body, _ := json.Marshal(provenance)
@@ -4028,7 +4020,7 @@ func TestEnrichImage_RefusesOversizedCommentaryDText(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{
 		"source":           "danbooru",
 		"url":              "https://danbooru.donmai.us/posts/7",
-		"commentary_dtext": strings.Repeat("a", contract.MaxDText+1),
+		"commentary_dtext": strings.Repeat("a", loader.MaxDText+1),
 	})
 	w := doJSON(env.mux, "POST", fmt.Sprintf("/api/v1/images/%d/enrich", id), body)
 	mustCode(t, w, http.StatusBadRequest)
@@ -4105,16 +4097,16 @@ func TestCommentaryFromInput(t *testing.T) {
 		}
 	}
 
-	long := strings.Repeat("é", contract.MaxCommentary+50)
-	if got := []rune(commentaryFromInput("", long)); len(got) != contract.MaxCommentary {
-		t.Errorf("stored %d runes, want the %d-rune cap", len(got), contract.MaxCommentary)
+	long := strings.Repeat("é", loader.MaxCommentary+50)
+	if got := []rune(commentaryFromInput("", long)); len(got) != loader.MaxCommentary {
+		t.Errorf("stored %d runes, want the %d-rune cap", len(got), loader.MaxCommentary)
 	}
 }
 
 func TestAnnotationsFromInput_CapsBodyHTMLBeforeConverting(t *testing.T) {
 
 	src := strings.Repeat("<!---->", maxAnnotationBodyHTMLLen/7+1) + "tail"
-	got := annotationsFromInput([]contract.NoteBox{{W: 1, H: 1, BodyHTML: src}}, "")
+	got := annotationsFromInput([]loader.NoteBox{{W: 1, H: 1, BodyHTML: src}}, "")
 	if len(got) != 1 {
 		t.Fatalf("notes = %d, want 1", len(got))
 	}
@@ -4133,12 +4125,12 @@ func TestAPITextLimitsCountCharactersNotBytes(t *testing.T) {
 	resp := createImageJSON(t, env, map[string]any{
 		"path":       env.writePNG(t, "caps.png", 9, 9),
 		"via":        kanji(200),
-		"source":     kanji(contract.MaxSourceLabel),
-		"url":        prefix + kanji(contract.MaxURL-len(prefix)),
-		"commentary": kanji(contract.MaxCommentary),
+		"source":     kanji(loader.MaxSourceLabel),
+		"url":        prefix + kanji(loader.MaxURL-len(prefix)),
+		"commentary": kanji(loader.MaxCommentary),
 	}, http.StatusCreated)
 	id := int64(resp["id"].(float64))
-	enrich(t, env, id, map[string]any{"source": "danbooru", "commentary": kanji(contract.MaxCommentary + 1)}, http.StatusBadRequest)
+	enrich(t, env, id, map[string]any{"source": "danbooru", "commentary": kanji(loader.MaxCommentary + 1)}, http.StatusBadRequest)
 	createImageJSON(t, env, map[string]any{"path": env.writePNG(t, "caps2.png", 10, 10), "via": kanji(201)}, http.StatusBadRequest)
 }
 
@@ -4183,9 +4175,9 @@ func mustCreate(t *testing.T, path string) *os.File {
 	return f
 }
 
-func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*models.Image, bool) {
+func mustIngest(t *testing.T, database *db.DB, galleryPath, thumbnailsPath, path, origin string) (*item.Image, bool) {
 	t.Helper()
-	img, dup, err := gallery.Ingest(gallery.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}, path, origin)
+	img, dup, err := files.Ingest(files.Handle{GalleryPath: galleryPath, ThumbnailsPath: thumbnailsPath, DB: database, TagSvc: tags.New(database, nil)}, path, origin)
 	if err != nil {
 		t.Fatalf("Ingest %s: %v", path, err)
 	}
@@ -4302,7 +4294,7 @@ func TestReplaceImageFile_RecordsRefusalOnFetchStatus(t *testing.T) {
 
 func TestCreateImage_ARefusedNameCreatesNoFolder(t *testing.T) {
 	env := newTestEnv(t)
-	env.bounds.Store(gallery.NewBoundary(env.galleryDir, nil, []string{"._*"}))
+	env.bounds.Store(files.NewBoundary(env.galleryDir, nil, []string{"._*"}))
 
 	w := env.postUpload(t, "._x.png", paddedPNG(t, 200), map[string]string{"folder": "newdir"})
 

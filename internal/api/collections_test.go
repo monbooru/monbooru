@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
@@ -33,8 +34,8 @@ func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
 	mustExec(t, env.database.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, gone)
 
 	type page struct {
-		Total   int                  `json:"total"`
-		Results []collectionResponse `json:"results"`
+		Total   int                      `json:"total"`
+		Results []api.CollectionResponse `json:"results"`
 	}
 	list := func(query string) page {
 		t.Helper()
@@ -51,10 +52,10 @@ func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
 		return p
 	}
 
-	if got := list(""); got.Total != 2 || !slices.Equal(got.Results, []collectionResponse{{Name: "Beach Trip", Count: 3}, {Name: "alps", Count: 1}}) {
+	if got := list(""); got.Total != 2 || !slices.Equal(got.Results, []api.CollectionResponse{{Name: "Beach Trip", Count: 3}, {Name: "alps", Count: 1}}) {
 		t.Errorf("default = %+v, want both live collections, biggest first", got)
 	}
-	if got := list("sort=name"); !slices.Equal(got.Results, []collectionResponse{{Name: "alps", Count: 1}, {Name: "Beach Trip", Count: 3}}) {
+	if got := list("sort=name"); !slices.Equal(got.Results, []api.CollectionResponse{{Name: "alps", Count: 1}, {Name: "Beach Trip", Count: 3}}) {
 		t.Errorf("sort=name = %+v, want case-insensitive name order", got)
 	}
 	if got := list("q=BEACH"); got.Total != 1 || len(got.Results) != 1 || got.Results[0].Name != "Beach Trip" {
@@ -71,7 +72,7 @@ func TestListCollections_CountsSortsFiltersAndPages(t *testing.T) {
 type collectionEnv struct {
 	*testEnv
 	ids []int64
-	col collectionResponse
+	col api.CollectionResponse
 }
 
 func newCollectionEnv(t *testing.T) *collectionEnv {
@@ -85,22 +86,22 @@ func newCollectionEnv(t *testing.T) *collectionEnv {
 	return env
 }
 
-func (e *collectionEnv) list(t *testing.T) []collectionResponse {
+func (e *collectionEnv) list(t *testing.T) []api.CollectionResponse {
 	t.Helper()
 	w := e.do("GET", "/api/v1/collections?sort=name")
 	mustCode(t, w, http.StatusOK)
 	var p struct {
-		Results []collectionResponse `json:"results"`
+		Results []api.CollectionResponse `json:"results"`
 	}
 	mustDecode(t, w, &p)
 	return p.Results
 }
 
-func (e *collectionEnv) call(t *testing.T, method, path, body string, want int) collectionResponse {
+func (e *collectionEnv) call(t *testing.T, method, path, body string, want int) api.CollectionResponse {
 	t.Helper()
 	w := doJSON(e.mux, method, fmt.Sprintf("/api/v1/collections/%d%s", e.col.ID, path), []byte(body))
 	mustCode(t, w, want)
-	var out collectionResponse
+	var out api.CollectionResponse
 	if want == http.StatusOK {
 		mustDecode(t, w, &out)
 	}
@@ -108,7 +109,7 @@ func (e *collectionEnv) call(t *testing.T, method, path, body string, want int) 
 		if !strings.Contains(w.Body.String(), `"job":"collection `) {
 			t.Errorf("%s %s = %s, want a job", method, path, w.Body.String())
 		}
-		if !e.handler.jobs.WaitIdle(5 * time.Second) {
+		if !e.handler.Jobs.WaitIdle(5 * time.Second) {
 			t.Fatal("the job never ended")
 		}
 	}
@@ -128,14 +129,14 @@ func TestCollectionByID_RenamesAndDissolvesAsJobs(t *testing.T) {
 		t.Errorf("after the rename = %+v, want Sea under the same id", got)
 	}
 	env.call(t, "PATCH", "", `{"name":" "}`, http.StatusBadRequest)
-	env.call(t, "PATCH", "", `{"name":"`+strings.Repeat("a", contract.MaxCollection+1)+`"}`, http.StatusBadRequest)
+	env.call(t, "PATCH", "", `{"name":"`+strings.Repeat("a", loader.MaxCollection+1)+`"}`, http.StatusBadRequest)
 
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	env.call(t, "PATCH", "", `{"name":"Other"}`, http.StatusConflict)
 	env.call(t, "DELETE", "", "", http.StatusConflict)
-	env.handler.jobs.Complete("")
+	env.handler.Jobs.Complete("")
 
 	env.call(t, "DELETE", "", "", http.StatusAccepted)
 	for _, method := range []string{"GET", "PATCH", "DELETE"} {
@@ -162,7 +163,7 @@ func TestCollectionByID_AddsRemovesAndOrders(t *testing.T) {
 	if got, want := order(), fmt.Sprintf("%d:5 %d:6 %d:-", c, a, b); got != want {
 		t.Errorf("after an add at 5: %s, want %s", got, want)
 	}
-	for _, position := range []int{-5, 0, maxPosition + 1, math.MaxInt64} {
+	for _, position := range []int{-5, 0, api.MaxPosition + 1, math.MaxInt64} {
 		env.call(t, "POST", "/images", fmt.Sprintf(`{"ids":[%d,%d],"position":%d}`, a, b, position), http.StatusBadRequest)
 	}
 	if got, want := order(), fmt.Sprintf("%d:5 %d:6 %d:-", c, a, b); got != want {
@@ -172,7 +173,7 @@ func TestCollectionByID_AddsRemovesAndOrders(t *testing.T) {
 	if got, want := order(), fmt.Sprintf("%d:1 %d:2 %d:-", b, c, a); got != want {
 		t.Errorf("after an order: %s, want %s", got, want)
 	}
-	tooMany := `{"ids":[` + strings.Repeat("1,", maxBatchIDs) + `1]}`
+	tooMany := `{"ids":[` + strings.Repeat("1,", api.MaxBatchIDs) + `1]}`
 	for _, body := range []string{`{}`, `{"ids":[]}`, tooMany, `nope`} {
 		env.call(t, "POST", "/images", body, http.StatusBadRequest)
 		env.call(t, "DELETE", "/images", body, http.StatusBadRequest)

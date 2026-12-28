@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/core/relations"
 )
 
 func insertRawImage(t *testing.T, srv *Server, path, sha string) int64 {
@@ -17,7 +17,7 @@ func insertRawImage(t *testing.T, srv *Server, path, sha string) int64 {
 		sum := sha256.Sum256([]byte(path))
 		sha = hex.EncodeToString(sum[:])
 	}
-	id, _ := mustExec(t, srv.db().Write,
+	id, _ := mustExec(t, srv.Db().Write,
 		`INSERT INTO images (sha256, canonical_path, folder_path, file_type, file_size, source_type, origin)
 		 VALUES (?, ?, '', 'png', 1024, 'image', 'test')`,
 		sha, path).LastInsertId()
@@ -38,11 +38,11 @@ func TestReviewAgainPost(t *testing.T) {
 			srv := newTestServer(t)
 			a := insertRawImage(t, srv, "a.png", "")
 			b := insertRawImage(t, srv, "b.png", "")
-			if err := c.add(srv.active().RelationsSvc, a, b); err != nil {
+			if err := c.add(srv.Active().RelationsSvc, a, b); err != nil {
 				t.Fatal(err)
 			}
 			var gid int64
-			if err := srv.db().Read.QueryRow(`SELECT id FROM ` + c.table + ` LIMIT 1`).Scan(&gid); err != nil {
+			if err := srv.Db().Read.QueryRow(`SELECT id FROM ` + c.table + ` LIMIT 1`).Scan(&gid); err != nil {
 				t.Fatal(err)
 			}
 
@@ -58,10 +58,10 @@ func TestReviewAgainPost(t *testing.T) {
 				t.Errorf("Location = %q, want %q", loc, wantLoc)
 			}
 
-			if n := countRows(t, srv.db(), c.table); n != 0 {
+			if n := countRows(t, srv.Db(), c.table); n != 0 {
 				t.Errorf("%s remaining = %d, want 0", c.table, n)
 			}
-			queued := countRows(t, srv.db(), "potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?", a, b)
+			queued := countRows(t, srv.Db(), "potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?", a, b)
 			if queued != 1 {
 				t.Errorf("potential_relation_pairs entries = %d, want 1", queued)
 			}
@@ -73,7 +73,7 @@ func TestReviewAgainPost_DerivativeEdge(t *testing.T) {
 	srv := newTestServer(t)
 	source := insertRawImage(t, srv, "a.png", "")
 	deriv := insertRawImage(t, srv, "b.png", "")
-	if err := srv.active().RelationsSvc.AddDerivativeEdge(source, deriv); err != nil {
+	if err := srv.Active().RelationsSvc.AddDerivativeEdge(source, deriv); err != nil {
 		t.Fatal(err)
 	}
 
@@ -90,11 +90,11 @@ func TestReviewAgainPost_DerivativeEdge(t *testing.T) {
 		t.Errorf("Location = %q, want %q", loc, wantLoc)
 	}
 
-	n := countRows(t, srv.db(), "derivative_edges")
+	n := countRows(t, srv.Db(), "derivative_edges")
 	if n != 0 {
 		t.Errorf("derivative_edges remaining = %d, want 0", n)
 	}
-	queued := countRows(t, srv.db(), "potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?", source, deriv)
+	queued := countRows(t, srv.Db(), "potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?", source, deriv)
 	if queued != 1 {
 		t.Errorf("potential_relation_pairs entries = %d, want 1", queued)
 	}
@@ -121,11 +121,11 @@ func TestReviewAgainPost_RefusesNonPairGroup(t *testing.T) {
 		{"dissolved before the click", func(t *testing.T, srv *Server) int64 {
 			a := insertRawImage(t, srv, "a.png", "")
 			b := insertRawImage(t, srv, "b.png", "")
-			if err := srv.active().RelationsSvc.AddAlternate(a, b); err != nil {
+			if err := srv.Active().RelationsSvc.AddAlternate(a, b); err != nil {
 				t.Fatal(err)
 			}
 			gid := firstAltGroupID(t, srv)
-			if err := srv.active().RelationsSvc.DissolveAltGroup(gid); err != nil {
+			if err := srv.Active().RelationsSvc.DissolveAltGroup(gid); err != nil {
 				t.Fatal(err)
 			}
 			return gid
@@ -134,10 +134,10 @@ func TestReviewAgainPost_RefusesNonPairGroup(t *testing.T) {
 			a := insertRawImage(t, srv, "a.png", "")
 			b := insertRawImage(t, srv, "b.png", "")
 			c := insertRawImage(t, srv, "c.png", "")
-			if err := srv.active().RelationsSvc.AddAlternate(a, b); err != nil {
+			if err := srv.Active().RelationsSvc.AddAlternate(a, b); err != nil {
 				t.Fatal(err)
 			}
-			if err := srv.active().RelationsSvc.AddAlternate(b, c); err != nil {
+			if err := srv.Active().RelationsSvc.AddAlternate(b, c); err != nil {
 				t.Fatal(err)
 			}
 			return firstAltGroupID(t, srv)
@@ -156,11 +156,11 @@ func TestReviewAgainPost_RefusesNonPairGroup(t *testing.T) {
 
 			mustCode(t, w, http.StatusOK)
 			wantIn(t, w.Body.String(), "Group must have exactly two members")
-			groups := countRows(t, srv.db(), "alt_groups")
+			groups := countRows(t, srv.Db(), "alt_groups")
 			if groups != tc.wantGroups {
 				t.Errorf("alt_groups = %d, want %d", groups, tc.wantGroups)
 			}
-			queued := countRows(t, srv.db(), "potential_relation_pairs")
+			queued := countRows(t, srv.Db(), "potential_relation_pairs")
 			if queued != 0 {
 				t.Errorf("potential_relation_pairs = %d, want 0", queued)
 			}
@@ -171,7 +171,7 @@ func TestReviewAgainPost_RefusesNonPairGroup(t *testing.T) {
 func firstAltGroupID(t *testing.T, srv *Server) int64 {
 	t.Helper()
 	var gid int64
-	if err := srv.db().Read.QueryRow(`SELECT id FROM alt_groups LIMIT 1`).Scan(&gid); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM alt_groups LIMIT 1`).Scan(&gid); err != nil {
 		t.Fatal(err)
 	}
 	return gid

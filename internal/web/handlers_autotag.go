@@ -12,31 +12,35 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
 )
 
 // A non-zero imageID settles the run as that one image's.
 func (s *Server) spawnAutoTagJob(ids []int64, selected []tagger.TaggerStatus, imageID int64, only []string) {
 	cfg := s.cfgSnapshot()
-	cx := s.active()
+	cx := s.Active()
 	peak := autotagMemoryMark()
 	go func() {
-		ctx := s.jobs.Context()
-		res, err := tagger.RunOn(ctx, cx.Handle, cfg, ids, selected, only, s.jobs)
+		ctx := s.Jobs.Context()
+		res, err := tagger.RunOn(ctx, cx.Handle, cfg, ids, selected, only, s.Jobs)
 		if imageID != 0 {
-			if finished, _ := tagger.SettleImage(ctx, s.jobs, imageID, res, err); finished {
+			if finished, _ := tagger.SettleImage(ctx, s.Jobs, imageID, res, err); finished {
 				peak(fmt.Sprintf("image #%d", imageID))
 			}
 			return
 		}
-		if finished, _ := tagger.Settle(ctx, s.jobs, "", "", len(ids), res, err); finished {
-			peak(fmt.Sprintf("batch %d %s", len(ids), models.Plural(len(ids), "image", "images")))
+		if finished, _ := tagger.Settle(ctx, s.Jobs, "", "", len(ids), res, err); finished {
+			peak(fmt.Sprintf("batch %d %s", len(ids), webui.Plural(len(ids), "image", "images")))
 		}
 	}()
 }
@@ -57,17 +61,20 @@ func autotagMemoryMark() func(scope string) {
 	}
 }
 
-func uploadMaxBytes(maxFileSizeMB int) int64 { return int64(maxFileSizeMB) * 10 << 20 }
-
 func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	maxFileSizeMB := cfg.Gallery.MaxFileSizeMB
 	maxBytes := int64(maxFileSizeMB) * 1024 * 1024
-	if total := uploadMaxBytes(maxFileSizeMB); total > 0 {
+	if total := web.UploadMaxBytes(maxFileSizeMB); total > 0 {
 		r.Body = http.MaxBytesReader(w, r.Body, total+1<<20)
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeInlineFlash(w, "err", "Upload too large or invalid.")
+		shell.WriteInlineFlash(w, "err", "Upload too large or invalid.")
 		return
 	}
 	cx, destDir, naming, ok := s.uploadTarget(w, r, cfg)
@@ -80,7 +87,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	for _, fh := range files {
 		totalBytes += fh.Size
 	}
-	logx.Infof("upload: ingesting %d %s (%s)", len(files), models.Plural(len(files), "file", "files"), webui.HumanBytes(totalBytes))
+	logx.Infof("upload: ingesting %d %s (%s)", len(files), webui.Plural(len(files), "file", "files"), webui.HumanBytes(totalBytes))
 
 	var addedIDs []int64
 	var dupeIDs []int64
@@ -101,11 +108,11 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if err != nil {
-			library.LogLandFailure(fmt.Sprintf("upload %q", fh.Filename), err)
-			switch library.LandStageOf(err) {
-			case library.LandPlace:
+			gallery.LogLandFailure(fmt.Sprintf("upload %q", fh.Filename), err)
+			switch gallery.LandStageOf(err) {
+			case gallery.LandPlace:
 				ignored++
-			case library.LandType:
+			case gallery.LandType:
 				unsupported++
 			default:
 				unsaved++
@@ -121,7 +128,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 		}
 		// Ingest only logs a failed thumbnail, so the missing file is the
 		// one signal.
-		if _, statErr := os.Stat(gallery.ThumbnailPath(cx.ThumbnailsPath, img.ID)); statErr != nil {
+		if _, statErr := os.Stat(picture.ThumbnailPath(cx.ThumbnailsPath, img.ID)); statErr != nil {
 			noPreview++
 		}
 		addedIDs = append(addedIDs, img.ID)
@@ -129,23 +136,23 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	inboxOOB := ""
-	s.set.RLock()
-	if s.set.Get(cx.Name) == cx {
+	s.Set.RLock()
+	if s.Set.Get(cx.Name) == cx {
 		if added > 0 {
 			if err := cx.StampUploadBatch(addedIDs, time.Now().UnixNano()); err != nil {
 				logx.Warnf("upload: stamp batch token: %v", err)
 			}
 		}
-		inboxOOB = inboxNavOOB(r, cx)
+		inboxOOB = s.InboxNavOOB(r, cx)
 	}
-	s.set.RUnlock()
+	s.Set.RUnlock()
 
 	// Assembled as HTML for the duplicate links: numbers are safe, and
 	// every operator or file supplied string must be escaped.
 	var msg strings.Builder
 	fmt.Fprintf(&msg, "%d added", added)
 	if dupes > 0 {
-		fmt.Fprintf(&msg, ", %d duplicate%s", dupes, plural(dupes))
+		fmt.Fprintf(&msg, ", %d duplicate%s", dupes, webui.Plural(dupes, "", "s"))
 		if len(dupeIDs) > 0 {
 			msg.WriteString(" (")
 			for i, id := range dupeIDs {
@@ -165,7 +172,7 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	}
 	failed := unsupported + ignored + unsaved
 	if failed > 0 {
-		fmt.Fprintf(&msg, ", %d error%s: %s", failed, plural(failed), uploadErrorReasons(unsupported, ignored, unsaved, refused))
+		fmt.Fprintf(&msg, ", %d error%s: %s", failed, webui.Plural(failed, "", "s"), uploadErrorReasons(unsupported, ignored, unsaved, refused))
 	}
 	if abandoned > 0 {
 		fmt.Fprintf(&msg, ", %d not saved: the gallery changed during the upload", abandoned)
@@ -178,34 +185,34 @@ func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
 	case failed > 0 || oversized > 0:
 		kind = "warn"
 	}
-	writeInlineFlashHTML(w, kind, msg.String())
+	shell.WriteInlineFlashHTML(w, kind, msg.String())
 	_, _ = w.Write([]byte(inboxOOB))
 }
 
 // The body is read and parsed before the gallery lock, which a slow upload
 // would otherwise hold with every request queued behind a gallery switch.
-func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *config.Config) (cx *library.Gallery, destDir string, naming gallery.Naming, ok bool) {
-	s.set.RLock()
-	defer s.set.RUnlock()
-	if pageGalleryStale(w, r, s.activeGallery()) {
+func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *config.Config) (cx *gallery.Gallery, destDir string, naming files.Naming, ok bool) {
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	if s.PageGalleryStale(w, r, s.ActiveGallery()) {
 		return nil, "", naming, false
 	}
-	cx = s.active()
+	cx = s.Active()
 	if cx == nil || cx.Degraded {
-		flashStatus(w, http.StatusServiceUnavailable, "Upload unavailable: gallery path is unreadable.")
+		shell.FlashStatus(w, http.StatusServiceUnavailable, "Upload unavailable: gallery path is unreadable.")
 		return nil, "", naming, false
 	}
-	folderInput, naming := gallery.ReceivedNaming(cx.Name,
+	folderInput, naming := files.ReceivedNaming(cx.Name,
 		strings.TrimSpace(r.FormValue("folder")),
 		strings.TrimSpace(cfg.Gallery.DefaultUploadFolder),
 		strings.TrimSpace(cfg.Gallery.DefaultUploadName))
 	if len(r.MultipartForm.File["files"]) == 0 {
-		writeInlineFlash(w, "err", "No files selected.")
+		shell.WriteInlineFlash(w, "err", "No files selected.")
 		return nil, "", naming, false
 	}
 	destDir, err := cx.Boundary().ResolveSubdir(folderInput)
 	if err != nil {
-		writeInlineFlash(w, "err", err.Error())
+		shell.WriteInlineFlash(w, "err", err.Error())
 		return nil, "", naming, false
 	}
 	return cx, destDir, naming, true
@@ -214,10 +221,10 @@ func (s *Server) uploadTarget(w http.ResponseWriter, r *http.Request, cfg *confi
 // The read lock is held for one file, so a gallery switch waits for at
 // most one ingest; current is false once cx is no longer the member by its
 // name (removed, repointed or replaced).
-func (s *Server) landUploadFile(ctx context.Context, cx *library.Gallery, destDir string, naming gallery.Naming, fh *multipart.FileHeader) (landed library.LandResult, current bool, err error) {
-	s.set.RLock()
-	defer s.set.RUnlock()
-	if s.set.Get(cx.Name) != cx {
+func (s *Server) landUploadFile(ctx context.Context, cx *gallery.Gallery, destDir string, naming files.Naming, fh *multipart.FileHeader) (landed gallery.LandResult, current bool, err error) {
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	if s.Set.Get(cx.Name) != cx {
 		return landed, false, nil
 	}
 	file, err := fh.Open()
@@ -225,8 +232,8 @@ func (s *Server) landUploadFile(ctx context.Context, cx *library.Gallery, destDi
 		return landed, true, err
 	}
 	defer func() { _ = file.Close() }()
-	landed, err = cx.Land(ctx, destDir, gallery.SanitizeReceivedName(fh.Filename), library.FromReader(file),
-		library.LandSpec{Origin: models.OriginUpload, Naming: naming, KeepOnFailure: true})
+	landed, err = cx.Land(ctx, destDir, files.SanitizeReceivedName(fh.Filename), gallery.FromReader(file),
+		gallery.LandSpec{Origin: item.OriginUpload, Naming: naming, KeepOnFailure: true})
 	return landed, true, err
 }
 
@@ -246,7 +253,7 @@ func uploadErrorReasons(unsupported, ignored, unsaved int, refused []string) str
 		n             int
 		bare, counted string
 	}{
-		{unsupported, "unsupported file type", "%d unsupported file type" + plural(unsupported)},
+		{unsupported, "unsupported file type", "%d unsupported file type" + webui.Plural(unsupported, "", "s")},
 		{ignored, "on the ignore list", "%d on the ignore list"},
 		{unsaved, "could not be saved", "%d could not be saved"},
 	} {
@@ -306,46 +313,46 @@ func withoutUnnamedOnDemand(only []string, selected []tagger.TaggerStatus) []tag
 func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	if !tagger.IsAvailable(cfg) {
-		flashStatus(w, http.StatusServiceUnavailable, "Auto-tagging not available: "+tagger.UnavailableReason(cfg)+".")
+		shell.FlashStatus(w, http.StatusServiceUnavailable, "Auto-tagging not available: "+tagger.UnavailableReason(cfg)+".")
 		return
 	}
 
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	taggerName := strings.TrimSpace(r.FormValue("tagger_name"))
 
-	selected, selErr := tagger.SelectForGallery(cfg, s.activeGallery(), taggerName)
+	selected, selErr := tagger.SelectForGallery(cfg, s.ActiveGallery(), taggerName)
 	if selErr != nil {
-		flashStatus(w, http.StatusBadRequest, selErr.Error())
+		shell.FlashStatus(w, http.StatusBadRequest, selErr.Error())
 		return
 	}
 
 	only := slices.Compact(slices.Sorted(slices.Values(r.Form["workers"])))
 	if msg := jobWorkersRefusal(only, selected); msg != "" {
-		flashStatus(w, http.StatusBadRequest, msg)
+		shell.FlashStatus(w, http.StatusBadRequest, msg)
 		return
 	}
 
-	ids, ok := s.resolveBatchScope(w, r, "autotag", false)
+	ids, ok := s.ResolveBatchScope(w, r, "autotag", false)
 	if !ok {
 		return
 	}
 	if len(ids) == 0 {
-		flashStatus(w, http.StatusBadRequest, "No images to tag.")
+		shell.FlashStatus(w, http.StatusBadRequest, "No images to tag.")
 		return
 	}
 
-	if err := s.jobs.Start(models.JobTypeAutotag); err != nil {
-		flashStatus(w, http.StatusConflict, "A job is already running.")
+	if err := s.Jobs.Start(models.JobTypeAutotag); err != nil {
+		shell.FlashStatus(w, http.StatusConflict, "A job is already running.")
 		return
 	}
-	s.jobs.Update(0, len(ids), "loading models…")
+	s.Jobs.Update(0, len(ids), "loading models…")
 
 	s.spawnAutoTagJob(ids, selected, 0, only)
 
-	if isHTMXRequest(r) {
-		setFlashHeader(w, fmt.Sprintf("Auto-tagging started for %d image%s.", len(ids), plural(len(ids))), "ok", nil)
+	if shell.IsHTMXRequest(r) {
+		shell.SetFlashHeader(w, fmt.Sprintf("Auto-tagging started for %d image%s.", len(ids), webui.Plural(len(ids), "", "s")), "ok", nil)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
@@ -356,19 +363,19 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 	cfg := s.cfgSnapshot()
 	if !tagger.IsAvailable(cfg) {
 		reason := tagger.UnavailableReason(cfg)
-		hxErr(w, r, "Auto-tagging not available: "+reason+".", "auto-tagging not available: "+reason, http.StatusServiceUnavailable)
+		shell.HXErr(w, r, "Auto-tagging not available: "+reason+".", "auto-tagging not available: "+reason, http.StatusServiceUnavailable)
 		return
 	}
 
-	id, ok := idAndForm(w, r)
+	id, ok := shell.IDAndForm(w, r)
 	if !ok {
 		return
 	}
 	taggerName := strings.TrimSpace(r.FormValue("tagger_name"))
 
-	selected, selErr := tagger.SelectForGallery(cfg, s.activeGallery(), taggerName)
+	selected, selErr := tagger.SelectForGallery(cfg, s.ActiveGallery(), taggerName)
 	if selErr != nil {
-		externalErr(w, r, selErr.Error(), http.StatusBadRequest)
+		shell.ExternalErr(w, r, selErr.Error(), http.StatusBadRequest)
 		return
 	}
 
@@ -377,20 +384,20 @@ func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
 		selected = withoutUnnamedOnDemand(only, selected)
 	}
 	if msg := jobWorkersRefusal(only, selected); msg != "" {
-		externalErr(w, r, msg, http.StatusBadRequest)
+		shell.ExternalErr(w, r, msg, http.StatusBadRequest)
 		return
 	}
 
-	if err := s.jobs.Start(models.JobTypeAutotag); err != nil {
-		hxErr(w, r, "A job is already running.", "job already running", http.StatusConflict)
+	if err := s.Jobs.Start(models.JobTypeAutotag); err != nil {
+		shell.HXErr(w, r, "A job is already running.", "job already running", http.StatusConflict)
 		return
 	}
-	s.jobs.Update(0, 1, "loading models…")
+	s.Jobs.Update(0, 1, "loading models…")
 
 	s.spawnAutoTagJob([]int64{id}, selected, id, only)
 
-	if isHTMXRequest(r) {
-		setFlashHeader(w, "Auto-tagging started for this image.", "ok", nil)
+	if shell.IsHTMXRequest(r) {
+		shell.SetFlashHeader(w, "Auto-tagging started for this image.", "ok", nil)
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}

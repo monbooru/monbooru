@@ -61,7 +61,7 @@ modules:
         set -eu
         export GOTOOLCHAIN=go$(awk '/^go /{print $2; exit}' go.mod)
         . ./packaging/release-env.sh
-        CGO_ENABLED=0 go build \
+        CGO_ENABLED=1 go build -tags "$TAGS" \
           -ldflags="-s -w $LDFLAGS -X '$MOD.Package=flatpak'" \
           -o monbooru ./cmd/monbooru
         sh packaging/metainfo.sh io.github.monbooru.Monbooru.desktop > metainfo.xml
@@ -77,6 +77,8 @@ modules:
         path: ../..
         skip:
           - .git
+          - go.work
+          - go.work.sum
           - monbooru
           - perf
           - dist

@@ -21,11 +21,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/plugin"
+	"github.com/monbooru/monwire/registry"
+	wiresend "github.com/monbooru/monwire/send"
+	"github.com/monbooru/monwire/worker"
 )
 
 const (
@@ -160,68 +165,68 @@ func portableName(name string) bool {
 
 func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if !contract.ValidPluginName(name) || contract.ReservedPluginName(name) {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a plugin can take", name))
+	if !plugin.ValidName(name) || plugins.Host().ReservedName(name) {
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_name", fmt.Sprintf("%q is not a name a plugin can take", name))
 		return
 	}
 	signed, unsigned := s.signed.Plugin(name, runtime.GOOS+"_"+runtime.GOARCH)
 	switch {
-	case errors.Is(unsigned, manifest.ErrWithdrawn):
-		contract.WriteError(w, http.StatusUnprocessableEntity, "withdrawn", "the registry withdrew "+name)
+	case errors.Is(unsigned, registry.ErrWithdrawn):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, worker.CodeWithdrawn, "the registry withdrew "+name)
 		return
-	case errors.Is(unsigned, manifest.ErrStale):
-		contract.WriteError(w, http.StatusUnprocessableEntity, "stale_manifest", staleManifest)
+	case errors.Is(unsigned, registry.ErrStale):
+		httpx.WriteError(w, http.StatusUnprocessableEntity, worker.CodeStaleManifest, staleManifest)
 		return
 	case unsigned != nil:
-		contract.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin the registry's signed manifest lists for this platform")
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "not_listed", name+" is not a plugin the registry's signed manifest lists for this platform")
 		return
 	}
-	if p, ok := s.effective(name); s.peers.State(name) == "running" && (!ok || !p.Contract2() || !p.Enabled) {
-		contract.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
+	if p, ok := s.Effective(name); s.Peers.State(name) == "running" && (!ok || !p.Contract2() || !p.Enabled) {
+		httpx.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
 		return
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPluginArchive))
 	if err != nil {
-		contract.WriteError(w, http.StatusRequestEntityTooLarge, "too_large", "a plugin's archive is 64 MiB at most")
+		httpx.WriteError(w, http.StatusRequestEntityTooLarge, worker.CodeTooLarge, "a plugin's archive is 64 MiB at most")
 		return
 	}
 	sum := sha256.Sum256(data)
 	got := hex.EncodeToString(sum[:])
 	if got != signed.SHA256 || int64(len(data)) != signed.Size {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "hash_mismatch", "the archive is not the one the registry's signed manifest lists")
+		httpx.WriteError(w, http.StatusUnprocessableEntity, wiresend.CodeHashMismatch, "the archive is not the one the registry's signed manifest lists")
 		return
 	}
 	files, err := unpackPlugin(name, data)
 	if err != nil {
-		contract.WriteError(w, http.StatusUnprocessableEntity, "bad_archive", err.Error())
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_archive", err.Error())
 		return
 	}
-	defer s.peers.Hold(name)()
-	p, ok := s.effective(name)
+	defer s.Peers.Hold(name)()
+	p, ok := s.Effective(name)
 	restart := ok && p.Contract2() && p.Enabled
 	switch {
-	case s.peers.State(name) == "running" && !restart:
-		contract.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
+	case s.Peers.State(name) == "running" && !restart:
+		httpx.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
 		return
 	case restart:
-		s.stopPlugin(name)
-	case ok && p.Contract2() || s.ownsToken(name):
-		if err := s.turnOff(name); err != nil {
-			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
+		s.StopPlugin(name)
+	case ok && p.Contract2() || s.OwnsToken(name):
+		if err := s.TurnOff(name); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
 			return
 		}
 	case ok && p.Enabled:
-		_ = s.setPluginEnabled(name, false)
-		s.peers.Halt(name)
+		_ = s.SetPluginEnabled(name, false)
+		s.Peers.Halt(name)
 	}
-	if err := writePlugin(s.pluginsDir(), name, got, files); err != nil {
-		contract.WriteError(w, http.StatusConflict, "read_only", "the plugins folder cannot be written: "+err.Error())
+	if err := writePlugin(s.PluginsDir(), name, got, files); err != nil {
+		httpx.WriteError(w, http.StatusConflict, "read_only", "the plugins folder cannot be written: "+err.Error())
 		return
 	}
 	if restart {
-		s.pluginsChanged()
-		if e, ok := s.effective(name); ok {
-			if err := s.runPlugin(e); err != nil {
+		s.PluginsChanged()
+		if e, ok := s.Effective(name); ok {
+			if err := s.RunPlugin(e); err != nil {
 				logx.Warnf("install: plugin %s updated from monloader, not started again: %v", name, err)
 			}
 		}
@@ -336,19 +341,19 @@ func carryFile(from, to string, d fs.DirEntry) error {
 
 func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	p, ok := s.effective(name)
-	if !contract.ValidPluginName(name) || !ok || !p.Installed {
-		contract.WriteError(w, http.StatusNotFound, "not_installed", fmt.Sprintf("no plugin %q in the plugins folder", name))
+	p, ok := s.Effective(name)
+	if !plugin.ValidName(name) || !ok || !p.Installed {
+		httpx.WriteError(w, http.StatusNotFound, install.CodeNotInstalled, fmt.Sprintf("no plugin %q in the plugins folder", name))
 		return
 	}
-	if p.Contract2() || s.ownsToken(name) {
-		if err := s.disablePlugin(name); err != nil {
-			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
+	if p.Contract2() || s.OwnsToken(name) {
+		if err := s.DisablePlugin(name); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
 			return
 		}
 	} else {
-		_ = s.setPluginEnabled(name, false)
-		s.peers.Halt(name)
+		_ = s.SetPluginEnabled(name, false)
+		s.Peers.Halt(name)
 	}
 	logx.Infof("install: stopped plugin %s for monloader", name)
 	w.WriteHeader(http.StatusNoContent)
@@ -358,36 +363,36 @@ func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
 // it, stay until Remove on its row.
 func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	defer s.peers.Hold(name)()
-	p, ok := s.effective(name)
+	defer s.Peers.Hold(name)()
+	p, ok := s.Effective(name)
 	switch {
-	case !contract.ValidPluginName(name) || !ok || !p.Installed && p.Refused == "":
-		contract.WriteError(w, http.StatusNotFound, "unknown_plugin", fmt.Sprintf("no plugin %q in the plugins folder", name))
+	case !plugin.ValidName(name) || !ok || !p.Installed && p.Refused == "":
+		httpx.WriteError(w, http.StatusNotFound, "unknown_plugin", fmt.Sprintf("no plugin %q in the plugins folder", name))
 		return
-	case s.peers.State(name) == "running":
-		contract.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
+	case s.Peers.State(name) == "running":
+		httpx.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
 		return
 	}
 	switch {
-	case p.Contract2() || s.ownsToken(name):
-		if err := s.turnOff(name); err != nil {
-			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+err.Error())
+	case p.Contract2() || s.OwnsToken(name):
+		if err := s.TurnOff(name); err != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
 			return
 		}
-	case p.PeerToken != "" || s.pairedWith(name):
-		if saveErr, _ := s.removePeerPairing(r, name); saveErr != nil {
-			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not save: "+saveErr.Error())
+	case p.PeerToken != "" || s.PairedWith(name):
+		if saveErr, _ := s.RemovePeerPairing(r, name); saveErr != nil {
+			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+saveErr.Error())
 			return
 		}
 	case p.Enabled:
-		_ = s.setPluginEnabled(name, false)
-		s.peers.Halt(name)
+		_ = s.SetPluginEnabled(name, false)
+		s.Peers.Halt(name)
 	}
-	if err := os.RemoveAll(filepath.Join(s.pluginsDir(), name)); err != nil {
-		contract.WriteError(w, http.StatusConflict, "read_only", err.Error())
+	if err := os.RemoveAll(filepath.Join(s.PluginsDir(), name)); err != nil {
+		httpx.WriteError(w, http.StatusConflict, "read_only", err.Error())
 		return
 	}
-	s.pairs.DropPending(name)
+	s.Answer.Pairs.DropPending(name)
 	logx.Infof("install: removed plugin %s for monloader", name)
 	w.WriteHeader(http.StatusNoContent)
 }

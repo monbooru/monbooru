@@ -7,14 +7,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func placeInFolder(database *db.DB, galleryPath string, id int64, folder string) error {
-	_, err := gallery.PlaceImage(database, gallery.NewBoundary(galleryPath, nil, nil), id, &folder, nil)
+	_, err := files.PlaceImage(database, files.NewBoundary(galleryPath, nil, nil), id, &folder, nil)
 	return err
 }
 
@@ -50,7 +50,7 @@ func TestNamePreview_RefusesAnEscapingMoveDestination(t *testing.T) {
 func TestNamePreview_MoveRowsAreWholePaths(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "shot.png", 10, 10)
-	cx := srv.active()
+	cx := srv.Active()
 	if err := placeInFolder(cx.DB, cx.GalleryPath, id, "here"); err != nil {
 		t.Fatalf("place: %v", err)
 	}
@@ -85,7 +85,7 @@ func TestNamePreview_ShowsTheNormalisedMoveDestination(t *testing.T) {
 func TestNamePreview_PairsWholePathsForEitherHalf(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "shot.png", 10, 10)
-	cx := srv.active()
+	cx := srv.Active()
 	if err := placeInFolder(cx.DB, cx.GalleryPath, id, "here"); err != nil {
 		t.Fatalf("place: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestNamePreview_NamesTheRefusedField(t *testing.T) {
 func TestNamePreview_ElidesTheOldPathAndKeepsItWhole(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a_really_long_original_filename_that_will_not_fit.png", 10, 10)
-	if err := placeInFolder(srv.active().DB, srv.active().GalleryPath, id, "deep/nested/place"); err != nil {
+	if err := placeInFolder(srv.Active().DB, srv.Active().GalleryPath, id, "deep/nested/place"); err != nil {
 		t.Fatalf("place: %v", err)
 	}
 
@@ -171,7 +171,7 @@ func TestNamePreview_NumbersCollisionsTheWayTheRunDoes(t *testing.T) {
 func TestNamePreviewStoringAnMD5DropsCachedSearches(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 10, 10)
-	mustExec(t, srv.db().Write, `UPDATE images SET md5 = '' WHERE id = ?`, id)
+	mustExec(t, srv.Db().Write, `UPDATE images SET md5 = '' WHERE id = ?`, id)
 	if got := galleryResultCount(t, srv, "-md5:"); got != "1" {
 		t.Fatalf("-md5: = %s before the preview, want 1", got)
 	}
@@ -197,14 +197,14 @@ func TestNamePreview_RowWindow(t *testing.T) {
 			"/internal/name/preview?scope=place-batch&folder=&name=seq&rows=%s&ids=%s&total=30", want, joined))
 		return strings.Count(w.Body.String(), "name-preview-to")
 	}
-	if got := rows(""); got != namePreviewRows {
-		t.Errorf("default window = %d rows, want %d", got, namePreviewRows)
+	if got := rows(""); got != web.NamePreviewRows {
+		t.Errorf("default window = %d rows, want %d", got, web.NamePreviewRows)
 	}
-	if got := rows("25"); got != namePreviewRowsMax {
-		t.Errorf("widened window = %d rows, want %d", got, namePreviewRowsMax)
+	if got := rows("25"); got != web.NamePreviewRowsMax {
+		t.Errorf("widened window = %d rows, want %d", got, web.NamePreviewRowsMax)
 	}
-	if got := rows("500"); got != namePreviewRowsMax {
-		t.Errorf("window asked past the cap = %d rows, want %d", got, namePreviewRowsMax)
+	if got := rows("500"); got != web.NamePreviewRowsMax {
+		t.Errorf("window asked past the cap = %d rows, want %d", got, web.NamePreviewRowsMax)
 	}
 }
 
@@ -236,25 +236,6 @@ func TestNamePreview_ASearchScopeWithoutATotalCountsItForTheWidth(t *testing.T) 
 	wantIn(t, body, "holiday001.png")
 }
 
-func TestElideMiddle_CutsOnRunes(t *testing.T) {
-	for _, in := range []string{
-		strings.Repeat("é", 80) + ".png",
-		strings.Repeat("日本語", 40) + ".png",
-		"plain/ascii/" + strings.Repeat("a", 80) + ".png",
-	} {
-		got := elideMiddle(in, namePreviewFrom)
-		if !utf8.ValidString(got) {
-			t.Errorf("elideMiddle(%.20q...) = invalid utf8 %q", in, got)
-		}
-		if n := utf8.RuneCountInString(got); n != namePreviewFrom {
-			t.Errorf("elideMiddle(%.20q...) = %d runes, want %d", in, n, namePreviewFrom)
-		}
-	}
-	if got := elideMiddle("short.png", namePreviewFrom); got != "short.png" {
-		t.Errorf("a path under the budget was elided: %q", got)
-	}
-}
-
 func TestNamePreview_NamesAFolderPerImage(t *testing.T) {
 	srv := newTestServer(t)
 	ids := []int64{
@@ -284,7 +265,7 @@ func TestNamePreview_NamesAFolderPerImage(t *testing.T) {
 func TestNamePreview_RefusesANestedGallerysFolder(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "moved.png", 10, 10)
-	addRemovableGallery(t, srv, "H", filepath.Join(srv.get("default").GalleryPath, ".H"))
+	addRemovableGallery(t, srv, "H", filepath.Join(srv.Get("default").GalleryPath, ".H"))
 
 	w := do(srv, "GET", fmt.Sprintf(
 		"/internal/name/preview?scope=place&folder=.H%%2Fsub&name=&ids=%d", id))

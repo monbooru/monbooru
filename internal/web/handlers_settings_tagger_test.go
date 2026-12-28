@@ -13,9 +13,9 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestSettingsTaggerPost_SavesTheAcceptedFormAndRefusesABadProvider(t *testing.T) {
@@ -37,7 +37,7 @@ func TestSettingsTaggerPost_SavesTheAcceptedFormAndRefusesABadProvider(t *testin
 	if cfg.Tagger.IdleReleaseAfterMinutes != 7 {
 		t.Errorf("idle_release_after_minutes = %d, want 7", cfg.Tagger.IdleReleaseAfterMinutes)
 	}
-	toml, err := os.ReadFile(srv.configPath)
+	toml, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestSettingsTaggerDeletePost_RemovesTheFolderAndTheEntry(t *testing.T) {
 	if len(names) != 1 || names[0] != "joytag" {
 		t.Errorf("configured taggers = %v, want [joytag]", names)
 	}
-	toml, err := os.ReadFile(srv.configPath)
+	toml, err := os.ReadFile(srv.ConfigPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 	if taggerEnabled(srv, "wd-swinv2") || !taggerEnabled(srv, "fresh") {
 		t.Errorf("taggers = %+v, want wd-swinv2 disabled and fresh enabled", srv.cfgSnapshot().Tagger.Taggers)
 	}
-	saved, err := config.LoadWithDefaults(srv.configPath, nil)
+	saved, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestSettingsTaggerDeletePost_DeletesAnEnabledTaggersLastCopy(t *testing.T) 
 func TestSettingsTaggerDeletePost_WaitsForARunningJob(t *testing.T) {
 	srv, modelPath := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2"})
 	dir := installTagger(t, modelPath, "wd-swinv2")
-	held, err := srv.jobs.Reserve()
+	held, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,8 +364,8 @@ func TestSettingsTaggerPost_RestartsNoLocalWorkerUnderAJob(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(path)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Tagger.LocalWorker = true })
 	waitEnv(t, envFile, "MONWORKER_TOKEN=")
-	before := srv.peers.PID(localWorkerName)
-	held, err := srv.jobs.Reserve()
+	before := srv.Peers.PID(localWorkerName)
+	held, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestSettingsTaggerPost_RestartsNoLocalWorkerUnderAJob(t *testing.T) {
 	if got := srv.cfgSnapshot().Tagger.IdleReleaseAfterMinutes; got != cfg.Tagger.IdleReleaseAfterMinutes {
 		t.Errorf("idle minutes = %d under a running job, want %d kept", got, cfg.Tagger.IdleReleaseAfterMinutes)
 	}
-	if after := srv.peers.PID(localWorkerName); after != before {
+	if after := srv.Peers.PID(localWorkerName); after != before {
 		t.Errorf("the worker's pid is %d after, %d before: it restarted under a job", after, before)
 	}
 

@@ -27,7 +27,7 @@ func TestSettingsSaveRacesNoRender(t *testing.T) {
 			}
 			r := httptest.NewRequest("POST", "/settings/general", strings.NewReader(body))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			srv.settingsGeneralPost(httptest.NewRecorder(), r)
+			srv.SettingsGeneralPost(httptest.NewRecorder(), r)
 		}
 	})
 	wg.Go(func() {
@@ -103,7 +103,7 @@ func TestConfigWritesGoThroughWithConfig(t *testing.T) {
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name == "writeConfig" {
+			if !ok || fn.Name.Name == "mirrorConfig" {
 				continue
 			}
 			ast.Inspect(fn, func(n ast.Node) bool {

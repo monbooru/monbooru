@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func seedOrphanedImplied(t *testing.T, srv *Server) (imageID int64, parent, implied string) {
@@ -13,13 +15,13 @@ func seedOrphanedImplied(t *testing.T, srv *Server) (imageID int64, parent, impl
 	parent, implied = "cloud", "sky"
 	imageID = seedImage(t, srv, "orphan.png", 10, 10)
 
-	svc := srv.tagSvc()
-	parentTag := mustTag(t, svc, parent, srv.active().GeneralCategoryID)
-	impliedTag := mustTag(t, svc, implied, srv.active().GeneralCategoryID)
+	svc := srv.TagSvc()
+	parentTag := mustTag(t, svc, parent, srv.Active().GeneralCategoryID)
+	impliedTag := mustTag(t, svc, implied, srv.Active().GeneralCategoryID)
 	mustAddImply(t, svc, parentTag.ID, impliedTag.ID)
 	mustAddTag(t, svc, imageID, parentTag.ID, false, nil)
 
-	mustExec(t, srv.db().Write, `DELETE FROM tag_implications`)
+	mustExec(t, srv.Db().Write, `DELETE FROM tag_implications`)
 
 	if _, err := svc.RemoveTagFromImage(imageID, parentTag.ID); err != nil {
 		t.Fatal(err)
@@ -31,9 +33,9 @@ func TestTagSidebarListsAnOrphanedImpliedRow(t *testing.T) {
 	srv := newTestServer(t)
 	imageID, _, implied := seedOrphanedImplied(t, srv)
 
-	for _, mode := range []string{tagModeCategory, tagModeSource} {
-		sb := sidebarOf(t, srv, imageID, mode, impliedNested)
-		var found *tagSidebarRow
+	for _, mode := range []string{web.TagModeCategory, web.TagModeSource} {
+		sb := sidebarOf(t, srv, imageID, mode, web.ImpliedNested)
+		var found *web.TagSidebarRow
 		for _, section := range sb.Sections {
 			for i, row := range section.Rows {
 				if row.TagName == implied {
@@ -52,10 +54,10 @@ func TestTagSidebarListsAnOrphanedImpliedRow(t *testing.T) {
 
 func TestEveryTagRowLinksToItsTagPage(t *testing.T) {
 	srv := newTestServer(t)
-	svc := srv.tagSvc()
+	svc := srv.TagSvc()
 	imageID := seedImage(t, srv, "wiki.png", 10, 10)
-	parent := mustTag(t, svc, "wiki_parent", srv.active().GeneralCategoryID)
-	implied := mustTag(t, svc, "wiki_implied", srv.active().GeneralCategoryID)
+	parent := mustTag(t, svc, "wiki_parent", srv.Active().GeneralCategoryID)
+	implied := mustTag(t, svc, "wiki_implied", srv.Active().GeneralCategoryID)
 	mustAddImply(t, svc, parent.ID, implied.ID)
 	mustAddTag(t, svc, imageID, parent.ID, false, nil)
 
@@ -72,9 +74,9 @@ func TestDetailPageRendersAnOrphanedImpliedRow(t *testing.T) {
 	srv := newTestServer(t)
 	imageID, _, implied := seedOrphanedImplied(t, srv)
 
-	for _, mode := range []string{tagModeCategory, tagModeSource} {
+	for _, mode := range []string{web.TagModeCategory, web.TagModeSource} {
 		req := httptest.NewRequest("GET", "/images/"+strconv.FormatInt(imageID, 10), nil)
-		req.AddCookie(&http.Cookie{Name: tagModeCookieName, Value: mode})
+		req.AddCookie(&http.Cookie{Name: "monbooru_tag_mode", Value: mode})
 		w := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(w, req)
 		if w.Code != 200 {
@@ -89,7 +91,7 @@ func TestDetailPageRendersAnOrphanedImpliedRow(t *testing.T) {
 func TestRemoveTagFromImage_NothingRemovedStaysSilent(t *testing.T) {
 	srv := newTestServer(t)
 	imageID := seedImage(t, srv, "silent.png", 10, 10)
-	absent := mustTag(t, srv.tagSvc(), "not_here", srv.active().GeneralCategoryID)
+	absent := mustTag(t, srv.TagSvc(), "not_here", srv.Active().GeneralCategoryID)
 
 	id := strconv.FormatInt(imageID, 10)
 	for _, path := range []string{
@@ -112,12 +114,12 @@ func TestRemoveTagFromImage_NothingRemovedStaysSilent(t *testing.T) {
 
 func seedSharedImplied(t *testing.T, srv *Server, androidCat int64) int64 {
 	t.Helper()
-	svc := srv.tagSvc()
+	svc := srv.TagSvc()
 	character := categoryIDByName(t, srv, "character")
 	anis := mustTag(t, svc, "anis", character)
 	rapi := mustTag(t, svc, "rapi", character)
 	android := mustTag(t, svc, "android", androidCat)
-	machine := mustTag(t, svc, "machine", srv.active().GeneralCategoryID)
+	machine := mustTag(t, svc, "machine", srv.Active().GeneralCategoryID)
 	mustAddImply(t, svc, anis.ID, android.ID)
 	mustAddImply(t, svc, rapi.ID, android.ID)
 	mustAddImply(t, svc, android.ID, machine.ID)
@@ -127,20 +129,20 @@ func seedSharedImplied(t *testing.T, srv *Server, androidCat int64) int64 {
 	return imageID
 }
 
-func sidebarOf(t *testing.T, srv *Server, imageID int64, mode, implied string) tagSidebar {
+func sidebarOf(t *testing.T, srv *Server, imageID int64, mode, implied string) web.TagSidebar {
 	t.Helper()
-	_, imageTags, err := srv.tagSvc().GetImageTags(imageID)
+	_, imageTags, err := srv.TagSvc().GetImageTags(imageID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return srv.buildTagSidebar(imageID, mode, implied, imageTags)
+	return srv.BuildTagSidebar(imageID, mode, implied, imageTags)
 }
 
 func TestTagSidebarNestsASharedImpliedTagUnderEveryParent(t *testing.T) {
 	srv := newTestServer(t)
-	imageID := seedSharedImplied(t, srv, srv.active().GeneralCategoryID)
+	imageID := seedSharedImplied(t, srv, srv.Active().GeneralCategoryID)
 	var got []string
-	for _, section := range sidebarOf(t, srv, imageID, tagModeCategory, impliedNested).Sections {
+	for _, section := range sidebarOf(t, srv, imageID, web.TagModeCategory, web.ImpliedNested).Sections {
 		if section.Name != "character" {
 			continue
 		}
@@ -156,9 +158,9 @@ func TestTagSidebarNestsASharedImpliedTagUnderEveryParent(t *testing.T) {
 
 func TestTagSidebarBySourceNestsASharedImpliedTagUnderEveryParent(t *testing.T) {
 	srv := newTestServer(t)
-	imageID := seedSharedImplied(t, srv, srv.active().GeneralCategoryID)
+	imageID := seedSharedImplied(t, srv, srv.Active().GeneralCategoryID)
 	var got []string
-	for _, section := range sidebarOf(t, srv, imageID, tagModeSource, impliedNested).Sections {
+	for _, section := range sidebarOf(t, srv, imageID, web.TagModeSource, web.ImpliedNested).Sections {
 		if section.Name != "user" {
 			continue
 		}
@@ -175,7 +177,7 @@ func TestTagSidebarBySourceNestsASharedImpliedTagUnderEveryParent(t *testing.T) 
 func TestTagSidebarOwnCategoryListsImpliedTagsWithTheirParents(t *testing.T) {
 	srv := newTestServer(t)
 	imageID := seedSharedImplied(t, srv, categoryIDByName(t, srv, "species"))
-	sb := sidebarOf(t, srv, imageID, tagModeCategory, impliedOwn)
+	sb := sidebarOf(t, srv, imageID, web.TagModeCategory, web.ImpliedOwn)
 	if !sb.HasImplied {
 		t.Error("HasImplied = false, want the switch offered")
 	}
@@ -202,7 +204,7 @@ func TestTagSidebarOwnCategoryListsImpliedTagsWithTheirParents(t *testing.T) {
 	w := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(w, req)
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Header().Get("Set-Cookie"), impliedModeCookieName+"=own")
+	wantIn(t, w.Header().Get("Set-Cookie"), "monbooru_implied_mode=own")
 	wantIn(t, w.Body.String(), `<span class="tag-mode-current">[own category]</span>`)
 	wantIn(t, w.Body.String(), `title="implied by anis, rapi">← anis, rapi</span>`)
 }

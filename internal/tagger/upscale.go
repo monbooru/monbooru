@@ -11,7 +11,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 type Unavailable struct{ Code, Reason string }
@@ -20,7 +20,6 @@ func (u *Unavailable) Error() string { return u.Reason }
 
 const (
 	CodeNoModel       = "no_model"
-	CodeNotReady      = "not_ready"
 	CodeWorkerTooOld  = "worker_too_old"
 	CodeWorkerAsleep  = "worker_asleep"
 	CodeWorkerPaused  = "worker_paused"
@@ -194,9 +193,9 @@ func cantUpscale(w *poolWorker, m worker.Model, named bool) *Unavailable {
 	case !runnable(w):
 		return &Unavailable{CodeWorkerOffline, name + " does not answer"}
 	case w.failing[m.Name] != "":
-		return &Unavailable{CodeNotReady, m.Name + " failed its check on " + name + ": " + w.failing[m.Name]}
+		return &Unavailable{worker.CodeNotReady, m.Name + " failed its check on " + name + ": " + w.failing[m.Name]}
 	case !m.Ready:
-		return &Unavailable{CodeNotReady, m.Name + " is not ready on " + name + ": " + m.Reason}
+		return &Unavailable{worker.CodeNotReady, m.Name + " is not ready on " + name + ": " + m.Reason}
 	}
 	return nil
 }

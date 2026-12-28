@@ -9,7 +9,7 @@
     <tbody>
       {{range .Pending}}
       <tr>
-        <td class="stack-head"><strong>{{.WorkerName}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}
+        <td class="stack-head"><strong>{{.Name}}</strong>{{if .Version}} <span class="field-hint">{{.Version}}</span>{{end}}
           {{if .Repair}}<span class="status-badge status-warn">re-pair</span>{{end}}</td>
         <td data-label="Address"><code class="peer-address">{{.Address}}</code></td>
         <td data-label="Expires">{{minutesLeft .ExpiresAt}}</td>

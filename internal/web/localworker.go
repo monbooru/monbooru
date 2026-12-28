@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/desktop"
+	"github.com/monbooru/moncore/logx"
 )
 
 // The supervisor's key for the local worker: the colon keeps it apart

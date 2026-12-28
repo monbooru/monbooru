@@ -6,15 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/shared/desktop"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/desktop"
 )
-
-type galleryDBStats struct {
-	Name   string
-	DBPath string
-	DBSize int64
-}
 
 type mountStats struct {
 	Labels    []string
@@ -39,7 +34,7 @@ type workerStats struct {
 
 type statsData struct {
 	Mem        desktop.Memory
-	Galleries  []galleryDBStats
+	Galleries  []web.GalleryDBStats
 	Mounts     []mountStats
 	FSWarnings []string
 	Tagger     taggerStats
@@ -49,13 +44,13 @@ type statsData struct {
 func (s *Server) gatherStats() statsData {
 	out := statsData{Mem: desktop.ReadMemory(), Tagger: gatherTaggerStats(s)}
 
-	galleries := s.galleryList()
-	out.Galleries = make([]galleryDBStats, 0, len(galleries))
+	galleries := s.GalleryList()
+	out.Galleries = make([]web.GalleryDBStats, 0, len(galleries))
 	for _, g := range galleries {
-		out.Galleries = append(out.Galleries, galleryDBStats{
+		out.Galleries = append(out.Galleries, web.GalleryDBStats{
 			Name:   g.Name,
 			DBPath: g.DBPath,
-			DBSize: dbFileSize(g.DBPath),
+			DBSize: web.DbFileSize(g.DBPath),
 		})
 	}
 
@@ -149,7 +144,7 @@ func gatherTaggerStats(s *Server) taggerStats {
 // The models live in the worker's inference child, so its memory counts
 // with the worker's.
 func (s *Server) localWorkerRSS() (pid int, rss desktop.RSS) {
-	pid = s.peers.PID(localWorkerName)
+	pid = s.Peers.PID(localWorkerName)
 	if pid <= 0 {
 		return 0, rss
 	}

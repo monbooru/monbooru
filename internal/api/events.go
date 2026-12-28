@@ -10,10 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire/plugin"
 )
 
 const (
@@ -47,7 +49,7 @@ type eventsCall struct {
 
 func readEventsCall(r *http.Request) (eventsCall, error) {
 	q := r.URL.Query()
-	c := eventsCall{gallery: cmp.Or(strings.TrimSpace(q.Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery"))), logID: q.Get("log_id")}
+	c := eventsCall{gallery: cmp.Or(strings.TrimSpace(q.Get("gallery")), strings.TrimSpace(r.Header.Get(GalleryHeader))), logID: q.Get("log_id")}
 	if c.gallery == "" {
 		return c, fmt.Errorf("gallery is required")
 	}
@@ -72,13 +74,13 @@ func readEventsCall(r *http.Request) (eventsCall, error) {
 		if t = strings.TrimSpace(t); t == "" {
 			continue
 		}
-		if !slices.Contains(plugin.Events, t) {
+		if !slices.Contains(plugin.Monbooru.Events, t) {
 			return c, fmt.Errorf("unknown event type %q", t)
 		}
 		c.Types = append(c.Types, t)
 	}
 	if q.Get("self") != "1" {
-		c.NotFrom = plugins.EventSource(plugins.TokenOf(r))
+		c.NotFrom = plugins.EventSource(apitoken.Of(r))
 	}
 	c.After, c.Limit, c.wait = after, int(limit), time.Duration(wait)*time.Second
 	return c, nil
@@ -117,7 +119,7 @@ func (h *Handler) lookAtEvents(r *http.Request, c eventsCall) (page db.EventPage
 	if h.lock != nil {
 		defer h.lock()()
 	}
-	g, ok := h.resolver(c.gallery)
+	g, ok := h.Resolver(c.gallery)
 	if !ok {
 		return page, false, nil
 	}
@@ -126,18 +128,18 @@ func (h *Handler) lookAtEvents(r *http.Request, c eventsCall) (page db.EventPage
 }
 
 func eventsGone(w http.ResponseWriter, page db.EventPage, msg string) {
-	contract.WriteJSON(w, http.StatusGone, map[string]any{"error": msg, "code": "gone", "oldest": page.Oldest, "log_id": page.LogID})
+	httpx.WriteJSON(w, http.StatusGone, map[string]any{"error": msg, "code": "gone", "oldest": page.Oldest, "log_id": page.LogID})
 }
 
 func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	c, err := readEventsCall(r)
-	if badRequest(w, err) {
+	if api.BadRequest(w, err) {
 		return
 	}
-	if plugins.Contract2(plugins.TokenOf(r)) {
+	if plugins.Contract2(apitoken.Of(r)) {
 		heard := plugins.HeardBy(h.cfg(), plugins.Of(r))
 		if i := slices.IndexFunc(c.Types, func(t string) bool { return !slices.Contains(heard, t) }); i >= 0 {
-			contract.WriteError(w, http.StatusForbidden, "event_not_approved", fmt.Sprintf("%s was not approved to hear %s", plugins.Of(r), c.Types[i]))
+			httpx.WriteError(w, http.StatusForbidden, "event_not_approved", fmt.Sprintf("%s was not approved to hear %s", plugins.Of(r), c.Types[i]))
 			return
 		}
 		if c.Types == nil {
@@ -149,9 +151,9 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.wait > 0 {
 		limit := h.eventWaitLimit()
-		release := h.holdEventWait(plugins.TokenOf(r).ID, limit)
+		release := h.holdEventWait(apitoken.Of(r).ID, limit)
 		if release == nil {
-			contract.WriteError(w, http.StatusTooManyRequests, "too_many_waits", fmt.Sprintf("this token already has %d calls waiting", limit))
+			httpx.WriteError(w, http.StatusTooManyRequests, "too_many_waits", fmt.Sprintf("this token already has %d calls waiting", limit))
 			return
 		}
 		defer release()
@@ -166,14 +168,14 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 		case r.Context().Err() != nil:
 			return
 		case !ok && first:
-			contract.WriteError(w, http.StatusBadRequest, "invalid_gallery", "unknown gallery: "+c.gallery)
+			httpx.WriteError(w, http.StatusBadRequest, "invalid_gallery", "unknown gallery: "+c.gallery)
 			return
 		case !ok:
 			page.LogID, page.Oldest = c.logID, oldest
 			eventsGone(w, page, "the gallery closed")
 			return
 		case err != nil:
-			serverError(w, err)
+			api.ServerError(w, err)
 			return
 		case c.logID != "" && c.logID != page.LogID:
 			eventsGone(w, page, "this is another log; rescan, then read on from oldest")
@@ -185,7 +187,7 @@ func (h *Handler) listEvents(w http.ResponseWriter, r *http.Request) {
 		full := len(page.Events) == c.Limit
 		events := mergeEvents(page.Events)
 		if len(events) > 0 || !full && !time.Now().Before(end) {
-			contract.WriteJSON(w, http.StatusOK, eventsResponse{LogID: page.LogID, Events: events, Next: page.Next, Newest: page.Newest})
+			httpx.WriteJSON(w, http.StatusOK, eventsResponse{LogID: page.LogID, Events: events, Next: page.Next, Newest: page.Newest})
 			if name := plugins.Of(r); name != "" && h.eventsRead != nil {
 				h.eventsRead(name, c.gallery, page.Next)
 			}

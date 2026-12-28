@@ -3,6 +3,7 @@ package tagger
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"image/color"
 	"maps"
@@ -17,11 +18,13 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/shared/worker"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func setupStoreResultsDB(t *testing.T) *db.DB {
@@ -39,7 +42,7 @@ func setupStoreResultsDB(t *testing.T) *db.DB {
 }
 
 type callRecorder struct {
-	fake     *worker.Fake
+	fake     *workertest.Fake
 	mu       sync.Mutex
 	failOn   int
 	calls    int
@@ -109,7 +112,7 @@ func runScope(t *testing.T, database *db.DB, ids []int64, rec *callRecorder, slo
 
 	cfg.Tagger.CPUThreads = slots
 	_, err := RunOn(context.Background(),
-		gallery.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: thumbs},
+		files.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: thumbs},
 		cfg, ids, taggers, nil, mgr)
 	return err
 }
@@ -196,7 +199,7 @@ func TestRunOn_ExtractsOneArchivePerWorker(t *testing.T) {
 			ids = append(ids, id)
 		}
 		thumbs := t.TempDir()
-		rec := &callRecorder{pageDirs: filepath.Dir(gallery.MangaCacheDir(thumbs))}
+		rec := &callRecorder{pageDirs: filepath.Dir(picture.MangaCacheDir(thumbs))}
 		if err := runScope(t, database, ids, rec, parallel, map[string]int{"stub": 8}, thumbs); err != nil {
 			t.Fatalf("parallel %d: run: %v", parallel, err)
 		}
@@ -275,7 +278,7 @@ func TestRunOn_SendsAnArchivesReadyPagesTogetherInOrder(t *testing.T) {
 	cfg.Paths.DataPath = t.TempDir()
 	cfg.Tagger.PrepareParallel = 4
 	if _, err := RunOn(context.Background(),
-		gallery.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: t.TempDir()},
+		files.Handle{DB: database, TagSvc: tags.New(database, nil), ThumbnailsPath: t.TempDir()},
 		cfg, []int64{id}, taggers, nil, mgr); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -306,7 +309,7 @@ func runOn(t *testing.T, database *db.DB, ids []int64, only []string, names ...s
 	for _, name := range names {
 		taggers = append(taggers, TaggerStatus{TaggerInstance: config.TaggerInstance{Name: name, Enabled: true, ConfidenceThreshold: 0.35}})
 	}
-	return RunOn(context.Background(), gallery.Handle{DB: database, TagSvc: tags.New(database, nil)}, cfg, ids, taggers, only, mgr)
+	return RunOn(context.Background(), files.Handle{DB: database, TagSvc: tags.New(database, nil)}, cfg, ids, taggers, only, mgr)
 }
 
 func autoTags(t *testing.T, database *db.DB) []string {
@@ -380,6 +383,46 @@ func TestAJobOnRuleSetsMonloaderSentBeforeItWentAwaySaysSo(t *testing.T) {
 		}
 		if got := m.Get().Summary; got != want {
 			t.Errorf("kept %v: %q, want %q", k, got, want)
+		}
+	}
+}
+
+func TestAJobReadsTheSetsRuleForALabelWhoseOverlayRuleIsOff(t *testing.T) {
+	useFakeWorker(t, fakeModel{name: "wd", labels: labelsOf("baozi")})
+	data := t.TempDir()
+	if err := SaveDispatchOverlay(data, "wd", []worker.Mapping{{Source: "baozi", Category: "general", Name: "my_bun"}}); err != nil {
+		t.Fatal(err)
+	}
+	var sets []SetMapping
+	var off map[string]string
+	SetRuleSource(func(string) []SetMapping { return sets })
+	SetOffSource(func(string) map[string]string { return off })
+	t.Cleanup(func() {
+		SetRuleSource(func(string) []SetMapping { return nil })
+		SetOffSource(func(string) map[string]string { return nil })
+	})
+	catIDs := map[string]int64{"general": 1}
+	name := func() string {
+		planned, err := planTagger(data, TaggerStatus{Name: "wd"}, catIDs, 1, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return planned.cands[0].Name
+	}
+	mine := []SetMapping{{Set: "mine", Mapping: worker.Mapping{Source: "baozi", Category: "general", Name: "steamed_bun"}}}
+	for _, c := range []struct {
+		sets []SetMapping
+		off  map[string]string
+		want string
+	}{
+		{mine, nil, "my_bun"},
+		{mine, map[string]string{"baozi": "food"}, "steamed_bun"},
+		{nil, map[string]string{"baozi": "food"}, "baozi"},
+		{mine, map[string]string{"dumpling": "food"}, "my_bun"},
+	} {
+		sets, off = c.sets, c.off
+		if got := name(); got != c.want {
+			t.Errorf("sets %v, off %v: %q, want %q", c.sets, c.off, got, c.want)
 		}
 	}
 }
@@ -462,5 +505,68 @@ func TestAFailedCallDoesNotCountTheImagesItCancelsAsSkipped(t *testing.T) {
 	}
 	if res.Skipped != 0 {
 		t.Errorf("skipped = %d, want the cancelled images left out of the count", res.Skipped)
+	}
+}
+
+func TestRunOn_ARejectedNamesakeTakesNoSingleGeneralLabel(t *testing.T) {
+	database := setupStoreResultsDB(t)
+	svc := tags.New(database, nil)
+	f := newFake(t, fakeModel{name: "joytag", labels: labelsOf("fox")})
+	f.Models[0].Profile = json.RawMessage(`{"category_scheme":"single_general"}`)
+	labels := f.Labels["joytag"]
+	labels.CategoryScheme = joytagProfile.CategoryScheme
+	f.Labels["joytag"] = labels
+	usePool(t, "", WorkerDef{Name: "fake", URL: serve(t, f), Token: "tok"})
+	cfg := &config.Config{}
+	cfg.Paths.DataPath = t.TempDir()
+	cfg.Tagger.CPUThreads = 1
+	ids := insertPNGImages(t, database, 3)
+
+	tagged := func(id int64) string {
+		t.Helper()
+		mgr := jobs.NewManager()
+		if err := mgr.Start("autotag"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RunOn(context.Background(), files.Handle{DB: database, TagSvc: svc, ThumbnailsPath: t.TempDir()}, cfg, []int64{id},
+			[]TaggerStatus{{TaggerInstance: config.TaggerInstance{Name: "joytag", Enabled: true, ConfidenceThreshold: 0.35}}}, nil, mgr); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := database.Read.QueryRow(`SELECT COALESCE(GROUP_CONCAT(c.name || ':' || t.name), '') FROM image_tags it
+			JOIN tags t ON t.id = it.tag_id JOIN tag_categories c ON c.id = t.category_id WHERE it.image_id = ?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	reject := func(category string) {
+		t.Helper()
+		catID, ok, err := tags.CategoryIDByName(database, category)
+		if err != nil || !ok {
+			t.Fatalf("category %s: %v %v", category, ok, err)
+		}
+		if _, err := svc.RejectTagName("fox", catID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reject("artist")
+	if got := tagged(ids[0]); got != "general:fox" {
+		t.Errorf("artist:fox rejected: image tags = %q, want general:fox", got)
+	}
+	character, _, err := tags.CategoryIDByName(database, "character")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetOrCreateTag("fox", character); err != nil {
+		t.Fatal(err)
+	}
+	if got := tagged(ids[1]); got != "character:fox" {
+		t.Errorf("one live namesake left: image tags = %q, want character:fox", got)
+	}
+	reject("character")
+	reject("general")
+	if got := tagged(ids[2]); got != "" {
+		t.Errorf("general:fox rejected: image tags = %q, want none", got)
 	}
 }

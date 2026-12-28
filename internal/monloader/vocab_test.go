@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/send"
 )
 
 func TestOutcome(t *testing.T) {
@@ -17,7 +17,7 @@ func TestOutcome(t *testing.T) {
 		{StateOK, "", false},
 		{StateHashNotFound, lookup.ResultMiss, true},
 		{StateCanceled, lookup.ResultError, true},
-		{contract.CodeRateLimited, lookup.ResultError, true},
+		{send.CodeRateLimited, lookup.ResultError, true},
 		{"ptr_syncing", lookup.ResultError, true},
 	} {
 		result, concluded := Outcome(tc.state)

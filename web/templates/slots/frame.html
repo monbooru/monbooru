@@ -1,0 +1,91 @@
+{{define "footer_hidden"}}<span id="footer-hidden" class="footer-hidden"{{if .OOB}} hx-swap-oob="true"{{end}}>{{with .N}}<span class="footer-sep-strong">::</span><span class="footer-hidden-n">{{.}} hidden<span class="footer-wide"> {{plural . "image" "images"}} in the current search</span></span>{{end}}</span>{{end}}
+
+{{define "slot/footer_left_end"}}      <span class="footer-sep-strong">::</span>
+      <span class="footer-rating-label footer-wide">show up to:</span>
+      {{$active := .ActiveRating}}{{range $i, $lv := .RatingLevels}}{{if $i}}<span class="footer-sep">·</span>{{end}}{{$title := printf "Hide images rated above %s (this browser only)" $lv.Label}}{{if eq $lv.Value "explicit"}}{{$title = "Show every rating (this browser only)"}}{{end}}{{if eq $lv.Value $active}}<span class="footer-rating-active" title="{{$title}}">[{{$lv.Label}}]</span>{{else}}<form hx-post="/internal/rating-ceiling?level={{$lv.Value}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){clearSelection();window.location.reload()}" style="display:inline"><button type="submit" class="footer-rating-link" title="{{$title}}">{{$lv.Label}}</button></form>{{end}}{{end}}
+      {{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" false}}{{end}}
+
+{{define "slot/footer_peer"}}{{template "link/light" .Extra.MonloaderLight}}<span class="footer-peer-sep"> · </span>{{end}}
+
+{{define "slot/keys_rating"}}          <li><kbd>,</kbd><kbd>.</kbd><span>Rating ceiling switch</span></li>{{end}}
+
+{{define "slot/shortcuts_gallery"}}          <li data-when="#viewer-btn"><kbd>v</kbd><span>View, play as a slideshow</span></li>{{end}}
+
+{{define "slot/shortcuts_selection"}}          <li data-when="#batch-bar.visible .btn-autotag:not([disabled])"><kbd>t</kbd><span>Auto-tag</span></li>{{end}}
+
+{{define "slot/shortcuts_selection_sources"}}          <li data-when="#batch-bar.visible"><kbd>S</kbd><span>Add a source</span></li>{{end}}
+
+{{define "slot/shortcuts_selection_lookup"}}          <li data-when="#batch-bar.visible .peer-accent:not([disabled])"><kbd>L</kbd><span>Find tags (monloader)</span></li>{{end}}
+
+{{define "slot/shortcuts_detail"}}          <li data-when=".btn-autotag:not([disabled])"><kbd>t</kbd><span>Auto-tag dialog</span></li>{{end}}
+
+{{define "slot/shortcuts_detail_media"}}          <li data-when=".detail-video"><kbd>Space</kbd><span>Play / pause</span></li>
+          <li><kbd>e</kbd><kbd>s</kbd><span>Edit Source</span></li>{{end}}
+
+{{define "slot/shortcuts_detail_notes"}}          <li data-when=".btn-add-annotation"><kbd>e</kbd><kbd>a</kbd><span>Add annotation</span></li>{{end}}
+
+{{define "slot/shortcuts_detail_end"}}          <li data-when=".add-tag-form .btn-hash-lookup:not([disabled])"><kbd>L</kbd><span>Lookup online boorus</span></li>
+          <li data-when=".btn-manga-action.btn-read"><kbd>R</kbd><span>Open in reader</span></li>
+          <li data-when=".btn-manga-action.btn-pages"><kbd>P</kbd><span>See all pages</span></li>
+          <li data-when=".btn-manga-action.btn-generate-collection"><kbd>C</kbd><span>Generate collection</span></li>
+          <li data-when="#viewer-btn"><kbd>v</kbd><span>View, play the search from here</span></li>{{end}}
+
+{{define "slot/shortcuts_viewer"}}      <section data-surface="viewer">
+        <h4>Viewer</h4>
+        <ul>
+          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Previous / next</span></li>
+          <li><kbd>Home</kbd><kbd>End</kbd><span>First / last</span></li>
+          <li><kbd>Wheel</kbd><kbd>+</kbd><kbd>-</kbd><span>Zoom</span></li>
+          <li><kbd>Drag</kbd><span>Pan</span></li>
+          <li><kbd>0</kbd><kbd>1</kbd><kbd>Double click</kbd><span>Fit / 1:1</span></li>
+          <li><kbd>s</kbd><span>Start / stop the slideshow</span></li>
+          <li><kbd>Space</kbd><span>Play / pause video or slideshow</span></li>
+          <li><kbd>r</kbd><span>Restart video</span></li>
+          <li><kbd>Shift</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Video back / forward 10 s</span></li>
+          <li><kbd>l</kbd><span>Loop videos</span></li>
+          <li><kbd>m</kbd><span>Sound on / off</span></li>
+          <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><span>Volume</span></li>
+          <li><kbd>f</kbd><span>Fullscreen</span></li>
+          <li><kbd>b</kbd><span>Show / hide the bar</span></li>
+          <li data-when="#viewer-dialog .viewer-variant"><kbd>u</kbd><span>Plugin's copy / the image</span></li>
+          <li data-when="#viewer-dialog .plugin-btn:not(:disabled)"><kbd>x</kbd><kbd>1-9</kbd><span>Run Nth plugin</span></li>
+          <li><kbd>Esc</kbd><kbd>Click outside</kbd><span>Close</span></li>
+        </ul>
+      </section>{{end}}
+
+{{define "slot/shortcuts_tags"}}          <li data-when="#tag-batch-bar:not([hidden]) #btn-batch-ptr:not([disabled])"><kbd>t</kbd><kbd>p</kbd><span>Find aliases (PTR)</span></li>{{end}}
+
+{{define "slot/shortcuts_reader"}}      <section data-surface="reader">
+        <h4>Manga reader</h4>
+        <ul>
+          <li><kbd>&larr;</kbd><kbd>&rarr;</kbd><kbd>h</kbd><kbd>l</kbd><kbd>Space</kbd><span>Previous / next page</span></li>
+          <li><kbd>Home</kbd><kbd>End</kbd><span>First / last page</span></li>
+          <li><kbd>p</kbd><span>Jump to page</span></li>
+          <li><kbd>P</kbd><span>See all pages</span></li>
+          <li><kbd>o</kbd><span>Open page in new tab</span></li>
+          <li><kbd>e</kbd><span>Extract page as image</span></li>
+          <li><kbd>Wheel</kbd><kbd>+</kbd><kbd>-</kbd><span>Zoom</span></li>
+          <li><kbd>Drag</kbd><span>Pan</span></li>
+          <li><kbd>0</kbd><kbd>1</kbd><kbd>Double click</kbd><span>Fit / 1:1</span></li>
+          <li><kbd>b</kbd><span>Show / hide the bar</span></li>
+          <li><kbd>Esc</kbd><kbd>Backspace</kbd><span>Back</span></li>
+        </ul>
+      </section>
+      <section data-surface="pages">
+        <h4>Archive pages grid</h4>
+        <ul>
+          <li><kbd>&uarr;</kbd><kbd>&darr;</kbd><kbd>&larr;</kbd><kbd>&rarr;</kbd><span>Move grid cursor</span></li>
+          <li><kbd>Enter</kbd><kbd>o</kbd><span>Open in the reader</span></li>
+          <li><kbd>R</kbd><span>Read from page 1</span></li>
+          <li><kbd>Home</kbd><kbd>End</kbd><span>First / last cell</span></li>
+          <li><kbd>Esc</kbd><kbd>Backspace</kbd><span>Back to detail</span></li>
+        </ul>
+      </section>{{end}}
+
+{{define "slot/shortcuts_relations"}}          <li><kbd>C</kbd><span>Open compare slider</span></li>{{end}}
+
+{{define "slot/footer_hidden_oob"}}{{template "footer_hidden" dict "N" .HiddenByCeiling "OOB" true}}{{end}}
+
+{{define "slot/nav_notices"}}
+      {{template "link/notice" .Extra.PairNotice}}
+      {{template "link/auto_notice" .Extra.AutoPairNotice}}{{end}}

@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
 )
 
 const x4 = "realesrgan-x4"
@@ -324,6 +326,43 @@ func TestAWorkerSilentTooLongEndsTheJob(t *testing.T) {
 	id := add(t, q, "a", 1)
 	until(t, "it is on the worker", func() bool { return len(ws[0].Upscales()) == 1 })
 	ws[0].Cut()
+	until(t, "it fails", func() bool { at, _ := q.Progress("a", id); return at.Error == "worker NAS stopped answering" })
+}
+
+func TestAGatewaysErrorWhileTheWorkerUpscalesIsWaitedOut(t *testing.T) {
+	old := silentFor
+	silentFor = 200 * time.Millisecond
+	q, ws := rig(t)
+	t.Cleanup(func() {
+		q.Close()
+		silentFor = old
+	})
+	var bad atomic.Bool
+	var refused atomic.Int32
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if bad.Load() {
+			refused.Add(1)
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+			return
+		}
+		ws[0].ServeHTTP(w, r)
+	}))
+	t.Cleanup(gateway.Close)
+	tagger.CurrentPool().Set([]tagger.WorkerDef{{Name: "NAS", URL: gateway.URL, Token: "tok"}})
+	ws[0].Hold(true)
+	id := add(t, q, "a", 1)
+	until(t, "it is on the worker", func() bool { return len(ws[0].Upscales()) == 1 })
+	bad.Store(true)
+	until(t, "a read is refused", func() bool { return refused.Load() > 1 })
+	bad.Store(false)
+	ws[0].Finish()
+	until(t, "it is done or failed", func() bool { at, _ := q.Progress("a", id); return at.Error != "" || at.Done >= at.Total })
+	if at, err := q.Progress("a", id); err != nil || at.Error != "" || len(ws[0].Upscales()) != 1 {
+		t.Fatalf("after the gateway's error: %+v, %v, %d upscales", at, err, len(ws[0].Upscales()))
+	}
+	id = add(t, q, "a", 1)
+	until(t, "the next is on the worker", func() bool { return len(ws[0].Upscales()) == 2 })
+	bad.Store(true)
 	until(t, "it fails", func() bool { at, _ := q.Progress("a", id); return at.Error == "worker NAS stopped answering" })
 }
 

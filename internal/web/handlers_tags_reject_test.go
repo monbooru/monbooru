@@ -3,16 +3,18 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
 func TestRejectTagsPost_RejectsNamesAndTheListingShowsThem(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	mustTag(t, cx.TagSvc, "watermark", general)
 
@@ -39,7 +41,7 @@ func TestRejectTagsPost_RejectsNamesAndTheListingShowsThem(t *testing.T) {
 
 func TestRejectTagsPost_RefusesWhatCannotBeRejected(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	target := mustTag(t, cx.TagSvc, "target", general)
 	if _, err := cx.TagSvc.CreateAlias("spelling", general, target.ID); err != nil {
@@ -53,7 +55,7 @@ func TestRejectTagsPost_RefusesWhatCannotBeRejected(t *testing.T) {
 
 func TestRejectAndUnrejectTagPost(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	tag := mustTag(t, cx.TagSvc, "watermark", general)
 
@@ -81,7 +83,7 @@ func TestRejectAndUnrejectTagPost(t *testing.T) {
 
 func TestDeleteTagsSearchPost_WithRejectKeepsTheNamesOut(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	a := mustTag(t, cx.TagSvc, "aaa", general)
 	b := mustTag(t, cx.TagSvc, "bbb", general)
@@ -103,7 +105,7 @@ func TestDeleteTagsSearchPost_WithRejectKeepsTheNamesOut(t *testing.T) {
 
 func TestAddTagToImage_ARejectedNameIsRefusedWithAnUnrejectLink(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	rejected, err := cx.TagSvc.RejectTagName("watermark", cx.GeneralCategoryID)
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +126,7 @@ func TestAddTagToImage_ARejectedNameIsRefusedWithAnUnrejectLink(t *testing.T) {
 
 func TestDeleteAndRejectRefusalsAnswerAFetchInPlainText(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	general := cx.GeneralCategoryID
 	target := mustTag(t, cx.TagSvc, "target_tag", general)
 	alias, err := cx.TagSvc.CreateAlias("alias_tag", general, target.ID)
@@ -145,4 +147,31 @@ func TestDeleteAndRejectRefusalsAnswerAFetchInPlainText(t *testing.T) {
 	if body := refused.Body.String(); strings.Contains(body, "<div") || !strings.Contains(body, "alias") {
 		t.Errorf("a fetch's refused reject = %q, want the plain alias message", body)
 	}
+}
+
+func TestCanonicalInput_ABareNameSkipsRejectedTags(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	artist := galleryio.LookupCategoryID(cx.DB, "artist")
+	reject := func(name string, catID int64) {
+		t.Helper()
+		if _, err := srv.TagSvc().RejectTagName(name, catID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fox := mustTag(t, srv.TagSvc(), "fox", cx.GeneralCategoryID)
+	reject("fox", artist)
+	reject("wolf", artist)
+	reject("wolf", cx.GeneralCategoryID)
+
+	create := func(name, canonical string) *httptest.ResponseRecorder {
+		return postHTMXForm(t, srv, "/tags/aliases", url.Values{
+			"name": {name}, "category_id": {fmt.Sprint(cx.GeneralCategoryID)}, "canonical_id": {canonical}})
+	}
+	mustCode(t, create("vulpine", "fox"), http.StatusNoContent)
+	aliases, err := srv.TagSvc().AliasesForTagIDs([]int64{fox.ID})
+	if err != nil || len(aliases[fox.ID]) != 1 {
+		t.Errorf("aliases of general:fox = %v, %v; want vulpine", aliases[fox.ID], err)
+	}
+	wantIn(t, create("lupine", "wolf").Body.String(), "use artist:wolf or general:wolf")
 }

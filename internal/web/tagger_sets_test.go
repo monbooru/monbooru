@@ -9,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/worker"
 )
 
 func TestTaggingAsksMonloaderForTheSetsRulesOnceAWhile(t *testing.T) {
@@ -164,7 +167,7 @@ func TestTheLastSetRulesServeWhileMonloaderIsAwayAndAcrossARestart(t *testing.T)
 	}
 	restart := func() {
 		srv.tsets.mu.Lock()
-		srv.tsets.rules, srv.tsets.at, srv.tsets.read, srv.tsets.away = nil, time.Time{}, false, false
+		srv.tsets.last, srv.tsets.at, srv.tsets.read, srv.tsets.away = loader.TaggerRules{}, time.Time{}, false, false
 		srv.tsets.mu.Unlock()
 	}
 
@@ -214,10 +217,10 @@ func TestTheKeptSetRulesGoWithMonloadersPairing(t *testing.T) {
 	srv.cfg.Monloader.APIURL = stub.URL
 	keep := func() {
 		t.Helper()
-		rules := []contract.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "baozi", Category: "general", Name: "steamed_bun"}}
-		keepTaggerSets(srv.taggerSetsFile(), rules)
+		last := loader.TaggerRules{Rules: []loader.TaggerRule{{Set: "a", Tagger: "wd-swinv2", Label: "baozi", Category: "general", Name: "steamed_bun"}}, Off: []loader.TaggerOff{{Tagger: "wd-swinv2", Label: "jacket", Group: "clothes"}}}
+		keepTaggerSets(srv.taggerSetsFile(), last)
 		srv.tsets.mu.Lock()
-		srv.tsets.rules, srv.tsets.read = rules, true
+		srv.tsets.last, srv.tsets.read = last, true
 		srv.tsets.mu.Unlock()
 	}
 	gone := func(when string) {
@@ -227,8 +230,8 @@ func TestTheKeptSetRulesGoWithMonloadersPairing(t *testing.T) {
 		}
 		srv.tsets.mu.Lock()
 		defer srv.tsets.mu.Unlock()
-		if srv.tsets.rules != nil {
-			t.Errorf("%s: %d rules kept in memory", when, len(srv.tsets.rules))
+		if srv.tsets.last.Rules != nil || srv.tsets.last.Off != nil {
+			t.Errorf("%s: %+v kept in memory", when, srv.tsets.last)
 		}
 	}
 	pair := func() {
@@ -236,7 +239,7 @@ func TestTheKeptSetRulesGoWithMonloadersPairing(t *testing.T) {
 		_, out := pairOffer(t, srv, `{"app":"monloader","url":"`+stub.URL+`","requested_scopes":["read","write"],"peer_token":"sek"}`)
 		pairApprove(srv, out["request_id"])
 		pairStatus(t, srv, out["request_id"])
-		if !srv.pairedWith(monloader.App) {
+		if !srv.PairedWith(monloader.App) {
 			t.Fatal("pairing did not complete")
 		}
 	}
@@ -246,6 +249,55 @@ func TestTheKeptSetRulesGoWithMonloadersPairing(t *testing.T) {
 	pair()
 	gone("a re-pair")
 	keep()
-	srv.pluginPairRemove(httptest.NewRecorder(), pluginRemoveRequest(monloader.App))
+	srv.PluginPairRemove(httptest.NewRecorder(), pluginRemoveRequest(monloader.App))
 	gone("an unpairing")
+}
+
+func TestAGroupSwitchedOffInMonloaderLeavesYourRuleOut(t *testing.T) {
+	var answer atomic.Value
+	const set = `{"rules":[{"set":"a","tagger":"wd-swinv2","label":"jacket","category":"meta"}]`
+	answer.Store(set + `,"off":[{"tagger":"wd-swinv2","label":"jacket","group":"clothes"}]}`)
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
+		case "/api/v1/rules/taggers":
+			_, _ = w.Write([]byte(answer.Load().(string)))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(stub.Close)
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true, ConfidenceThreshold: 0.35})
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"jacket", "solo"}})
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	if err := tagger.SaveDispatchOverlay(srv.dataPath(), "wd-swinv2", []worker.Mapping{{Source: "jacket", Category: "general", Name: "coat"}, {Source: "solo", Category: "meta"}}); err != nil {
+		t.Fatal(err)
+	}
+	panel := func(query string) string { return mustGetBody(t, srv, "/settings/tagger/wd-swinv2/labels?"+query) }
+	const says = "yours is off: group clothes, in monloader"
+
+	body := panel("q=jacket")
+	wantIn(t, body, says)
+	wantIn(t, body, "meta:jacket")
+	wantIn(t, body, ">set a<")
+	wantIn(t, body, "tc-reset")
+	wantNotIn(t, panel("q=solo"), "yours is off")
+	wantIn(t, panel("filter=customized"), says)
+	tag := mustTag(t, srv.Active().TagSvc, "jacket", categoryIDByName(t, srv, "meta"))
+	wantIn(t, do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String(), ">yours off<")
+
+	srv.cfg.Monloader.Paused = true
+	srv.tsets.mu.Lock()
+	srv.tsets.last, srv.tsets.read = loader.TaggerRules{}, false
+	srv.tsets.mu.Unlock()
+	wantIn(t, panel("q=jacket"), says)
+	srv.cfg.Monloader.Paused = false
+
+	answer.Store(set + `}`)
+	body = panel("q=jacket")
+	wantNotIn(t, body, "yours is off")
+	wantIn(t, body, "general:coat")
 }

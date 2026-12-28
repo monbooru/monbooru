@@ -7,7 +7,8 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
+	"github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/moncore/desktop"
 )
 
 func TestDesktopSeedReplacesTheContainerPaths(t *testing.T) {
@@ -74,17 +75,6 @@ func TestHostSeedResolvesARelativeConfigPath(t *testing.T) {
 	}
 }
 
-func TestInContainerReadsTheImagesOwnVariable(t *testing.T) {
-	t.Setenv("MONBOORU_CONTAINER", "")
-	if inContainer() {
-		t.Error("inContainer = true with the variable unset")
-	}
-	t.Setenv("MONBOORU_CONTAINER", "1")
-	if !inContainer() {
-		t.Error("inContainer = false with the variable set")
-	}
-}
-
 func TestDesktopSeedLeavesThePortableLayoutAlone(t *testing.T) {
 	dir := t.TempDir()
 	layout := desktop.Layout{
@@ -103,7 +93,7 @@ func TestDesktopSeedLeavesThePortableLayoutAlone(t *testing.T) {
 	if cfg.Log.Level != "info" {
 		t.Errorf("log.level = %q, want info", cfg.Log.Level)
 	}
-	if cfg.Schedule.Mode != config.ScheduleAtTimeCatchup {
+	if cfg.Schedule.Mode != schedule.ScheduleAtTimeCatchup {
 		t.Errorf("schedule.mode = %q, want the catchup mode", cfg.Schedule.Mode)
 	}
 }

@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/jobs"
 )
 
 func TestMoveImage_MovesAndRenames(t *testing.T) {
@@ -48,11 +49,11 @@ func TestMoveImage_MovesAndRenames(t *testing.T) {
 		move(body, http.StatusUnprocessableEntity)
 	}
 	move(`{}`, http.StatusBadRequest)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	move(`{"folder":"x"}`, http.StatusConflict)
-	env.handler.jobs.Complete("")
+	env.handler.Jobs.Complete("")
 	mustCode(t, doJSON(env.mux, "POST", "/api/v1/images/999/move", []byte(`{"folder":"x"}`)), http.StatusNotFound)
 }
 
@@ -72,16 +73,16 @@ func TestMoveImages_RunsOneJob(t *testing.T) {
 	if got := post(`{"ids":[`+list+`,999],"folder":"all","template":"set-"}`, http.StatusNotFound); !strings.Contains(got, "image 999 not found") {
 		t.Errorf("an unknown id = %s", got)
 	}
-	if env.handler.jobs.Get() != nil {
+	if env.handler.Jobs.Get() != nil {
 		t.Error("a refused move started a job")
 	}
 	if got := post(`{"ids":[`+list+`,`+ids[0]+`],"folder":"all","template":"set-"}`, http.StatusAccepted); !strings.Contains(got, `"job":"move started"`) {
 		t.Errorf("answer = %s", got)
 	}
-	if !env.handler.jobs.WaitIdle(5 * time.Second) {
+	if !env.handler.Jobs.WaitIdle(5 * time.Second) {
 		t.Fatal("the move never ended")
 	}
-	if st := env.handler.jobs.Get(); st == nil || st.Summary != "Moved 3 images." || st.Processed != 3 || st.Total != 3 {
+	if st := env.handler.Jobs.Get(); st == nil || st.Summary != "Moved 3 images." || st.Processed != 3 || st.Total != 3 {
 		t.Errorf("job = %+v, want 3 of 3 moved once each", st)
 	}
 	got, err := db.QueryStrings(env.database.Read, `SELECT canonical_path FROM images ORDER BY id`)
@@ -101,8 +102,8 @@ func TestMoveImages_RunsOneJob(t *testing.T) {
 	post(`{"ids":[`+list+`],"template":"{nope}"}`, http.StatusUnprocessableEntity)
 	post(`{"ids":[`+list+`]}`, http.StatusBadRequest)
 	post(`{"ids":[],"folder":"x"}`, http.StatusBadRequest)
-	post(`{"ids":[`+strings.Repeat("1,", maxBatchIDs)+`1],"folder":"x"}`, http.StatusBadRequest)
-	if err := env.handler.jobs.Start(models.JobTypeSync); err != nil {
+	post(`{"ids":[`+strings.Repeat("1,", api.MaxBatchIDs)+`1],"folder":"x"}`, http.StatusBadRequest)
+	if err := env.handler.Jobs.Start(jobs.JobTypeSync); err != nil {
 		t.Fatal(err)
 	}
 	post(`{"ids":[`+list+`],"folder":"x"}`, http.StatusConflict)

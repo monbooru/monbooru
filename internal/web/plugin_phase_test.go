@@ -11,15 +11,17 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/schedule"
+	"github.com/monbooru/moncore/apitoken"
 )
 
 func setConfig(srv *Server, edit func(*config.Config)) {
 	srv.cfgMu.Lock()
-	defer srv.cfgMu.Unlock()
 	edit(srv.cfg)
+	srv.cfgMu.Unlock()
+	saveConfigFile(srv)
 }
 
 func phaseServer(t *testing.T, limit string, work func(task int64)) (*Server, *fakePlugin) {
@@ -27,10 +29,10 @@ func phaseServer(t *testing.T, limit string, work func(task int64)) (*Server, *f
 	srv := newTestServer(t)
 	f := addFakePlugin(t, srv, "quality", `{"id":"night","slot":"schedule","label":"Rescore","path":"/night","max":"`+limit+`"}`)
 	setConfig(srv, func(c *config.Config) {
-		c.Schedule = config.ScheduleConfig{Time: "01:00", Mode: config.ScheduleOff, Plugins: []string{"quality/night"}}
+		c.Schedule = config.ScheduleConfig{Time: "01:00", Mode: schedule.ScheduleOff, Plugins: []string{"quality/night"}}
 	})
 	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
-		task, err := srv.peers.AddTask("quality", "Rescoring", 3)
+		task, err := srv.Peers.AddTask("quality", "Rescoring", 3)
 		if err != nil {
 			t.Error(err)
 		}
@@ -42,36 +44,39 @@ func phaseServer(t *testing.T, limit string, work func(task int64)) (*Server, *f
 	return srv, f
 }
 
-func lastInfo(srv *Server) string { return srv.sched.Status().LastInfo }
+func lastInfo(srv *Server) string { return srv.Sched.Status().LastInfo }
 
 func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
 	var srv *Server
-	var state *models.JobState
+	var state *jobs.JobState
 	var held int
 	var bar string
 	srv, f := phaseServer(t, "1m", func(task int64) {
-		_, _ = srv.peers.EditTask("quality", task, func(t *plugins.Task) { t.Done, t.Message = 2, "a.png" })
-		for deadline := time.Now().Add(5 * time.Second); !strings.Contains(bar, "2/3") && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-			bar = do(srv, "GET", "/internal/job/status").Body.String()
+		_, _ = srv.Peers.EditTask("quality", task, func(t *plugins.Task) { t.Done, t.Message = 2, "a.png" })
+
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			if state = srv.Jobs.Get(); state != nil && state.Processed == 2 {
+				break
+			}
 		}
-		state = srv.jobs.Get()
+		bar = do(srv, "GET", "/internal/job/status").Body.String()
 		r := httptest.NewRequest("POST", "/api/v1/images/move", strings.NewReader(`{"ids":[1],"folder":"x"}`))
 		r.Header.Set("Authorization", "Bearer quality")
 		w := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(w, r)
 		held = w.Code
-		_, _ = srv.peers.EditTask("quality", task, func(t *plugins.Task) { t.Done = 3 })
+		_, _ = srv.Peers.EditTask("quality", task, func(t *plugins.Task) { t.Done = 3 })
 	})
 	seedImage(t, srv, "a.png", 8, 8)
 	setConfig(srv, func(c *config.Config) { c.Schedule.RemoveOrphans = true })
-	if !srv.sched.RunNow() {
+	if !srv.Sched.RunNow() {
 		t.Fatal("the pass did not run")
 	}
 	call := f.last(t)
 	if call.Method != "POST" || call.Path != "/night" || call.Body["gallery"] != "default" || call.Body["phase"] != "night" || call.Body["run"] == "" {
 		t.Errorf("the plugin saw %+v", call)
 	}
-	if state == nil || state.JobType != models.JobTypePlugin || state.Message != "[default] Rescore (quality) - a.png" {
+	if state == nil || state.JobType != jobs.JobTypePlugin || state.Message != "[default] Rescore (quality) - a.png" {
 		t.Errorf("job during the step = %+v", state)
 	}
 	if strings.Contains(bar, "plugin-task") || strings.Count(bar, "2/3") != 1 {
@@ -80,7 +85,7 @@ func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
 	if held != http.StatusConflict {
 		t.Errorf("a route that starts a job answered %d during the step, want 409", held)
 	}
-	if st := srv.jobs.Get(); srv.jobs.IsRunning() || st == nil || !strings.HasPrefix(st.Summary, "[default] Rescore (quality) done") || lastInfo(srv) != "OK" {
+	if st := srv.Jobs.Get(); srv.Jobs.IsRunning() || st == nil || !strings.HasPrefix(st.Summary, "[default] Rescore (quality) done") || lastInfo(srv) != "OK" {
 		t.Errorf("after the step: %+v, %q", st, lastInfo(srv))
 	}
 }
@@ -88,17 +93,17 @@ func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
 func TestAStepRunsOnTheGalleriesItIsTickedFor(t *testing.T) {
 	srv, f := phaseServer(t, "1m", nil)
 	answerWith(f, http.StatusNoContent, "")
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 	if n := len(f.seen()); n != 1 || lastInfo(srv) != "OK" {
 		t.Errorf("%d calls, %q", n, lastInfo(srv))
 	}
 	setConfig(srv, func(c *config.Config) { c.Schedule.Galleries = map[string][]string{"quality/night": {"other"}} })
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 	setConfig(srv, func(c *config.Config) {
 		c.Schedule.Galleries, c.Schedule.Plugins = nil, []string{"quality/night", "gone/night"}
 		c.Plugins[0].Paused = true
 	})
-	srv.sched.RunNow()
+	srv.Sched.RunNow()
 	if n := len(f.seen()); n != 1 || lastInfo(srv) != "quality/night default: quality is paused" {
 		t.Errorf("%d calls, %q", n, lastInfo(srv))
 	}
@@ -111,8 +116,8 @@ func TestAStepThatDoesNotEndFreesTheLane(t *testing.T) {
 		info  string
 	}{
 		"past its max":          {"1s", func(*Server) {}, "quality/night default: timed out after 1s"},
-		"the plugin stops":      {"1h", func(s *Server) { s.peers.MarkDown("quality") }, "quality/night default: quality stopped before it was done"},
-		"the pass is stopped":   {"1h", func(s *Server) { s.jobs.Cancel() }, "cancelled"},
+		"the plugin stops":      {"1h", func(s *Server) { s.Peers.MarkDown("quality") }, "quality/night default: quality stopped before it was done"},
+		"the pass is stopped":   {"1h", func(s *Server) { s.Jobs.Cancel() }, "cancelled"},
 		"it names no task":      {"1h", nil, "quality/night default: quality answered without a task"},
 		"it answers an error":   {"1h", nil, "quality/night default: quality returned 500 Internal Server Error"},
 		"its task ends at once": {"1h", nil, "OK"},
@@ -131,29 +136,29 @@ func TestAStepThatDoesNotEndFreesTheLane(t *testing.T) {
 				answerWith(f, http.StatusAccepted, `{"task":41}`)
 			}
 			at := time.Now()
-			srv.sched.RunNow()
+			srv.Sched.RunNow()
 			if took := time.Since(at); took > 4*time.Second {
 				t.Errorf("the lane was held %s", took)
 			}
 			if got := lastInfo(srv); got != tc.info {
 				t.Errorf("info = %q, want %q", got, tc.info)
 			}
-			if srv.jobs.IsRunning() {
+			if srv.Jobs.IsRunning() {
 				t.Error("the lane is still held")
 			}
-			if why, failed := strings.CutPrefix(tc.info, "quality/night default: "); failed && srv.jobs.Get().Error != "[default] Rescore (quality): "+why {
-				t.Errorf("the status bar says %q", srv.jobs.Get().Error)
+			if why, failed := strings.CutPrefix(tc.info, "quality/night default: "); failed && srv.Jobs.Get().Error != "[default] Rescore (quality): "+why {
+				t.Errorf("the status bar says %q", srv.Jobs.Get().Error)
 			}
 			if tc.work == nil || name == "the plugin stops" {
 				return
 			}
 			id := <-started
 			asked := func() bool {
-				return slices.ContainsFunc(srv.peers.Tasks(), func(task plugins.Task) bool { return task.ID == id && task.Cancel })
+				return slices.ContainsFunc(srv.Peers.Tasks(), func(task plugins.Task) bool { return task.ID == id && task.Cancel })
 			}
 			for deadline := time.Now().Add(2 * time.Second); !asked(); time.Sleep(10 * time.Millisecond) {
 				if time.Now().After(deadline) {
-					t.Fatalf("the task was not asked to stop: %+v", srv.peers.Tasks())
+					t.Fatalf("the task was not asked to stop: %+v", srv.Peers.Tasks())
 				}
 			}
 		})
@@ -172,7 +177,7 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 	if got := srv.cfg.Schedule; !slices.Equal(got.Plugins, []string{"away/night", "quality/night"}) || !slices.Equal(got.Galleries["quality/night"], []string{"default"}) {
 		t.Errorf("schedule = %+v", got)
 	}
-	again, err := config.LoadWithDefaults(srv.configPath, func(*config.Config) {})
+	again, err := config.File().Load(srv.ConfigPath, "", func(*config.Config) {})
 	if err != nil || !again.Schedule.RunsOn("quality/night", "default") || again.Schedule.RunsOn("quality/night", "other") {
 		t.Errorf("read back: %+v, %v", again.Schedule, err)
 	}
@@ -185,15 +190,15 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 
 func TestAPassIsOwedForAPluginsStepAlone(t *testing.T) {
 	srv, _ := phaseServer(t, "1m", nil)
-	setConfig(srv, func(c *config.Config) { c.Schedule.Mode = config.ScheduleAtTime })
-	if _, ok := srv.sched.NextFire(time.Now()); !ok {
+	setConfig(srv, func(c *config.Config) { c.Schedule.Mode = schedule.ScheduleAtTime })
+	if _, ok := srv.Sched.NextFire(time.Now()); !ok {
 		t.Error("a ticked step arms no clock")
 	}
 	setTokens(srv, nil)
-	if _, ok := srv.sched.NextFire(time.Now()); ok {
+	if _, ok := srv.Sched.NextFire(time.Now()); ok {
 		t.Error("the step of a plugin that is off arms the clock")
 	}
-	wantIn(t, srv.sched.Status().NextRunNote, "every action is off")
+	wantIn(t, srv.Sched.Status().NextRunNote, "every action is off")
 }
 
 func TestAStepWaitsForAPluginThatIsStarting(t *testing.T) {
@@ -205,14 +210,14 @@ func TestAStepWaitsForAPluginThatIsStarting(t *testing.T) {
 	run := func(then func()) {
 		class(apitoken.ClassPlugin)
 		over := make(chan struct{})
-		go func() { srv.sched.RunNow(); close(over) }()
+		go func() { srv.Sched.RunNow(); close(over) }()
 		waits := func() bool {
-			st := srv.jobs.Get()
+			st := srv.Jobs.Get()
 			return st != nil && st.Message == "[default] Rescore (quality) - starting"
 		}
 		for deadline := time.Now().Add(5 * time.Second); !waits(); time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatalf("the status bar does not say it waits: %+v", srv.jobs.Get())
+				t.Fatalf("the status bar does not say it waits: %+v", srv.Jobs.Get())
 			}
 		}
 		then()
@@ -222,7 +227,7 @@ func TestAStepWaitsForAPluginThatIsStarting(t *testing.T) {
 	if n := len(f.seen()); n != 1 || lastInfo(srv) != "OK" {
 		t.Errorf("%d calls, %q", n, lastInfo(srv))
 	}
-	run(srv.jobs.Cancel)
+	run(srv.Jobs.Cancel)
 	if n := len(f.seen()); n != 1 || lastInfo(srv) != "cancelled" {
 		t.Errorf("after a cancel: %d calls, %q", n, lastInfo(srv))
 	}

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestDueTakesNeverTriedFirstAndSkipsTheIneligible(t *testing.T) {
@@ -16,17 +16,17 @@ func TestDueTakesNeverTriedFirstAndSkipsTheIneligible(t *testing.T) {
 	}
 	mustExec(t, database, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (2, 'danbooru', '1', 'https://example.test/1')`)
 	mustExec(t, database, `UPDATE images SET scheduled_lookup = 0 WHERE id = 5`)
-	if err := Record(database, 1, contract.LookupBooru, ResultMiss, 0, now); err != nil {
+	if err := Record(database, 1, loader.LookupBooru, ResultMiss, 0, now); err != nil {
 		t.Fatal(err)
 	}
 
 	ids := func(at time.Time) []int64 {
 		t.Helper()
-		out, err := DueIDs(database, contract.LookupBooru, at)
+		out, err := DueIDs(database, loader.LookupBooru, at)
 		if err != nil {
 			t.Fatal(err)
 		}
-		n, err := DueCount(database, contract.LookupBooru, at)
+		n, err := DueCount(database, loader.LookupBooru, at)
 		if err != nil || n != len(out) {
 			t.Errorf("count = %d (%v), want %d", n, err, len(out))
 		}
@@ -46,14 +46,14 @@ func TestDueIDsKeepTheOrderAndDueDropsWhatWasRecordedSince(t *testing.T) {
 	for id := int64(1); id <= 4; id++ {
 		insertImage(t, database, id, "png")
 	}
-	if err := Record(database, 1, contract.LookupBooru, ResultMiss, 0, now.AddDate(0, 0, -2)); err != nil {
+	if err := Record(database, 1, loader.LookupBooru, ResultMiss, 0, now.AddDate(0, 0, -2)); err != nil {
 		t.Fatal(err)
 	}
-	if err := Record(database, 2, contract.LookupBooru, ResultMiss, 0, now.AddDate(0, 0, -9)); err != nil {
+	if err := Record(database, 2, loader.LookupBooru, ResultMiss, 0, now.AddDate(0, 0, -9)); err != nil {
 		t.Fatal(err)
 	}
 	later := now.AddDate(1, 0, 0)
-	ids, err := DueIDs(database, contract.LookupBooru, later)
+	ids, err := DueIDs(database, loader.LookupBooru, later)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,11 +61,11 @@ func TestDueIDsKeepTheOrderAndDueDropsWhatWasRecordedSince(t *testing.T) {
 		t.Fatalf("snapshot = %v, want the never-tried rows, then the oldest due", ids)
 	}
 
-	if err := Record(database, 3, contract.LookupBooru, ResultMiss, 0, later); err != nil {
+	if err := Record(database, 3, loader.LookupBooru, ResultMiss, 0, later); err != nil {
 		t.Fatal(err)
 	}
 	mustExec(t, database, `UPDATE images SET scheduled_lookup = 0 WHERE id = 1`)
-	due, err := Due(database, contract.LookupBooru, later, ids)
+	due, err := Due(database, loader.LookupBooru, later, ids)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestDueIDsKeepTheOrderAndDueDropsWhatWasRecordedSince(t *testing.T) {
 	if !slices.Equal(got, []int64{4, 2}) {
 		t.Errorf("re-checked = %v, want the recorded and the opted-out rows gone", got)
 	}
-	if due, err := Due(database, contract.LookupBooru, later, nil); err != nil || len(due) != 0 {
+	if due, err := Due(database, loader.LookupBooru, later, nil); err != nil || len(due) != 0 {
 		t.Errorf("empty slice = %v (%v), want nothing", due, err)
 	}
 }

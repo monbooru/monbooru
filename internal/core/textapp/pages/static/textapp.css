@@ -1,0 +1,33 @@
+:root {
+  color-scheme: dark;
+  --bg:         #101214;
+  --bg-surface: #1a1d21;
+  --bg-input:   #0a0b0d;
+  --border:     #2a2e33;
+  --fg:         #e4e6e8;
+  --fg-dim:     #9aa1a8;
+  --accent:     #2f6f8f;
+  --link:       #8fc3dc;
+  --success:    #7fc99a;
+  --warning:    #e8c06a;
+  --error:      #ef8f99;
+  --tagger:     #b07cd8;
+  --plugin:     #aa66cc;
+  --fav:        #e0524d;
+  --remove:     #b5666f;
+  --alternate:  #9b93e0;
+  --peer:       var(--link);
+  --danger:     #9d2235;
+  --on-danger:  var(--fg);
+  --on-accent:  var(--fg);
+  --scrim:      #000;
+  --backdrop:   color-mix(in srgb, var(--scrim) 70%, transparent);
+  --shadow-block: color-mix(in srgb, var(--accent) 55%, #000);
+  --media-bg:   #000;
+  --font-mono:  "JetBrains Mono", "Fira Mono", "Courier New", monospace;
+  --wordmark-font:     18px var(--font-mono);
+  --wordmark-case:     lowercase;
+  --wordmark-tracking: 0;
+  --wordmark-accent:   var(--link);
+}
+.text-face { padding: 8px; text-align: center; overflow-wrap: anywhere; }

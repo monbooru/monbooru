@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/plugin"
 )
 
 // pluginCalls are the calls monbooru makes to a contract 2 plugin, on the base
@@ -166,7 +167,7 @@ func pluginCalls() map[string]any {
 			"responses": map[string]any{"2XX": nothing("Passed on to the browser, without its cookies. A redirect to the plugin's own address lands on its mount")},
 		},
 		"removed": map[string]any{
-			"summary": "The pairing was removed, for a plugin that runs on its own", "method": "POST", "path": "/api/v1/pair/remove", "timeout": peer.TeardownTimeout.String(),
+			"summary": "The pairing was removed, for a plugin that runs on its own", "method": "POST", "path": pair.PathRemove, "timeout": link.TeardownTimeout.String(),
 			"request":   body(nil, map[string]any{}),
 			"responses": map[string]any{"2XX": nothing("Its token opens nothing any more")},
 		},
@@ -175,10 +176,10 @@ func pluginCalls() map[string]any {
 	for name, call := range calls {
 		headers := []map[string]any{headerParam("Authorization", "Bearer and the peer_token of the hello or the offer: what tells the plugin that monbooru calls")}
 		if slices.Contains(forViewer, name) {
-			headers = append(headers, headerParam(plugins.CeilingHeader, "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out"))
+			headers = append(headers, headerParam(plugin.Monbooru.Header(plugin.HeaderCeiling), "general, sensitive, questionable or explicit: the highest rating shown to whoever looks, so that the answer leaves the rest out"))
 		}
 		if name == "page" {
-			headers = append(headers, headerParam("X-Monbooru-Plugin-Base", "The mount the page is served under, for the links it writes"))
+			headers = append(headers, headerParam(plugin.Monbooru.Header(plugin.HeaderPluginBase), "The mount the page is served under, for the links it writes"))
 		}
 		call.(map[string]any)["parameters"] = headers
 	}

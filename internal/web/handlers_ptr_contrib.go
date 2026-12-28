@@ -8,11 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/monbooru/internal/monloader"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/monwire/loader"
 )
 
 // An empty msg is a panel's refusal: a bare 200 collapses it in place
@@ -25,8 +26,8 @@ func ptrRefuse(w http.ResponseWriter, msg string, code int) {
 	http.Error(w, msg, code)
 }
 
-func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, *models.Tag, bool) {
-	id, ok := pathInt64(w, r, "id")
+func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, *tags.Tag, bool) {
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return 0, nil, false
 	}
@@ -34,7 +35,7 @@ func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func(
 		ptrRefuse(w, refusal, http.StatusConflict)
 		return 0, nil, false
 	}
-	tag, ok := monloader.ContribTag(s.tagSvc, id)
+	tag, ok := monloader.ContribTag(s.TagSvc, id)
 	if !ok {
 		ptrRefuse(w, ptrMissText(refusal), http.StatusNotFound)
 		return 0, nil, false
@@ -45,7 +46,7 @@ func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func(
 // A cbz bundle has no single file to speak about, so it refuses like a
 // missing row.
 func (s *Server) ptrImageTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, string, bool) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return 0, "", false
 	}
@@ -53,7 +54,7 @@ func (s *Server) ptrImageTarget(w http.ResponseWriter, r *http.Request, open fun
 		ptrRefuse(w, refusal, http.StatusConflict)
 		return 0, "", false
 	}
-	sha, fileType, err := gallery.ImageSHAAndType(s.db().Read, id)
+	sha, fileType, err := files.ImageSHAAndType(s.Db().Read, id)
 	if err != nil || fileType == models.FileTypeCBZ {
 		ptrRefuse(w, ptrMissText(refusal), http.StatusNotFound)
 		return 0, "", false
@@ -69,9 +70,9 @@ func ptrMissText(refusal string) string {
 }
 
 func (s *Server) contribTagColor() func(string) string {
-	database := s.db()
+	database := s.Db()
 	colors := map[string]string{}
-	if cats, err := s.tagSvc().ListCategories(); err == nil {
+	if cats, err := s.TagSvc().ListCategories(); err == nil {
 		for _, c := range cats {
 			colors[c.Name] = c.Color
 		}
@@ -89,7 +90,7 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	preview, err := s.ml.ImageContribPreview(r.Context(), s.tagSvc, id, sha)
+	preview, err := s.ml.ImageContribPreview(r.Context(), s.TagSvc, id, sha)
 	if err != nil {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -98,12 +99,12 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 	hasKnown := false
 	for _, t := range preview.ToAdd {
 		switch t.Status {
-		case contract.PreviewNew:
+		case loader.PreviewNew:
 			newTags = append(newTags, t.Tag)
 			if t.UnknownTag {
 				unknownTags = append(unknownTags, t.Tag)
 			}
-		case contract.PreviewKnown:
+		case loader.PreviewKnown:
 			hasKnown = true
 		}
 	}
@@ -113,8 +114,8 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	canContribute, contribHint := s.ml.ContribHint()
-	unattributed := s.ml.PTRUnattributed(r.Context(), s.tagSvc, id, preview)
-	s.renderTemplate(w, "partials/ptr_contrib_panel.html", map[string]any{
+	unattributed := s.ml.PTRUnattributed(r.Context(), s.TagSvc, id, preview)
+	s.RenderTemplate(w, "partials/ptr_contrib_panel.html", map[string]any{
 		"ImageID":           id,
 		"NewCount":          len(newTags),
 		"PetitionCount":     len(petitionTags),
@@ -140,7 +141,7 @@ func (s *Server) ptrContribDialog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	preview, err := s.ml.ImageContribPreview(r.Context(), s.tagSvc, id, sha)
+	preview, err := s.ml.ImageContribPreview(r.Context(), s.TagSvc, id, sha)
 	if err != nil {
 		http.Error(w, "contributions unavailable", http.StatusConflict)
 		return
@@ -150,11 +151,11 @@ func (s *Server) ptrContribDialog(w http.ResponseWriter, r *http.Request) {
 	for _, t := range preview.ToAdd {
 		t.Color = color(t.Tag)
 		switch t.Status {
-		case contract.PreviewNew:
+		case loader.PreviewNew:
 			actionable = append(actionable, t)
-		case contract.PreviewKnown:
+		case loader.PreviewKnown:
 			known = append(known, t)
-		case contract.PreviewUnsent:
+		case loader.PreviewUnsent:
 			queued = append(queued, t)
 		default:
 			ineligible = append(ineligible, t)
@@ -169,7 +170,7 @@ func (s *Server) ptrContribDialog(w http.ResponseWriter, r *http.Request) {
 			petitioned = append(petitioned, p)
 		}
 	}
-	s.renderTemplate(w, "partials/ptr_contrib_dialog.html", map[string]any{
+	s.RenderTemplate(w, "partials/ptr_contrib_dialog.html", map[string]any{
 		"ImageID":      id,
 		"SHA256":       sha,
 		"Actionable":   actionable,
@@ -194,24 +195,24 @@ func (s *Server) ptrContribSend(w http.ResponseWriter, r *http.Request) {
 	// After a gallery switch the id can resolve to another file; the
 	// ticked tags belong to the one previewed.
 	if want := r.FormValue("sha256"); want != "" && want != sha {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "this image changed; reopen the dialog"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "this image changed; reopen the dialog"})
 		return
 	}
 	petitionReason := strings.TrimSpace(r.FormValue("petition_reason"))
 	if len(r.Form["petition"]) > 0 && petitionReason == "" {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required to petition a removal"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required to petition a removal"})
 		return
 	}
 	items := monloader.MappingItems(sha, r.Form["add"], r.Form["petition"], petitionReason)
 	s.sendContribItems(w, r, "image "+strconv.FormatInt(id, 10), items)
 }
 
-func (s *Server) sendContribItems(w http.ResponseWriter, r *http.Request, scope string, items []contract.ContribItem) {
+func (s *Server) sendContribItems(w http.ResponseWriter, r *http.Request, scope string, items []loader.ContribItem) {
 	if len(items) == 0 {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "nothing selected"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "nothing selected"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), contract.ContribSendBudget)
+	ctx, cancel := context.WithTimeout(r.Context(), loader.ContribSendBudget)
 	defer cancel()
 	resp, err := s.ml.SendContrib(ctx, scope, items)
 	if err != nil {
@@ -220,23 +221,23 @@ func (s *Server) sendContribItems(w http.ResponseWriter, r *http.Request, scope 
 		if errors.As(err, &refused) {
 			msg = refused.Error()
 		}
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": msg})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": msg})
 		return
 	}
 	s.renderContribReceipt(w, items, resp)
 }
 
-func (s *Server) renderContribReceipt(w http.ResponseWriter, items []contract.ContribItem, resp *contract.ContribResponse) {
+func (s *Server) renderContribReceipt(w http.ResponseWriter, items []loader.ContribItem, resp *loader.ContribResponse) {
 	receipt, ok := monloader.ReadContribReceipt(items, resp.Results)
 	if !ok {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
 			"Err": fmt.Sprintf("monloader answered %d of %d items; check its contribution history", len(resp.Results), len(items)),
 		})
 		return
 	}
 	w.Header().Set("HX-Retarget", "#ptr-contrib-form")
 	w.Header().Set("HX-Reswap", "innerHTML")
-	s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
+	s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{
 		"Sent":            receipt.Sent,
 		"Refused":         receipt.Refused,
 		"StagedAdds":      receipt.Adds,
@@ -252,24 +253,24 @@ func (s *Server) tagPtrContribPanel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	diff, err := s.ml.TagContribPreview(r.Context(), s.tagSvc, id, tag)
+	diff, err := s.ml.TagContribPreview(r.Context(), s.TagSvc, id, tag)
 	if err != nil {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 	var newTags, petitionTags []string
 	for _, p := range diff.Local {
-		if p.Direction == contract.PairSuggest {
+		if p.Direction == loader.PairSuggest {
 			newTags = append(newTags, p.Label())
 		}
 	}
 	for _, p := range diff.PTROnly {
-		if p.Direction == contract.PairPetition {
+		if p.Direction == loader.PairPetition {
 			petitionTags = append(petitionTags, p.Label())
 		}
 	}
 	canContribute, contribHint := s.ml.ContribHint()
-	s.renderTemplate(w, "partials/tag_ptr_contrib_panel.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_ptr_contrib_panel.html", map[string]any{
 		"TagID":          id,
 		"NewCount":       len(newTags),
 		"PetitionCount":  len(petitionTags),
@@ -294,7 +295,7 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	diff, err := s.ml.TagContribPreview(r.Context(), s.tagSvc, id, tag)
+	diff, err := s.ml.TagContribPreview(r.Context(), s.TagSvc, id, tag)
 	if err != nil {
 		http.Error(w, "contributions unavailable", http.StatusConflict)
 		return
@@ -308,11 +309,11 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 	for _, p := range diff.Local {
 		p = paint(p)
 		switch p.Direction {
-		case contract.PairSuggest:
+		case loader.PairSuggest:
 			actionable = append(actionable, p)
-		case contract.PairPending:
+		case loader.PairPending:
 			pending = append(pending, p)
-		case contract.PairPetition, contract.PairCovered:
+		case loader.PairPetition, loader.PairCovered:
 			// Held on the PTR too, directly or through the child's parent
 			// closure.
 			inSync = append(inSync, p)
@@ -323,13 +324,13 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 	var petitionable, petitioned []monloader.TagPairRow
 	for _, p := range diff.PTROnly {
 		p = paint(p)
-		if p.Direction == contract.PairPetition {
+		if p.Direction == loader.PairPetition {
 			petitionable = append(petitionable, p)
 		} else {
 			petitioned = append(petitioned, p)
 		}
 	}
-	s.renderTemplate(w, "partials/tag_ptr_contrib_dialog.html", map[string]any{
+	s.RenderTemplate(w, "partials/tag_ptr_contrib_dialog.html", map[string]any{
 		"TagID":        id,
 		"TagName":      tag.Name,
 		"Actionable":   actionable,
@@ -343,7 +344,7 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tagPtrContribSend(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathInt64(w, r, "id")
+	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
 		return
 	}
@@ -358,10 +359,10 @@ func (s *Server) tagPtrContribSend(w http.ResponseWriter, r *http.Request) {
 	suggestReason := strings.TrimSpace(r.FormValue("suggest_reason"))
 	petitionReason := strings.TrimSpace(r.FormValue("petition_reason"))
 	if (len(r.Form["pair"]) > 0 && suggestReason == "") || (len(r.Form["pair_petition"]) > 0 && petitionReason == "") {
-		s.renderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required"})
+		s.RenderTemplate(w, "partials/ptr_contrib_flash.html", map[string]any{"Err": "a reason is required"})
 		return
 	}
-	items := monloader.PairItems(r.Form["pair"], contract.PairSuggest, suggestReason)
-	items = append(items, monloader.PairItems(r.Form["pair_petition"], contract.PairPetition, petitionReason)...)
+	items := monloader.PairItems(r.Form["pair"], loader.PairSuggest, suggestReason)
+	items = append(items, monloader.PairItems(r.Form["pair_petition"], loader.PairPetition, petitionReason)...)
 	s.sendContribItems(w, r, "tag "+strconv.FormatInt(id, 10), items)
 }

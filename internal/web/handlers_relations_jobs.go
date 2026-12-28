@@ -7,13 +7,15 @@ import (
 	"strconv"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/galleryext"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
-	cx, ok := s.relationsForm(w, r)
+	cx, ok := s.RelationsForm(w, r)
 	if !ok {
 		return
 	}
@@ -29,7 +31,7 @@ func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
 	// A typed confirm, so a bare replace=true from curl or a bookmark
 	// cannot wipe the queue.
 	if replace && r.FormValue("confirm") != "REBUILD" {
-		externalErr(w, r, "replace=true requires confirm=REBUILD.", http.StatusBadRequest)
+		shell.ExternalErr(w, r, "replace=true requires confirm=REBUILD.", http.StatusBadRequest)
 		return
 	}
 
@@ -39,26 +41,12 @@ func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
 		TagPairs:         tagPairs,
 		TagPairThreshold: config.ClampTagPairThreshold(tagPairThreshold),
 	}
-	s.goJob(w, models.JobTypeRelations, "Find-pairs started.", func(ctx context.Context) {
-		added, err := cx.FindPairs(ctx, opts, func(processed, total int, phase string) {
-			s.jobs.Update(processed, total, fmt.Sprintf("find-pairs: %s", phase))
+	s.GoJob(w, jobs.JobTypeRelations, "Find-pairs started.", func(ctx context.Context) {
+		added, err := galleryext.FindPairs(ctx, cx, opts, func(processed, total int, phase string) {
+			s.Jobs.Update(processed, total, fmt.Sprintf("find-pairs: %s", phase))
 		})
-		_ = s.jobs.Settle(ctx, err,
+		_ = s.Jobs.Settle(ctx, err,
 			fmt.Sprintf("find-pairs cancelled (%d added)", added),
-			fmt.Sprintf("find-pairs added %d candidate%s.", added, plural(added)))
+			fmt.Sprintf("find-pairs added %d candidate%s.", added, webui.Plural(added, "", "s")))
 	})
-}
-
-func (s *Server) resetSkippedPost(w http.ResponseWriter, r *http.Request) {
-	cx, ok := s.relationsForm(w, r)
-	if !ok {
-		return
-	}
-	n, err := cx.RelationsSvc.ResetSkipped(r.Context())
-	if err != nil {
-		logx.Warnf("reset skipped: %v", err)
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeInlineFlash(w, "ok", fmt.Sprintf("Reset %d skipped pair%s.", n, plural(int(n))))
 }

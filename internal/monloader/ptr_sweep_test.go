@@ -8,24 +8,23 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/monwire/loader"
 )
 
 func TestResolvePTRSpelling(t *testing.T) {
-	graph := map[string]contract.PTRTagInfo{
+	graph := map[string]loader.PTRTagInfo{
 		"blond_hair":  {Known: true, Ideal: "yellow_hair"},
 		"yellow_hair": {Known: true, Ideal: "yellow_hair", Aliases: []string{"blond_hair"}},
 	}
 
-	graph["blonde_hair"] = contract.PTRTagInfo{Known: true, Ideal: "blonde_hair", Implications: []string{"hair"}}
+	graph["blonde_hair"] = loader.PTRTagInfo{Known: true, Ideal: "blonde_hair", Implications: []string{"hair"}}
 	if got, _, ok := resolvePTRSpelling(graph, "blonde_hair", []string{"blond_hair"}); !ok || got != "blonde_hair" {
 		t.Errorf("own name known: got %q ok=%v", got, ok)
 	}
 
-	graph["blonde_hair"] = contract.PTRTagInfo{Known: true, Ideal: "blonde_hair"}
+	graph["blonde_hair"] = loader.PTRTagInfo{Known: true, Ideal: "blonde_hair"}
 	if got, _, ok := resolvePTRSpelling(graph, "blonde_hair", []string{"blond_hair"}); !ok || got != "blond_hair" {
 		t.Errorf("orphan own name shadowed the alias: got %q ok=%v", got, ok)
 	}
@@ -47,7 +46,7 @@ func TestResolvePTRSpelling(t *testing.T) {
 }
 
 type sweepStub struct {
-	graph    map[string]contract.PTRTagInfo
+	graph    map[string]loader.PTRTagInfo
 	calls    [][]string
 	conflict int
 	broken   int
@@ -60,7 +59,7 @@ func sweepEnv(t *testing.T, stub *sweepStub, onChange func()) (*Link, *tags.Serv
 	return l, svc
 }
 
-func sweepGallery(t *testing.T, stub *sweepStub, onChange func()) (*Link, *tags.Service, *library.Gallery) {
+func sweepGallery(t *testing.T, stub *sweepStub, onChange func()) (*Link, *tags.Service, *gallery.Gallery) {
 	t.Helper()
 	l := stubLink(t, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -79,7 +78,7 @@ func sweepGallery(t *testing.T, stub *sweepStub, onChange func()) (*Link, *tags.
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		results := map[string]contract.PTRTagInfo{}
+		results := map[string]loader.PTRTagInfo{}
 		for _, name := range req.Tags {
 			if info, ok := stub.graph[name]; ok {
 				results[name] = info
@@ -100,7 +99,7 @@ func carries(t *testing.T, svc *tags.Service, imageID int64, name string) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.ContainsFunc(rows, func(r models.ImageTag) bool { return r.TagName == name })
+	return slices.ContainsFunc(rows, func(r tags.ImageTag) bool { return r.TagName == name })
 }
 
 func sweepTag(t *testing.T, svc *tags.Service, form string) int64 {
@@ -141,7 +140,7 @@ func impliedNames(t *testing.T, svc *tags.Service, id int64) (names []string, st
 }
 
 func TestPTRTagSweep_FollowsTheTagsItCreated(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"cat": {Known: true, Ideal: "feline", Aliases: []string{"kitty"}, Implications: []string{"animal"}},
 	}}
 	l, svc := sweepEnv(t, stub, nil)
@@ -168,7 +167,7 @@ func TestPTRTagSweep_FollowsTheTagsItCreated(t *testing.T) {
 }
 
 func TestPTRTagSweep_AnOrphanOwnNameResolvesThroughAConnectedAlias(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"great_sword": {Known: true, Ideal: "great_sword"},
 		"katanas":     {Known: true, Ideal: "katana", Implications: []string{"sword"}},
 	}}
@@ -190,7 +189,7 @@ func TestPTRTagSweep_AnOrphanOwnNameResolvesThroughAConnectedAlias(t *testing.T)
 }
 
 func TestPTRTagSweep_StopsWhenThePTRGoesAwayKeepingWhatApplied(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"cat": {Known: true, Implications: []string{"animal"}},
 	}, conflict: 2}
 	l, svc := sweepEnv(t, stub, nil)
@@ -208,7 +207,7 @@ func TestPTRTagSweep_StopsWhenThePTRGoesAwayKeepingWhatApplied(t *testing.T) {
 }
 
 func TestPTRTagSweep_LooksUpAsTheGivenSpelling(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{"felis": {Known: true, Ideal: "felis"}}}
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{"felis": {Known: true, Ideal: "felis"}}}
 	l, svc := sweepEnv(t, stub, nil)
 	cat := sweepTag(t, svc, "cat")
 
@@ -226,14 +225,14 @@ func TestPTRTagSweep_LooksUpAsTheGivenSpelling(t *testing.T) {
 }
 
 func TestPTRTagSweep_RetiresWhatThePTRNoLongerCarries(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"cat": {Known: true, Implications: []string{"animal"}},
 	}}
 	l, svc := sweepEnv(t, stub, nil)
 	cat := sweepTag(t, svc, "cat")
 	l.PTRTagSweep(svc, []int64{cat}, "")
 
-	stub.graph["cat"] = contract.PTRTagInfo{Known: true}
+	stub.graph["cat"] = loader.PTRTagInfo{Known: true}
 	if err := l.jobs.Start("ptr-lookup"); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +247,7 @@ func TestPTRTagSweep_RetiresWhatThePTRNoLongerCarries(t *testing.T) {
 }
 
 func TestPTRTagSweep_KeepsAnImpliedByEdgeTheChildSpellsThroughAnotherTag(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"gun":     {Known: true, Ideal: "firearm", ImpliedBy: []string{"rifle"}},
 		"firearm": {Known: true, Ideal: "firearm", ImpliedBy: []string{"rifle"}},
 		"rifle":   {Known: true, Ideal: "rifle", Implications: []string{"firearm"}},
@@ -268,7 +267,7 @@ func TestPTRTagSweep_KeepsAnImpliedByEdgeTheChildSpellsThroughAnotherTag(t *test
 		t.Errorf("summary = %q, want nothing retired", st.Summary)
 	}
 
-	stub.graph["gun"] = contract.PTRTagInfo{Known: true, Ideal: "firearm"}
+	stub.graph["gun"] = loader.PTRTagInfo{Known: true, Ideal: "firearm"}
 	if err := l.jobs.Start("ptr-lookup"); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +278,7 @@ func TestPTRTagSweep_KeepsAnImpliedByEdgeTheChildSpellsThroughAnotherTag(t *test
 }
 
 func TestPTRTagSweep_CancelledStopsBeforeTheFollowUpRound(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"cat": {Known: true, Implications: []string{"animal"}},
 	}}
 	var l *Link
@@ -302,7 +301,7 @@ func TestPTRTagSweep_CancelledStopsBeforeTheFollowUpRound(t *testing.T) {
 }
 
 func TestPTRTagSweep_AFailedSweepStillAppliesTheImplicationsItStored(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"seed": {Known: true, Implications: []string{"newparent"}},
 	}, broken: 2}
 	l, svc, cx := sweepGallery(t, stub, nil)
@@ -332,7 +331,7 @@ func TestPTRTagSweep_AFailedSweepStillAppliesTheImplicationsItStored(t *testing.
 }
 
 func TestPTRTagSweep_ARerunAppliesWhatACancelLeftUnapplied(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"cat": {Known: true, Implications: []string{"animal"}},
 	}}
 	var l *Link
@@ -343,7 +342,7 @@ func TestPTRTagSweep_ARerunAppliesWhatACancelLeftUnapplied(t *testing.T) {
 		}
 	})
 	ids := []int64{sweepTag(t, svc, "cat")}
-	for i := range contract.MaxPTRTags {
+	for i := range loader.MaxPTRTags {
 		ids = append(ids, sweepTag(t, svc, fmt.Sprintf("filler_%03d", i)))
 	}
 	seedPhaseImage(t, cx, 1, "aa")
@@ -357,7 +356,7 @@ func TestPTRTagSweep_ARerunAppliesWhatACancelLeftUnapplied(t *testing.T) {
 	if len(stub.calls) != 1 || !slices.Contains(stub.calls[0], "cat") {
 		t.Fatalf("lookups = %d, want the cancel to land after the first chunk, which holds cat", len(stub.calls))
 	}
-	want := fmt.Sprintf("PTR lookup cancelled (%d/%d processed); run it again to apply its implications", contract.MaxPTRTags, len(ids))
+	want := fmt.Sprintf("PTR lookup cancelled (%d/%d processed); run it again to apply its implications", loader.MaxPTRTags, len(ids))
 	if st := l.jobs.Get(); st.Summary != want || st.Error != "" {
 		t.Errorf("summary = %q error = %q, want %q", st.Summary, st.Error, want)
 	}
@@ -388,7 +387,7 @@ func TestPTRTagSweep_AnAnswerWithoutResultsReadsAsUnknown(t *testing.T) {
 					_, _ = w.Write([]byte(body))
 					return
 				}
-				_ = json.NewEncoder(w).Encode(map[string]any{"results": map[string]contract.PTRTagInfo{
+				_ = json.NewEncoder(w).Encode(map[string]any{"results": map[string]loader.PTRTagInfo{
 					"kitty": {Known: true, Implications: []string{"animal"}},
 				}})
 			})
@@ -412,7 +411,7 @@ func TestPTRTagSweep_AnAnswerWithoutResultsReadsAsUnknown(t *testing.T) {
 }
 
 func TestPTRTagSweep_PassesARejectedTagBy(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
 		"junk":           {Known: true, Implications: []string{"parent_of_junk"}, ImpliedBy: []string{"child_of_junk"}},
 		"parent_of_junk": {Known: true, Implications: []string{"grandparent"}},
 	}}
@@ -444,7 +443,7 @@ func TestApplyPTRTagInfo_KeepsTheOperatorsCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	info := contract.PTRTagInfo{Known: true, Aliases: []string{"kitty", "a*b"}, Implications: []string{"big_cat"}}
+	info := loader.PTRTagInfo{Known: true, Aliases: []string{"kitty", "a*b"}, Implications: []string{"big_cat"}}
 	aliases, implications, dropped, aliased, _ := applyPTRTagInfo(svc, cat, info, nil, map[int64]struct{}{}, map[int64]struct{}{}, true)
 
 	if aliases != 0 || implications != 0 || dropped != 1 || aliased != 1 {
@@ -459,7 +458,7 @@ func TestApplyPTRTagInfo_KeepsTheOperatorsCatalog(t *testing.T) {
 }
 
 func TestPTRMergeSweep_AliasesTheOldTagAndSweepsTheTarget(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{"cat": {Known: true, Ideal: "cat"}}}
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{"cat": {Known: true, Ideal: "cat"}}}
 	l, svc := sweepEnv(t, stub, nil)
 	kitty := sweepTag(t, svc, "kitty")
 
@@ -477,7 +476,7 @@ func TestPTRMergeSweep_AliasesTheOldTagAndSweepsTheTarget(t *testing.T) {
 }
 
 func TestPTRTagSweep_ACancelDuringARequestReportsCancelled(t *testing.T) {
-	stub := &sweepStub{graph: map[string]contract.PTRTagInfo{"cat": {Known: true}}}
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{"cat": {Known: true}}}
 	l, svc := sweepEnv(t, stub, nil)
 	stub.hold = func(r *http.Request) {
 		l.jobs.Cancel()

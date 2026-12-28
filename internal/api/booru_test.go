@@ -13,10 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/collections"
+	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/moncore/apitoken"
+	appconfig "github.com/monbooru/moncore/app/config"
+	"github.com/monbooru/monwire"
 )
 
 func TestBooruKey(t *testing.T) {
@@ -33,10 +35,10 @@ func TestBooruKey(t *testing.T) {
 }
 
 func TestBooruToken(t *testing.T) {
-	endpoint := apitoken.Token{ID: "endpoint", TokenHash: apitoken.Hash("secret_a"), Scopes: []string{config.ScopeRead}, Class: BooruClass}
-	reader := apitoken.Token{ID: "reader", TokenHash: apitoken.Hash("secret_b"), Scopes: []string{config.ScopeRead}}
+	endpoint := apitoken.Token{ID: "endpoint", TokenHash: apitoken.Hash("secret_a"), Scopes: []string{monwire.ScopeRead}, Class: BooruClass}
+	reader := apitoken.Token{ID: "reader", TokenHash: apitoken.Hash("secret_b"), Scopes: []string{monwire.ScopeRead}}
 	readless := endpoint
-	readless.Scopes = []string{config.ScopeWrite}
+	readless.Scopes = []string{monwire.ScopeWrite}
 	cases := []struct {
 		name   string
 		tokens apitoken.List
@@ -47,7 +49,7 @@ func TestBooruToken(t *testing.T) {
 		{"its read taken away by hand", apitoken.List{reader, readless}, ""},
 	}
 	for _, tc := range cases {
-		got := BooruToken(config.AuthConfig{Tokens: tc.tokens})
+		got := BooruToken(appconfig.Auth{Tokens: tc.tokens})
 		if id := ""; got != nil {
 			id = got.ID
 			if id != tc.want {
@@ -57,7 +59,7 @@ func TestBooruToken(t *testing.T) {
 			t.Errorf("%s: no BooruToken, want %q", tc.name, tc.want)
 		}
 	}
-	if booruKeyValid(config.AuthConfig{Tokens: apitoken.List{reader, endpoint}}, "main", BooruKey(reader.TokenHash, "main")) {
+	if booruKeyValid(appconfig.Auth{Tokens: apitoken.List{reader, endpoint}}, "main", BooruKey(reader.TokenHash, "main")) {
 		t.Error("a read token that is not the endpoint's opened the layer")
 	}
 }
@@ -288,12 +290,12 @@ func TestBooruAuth(t *testing.T) {
 		t.Errorf("no endpoint: %d, want 401", w.Code)
 	}
 	env.cfg.Auth.Tokens[0].Class = BooruClass
-	env.cfg.Auth.Tokens[0].Scopes = []string{config.ScopeWrite}
+	env.cfg.Auth.Tokens[0].Scopes = []string{monwire.ScopeWrite}
 	if w := env.do("GET", base+"/posts.json"); w.Code != http.StatusUnauthorized {
 		t.Errorf("a token without read: %d, want 401", w.Code)
 	}
 
-	env.cfg.Auth.Tokens[0].Scopes = []string{config.ScopeRead}
+	env.cfg.Auth.Tokens[0].Scopes = []string{monwire.ScopeRead}
 	env.cfg.FindGallery(gallery).Booru = false
 	unknown := env.do("GET", BooruPath("no_such", BooruKey(apitoken.Hash(testAPIToken), "no_such"))+"/posts.json").Body.String()
 	for _, path := range []string{"/posts.json", "/thumb/1.jpg"} {
@@ -310,7 +312,7 @@ func TestBooruPosts(t *testing.T) {
 	mustExec(t, env.database.Write, `UPDATE images SET is_favorited = 1 WHERE id = ?`, id)
 	for i, img := range []int64{id, other} {
 		pos := i + 1
-		if err := gallery.AddCollectionMembership(env.database, img, "trip a", &pos); err != nil {
+		if err := collections.AddCollectionMembership(env.database, img, "trip a", &pos); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -951,7 +953,7 @@ func TestBooruDuration(t *testing.T) {
 		{"none measured", nil, `"duration":null`},
 	}
 	for _, tc := range cases {
-		b, err := json.Marshal(booruPostOf("http://a.example", models.Image{ID: 1, FileType: models.FileTypeMP4, DurationSec: tc.dur}, nil, false))
+		b, err := json.Marshal(booruPostOf("http://a.example", item.Image{ID: 1, FileType: models.FileTypeMP4, DurationSec: tc.dur}, nil, false))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -977,7 +979,7 @@ func TestBooruPostListsANameOnce(t *testing.T) {
 			"cat dog", "cat dog", 2},
 	}
 	for _, tc := range cases {
-		p := booruPostOf("http://a.example", models.Image{ID: 1, FileType: models.FileTypePNG}, tc.tags, false)
+		p := booruPostOf("http://a.example", item.Image{ID: 1, FileType: models.FileTypePNG}, tc.tags, false)
 		if p.TagString != tc.all || p.TagStringGeneral != tc.general || p.TagCount != tc.count {
 			t.Errorf("%s: tag_string %q, general %q, count %d; want %q, %q, %d",
 				tc.name, p.TagString, p.TagStringGeneral, p.TagCount, tc.all, tc.general, tc.count)

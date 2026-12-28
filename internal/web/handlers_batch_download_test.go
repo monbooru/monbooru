@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/galleryio"
-	"github.com/monbooru/monbooru/internal/shared/webui"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/moncore/webui"
 )
 
 func idCSV(ids ...int64) string {
@@ -75,7 +75,7 @@ func TestBatchDownload_ZipsTheSelectionInPickOrder(t *testing.T) {
 		t.Fatalf("entries = %v, want [c.png a.png]", got)
 	}
 	for _, f := range zr.File {
-		want, err := os.ReadFile(filepath.Join(srv.active().GalleryPath, f.Name))
+		want, err := os.ReadFile(filepath.Join(srv.Active().GalleryPath, f.Name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -93,7 +93,7 @@ func TestBatchDownload_ZipsTheSelectionInPickOrder(t *testing.T) {
 
 func TestBatchDownload_SearchWalksTheOrderOnScreen(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	zeta := seedImage(t, srv, "zeta.png", 10, 10)
 	alpha := seedImage(t, srv, "alpha.png", 11, 11)
 	for i, id := range []int64{alpha, zeta} {
@@ -128,8 +128,8 @@ func TestBatchDownload_LeavesWhatItCannotReadOut(t *testing.T) {
 	a := seedImage(t, srv, "a.png", 10, 10)
 	gone := seedImage(t, srv, "gone.png", 11, 11)
 	outside := seedImage(t, srv, "outside.png", 12, 12)
-	mustExec(t, srv.db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, gone)
-	mustExec(t, srv.db().Write, `UPDATE images SET canonical_path = '/elsewhere/outside.png' WHERE id = ?`, outside)
+	mustExec(t, srv.Db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, gone)
+	mustExec(t, srv.Db().Write, `UPDATE images SET canonical_path = '/elsewhere/outside.png' WHERE id = ?`, outside)
 	form := url.Values{"scope": {"selection"}, "ids": {idCSV(a, gone, outside)}}
 
 	count := postForm(t, srv, "/internal/batch-download/count", form)
@@ -147,7 +147,7 @@ func TestBatchDownload_LeavesWhatItCannotReadOut(t *testing.T) {
 func TestBatchDownload_Refusals(t *testing.T) {
 	srv := newTestServer(t)
 	gone := seedImage(t, srv, "gone.png", 11, 11)
-	mustExec(t, srv.db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, gone)
+	mustExec(t, srv.Db().Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, gone)
 
 	w := postForm(t, srv, "/internal/batch-download", url.Values{"scope": {"selection"}, "ids": {idCSV(gone)}})
 	wantCode(t, w, http.StatusBadRequest)
@@ -175,7 +175,7 @@ func TestBatchDownload_NamesTheZipAfterTheListing(t *testing.T) {
 
 func TestBatchDownload_CarriesTagsWhenAsked(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 11, 11)
 	mustAddTag(t, cx.TagSvc, a, mustTag(t, cx.TagSvc, "solo", 1).ID, false, nil)
@@ -213,7 +213,7 @@ func TestBatchDownloadCount_PricesTheScope(t *testing.T) {
 	a := seedImage(t, srv, "a.png", 10, 10)
 	b := seedImage(t, srv, "b.png", 11, 11)
 	var bytesWant int64
-	if err := srv.db().Read.QueryRow(`SELECT SUM(file_size) FROM images`).Scan(&bytesWant); err != nil {
+	if err := srv.Db().Read.QueryRow(`SELECT SUM(file_size) FROM images`).Scan(&bytesWant); err != nil {
 		t.Fatal(err)
 	}
 
@@ -252,7 +252,7 @@ func (s *stalledWriter) Write(p []byte) (int, error) {
 func TestBatchDownload_StreamsWithoutTheGalleryLock(t *testing.T) {
 	srv := newTestServer(t)
 	a := seedImage(t, srv, "a.png", 10, 10)
-	csrf := srv.sessions.CSRFToken("anon")
+	csrf := srv.Sessions.CSRFToken("anon")
 	form := url.Values{"scope": {"selection"}, "ids": {idCSV(a)}, "_csrf": {csrf}}
 	req := httptest.NewRequest("POST", "/internal/batch-download", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -269,8 +269,8 @@ func TestBatchDownload_StreamsWithoutTheGalleryLock(t *testing.T) {
 		t.Fatal("the download never started streaming")
 	}
 
-	if srv.set.TryLock() {
-		srv.set.Unlock()
+	if srv.Set.TryLock() {
+		srv.Set.Unlock()
 	} else {
 		t.Error("the download holds the gallery lock while it streams")
 	}

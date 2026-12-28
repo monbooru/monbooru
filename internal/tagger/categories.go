@@ -3,8 +3,8 @@ package tagger
 import (
 	"cmp"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/monwire/worker"
 )
 
 // Category 9, WD14's rating family, is left out on purpose: the canonical

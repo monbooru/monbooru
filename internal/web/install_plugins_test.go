@@ -20,10 +20,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/manifest"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/plugin"
+	"github.com/monbooru/monwire/registry"
 )
 
 type pluginEntry struct {
@@ -75,7 +77,7 @@ func listing(t *testing.T, srv *Server, archives map[string][]byte) {
 	for name, data := range archives {
 		files["plugins/"+name+".json"] = pluginJSON(data)
 	}
-	var b manifest.Bundle
+	var b registry.Bundle
 	if err := json.Unmarshal(signedBundle(t, priv, time.Now().UTC().Truncate(time.Second), files), &b); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +98,7 @@ func TestAListedPluginIsUnpackedAndLeftDisabled(t *testing.T) {
 			srv, tok := installServer(t, true)
 			listing(t, srv, map[string][]byte{"simple-edit": archive})
 			mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-			dir := filepath.Join(srv.pluginsDir(), "simple-edit")
+			dir := filepath.Join(srv.PluginsDir(), "simple-edit")
 			if _, err := os.Stat(filepath.Join(dir, "plugin.toml")); err != nil {
 				t.Fatal("no manifest in the folder")
 			}
@@ -104,7 +106,7 @@ func TestAListedPluginIsUnpackedAndLeftDisabled(t *testing.T) {
 			if err != nil || info.Mode()&0o100 == 0 {
 				t.Errorf("the binary is not executable: %v %v", info, err)
 			}
-			if p, ok := srv.effective("simple-edit"); !ok || !p.Installed || p.Enabled {
+			if p, ok := srv.Effective("simple-edit"); !ok || !p.Installed || p.Enabled {
 				t.Errorf("plugin = %+v, %v: installed and not enabled", p, ok)
 			}
 			mustCode(t, send(srv, "POST", "/api/v1/install/plugins/simple-edit/remove", tok.monloader, nil), http.StatusNoContent)
@@ -120,9 +122,9 @@ func TestAPluginInstalledAgainLandsDisabled(t *testing.T) {
 	archive := pluginTarGz(t, goodPlugin...)
 	listing(t, srv, map[string][]byte{"simple-edit": archive})
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-	_ = srv.setPluginEnabled("simple-edit", true)
+	_ = srv.SetPluginEnabled("simple-edit", true)
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-	if p, ok := srv.effective("simple-edit"); !ok || !p.Installed || p.Enabled {
+	if p, ok := srv.Effective("simple-edit"); !ok || !p.Installed || p.Enabled {
 		t.Errorf("plugin = %+v, %v: installed again and not enabled", p, ok)
 	}
 }
@@ -132,7 +134,7 @@ func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 	installPluginFolder(t, srv, "by-hand", "command = \"./run.sh\"\n", "")
 	of := func() map[string]string {
 		t.Helper()
-		var st installView
+		var st install.View
 		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &st); err != nil {
 			t.Fatal(err)
 		}
@@ -183,7 +185,7 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 		if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"bad_archive"`) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body.String())
 		}
-		if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "simple-edit")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(srv.PluginsDir(), "simple-edit")); !os.IsNotExist(err) {
 			t.Fatalf("%s left a folder", name)
 		}
 	}
@@ -207,15 +209,15 @@ func TestTheAnswerListsNoPluginOfItsOwn(t *testing.T) {
 func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
 	srv, tok := installServer(t, true)
 	dir := installPluginFolder(t, srv, "flaky", "command = \"./run.sh\"\n", "exit 1\n")
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "flaky", Enabled: true}}
-	srv.peers.StartManaged(srv.effectivePlugins())
-	defer srv.peers.Stop("flaky")
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "flaky", Enabled: true}}
+	srv.Peers.StartManaged(srv.EffectivePlugins())
+	defer srv.Peers.Stop("flaky")
 	waitForManaged(t, srv, "flaky", "restarting (1)")
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/flaky/remove", tok.monloader, nil), http.StatusNoContent)
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Error("remove left the folder")
 	}
-	if got := srv.peers.State("flaky"); got != "stopped" {
+	if got := srv.Peers.State("flaky"); got != "stopped" {
 		t.Errorf("state = %q, want stopped", got)
 	}
 	if p := srv.cfgSnapshot().FindPlugin("flaky"); p == nil || p.Enabled {
@@ -230,7 +232,7 @@ func TestAPluginItsManifestRefusesIsListedFailingAndRemoved(t *testing.T) {
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, future), http.StatusNoContent)
 	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `"plugins":[{"name":"simple-edit","state":"failing","reason":"it needs plugin contract 99, this monbooru speaks 2","sha256":"`)
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/simple-edit/remove", tok.monloader, nil), http.StatusNoContent)
-	if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "simple-edit")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.PluginsDir(), "simple-edit")); !os.IsNotExist(err) {
 		t.Error("remove left the folder")
 	}
 }
@@ -242,7 +244,7 @@ func TestAPluginArchiveWithoutAManifestIsRefused(t *testing.T) {
 	if w := send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, bare); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"bad_archive"`) || !strings.Contains(w.Body.String(), "plugin.toml") {
 		t.Errorf("no plugin.toml: %d %s", w.Code, w.Body.String())
 	}
-	if _, err := os.Stat(filepath.Join(srv.pluginsDir(), "simple-edit")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(srv.PluginsDir(), "simple-edit")); !os.IsNotExist(err) {
 		t.Error("the refusal left a folder")
 	}
 }
@@ -261,10 +263,10 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 			srv.cfg.Auth.Tokens[i].PeerURL = stub.URL
 		}
 	}
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
-		Buttons: []config.PluginButton{{Slot: config.SlotDetailActions, Label: "rotate 90", Mode: config.ModeRelay, Path: "/rotate"}}}}
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
+		Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
-	if srv.pairedWith("monedit") {
+	if srv.PairedWith("monedit") {
 		t.Error("the paired token survived the removal")
 	}
 	mustCode(t, send(srv, "GET", "/api/v1/tags", tok.plugin, nil), http.StatusUnauthorized)
@@ -282,12 +284,12 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	srv.cfg.Plugins = []config.PluginConfig{{Name: "monedit", Enabled: true}}
-	srv.peers.StartManaged(srv.effectivePlugins())
-	defer srv.peers.Stop("monedit")
+	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", Enabled: true}}
+	srv.Peers.StartManaged(srv.EffectivePlugins())
+	defer srv.Peers.Stop("monedit")
 	waitForManaged(t, srv, "monedit", "running")
 	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `{"name":"monedit","state":"running"}`)
-	if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit"}, URL: "http://127.0.0.1:1"}); !ok {
+	if _, ok := srv.Answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", URL: "http://127.0.0.1:1"}}); !ok {
 		t.Fatal("offer refused")
 	}
 	wantIn(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String(), `{"name":"monedit","state":"waiting"}`)
@@ -296,11 +298,11 @@ func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 func TestRemovingAPluginDropsTheOfferItLeftWaiting(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	if _, ok := srv.pairs.Create(peer.Req{Request: pairing.Request{App: "monedit"}, URL: "http://127.0.0.1:1"}); !ok {
+	if _, ok := srv.Answer.Pairs.Create(link.Offer{Request: pairing.Request{App: "monedit", URL: "http://127.0.0.1:1"}}); !ok {
 		t.Fatal("offer refused")
 	}
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
-	if pending := srv.pairs.ListPending(); len(pending) != 0 {
+	if pending := srv.Answer.Pairs.ListPending(); len(pending) != 0 {
 		t.Errorf("pending = %+v, want the removed plugin's offer dropped", pending)
 	}
 }

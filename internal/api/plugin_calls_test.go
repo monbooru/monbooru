@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monwire/plugin"
 )
 
 func lacking(calls map[string]any) []string {
@@ -128,6 +128,9 @@ func TestTheCallsToAPluginAreTheOnesTheCodeMakes(t *testing.T) {
 		var out []string
 		for f := range reflect.TypeOf(v).Fields() {
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if name == "-" {
+				name = plugin.Monbooru.Name
+			}
 			out = append(out, name)
 		}
 		slices.Sort(out)
@@ -149,7 +152,7 @@ func TestTheCallsToAPluginAreTheOnesTheCodeMakes(t *testing.T) {
 		}
 	}
 	for _, slot := range plugins.Providers {
-		if !slices.Contains(plugin.Slots(), slot) {
+		if !slices.Contains(plugin.Monbooru.SlotNames(), slot) {
 			t.Errorf("%s is no slot", slot)
 		}
 	}

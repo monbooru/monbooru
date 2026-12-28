@@ -17,13 +17,15 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 // IsAvailable is whether a worker that holds an enabled tagger can take a
@@ -103,7 +105,7 @@ func (r Result) Workers() string {
 // only, all of them sharing the images; nil leaves the choice to the pool. A
 // handle with no thumbnails path extracts pages under the system temp
 // directory.
-func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, only []string, mgr *jobs.Manager) (Result, error) {
+func RunOn(ctx context.Context, h files.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, only []string, mgr *jobs.Manager) (Result, error) {
 	if len(taggers) == 0 {
 		return Result{}, fmt.Errorf("no tagger is enabled or available")
 	}
@@ -121,7 +123,7 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 		return Result{}, err
 	}
 	database := h.DB
-	mangaCacheDir := gallery.MangaCacheDir(h.ThumbnailsPath)
+	mangaCacheDir := picture.MangaCacheDir(h.ThumbnailsPath)
 
 	type catRow struct {
 		id   int64
@@ -149,7 +151,7 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 			SELECT t.name, t.category_id
 			FROM tags t
 			JOIN tag_categories tc ON tc.id = t.category_id
-			WHERE t.is_alias = 0
+			WHERE t.is_alias = 0 AND t.rejected = 0
 			  AND tc.name NOT IN ('general', 'meta')
 			  AND NOT EXISTS (
 			      SELECT 1 FROM tags g
@@ -530,23 +532,23 @@ func inferFrames(ctx context.Context, pool *Pool, only []string, priority string
 
 func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) ([]string, func()) {
 	switch {
-	case gallery.IsVideoType(fileType):
+	case picture.IsVideoType(fileType):
 		positions := []float64{0.10, 0.30, 0.50, 0.70, 0.90}
-		frames, _ := gallery.ExtractVideoFrames(canonPath, os.TempDir(), positions)
+		frames, _ := picture.ExtractVideoFrames(canonPath, os.TempDir(), positions)
 		cleanup := func() {
 			for _, p := range frames {
 				_ = os.Remove(p)
 			}
 		}
 		return frames, cleanup
-	case gallery.IsFFmpegStill(fileType):
-		frame, err := gallery.RenderStillFrame(canonPath, os.TempDir(), gallery.ViewMaxDim)
+	case picture.IsFFmpegStill(fileType):
+		frame, err := picture.RenderStillFrame(canonPath, os.TempDir(), picture.ViewMaxDim)
 		if err != nil {
 			return nil, func() {}
 		}
 		return []string{frame}, func() { _ = os.Remove(frame) }
 	case fileType == models.FileTypeCBZ:
-		archive, err := gallery.OpenManga(canonPath)
+		archive, err := picture.OpenManga(canonPath)
 		if err != nil {
 			logx.Warnf("tagger: open manga %q: %v", canonPath, err)
 			return nil, func() {}
@@ -566,13 +568,13 @@ func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) 
 		}
 		paths := make([]string, 0, pageCount)
 		for i := 1; i <= pageCount; i++ {
-			path, err := gallery.EnsureMangaPageInCache(tempDir, canonPath, imageID, i)
+			path, err := picture.EnsureMangaPageInCache(tempDir, canonPath, imageID, i)
 			if err != nil {
 				logx.Warnf("tagger: extract page %d of %q: %v", i, canonPath, err)
 				continue
 			}
-			if gallery.IsFFmpegStill(models.ExtFileType(path)) {
-				frame, err := gallery.RenderStillFrame(path, tempDir, gallery.ViewMaxDim)
+			if picture.IsFFmpegStill(item.ExtFileType(path)) {
+				frame, err := picture.RenderStillFrame(path, tempDir, picture.ViewMaxDim)
 				if err != nil {
 					logx.Warnf("tagger: render page %d of %q: %v", i, canonPath, err)
 					continue

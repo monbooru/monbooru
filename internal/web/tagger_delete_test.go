@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 func deleteLineOf(t *testing.T, srv *Server, name, on string) deleteLine {
@@ -76,7 +77,7 @@ func TestTaggerDeleteOfTheLastWorkingCopyTurnsTheTaggerOff(t *testing.T) {
 	body := mustGetBody(t, srv, "/settings")
 	wantIn(t, body, "No other worker has a working copy, so wd-swinv2 is turned off.")
 
-	held, err := srv.jobs.Reserve()
+	held, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestTaggerDeleteLinesSayWhyAWorkerCannot(t *testing.T) {
 
 func TestTaggerDeleteOnAnOldWorkerSaysItNeedsANewerOne(t *testing.T) {
 	srv, _ := newModelServer(t)
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Name: "old", Version: "v1.0.4", ModelsWritable: true},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Name: "old", Version: "v1.0.4", ModelsWritable: true},
 		Models: []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "d", Ready: true, Input: worker.Input{Size: 8}}},
 		Labels: map[string]worker.Labels{"wd-swinv2": {Model: "wd-swinv2", Labels: []worker.Label{{Name: "smile"}}}}}
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -205,7 +206,7 @@ func TestTaggerDeleteLinesForAnOfflineAndAnOnDemandWorker(t *testing.T) {
 
 func TestAnAsleepWorkerLastSeenOldStillOffersDelete(t *testing.T) {
 	srv, _ := newModelServer(t)
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Name: "rented", Version: "v1.0.4", ModelsWritable: true},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Name: "rented", Version: "v1.0.4", ModelsWritable: true},
 		Models:  []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "d", Ready: true, Input: worker.Input{Size: 8}}},
 		Labels:  map[string]worker.Labels{"wd-swinv2": {Model: "wd-swinv2", Labels: []worker.Label{{Name: "smile"}}}},
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{URL: "https://example.invalid/m.onnx", Filename: "model.onnx"}}}}}

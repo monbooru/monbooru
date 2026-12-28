@@ -18,15 +18,22 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/gallery"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/infer"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
+	"github.com/monbooru/monwire/worker"
 )
 
 const maxInferFile = 64 << 20
@@ -41,18 +48,18 @@ type inferAsk struct {
 }
 
 func (s *Server) pluginInfer(next http.HandlerFunc) http.HandlerFunc {
-	return s.pluginAuth(func(w http.ResponseWriter, r *http.Request) {
-		p, _ := s.plugin(plugins.Of(r))
+	return s.PluginAuth(func(w http.ResponseWriter, r *http.Request) {
+		p, _ := s.Plugin(plugins.Of(r))
 		if m, ok := p.Approved(); !ok || !slices.Contains(m.Grants, plugin.GrantInfer) {
-			contract.WriteError(w, http.StatusForbidden, "insufficient_scope", p.Name+" was not approved with the infer grant")
+			httpx.WriteError(w, http.StatusForbidden, monwire.CodeInsufficientScope, p.Name+" was not approved with the infer grant")
 			return
 		}
 		next(w, r)
-	}, contract2Classes...)
+	}, web.Contract2Classes...)
 }
 
 func (s *Server) inferPost(w http.ResponseWriter, r *http.Request) {
-	tok := plugins.TokenOf(r)
+	tok := apitoken.Of(r)
 	if err := s.infers.Room(tok.ID); err != nil {
 		writeInferError(w, err)
 		return
@@ -69,16 +76,16 @@ func (s *Server) inferPost(w http.ResponseWriter, r *http.Request) {
 		writeInferError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusAccepted, map[string]string{"job": id})
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]string{"job": id})
 }
 
 func (s *Server) startInfer(ctx context.Context, token, name string, ask inferAsk) (string, error) {
-	p, _ := s.plugin(name)
+	p, _ := s.Plugin(name)
 	if m, ok := p.Approved(); !ok || !slices.Contains(m.Models, ask.model) {
 		return "", &refusal{http.StatusForbidden, "model_not_approved", fmt.Sprintf("%s was not approved to run %q", name, ask.model)}
 	}
 	if s.signed.Withdraws("plugins", name) {
-		return "", &refusal{http.StatusConflict, "withdrawn", name + " is " + contract.ReasonWithdrawn}
+		return "", &refusal{http.StatusConflict, worker.CodeWithdrawn, name + " is " + install.ReasonWithdrawn}
 	}
 	pool := tagger.CurrentPool()
 	m, err := pool.Upscaler(ask.model, p.Workers)
@@ -109,25 +116,25 @@ func (s *Server) startInfer(ctx context.Context, token, name string, ask inferAs
 	// A plugin turned off since the call came has had its jobs ended.
 	if s.cfgSnapshot().Auth.Tokens.ByID(token) == nil {
 		_ = s.infers.Drop(token, id)
-		return "", &refusal{http.StatusUnauthorized, "unauthorized", "the token was revoked"}
+		return "", &refusal{http.StatusUnauthorized, monwire.CodeUnauthorized, "the token was revoked"}
 	}
 	return id, nil
 }
 
 func (s *Server) inferImage(name string, id int64) (path, fileType string, err error) {
-	s.set.RLock()
-	defer s.set.RUnlock()
-	cx := s.get(name)
+	s.Set.RLock()
+	defer s.Set.RUnlock()
+	cx := s.Get(name)
 	if cx == nil {
 		return "", "", &refusal{http.StatusBadRequest, "invalid_gallery", "unknown gallery: " + name}
 	}
 	err = cx.DB.Read.QueryRow(`SELECT canonical_path, file_type FROM images WHERE id = ?`, id).Scan(&path, &fileType)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !gallery.NamedInside(cx.GalleryPath, path) {
-		err = &refusal{http.StatusNotFound, "not_found", "image not found"}
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !files.NamedInside(cx.GalleryPath, path) {
+		err = &refusal{http.StatusNotFound, monwire.CodeNotFound, "image not found"}
 	}
 	if err == nil {
 		if _, serr := os.Stat(path); serr != nil {
-			err = &refusal{http.StatusNotFound, "not_found", "image file not found"}
+			err = &refusal{http.StatusNotFound, monwire.CodeNotFound, "image file not found"}
 		}
 	}
 	return path, fileType, err
@@ -179,11 +186,11 @@ func (s *Server) readInfer(w http.ResponseWriter, r *http.Request) (ask inferAsk
 		Model   string `json:"model"`
 		ImageID int64  `json:"image_id"`
 	}
-	if !contract.DecodeJSON(w, r, &body, 1<<16) {
+	if !httpx.DecodeJSON(w, r, &body, 1<<16) {
 		return ask, errAnswered
 	}
 	ask.model, ask.image = body.Model, body.ImageID
-	ask.gallery = cmp.Or(strings.TrimSpace(r.URL.Query().Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery")), s.activeGallery())
+	ask.gallery = cmp.Or(strings.TrimSpace(r.URL.Query().Get("gallery")), strings.TrimSpace(r.Header.Get(s.O.GalleryHeader)), s.ActiveGallery())
 	if ask.model == "" || ask.image <= 0 {
 		return ask, badInfer("model and image_id are needed, or a multipart body with model and file")
 	}
@@ -193,7 +200,7 @@ func (s *Server) readInfer(w http.ResponseWriter, r *http.Request) (ask inferAsk
 var errAnswered = errors.New("answered")
 
 func badInfer(msg string) error {
-	return &refusal{http.StatusBadRequest, contract.CodeInvalidRequest, msg}
+	return &refusal{http.StatusBadRequest, monwire.CodeInvalidRequest, msg}
 }
 
 func (s *Server) readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
@@ -212,7 +219,7 @@ func (s *Server) readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
 				return ask, badInfer("invalid multipart body")
 			}
 			ask.model = strings.TrimSpace(string(name))
-		case part.FormName() == contract.FieldFile && !ask.spooled:
+		case part.FormName() == loader.FieldFile && !ask.spooled:
 			if ask, err = s.spoolInfer(ask, part); err != nil {
 				return ask, err
 			}
@@ -221,7 +228,7 @@ func (s *Server) readInferForm(mr *multipart.Reader) (ask inferAsk, err error) {
 	if ask.model == "" || !ask.spooled {
 		return ask, badInfer("model and file are needed")
 	}
-	if ask.fileType, err = gallery.MagicFileType(ask.path); err != nil {
+	if ask.fileType, err = picture.MagicFileType(ask.path); err != nil {
 		return ask, &refusal{http.StatusUnsupportedMediaType, "unsupported_type", "the file is no picture monbooru reads"}
 	}
 	return ask, nil
@@ -248,7 +255,7 @@ func (s *Server) spoolInfer(ask inferAsk, part io.Reader) (inferAsk, error) {
 
 func inferFileTooLarge(err error) error {
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return &refusal{http.StatusRequestEntityTooLarge, contract.CodeFileTooLarge, "the file is 64 MiB at most"}
+		return &refusal{http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge, "the file is 64 MiB at most"}
 	}
 	return nil
 }
@@ -259,39 +266,39 @@ func writeInferError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errAnswered):
 	case errors.As(err, &no):
-		contract.WriteError(w, no.status, no.code, no.msg)
+		httpx.WriteError(w, no.status, no.code, no.msg)
 	case errors.As(err, &off):
-		contract.WriteError(w, http.StatusConflict, off.Code, off.Reason)
+		httpx.WriteError(w, http.StatusConflict, off.Code, off.Reason)
 	case errors.Is(err, infer.ErrFull):
-		contract.WriteError(w, http.StatusTooManyRequests, "too_many_jobs", err.Error())
+		httpx.WriteError(w, http.StatusTooManyRequests, "too_many_jobs", err.Error())
 	case errors.Is(err, infer.ErrGone):
-		contract.WriteError(w, http.StatusNotFound, worker.CodeJobGone, err.Error())
+		httpx.WriteError(w, http.StatusNotFound, worker.CodeJobGone, err.Error())
 	case errors.Is(err, infer.ErrNotDone):
-		contract.WriteError(w, http.StatusConflict, worker.CodeNotDone, err.Error())
+		httpx.WriteError(w, http.StatusConflict, worker.CodeNotDone, err.Error())
 	default:
 		logx.Warnf("infer: %v", err)
-		contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, err.Error())
 	}
 }
 
 func (s *Server) inferGet(w http.ResponseWriter, r *http.Request) {
-	at, err := s.infers.Progress(plugins.TokenOf(r).ID, r.PathValue("job"))
+	at, err := s.infers.Progress(apitoken.Of(r).ID, r.PathValue("job"))
 	if err != nil {
 		writeInferError(w, err)
 		return
 	}
-	contract.WriteJSON(w, http.StatusOK, at)
+	httpx.WriteJSON(w, http.StatusOK, at)
 }
 
 func (s *Server) inferResult(w http.ResponseWriter, r *http.Request) {
-	body, size, err := s.infers.Result(r.Context(), plugins.TokenOf(r).ID, r.PathValue("job"))
+	body, size, err := s.infers.Result(r.Context(), apitoken.Of(r).ID, r.PathValue("job"))
 	switch {
 	case errors.Is(err, infer.ErrGone), errors.Is(err, infer.ErrNotDone):
 		writeInferError(w, err)
 		return
 	case err != nil:
 		logx.Warnf("infer: %v", err)
-		contract.WriteError(w, http.StatusBadGateway, "worker_refused", "the worker that holds the result stopped answering")
+		httpx.WriteError(w, http.StatusBadGateway, "worker_refused", "the worker that holds the result stopped answering")
 		return
 	}
 	defer func() { _ = body.Close() }()
@@ -305,7 +312,7 @@ func (s *Server) inferResult(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) inferDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.infers.Drop(plugins.TokenOf(r).ID, r.PathValue("job")); err != nil {
+	if err := s.infers.Drop(apitoken.Of(r).ID, r.PathValue("job")); err != nil {
 		writeInferError(w, err)
 		return
 	}
@@ -320,12 +327,12 @@ func (s *Server) endInfers() {
 }
 
 func (s *Server) pluginWorkers(name string) []string {
-	p, _ := s.plugin(name)
+	p, _ := s.Plugin(name)
 	return p.Workers
 }
 
 func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
@@ -338,14 +345,14 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(named) == 0 {
 			w.Header().Set("HX-Reswap", "none")
-			writeActionFlash(w, "err", "Tick a worker.")
+			shell.WriteActionFlash(w, "err", "Tick a worker.")
 			return
 		}
 	}
-	err := s.withConfig(func(c *config.Config) error {
+	err := s.WithConfig(func(c *config.Config) error {
 		p := c.FindPlugin(name)
 		if p == nil {
-			return errNotInstalled
+			return web.ErrNotInstalled
 		}
 		p.Workers = nil
 		if m, _ := p.Approved(); slices.Contains(m.Grants, plugin.GrantInfer) {
@@ -354,11 +361,11 @@ func (s *Server) pluginWorkersPost(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		s.renderPluginRows(w, r, false)
-		writeActionFlash(w, "err", "Could not save: "+err.Error())
+		s.RenderPluginRows(w, r, false)
+		shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("plugins: %s runs on %s, from %s", name, cmp.Or(strings.Join(named, ", "), "any worker"), session.ClientIP(r))
-	s.renderPluginRows(w, r, false)
-	writeActionFlash(w, "ok", "Saved.")
+	s.RenderPluginRows(w, r, false)
+	shell.WriteActionFlash(w, "ok", "Saved.")
 }

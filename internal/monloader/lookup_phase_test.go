@@ -14,17 +14,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/loader"
 )
 
-func testGallery(t *testing.T) *library.Gallery {
+func testGallery(t *testing.T) *gallery.Gallery {
 	t.Helper()
 	dir := t.TempDir()
-	cx, err := library.Open(config.Gallery{Name: "default", GalleryPath: dir, ThumbnailsPath: filepath.Join(dir, "thumbs"), DBPath: filepath.Join(dir, "g.db")})
+	cx, err := gallery.Open(gallery.GalleryEntry{Name: "default", GalleryPath: dir, ThumbnailsPath: filepath.Join(dir, "thumbs"), DBPath: filepath.Join(dir, "g.db")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +70,7 @@ func (p *ptrStubHandler) handle(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"enabled":true,"state":"ready","progress":{"update_index":` +
 			strconv.FormatUint(p.index, 10) + `}}`))
 	case "/api/v1/ptr/lookup":
-		var req contract.PTRLookupRequest
+		var req loader.PTRLookupRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		batch := make([]string, len(req.Images))
 		results := map[string][]string{}
@@ -84,14 +83,14 @@ func (p *ptrStubHandler) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		p.batches = append(p.batches, batch)
 		p.scheduled = append(p.scheduled, req.Scheduled)
-		out, _ := json.Marshal(contract.PTRLookupResponse{Index: p.index, Results: results, WithheldTags: p.withheld, WithheldCategories: p.heldCats})
+		out, _ := json.Marshal(loader.PTRLookupResponse{Index: p.index, Results: results, WithheldTags: p.withheld, WithheldCategories: p.heldCats})
 		_, _ = w.Write(out)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
 }
 
-func seedPhaseImage(t *testing.T, cx *library.Gallery, id int64, sha string) {
+func seedPhaseImage(t *testing.T, cx *gallery.Gallery, id int64, sha string) {
 	t.Helper()
 	mustExec(t, cx.DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, ?, 'png', 1)`, id, sha, "/g/img"+sha+".png")
 }
@@ -130,11 +129,11 @@ func TestPTRLookupPhaseAppliesAndRecords(t *testing.T) {
 	}
 
 	rows, _ := lookup.ForImage(cx.DB, 1)
-	if got := rows[contract.LookupPTR]; got.LastResult != lookup.ResultHit {
+	if got := rows[loader.LookupPTR]; got.LastResult != lookup.ResultHit {
 		t.Errorf("image 1 row = %+v, want a hit", got)
 	}
 	rows, _ = lookup.ForImage(cx.DB, 2)
-	miss := rows[contract.LookupPTR]
+	miss := rows[loader.LookupPTR]
 	if miss.LastResult != lookup.ResultMiss || miss.Attempts != 1 || miss.NextDueAt.IsZero() {
 		t.Errorf("image 2 row = %+v, want one miss with a next try scheduled", miss)
 	}
@@ -246,10 +245,10 @@ func TestOnlineLookupPhaseOrderAndBudget(t *testing.T) {
 		mustExec(t, cx.DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (?, ?, ?, 'png', 5)`, id, strings.Repeat("d", 63)+strconv.FormatInt(id, 10), path)
 	}
 	now := time.Now()
-	if err := lookup.Record(cx.DB, 1, contract.LookupBooru, lookup.ResultMiss, 0, now.Add(-2*24*time.Hour)); err != nil {
+	if err := lookup.Record(cx.DB, 1, loader.LookupBooru, lookup.ResultMiss, 0, now.Add(-2*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := lookup.Record(cx.DB, 2, contract.LookupBooru, lookup.ResultMiss, 0, now.Add(-9*24*time.Hour)); err != nil {
+	if err := lookup.Record(cx.DB, 2, loader.LookupBooru, lookup.ResultMiss, 0, now.Add(-9*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -277,7 +276,7 @@ func TestOnlineLookupPhaseOrderAndBudget(t *testing.T) {
 		}
 	}
 	rows, _ := lookup.ForImage(cx.DB, 3)
-	if got := rows[contract.LookupBooru]; got.QueuedAt.IsZero() {
+	if got := rows[loader.LookupBooru]; got.QueuedAt.IsZero() {
 		t.Errorf("row = %+v, want the enqueue recorded in flight", got)
 	}
 }

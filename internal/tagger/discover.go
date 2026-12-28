@@ -8,12 +8,13 @@ import (
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monwire/worker"
 )
 
 // The name becomes a TOML key and a folder under the model path, which the
 // settings delete hands to os.RemoveAll.
-func ValidateTaggerName(name string) error { return config.ValidateFolderName("tagger", name) }
+func ValidateTaggerName(name string) error { return gallery.ValidateFolderName("tagger", name) }
 
 type TaggerStatus struct {
 	config.TaggerInstance

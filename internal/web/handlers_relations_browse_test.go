@@ -12,8 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/relations"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func seedDupGroup(t *testing.T, srv *Server, salt string) {
@@ -24,7 +25,7 @@ func seedDupGroup(t *testing.T, srv *Server, salt string) {
 	}
 	a := insertRawImage(t, srv, salt+"a.png", sha(salt+"a"))
 	b := insertRawImage(t, srv, salt+"b.png", sha(salt+"b"))
-	if err := srv.active().RelationsSvc.AddDuplicate(a, b); err != nil {
+	if err := srv.Active().RelationsSvc.AddDuplicate(a, b); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -71,12 +72,12 @@ func TestMergeGroupsPost(t *testing.T) {
 		srv := newTestServer(t)
 		seedDupGroup(t, srv, "merge-a-")
 		seedDupGroup(t, srv, "merge-b-")
-		gids, err := db.QueryStrings(srv.db().Read, `SELECT id FROM dup_groups ORDER BY id`)
+		gids, err := db.QueryStrings(srv.Db().Read, `SELECT id FROM dup_groups ORDER BY id`)
 		if err != nil || len(gids) != 2 {
 			t.Fatalf("dup_groups seed = %v (%v), want 2", gids, err)
 		}
 		var keptOriginal int64
-		if err := srv.db().Read.QueryRow(`SELECT original_image_id FROM dup_groups WHERE id = ?`, gids[1]).Scan(&keptOriginal); err != nil {
+		if err := srv.Db().Read.QueryRow(`SELECT original_image_id FROM dup_groups WHERE id = ?`, gids[1]).Scan(&keptOriginal); err != nil {
 			t.Fatal(err)
 		}
 		w := postMerge(t, srv, "dup", url.Values{"group_id": gids, "keep_original_from": {gids[1]}})
@@ -84,13 +85,13 @@ func TestMergeGroupsPost(t *testing.T) {
 		if loc := w.Header().Get("Location"); loc != "/relations/browse?kind=duplicate" {
 			t.Errorf("Location = %q, want /relations/browse?kind=duplicate", loc)
 		}
-		if n := countRows(t, srv.db(), "dup_groups"); n != 1 {
+		if n := countRows(t, srv.Db(), "dup_groups"); n != 1 {
 			t.Errorf("dup_groups = %d, want the two merged into 1", n)
 		}
-		if n := countRows(t, srv.db(), "dup_group_members"); n != 4 {
+		if n := countRows(t, srv.Db(), "dup_group_members"); n != 4 {
 			t.Errorf("dup_group_members = %d, want 4", n)
 		}
-		if n := countRows(t, srv.db(), "dup_groups WHERE original_image_id = ?", keptOriginal); n != 1 {
+		if n := countRows(t, srv.Db(), "dup_groups WHERE original_image_id = ?", keptOriginal); n != 1 {
 			t.Error("the merged group did not keep the original keep_original_from named")
 		}
 	})
@@ -102,11 +103,11 @@ func TestMergeGroupsPost(t *testing.T) {
 			ids[i] = insertRawImage(t, srv, "merge-alt-"+strconv.Itoa(i)+".png", "")
 		}
 		for _, pair := range [][2]int64{{ids[0], ids[1]}, {ids[2], ids[3]}} {
-			if err := srv.active().RelationsSvc.AddAlternate(pair[0], pair[1]); err != nil {
+			if err := srv.Active().RelationsSvc.AddAlternate(pair[0], pair[1]); err != nil {
 				t.Fatal(err)
 			}
 		}
-		gids, err := db.QueryStrings(srv.db().Read, `SELECT id FROM alt_groups ORDER BY id`)
+		gids, err := db.QueryStrings(srv.Db().Read, `SELECT id FROM alt_groups ORDER BY id`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,10 +116,10 @@ func TestMergeGroupsPost(t *testing.T) {
 		if loc := w.Header().Get("Location"); loc != "/relations/browse?kind=alternate" {
 			t.Errorf("Location = %q, want /relations/browse?kind=alternate", loc)
 		}
-		if n := countRows(t, srv.db(), "alt_groups"); n != 1 {
+		if n := countRows(t, srv.Db(), "alt_groups"); n != 1 {
 			t.Errorf("alt_groups = %d, want the two merged into 1", n)
 		}
-		if n := countRows(t, srv.db(), "alt_group_members"); n != 4 {
+		if n := countRows(t, srv.Db(), "alt_group_members"); n != 4 {
 			t.Errorf("alt_group_members = %d, want 4", n)
 		}
 	})
@@ -127,7 +128,7 @@ func TestMergeGroupsPost(t *testing.T) {
 		srv := newTestServer(t)
 		seedDupGroup(t, srv, "refuse-a-")
 		seedDupGroup(t, srv, "refuse-b-")
-		gids, err := db.QueryStrings(srv.db().Read, `SELECT id FROM dup_groups ORDER BY id`)
+		gids, err := db.QueryStrings(srv.Db().Read, `SELECT id FROM dup_groups ORDER BY id`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -143,7 +144,7 @@ func TestMergeGroupsPost(t *testing.T) {
 				t.Errorf("%s: status = %d, want 400", tc.name, w.Code)
 			}
 		}
-		if n := countRows(t, srv.db(), "dup_groups"); n != 2 {
+		if n := countRows(t, srv.Db(), "dup_groups"); n != 2 {
 			t.Errorf("dup_groups = %d after refused merges, want 2", n)
 		}
 	})
@@ -154,7 +155,7 @@ func TestBrowseGroupsPost_RedirectKeepsSortAndPage(t *testing.T) {
 	for _, salt := range []string{"keep-a-", "keep-b-", "keep-c-"} {
 		seedDupGroup(t, srv, salt)
 	}
-	gids, err := db.QueryStrings(srv.db().Read, `SELECT id FROM dup_groups ORDER BY id`)
+	gids, err := db.QueryStrings(srv.Db().Read, `SELECT id FROM dup_groups ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,12 +179,12 @@ func TestDissolveGroupsPost(t *testing.T) {
 		srv := newTestServer(t)
 		seedDupGroup(t, srv, "bulk-dup-")
 		var gid int64
-		if err := srv.db().Read.QueryRow(`SELECT id FROM dup_groups LIMIT 1`).Scan(&gid); err != nil {
+		if err := srv.Db().Read.QueryRow(`SELECT id FROM dup_groups LIMIT 1`).Scan(&gid); err != nil {
 			t.Fatal(err)
 		}
 		w := postDissolve(t, srv, "duplicate", "group_id", strconv.FormatInt(gid, 10))
 		mustCode(t, w, http.StatusSeeOther)
-		n := countRows(t, srv.db(), "dup_groups")
+		n := countRows(t, srv.Db(), "dup_groups")
 		if n != 0 {
 			t.Errorf("dup_groups remaining = %d, want 0", n)
 		}
@@ -195,13 +196,13 @@ func TestDissolveGroupsPost(t *testing.T) {
 		b := insertRawImage(t, srv, "alt-b.png", "")
 		c := insertRawImage(t, srv, "alt-c.png", "")
 		d := insertRawImage(t, srv, "alt-d.png", "")
-		if err := srv.active().RelationsSvc.AddAlternate(a, b); err != nil {
+		if err := srv.Active().RelationsSvc.AddAlternate(a, b); err != nil {
 			t.Fatal(err)
 		}
-		if err := srv.active().RelationsSvc.AddAlternate(c, d); err != nil {
+		if err := srv.Active().RelationsSvc.AddAlternate(c, d); err != nil {
 			t.Fatal(err)
 		}
-		gids, err := db.QueryStrings(srv.db().Read, `SELECT id FROM alt_groups ORDER BY id`)
+		gids, err := db.QueryStrings(srv.Db().Read, `SELECT id FROM alt_groups ORDER BY id`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +211,7 @@ func TestDissolveGroupsPost(t *testing.T) {
 		}
 		w := postDissolve(t, srv, "alternate", "group_id", gids...)
 		mustCode(t, w, http.StatusSeeOther)
-		n := countRows(t, srv.db(), "alt_groups")
+		n := countRows(t, srv.Db(), "alt_groups")
 		if n != 0 {
 			t.Errorf("alt_groups remaining = %d, want 0", n)
 		}
@@ -231,12 +232,12 @@ func TestDissolveGroupsPost(t *testing.T) {
 			srv := newTestServer(t)
 			a := insertRawImage(t, srv, tc.prefix+"a.png", "")
 			b := insertRawImage(t, srv, tc.prefix+"b.png", "")
-			if err := tc.add(srv.active().RelationsSvc, a, b); err != nil {
+			if err := tc.add(srv.Active().RelationsSvc, a, b); err != nil {
 				t.Fatal(err)
 			}
 			w := postDissolve(t, srv, tc.kind, tc.field, tc.value(a, b))
 			mustCode(t, w, http.StatusSeeOther)
-			if n := countRows(t, srv.db(), tc.table); n != 0 {
+			if n := countRows(t, srv.Db(), tc.table); n != 0 {
 				t.Errorf("%s remaining = %d, want 0", tc.table, n)
 			}
 		})
@@ -251,7 +252,7 @@ func TestDissolveGroupsPost(t *testing.T) {
 
 func TestRelationsBrowse_MultiSourceComponentIsOneCard(t *testing.T) {
 	srv := newTestServer(t)
-	rel := srv.active().RelationsSvc
+	rel := srv.Active().RelationsSvc
 	s1 := seedImage(t, srv, "multi-s1", 11, 11)
 	s2 := seedImage(t, srv, "multi-s2", 12, 12)
 	s3 := seedImage(t, srv, "multi-s3", 13, 13)
@@ -305,7 +306,7 @@ func TestRelationsBrowse_AHugePageIsClampedNotAPanic(t *testing.T) {
 	for i := range 4 {
 		ids = append(ids, seedImage(t, srv, fmt.Sprintf("huge_edge_%d.png", i), 10+i, 10))
 	}
-	svc := srv.active().RelationsSvc
+	svc := srv.Active().RelationsSvc
 	if err := svc.AddVersionEdge(ids[0], ids[1]); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +345,7 @@ func TestAddRelationPost_ForcedUnknownTypeClearsNothing(t *testing.T) {
 	srv := newTestServer(t)
 	seedDupGroup(t, srv, "forced_")
 	var a, b int64
-	if err := srv.db().Read.QueryRow(
+	if err := srv.Db().Read.QueryRow(
 		`SELECT MIN(image_id), MAX(image_id) FROM dup_group_members`).Scan(&a, &b); err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +355,7 @@ func TestAddRelationPost_ForcedUnknownTypeClearsNothing(t *testing.T) {
 		"type": {"bogus"}, "force": {"true"},
 	})
 	mustCode(t, w, http.StatusBadRequest)
-	if n := countRows(t, srv.db(), "dup_group_members"); n != 2 {
+	if n := countRows(t, srv.Db(), "dup_group_members"); n != 2 {
 		t.Errorf("dup group members after the refused overwrite = %d, want 2", n)
 	}
 }
@@ -370,35 +371,15 @@ func TestAddRelationPost_AnUnknownImageIsNamed(t *testing.T) {
 	wantNotIn(t, w.Body.String(), "FOREIGN KEY")
 }
 
-func TestLayOutDerivatives_ColumnCentres(t *testing.T) {
-
-	g := layOutDerivatives([]int64{1, 2, 3, 4}, map[int64][]int64{2: {1}, 3: {1}, 4: {1}})
-	if g.Cols != 3 || g.Width != derivSpanX {
-		t.Fatalf("cols/width = %d/%d, want 3/%d", g.Cols, g.Width, derivSpanX)
-	}
-	want := map[int64]int{2: derivSpanX / 6, 3: derivSpanX / 2, 4: 5 * derivSpanX / 6}
-	for _, seg := range g.Bands[0] {
-		if seg.From != 1 {
-			t.Errorf("segment from %d, want the source", seg.From)
-		}
-		if seg.X1 != derivSpanX/2 {
-			t.Errorf("edge %d-%d starts at %d, want the source centred over the row", seg.From, seg.To, seg.X1)
-		}
-		if seg.X2 != want[seg.To] {
-			t.Errorf("edge %d-%d lands at %d, want %d", seg.From, seg.To, seg.X2, want[seg.To])
-		}
-	}
-}
-
 func TestImageRelationsPage_CapsEachCollectionOnItsOwn(t *testing.T) {
 	srv := newTestServer(t)
-	ids := insertRankRows(t, srv, "collcap", collectionSiblingCap+6)
+	ids := insertRankRows(t, srv, "collcap", web.CollectionSiblingCap+6)
 	self := ids[0]
-	for i, id := range ids[:collectionSiblingCap+4] {
-		mustExec(t, srv.db().Write, `INSERT INTO image_collections (image_id, name, position) VALUES (?, 'a', ?)`, id, i)
+	for i, id := range ids[:web.CollectionSiblingCap+4] {
+		mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name, position) VALUES (?, 'a', ?)`, id, i)
 	}
 	for _, id := range []int64{self, ids[len(ids)-2], ids[len(ids)-1]} {
-		mustExec(t, srv.db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'b')`, id)
+		mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'b')`, id)
 	}
 
 	w := do(srv, "GET", "/images/"+strconv.FormatInt(self, 10)+"/relations")
@@ -413,22 +394,22 @@ func TestImageRelationsPage_CapsEachCollectionOnItsOwn(t *testing.T) {
 
 func TestImageRelationsPage_KeepsTheImageBeforeTheMoreLinkPastTheCap(t *testing.T) {
 	srv := newTestServer(t)
-	ids := insertRankRows(t, srv, "collwin", 2*collectionSiblingCap)
-	selfAt := collectionSiblingCap + 150
+	ids := insertRankRows(t, srv, "collwin", 2*web.CollectionSiblingCap)
+	selfAt := web.CollectionSiblingCap + 150
 	self := ids[selfAt]
 	for i, id := range ids {
 		if i == selfAt {
-			mustSetHome(t, srv.db(), id, "a", &selfAt)
+			mustSetHome(t, srv.Db(), id, "a", &selfAt)
 			continue
 		}
-		mustExec(t, srv.db().Write, `INSERT INTO image_collections (image_id, name, position) VALUES (?, 'a', ?)`, id, i)
+		mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name, position) VALUES (?, 'a', ?)`, id, i)
 	}
 
 	w := do(srv, "GET", "/images/"+strconv.FormatInt(self, 10)+"/relations")
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
 	tile := strings.Index(body, fmt.Sprintf(`href="/images/%d" class="manga-page-link relations-tree-current"`, self))
-	more := strings.Index(body, fmt.Sprintf("+%d more in a", collectionSiblingCap-1))
+	more := strings.Index(body, fmt.Sprintf("+%d more in a", web.CollectionSiblingCap-1))
 	if tile < 0 || more < 0 || more < tile {
 		t.Errorf("own tile at %d, +N more at %d: want the link after the tile", tile, more)
 	}
@@ -444,7 +425,7 @@ func TestImageRelationsPage_TitlesARootFileWithoutTheDiskFolder(t *testing.T) {
 
 func TestImageRelationsPage_ListsEverySource(t *testing.T) {
 	srv := newTestServer(t)
-	rel := srv.active().RelationsSvc
+	rel := srv.Active().RelationsSvc
 	s1 := seedImage(t, srv, "page-s1", 21, 21)
 	s2 := seedImage(t, srv, "page-s2", 22, 22)
 	composite := seedImage(t, srv, "page-composite", 23, 23)
@@ -490,7 +471,7 @@ func TestImageRelationsPage_ListsEverySource(t *testing.T) {
 
 func TestRelationsBrowse_Pagination(t *testing.T) {
 	srv := newTestServer(t)
-	for i := 0; i < browseRelationsPageSize+1; i++ {
+	for i := 0; i < web.BrowseRelationsPageSize+1; i++ {
 		seedDupGroup(t, srv, fmt.Sprintf("d%03d-", i))
 	}
 
@@ -505,8 +486,8 @@ func TestRelationsBrowse_Pagination(t *testing.T) {
 
 	p1 := count("/relations/browse?kind=duplicate")
 	p2 := count("/relations/browse?kind=duplicate&page=2")
-	if p1 != browseRelationsPageSize {
-		t.Errorf("page 1 cards = %d, want %d", p1, browseRelationsPageSize)
+	if p1 != web.BrowseRelationsPageSize {
+		t.Errorf("page 1 cards = %d, want %d", p1, web.BrowseRelationsPageSize)
 	}
 	if p2 != 1 {
 		t.Errorf("page 2 cards = %d, want 1", p2)
@@ -515,7 +496,7 @@ func TestRelationsBrowse_Pagination(t *testing.T) {
 
 func TestRelationsBrowse_ClampsPastEndPage(t *testing.T) {
 	srv := newTestServer(t)
-	for i := 0; i < browseRelationsPageSize+1; i++ {
+	for i := 0; i < web.BrowseRelationsPageSize+1; i++ {
 		seedDupGroup(t, srv, fmt.Sprintf("c%03d-", i))
 	}
 	w := do(srv, "GET", "/relations/browse?kind=duplicate&page=99")
@@ -528,7 +509,7 @@ func TestRelationsBrowse_ClampsPastEndPage(t *testing.T) {
 func TestAnnotateBrowseCardIngestedAt_PastTheVariableCap(t *testing.T) {
 	t.Parallel()
 	srv := newTestServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 
 	const n = 32767
 	if _, err := cx.DB.Write.Exec(`INSERT INTO images (sha256, canonical_path, file_type, file_size)
@@ -540,9 +521,9 @@ func TestAnnotateBrowseCardIngestedAt_PastTheVariableCap(t *testing.T) {
 	if err != nil || len(ids) != n {
 		t.Fatalf("seeded %d ids (%v), want %d", len(ids), err, n)
 	}
-	cards := []browseCard{{Kind: "version", Members: ids[:n/2]}, {Kind: "version", Members: ids[n/2:]}}
+	cards := []web.BrowseCard{{Kind: "version", Members: ids[:n/2]}, {Kind: "version", Members: ids[n/2:]}}
 
-	if err := annotateBrowseCardIngestedAt(cx, cards); err != nil {
+	if err := web.AnnotateBrowseCardIngestedAt(cx, cards); err != nil {
 		t.Fatal(err)
 	}
 	for i, c := range cards {

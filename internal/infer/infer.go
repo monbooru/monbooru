@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 const MaxWaiting = 8
@@ -371,7 +371,7 @@ func (q *Queue) follow(j *job, up *tagger.Upscaling, remote string) error {
 		case gone(err):
 			q.forget(j)
 			return ErrGone
-		case errors.As(err, &se):
+		case errors.As(err, &se) && se.Status < http.StatusInternalServerError:
 			return fmt.Errorf("worker %s: %s", up.Worker, cmp.Or(se.Msg, se.Error()))
 		case err != nil && time.Since(answered) > silentFor:
 			up.Lost(err)

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/moncore/apitoken"
 )
 
 func TestAPIMove_TheWatcherReportsNothing(t *testing.T) {
@@ -18,7 +18,7 @@ func TestAPIMove_TheWatcherReportsNothing(t *testing.T) {
 	setTokens(srv, []apitoken.Token{tok})
 	id := seedImage(t, srv, "a.png", 12, 10)
 	srv.StartWatchers()
-	cx := srv.active()
+	cx := srv.Active()
 	if !cx.WatcherRunning() {
 		t.Fatal("no watcher runs")
 	}
@@ -29,7 +29,7 @@ func TestAPIMove_TheWatcherReportsNothing(t *testing.T) {
 
 	time.Sleep(2500 * time.Millisecond)
 
-	if st := srv.jobs.Get(); st == nil || st.JobType != models.JobTypeMove {
+	if st := srv.Jobs.Get(); st == nil || st.JobType != jobs.JobTypeMove {
 		t.Errorf("the status bar says %+v, want the move", st)
 	}
 	want := filepath.Join(cx.GalleryPath, "other", "a.png")

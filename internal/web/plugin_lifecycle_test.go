@@ -21,13 +21,13 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/plugins"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/plugin"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/pair"
 )
 
 const readWrite = "contract = 2\nversion = \"0.1.0\"\ngrants = [\"read\", \"write\"]\n"
@@ -52,7 +52,7 @@ func pluginServer(t *testing.T) *Server {
 
 func enable(t *testing.T, srv *Server, name string) *httptest.ResponseRecorder {
 	t.Helper()
-	e, _ := srv.effective(name)
+	e, _ := srv.Effective(name)
 	return postForm(t, srv, "/settings/plugins/"+name+"/start", url.Values{"seen": {e.Seen()}})
 }
 
@@ -71,7 +71,7 @@ func galleriesAs(srv *Server, secret string) int {
 
 func refusedWith(t *testing.T, w *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
-	var e contract.Error
+	var e monwire.Error
 	if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || w.Code != status || e.Code != code {
 		t.Errorf("answer = %d %s, want %d %s", w.Code, w.Body.String(), status, code)
 	}
@@ -79,7 +79,7 @@ func refusedWith(t *testing.T, w *httptest.ResponseRecorder, status int, code st
 
 func TestEnableHandsAContract2PluginItsTokenAndDisableEndsIt(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	before := len(srv.cfgSnapshot().Auth.Tokens)
 
 	mustCode(t, enable(t, srv, "quality"), http.StatusOK)
@@ -110,21 +110,21 @@ func TestEnableHandsAContract2PluginItsTokenAndDisableEndsIt(t *testing.T) {
 	if run.Hello != http.StatusOK || galleriesAs(srv, secret) != http.StatusOK {
 		t.Errorf("hello = %d %s, galleries = %d", run.Hello, run.Reply, galleriesAs(srv, secret))
 	}
-	var reply helloAnswer
+	var reply web.HelloAnswer
 	if err := json.Unmarshal(run.Reply, &reply); err != nil || reply.Contract != 2 || !slices.Contains(reply.Slots, "nav") || !slices.Contains(reply.Blocks, "pair") ||
 		!slices.Contains(reply.Events, "image.added") || !slices.Contains(reply.Providers, "status") {
 		t.Errorf("reply = %+v, %v", reply, err)
 	}
-	p, _ := srv.plugin("quality")
-	if p.APIURL != "" || p.PeerToken != run.Peer || tok.PeerURL != run.Base || srv.pluginBase(p) != run.Base {
-		t.Errorf("block = %+v, token at %q, base %q, want %q", p, tok.PeerURL, srv.pluginBase(p), run.Base)
+	p, _ := srv.Plugin("quality")
+	if p.APIURL != "" || p.PeerToken != run.Peer || tok.PeerURL != run.Base || srv.PluginBase(p) != run.Base {
+		t.Errorf("block = %+v, token at %q, base %q, want %q", p, tok.PeerURL, srv.PluginBase(p), run.Base)
 	}
 
 	disable(t, srv, "quality")
 	if code := galleriesAs(srv, secret); code != http.StatusUnauthorized {
 		t.Errorf("a stopped plugin's token answers %d", code)
 	}
-	if p, _ := srv.plugin("quality"); p.Enabled || p.PeerToken != "" || len(srv.cfgSnapshot().Auth.Tokens) != before {
+	if p, _ := srv.Plugin("quality"); p.Enabled || p.PeerToken != "" || len(srv.cfgSnapshot().Auth.Tokens) != before {
 		t.Errorf("block after Disable = %+v, %d tokens", p, len(srv.cfgSnapshot().Auth.Tokens))
 	}
 	if _, err := os.Stat(data); err != nil {
@@ -134,12 +134,12 @@ func TestEnableHandsAContract2PluginItsTokenAndDisableEndsIt(t *testing.T) {
 
 func TestACrashRespawnKeepsTheTokenAndMovesTheAddress(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	first := plugintest.WaitRun(t, folder, 1)
 	first.Crash()
 	for range 200 {
-		if p, _ := srv.plugin("quality"); srv.pluginBase(p) == "" {
+		if p, _ := srv.Plugin("quality"); srv.PluginBase(p) == "" {
 			break
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -148,9 +148,9 @@ func TestACrashRespawnKeepsTheTokenAndMovesTheAddress(t *testing.T) {
 	if second.PID == first.PID || second.Env["MONBOORU_TOKEN"] != first.Env["MONBOORU_TOKEN"] || second.Hello != http.StatusOK {
 		t.Fatalf("first %d, second %d with hello %d, want the same token and a hello taken", first.PID, second.PID, second.Hello)
 	}
-	p, _ := srv.plugin("quality")
-	if srv.pluginBase(p) != second.Base || second.Base == first.Base || p.PeerToken != second.Peer {
-		t.Errorf("base = %q with %q, want %q with %q", srv.pluginBase(p), p.PeerToken, second.Base, second.Peer)
+	p, _ := srv.Plugin("quality")
+	if srv.PluginBase(p) != second.Base || second.Base == first.Base || p.PeerToken != second.Peer {
+		t.Errorf("base = %q with %q, want %q with %q", srv.PluginBase(p), p.PeerToken, second.Base, second.Peer)
 	}
 	if got := galleriesAs(srv, second.Env["MONBOORU_TOKEN"]); got != http.StatusOK {
 		t.Errorf("the token answers %d after the crash", got)
@@ -159,7 +159,7 @@ func TestACrashRespawnKeepsTheTokenAndMovesTheAddress(t *testing.T) {
 
 func TestARestartGivesANewToken(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	first := plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
 	disable(t, srv, "quality")
@@ -172,7 +172,7 @@ func TestARestartGivesANewToken(t *testing.T) {
 
 func TestEnableTwiceKeepsOneProcessOnItsToken(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Go(func() { enable(t, srv, "quality") })
@@ -188,7 +188,7 @@ func TestEnableTwiceKeepsOneProcessOnItsToken(t *testing.T) {
 
 func TestDisableDuringABackoffEndsTheToken(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	run := plugintest.WaitRun(t, folder, 1)
 	run.Crash()
@@ -198,14 +198,14 @@ func TestDisableDuringABackoffEndsTheToken(t *testing.T) {
 		t.Error("the token outlives a Disable between two starts")
 	}
 	time.Sleep(plugins.BackoffMin + 300*time.Millisecond)
-	if runs := plugintest.Runs(folder); len(runs) != 1 || srv.peers.State("quality") != "stopped" {
-		t.Errorf("%d starts, state %s", len(runs), srv.peers.State("quality"))
+	if runs := plugintest.Runs(folder); len(runs) != 1 || srv.Peers.State("quality") != "stopped" {
+		t.Errorf("%d starts, state %s", len(runs), srv.Peers.State("quality"))
 	}
 }
 
 func TestEnableAndDisableInAnyOrderLeaveTokenAndProcessTogether(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	for range 4 {
 		var wg sync.WaitGroup
 		for i := range 8 {
@@ -218,17 +218,17 @@ func TestEnableAndDisableInAnyOrderLeaveTokenAndProcessTogether(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		p, _ := srv.plugin("quality")
-		on := srv.peers.State("quality") != "stopped"
+		p, _ := srv.Plugin("quality")
+		on := srv.Peers.State("quality") != "stopped"
 		if tok := ownToken(srv, "quality"); p.Enabled != on || (tok != nil) != on {
-			t.Fatalf("enabled %v, %s, token %+v", p.Enabled, srv.peers.State("quality"), tok)
+			t.Fatalf("enabled %v, %s, token %+v", p.Enabled, srv.Peers.State("quality"), tok)
 		}
 	}
 	enable(t, srv, "quality")
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		runs := plugintest.Runs(folder)
-		if len(runs) > 0 && runs[len(runs)-1].PID == srv.peers.PID("quality") {
+		if len(runs) > 0 && runs[len(runs)-1].PID == srv.Peers.PID("quality") {
 			if got := galleriesAs(srv, runs[len(runs)-1].Env["MONBOORU_TOKEN"]); got != http.StatusOK {
 				t.Errorf("the running process's token answers %d", got)
 			}
@@ -243,19 +243,19 @@ func TestEnableAndDisableInAnyOrderLeaveTokenAndProcessTogether(t *testing.T) {
 
 func TestAShutdownEndsEveryPluginToken(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 	srv.Close()
 	enable(t, srv, "quality")
-	onDisk, err := os.ReadFile(srv.configPath)
+	onDisk, err := os.ReadFile(srv.ConfigPath)
 	if err != nil || strings.Contains(string(onDisk), "(plugin)") {
 		t.Errorf("monbooru.toml keeps the token (%v):\n%s", err, onDisk)
 	}
-	if srv.peers.State("quality") != "stopped" || len(plugintest.Runs(folder)) != 1 {
-		t.Errorf("a plugin started behind the shutdown: %s", srv.peers.State("quality"))
+	if srv.Peers.State("quality") != "stopped" || len(plugintest.Runs(folder)) != 1 {
+		t.Errorf("a plugin started behind the shutdown: %s", srv.Peers.State("quality"))
 	}
-	if p, _ := srv.plugin("quality"); !p.Enabled {
+	if p, _ := srv.Plugin("quality"); !p.Enabled {
 		t.Error("the shutdown turned the plugin off")
 	}
 }
@@ -267,7 +267,7 @@ func TestABootDropsTheTokensOfTheLastOne(t *testing.T) {
 	own.Paired, own.Class = "gone-too", apitoken.ClassPluginPaired
 	srv := newTestServerWith(t, false, func(c *config.Config) {
 		c.Auth.Tokens = apitoken.List{stale, own}
-		c.Plugins = []config.PluginConfig{{Name: "gone-too", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
+		c.Plugins = []plugins.PluginConfig{{Name: "gone-too", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
 	})
 	if galleriesAs(srv, secret) != http.StatusUnauthorized || ownToken(srv, "gone") != nil {
 		t.Error("a token of the last run still opens the API")
@@ -282,7 +282,7 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		tok, secret := apitoken.New("notes (paired)", []string{"read"})
 		tok.Paired, tok.Class = "notes", apitoken.ClassPluginPaired
 
-		c.Plugins = []config.PluginConfig{{Name: "notes", Version: "0.2", PeerToken: "x"}}
+		c.Plugins = []plugins.PluginConfig{{Name: "notes", Version: "0.2", PeerToken: "x"}}
 		c.Auth.Tokens = append(c.Auth.Tokens, tok)
 		return secret
 	}
@@ -304,7 +304,7 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		var secret string
 		srv := newTestServerWith(t, false, func(c *config.Config) { secret = lost(c) })
 		ended(t, srv, secret)
-		again, err := config.LoadWithDefaults(srv.configPath, nil)
+		again, err := config.File().Load(srv.ConfigPath, "", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -324,8 +324,8 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		ended(t, srv, secret)
 
 		mustCode(t, offerAs(srv, `{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"mine","manifest":`+selfManifest+`}`), http.StatusOK)
-		id := srv.pairs.ListPending()[0].ID
-		srv.pairs.SetState(id, pairing.Approved)
+		id := srv.Answer.Pairs.ListPending()[0].ID
+		srv.Answer.Pairs.SetState(id, pair.Approved)
 		pairStatus(t, srv, id)
 		if row := rowOf(t, srv, "notes"); row.V2.Lost || !row.SelfManaged || row.TokenName == "" {
 			t.Errorf("paired again: row = %+v %+v", row, row.V2)
@@ -345,16 +345,16 @@ func hello(srv *Server, secret, base, from string) *httptest.ResponseRecorder {
 
 func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
 	secret := plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
-	if p, _ := srv.plugin("quality"); srv.pluginBase(p) != "" {
-		t.Errorf("base before a hello = %q", srv.pluginBase(p))
+	if p, _ := srv.Plugin("quality"); srv.PluginBase(p) != "" {
+		t.Errorf("base before a hello = %q", srv.PluginBase(p))
 	}
 
 	const here = "127.0.0.1:40000"
 	for _, base := range []string{"", "http://192.168.1.9:7301", "http://example.com:7301", "http://127.0.0.1.example.com", "ftp://127.0.0.1:1", "http://u:p@127.0.0.1:1", "http://127.0.0.1:1/?x=1"} {
-		refusedWith(t, hello(srv, secret, base, here), http.StatusBadRequest, contract.CodeInvalidRequest)
+		refusedWith(t, hello(srv, secret, base, here), http.StatusBadRequest, monwire.CodeInvalidRequest)
 	}
 	refusedWith(t, hello(srv, "nonsense", "http://127.0.0.1:1", here), http.StatusUnauthorized, "unauthorized")
 
@@ -363,7 +363,7 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 	paired.Paired = "old"
 	selfRun, selfSecret := apitoken.New("self (paired)", config.AllScopes)
 	selfRun.Paired, selfRun.Class = "self", apitoken.ClassPluginPaired
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.Auth.Tokens = append(c.Auth.Tokens, made, paired, selfRun)
 		return nil
 	}); err != nil {
@@ -382,8 +382,8 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 	refusedWith(t, hello(srv, secret, "http://127.0.0.1:1", here), http.StatusConflict, "already_running")
 	first.Close()
 	mustCode(t, hello(srv, secret, "http://127.0.0.1:1", "192.0.2.1:40000"), http.StatusOK)
-	p, _ := srv.plugin("quality")
-	if got := srv.pluginBase(p); got != "http://127.0.0.1:1" || p.APIURL != "" {
+	p, _ := srv.Plugin("quality")
+	if got := srv.PluginBase(p); got != "http://127.0.0.1:1" || p.APIURL != "" {
 		t.Errorf("base = %q, api_url = %q", got, p.APIURL)
 	}
 
@@ -397,15 +397,15 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 
 func checked(t *testing.T, srv *Server, name string) (plugins.Probe, string) {
 	t.Helper()
-	p, _ := srv.plugin(name)
-	srv.peers.Check(t.Context(), srv.cfgSnapshot(), p)
-	f, _ := srv.peers.Fault(name)
-	return srv.peers.ProbeSeed(name), f.Call + ": " + f.Text
+	p, _ := srv.Plugin(name)
+	srv.Peers.Check(t.Context(), srv.cfgSnapshot(), p)
+	f, _ := srv.Peers.Fault(name)
+	return srv.Peers.ProbeSeed(name), f.Call + ": " + f.Text
 }
 
 func TestAPluginsHealthIsAskedWithItsPeerToken(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Guarded)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Guarded)
 	enable(t, srv, "quality")
 	run := plugintest.WaitRun(t, folder, 1)
 	if probe, fault := checked(t, srv, "quality"); probe.Conn != "ok" || fault != ": " {
@@ -419,11 +419,11 @@ func TestAPluginWithoutHealthIsToldAtItsHello(t *testing.T) {
 	log.SetOutput(&buf)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.NoHealth)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.NoHealth)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 	const why = "quality returned 404 Not Found"
-	for deadline := time.Now().Add(5 * time.Second); srv.peers.ProbeSeed("quality").Conn != "down"; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); srv.Peers.ProbeSeed("quality").Conn != "down"; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the hello is not followed by a probe")
 		}
@@ -438,17 +438,17 @@ func TestAPluginWithoutHealthIsToldAtItsHello(t *testing.T) {
 func TestAPluginThatServesWithoutAHelloSaysSoOnItsRow(t *testing.T) {
 	const line = `<div class="plugin-fault">not started yet</div>`
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
 	run := plugintest.WaitRun(t, folder, 1)
 	wantNotIn(t, do(srv, "GET", "/settings").Body.String(), line)
-	before := srv.rowsKey()
+	before := srv.RowsKey()
 
-	was := helloLate
-	helloLate = time.Millisecond
-	t.Cleanup(func() { helloLate = was })
+	was := web.HelloLate
+	web.HelloLate = time.Millisecond
+	t.Cleanup(func() { web.HelloLate = was })
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), line)
-	if srv.rowsKey() == before {
+	if srv.RowsKey() == before {
 		t.Error("the panel's poll does not learn of it")
 	}
 
@@ -462,7 +462,7 @@ func TestAPluginThatServesWithoutAHelloSaysSoOnItsRow(t *testing.T) {
 
 func TestOfTwoHellosAtOnceOneIsTaken(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite, plugintest.Silent)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite, plugintest.Silent)
 	enable(t, srv, "quality")
 	secret := plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
 	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
@@ -500,7 +500,7 @@ func TestThePluginsTokenStaysOutOfTheLogAndThePages(t *testing.T) {
 	wantIn(t, page, "loud (plugin)")
 	wantNotIn(t, page, secret)
 	wantNotIn(t, page, ownToken(srv, "loud").TokenHash)
-	onDisk, _ := os.ReadFile(srv.configPath)
+	onDisk, _ := os.ReadFile(srv.ConfigPath)
 	wantNotIn(t, string(onDisk), secret)
 }
 
@@ -523,10 +523,10 @@ func (b *syncBuffer) String() string {
 
 func TestATokenThatCannotBeSavedAwayIsGoneAllTheSame(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	secret := plugintest.WaitRun(t, folder, 1).Env["MONBOORU_TOKEN"]
-	dir := filepath.Dir(srv.configPath)
+	dir := filepath.Dir(srv.ConfigPath)
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -537,14 +537,14 @@ func TestATokenThatCannotBeSavedAwayIsGoneAllTheSame(t *testing.T) {
 	}
 	w := postForm(t, srv, "/settings/plugins/quality/stop", url.Values{})
 	wantIn(t, w.Body.String(), "quality is stopped, but that could not be saved")
-	if galleriesAs(srv, secret) != http.StatusUnauthorized || srv.peers.State("quality") != "stopped" {
-		t.Errorf("token answers %d, plugin %s", galleriesAs(srv, secret), srv.peers.State("quality"))
+	if galleriesAs(srv, secret) != http.StatusUnauthorized || srv.Peers.State("quality") != "stopped" {
+		t.Errorf("token answers %d, plugin %s", galleriesAs(srv, secret), srv.Peers.State("quality"))
 	}
 }
 
 func TestRevokingAPluginsTokenTurnsThePluginOff(t *testing.T) {
 	srv := pluginServer(t)
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", readWrite)
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
 	tok := ownToken(srv, "quality")
@@ -558,8 +558,8 @@ func TestRevokingAPluginsTokenTurnsThePluginOff(t *testing.T) {
 	}
 
 	wantIn(t, sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+tok.ID, url.Values{}).Body.String(), "Token revoked, quality is off.")
-	if p, _ := srv.plugin("quality"); p.Enabled || srv.peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
-		t.Errorf("block = %+v, %s", p, srv.peers.State("quality"))
+	if p, _ := srv.Plugin("quality"); p.Enabled || srv.Peers.State("quality") != "stopped" || ownToken(srv, "quality") != nil {
+		t.Errorf("block = %+v, %s", p, srv.Peers.State("quality"))
 	}
 }
 
@@ -593,7 +593,7 @@ func TestTheRowSaysWhyAPluginCannotStartOrKeepsCrashing(t *testing.T) {
 		waitForManaged(t, srv, name, "restarting (1)")
 	}
 	page := do(srv, "GET", "/settings").Body.String()
-	wantIn(t, page, `start: fork/exec `+filepath.Join(srv.pluginsDir(), "nothing", "x")+`: no such file or directory</div>`)
+	wantIn(t, page, `start: fork/exec `+filepath.Join(srv.PluginsDir(), "nothing", "x")+`: no such file or directory</div>`)
 	wantIn(t, page, `run: exit status 3: panic: deliberate crash</div>`)
 	wantIn(t, page, `run: exit status 2: bye</div>`)
 	disable(t, srv, "crashy")
@@ -602,7 +602,7 @@ func TestTheRowSaysWhyAPluginCannotStartOrKeepsCrashing(t *testing.T) {
 
 func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	srv := pluginServer(t)
-	cx := srv.active()
+	cx := srv.Active()
 	types := func() string {
 		on, err := db.QueryStrings(cx.DB.Read, `SELECT type FROM event_types_on ORDER BY type`)
 		if err != nil {
@@ -613,7 +613,7 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	if got := types(); got != "" {
 		t.Fatalf("types on before any plugin: %s", got)
 	}
-	folder := plugintest.Write(t, srv.pluginsDir(), "quality", "contract = 2\ngrants = [\"read\"]\nevents = [\"image.added\", \"image.deleted\"]\n")
+	folder := plugintest.Write(t, srv.PluginsDir(), "quality", "contract = 2\ngrants = [\"read\"]\nevents = [\"image.added\", \"image.deleted\"]\n")
 	enable(t, srv, "quality")
 	run := plugintest.WaitRun(t, folder, 1)
 	if got := types(); got != "image.added image.deleted" {
@@ -631,7 +631,7 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {
 		t.Errorf("lag once read: %v", got)
 	}
-	if err := cx.DB.SetEventTypes(plugin.Events); err != nil {
+	if err := cx.DB.SetEventTypes(plugins.Host().Events); err != nil {
 		t.Fatal(err)
 	}
 	seedMergeTarget(t, srv, cx.Name)
@@ -642,8 +642,8 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 	if late := rowOf(t, srv, "quality").V2.Late; late != nil {
 		t.Errorf("late before a minute: %v", late)
 	}
-	defer func(was time.Duration) { eventsLate = was }(eventsLate)
-	eventsLate = -time.Minute
+	defer func(was time.Duration) { web.EventsLate = was }(web.EventsLate)
+	web.EventsLate = -time.Minute
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), fmt.Sprintf(`<div class="plugin-fault">behind on its events: %s %d</div>`, cx.Name, added))
 	read()
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != cx.Name+" up to date" {
@@ -658,7 +658,7 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 
 func TestAPluginRowSaysWhatItDoesInAFewWords(t *testing.T) {
 	srv := newTestServer(t)
-	plugintest.Write(t, srv.pluginsDir(), "quality", readWrite+
+	plugintest.Write(t, srv.PluginsDir(), "quality", readWrite+
 		"description = \"Scores how sharp each image is.\"\nevents = [\"image.added\", \"image.replaced\"]\n"+
 		"[[slot]]\nid = \"box\"\nslot = \"detail-panel\"\nlabel = \"Quality\"\npath = \"/box\"\n"+
 		"[[slot]]\nid = \"score\"\nslot = \"detail-actions\"\nlabel = \"Rescore\"\nmode = \"relay\"\npath = \"/score\"\n"+

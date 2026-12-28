@@ -8,84 +8,68 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/markup"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/item"
+	booru "github.com/monbooru/monbooru/internal/markup"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/markup"
+	"github.com/monbooru/monwire/loader"
 )
 
 const (
-	maxAnnotationBodyLen = gallery.MaxAnnotationBodyLen
+	maxAnnotationBodyLen = picture.MaxAnnotationBodyLen
 	maxAnnotations       = 500
 )
 
-func validateMaxLen(field, s string, max int) error {
-	if utf8.RuneCountInString(s) > max {
-		return fmt.Errorf("%s must be %d characters or less", field, max)
-	}
-	return nil
+func validateImageSource(s string) error {
+	return api.ValidateMaxLen("source", s, loader.MaxSourceLabel)
 }
-
-func validateImageSource(s string) error { return validateMaxLen("source", s, contract.MaxSourceLabel) }
 
 func validateImageURL(s string) error {
 	if s == "" {
 		return nil
 	}
-	if utf8.RuneCountInString(s) > contract.MaxURL {
-		return fmt.Errorf("url must be %d characters or less", contract.MaxURL)
+	if utf8.RuneCountInString(s) > loader.MaxURL {
+		return fmt.Errorf("url must be %d characters or less", loader.MaxURL)
 	}
-	if !gallery.ValidExternalURL(s) {
+	if !picture.ValidExternalURL(s) {
 		return fmt.Errorf("url must start with http:// or https://")
 	}
 	return nil
 }
 
-func validateImageCollection(s string) error {
-	return validateMaxLen("collection", s, contract.MaxCollection)
-}
-
-// validateCollectionName is for a name the caller picks; a push keeps a
-// site's pool name as it came.
-func validateCollectionName(s string) error {
-	if strings.ContainsFunc(s, unicode.IsControl) {
-		return fmt.Errorf("collection must not hold a control character")
-	}
-	return validateImageCollection(s)
-}
-
 type provenanceJSON struct {
-	contract.PostFields
+	loader.PostFields
 }
 
 func provenanceFromForm(r *http.Request) provenanceJSON {
-	p := provenanceJSON{contract.PostFields{
-		Source:                    r.FormValue(contract.FieldSource),
-		PostID:                    r.FormValue(contract.FieldPostID),
-		URL:                       r.FormValue(contract.FieldURL),
-		ParentURL:                 r.FormValue(contract.FieldParentURL),
-		Commentary:                r.FormValue(contract.FieldCommentary),
-		CommentaryTranslated:      r.FormValue(contract.FieldCommentaryTranslated),
-		CommentaryDText:           r.FormValue(contract.FieldCommentaryDText),
-		CommentaryTranslatedDText: r.FormValue(contract.FieldCommentaryTranslatedDText),
-		Original:                  r.FormValue(contract.FieldOriginal),
-		PostWidth:                 atoiOrZero(r.FormValue(contract.FieldPostWidth)),
-		PostHeight:                atoiOrZero(r.FormValue(contract.FieldPostHeight)),
-		PostSize:                  int64(atoiOrZero(r.FormValue(contract.FieldPostSize))),
-		PostExt:                   r.FormValue(contract.FieldPostExt),
+	p := provenanceJSON{loader.PostFields{
+		Source:                    r.FormValue(loader.FieldSource),
+		PostID:                    r.FormValue(loader.FieldPostID),
+		URL:                       r.FormValue(loader.FieldURL),
+		ParentURL:                 r.FormValue(loader.FieldParentURL),
+		Commentary:                r.FormValue(loader.FieldCommentary),
+		CommentaryTranslated:      r.FormValue(loader.FieldCommentaryTranslated),
+		CommentaryDText:           r.FormValue(loader.FieldCommentaryDText),
+		CommentaryTranslatedDText: r.FormValue(loader.FieldCommentaryTranslatedDText),
+		Original:                  r.FormValue(loader.FieldOriginal),
+		PostWidth:                 atoiOrZero(r.FormValue(loader.FieldPostWidth)),
+		PostHeight:                atoiOrZero(r.FormValue(loader.FieldPostHeight)),
+		PostSize:                  int64(atoiOrZero(r.FormValue(loader.FieldPostSize))),
+		PostExt:                   r.FormValue(loader.FieldPostExt),
 	}}
-	if raw := r.FormValue(contract.FieldNotes); strings.TrimSpace(raw) != "" {
+	if raw := r.FormValue(loader.FieldNotes); strings.TrimSpace(raw) != "" {
 		if err := json.Unmarshal([]byte(raw), &p.Notes); err != nil {
 			p.Notes = nil
 		}
 	}
 	for field, list := range map[string]*[]string{
-		contract.FieldWithheldCategories: &p.WithheldCategories,
-		contract.FieldWithheldTags:       &p.WithheldTags,
+		loader.FieldWithheldCategories: &p.WithheldCategories,
+		loader.FieldWithheldTags:       &p.WithheldTags,
 	} {
 		if raw := r.FormValue(field); raw != "" {
 			if err := json.Unmarshal([]byte(raw), list); err != nil {
@@ -105,17 +89,17 @@ type provenance struct {
 	translated string
 	original   string
 	notes      []models.Annotation
-	postFile   gallery.PostFile
-	withheld   gallery.Withheld
+	postFile   picture.PostFile
+	withheld   picture.Withheld
 }
 
 // The limits apply to what is stored, after a DText body has superseded
 // the plain one.
 func (p provenanceJSON) read() (provenance, error) {
-	if err := validateMaxLen("commentary_dtext", p.CommentaryDText, contract.MaxDText); err != nil {
+	if err := api.ValidateMaxLen("commentary_dtext", p.CommentaryDText, loader.MaxDText); err != nil {
 		return provenance{}, err
 	}
-	if err := validateMaxLen("commentary_translated_dtext", p.CommentaryTranslatedDText, contract.MaxDText); err != nil {
+	if err := api.ValidateMaxLen("commentary_translated_dtext", p.CommentaryTranslatedDText, loader.MaxDText); err != nil {
 		return provenance{}, err
 	}
 	v := provenance{
@@ -127,13 +111,13 @@ func (p provenanceJSON) read() (provenance, error) {
 		translated: commentaryFromInput(p.CommentaryTranslated, p.CommentaryTranslatedDText),
 		original:   strings.TrimSpace(p.Original),
 		postFile:   postFileFrom(p.PostWidth, p.PostHeight, p.PostSize, p.PostExt),
-		withheld:   gallery.Withheld{Categories: p.WithheldCategories, Tags: p.WithheldTags},
+		withheld:   picture.Withheld{Categories: p.WithheldCategories, Tags: p.WithheldTags},
 	}
 	v.notes = annotationsFromInput(p.Notes, v.url)
 	if err := validateImageSource(v.source); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("post_id", v.postID, contract.MaxPostID); err != nil {
+	if err := api.ValidateMaxLen("post_id", v.postID, loader.MaxPostID); err != nil {
 		return v, err
 	}
 	if err := validateImageURL(v.url); err != nil {
@@ -142,23 +126,23 @@ func (p provenanceJSON) read() (provenance, error) {
 	if err := validateImageURL(v.parentURL); err != nil {
 		return v, fmt.Errorf("parent_url: %v", err)
 	}
-	if err := validateMaxLen("commentary", v.commentary, contract.MaxCommentary); err != nil {
+	if err := api.ValidateMaxLen("commentary", v.commentary, loader.MaxCommentary); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("commentary_translated", v.translated, contract.MaxCommentary); err != nil {
+	if err := api.ValidateMaxLen("commentary_translated", v.translated, loader.MaxCommentary); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("original", v.original, contract.MaxOriginal); err != nil {
+	if err := api.ValidateMaxLen("original", v.original, loader.MaxOriginal); err != nil {
 		return v, err
 	}
-	if err := validateMaxLen("post_ext", v.postFile.Ext, contract.MaxPostExt); err != nil {
+	if err := api.ValidateMaxLen("post_ext", v.postFile.Ext, loader.MaxPostExt); err != nil {
 		return v, err
 	}
 	return v, nil
 }
 
 func validateCollection(collection string, order *int) error {
-	if err := validateImageCollection(collection); err != nil {
+	if err := api.ValidateImageCollection(collection); err != nil {
 		return err
 	}
 	if order != nil {
@@ -207,7 +191,7 @@ type imageResponse struct {
 	ScheduledLookupPTR *bool                 `json:"scheduled_lookup_ptr,omitempty"`
 	Lookup             map[string]lookupJSON `json:"lookup,omitempty"`
 
-	Data map[string]models.DataValue `json:"data,omitempty"`
+	Data map[string]item.DataValue `json:"data,omitempty"`
 }
 
 type lookupJSON struct {
@@ -263,12 +247,12 @@ func commentaryFromInput(plain, dtext string) string {
 	if strings.TrimSpace(dtext) == "" {
 		return strings.TrimSpace(plain)
 	}
-	body := markup.FromDText(dtext)
+	body := booru.FromDText(dtext)
 	// Converting can grow a body, so the cap applies to what is stored.
-	return firstRunes(body, contract.MaxCommentary)
+	return firstRunes(body, loader.MaxCommentary)
 }
 
-func annotationsFromInput(in []contract.NoteBox, postURL string) []models.Annotation {
+func annotationsFromInput(in []loader.NoteBox, postURL string) []models.Annotation {
 	if len(in) > maxAnnotations {
 		in = in[:maxAnnotations]
 	}
@@ -298,13 +282,14 @@ type imageTagJSON struct {
 	TaggerName *string  `json:"tagger_name"`
 }
 
-func makeImageResponse(g *library.Gallery, img models.Image, tags []imageTagJSON, aliases []string) imageResponse {
+func makeImageResponse(g *gallery.Gallery, img item.Image, tags []imageTagJSON, aliases []string) imageResponse {
 	if tags == nil {
 		tags = []imageTagJSON{}
 	}
 	if aliases == nil {
 		aliases = []string{}
 	}
+	pic := models.PictureOf(img)
 	return imageResponse{
 		ID:             img.ID,
 		SHA256:         img.SHA256,
@@ -312,23 +297,23 @@ func makeImageResponse(g *library.Gallery, img models.Image, tags []imageTagJSON
 		CanonicalPath:  img.CanonicalPath,
 		Aliases:        aliases,
 		FileType:       img.FileType,
-		Width:          img.Width,
-		Height:         img.Height,
+		Width:          pic.Width,
+		Height:         pic.Height,
 		FileSize:       img.FileSize,
 		IsFavorited:    img.IsFavorited,
 		IsInbox:        img.IsInbox,
 		IsMissing:      img.IsMissing,
-		AutoTaggedAt:   img.AutoTaggedAt,
-		SourceType:     img.SourceType,
+		AutoTaggedAt:   pic.AutoTaggedAt,
+		SourceType:     pic.SourceType,
 		Origin:         img.Origin,
-		Source:         img.Source,
-		URL:            img.URL,
+		Source:         pic.Source,
+		URL:            pic.URL,
 		Note:           img.Note,
-		OriginalSource: img.OriginalSource,
+		OriginalSource: pic.OriginalSource,
 		PageCount:      img.PageCount,
 		Series:         img.Series,
 		SeriesOrder:    img.SeriesOrder,
-		Phash:          phashHexPtr(img.Phash),
+		Phash:          phashHexPtr(pic.Phash),
 		IngestedAt:     img.IngestedAt,
 		ThumbnailURL:   "/thumbnails/" + g.Name + "/" + strconv.FormatInt(img.ID, 10) + ".jpg",
 		Tags:           tags,

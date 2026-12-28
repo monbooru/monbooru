@@ -10,7 +10,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 type fakeModel struct {
@@ -20,9 +21,9 @@ type fakeModel struct {
 	mappings []worker.Mapping
 }
 
-func newFake(t *testing.T, models ...fakeModel) *worker.Fake {
+func newFake(t *testing.T, models ...fakeModel) *workertest.Fake {
 	t.Helper()
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Name: "fake", Slots: 2}, Labels: map[string]worker.Labels{}}
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Name: "fake", Slots: 2}, Labels: map[string]worker.Labels{}}
 	for _, m := range models {
 		scheme := "wd14_numeric"
 
@@ -55,7 +56,7 @@ func usePool(t *testing.T, dir string, defs ...WorkerDef) *Pool {
 	return p
 }
 
-func useFakeWorker(t *testing.T, models ...fakeModel) *worker.Fake {
+func useFakeWorker(t *testing.T, models ...fakeModel) *workertest.Fake {
 	t.Helper()
 	f := newFake(t, models...)
 	usePool(t, "", WorkerDef{Name: "fake", URL: serve(t, f), Token: "tok"})

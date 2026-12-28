@@ -20,9 +20,10 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
+	"github.com/monbooru/monwire/worker/workertest"
 )
 
 type zeros struct{}
@@ -38,7 +39,7 @@ func sumOf(r io.Reader, n int64) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func installPool(t *testing.T, size int64) (*Server, installTokens, *worker.Fake) {
+func installPool(t *testing.T, size int64) (*Server, installTokens, *workertest.Fake) {
 	t.Helper()
 	srv, tok := installServer(t, true)
 	w := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
@@ -229,7 +230,7 @@ func TestRemovingTheLastEnabledCopyTurnsTheTaggerOff(t *testing.T) {
 	srv.cfgMu.Lock()
 	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
 	srv.cfgMu.Unlock()
-	res, err := srv.jobs.Reserve()
+	res, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +459,7 @@ func TestACheckTheWorkerLeavesNamesItNotItsAddress(t *testing.T) {
 
 func TestAnOldWorkerNeedsANewerOneToTakeOrRemoveAModel(t *testing.T) {
 	srv, tok := installServer(t, true)
-	f := &worker.Fake{Token: "tok", Info: worker.Info{Name: "old", Version: "v1.0.4", ModelsWritable: true},
+	f := &workertest.Fake{Token: "tok", Info: worker.Info{Name: "old", Version: "v1.0.4", ModelsWritable: true},
 		Models:  []worker.Model{{Name: "wd-swinv2", Kind: worker.KindTagger, Digest: "d", Ready: true, Input: worker.Input{Size: 8}}},
 		Labels:  map[string]worker.Labels{"wd-swinv2": {Model: "wd-swinv2", Labels: []worker.Label{{Name: "smile"}}}},
 		Catalog: []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx"}}}}}

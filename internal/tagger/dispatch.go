@@ -3,8 +3,8 @@ package tagger
 import (
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 type DispatchTable struct {
@@ -22,7 +22,7 @@ type DispatchRule struct {
 // The rule sets' rules sit between the stock rules and the overlay. A rule
 // that fails to compile leaves the one under it for its source in place.
 func loadDispatch(stock []worker.Mapping, sets []SetMapping, dataPath, taggerName string, catIDs map[string]int64) *DispatchTable {
-	layers := slices.Concat(stock, setLayer(sets), OverlayDispatchRules(dataPath, taggerName))
+	layers := slices.Concat(stock, setLayer(sets), overlayLayer(dataPath, taggerName))
 	return &DispatchTable{rules: compileEntries(layers, catIDs)}
 }
 

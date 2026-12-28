@@ -34,7 +34,7 @@ func TestTheHelpNamesPluginCheck(t *testing.T) {
 	var out bytes.Buffer
 	flag.CommandLine.SetOutput(&out)
 	t.Cleanup(func() { flag.CommandLine.SetOutput(nil) })
-	usage()
+	describe().Usage()
 	if !strings.Contains(out.String(), "monbooru plugin check <folder>") {
 		t.Errorf("-h prints %q", out.String())
 	}

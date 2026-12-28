@@ -33,3 +33,6 @@ coverage.out
 .vscode/
 .trae/
 .idea/
+
+/go.work
+/go.work.sum

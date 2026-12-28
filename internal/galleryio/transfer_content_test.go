@@ -13,15 +13,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/galleryext"
+	"github.com/monbooru/monbooru/internal/picture"
 )
 
 func TestTransferOneImage_CopiesFullRecord(t *testing.T) {
 	src, dst := newGalleryPair(t)
 	img := seedRichImage(t, src)
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -30,7 +33,7 @@ func TestTransferOneImage_CopiesFullRecord(t *testing.T) {
 		t.Fatalf("image missing from target: %v", err)
 	}
 
-	if LookupCategoryID(dst.DB, "mycat") == 0 {
+	if galleryio.LookupCategoryID(dst.DB, "mycat") == 0 {
 		t.Error("custom category was not auto-created in the target")
 	}
 
@@ -66,12 +69,12 @@ func TestTransferOneImage_CopiesFullRecord(t *testing.T) {
 		t.Errorf("note = %q, want mynote (copied)", note)
 	}
 
-	sources, _ := gallery.SourcesForImage(dst.DB, newID)
+	sources, _ := picture.SourcesForImage(dst.DB, newID)
 	if len(sources) != 1 || sources[0].Site != "danbooru" || sources[0].Commentary != "artist words" ||
 		sources[0].CommentaryTranslated != "translated words" || sources[0].Original != "original words" {
 		t.Errorf("sources = %+v, want one danbooru source with commentary, translation and original", sources)
 	}
-	anns, _ := gallery.AnnotationsForImage(dst.DB, newID)
+	anns, _ := picture.AnnotationsForImage(dst.DB, newID)
 	srcBox, manBox := 0, 0
 	for _, a := range anns {
 		if a.Manual {
@@ -100,7 +103,7 @@ func TestTransferOneImage_LeavesTagNotesBehind(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 	if n := countRows(t, dst.DB, "tags WHERE name = 'fromdanbooru'"); n != 1 {
@@ -116,11 +119,11 @@ func TestTransferOneImage_CarriesAutoTagConfidence(t *testing.T) {
 
 	p := filepath.Join(src.GalleryPath, "conf.png")
 	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 9, 3, 1), 0o644)
-	img, _, err := gallery.Ingest(src, p, "upload")
+	img, _, err := files.Ingest(src, p, "upload")
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
-	tg, err := src.TagSvc.GetOrCreateTag("1girl", LookupCategoryID(src.DB, "general"))
+	tg, err := src.TagSvc.GetOrCreateTag("1girl", galleryio.LookupCategoryID(src.DB, "general"))
 	if err != nil {
 		t.Fatalf("create tag: %v", err)
 	}
@@ -129,7 +132,7 @@ func TestTransferOneImage_CarriesAutoTagConfidence(t *testing.T) {
 		t.Fatalf("add auto tag: %v", err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -156,7 +159,7 @@ func TestTransferOneImage_RemoveAfterAndShaDedup(t *testing.T) {
 	src, dst := newGalleryPair(t)
 
 	mustWriteFile(t, filepath.Join(dst.GalleryPath, "dup.png"), makePNGBytes(t, 8, 8, 5, 6, 7), 0o644)
-	preImg, _, err := gallery.Ingest(dst, filepath.Join(dst.GalleryPath, "dup.png"), "ingest")
+	preImg, _, err := files.Ingest(dst, filepath.Join(dst.GalleryPath, "dup.png"), "ingest")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +169,7 @@ func TestTransferOneImage_RemoveAfterAndShaDedup(t *testing.T) {
 		t.Fatalf("fixtures should share a sha: %s vs %s", img.SHA256, preImg.SHA256)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -184,12 +187,12 @@ func TestTransferOneImage_RemoveAfterAndShaDedup(t *testing.T) {
 		t.Error("tags were not merged into the existing target row")
 	}
 
-	sources, _ := gallery.SourcesForImage(dst.DB, preImg.ID)
+	sources, _ := picture.SourcesForImage(dst.DB, preImg.ID)
 	if len(sources) != 1 || sources[0].Site != "danbooru" || sources[0].Commentary != "artist words" ||
 		sources[0].CommentaryTranslated != "translated words" || sources[0].Original != "original words" {
 		t.Errorf("sources = %+v, want one danbooru source with commentary, translation and original", sources)
 	}
-	anns, _ := gallery.AnnotationsForImage(dst.DB, preImg.ID)
+	anns, _ := picture.AnnotationsForImage(dst.DB, preImg.ID)
 	srcBox, manBox := 0, 0
 	for _, a := range anns {
 		if a.Manual {
@@ -222,10 +225,10 @@ func TestTransferOneImage_MergeDoesNotDuplicateManualAnnotations(t *testing.T) {
 	src, dst := newGalleryPair(t)
 	img := seedRichImage(t, src)
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("first transfer: %v", err)
 	}
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("second transfer: %v", err)
 	}
 
@@ -233,7 +236,7 @@ func TestTransferOneImage_MergeDoesNotDuplicateManualAnnotations(t *testing.T) {
 	if err := dst.DB.Read.QueryRow(`SELECT id FROM images WHERE sha256 = ?`, img.SHA256).Scan(&newID); err != nil {
 		t.Fatalf("image missing from target: %v", err)
 	}
-	anns, _ := gallery.AnnotationsForImage(dst.DB, newID)
+	anns, _ := picture.AnnotationsForImage(dst.DB, newID)
 	srcBox, manBox := 0, 0
 	for _, a := range anns {
 		if a.Manual {
@@ -259,7 +262,7 @@ func TestTransferOneImage_RestoresMissingTarget(t *testing.T) {
 	if err := os.Remove(dupPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gallery.SetMissing(dst.DB, preImg.ID, true); err != nil {
+	if _, err := files.SetMissing(dst.DB, preImg.ID, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -268,7 +271,7 @@ func TestTransferOneImage_RestoresMissingTarget(t *testing.T) {
 		t.Fatalf("fixtures should share a sha: %s vs %s", img.SHA256, preImg.SHA256)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -297,12 +300,12 @@ func TestTransferOneImage_ReadsTheFileItRestoresUnderAPlaceholder(t *testing.T) 
 	img := seedRichImage(t, src)
 
 	dupPath := filepath.Join(dst.GalleryPath, "dup.png")
-	preID, err := insertMissingImageRow(dst.DB, img.SHA256, dupPath, dst.GalleryPath, "")
+	preID, err := galleryio.InsertMissingImageRow(dst.DB, img.SHA256, dupPath, dst.GalleryPath, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -331,7 +334,7 @@ func TestTransferOneImage_MoveRestoresATargetFileThatVanished(t *testing.T) {
 		t.Fatalf("fixtures should share a sha: %s vs %s", img.SHA256, preImg.SHA256)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -358,9 +361,9 @@ func TestTransferOneImage_MoveIntoAnUnreadableTargetIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
+		_, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
 
-		if !errors.Is(err, gallery.ErrRootUnreadable) {
+		if !errors.Is(err, files.ErrRootUnreadable) {
 			t.Errorf("held=%v: transfer = %v, want ErrRootUnreadable", held, err)
 		}
 		if _, err := os.Stat(dst.GalleryPath); !os.IsNotExist(err) {
@@ -388,9 +391,9 @@ func TestTransferOneImage_MoveRefusesATargetFileChangedSinceIndexing(t *testing.
 	}
 	img := seedRichImage(t, src)
 
-	_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
+	_, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
 
-	if !errors.Is(err, gallery.ErrChangedSinceIndexed) {
+	if !errors.Is(err, files.ErrChangedSinceIndexed) {
 		t.Errorf("transfer = %v, want it refused as changed since indexing", err)
 	}
 	if got := mustReadFile(t, dupPath); !bytes.Equal(got, foreign) {
@@ -414,7 +417,7 @@ func TestTransferOneImage_MoveRefusesATargetFileItCannotStat(t *testing.T) {
 		t.Skipf("stat through a 0000 folder = %v; needs a non-root user", err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err == nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err == nil {
 		t.Error("a move went ahead past a target file it could not stat")
 	}
 	if _, err := os.Stat(img.CanonicalPath); err != nil {
@@ -422,14 +425,14 @@ func TestTransferOneImage_MoveRefusesATargetFileItCannotStat(t *testing.T) {
 	}
 }
 
-func flaggedTarget(t *testing.T, dst gallery.Handle) (int64, string) {
+func flaggedTarget(t *testing.T, dst files.Handle) (int64, string) {
 	t.Helper()
 	dupPath := filepath.Join(dst.GalleryPath, "dup.png")
 	preImg := writeImage(t, dst, "dup.png", makePNGBytes(t, 8, 8, 5, 6, 7))
 	if err := os.Remove(dupPath); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gallery.SetMissing(dst.DB, preImg.ID, true); err != nil {
+	if _, err := files.SetMissing(dst.DB, preImg.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	return preImg.ID, dupPath
@@ -442,7 +445,7 @@ func TestTransferOneImage_LeavesAnotherFileAtAFlaggedTargetsPathAlone(t *testing
 	mustWriteFile(t, dupPath, foreign, 0o644)
 	img := seedRichImage(t, src)
 
-	_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false)
+	_, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false)
 
 	if err == nil || !strings.Contains(err.Error(), "now holds other bytes") {
 		t.Errorf("transfer = %v, want it refused over the other file", err)
@@ -469,7 +472,7 @@ func TestTransferOneImage_FlaggedTargetWhoseFileCameBackIsCleared(t *testing.T) 
 	}
 	img := seedRichImage(t, src)
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -496,9 +499,9 @@ func TestTransferOneImage_RefusesToRestoreFromASourceRewrittenSinceIndexing(t *t
 	rewritten := makePNGBytes(t, 9, 9, 1, 2, 3)
 	mustWriteFile(t, img.CanonicalPath, rewritten, 0o644)
 
-	_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
+	_, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true)
 
-	if err == nil || !errors.Is(err, gallery.ErrChangedSinceIndexed) {
+	if err == nil || !errors.Is(err, files.ErrChangedSinceIndexed) {
 		t.Errorf("transfer = %v, want it refused as changed since indexing", err)
 	}
 	if _, err := os.Stat(dupPath); !os.IsNotExist(err) {
@@ -512,17 +515,17 @@ func TestTransferOneImage_RefusesToRestoreFromASourceRewrittenSinceIndexing(t *t
 	}
 }
 
-func sharedFolderPair(t *testing.T) (src, dst gallery.Handle, srcID, dstID int64, path string) {
+func sharedFolderPair(t *testing.T) (src, dst files.Handle, srcID, dstID int64, path string) {
 	t.Helper()
 	src, dst = newGalleryPair(t)
 	dst.GalleryPath = src.GalleryPath
 	path = filepath.Join(src.GalleryPath, "shared.png")
 	mustWriteFile(t, path, makePNGBytes(t, 8, 8, 5, 6, 7), 0o644)
 	for _, side := range []struct {
-		h  gallery.Handle
+		h  files.Handle
 		id *int64
 	}{{src, &srcID}, {dst, &dstID}} {
-		img, _, err := gallery.Ingest(side.h, path, "ingest")
+		img, _, err := files.Ingest(side.h, path, "ingest")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -535,7 +538,7 @@ func TestTransferOneImage_MoveRefusesAFileBothGalleriesIndex(t *testing.T) {
 	src, dst, srcID, _, path := sharedFolderPair(t)
 	want := makePNGBytes(t, 8, 8, 5, 6, 7)
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), srcID, true); err == nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), srcID, true); err == nil {
 		t.Fatal("a move of a file both galleries index went ahead")
 	}
 	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
@@ -549,11 +552,11 @@ func TestTransferOneImage_MoveRefusesAFileBothGalleriesIndex(t *testing.T) {
 func TestTransferOneImage_CopyNeverEmptiesAFileBothGalleriesIndex(t *testing.T) {
 	src, dst, srcID, dstID, path := sharedFolderPair(t)
 	want := makePNGBytes(t, 8, 8, 5, 6, 7)
-	if _, err := gallery.SetMissing(dst.DB, dstID, true); err != nil {
+	if _, err := files.SetMissing(dst.DB, dstID, true); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), srcID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), srcID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, want) {
@@ -569,7 +572,7 @@ func TestTransferOneImage_IntoAGalleryOnTheSameFolderIndexesTheFileWhereItIs(t *
 			path := filepath.Join(src.GalleryPath, "shared.png")
 			img := writeImage(t, src, "shared.png", makePNGBytes(t, 8, 8, 5, 6, 7))
 
-			_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, move)
+			_, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, move)
 			if move != (err != nil) {
 				t.Fatalf("transfer err = %v, want a refusal only for the move", err)
 			}
@@ -598,7 +601,7 @@ func TestTransferOneImage_MoveLandsInInbox(t *testing.T) {
 	src, dst := newGalleryPair(t)
 	img := seedRichImage(t, src)
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 
@@ -620,10 +623,10 @@ func TestTransferOneImage_RefusesAFolderTheTargetLeavesOut(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(src.GalleryPath, ".H"), 0o755)
 	img := writeImage(t, src, ".H/in.png", makePNGBytes(t, 8, 8, 3, 1, 4))
 	inner := filepath.Join(dst.GalleryPath, ".H")
-	dst.Bounds = new(atomic.Pointer[gallery.Boundary])
-	dst.Bounds.Store(gallery.NewBoundary(dst.GalleryPath, []gallery.Fence{{Path: inner, Owner: "H", Kind: gallery.FenceGallery}}, nil))
+	dst.Bounds = new(atomic.Pointer[files.Boundary])
+	dst.Bounds.Store(files.NewBoundary(dst.GalleryPath, []files.Fence{{Path: inner, Owner: "H", Kind: files.FenceGallery}}, nil))
 
-	_, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false)
+	_, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false)
 	if err == nil || !strings.Contains(err.Error(), "belongs to gallery H") {
 		t.Fatalf("transfer = %v, want a refusal naming gallery H", err)
 	}
@@ -641,7 +644,7 @@ func TestTransferOneImage_RefusesASourceOutsideItsRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err == nil || err.Error() != "file missing from disk" {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err == nil || err.Error() != "file missing from disk" {
 		t.Fatalf("transfer = %v, want the missing-file refusal", err)
 	}
 	if n := countRows(t, dst.DB, "images"); n != 0 {
@@ -655,7 +658,7 @@ func TestTransferOneImage_FeedsTheTargetsPhash(t *testing.T) {
 	target := libGallery(dst)
 	tree := builtTree(t, target)
 
-	if _, err := TransferOneImage(libGallery(src), target, img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), target, img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 	var newID int64
@@ -671,19 +674,19 @@ func TestTransferOneImage_RefreshesTheTargetsSourceCounts(t *testing.T) {
 	src, dst := newGalleryPair(t)
 	body := makeUniquePNG(t, 77)
 	img := writeImage(t, src, "plain.png", body)
-	if err := gallery.AddSourceMembership(src.DB, img.ID, "danbooru", "1", "https://danbooru.donmai.us/posts/1"); err != nil {
+	if err := picture.AddSourceMembership(src.DB, img.ID, "danbooru", "1", "https://danbooru.donmai.us/posts/1"); err != nil {
 		t.Fatal(err)
 	}
 	writeImage(t, dst, "held.png", body)
 	target := libGallery(dst)
-	if before, err := target.SourceLabelCounts(); err != nil || len(before) != 0 {
+	if before, err := galleryext.SourceLabelCounts(target); err != nil || len(before) != 0 {
 		t.Fatalf("target source counts before = %v (%v), want none", before, err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), target, img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), target, img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
-	after, err := target.SourceLabelCounts()
+	after, err := galleryext.SourceLabelCounts(target)
 	if err != nil || len(after) != 1 || after[0].Source != "danbooru" {
 		t.Errorf("target source counts after = %v (%v), want danbooru", after, err)
 	}
@@ -692,7 +695,7 @@ func TestTransferOneImage_RefreshesTheTargetsSourceCounts(t *testing.T) {
 func TestTransferOneImage_TheTargetReDerivesImpliedTags(t *testing.T) {
 	src, dst := newGalleryPair(t)
 	img := writeImage(t, src, "pair.png", makePNGBytes(t, 8, 8, 70, 80, 90))
-	for _, h := range []gallery.Handle{src, dst} {
+	for _, h := range []files.Handle{src, dst} {
 		a, b := mustTag(t, h.TagSvc, "a", 1), mustTag(t, h.TagSvc, "b", 1)
 		if _, err := h.TagSvc.AddImplication(a.ID, b.ID); err != nil {
 			t.Fatal(err)
@@ -702,7 +705,7 @@ func TestTransferOneImage_TheTargetReDerivesImpliedTags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatalf("transfer: %v", err)
 	}
 	var newID int64
@@ -721,7 +724,7 @@ func TestTransferOneImage_CarriesPluginData(t *testing.T) {
 		VALUES (?1, 'quality', 'score', 0.5, NULL), (?1, 'quality', 'verdict', NULL, 'sharp')`, img.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := countRows(t, dst.DB, "image_plugin_data WHERE (key = 'score' AND num = 0.5) OR (key = 'verdict' AND text = 'sharp')"); n != 2 {
@@ -736,9 +739,9 @@ func TestAMoveLeavesThePluginDataTheTargetHasNoRoomFor(t *testing.T) {
 	src, dst := newGalleryPair(t)
 	img := seedRichImage(t, src)
 	held := writeImage(t, dst, "held.png", makePNGBytes(t, 8, 8, 1, 2, 3))
-	values := map[int64]models.DataValue{held.ID: {Text: new("v")}}
-	for i := range gallery.MaxPluginDataKeys - 1 {
-		if _, err := gallery.SetPluginData(dst.DB, "notes", fmt.Sprintf("k%d", i), values); err != nil {
+	values := map[int64]item.DataValue{held.ID: {Text: new("v")}}
+	for i := range item.MaxPluginDataKeys - 1 {
+		if _, err := item.SetPluginData(dst.DB, "notes", fmt.Sprintf("k%d", i), values); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -746,7 +749,7 @@ func TestAMoveLeavesThePluginDataTheTargetHasNoRoomFor(t *testing.T) {
 		VALUES (?1, 'notes', 'a_new', NULL, 'x'), (?1, 'notes', 'b_new', NULL, 'x'), (?1, 'notes', 'k0', NULL, 'x'), (?1, 'other', 'c', NULL, 'x')`, img.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
+	if _, err := galleryio.TransferOneImage(libGallery(src), libGallery(dst), img.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	if n := countRows(t, src.DB, "images"); n != 0 {

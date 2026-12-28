@@ -12,18 +12,19 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/plugins/plugintest"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monbooru/internal/core/plugins"
+	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/worker"
 )
 
 func upscaleOff(t *testing.T, other string) (*Server, []*taggertest.Worker) {
 	t.Helper()
 	srv := newTestServerWith(t, false, func(c *config.Config) {
-		c.Plugins = []config.PluginConfig{{Name: "upscale", Contract: 2, Manifest: upscaleManifest}}
+		c.Plugins = []plugins.PluginConfig{{Name: "upscale", Contract: 2, Manifest: upscaleManifest}}
 		if other != "" {
-			c.Plugins = append(c.Plugins, config.PluginConfig{Name: "other", Contract: 2, Manifest: other})
+			c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: "other", Contract: 2, Manifest: other})
 		}
 	})
 	ws := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "box"}, tagger.WorkerDef{Name: "attic"})
@@ -73,8 +74,8 @@ func TestRemoveKeepsAModelAnotherPluginIsApprovedToRun(t *testing.T) {
 
 func TestRemoveKeepsAModelAnInstalledPluginDeclares(t *testing.T) {
 	srv, ws := upscaleOff(t, "")
-	plugintest.Write(t, srv.pluginsDir(), "again", "contract = 2\ngrants = [\"infer\"]\nmodels = [\"realesrgan-x4\"]\n")
-	srv.pluginsChanged()
+	plugintest.Write(t, srv.PluginsDir(), "again", "contract = 2\ngrants = [\"infer\"]\nmodels = [\"realesrgan-x4\"]\n")
+	srv.PluginsChanged()
 	wantNotIn(t, dialog(t, srv, "upscale", "uninstall"), "models on your workers")
 	removeAll(t, srv, "upscale", "models", "settings")
 	if d := append(deleted(ws[0]), deleted(ws[1])...); len(d) != 0 {
@@ -107,7 +108,7 @@ func TestRemoveSaysWhichModelsStay(t *testing.T) {
 	ws[1].Refresh()
 	body := removeAll(t, srv, "upscale", "models", "settings")
 	wantIn(t, body, "upscale was removed, but not its models everywhere: realesrgan-x4 stays on box (realesrgan-x4 is in use), realesrgan-x4 stays on attic (attic does not answer).")
-	if _, ok := srv.plugin("upscale"); ok {
+	if _, ok := srv.Plugin("upscale"); ok {
 		t.Error("the plugin stays")
 	}
 
@@ -184,7 +185,7 @@ func TestRemoveLeavesAWorkerThatDoesNotAnswer(t *testing.T) {
 	t.Cleanup(func() { removeLimit = was })
 	srv, ws := upscaleOff(t, "")
 	ws[0].AddUpscaler("other-x4", 4)
-	if err := srv.withConfig(func(c *config.Config) error {
+	if err := srv.WithConfig(func(c *config.Config) error {
 		c.FindPlugin("upscale").Manifest = `{"contract":2,"grants":["infer"],"models":["realesrgan-x4","other-x4"]}`
 		return nil
 	}); err != nil {
@@ -225,7 +226,7 @@ func TestRemoveGoesOnOnceThePageIsLeft(t *testing.T) {
 	})
 	req := httptest.NewRequestWithContext(ctx, "POST", "/settings/plugins/upscale/uninstall", strings.NewReader("models=1&settings=1"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.sessions.CSRFToken("anon"))
+	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
 	if d := append(deleted(ws[0]), deleted(ws[1])...); !slices.Equal(d, []string{x4, x4}) {
 		t.Errorf("the workers removed %v", d)
