@@ -4319,7 +4319,7 @@
   },
   "/api/v1/rules/taggers": {
    "get": {
-    "description": "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your mappings. off names the mappings of yours in monbooru that a group switched off on the Rules page: monbooru leaves them out.",
+    "description": "The tagger rules of the rule sets that are on, in the sets' order, your edits applied: monbooru applies the first rule for a tagger's label, between the tagger's stock rules and your own. off names your own tagger rules, kept in monbooru, that a group switched off on the Rules page: monbooru leaves them out.",
     "operationId": "taggerRules",
     "responses": {
      "200": {
