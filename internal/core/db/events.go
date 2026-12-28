@@ -411,8 +411,8 @@ func (db *DB) ResetEventLog() error {
 // trigger that writes it; Bootstrap makes them again. The freed pages are
 // zeroed: the log names files that are gone.
 func DropEventLog(path string) error {
-	RegisterFunctions()
-	f, err := sql.Open("sqlite", "file:"+uriPathEscaper.Replace(path)+"?_pragma=journal_mode(delete)&_pragma=secure_delete(on)")
+	RegisterDriver()
+	f, err := sql.Open(Driver, "file:"+uriPathEscaper.Replace(path)+"?_journal_mode=delete&_secure_delete=on")
 	if err != nil {
 		return err
 	}

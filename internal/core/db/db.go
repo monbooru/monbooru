@@ -5,48 +5,13 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	_ "embed"
 	"errors"
 	"fmt"
-	"math/bits"
 	"strings"
 	"sync"
 	"time"
-
-	sqlite "modernc.org/sqlite"
 )
-
-// Both separators: a Windows library's canonical_path has backslashes.
-// Indexes store the result, so changing it needs a REINDEX migration.
-func basenameSQL(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-	s, ok := args[0].(string)
-	if !ok {
-		return nil, nil
-	}
-	if i := strings.LastIndexAny(s, `/\`); i >= 0 {
-		return s[i+1:], nil
-	}
-	return s, nil
-}
-
-func hammingDistSQL(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-	a, aOk := args[0].(int64)
-	b, bOk := args[1].(int64)
-	if !aOk || !bOk {
-		return nil, nil
-	}
-	return int64(bits.OnesCount64(uint64(a) ^ uint64(b))), nil
-}
-
-func randomKeySQL(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
-	id, aOk := args[0].(int64)
-	seed, bOk := args[1].(int64)
-	if !aOk || !bOk {
-		return nil, nil
-	}
-	return int64(RandomSortKey(id, seed)), nil
-}
 
 // RandomSortKey is random_key() in Go: a SplitMix64 mix of (id, seed).
 func RandomSortKey(id, seed int64) uint64 {
@@ -59,13 +24,11 @@ func RandomSortKey(id, seed int64) uint64 {
 	return x & 0x7FFFFFFFFFFFFFFF
 }
 
-// RegisterFunctions gives the driver the library's SQL functions, once.
-// Open runs it; a connection opened on the driver itself needs it first.
-var RegisterFunctions = sync.OnceFunc(func() {
-	sqlite.MustRegisterDeterministicScalarFunction("basename", 1, basenameSQL)
-	sqlite.MustRegisterDeterministicScalarFunction("hammingdist", 2, hammingDistSQL)
-	sqlite.MustRegisterDeterministicScalarFunction("random_key", 2, randomKeySQL)
-})
+const Driver = "sqlite3_library"
+
+// RegisterDriver registers Driver with the library's SQL functions, once.
+// Open runs it; a connection opened on Driver itself needs it first.
+var RegisterDriver = sync.OnceFunc(registerDriver)
 
 //go:embed schema.sql
 var schemaSQL string
@@ -108,17 +71,15 @@ type DB struct {
 var uriPathEscaper = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
 
 func Open(path string) (*DB, error) {
-	RegisterFunctions()
+	RegisterDriver()
 	dsn := "file:" + uriPathEscaper.Replace(path) +
-		"?_pragma=busy_timeout(5000)" +
-		"&_pragma=foreign_keys(on)" +
-		"&_pragma=journal_mode(wal)" +
-		"&_pragma=synchronous(normal)" +
-		"&_pragma=cache_size(-1024)" +
-		"&_pragma=temp_store(memory)" +
-		"&_pragma=mmap_size(0)"
+		"?_busy_timeout=5000" +
+		"&_foreign_keys=on" +
+		"&_journal_mode=wal" +
+		"&_synchronous=normal" +
+		"&_cache_size=-1024"
 
-	rd, err := sql.Open("sqlite", dsn)
+	rd, err := sql.Open(Driver, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("opening read pool: %w", err)
 	}
@@ -129,7 +90,7 @@ func Open(path string) (*DB, error) {
 	// Immediate: a transaction that reads before it writes gets SQLITE_BUSY at
 	// once, busy_timeout or not, when another connection holds the write
 	// lock, and the readers' ANALYZE takes it.
-	wr, err := sql.Open("sqlite", dsn+"&_txlock=immediate")
+	wr, err := sql.Open(Driver, dsn+"&_txlock=immediate")
 	if err != nil {
 		_ = rd.Close()
 		return nil, fmt.Errorf("opening write pool: %w", err)
@@ -148,8 +109,23 @@ func Open(path string) (*DB, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("pinging write pool: %w", err)
 	}
+	if err := checkCompileOptions(rd); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 
 	return db, nil
+}
+
+func checkCompileOptions(rd *sql.DB) error {
+	var ok bool
+	if err := rd.QueryRow(`SELECT sqlite_compileoption_used('ENABLE_FTS5') AND sqlite_compileoption_used('ENABLE_STAT4')`).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("this build's SQLite lacks FTS5 or STAT4: build with -tags sqlite_fts5,sqlite_stat4")
+	}
+	return nil
 }
 
 // Each connection has its own page cache, so ShrinkMemory holds them all

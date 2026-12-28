@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -565,6 +566,46 @@ func TestBasenameSQL(t *testing.T) {
 		t.Errorf("basename(NULL) = %q, want NULL", null.String)
 	}
 }
+
+func TestRandomKeySQLMatchesRandomSortKey(t *testing.T) {
+	db := openTestDB(t)
+	for _, tt := range [][2]int64{{1, 7}, {0, 0}, {108166, 12345}, {-1, math.MinInt64}, {math.MaxInt64, -3}} {
+		var got int64
+		if err := db.Read.QueryRow(`SELECT random_key(?, ?)`, tt[0], tt[1]).Scan(&got); err != nil {
+			t.Fatalf("random_key(%d, %d): %v", tt[0], tt[1], err)
+		}
+		if want := int64(RandomSortKey(tt[0], tt[1])); got != want {
+			t.Errorf("random_key(%d, %d) = %d, want %d", tt[0], tt[1], got, want)
+		}
+	}
+}
+
+func TestHammingDistSQL(t *testing.T) {
+	db := openTestDB(t)
+	for _, tt := range [][3]int64{{0, 0, 0}, {-1, 0, 64}, {0b1011, 0b0010, 2}, {math.MinInt64, math.MaxInt64, 64}} {
+		var got int64
+		if err := db.Read.QueryRow(`SELECT hammingdist(?, ?)`, tt[0], tt[1]).Scan(&got); err != nil {
+			t.Fatalf("hammingdist(%d, %d): %v", tt[0], tt[1], err)
+		}
+		if got != tt[2] {
+			t.Errorf("hammingdist(%d, %d) = %d, want %d", tt[0], tt[1], got, tt[2])
+		}
+	}
+}
+
+func TestSQLFunctionsGiveNullForAnotherType(t *testing.T) {
+	db := openTestDB(t)
+	for _, q := range []string{`SELECT basename(12)`, `SELECT basename(x'612f62')`, `SELECT hammingdist('1', 2)`, `SELECT hammingdist(1, NULL)`, `SELECT random_key(1.5, 2)`, `SELECT random_key(1, 'a')`} {
+		var got any
+		if err := db.Read.QueryRow(q).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if got != nil {
+			t.Errorf("%s = %v, want NULL", q, got)
+		}
+	}
+}
+
 func TestBootstrapUpgradeMatrix(t *testing.T) {
 	for v := 0; v <= bootstrapSchemaVersion; v++ {
 		t.Run(fmt.Sprintf("from_v%d", v), func(t *testing.T) {

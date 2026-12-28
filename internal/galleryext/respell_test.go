@@ -138,10 +138,13 @@ func TestOpen_RespellsARelativeRowBesideRowsUnderAnotherRoot(t *testing.T) {
 		t.Fatalf("test premise broken: the relative-root sync gave %+v, %v", r, err)
 	}
 	other := filepath.Join(dir, "elsewhere", "c.png")
-	if _, err := relative.DB.Write.Exec(
-		`INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('c', ?1, 'png', 1);
-		 INSERT INTO image_paths (image_id, path, is_canonical) VALUES (last_insert_rowid(), ?1, 1)`, other); err != nil {
-		t.Fatal(err)
+	for _, q := range []string{
+		`INSERT INTO images (sha256, canonical_path, file_type, file_size) VALUES ('c', ?, 'png', 1)`,
+		`INSERT INTO image_paths (image_id, path, is_canonical) VALUES (last_insert_rowid(), ?, 1)`,
+	} {
+		if _, err := relative.DB.Write.Exec(q, other); err != nil {
+			t.Fatal(err)
+		}
 	}
 	relative.Close()
 
