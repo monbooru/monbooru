@@ -1322,7 +1322,7 @@ func TestCreateAlias_RefusesRepointingAnExistingAlias(t *testing.T) {
 
 	_, err := svc.CreateAlias("ccc", catID, b.ID)
 	var taken *ErrAliasExists
-	if !errors.As(err, &taken) || taken.CanonicalID != a.ID || taken.Canonical != "general:aaa" {
+	if !errors.As(err, &taken) || taken.Canonical != "general:aaa" {
 		t.Fatalf("CreateAlias(ccc -> bbb) err = %v, want ErrAliasExists naming general:aaa", err)
 	}
 	if _, err := svc.CreateAliasToNewTag("ccc", catID, "fresh_canon", catID); !errors.As(err, &taken) {

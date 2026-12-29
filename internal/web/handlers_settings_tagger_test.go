@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/tagger"
 	"github.com/monbooru/monbooru/internal/tagger/taggertest"
+	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/worker"
 )
 
@@ -505,6 +507,19 @@ func TestTheExportWritesYourMappingsAsARuleSetsLines(t *testing.T) {
 		`{"tagger": "wd-swinv2", "label": "watermark", "drop": true}` + "\n"
 	if text != want || len(lines) != 3 {
 		t.Errorf("got %d lines:\n%s\nwant\n%s", len(lines), text, want)
+	}
+	var rules []loader.SetRule
+	dec := json.NewDecoder(strings.NewReader("[" + text + "]"))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rules); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(rules, []loader.SetRule{
+		{Tagger: "wd-swinv2", Label: "monochrome", Category: "medium"},
+		{Tagger: "wd-swinv2", Label: "sketch", Category: "meta", Rename: "sketch_medium"},
+		{Tagger: "wd-swinv2", Label: "watermark", Drop: true},
+	}) || slices.ContainsFunc(rules, func(r loader.SetRule) bool { return !r.TaggerShaped() }) {
+		t.Errorf("read back as a rule set's rules: %+v", rules)
 	}
 	if lines, text := taggerSetLines("wd-swinv2", nil); lines != nil || text != "" {
 		t.Error("no mapping still writes lines")

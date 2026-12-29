@@ -219,16 +219,26 @@ func (s *Service) ApplyTaggerResults(ctx context.Context, imageID int64, hits []
 
 var (
 	autoTagged func(tx *sql.Tx, imageID int64, stamp string) error
+	originName func(origin string) string
 	wired      bool
 )
 
 // Wire sets how the app stamps what it keeps of an image a tagger read,
-// ahead of the runs, once; nil keeps nothing. library.Wire calls it.
-func Wire(stamp func(tx *sql.Tx, imageID int64, stamp string) error) {
+// ahead of the runs, once; nil keeps nothing. origin names the tag origins
+// of the app's own; nil has none. library.Wire calls it.
+func Wire(stamp func(tx *sql.Tx, imageID int64, stamp string) error, origin func(origin string) string) {
 	if wired {
 		panic("tags: wired twice")
 	}
-	autoTagged, wired = stamp, true
+	autoTagged, originName, wired = stamp, origin, true
+}
+
+// OriginName is what the app calls a tag origin of its own, "" for another.
+func OriginName(origin string) string {
+	if originName == nil {
+		return ""
+	}
+	return originName(origin)
 }
 
 func stampAutoTaggedTx(tx *sql.Tx, imageID int64, taggers []string) error {

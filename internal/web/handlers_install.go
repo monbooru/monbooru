@@ -478,7 +478,7 @@ func passModel(ctx context.Context, wv tagger.WorkerView, model string, b regist
 	client, _ := pool.InstallClient(wv.Name)
 	switch err := client.PutRegistry(ctx, data); {
 	case lacksRoute(err):
-		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 " + tooOld}
+		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusConflict, tagger.CodeWorkerTooOld, wv.Name + " needs monworker v1.1.0 " + tooOld}
 	case err != nil:
 		return nil, wv, worker.CatalogEntry{}, err
 	}
@@ -497,14 +497,14 @@ func lacksRoute(err error) bool {
 func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) error {
 	switch installWorkerState(wv) {
 	case install.WorkerPaused:
-		return &refusal{http.StatusConflict, "worker_paused", wv.Name + " is paused"}
+		return &refusal{http.StatusConflict, tagger.CodeWorkerPaused, wv.Name + " is paused"}
 	case install.WorkerOffline:
-		return &refusal{http.StatusConflict, "worker_offline", wv.Name + " does not answer"}
+		return &refusal{http.StatusConflict, tagger.CodeWorkerOffline, wv.Name + " does not answer"}
 	case install.WorkerAsleep:
 		ctx, cancel := context.WithTimeout(ctx, installWake)
 		defer cancel()
 		if err := pool.Wake(ctx, []string{wv.Name}, nil); err != nil {
-			return &refusal{http.StatusGatewayTimeout, "worker_asleep", wv.Name + " did not come up: " + err.Error()}
+			return &refusal{http.StatusGatewayTimeout, tagger.CodeWorkerAsleep, wv.Name + " did not come up: " + err.Error()}
 		}
 	}
 	return nil
@@ -595,7 +595,7 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if lacksRoute(err) {
-			err = &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to take a model file"}
+			err = &refusal{http.StatusConflict, tagger.CodeWorkerTooOld, wv.Name + " needs monworker v1.1.0 to take a model file"}
 		}
 		writeInstallError(w, wv.Name, err)
 		return
@@ -671,7 +671,7 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 	model := r.PathValue("model")
 	off, err := s.removeModel(r.Context(), pool, wv.Name, model, func() error { return deleteModel(r.Context(), pool, wv.Name, model) })
 	if lacksRoute(err) {
-		err = &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to remove a model"}
+		err = &refusal{http.StatusConflict, tagger.CodeWorkerTooOld, wv.Name + " needs monworker v1.1.0 to remove a model"}
 	}
 	if err != nil {
 		writeInstallError(w, wv.Name, err)

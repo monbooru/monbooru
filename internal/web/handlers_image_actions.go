@@ -131,7 +131,7 @@ func (s *Server) lookupImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var md5 string
-	if backend != "ptr" {
+	if backend != loader.LookupPTR {
 		var err error
 		if md5, err = monloader.LookupMD5(r.Context(), cx, id, storedMD5); err != nil {
 			shell.ExternalErr(w, r, "cannot hash the file: "+err.Error(), http.StatusInternalServerError)
@@ -140,9 +140,9 @@ func (s *Server) lookupImage(w http.ResponseWriter, r *http.Request) {
 	}
 	hashes := "md5 " + md5 + ", sha256 " + sha
 	switch backend {
-	case "ptr":
+	case loader.LookupPTR:
 		hashes = "sha256 " + sha
-	case "booru":
+	case loader.LookupBooru:
 		hashes = "md5 " + md5
 	}
 	s.ml.Fetches.RecordLookup(galleryName, id, hashes)

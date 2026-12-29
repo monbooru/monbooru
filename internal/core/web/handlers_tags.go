@@ -64,9 +64,9 @@ func (s *Library[C]) originKinds(labels []string) map[string]string {
 	kinds := make(map[string]string, len(labels))
 	var unknown []string
 	for _, l := range labels {
-		switch l {
-		case "":
-		case "user", "ptr", "auto":
+		switch {
+		case l == "":
+		case l == "user", l == "auto", tags.OriginName(l) != "":
 			kinds[l] = l
 		default:
 			unknown = append(unknown, l)

@@ -147,7 +147,7 @@ func TestTheLastSetRulesServeWhileMonloaderIsAwayAndAcrossARestart(t *testing.T)
 		case r.URL.Path == "/api/v1/rules/taggers" && fail.Load():
 			w.WriteHeader(http.StatusInternalServerError)
 		case r.URL.Path == "/api/v1/rules/taggers" && !older.Load():
-			_, _ = w.Write([]byte(`{"rules":[{"set":"a","tagger":"wd-swinv2","label":"baozi","category":"general","name":"steamed_bun"}]}`))
+			_, _ = w.Write([]byte(`{"rules":[{"set":"a","tagger":"wd-swinv2","label":"baozi","category":"general","name":"steamed_bun"}],"off":[{"tagger":"wd-swinv2","label":"jacket","group":"clothes"}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -187,6 +187,12 @@ func TestTheLastSetRulesServeWhileMonloaderIsAwayAndAcrossARestart(t *testing.T)
 	restart()
 	if got := read(); got != "steamed_bun kept=true" {
 		t.Errorf("a failed call after a restart: %s, want the answer kept on disk", got)
+	}
+	if off := srv.taggerRulesOff("wd-swinv2"); off["jacket"] != "clothes" {
+		t.Errorf("a failed call after a restart: off = %v, want the rule still switched off", off)
+	}
+	if _, err := os.Stat(srv.taggerSetsFile()); err != nil {
+		t.Errorf("a failed call: %v, want the kept file left in place", err)
 	}
 	fail.Store(false)
 	older.Store(true)

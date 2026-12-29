@@ -288,14 +288,6 @@ func probeCandidates(database *db.DB, tree *BKTree, phash int64, distance int) (
 		}
 		return hits, nil
 	}
-	rows, err := database.Read.Query(
+	return db.QueryAll(database.Read, db.ScanRow(func(h *phashHit) []any { return []any{&h.id, &h.phash} }),
 		`SELECT id, phash FROM images WHERE phash IS NOT NULL AND hammingdist(phash, ?) <= ?`, phash, distance)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	return db.ScanAll(rows, func(r *sql.Rows) (phashHit, error) {
-		var h phashHit
-		return h, r.Scan(&h.id, &h.phash)
-	})
 }

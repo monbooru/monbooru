@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -263,6 +264,29 @@ func TestPreviewContribSendsAnEmptyTagListForNone(t *testing.T) {
 	}
 	if got := string(body["tags"]); got != "[]" {
 		t.Errorf(`"tags" = %s, want []`, got)
+	}
+}
+
+func TestTheContribPreviewCarriesAllOfMonloadersAnswer(t *testing.T) {
+	answer := loader.ContribPreviewResponse{
+		Provisional: true,
+		ToAdd:       []loader.ContribToAdd{{Tag: "a_b", PTR: "a b", Status: loader.PreviewNew}},
+		PTROnly:     []loader.ContribPTROnly{{Tag: "c", PTR: "c", Petitionable: true}},
+		Pull:        []string{"c"},
+	}
+	l := stubLink(t, func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(answer) })
+	got, err := l.previewContrib(t.Context(), "abc", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range reflect.TypeFor[loader.ContribPreviewResponse]().NumField() {
+		name := reflect.TypeFor[loader.ContribPreviewResponse]().Field(i).Name
+		if f := reflect.ValueOf(*got).FieldByName(name); !f.IsValid() || f.IsZero() {
+			t.Errorf("%s is empty in the preview", name)
+		}
+	}
+	if got.ToAdd[0].ContribToAdd != answer.ToAdd[0] || got.PTROnly[0].ContribPTROnly != answer.PTROnly[0] {
+		t.Errorf("preview = %+v, want the rows of %+v", got, answer)
 	}
 }
 

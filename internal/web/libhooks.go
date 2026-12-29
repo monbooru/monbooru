@@ -29,6 +29,7 @@ import (
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -171,21 +172,21 @@ func (s *Server) suggestOwn(key, valPrefix string) ([]webui.SuggestItem, bool) {
 		labels = slices.DeleteFunc(labels, func(l string) bool {
 			return slices.Contains(keys.Expansions[key], strings.ToLower(l))
 		})
-		return append(web.ExpansionRows(key, valPrefix), web.QuotedSDLabelRows(key, labels)...), true
+		return append(web.ExpansionRows(key, valPrefix), web.QuotedLabelRows(key, labels)...), true
 	case "source":
-		return append(web.ExpansionRows(key, valPrefix), web.QuotedSDLabelRows("source", s.querySourceLabels(valPrefix, 10))...), true
+		return append(web.ExpansionRows(key, valPrefix), web.QuotedLabelRows("source", s.querySourceLabels(valPrefix, 10))...), true
 	case "model":
-		return web.QuotedSDLabelRows("model", s.querySDStringField("model", "model_checkpoint", valPrefix, 10, false)), true
+		return web.QuotedLabelRows("model", s.querySDStringField("model", "model_checkpoint", valPrefix, 10, false)), true
 	case "comfyui":
-		return web.QuotedSDLabelRows("comfyui", s.queryComfyTerms(valPrefix, 10)), true
+		return web.QuotedLabelRows("comfyui", s.queryComfyTerms(valPrefix, 10)), true
 	case "sampler":
-		return web.QuotedSDLabelRows("sampler", s.querySDStringField("sampler", "sampler", valPrefix, 10, false)), true
+		return web.QuotedLabelRows("sampler", s.querySDStringField("sampler", "sampler", valPrefix, 10, false)), true
 	// Empty prefix lists nothing: a DISTINCT over prompts scans every row.
 	case "prompt":
 		if valPrefix == "" {
 			return nil, true
 		}
-		return web.QuotedSDLabelRows("prompt", s.querySDStringField("prompt", "prompt", valPrefix, 10, true)), true
+		return web.QuotedLabelRows("prompt", s.querySDStringField("prompt", "prompt", valPrefix, 10, true)), true
 	}
 	return nil, false
 }
@@ -312,7 +313,7 @@ func appFuncs() template.FuncMap {
 		"upgradable":     upgrade.Eligible,
 		"upgradeCompare": upgradeCompare,
 		"isPTRSite": func(site string) bool {
-			return strings.EqualFold(strings.TrimSpace(site), "ptr")
+			return strings.EqualFold(strings.TrimSpace(site), loader.SourcePTR)
 		},
 		"monloaderOffReason": monloaderOffReason,
 		"addedViaLabel":      addedViaLabel,

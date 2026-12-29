@@ -127,7 +127,7 @@ func (c *AdjacencyCache) acquireFanLocked(key string) bool {
 }
 
 // FanHeldOff reports whether key's last fan came back empty and it waits
-// to try again.
+// to try again; it exists for other packages' tests.
 func (c *AdjacencyCache) FanHeldOff(key string) bool {
 	if c == nil {
 		return false

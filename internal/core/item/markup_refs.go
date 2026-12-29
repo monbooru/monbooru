@@ -8,10 +8,7 @@ func ExistingImageIDs(database *db.DB, ids []int64) map[int64]bool {
 	if placeholders == "" {
 		return out
 	}
-	found, err := db.QueryIDs(database.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
-	if err != nil {
-		return out
-	}
+	found, _ := db.QueryIDs(database.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
 	for _, id := range found {
 		out[id] = true
 	}

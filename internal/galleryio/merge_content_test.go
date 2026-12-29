@@ -321,6 +321,65 @@ func TestMergeGallery_Zip_ADatabaseOverTheMediaCapMerges(t *testing.T) {
 	}
 }
 
+func TestImportZip_TakesOneDocumentOfSeveralAndNamesTheSource(t *testing.T) {
+	dir := t.TempDir()
+	pic := string(makeUniquePNG(t, 96))
+	document := func(name string, export func(files.Handle) *bytes.Buffer) string {
+		h := newGallery(t, dir, name)
+		img := writeImage(t, h, "pic.png", []byte(pic))
+		if err := h.TagSvc.AddTagToImage(img.ID, mustTag(t, h.TagSvc, "from_"+name, generalCategoryID(t, h)).ID, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		return export(h).String()
+	}
+	dbDoc := [2]string{"monbooru.db", document("db", func(h files.Handle) *bytes.Buffer { return mustExportDB(t, h) })}
+	jsonDoc := [2]string{"monbooru.json", document("json", func(h files.Handle) *bytes.Buffer { return mustExportJSON(t, h) })}
+	lightDoc := [2]string{"tags.json", document("light", func(h files.Handle) *bytes.Buffer {
+		var buf bytes.Buffer
+		if err := galleryio.ExportGalleryLightManifest(h, &buf); err != nil {
+			t.Fatal(err)
+		}
+		return &buf
+	})}
+	file := [2]string{"gallery/pic.png", pic}
+
+	for _, tc := range []struct {
+		tag, source string
+		entries     [][2]string
+	}{
+		{"from_db", "import", [][2]string{lightDoc, jsonDoc, dbDoc, file}},
+		{"from_json", "import", [][2]string{lightDoc, jsonDoc, file}},
+		{"from_light", "import", [][2]string{lightDoc, file}},
+		{"from_hydrus", "hydrus", [][2]string{{"pic.png", pic}, {"pic.png.txt", "from_hydrus\n"}}},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			upload := zipOf(t, tc.entries)
+			merged := newGallery(t, dir, "merged-"+tc.tag)
+			if _, err := mergeUpload(context.Background(), libGallery(merged), "zip", bytes.NewReader(upload)); err != nil {
+				t.Fatalf("MergeGallery: %v", err)
+			}
+			const fromTag = "image_tags it JOIN tags t ON t.id = it.tag_id WHERE t.name LIKE 'from_%'"
+			if n := countRows(t, merged.DB, fromTag); n != 1 {
+				t.Errorf("%d documents were merged, want 1", n)
+			}
+			if n := countRows(t, merged.DB, fromTag+" AND t.name = ? AND it.tagger_name = ?", tc.tag, tc.source); n != 1 {
+				t.Errorf("the merge did not land %s from %s", tc.tag, tc.source)
+			}
+
+			replaced := newGallery(t, dir, "replaced-"+tc.tag)
+			archive := filepath.Join(dir, tc.tag+".zip")
+			mustWriteFile(t, archive, upload, 0o644)
+			closeDB(t, replaced.DB)
+			if _, err := galleryio.ApplyImport("zip", archive, replaced.DBPath, replaced.ThumbnailsPath, replaced.Boundary(), testMaxFileSizeMB, noQuiesce); err != nil {
+				t.Fatalf("ApplyImport: %v", err)
+			}
+			if got := tagCategories(t, reopen(t, replaced.DBPath)); got[tc.tag] != "general" {
+				t.Errorf("the replace holds %v, want %s", got, tc.tag)
+			}
+		})
+	}
+}
+
 func TestMergeGallery_StopsWhenCancelled(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 	upload := zipOf(t, [][2]string{{"pic.png", string(makeUniquePNG(t, 95))}, {"pic.png.txt", "blue_sky\n"}})
@@ -347,9 +406,7 @@ func TestMergeGallery_Zip_StopsWhenTheDatabasesDiskIsFull(t *testing.T) {
 		name := fmt.Sprintf("pic%d.png", i)
 		entries = append(entries, [2]string{name, string(makeUniquePNG(t, uint8(i)))}, [2]string{name + ".txt", "blue_sky\n"})
 	}
-	if _, err := stock.DB.Write.Exec(`PRAGMA max_page_count = 1`); err != nil {
-		t.Fatal(err)
-	}
+	fillDatabase(t, stock)
 
 	res, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipOf(t, entries)))
 
@@ -358,6 +415,65 @@ func TestMergeGallery_Zip_StopsWhenTheDatabasesDiskIsFull(t *testing.T) {
 	}
 	if res.Skipped != 0 {
 		t.Errorf("result = %+v, want the merge stopped at the first record refused", res)
+	}
+}
+
+func fillDatabase(t *testing.T, h files.Handle) {
+	t.Helper()
+	if _, err := h.DB.Write.Exec(`PRAGMA max_page_count = 1`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMergeGallery_StopsWhenTaggingFillsTheDatabasesDisk(t *testing.T) {
+	const images = 200
+	src, _ := newGalleryPair(t)
+	for i := range images {
+		img := writeImage(t, src, fmt.Sprintf("a%d.png", i), makeUniquePNG(t, uint8(i)))
+		var ids []int64
+		for k := range 5 {
+			ids = append(ids, mustTag(t, src.TagSvc, fmt.Sprintf("tag_with_a_long_name_%d_%d", i, k), generalCategoryID(t, src)).ID)
+		}
+		if _, err := src.TagSvc.AddTagsToImageFromTaggerConf(img.ID, ids, nil, false, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var light bytes.Buffer
+	if err := galleryio.ExportGalleryLightManifest(src, &light); err != nil {
+		t.Fatal(err)
+	}
+	for name, upload := range map[string][]byte{"groups": mustExportJSON(t, src).Bytes(), "tokens": light.Bytes()} {
+		t.Run(name, func(t *testing.T) {
+			dst := newGallery(t, t.TempDir(), "dst")
+			for i := range images {
+				writeImage(t, dst, fmt.Sprintf("a%d.png", i), makeUniquePNG(t, uint8(i)))
+			}
+			fillDatabase(t, dst)
+
+			res, err := mergeUpload(context.Background(), libGallery(dst), "json", bytes.NewReader(upload))
+
+			if !errors.Is(err, galleryio.ErrDiskFull) {
+				t.Errorf("err = %v, want galleryio.ErrDiskFull", err)
+			}
+			if res.Tagged == images || res.Unchanged != 0 {
+				t.Errorf("result = %+v, want the merge stopped at the first image refused", res)
+			}
+		})
+	}
+}
+
+func TestMergeGallery_StopsWhenACategoryFillsTheDatabasesDisk(t *testing.T) {
+	src, dst := newGalleryPair(t)
+	for i := range 400 {
+		if _, err := src.TagSvc.CreateCategory(fmt.Sprintf("category_with_a_long_name_%d", i), "#123456"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := mustExportJSON(t, src)
+	fillDatabase(t, dst)
+
+	if _, err := mergeUpload(context.Background(), libGallery(dst), "json", doc); !errors.Is(err, galleryio.ErrDiskFull) {
+		t.Errorf("err = %v, want galleryio.ErrDiskFull", err)
 	}
 }
 

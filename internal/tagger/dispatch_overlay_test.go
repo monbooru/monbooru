@@ -5,18 +5,19 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monbooru/monwire/worker"
 )
 
-func readOverlayDoc(t *testing.T, dataPath, taggerName string) dispatchDoc {
+func readOverlayDoc(t *testing.T, dataPath, taggerName string) worker.DispatchFile {
 	t.Helper()
 	data, err := os.ReadFile(OverlayPath(dataPath, taggerName))
 	if err != nil {
 		t.Fatalf("read overlay: %v", err)
 	}
-	var doc dispatchDoc
+	var doc worker.DispatchFile
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatalf("parse overlay: %v", err)
 	}
@@ -44,11 +45,46 @@ func TestSaveDispatchOverlay_WritesSortedRules(t *testing.T) {
 		t.Fatalf("SaveDispatchOverlay: %v", err)
 	}
 	doc := readOverlayDoc(t, dataPath, "wd-swinv2")
-	if doc.Version != dispatchSchemaVersion {
-		t.Errorf("version = %d, want %d", doc.Version, dispatchSchemaVersion)
+	if doc.Version != worker.DispatchVersion {
+		t.Errorf("version = %d, want %d", doc.Version, worker.DispatchVersion)
 	}
 	if len(doc.Rules) != 2 || doc.Rules[0].Source != "aaa" || doc.Rules[1].Source != "zzz" {
 		t.Errorf("rules = %+v, want aaa then zzz", doc.Rules)
+	}
+	const want = `{
+  "version": 1,
+  "rules": [
+    {
+      "source": "aaa",
+      "category": ""
+    },
+    {
+      "source": "zzz",
+      "category": "meta"
+    }
+  ]
+}
+`
+	if data, _ := os.ReadFile(OverlayPath(dataPath, "wd-swinv2")); string(data) != want {
+		t.Errorf("the file holds\n%s\nwant\n%s", data, want)
+	}
+}
+
+func TestProfileExportWritesATaggerJSON(t *testing.T) {
+	useFakeWorker(t, wdModel())
+	data, _, ok := ProfileExport("wd-swinv2")
+	const want = `{
+  "version": 1,
+  "profile": {
+    "category_scheme": "wd14_numeric"
+  }
+}`
+	if !ok || string(data) != want {
+		t.Fatalf("got\n%s\nwant\n%s", data, want)
+	}
+	var doc worker.ProfileFile
+	if err := json.Unmarshal(data, &doc); err != nil || doc.Version != worker.ProfileVersion || !strings.Contains(string(doc.Profile), `"wd14_numeric"`) {
+		t.Errorf("read back %+v, %v", doc, err)
 	}
 }
 

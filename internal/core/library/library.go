@@ -24,7 +24,8 @@ import (
 // optional, as each part's own type says: ImageRow, Extension (nil keeps
 // nothing per gallery), the rest of Document, KeyWords and KeyOrder (the
 // core keys' words and the cheat sheet's order), Keys (the app's own),
-// AutoTagged (nil stamps nothing) and Relations.
+// AutoTagged (nil stamps nothing), OriginName (nil names no tag origin) and
+// Relations.
 type App struct {
 	DB         db.App
 	FileTypes  []item.FileType
@@ -36,6 +37,7 @@ type App struct {
 	KeyOrder   []string
 	Keys       []search.Key
 	AutoTagged func(tx *sql.Tx, imageID int64, stamp string) error
+	OriginName func(origin string) string
 	Relations  relations.App
 }
 
@@ -70,7 +72,7 @@ func Wire(a App) {
 	files.Wire(a.Medium)
 	gallery.Wire(a.Extension)
 	galleryio.Wire(a.Document)
-	tags.Wire(a.AutoTagged)
+	tags.Wire(a.AutoTagged, a.OriginName)
 	relations.Wire(a.Relations)
 	search.Wire(a.KeyWords, a.KeyOrder, a.Keys...)
 }

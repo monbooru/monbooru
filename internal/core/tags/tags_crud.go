@@ -182,6 +182,12 @@ func lookupTag(q db.RowQuerier, name string, categoryID int64) (*Tag, error) {
 
 const globalTagWhere = `(t.is_global = 1 OR EXISTS (SELECT 1 FROM tags g WHERE g.id = t.canonical_tag_id AND g.is_global = 1))`
 
+var tagTypeWhere = map[string]string{
+	"alias":    " AND t.is_alias = 1",
+	"tag":      " AND t.is_alias = 0 AND t.rejected = 0",
+	"rejected": " AND t.rejected = 1",
+}
+
 func tagFilterWhere(filter TagFilter) (string, []any) {
 	args := []any{}
 	where := "1=1"
@@ -219,14 +225,7 @@ func tagFilterWhere(filter TagFilter) (string, []any) {
 		where += " AND t.origin = ?"
 		args = append(args, filter.Origin)
 	}
-	switch filter.Type {
-	case "alias":
-		where += " AND t.is_alias = 1"
-	case "tag":
-		where += " AND t.is_alias = 0 AND t.rejected = 0"
-	case "rejected":
-		where += " AND t.rejected = 1"
-	}
+	where += tagTypeWhere[filter.Type]
 	if filter.UsedBy != "" {
 		// EXISTS stops at the first ledger row; the IN-subquery form
 		// materialises every row the source ever wrote instead.
@@ -341,12 +340,11 @@ func (s *Service) ListTags(filter TagFilter) ([]Tag, int, error) {
 
 	tagList, err := db.QueryAll(s.db.Read, func(rows *sql.Rows) (Tag, error) {
 		var t Tag
-		var isAlias int
 		var createdAt string
 		var lastUsed, foldedInto, canonName, canonCatName, canonCatColor sql.NullString
 		if err := rows.Scan(
 			&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.CategoryColor,
-			&t.UsageCount, &isAlias, &t.CanonicalTagID, &createdAt,
+			&t.UsageCount, &t.IsAlias, &t.CanonicalTagID, &createdAt,
 			&t.Origin, &lastUsed, &t.Rejected, &t.RejectedDrops, &t.Global, &t.StaleUsage, &foldedInto,
 			&canonName, &canonCatName, &canonCatColor,
 		); err != nil {
@@ -354,7 +352,6 @@ func (s *Service) ListTags(filter TagFilter) ([]Tag, int, error) {
 		}
 		t.FoldedInto = foldedInto.String
 		t.LastUsedAt, _ = time.Parse(time.RFC3339, lastUsed.String)
-		t.IsAlias = isAlias == 1
 		t.CanonicalName = canonName.String
 		t.CanonicalCategoryName = canonCatName.String
 		t.CanonicalCategoryColor = canonCatColor.String
@@ -388,19 +385,10 @@ type OriginCount struct {
 // typeFilter is the listing's Type, so a badge counts the rows its own
 // link shows.
 func (s *Service) OriginCounts(typeFilter string) ([]OriginCount, error) {
-	where := ""
-	switch typeFilter {
-	case "alias":
-		where = " AND is_alias = 1"
-	case "tag":
-		where = " AND is_alias = 0 AND rejected = 0"
-	case "rejected":
-		where = " AND rejected = 1"
-	}
 	return db.QueryAll(s.db.Read, db.ScanRow(func(oc *OriginCount) []any {
 		return []any{&oc.Label, &oc.Count}
 	}),
-		`SELECT origin, COUNT(*) FROM tags WHERE origin <> ''`+where+
+		`SELECT origin, COUNT(*) FROM tags t WHERE origin <> ''`+tagTypeWhere[typeFilter]+
 			` GROUP BY origin ORDER BY COUNT(*) DESC, origin ASC`,
 	)
 }
@@ -541,16 +529,14 @@ const tagSelect = `SELECT t.id, t.name, t.category_id, tc.name, tc.color, t.usag
 
 func scanTag(row interface{ Scan(...any) error }) (*Tag, error) {
 	var t Tag
-	var isAlias int
 	var createdAt string
 	var lastUsed sql.NullString
 	if err := row.Scan(
 		&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.CategoryColor,
-		&t.UsageCount, &isAlias, &t.CanonicalTagID, &createdAt, &t.Origin, &lastUsed, &t.Rejected, &t.RejectedDrops, &t.Global,
+		&t.UsageCount, &t.IsAlias, &t.CanonicalTagID, &createdAt, &t.Origin, &lastUsed, &t.Rejected, &t.RejectedDrops, &t.Global,
 	); err != nil {
 		return nil, err
 	}
-	t.IsAlias = isAlias == 1
 	t.CreatedAt, _ = time.Parse(time.RFC3339, createdAt)
 	t.LastUsedAt, _ = time.Parse(time.RFC3339, lastUsed.String)
 	return &t, nil
@@ -592,13 +578,11 @@ func (s *Service) AliasesForTagIDs(canonicalIDs []int64) (map[int64][]Tag, error
 		aliases, err := db.QueryAll(s.db.Read, func(rows *sql.Rows) (Tag, error) {
 			var t Tag
 			var canonicalID int64
-			var stale int64
 			err := rows.Scan(
 				&t.ID, &t.Name, &t.CategoryID, &t.CategoryName, &t.CategoryColor,
-				&canonicalID, &t.Origin, &stale,
+				&canonicalID, &t.Origin, &t.Stale,
 				&t.CanonicalName, &t.CanonicalCategoryName, &t.CanonicalCategoryColor,
 			)
-			t.Stale = stale == 1
 			t.IsAlias = true
 			t.CanonicalTagID = &canonicalID
 			return t, err

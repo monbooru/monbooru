@@ -385,7 +385,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 		if exists {
 			continue
 		}
-		if _, err := svc.CreateAliasFrom(normalized, catID, tagID, "ptr"); err != nil {
+		if _, err := svc.CreateAliasFrom(normalized, catID, tagID, loader.SourcePTR); err != nil {
 			logx.Warnf("ptr alias %q: %v", name, err)
 			continue
 		}
@@ -405,7 +405,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 			logx.Warnf("ptr implication %q: %v", name, err)
 			continue
 		}
-		implied, err := svc.GetOrCreateTagFrom(normalized, catID, "ptr")
+		implied, err := svc.GetOrCreateTagFrom(normalized, catID, loader.SourcePTR)
 		if err != nil {
 			logx.Warnf("ptr implication %q: %v", name, err)
 			continue
@@ -418,7 +418,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 		if !exists {
 			createdTags[implied.ID] = struct{}{}
 		}
-		isNew, err := svc.AddImplicationFrom(tagID, implied.ID, "ptr")
+		isNew, err := svc.AddImplicationFrom(tagID, implied.ID, loader.SourcePTR)
 		if err != nil {
 			logx.Warnf("ptr implication %q: %v", name, err)
 			continue
@@ -441,7 +441,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 			// The parent is not swept: its implications reach this tag's
 			// siblings (solo_futanari implies futanari) and would drag
 			// the cluster in.
-			parent, err := svc.GetOrCreateTagFrom(normalized, catID, "ptr")
+			parent, err := svc.GetOrCreateTagFrom(normalized, catID, loader.SourcePTR)
 			if err != nil {
 				logx.Warnf("ptr implied-by %q: %v", name, err)
 				continue
@@ -450,7 +450,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 				aliased++
 				continue
 			}
-			isNew, err := svc.AddImplicationFrom(parent.ID, tagID, "ptr")
+			isNew, err := svc.AddImplicationFrom(parent.ID, tagID, loader.SourcePTR)
 			if err != nil {
 				logx.Warnf("ptr implied-by %q: %v", name, err)
 				continue
@@ -532,12 +532,12 @@ func redirected(got *tags.Tag, name string, categoryID int64) bool {
 
 func syncPTRStaleness(svc *tags.Service, tagID int64, freshAliases map[tags.AliasKey]bool, freshImplied map[int64]bool) int {
 	retired := 0
-	n, err := svc.SyncAliasStaleness(tagID, "ptr", freshAliases)
+	n, err := svc.SyncAliasStaleness(tagID, loader.SourcePTR, freshAliases)
 	if err != nil {
 		logx.Warnf("ptr alias staleness for tag %d: %v", tagID, err)
 	}
 	retired += n
-	n, err = svc.SyncImplicationStaleness(tagID, "ptr", freshImplied)
+	n, err = svc.SyncImplicationStaleness(tagID, loader.SourcePTR, freshImplied)
 	if err != nil {
 		logx.Warnf("ptr implication staleness for tag %d: %v", tagID, err)
 	}

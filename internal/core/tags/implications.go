@@ -25,7 +25,6 @@ func scanImplication(withImpliedCols bool) func(*sql.Rows) (Implication, error) 
 	return func(rows *sql.Rows) (Implication, error) {
 		var im Implication
 		var created string
-		var stale int64
 		cols := []any{
 			&im.ParentID, &im.ImpliedID,
 			&im.ParentName, &im.ParentCategoryName, &im.ParentCategoryColor,
@@ -33,12 +32,11 @@ func scanImplication(withImpliedCols bool) func(*sql.Rows) (Implication, error) 
 		if withImpliedCols {
 			cols = append(cols, &im.ImpliedName, &im.ImpliedCategoryName, &im.ImpliedCategoryColor)
 		}
-		cols = append(cols, &created, &im.Origin, &stale)
+		cols = append(cols, &created, &im.Origin, &im.Stale)
 		if err := rows.Scan(cols...); err != nil {
 			return im, err
 		}
 		im.CreatedAt, _ = time.Parse(time.RFC3339, created)
-		im.Stale = stale == 1
 		return im, nil
 	}
 }

@@ -174,16 +174,6 @@ func (t *BKTree) Insert(id, phash int64) {
 	t.insertLocked(id, phash)
 }
 
-func (t *BKTree) Remove(id int64) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	phash, ok := t.idIndex[id]
-	if !ok {
-		return
-	}
-	t.removeIDLocked(id, phash)
-}
-
 // SearchWithinDistance reports false when no built tree answered: the
 // tree can be dropped after EnsureBuilt, so the caller must fall back
 // rather than read "no matches".

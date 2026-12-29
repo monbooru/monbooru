@@ -27,16 +27,7 @@ func mergeFromCompatArchive(ctx context.Context, cx *gallery.Gallery, files []*z
 	if err != nil {
 		return MergeResult{}, err
 	}
-	records := make([]mergeRecord, 0, len(result.Manifest.Images))
-	for _, m := range result.Manifest.Images {
-		records = append(records, mergeRecord{
-			SHA256:     m.SHA256,
-			Tags:       m.Tags,
-			SourcePath: m.Path,
-			zipEntry:   result.Files[m.Path],
-		})
-	}
-	return applyMergeRecords(ctx, cx, records, format, maxFileSizeMB, progress)
+	return mergeLightImages(ctx, cx, result.Manifest.Images, result.Files, format, maxFileSizeMB, progress)
 }
 
 func toLightManifest(m Manifest) LightManifest {

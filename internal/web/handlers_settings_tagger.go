@@ -482,7 +482,7 @@ func exportRuleLines(embedded, overlay []worker.Mapping) []exportLine {
 		b, _ := json.Marshal(e)
 		return "    " + string(b) + ","
 	}
-	lines := []exportLine{{Text: "{"}, {Text: `  "version": 1,`}, {Text: `  "rules": [`}}
+	lines := []exportLine{{Text: "{"}, {Text: fmt.Sprintf(`  "version": %d,`, worker.DispatchVersion)}, {Text: `  "rules": [`}}
 	var run []worker.Mapping
 	flushRun := func() {
 		if len(run) <= 5 {

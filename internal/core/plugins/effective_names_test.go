@@ -37,6 +37,21 @@ func TestAFolderCannotTakeANameMonbooruHolds(t *testing.T) {
 	}
 }
 
+func TestAHeldNameIsRefusedForItsOwnReason(t *testing.T) {
+	for name, want := range map[string]string{
+		"monloader":     "the name belongs to the companion",
+		"MonLoader":     "the name belongs to the companion",
+		"monworker":     `plugin name "monworker" is one of monbooru's own tag sources`,
+		"monworker:gpu": `plugin name "monworker:gpu" must match [A-Za-z0-9_-]{1,32}`,
+		"user":          `plugin name "user" is one of monbooru's own tag sources`,
+		"fine":          "",
+	} {
+		if got, refused := ReserveName(name); got != want || refused != (want != "") {
+			t.Errorf("%s: %q, refused %v, want %q", name, got, refused, want)
+		}
+	}
+}
+
 func TestOfTwoFoldersAlikeButForTheCaseOneIsRefused(t *testing.T) {
 	dir := folders(t, "command = \"x\"\n", "Quality", "quality")
 	if _, err := os.Stat(filepath.Join(dir, "QUALITY")); err == nil {

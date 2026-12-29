@@ -128,7 +128,7 @@ func TestAliasForms_KeysTheFoldedSpellingToo(t *testing.T) {
 	if !slices.Equal(byTag["character:miku"], []string{"character:hatsune_miku(v3)"}) {
 		t.Errorf("byTag = %v", byTag)
 	}
-	for _, form := range []string{"character:hatsune_miku(v3)", LegacyFold("character:hatsune_miku(v3)")} {
+	for _, form := range []string{"character:hatsune_miku(v3)", tagname.LegacyFold("character:hatsune_miku(v3)")} {
 		if byAlias[form] != "character:miku" {
 			t.Errorf("byAlias[%q] = %q, want character:miku", form, byAlias[form])
 		}

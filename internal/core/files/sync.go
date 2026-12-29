@@ -445,11 +445,7 @@ func ReadPlaceholder(h Handle, path string) (*int64, error) {
 	if err != nil {
 		return nil, err
 	}
-	sha, err := HashFile(path)
-	if err != nil {
-		return nil, err
-	}
-	sum, err := Md5File(path)
+	sha, sum, err := HashFileDigests(path)
 	if err != nil {
 		return nil, err
 	}
@@ -498,18 +494,14 @@ func reconcileExistingSHA(database *db.DB, bound *Boundary, fi syncFileInfo, row
 		return
 	}
 
-	respelled := respelling(galleryPath, row.canonicalPath, fi.path)
-	if k, knownAlias := known[fi.path]; knownAlias && k.sha256 == fi.sha256 {
-		if respelled || CanonicalGone(bound, row.canonicalPath) {
-			repointRow(database, galleryPath, fi, row, bySHA, result)
-		} else if row.isMissing == 1 {
-			reactivate(database, fi.sha256, row, bySHA, result)
-		}
+	if respelling(galleryPath, row.canonicalPath, fi.path) || CanonicalGone(bound, row.canonicalPath) {
+		repointRow(database, galleryPath, fi, row, bySHA, result)
 		return
 	}
-
-	if respelled || CanonicalGone(bound, row.canonicalPath) {
-		repointRow(database, galleryPath, fi, row, bySHA, result)
+	if k, knownAlias := known[fi.path]; knownAlias && k.sha256 == fi.sha256 {
+		if row.isMissing == 1 {
+			reactivate(database, fi.sha256, row, bySHA, result)
+		}
 		return
 	}
 	if _, wErr := database.Write.Exec(

@@ -359,7 +359,7 @@ func ExpansionRows(key, valPrefix string) []webui.SuggestItem {
 }
 
 // Quoted so a multi-word label stays one parser token.
-func QuotedSDLabelRows(key string, labels []string) []webui.SuggestItem {
+func QuotedLabelRows(key string, labels []string) []webui.SuggestItem {
 	rows := make([]webui.SuggestItem, 0, len(labels))
 	for _, lbl := range labels {
 		rows = append(rows, webui.SuggestItem{
@@ -385,12 +385,12 @@ func (s *Library[C]) systemSuggestLevel2(key, valPrefix string) []webui.SuggestI
 			return webui.SuggestItem{Name: "tagcount:" + cat.Name + "=", Color: cat.Color, Description: "number of " + cat.Name + " tags"}
 		})...)
 	case "collection":
-		return QuotedSDLabelRows("collection", s.queryCollectionLabels(valPrefix, 10))
+		return QuotedLabelRows("collection", s.queryCollectionLabels(valPrefix, 10))
 	case "name":
 		if valPrefix == "" {
 			return nil
 		}
-		return QuotedSDLabelRows("name", s.queryNameBasenames(valPrefix, 10))
+		return QuotedLabelRows("name", s.queryNameBasenames(valPrefix, 10))
 	}
 	if _, ok := keys.Expansions[key]; ok {
 		return ExpansionRows(key, valPrefix)

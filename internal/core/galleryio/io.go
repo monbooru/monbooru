@@ -1127,14 +1127,9 @@ func replaceFromArchive(srcPath, dbPath, thumbsPath string, b *files.Boundary, m
 		return 0, err
 	}
 
-	var innerFile *zip.File
-	var applyInner func(string, string, string, *files.Boundary, ReplaceRun) error
-	if innerDB != nil {
-		innerFile = innerDB
-		applyInner = replaceDBFromFile
-	} else {
-		innerFile = innerJSON
-		applyInner = replaceDBFromJSON
+	innerFile, applyInner := innerDB, replaceDBFromFile
+	if innerDB == nil {
+		innerFile, applyInner = innerJSON, replaceDBFromJSON
 	}
 	innerTmpPath, err := extractZipEntryToTemp(innerFile, filepath.Dir(dbPath))
 	if err != nil {

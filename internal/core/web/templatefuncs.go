@@ -118,10 +118,8 @@ func TemplateFuncs() template.FuncMap {
 				return "an unrecorded source"
 			case kinds[origin] == "user":
 				return "the user"
-			case kinds[origin] == "ptr" || strings.EqualFold(origin, "ptr"):
-				return "the Public Tag Repository"
 			default:
-				return origin
+				return cmp.Or(tags.OriginName(origin), origin)
 			}
 		},
 		"cancelTitle": cancelTitle,

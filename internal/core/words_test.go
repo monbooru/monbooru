@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-var pictureWords = regexp.MustCompile(`(?i)booru|phash|cbz|manga|comic|comfy|a1111|ffmpeg|video|mp4|webm|jpeg|jpg|png|webp|avif|jxl|gif|exif|pixel|picture|photo|hydrus|\bptr\b`)
+var pictureWords = regexp.MustCompile(`(?i)booru|monloader|monworker|monsender|phash|cbz|manga|comic|comfy|a1111|ffmpeg|video|mp4|webm|jpeg|jpg|png|webp|avif|jxl|gif|exif|pixel|picture|photo|hydrus|\bptr\b`)
 
 var modulePath = regexp.MustCompile(`"github\.com/monbooru/[^"]*"`)
 
@@ -38,12 +38,8 @@ var pictureWordsKept = map[string][]string{
 	},
 	"web/handlers_session.go": {`"phash": true,`, `detector := "phash"`},
 	"web/handlers_suggest.go": {`case "collection", "source", "name", "prompt", "model", "sampler", "comfyui":`},
-	"web/handlers_tags.go": {
-		`case "user", "ptr", "auto":`,
-		"// tag-relations-changed makes the tag page's PTR panel refetch its diff.",
-	},
-	"web/router.go":        {"var thumbnailNameRe = regexp.MustCompile(`^\\d+(?:_hover\\.webp|\\.jpg)$`)"},
-	"web/templatefuncs.go": {`case kinds[origin] == "ptr" || strings.EqualFold(origin, "ptr"):`},
+	"web/handlers_tags.go":    {"// tag-relations-changed makes the tag page's PTR panel refetch its diff."},
+	"web/router.go":           {"var thumbnailNameRe = regexp.MustCompile(`^\\d+(?:_hover\\.webp|\\.jpg)$`)"},
 	"web/templates/relations_image.html": {
 		`<ul class="manga-pages-grid">`,
 		`<li class="manga-page-cell">`,
@@ -77,7 +73,7 @@ var pictureWordsInTests = []string{
 	"search/cache_test.go", "search/counts_test.go", "search/search_test.go", "search/tagwalk_test.go", "search/wiring_test.go",
 	"tags/changes_test.go", "tags/forms_test.go", "tags/image_tag_sources_test.go", "tags/reject_test.go",
 	"tags/service_test.go", "tags/strip_test.go", "tags/sync_test.go", "tags/wiring_test.go",
-	"plugins/effective_names_test.go", "plugins/effective_test.go", "plugins/identity_test.go", "plugins/main_test.go", "plugins/slot_test.go",
+	"plugins/check_test.go", "plugins/effective_names_test.go", "plugins/effective_test.go", "plugins/env_test.go", "plugins/identity_test.go", "plugins/main_test.go", "plugins/slot_test.go",
 	"web/handlers_collection_generate_test.go", "web/handlers_gallery_test.go", "web/handlers_nametmpl_test.go",
 	"textapp/pages/pages_test.go",
 }

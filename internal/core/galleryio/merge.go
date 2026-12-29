@@ -471,7 +471,7 @@ func ingestLightManifestEntries(database *db.DB, b *corefiles.Boundary, thumbsPa
 				logx.Warnf("light import: record missing %q: %v", r.Path, err)
 				return nil
 			}
-			applyImportTagsToImage(database, tagSvc, imgID, r.Tags, generalID, source)
+			_, _ = applyImportTagsToImage(database, tagSvc, imgID, r.Tags, generalID, source)
 			return nil
 		}
 		if _, err := corefiles.DetectFileType(path); err != nil {
@@ -483,7 +483,7 @@ func ingestLightManifestEntries(database *db.DB, b *corefiles.Boundary, thumbsPa
 			logx.Warnf("light import: ingest %q: %v", r.Path, err)
 			return nil
 		}
-		applyImportTagsToImage(database, tagSvc, img.ID, r.Tags, generalID, source)
+		_, _ = applyImportTagsToImage(database, tagSvc, img.ID, r.Tags, generalID, source)
 		return nil
 	})
 }
@@ -673,6 +673,9 @@ func mergeFromSourceDB(ctx context.Context, cx *gallery.Gallery, src *db.DB, fil
 	if err := src.Read.QueryRow(`SELECT COUNT(*) > 0 FROM pragma_table_xinfo('image_tags') WHERE name = 'is_implied'`).Scan(&hasImplied); err != nil {
 		return MergeResult{}, fmt.Errorf("probe image_tags: %w", err)
 	}
+	if progress != nil {
+		progress(0, total)
+	}
 	if err := createMissingCategories(src, cx); err != nil {
 		return MergeResult{}, err
 	}
@@ -706,6 +709,9 @@ func createMissingCategories(src *db.DB, cx *gallery.Gallery) error {
 			continue
 		}
 		if _, err := cx.TagSvc.CreateCategory(name, color); err != nil {
+			if isDiskFull(err) {
+				return ErrDiskFull
+			}
 			logx.Warnf("merge: create category %q: %v", name, err)
 		}
 	}
@@ -739,11 +745,7 @@ func mergeFromLightJSON(ctx context.Context, cx *gallery.Gallery, tmpPath string
 	if err != nil {
 		return MergeResult{}, err
 	}
-	records := make([]mergeRecord, 0, len(mf.Images))
-	for _, img := range mf.Images {
-		records = append(records, mergeRecord{SHA256: img.SHA256, Tags: img.Tags})
-	}
-	return applyMergeRecords(ctx, cx, records, ImportSourceNative, maxFileSizeMB, progress)
+	return mergeLightImages(ctx, cx, mf.Images, nil, ImportSourceNative, maxFileSizeMB, progress)
 }
 
 func mergeFromZip(ctx context.Context, cx *gallery.Gallery, tmpPath string, maxFileSizeMB int, progress func(done, total int)) (MergeResult, error) {
@@ -767,24 +769,16 @@ func mergeFromZip(ctx context.Context, cx *gallery.Gallery, tmpPath string, maxF
 		if err != nil {
 			return MergeResult{}, err
 		}
-		records := make([]mergeRecord, 0, len(mf.Images))
-		for _, img := range mf.Images {
-			records = append(records, mergeRecord{SHA256: img.SHA256, Tags: img.Tags, SourcePath: img.Path, zipEntry: galleryFiles[img.Path]})
-		}
-		return applyMergeRecords(ctx, cx, records, ImportSourceNative, maxFileSizeMB, progress)
-	case innerDB != nil:
-		inner, err := extractZipEntryToTemp(innerDB, dataDir)
+		return mergeLightImages(ctx, cx, mf.Images, galleryFiles, ImportSourceNative, maxFileSizeMB, progress)
+	case innerDB != nil || innerJSON != nil:
+		inner, err := extractZipEntryToTemp(cmp.Or(innerDB, innerJSON), dataDir)
 		if err != nil {
 			return MergeResult{}, err
 		}
 		defer func() { _ = os.Remove(inner) }()
-		return mergeDBFile(ctx, cx, inner, "inner db invalid", galleryFiles, maxFileSizeMB, progress)
-	case innerJSON != nil:
-		inner, err := extractZipEntryToTemp(innerJSON, dataDir)
-		if err != nil {
-			return MergeResult{}, err
+		if innerDB != nil {
+			return mergeDBFile(ctx, cx, inner, "inner db invalid", galleryFiles, maxFileSizeMB, progress)
 		}
-		defer func() { _ = os.Remove(inner) }()
 		return mergeJSONFile(ctx, cx, inner, galleryFiles, maxFileSizeMB, progress)
 	}
 	if format := Detect(zr.File); format != "" {
@@ -793,13 +787,13 @@ func mergeFromZip(ctx context.Context, cx *gallery.Gallery, tmpPath string, maxF
 	return MergeResult{}, archiveMissing()
 }
 
-func applyMergeRecords(ctx context.Context, cx *gallery.Gallery, records []mergeRecord, source string, maxFileSizeMB int, progress func(done, total int)) (MergeResult, error) {
+func mergeLightImages(ctx context.Context, cx *gallery.Gallery, images []LightManifestImage, files map[string]*zip.File, source string, maxFileSizeMB int, progress func(done, total int)) (MergeResult, error) {
 	m := newMerger(ctx, cx, source, maxFileSizeMB)
-	for i, r := range records {
+	for i, img := range images {
 		if progress != nil {
-			progress(i, len(records))
+			progress(i, len(images))
 		}
-		if err := m.apply(r); err != nil {
+		if err := m.apply(mergeRecord{SHA256: img.SHA256, Tags: img.Tags, SourcePath: img.Path, zipEntry: files[img.Path]}); err != nil {
 			return m.res, err
 		}
 	}
@@ -841,8 +835,7 @@ func (m *merger) apply(r mergeRecord) error {
 	cx := m.cx
 	imgID, err := corefiles.ImageIDBySHA(cx.DB.Read, r.SHA256)
 	if err == nil {
-		m.tagMatched(imgID, r)
-		return nil
+		return m.tagMatched(imgID, r)
 	}
 	if err != sql.ErrNoRows {
 		logx.Warnf("merge: lookup sha %s: %v", r.SHA256, err)
@@ -877,50 +870,60 @@ func (m *merger) apply(r mergeRecord) error {
 	}
 	// A record without a sha finds its image only once extracted.
 	if landed.Duplicate {
-		m.tagMatched(landed.Image.ID, r)
-		return nil
+		return m.tagMatched(landed.Image.ID, r)
 	}
-	m.tag(landed.Image.ID, r)
 	m.res.Added++
+	_, err = m.tag(landed.Image.ID, r)
+	return err
+}
+
+func (m *merger) tagMatched(imageID int64, r mergeRecord) error {
+	gained, err := m.tag(imageID, r)
+	switch {
+	case err != nil:
+		return err
+	case gained:
+		m.res.Tagged++
+	default:
+		m.res.Unchanged++
+	}
 	return nil
 }
 
-func (m *merger) tagMatched(imageID int64, r mergeRecord) {
-	if m.tag(imageID, r) {
-		m.res.Tagged++
-	} else {
-		m.res.Unchanged++
-	}
-}
-
-func (m *merger) tag(imageID int64, r mergeRecord) (gained bool) {
+// tag returns only ErrDiskFull; any other error is logged.
+func (m *merger) tag(imageID int64, r mergeRecord) (gained bool, err error) {
 	if r.groups == nil {
-		return applyImportTagsToImage(m.cx.DB, m.cx.TagSvc, imageID, r.Tags, m.generalID, m.source)
-	}
-	gained, err := applyTransferTags(m.cx.DB, m.cx.TagSvc, imageID, r.groups, m.generalID)
-	if err != nil {
+		gained, err = applyImportTagsToImage(m.cx.DB, m.cx.TagSvc, imageID, r.Tags, m.generalID, m.source)
+	} else if gained, err = applyTransferTags(m.cx.DB, m.cx.TagSvc, imageID, r.groups, m.generalID); err != nil {
 		logx.Warnf("merge: %v", err)
 	}
-	return gained
+	if isDiskFull(err) {
+		return gained, ErrDiskFull
+	}
+	return gained, nil
 }
 
 // Merged tags go through the tag service so aliases resolve and usage
 // counts move. Tokens resolve before the insert transaction:
-// GetOrCreateTag needs the single write connection itself.
-func applyImportTagsToImage(database *db.DB, tagSvc *tags.Service, imageID int64, tokens []string, generalID int64, source string) (gained bool) {
+// GetOrCreateTag needs the single write connection itself. Every error is
+// logged here; the one returned is a full disk.
+func applyImportTagsToImage(database *db.DB, tagSvc *tags.Service, imageID int64, tokens []string, generalID int64, source string) (gained bool, full error) {
 	// Native keeps an unknown namespace verbatim so a round-trip is
 	// lossless; foreign imports drop it.
-	tagIDs, _ := resolveTokenTagIDsConf(database, tagSvc, tokens, nil, generalID, source != ImportSourceNative, source)
+	tagIDs, _, full := resolveTokenTagIDsConf(database, tagSvc, tokens, nil, generalID, source != ImportSourceNative, source)
 	added, err := tagSvc.AddTagsToImageFromTaggerConf(imageID, tagIDs, nil, false, source)
 	if err != nil {
 		logx.Warnf("import tags to image %d: %v", imageID, err)
+		if isDiskFull(err) {
+			full = err
+		}
 	}
-	return added > 0
+	return added > 0, full
 }
 
 // confs, when not nil, pairs with tokens; the returned slices stay
-// aligned as tokens drop out.
-func resolveTokenTagIDsConf(database *db.DB, tagSvc *tags.Service, tokens []string, confs []*float64, generalID int64, dropUnknownNamespace bool, origin string) ([]int64, []*float64) {
+// aligned as tokens drop out. full is the full disk a token met, if any did.
+func resolveTokenTagIDsConf(database *db.DB, tagSvc *tags.Service, tokens []string, confs []*float64, generalID int64, dropUnknownNamespace bool, origin string) (ids []int64, kept []*float64, full error) {
 	tagIDs := make([]int64, 0, len(tokens))
 	outConfs := make([]*float64, 0, len(tokens))
 	for i, token := range tokens {
@@ -935,6 +938,9 @@ func resolveTokenTagIDsConf(database *db.DB, tagSvc *tags.Service, tokens []stri
 		}
 		if err != nil {
 			logx.Warnf("import tag %q: %v", token, err)
+			if isDiskFull(err) {
+				full = err
+			}
 			continue
 		}
 		tagIDs = append(tagIDs, t.ID)
@@ -942,7 +948,7 @@ func resolveTokenTagIDsConf(database *db.DB, tagSvc *tags.Service, tokens []stri
 			outConfs = append(outConfs, confs[i])
 		}
 	}
-	return tagIDs, outConfs
+	return tagIDs, outConfs, full
 }
 
 // Returns the error: a move deletes the source only once the tags have landed.
@@ -950,9 +956,9 @@ func applyTransferTags(database *db.DB, tagSvc *tags.Service, imageID int64, gro
 	for _, g := range groups {
 		// An unlabelled group was a UI add on the source side, hence "user".
 		origin := cmp.Or(g.taggerName, "user")
-		tagIDs, confs := resolveTokenTagIDsConf(database, tagSvc, g.tokens, g.confs, generalID, false, origin)
+		tagIDs, confs, full := resolveTokenTagIDsConf(database, tagSvc, g.tokens, g.confs, generalID, false, origin)
 		added, err := tagSvc.AddTagsToImageFromTaggerConf(imageID, tagIDs, confs, g.isAuto, g.taggerName)
-		if err != nil {
+		if err := cmp.Or(full, err); err != nil {
 			return gained, fmt.Errorf("add tags to image %d: %w", imageID, err)
 		}
 		gained = gained || added > 0

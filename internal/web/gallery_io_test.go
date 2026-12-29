@@ -953,6 +953,37 @@ func TestExportHandler_ServesDBDownload(t *testing.T) {
 	}
 }
 
+func TestExportHandler_NamesAndTypesEachFormat(t *testing.T) {
+	srv := newMultiGalleryServer(t)
+	seedImportExportFixture(t, srv)
+	for _, tc := range []struct{ query, file, contentType, opens string }{
+		{"format=db", "stock.db", "application/vnd.sqlite3", "SQLite format 3"},
+		{"format=json", "stock.json", "application/json", `{"version":`},
+		{"format=light", "stock-light.json", "application/json", `{"version":`},
+		{"format=db&with_images=true", "stock.zip", "application/zip", "monbooru.db"},
+		{"format=json&with_images=true", "stock.zip", "application/zip", "monbooru.json"},
+		{"format=light&with_images=true", "stock-light.zip", "application/zip", "tags.json"},
+	} {
+		w := do(srv, "GET", "/settings/galleries/stock/export?"+tc.query)
+
+		mustCode(t, w, http.StatusOK)
+		if got := w.Header().Get("Content-Disposition"); got != `attachment; filename="`+tc.file+`"` {
+			t.Errorf("%s: Content-Disposition = %q, want %s", tc.query, got, tc.file)
+		}
+		if got := w.Header().Get("Content-Type"); got != tc.contentType {
+			t.Errorf("%s: Content-Type = %q, want %s", tc.query, got, tc.contentType)
+		}
+		opens := w.Body.String()
+		if zr, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len())); err == nil {
+			opens = zr.File[0].Name
+		}
+		if !strings.HasPrefix(opens, tc.opens) {
+			t.Errorf("%s: the download opens on %.40q, want %q", tc.query, opens, tc.opens)
+		}
+	}
+	mustCode(t, do(srv, "GET", "/settings/galleries/stock/export?format=xml&with_images=true"), http.StatusBadRequest)
+}
+
 func TestExportHandler_CutsOffAFailedExport(t *testing.T) {
 	srv := newTestServer(t)
 

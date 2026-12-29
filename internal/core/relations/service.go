@@ -492,7 +492,8 @@ func (s *Service) MergeDupGroups(groupIDs []int64, keepOriginalFrom int64) error
 }
 
 func (s *Service) mergeGroups(membersTbl, label string, groupIDs []int64, merge func(*sql.Tx, []int64) error) error {
-	groupIDs = dedupAndSortInt64(groupIDs)
+	slices.Sort(groupIDs)
+	groupIDs = slices.Compact(groupIDs)
 	if len(groupIDs) <= 1 {
 		return nil
 	}
@@ -505,14 +506,6 @@ func (s *Service) mergeGroups(membersTbl, label string, groupIDs []int64, merge 
 		}
 		return pruneQueueInGroupTx(tx, membersTbl, groupIDs[0])
 	})
-}
-
-func dedupAndSortInt64(ids []int64) []int64 {
-	if len(ids) == 0 {
-		return nil
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
 }
 
 // groupIDs must be deduplicated and ascending; the first survives.

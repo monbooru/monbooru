@@ -44,9 +44,7 @@ func CategoryIDsByName(q db.Querier) (map[string]int64, error) {
 func (s *Service) ListCategories() ([]TagCategory, error) {
 	return db.QueryAll(s.db.Read, func(rows *sql.Rows) (TagCategory, error) {
 		var c TagCategory
-		var isBuiltin int
-		err := rows.Scan(&c.ID, &c.Name, &c.Color, &isBuiltin, &c.Position)
-		c.IsBuiltin = isBuiltin == 1
+		err := rows.Scan(&c.ID, &c.Name, &c.Color, &c.IsBuiltin, &c.Position)
 		return c, err
 	}, `SELECT id, name, color, is_builtin, position FROM tag_categories ORDER BY position, id`)
 }
@@ -82,14 +80,12 @@ func (s *Service) ReorderCategories(ids []int64) error {
 
 func (s *Service) GetCategory(id int64) (TagCategory, error) {
 	var c TagCategory
-	var isBuiltin int
 	err := s.db.Read.QueryRow(
 		`SELECT id, name, color, is_builtin, position FROM tag_categories WHERE id = ?`, id,
-	).Scan(&c.ID, &c.Name, &c.Color, &isBuiltin, &c.Position)
+	).Scan(&c.ID, &c.Name, &c.Color, &c.IsBuiltin, &c.Position)
 	if err == sql.ErrNoRows {
 		return c, ErrCategoryNotFound
 	}
-	c.IsBuiltin = isBuiltin == 1
 	return c, err
 }
 

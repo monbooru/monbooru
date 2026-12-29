@@ -1479,7 +1479,7 @@ func TestTagDetailPage(t *testing.T) {
 	w := get(fmt.Sprintf("/tags/%d", parent.ID))
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
-	for _, want := range []string{"detail_parent", "danbooru", "Aliases pointing here", "detail_alias", "detail_child", "Recent images"} {
+	for _, want := range []string{"detail_parent", "danbooru", "Aliases pointing here", "detail_alias", "detail_child", "added by the Public Tag Repository", "Recent images"} {
 		wantIn(t, body, want)
 	}
 

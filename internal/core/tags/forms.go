@@ -256,7 +256,7 @@ func (s *Service) AliasForms(tagIDs []int64) (byTag map[string][]string, byAlias
 			canonical := tagname.Form(a.CanonicalCategoryName, a.CanonicalName)
 			byTag[canonical] = append(byTag[canonical], form)
 			byAlias[form] = canonical
-			byAlias[LegacyFold(form)] = canonical
+			byAlias[tagname.LegacyFold(form)] = canonical
 		}
 	}
 	return byTag, byAlias, nil

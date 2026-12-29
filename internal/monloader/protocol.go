@@ -308,24 +308,24 @@ func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int)
 
 type ContribPreviewToAdd struct {
 	loader.ContribToAdd
-	Color string `json:"-"`
+	Color string
 	// Sent is the spelling the row goes up under; Tag is the one the
 	// operator sees.
-	Sent string `json:"-"`
+	Sent string
 }
 
 func (t ContribPreviewToAdd) PTRDiffers() bool { return strings.ReplaceAll(t.Tag, "_", " ") != t.PTR }
 
 type ContribPreviewPTROnly struct {
 	loader.ContribPTROnly
-	Color string `json:"-"`
+	Color string
 }
 
 type ContribPreview struct {
-	Provisional bool                    `json:"provisional"`
-	ToAdd       []ContribPreviewToAdd   `json:"to_add"`
-	PTROnly     []ContribPreviewPTROnly `json:"ptr_only"`
-	Pull        []string                `json:"pull"`
+	Provisional bool
+	ToAdd       []ContribPreviewToAdd
+	PTROnly     []ContribPreviewPTROnly
+	Pull        []string
 }
 
 func (l *Link) previewContrib(ctx context.Context, sha256 string, tags, implied []string) (*ContribPreview, error) {
@@ -333,8 +333,19 @@ func (l *Link) previewContrib(ctx context.Context, sha256 string, tags, implied 
 	if tags == nil {
 		tags = []string{}
 	}
-	return postJSON[ContribPreview](l, ctx, "/api/v1/ptr/contrib/preview",
+	resp, err := postJSON[loader.ContribPreviewResponse](l, ctx, "/api/v1/ptr/contrib/preview",
 		loader.ContribPreviewRequest{SHA256: sha256, Tags: tags, Implied: implied})
+	if err != nil {
+		return nil, err
+	}
+	out := &ContribPreview{Provisional: resp.Provisional, Pull: resp.Pull}
+	for _, t := range resp.ToAdd {
+		out.ToAdd = append(out.ToAdd, ContribPreviewToAdd{ContribToAdd: t})
+	}
+	for _, t := range resp.PTROnly {
+		out.PTROnly = append(out.PTROnly, ContribPreviewPTROnly{ContribPTROnly: t})
+	}
+	return out, nil
 }
 
 func (l *Link) SendContrib(ctx context.Context, origin string, items []loader.ContribItem) (*loader.ContribResponse, error) {

@@ -101,20 +101,13 @@ func buildFolderTree(flat []folderCount) []FolderNode {
 		parent.children = append(parent.children, n)
 	}
 
-	var rollup func(p *pnode)
-	rollup = func(p *pnode) {
-		for _, c := range p.children {
-			rollup(c)
-			p.Count += c.Count
-		}
-	}
-	rollup(rootP)
-
 	var toValue func(p *pnode) FolderNode
 	toValue = func(p *pnode) FolderNode {
 		n := p.FolderNode
 		for _, c := range p.children {
-			n.Children = append(n.Children, toValue(c))
+			child := toValue(c)
+			n.Count += child.Count
+			n.Children = append(n.Children, child)
 		}
 		return n
 	}
