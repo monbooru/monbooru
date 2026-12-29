@@ -115,19 +115,28 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 	}
 	canContribute, contribHint := s.ml.ContribHint()
 	unattributed := s.ml.PTRUnattributed(r.Context(), s.TagSvc, id, preview)
+	held, canPull := petitionTags, len(petitionTags) > 0
+	if preview.Pull != nil {
+		canPull = len(preview.Pull) > 0
+	}
+	if len(preview.Pull) > 0 {
+		held = preview.Pull
+	}
 	s.RenderTemplate(w, "partials/ptr_contrib_panel.html", map[string]any{
 		"ImageID":           id,
 		"NewCount":          len(newTags),
 		"PetitionCount":     len(petitionTags),
 		"AllKnown":          hasKnown,
 		"NewTip":            strings.Join(newTags, "\n"),
-		"PetitionTip":       strings.Join(petitionTags, "\n"),
+		"HeldCount":         len(held),
+		"HeldTip":           strings.Join(held, "\n"),
 		"UnknownCount":      len(unknownTags),
 		"UnknownTip":        strings.Join(unknownTags, "\n"),
 		"UnattributedCount": len(unattributed),
 		"UnattributedTip":   strings.Join(unattributed, "\n"),
 		"CanContribute":     canContribute,
-		"CanPull":           len(petitionTags) > 0 || len(unattributed) > 0,
+		"CanPull":           canPull || len(unattributed) > 0,
+		"PickPull":          preview.Pull != nil,
 		"PTRReady":          s.ml.PTRReady(),
 		"ContribHint":       contribHint,
 		"Provisional":       preview.Provisional,

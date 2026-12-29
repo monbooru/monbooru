@@ -368,6 +368,13 @@
       },
       "type": "array"
      },
+     "pull": {
+      "description": "the tags a lookup of the hash would add to the submitted and implied ones, in monbooru form, after the tag rules and the drops; null while the index is still syncing",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
      "to_add": {
       "items": {
        "properties": {

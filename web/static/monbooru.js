@@ -1128,7 +1128,10 @@ function ptrContribRefresh(form) {
   var summary = form.querySelector('#ptr-contrib-summary');
   if (summary) summary.textContent = parts.length ? 'asks to ' + parts.join(' and ') + '.' : 'nothing selected yet.';
   var send = form.querySelector('#ptr-contrib-send');
-  if (send) send.disabled = (adds + pets) === 0;
+  if (!send) return;
+  var none = form.dataset.none || '';
+  send.disabled = (adds + pets) === 0 && !none;
+  if (form.dataset.verb === 'pull') send.textContent = parts[0] || none || 'pull tags';
 }
 
 document.body.addEventListener('change', function(e) {

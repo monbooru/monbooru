@@ -21,6 +21,7 @@ type stubContribMonloader struct {
 	previewReq string
 	sendBody   string
 	sendResp   string
+	lookupResp string
 }
 
 func newStubContribMonloader(t *testing.T) *stubContribMonloader {
@@ -50,6 +51,9 @@ func newStubContribMonloader(t *testing.T) *stubContribMonloader {
 		s.sendBody = string(b)
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte(s.sendResp))
+	})
+	mux.HandleFunc("/api/v1/ptr/lookup", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(s.lookupResp))
 	})
 	s.srv = httptest.NewServer(mux)
 	t.Cleanup(s.srv.Close)

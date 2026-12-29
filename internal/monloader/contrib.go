@@ -48,6 +48,9 @@ func (l *Link) ImageContribPreview(rctx context.Context, tagSvc func() *tags.Ser
 		}
 	}
 	foldAliasedPTRTags(preview, byAlias)
+	if preview.Pull != nil {
+		preview.Pull = pullAdds(tagSvc(), imageTags, preview.Pull)
+	}
 	return preview, nil
 }
 

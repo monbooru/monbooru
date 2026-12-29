@@ -130,6 +130,7 @@ var wantFreeRoutes = []string{
 	"DELETE " + web.PluginMountPrefix + "{name}/",
 	"GET /images/{id}/ptr-contrib-dialog",
 	"GET /images/{id}/ptr-contrib-panel",
+	"GET /images/{id}/ptr-pull-dialog",
 	"GET /internal/monloader-status",
 	"GET /tags/{id}/ptr-contrib-dialog",
 	"GET /tags/{id}/ptr-contrib-panel",
@@ -138,6 +139,7 @@ var wantFreeRoutes = []string{
 	"GET /tags/{id}/ptr-lookup-search",
 	"POST /images/{id}/lookup",
 	"POST /images/{id}/ptr-contrib",
+	"POST /images/{id}/ptr-pull",
 	"POST /images/{id}/replace",
 	"POST /images/{id}/sources/fetch",
 	"POST /internal/batch-download",
@@ -289,7 +291,7 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 func TestWritesFromAPageOfAnotherGalleryAreRefused(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	checkedFree := []string{
-		"POST /images/{id}/lookup", "POST /images/{id}/replace", "POST /images/{id}/sources/fetch",
+		"POST /images/{id}/lookup", "POST /images/{id}/ptr-pull", "POST /images/{id}/replace", "POST /images/{id}/sources/fetch",
 		"POST /internal/batch-download", "POST /internal/plugin/relay",
 	}
 	wildcard := regexp.MustCompile(`\{[^}]*\}`)

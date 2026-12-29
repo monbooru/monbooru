@@ -1,0 +1,44 @@
+{{define "partials/ptr_pull_dialog.html"}}
+{{$adds := len .Adds}}{{$held := len .Held}}
+<dialog id="ptr-contrib-dialog" class="ptr-contrib-dialog">
+  <form id="ptr-contrib-form" data-verb="pull" data-noun="tag"{{if .Held}} data-none="record the source"{{end}}
+        hx-post="/images/{{.ImageID}}/ptr-pull"
+        hx-target="#ptr-contrib-flash" hx-swap="innerHTML" hx-disabled-elt="#ptr-contrib-send">
+    <input type="hidden" name="sha256" value="{{.SHA256}}">
+    <header class="ptr-contrib-dialog-head">
+      <strong>pull from the Public Tag Repository</strong>
+      <span class="mono-small">image {{.ImageID}}</span>
+    </header>
+    <div class="ptr-hunk-wrap">
+      {{if .Adds}}
+      <div class="ptr-hunk-scroll">
+        <div class="ptr-hunk"><span>@@ pull &#183; <span class="ptr-live">{{$adds}}/{{$adds}}</span> @@</span>
+          <span class="ptr-hunk-tools">
+            <button type="button" class="btn-link-accent" data-bulk="all">[all]</button>
+            <button type="button" class="btn-link-accent" data-bulk="none">[none]</button>
+          </span>
+        </div>
+        {{range .Adds}}
+        <label class="ptr-row ptr-row-add">
+          <input type="checkbox" name="tag" value="{{.Tag}}" checked><span class="ptr-gut"></span><span class="ptr-mark"></span>{{template "ptr_contrib_name" (dict "Pairs" false "Row" .)}}{{if .Note}}<span class="ptr-note ptr-note-under">{{.Note}}</span>{{end}}
+        </label>
+        {{end}}
+      </div>
+      {{else}}<p class="field-hint">nothing to add to this image.</p>{{end}}
+      {{if .Held}}
+      <details class="ptr-fold"{{if not .Adds}} open{{end}}>
+        <summary>also records the PTR as a source for {{$held}} tag{{if gt $held 1}}s{{end}}</summary>
+        <div class="ptr-fold-scroll">
+          {{range .Held}}{{template "ptr_contrib_ctx_row" (dict "Pairs" false "Row" . "Note" "")}}{{end}}
+        </div>
+      </details>
+      {{end}}
+    </div>
+    <div id="ptr-contrib-flash"></div>
+    <div class="dialog-actions">
+      <button type="submit" id="ptr-contrib-send"{{if not (or .Adds .Held)}} disabled{{end}}>{{if .Adds}}pull {{$adds}} tag{{if gt $adds 1}}s{{end}}{{else if .Held}}record the source{{else}}pull tags{{end}}</button>
+      <button type="button" onclick="document.getElementById('ptr-contrib-dialog').close()">cancel</button>
+    </div>
+  </form>
+</dialog>
+{{end}}

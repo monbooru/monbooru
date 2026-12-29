@@ -302,6 +302,8 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("GET /images/{id}/ptr-contrib-panel", s.ptrContribPanel)
 	rt.Free("GET /images/{id}/ptr-contrib-dialog", s.ptrContribDialog)
 	rt.Free("POST /images/{id}/ptr-contrib", s.ptrContribSend)
+	rt.Free("GET /images/{id}/ptr-pull-dialog", s.ptrPullDialog)
+	rt.Free("POST /images/{id}/ptr-pull", s.ptrPullPost)
 	rt.Read("POST /internal/batch-lookup/count", s.batchLookupCount)
 	rt.Read("POST /images/{id}/scheduled-lookup", s.scheduledLookupPost)
 	rt.Read("POST /images/{id}/scheduled-lookup/reset", s.scheduledLookupResetPost)

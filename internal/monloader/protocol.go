@@ -325,6 +325,7 @@ type ContribPreview struct {
 	Provisional bool                    `json:"provisional"`
 	ToAdd       []ContribPreviewToAdd   `json:"to_add"`
 	PTROnly     []ContribPreviewPTROnly `json:"ptr_only"`
+	Pull        []string                `json:"pull"`
 }
 
 func (l *Link) previewContrib(ctx context.Context, sha256 string, tags, implied []string) (*ContribPreview, error) {
