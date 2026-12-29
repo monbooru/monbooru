@@ -95,6 +95,39 @@ func TestUndoLastSessionDecision_TakesTheNewMemberOutAndKeepsTheGroup(t *testing
 	}
 }
 
+func TestUndoLastSessionDecision_RequeuesThePairsWithTheGroupTheImageJoined(t *testing.T) {
+	for _, kind := range []string{"duplicate", "alternate"} {
+		t.Run(kind, func(t *testing.T) {
+			database, svc := setupTestDB(t)
+			c := insertImage(t, database, "undo_joined_c_"+kind, 300)
+			b := insertImage(t, database, "undo_joined_b_"+kind, 301)
+			a := insertImage(t, database, "undo_joined_a_"+kind, 400)
+			if err := svc.Add(kind, c, b); err != nil {
+				t.Fatalf("Add(%s, c, b): %v", kind, err)
+			}
+			insertQueuePairRow(t, database, a, b)
+			insertQueuePairRow(t, database, a, c)
+
+			if err := svc.SessionDecide(kind, a, b); err != nil {
+				t.Fatalf("SessionDecide: %v", err)
+			}
+			if n := countRows(t, database, "potential_relation_pairs"); n != 0 {
+				t.Fatalf("queue holds %d pairs after the join, want 0", n)
+			}
+
+			if _, _, ok, err := svc.UndoLastSessionDecision(); err != nil || !ok {
+				t.Fatalf("UndoLastSessionDecision: ok=%v err=%v", ok, err)
+			}
+			if n := queuedPairCount(t, database, min(a, c), max(a, c)); n != 1 {
+				t.Errorf("pair with the group's other member not re-queued after undo")
+			}
+			if n := queuedPairCount(t, database, min(a, b), max(a, b)); n != 1 {
+				t.Errorf("decision pair not re-queued after undo")
+			}
+		})
+	}
+}
+
 func TestUndoLastSessionDecision_PutsTheOriginalOfTheGroupBack(t *testing.T) {
 	database, svc := setupTestDB(t)
 	b := insertImage(t, database, "undo_orig_b", 500)
@@ -152,6 +185,38 @@ func TestUndoLastSessionDecision_UnskipsThePair(t *testing.T) {
 	}
 	if skipped.Valid {
 		t.Errorf("pair still skipped after undo")
+	}
+}
+
+func TestUndoLastSessionDecision_RequeuedPairIsHiddenAsItsCollectionsSayNow(t *testing.T) {
+	database, svc := setupTestDB(t)
+	p := insertImage(t, database, "undo_hidden_p", 1200)
+	a := insertImage(t, database, "undo_hidden_a", 1201)
+	q := insertImage(t, database, "undo_hidden_q", 1300)
+	b := insertImage(t, database, "undo_hidden_b", 1301)
+	if err := svc.AddDuplicateOf(p, a); err != nil {
+		t.Fatalf("AddDuplicateOf(p, a): %v", err)
+	}
+	if err := svc.AddDuplicateOf(q, b); err != nil {
+		t.Fatalf("AddDuplicateOf(q, b): %v", err)
+	}
+	addToCollection(t, database, "doujin", p, q)
+	insertQueuePairRow(t, database, p, q)
+	insertQueuePairRow(t, database, a, b)
+	if hiddenOf(t, database, p, q) != 1 {
+		t.Fatal("setup: the pair sharing a collection is not hidden")
+	}
+
+	if err := svc.SessionDecide("duplicate", a, b); err != nil {
+		t.Fatalf("SessionDecide: %v", err)
+	}
+	mustExec(t, database.Write, `DELETE FROM image_collections WHERE image_id = ?`, q)
+
+	if _, _, ok, err := svc.UndoLastSessionDecision(); err != nil || !ok {
+		t.Fatalf("UndoLastSessionDecision: ok=%v err=%v", ok, err)
+	}
+	if hiddenOf(t, database, p, q) != 0 {
+		t.Errorf("re-queued pair is hidden though its images no longer share a collection")
 	}
 }
 

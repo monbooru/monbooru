@@ -46,25 +46,21 @@ type undoPair struct {
 }
 
 type undoQueueRow struct {
-	a, b             int64
-	distance         int
-	created          string
-	skipped          sql.NullString
-	source           string
-	score            sql.NullFloat64
-	collectionHidden int
-	maxRatingRank    int
+	a, b     int64
+	distance int
+	created  string
+	skipped  sql.NullString
+	source   string
+	score    sql.NullFloat64
 }
 
-const undoQueueColumns = `a_image_id, b_image_id, distance, created_at, skipped_at,
-	source, score, collection_hidden, max_rating_rank`
+const undoQueueColumns = `a_image_id, b_image_id, distance, created_at, skipped_at, source, score`
 
 func scanUndoQueueRows(rows *sql.Rows, dst *[]undoQueueRow) error {
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var r undoQueueRow
-		if err := rows.Scan(&r.a, &r.b, &r.distance, &r.created, &r.skipped,
-			&r.source, &r.score, &r.collectionHidden, &r.maxRatingRank); err != nil {
+		if err := rows.Scan(&r.a, &r.b, &r.distance, &r.created, &r.skipped, &r.source, &r.score); err != nil {
 			return err
 		}
 		*dst = append(*dst, r)
@@ -215,11 +211,12 @@ func (s *Service) captureGroups(snap *undoSnapshot, membersTbl, groupTbl string,
 // captureGroupQueue keeps the queued pairs the merge is about to prune:
 // both sides end up in the same group, so the pair leaves the queue.
 func (s *Service) captureGroupQueue(snap *undoSnapshot, membersTbl string) error {
-	inGroup := `SELECT image_id FROM ` + membersTbl + `
+	inGroup := `SELECT ? UNION SELECT ? UNION SELECT image_id FROM ` + membersTbl + `
 		WHERE group_id IN (SELECT group_id FROM ` + membersTbl + ` WHERE image_id IN (?, ?))`
+	pair := []any{snap.a, snap.b, snap.a, snap.b}
 	rows, err := s.Db.Read.Query(`SELECT `+undoQueueColumns+` FROM potential_relation_pairs
 		WHERE a_image_id IN (`+inGroup+`) AND b_image_id IN (`+inGroup+`)`,
-		snap.a, snap.b, snap.a, snap.b)
+		slices.Concat(pair, pair)...)
 	if err != nil {
 		return err
 	}
@@ -332,8 +329,8 @@ func (s *Service) restoreUndo(snap *undoSnapshot) error {
 		for _, q := range snap.queue {
 			if _, err := tx.Exec(
 				`INSERT OR REPLACE INTO potential_relation_pairs (`+undoQueueColumns+`)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				q.a, q.b, q.distance, q.created, q.skipped, q.source, q.score, q.collectionHidden, q.maxRatingRank); err != nil {
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				q.a, q.b, q.distance, q.created, q.skipped, q.source, q.score); err != nil {
 				return err
 			}
 		}
