@@ -192,7 +192,7 @@ func loadBrowseCardsByKind(cx *gallery.Gallery, kind, sort string, limit, offset
 		sortVersionCards(trees, sort)
 		cards = append(cards, sliceWindow(trees, offset, limit)...)
 		for i := range cards {
-			cards[i].Graph = layOutDerivatives(cards[i].Members, sourcesOf)
+			cards[i].Graph = layOutDerivatives(cards[i].Members, sourcesOf, nil)
 		}
 		walkedTotal = total
 	case "not_related":
@@ -495,7 +495,9 @@ type derivGraph struct {
 	BandH int
 }
 
-func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph {
+// A hidden member keeps its row, so what is made from it does not read as a
+// source, but has no cell and no wire.
+func layOutDerivatives(members []int64, sourcesOf map[int64][]int64, hidden map[int64]bool) *derivGraph {
 	if len(members) == 0 {
 		return nil
 	}
@@ -523,6 +525,7 @@ func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph
 		}
 	}
 
+	members = slices.DeleteFunc(slices.Clone(members), func(id int64) bool { return hidden[id] })
 	byRow := map[int][]int64{}
 	depth := 0
 	for _, id := range members {
@@ -560,7 +563,7 @@ func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph
 	for _, id := range members {
 		for _, src := range sourcesOf[id] {
 			from, to := row[src], row[id]
-			if to <= from {
+			if to <= from || hidden[src] {
 				continue
 			}
 			x1, x2, span := centreX(src), centreX(id), to-from

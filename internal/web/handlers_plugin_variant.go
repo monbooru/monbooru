@@ -141,6 +141,9 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := io.Copy(w, v.Body); err != nil && r.Context().Err() == nil {
 			logx.Warnf("plugin %s: copy of image %d cut short: %v", plan.name, plan.image, s.Peers.MaskError(plan.name, err))
+			// The headers are out: a clean end would pass a cut copy off as
+			// whole.
+			panic(http.ErrAbortHandler)
 		}
 	}
 }

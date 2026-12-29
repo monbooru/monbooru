@@ -266,6 +266,7 @@ func (s *Server) tagRulesPanel(w http.ResponseWriter, r *http.Request) {
 	}
 	answers, state := s.tagRulesAnswers(r.Context(), tag, aliases)
 	pages := state == "live" && (namesSets(answers) || versionAtLeast(s.ml.Status().Version, 2, 0) || s.taggerSetsAnswered())
+	s.taggerSets(false)
 	s.Set.RLock()
 	defer s.Set.RUnlock()
 	if s.Active() != cx {

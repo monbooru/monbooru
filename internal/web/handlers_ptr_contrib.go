@@ -28,7 +28,7 @@ func ptrRefuse(w http.ResponseWriter, msg string, code int) {
 
 func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, *tags.Tag, bool) {
 	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
+	if !ok || s.PageGalleryStale(w, r, s.ActiveGallery()) {
 		return 0, nil, false
 	}
 	if !open() {
@@ -47,7 +47,7 @@ func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func(
 // missing row.
 func (s *Server) ptrImageTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, string, bool) {
 	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
+	if !ok || s.PageGalleryStale(w, r, s.ActiveGallery()) {
 		return 0, "", false
 	}
 	if !open() {
@@ -353,12 +353,8 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tagPtrContribSend(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.PathInt64(w, r, "id")
+	id, _, ok := s.ptrTagTarget(w, r, s.ml.ContribOpen, "contributions unavailable")
 	if !ok {
-		return
-	}
-	if !s.ml.ContribOpen() {
-		http.Error(w, "contributions unavailable", http.StatusConflict)
 		return
 	}
 	if err := r.ParseForm(); err != nil {

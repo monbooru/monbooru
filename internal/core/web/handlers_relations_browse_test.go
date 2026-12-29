@@ -4,7 +4,7 @@ import "testing"
 
 func TestLayOutDerivatives_ColumnCentres(t *testing.T) {
 
-	g := layOutDerivatives([]int64{1, 2, 3, 4}, map[int64][]int64{2: {1}, 3: {1}, 4: {1}})
+	g := layOutDerivatives([]int64{1, 2, 3, 4}, map[int64][]int64{2: {1}, 3: {1}, 4: {1}}, nil)
 	if g.Cols != 3 || g.Width != derivSpanX {
 		t.Fatalf("cols/width = %d/%d, want 3/%d", g.Cols, g.Width, derivSpanX)
 	}

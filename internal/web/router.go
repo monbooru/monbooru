@@ -316,7 +316,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 
 	rt.Read("POST /collections/generate-cbz", s.generateCollectionCBZ)
 
-	rt.Read("GET /settings", s.settingsHandler)
+	rt.Free("GET /settings", s.settingsHandler)
 	rt.Free("POST /settings/monloader", s.settingsMonloaderPost)
 	rt.Free("POST /settings/tagger", s.settingsTaggerPost)
 	rt.Free("POST /settings/tagger/jobs", s.settingsTaggerJobsPost)
@@ -354,7 +354,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("POST /settings/tagger/{name}/delete", s.settingsTaggerDeletePost)
 	rt.Read("GET /settings/tagger/{name}/config", s.settingsTaggerConfigGet)
 	rt.Free("POST /settings/tagger/{name}/config", s.settingsTaggerConfigPost)
-	rt.Read("GET /settings/tagger/{name}/labels", s.settingsTaggerLabelsGet)
+	rt.Free("GET /settings/tagger/{name}/labels", s.settingsTaggerLabelsGet)
 	rt.Read("POST /settings/tagger/{name}/mapping", s.settingsTaggerMappingPost)
 	rt.Read("POST /settings/tagger/{name}/import", s.settingsTaggerImportPost)
 	rt.Free("POST /settings/tagger/{name}/reset", s.settingsTaggerResetPost)
@@ -402,7 +402,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Unguarded("POST /api/v1/install/workers/{worker}/models/{model}/check", s.Answer.Note(s.installAuth(s.installModelCheck, nil)))
 	rt.Unguarded("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.Answer.Note(s.installAuth(s.installModelRemove, nil)))
 
-	// A table of its own so the API subtree takes the read mode. The
+	// A table of its own, whose routes take the gallery lock themselves. The
 	// methods are spelled out: a bare "/api/v1/" conflicts with "GET /".
 	apiRoutes := s.NewRoutes()
 	api.New(s.cfgSnapshot, s.Jobs, s.ApiResolver, Version).WithGalleryLock(func() func() {
@@ -411,17 +411,10 @@ func (s *Server) registerRoutes(rt routeTable) {
 	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.Done()).WithEventsRead(s.Peers.ReadEvents).WithClientReads(s.ClientReadsEvents).WithFavicon(func() string {
 		return s.Themes.FaviconURL(s.Themes.Active())
 	}).Mount(apiRoutes)
-	// The uploads take the gallery lock themselves, once their body is in.
-	rt.Mount("POST /api/v1/images", shell.ModeFree, apiRoutes, s.Answer.Note)
-	rt.Mount("POST /api/v1/images/{id}/file", shell.ModeFree, apiRoutes, s.Answer.Note)
-	// It waits for an event up to half a minute, and takes the lock at each
-	// look.
-	rt.Mount("GET /api/v1/events", shell.ModeFree, apiRoutes, s.Answer.Note)
-	rt.Mount("DELETE /api/v1/sources/{source}", shell.ModeFree, apiRoutes, s.Answer.Note)
 	// The exact pairing routes above answer ahead of this subtree, so
 	// they skip the answer's Note: none of them may move a peer.
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
-		rt.Mount(method+" /api/v1/", shell.ModeRead, apiRoutes, s.Answer.Note)
+		rt.Mount(method+" /api/v1/", shell.ModeFree, apiRoutes, s.Answer.Note)
 	}
 	// Read-only and keyed by its path, so no peer to note. Free: the layer
 	// takes the gallery lock itself.

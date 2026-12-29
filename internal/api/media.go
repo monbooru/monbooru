@@ -20,14 +20,12 @@ import (
 	"github.com/monbooru/monwire"
 )
 
-func (h *Handler) serveImageFile(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) imageFile(w http.ResponseWriter, r *http.Request) (string, bool) {
 	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
-		return
+		return "", false
 	}
-	if path, ok := fileOf(w, g, id); ok {
-		http.ServeFile(w, r, path)
-	}
+	return fileOf(w, g, id)
 }
 
 // The ...Of helpers set the headers and answer what they cannot serve, so
@@ -53,11 +51,7 @@ func fileAt(w http.ResponseWriter, canonPath, fileType string) bool {
 }
 
 func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
-	g, id, ok := h.GalleryAndID(w, r)
-	if !ok {
-		return
-	}
-	canonPath, fileType, ok := containedCanonical(w, g, id)
+	canonPath, fileType, ok := h.lockedCanonical(w, r)
 	if !ok || !canonicalOnDisk(w, canonPath) {
 		return
 	}
@@ -78,6 +72,17 @@ func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = os.Remove(frame) }()
 	http.ServeFile(w, r, frame)
+}
+
+func (h *Handler) lockedCanonical(w http.ResponseWriter, r *http.Request) (canonPath, fileType string, ok bool) {
+	if h.lock != nil {
+		defer h.lock()()
+	}
+	g, id, ok := h.GalleryAndID(w, r)
+	if !ok {
+		return "", "", false
+	}
+	return containedCanonical(w, g, id)
 }
 
 func containedCanonical(w http.ResponseWriter, g *gallery.Gallery, id int64) (canonPath, fileType string, ok bool) {
@@ -102,14 +107,12 @@ func canonicalOnDisk(w http.ResponseWriter, canonPath string) bool {
 	return true
 }
 
-func (h *Handler) serveThumbnail(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) thumbnail(w http.ResponseWriter, r *http.Request) (string, bool) {
 	g, id, ok := h.galleryAndExistingID(w, r)
 	if !ok {
-		return
+		return "", false
 	}
-	if path, ok := thumbnailOf(w, g, id); ok {
-		http.ServeFile(w, r, path)
-	}
+	return thumbnailOf(w, g, id)
 }
 
 func thumbnailOf(w http.ResponseWriter, g *gallery.Gallery, id int64) (string, bool) {
@@ -121,40 +124,33 @@ func thumbnailOf(w http.ResponseWriter, g *gallery.Gallery, id int64) (string, b
 	return thumbPath, true
 }
 
-func (h *Handler) serveMangaPage(w http.ResponseWriter, r *http.Request) {
-	h.serveMangaPagePath(w, r, picture.EnsureMangaPage)
-}
-
-func (h *Handler) serveMangaPageThumb(w http.ResponseWriter, r *http.Request) {
-	h.serveMangaPagePath(w, r, picture.EnsureMangaPageThumb)
-}
-
-func (h *Handler) serveMangaPagePath(
-	w http.ResponseWriter, r *http.Request,
+func (h *Handler) mangaPage(
 	ensure func(thumbnailsPath, canonPath string, imageID int64, n int) (string, error),
-) {
-	g, id, ok := h.GalleryAndID(w, r)
-	if !ok {
-		return
+) func(http.ResponseWriter, *http.Request) (string, bool) {
+	return func(w http.ResponseWriter, r *http.Request) (string, bool) {
+		g, id, ok := h.GalleryAndID(w, r)
+		if !ok {
+			return "", false
+		}
+		n, err := strconv.Atoi(r.PathValue("n"))
+		if err != nil || n < 1 {
+			httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "invalid page number")
+			return "", false
+		}
+		canonPath, fileType, ok := containedCanonical(w, g, id)
+		if !ok {
+			return "", false
+		}
+		if fileType != models.FileTypeCBZ {
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image is not a manga archive")
+			return "", false
+		}
+		page, err := ensure(g.ThumbnailsPath, canonPath, id, n)
+		if err != nil {
+			logx.Warnf("api: page %d of image %d: %v", n, id, err)
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "page not found")
+			return "", false
+		}
+		return page, true
 	}
-	n, err := strconv.Atoi(r.PathValue("n"))
-	if err != nil || n < 1 {
-		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "invalid page number")
-		return
-	}
-	canonPath, fileType, ok := containedCanonical(w, g, id)
-	if !ok {
-		return
-	}
-	if fileType != models.FileTypeCBZ {
-		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image is not a manga archive")
-		return
-	}
-	page, err := ensure(g.ThumbnailsPath, canonPath, id, n)
-	if err != nil {
-		logx.Warnf("api: page %d of image %d: %v", n, id, err)
-		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "page not found")
-		return
-	}
-	http.ServeFile(w, r, page)
 }

@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"image"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,13 +20,16 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 
+	"github.com/monbooru/monbooru/internal/core/api"
 	"github.com/monbooru/monwire/loader"
 )
 
 var metaEndpoints = []string{"GET /docs", "GET /openapi.json", "OPTIONS /"}
 
-func TestOpenAPIDeclaresEveryMountedRoute(t *testing.T) {
+func mountedRoutes(t *testing.T) []string {
+	t.Helper()
 	var src []byte
 	for _, name := range []string{"api.go", "../core/api/library.go"} {
 		b, err := os.ReadFile(name)
@@ -34,11 +38,85 @@ func TestOpenAPIDeclaresEveryMountedRoute(t *testing.T) {
 		}
 		src = append(src, b...)
 	}
-	mounted := regexp.MustCompile(`rt\.(?:API|Unguarded)\("((?:GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD) /api/v1[^"]*)"`).
-		FindAllStringSubmatch(string(src), -1)
-	if len(mounted) < 30 {
+	var mounted []string
+	for _, m := range regexp.MustCompile(`(?:rt|free)\.(?:API|Unguarded)\("((?:GET|POST|PATCH|PUT|DELETE|OPTIONS|HEAD) /api/v1[^"]*)"`).
+		FindAllStringSubmatch(string(src), -1) {
+		mounted = append(mounted, m[1])
+	}
+	if len(mounted) < 60 {
 		t.Fatalf("found %d registrations; the pattern stopped matching Mount", len(mounted))
 	}
+	return mounted
+}
+
+func TestRoutesOverAGalleryTakeItsLockForTheirWork(t *testing.T) {
+	env := newTestEnv(t)
+	id := env.createTestImage(t, "a.png", 10, 10)
+	var held, taken bool
+	env.handler.WithGalleryLock(func() func() {
+		held, taken = true, true
+		return func() { held = false }
+	})
+	noGallery := []string{
+		"GET /api/v1/openapi.json", "GET /api/v1/docs", "OPTIONS /api/v1/", "GET /api/v1/",
+
+		"DELETE /api/v1/sources/{source}",
+	}
+	for _, route := range mountedRoutes(t) {
+		method, path, _ := strings.Cut(route, " ")
+		path = strings.NewReplacer("{id}", strconv.FormatInt(id, 10), "{n}", "1").Replace(path)
+		path = regexp.MustCompile(`\{[^}]*\}`).ReplaceAllString(path, "1")
+		taken = false
+		body := &lockedBody{held: &held}
+		env.mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path+"?gallery=default", body))
+		if want := !slices.Contains(noGallery, route); taken != want {
+			t.Errorf("%s: took the lock = %v, want %v", route, taken, want)
+		}
+		if body.readUnder {
+			t.Errorf("%s read its body under the lock", route)
+		}
+		if held {
+			t.Errorf("%s never let the lock go", route)
+		}
+	}
+}
+
+type lockedBody struct {
+	held      *bool
+	sent      bool
+	readUnder bool
+}
+
+func (b *lockedBody) Read(p []byte) (int, error) {
+	if b.sent {
+		return 0, io.EOF
+	}
+	b.sent, b.readUnder = true, *b.held
+	return copy(p, "{}"), nil
+}
+
+func TestABodyReadAheadIsRefusedAsBefore(t *testing.T) {
+	env := newTestEnv(t)
+	big := `{"tags":["` + strings.Repeat("a", api.MaxJSONBody) + `"]}`
+	for _, tc := range []struct {
+		body io.Reader
+		code int
+		want string
+	}{
+		{strings.NewReader(big), http.StatusRequestEntityTooLarge, "JSON body exceeds 16 MiB"},
+		{io.MultiReader(strings.NewReader(`{"tags":`), iotest.ErrReader(io.ErrUnexpectedEOF)), http.StatusBadRequest, "invalid JSON body"},
+		{strings.NewReader(""), http.StatusBadRequest, "invalid JSON body"},
+	} {
+		id := env.createTestImage(t, "b.png", 12, 12)
+		w := httptest.NewRecorder()
+		env.mux.ServeHTTP(w, httptest.NewRequest("POST", fmt.Sprintf("/api/v1/images/%d/tags", id), tc.body))
+		wantCode(t, w, tc.code)
+		wantIn(t, w.Body.String(), tc.want)
+	}
+}
+
+func TestOpenAPIDeclaresEveryMountedRoute(t *testing.T) {
+	mounted := mountedRoutes(t)
 
 	var doc map[string]any
 	b, err := json.Marshal(buildSpec("v0.0.0"))
@@ -60,8 +138,7 @@ func TestOpenAPIDeclaresEveryMountedRoute(t *testing.T) {
 		}
 	}
 
-	for _, m := range mounted {
-		route := strings.TrimPrefix(m[1], "")
+	for _, route := range mounted {
 		verb, path, _ := strings.Cut(route, " ")
 		path = strings.TrimPrefix(path, "/api/v1")
 		if path == "" {

@@ -63,17 +63,24 @@ type settingsData struct {
 	DataFree           int64
 }
 
+// The workers and monloader are asked before the gallery lock is taken, and
+// what they answered serves the page.
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
+	// The install dialog says to reload this page once the files are in.
+	glance, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	tagger.CurrentPool().Glance(glance)
+	cancel()
+	s.monloaderHasRegistry()
+	s.ReadLock(s.renderSettings)(w, r)
+}
+
+func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request) {
 	// The page carries the Plugins section, whose table lists what the
 	// notice announces.
 	s.Answer.Window.MarkSeen()
 	base := s.Base(r, "settings", "Settings - "+s.AppName())
 	panel := s.PairViewData()
 	panel.Notice = nil
-	// The install dialog says to reload this page once the files are in.
-	glance, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	tagger.CurrentPool().Glance(glance)
-	cancel()
 	catalog := tagger.LoadCatalog()
 	s.reconcileTaggers()
 	cfg := s.cfgSnapshot()

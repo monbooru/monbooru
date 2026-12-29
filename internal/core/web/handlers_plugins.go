@@ -432,25 +432,14 @@ func (s *Library[C]) PluginStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	p, ok := s.Effective(name)
-	if ok && p.Contract2() || s.OwnsToken(name) {
-		err := s.DisablePlugin(name)
-		logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
-		s.pluginSettled(w, r, name, "disabled", "is stopped, but that could not be saved", err)
-		return
-	}
 	var err error
-	if ok && p.Installed {
-		err = s.SetPluginEnabled(name, false)
+	if p, ok := s.Effective(name); ok && p.Installed || s.OwnsToken(name) {
+		err = s.DisablePlugin(name)
+	} else {
+		s.Peers.Halt(name)
 	}
-	s.Peers.Halt(name)
 	logx.Infof("plugins: stopped %s from %s", name, session.ClientIP(r))
-	s.RenderPluginRows(w, r, false)
-	if err != nil {
-		shell.WriteActionFlash(w, "err", name+" is stopped, but that could not be saved: "+err.Error()+".")
-		return
-	}
-	shell.WriteActionFlash(w, "ok", name+" disabled.")
+	s.pluginSettled(w, r, name, "disabled", "is stopped, but that could not be saved", err)
 }
 
 func (s *Library[C]) SetPluginEnabled(name string, enabled bool) error {

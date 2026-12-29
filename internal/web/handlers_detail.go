@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/monbooru/monbooru/internal/config"
 	corecollections "github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/item"
@@ -549,7 +550,8 @@ func (s *Server) relatedImagesHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// A file over the ingest cap is left to the backfill: too big to hash per view.
+// A file over the ingest cap, or over the default one where none is set, is
+// left to the backfill: too big to hash per view.
 func (s *Server) md5CellGet(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.PathInt64(w, r, "id")
 	if !ok {
@@ -560,13 +562,15 @@ func (s *Server) md5CellGet(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if maxMB := s.MaxFileSizeMB(); maxMB > 0 {
-		var size int64
-		if err := cx.DB.Read.QueryRow(`SELECT file_size FROM images WHERE id = ?`, id).Scan(&size); err == nil &&
-			size > int64(maxMB)*1024*1024 {
-			s.RenderTemplate(w, "partials/md5_cell.html", map[string]any{"Deferred": true})
-			return
-		}
+	maxMB := s.MaxFileSizeMB()
+	if maxMB <= 0 {
+		maxMB = config.Default().Gallery.MaxFileSizeMB
+	}
+	var size int64
+	if err := cx.DB.Read.QueryRow(`SELECT file_size FROM images WHERE id = ?`, id).Scan(&size); err == nil &&
+		size > int64(maxMB)*1024*1024 {
+		s.RenderTemplate(w, "partials/md5_cell.html", map[string]any{"Deferred": true})
+		return
 	}
 	sum, err := cx.StoreMD5(r.Context(), id)
 	if err != nil {

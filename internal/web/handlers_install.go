@@ -262,16 +262,12 @@ func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled m
 	return out
 }
 
-func themeRefusal(format string, args ...any) error {
-	return fmt.Errorf(format, args...)
-}
-
 func tarError(err error, why string) error {
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		return err
 	}
-	return themeRefusal("%s", why)
+	return errors.New(why)
 }
 
 func readThemeTar(body io.Reader) (map[string][]byte, error) {
@@ -291,27 +287,27 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 		}
 		switch {
 		case h.Typeflag != tar.TypeReg:
-			return nil, themeRefusal("%s is not a plain file", h.Name)
+			return nil, fmt.Errorf("%s is not a plain file", h.Name)
 		case !slices.Contains(theme.Files(), name):
-			return nil, themeRefusal("%s is not a file a theme holds", h.Name)
+			return nil, fmt.Errorf("%s is not a file a theme holds", h.Name)
 		case files[name] != nil:
-			return nil, themeRefusal("%s is there twice", name)
+			return nil, fmt.Errorf("%s is there twice", name)
 		}
 		data, err := io.ReadAll(io.LimitReader(tr, maxThemeTar+1))
 		if err != nil {
 			return nil, tarError(err, "the tar is cut")
 		}
 		if strings.HasSuffix(name, ".png") && !bytes.HasPrefix(data, pngMagic) {
-			return nil, themeRefusal("%s is not a PNG", name)
+			return nil, fmt.Errorf("%s is not a PNG", name)
 		}
 		files[name] = data
 	}
 	css, ok := files["theme.css"]
 	if !ok {
-		return nil, themeRefusal("the folder has no theme.css")
+		return nil, fmt.Errorf("the folder has no theme.css")
 	}
 	if err := theme.Check(string(css), registry.ThemeApps); err != nil {
-		return nil, themeRefusal("theme.css: %v", err)
+		return nil, fmt.Errorf("theme.css: %v", err)
 	}
 	return files, nil
 }
@@ -447,11 +443,12 @@ func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool
 // too.
 func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
 	pool := tagger.CurrentPool()
-	i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == name })
+	workers := pool.Workers()
+	i := slices.IndexFunc(workers, func(v tagger.WorkerView) bool { return v.Name == name })
 	if i < 0 {
 		return nil, tagger.WorkerView{}, worker.CatalogEntry{}, &refusal{http.StatusNotFound, "unknown_worker", fmt.Sprintf("no worker %q", name)}
 	}
-	wv := pool.Workers()[i]
+	wv := workers[i]
 	catalog := pool.WorkerCatalog(name)
 	j := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == model })
 	inModels := slices.ContainsFunc(slices.Concat(wv.Models, wv.Others), func(m worker.Model) bool { return m.Name == model })

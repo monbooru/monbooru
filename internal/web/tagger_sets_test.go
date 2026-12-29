@@ -307,3 +307,61 @@ func TestAGroupSwitchedOffInMonloaderLeavesYourRuleOut(t *testing.T) {
 	wantNotIn(t, body, "yours is off")
 	wantIn(t, body, "general:coat")
 }
+
+func TestPagesAskTheirPeerOutsideTheGalleryLock(t *testing.T) {
+	entered, release := make(chan struct{}, 8), make(chan struct{})
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/health":
+			_, _ = w.Write([]byte(`{"version":"v1.9.0"}`))
+		case "/api/v1/rules/taggers":
+			entered <- struct{}{}
+			<-release
+			_, _ = w.Write([]byte(`{"rules":[]}`))
+		case "/api/v1/rules":
+			_, _ = w.Write([]byte(`{"results":[{"tag":"monochrome","category":"general","sites":[{"site":"danbooru","rule_set":"example"}]}]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(stub.Close)
+	srv, _ := newModelServer(t)
+	fake := taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	pairPeer(srv, "monloader")
+	srv.cfg.Monloader.APIURL = stub.URL
+	srv.cfg.Monloader.APIToken = "tok"
+	srv.ml.Cache.Expire()
+	srv.monloaderStatusHandler(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monloader-status", nil))
+	cx := srv.Active()
+	tag := mustTag(t, cx.TagSvc, "monochrome", cx.GeneralCategoryID)
+
+	ask := func(path string, waiting func(), answer func()) {
+		t.Helper()
+		done := make(chan int)
+		go func() { done <- do(srv, "GET", path, hxRules).Code }()
+		waiting()
+		if srv.Set.TryLock() {
+			srv.Set.Unlock()
+		} else {
+			t.Errorf("%s holds the gallery lock while a peer answers", path)
+		}
+		answer()
+		if code := <-done; code != http.StatusOK {
+			t.Errorf("%s = %d", path, code)
+		}
+	}
+	for _, path := range []string{"/settings", "/settings/tagger/wd-swinv2/labels", fmt.Sprintf("/tags/%d/rules", tag.ID)} {
+		srv.tsets.mu.Lock()
+		srv.tsets.at = time.Time{}
+		srv.tsets.mu.Unlock()
+		ask(path, func() {
+			select {
+			case <-entered:
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s never asked monloader", path)
+			}
+		}, func() { release <- struct{}{} })
+	}
+	fake.Fake().Mu.Lock()
+	ask("/settings", func() { time.Sleep(300 * time.Millisecond) }, fake.Fake().Mu.Unlock)
+}

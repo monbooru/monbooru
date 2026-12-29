@@ -32,13 +32,8 @@ func signingKey() ed25519.PublicKey {
 func (s *Server) turnOffWithdrawn() {
 	for _, p := range s.EffectivePlugins() {
 		if p.Installed && p.Enabled && s.signed.Withdraws("plugins", p.Name) {
-			if p.Contract2() {
-				if err := s.DisablePlugin(p.Name); err != nil {
-					logx.Errorf("plugins: persist enabled=false for %s: %v", p.Name, err)
-				}
-			} else {
-				_ = s.SetPluginEnabled(p.Name, false)
-				s.Peers.Halt(p.Name)
+			if err := s.DisablePlugin(p.Name); err != nil {
+				logx.Errorf("plugins: persist enabled=false for %s: %v", p.Name, err)
 			}
 			logx.Infof("install: turned off plugin %s, withdrawn by the registry", p.Name)
 		}

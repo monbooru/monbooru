@@ -174,6 +174,38 @@ func TestContribSendShaMismatchRefused(t *testing.T) {
 	}
 }
 
+func TestPTRRoutesRefuseAPageOfAnotherGallery(t *testing.T) {
+	stub := newStubContribMonloader(t)
+	srv := contribImageServer(t, stub)
+	img, tag := "/images/1", fmt.Sprintf("/tags/%d", seedContribTag(t, srv))
+	hx, another := [2]string{"HX-Request", "true"}, [2]string{"X-Monbooru-Gallery", "another"}
+	for _, path := range []string{
+		img + "/ptr-contrib-panel", img + "/ptr-contrib-dialog", img + "/ptr-pull-dialog",
+		tag + "/ptr-contrib-panel", tag + "/ptr-contrib-dialog", tag + "/ptr-pull-dialog",
+		tag + "/ptr-lookup-dialog", tag + "/ptr-lookup-preview?as=hat", tag + "/ptr-lookup-search",
+	} {
+		w := do(srv, "GET", path, hx, another)
+		if w.Code != http.StatusConflict || w.Header().Get("X-Monbooru-Gallery") != "default" {
+			t.Errorf("GET %s from a page of another gallery = %d %q", path, w.Code, w.Body.String())
+		}
+	}
+	for path, form := range map[string]url.Values{
+		img + "/ptr-contrib": {"add": {"blonde_hair"}},
+		tag + "/ptr-contrib": {"pair": {"sibling a b"}, "suggest_reason": {"same"}},
+	} {
+		w := postForm(t, srv, path, form, hx, another)
+		if w.Code != http.StatusConflict || w.Header().Get("X-Monbooru-Gallery") != "default" {
+			t.Errorf("POST %s from a page of another gallery = %d %q", path, w.Code, w.Body.String())
+		}
+	}
+	if stub.previewReq != "" || stub.sendBody != "" {
+		t.Errorf("monloader was asked %q and sent %q", stub.previewReq, stub.sendBody)
+	}
+	for _, page := range [][][2]string{{hx}, {hx, {"X-Monbooru-Gallery", "default"}}} {
+		mustCode(t, do(srv, "GET", img+"/ptr-contrib-dialog", page...), http.StatusOK)
+	}
+}
+
 func TestContribSendPetitionNoReasonRefused(t *testing.T) {
 	stub := newStubContribMonloader(t)
 	srv := contribImageServer(t, stub)

@@ -386,7 +386,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 	info, err := tagger.CurrentPool().Probe(ctx, def)
 	var se *worker.StatusError
 	switch {
-	case errors.As(err, &se) && se.Status == http.StatusUnauthorized:
+	case errors.As(err, &se) && (se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden):
 		who := "The worker at " + def.URL
 		if def.Gateway != "" {
 			who += " or its gateway"

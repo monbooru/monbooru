@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/core/plugins"
@@ -129,6 +131,42 @@ func TestAPluginInstalledAgainLandsDisabled(t *testing.T) {
 	}
 }
 
+func TestAPluginTurnedOffForMonloaderSaysItCouldNotSave(t *testing.T) {
+	archive := pluginTarGz(t, goodPlugin...)
+	for name, tc := range map[string]struct {
+		method, path string
+		body         []byte
+		runs         bool
+	}{
+		"stop":    {"POST", "/api/v1/install/plugins/simple-edit/stop", nil, true},
+		"remove":  {"POST", "/api/v1/install/plugins/simple-edit/remove", nil, false},
+		"install": {"PUT", "/api/v1/install/plugins/simple-edit", archive, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, tok := installServer(t, true)
+			listing(t, srv, map[string][]byte{"simple-edit": archive})
+			dir := installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
+			before := folderFiles(t, dir)
+			srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
+			if tc.runs {
+				srv.Peers.StartManaged(srv.EffectivePlugins())
+				defer srv.Peers.Stop("simple-edit")
+				waitForManaged(t, srv, "simple-edit", "running")
+			}
+			unwritableConfig(t, srv)
+			w := send(srv, tc.method, tc.path, tok.monloader, tc.body)
+			mustCode(t, w, http.StatusInternalServerError)
+			wantIn(t, w.Body.String(), "could not save: ")
+			if state := srv.Peers.State("simple-edit"); state != "stopped" {
+				t.Errorf("the plugin is %s, want stopped", state)
+			}
+			if after := folderFiles(t, dir); !maps.Equal(after, before) {
+				t.Errorf("folder = %v, want it as it was", after)
+			}
+		})
+	}
+}
+
 func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "by-hand", "command = \"./run.sh\"\n", "")
@@ -190,6 +228,27 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 		}
 	}
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/monbooru", tok.monloader, good), http.StatusUnprocessableEntity)
+}
+
+func TestAnArchiveCutOnItsWayIsNotSaidTooLarge(t *testing.T) {
+	srv, tok := installServer(t, true)
+	listing(t, srv, map[string][]byte{"simple-edit": pluginTarGz(t, goodPlugin...)})
+	for name, tc := range map[string]struct {
+		body io.Reader
+		code int
+		want string
+	}{
+		"cut":       {io.MultiReader(strings.NewReader("half"), iotest.ErrReader(io.ErrUnexpectedEOF)), http.StatusUnprocessableEntity, "the archive is cut"},
+		"too large": {io.LimitReader(zeros{}, maxPluginArchive+1), http.StatusRequestEntityTooLarge, "64 MiB at most"},
+	} {
+		req := httptest.NewRequest("PUT", "/api/v1/install/plugins/simple-edit", tc.body)
+		req.Header.Set("Authorization", tok.monloader)
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, req)
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s: %d %s, want %d %q", name, w.Code, w.Body.String(), tc.code, tc.want)
+		}
+	}
 }
 
 func TestAnArchivePastItsBudgetIsRefusedBeforeTheReadOfAFile(t *testing.T) {

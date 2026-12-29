@@ -222,6 +222,18 @@ func TestMD5Cell_DefersARowOverTheSizeCap(t *testing.T) {
 	}
 }
 
+func TestMD5Cell_KeepsACapWhereNoneIsSet(t *testing.T) {
+	srv := newTestServerWith(t, false, func(cfg *config.Config) {
+		cfg.Gallery.MaxFileSizeMB = 0
+	})
+	id := seedImage(t, srv, "small.png", 10, 10)
+	path := fmt.Sprintf("/internal/images/%d/md5", id)
+	for size, want := range map[int64]string{100: "data-copy=", 2049 << 20: "over the size limit"} {
+		mustExec(t, srv.Db().Write, `UPDATE images SET md5 = '', file_size = ? WHERE id = ?`, size, id)
+		wantIn(t, do(srv, "GET", path).Body.String(), want)
+	}
+}
+
 func TestMD5Cell_DropsCachedSearches(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 10, 10)

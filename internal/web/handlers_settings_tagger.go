@@ -542,7 +542,7 @@ func (s *Server) settingsTaggerLabelsGet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.taggerSets(true)
-	s.renderTaggerLabels(w, r, inst)
+	s.ReadLock(func(w http.ResponseWriter, r *http.Request) { s.renderTaggerLabels(w, r, inst) })(w, r)
 }
 
 func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst config.TaggerInstance) {

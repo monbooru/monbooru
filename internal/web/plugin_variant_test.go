@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -83,6 +84,32 @@ func TestACopyThatIsNotOneIsRefused(t *testing.T) {
 		if w.Code != tc.code || strings.TrimSpace(w.Body.String()) != tc.want || w.Header().Get("Location") != "" {
 			t.Errorf("%s: %d %q %v", name, w.Code, w.Body.String(), w.Header())
 		}
+	}
+}
+
+func TestACopyWithoutALengthIsNotPassedOnCut(t *testing.T) {
+	srv, f, id := variantServer(t)
+	f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("Content-Type", "image/png")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		chunk := make([]byte, 1<<20)
+		for range 257 {
+			if _, err := w.Write(chunk); err != nil {
+				break
+			}
+		}
+		return true
+	}
+	app := httptest.NewServer(srv.Handler())
+	defer app.Close()
+	resp, err := http.Get(app.URL + variantURL(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if n, err := io.Copy(io.Discard, resp.Body); resp.StatusCode != http.StatusOK || err == nil {
+		t.Errorf("a copy over 256 MiB = %d, %d bytes and a clean end", resp.StatusCode, n)
 	}
 }
 

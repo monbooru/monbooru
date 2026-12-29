@@ -107,6 +107,8 @@ func TestAddAWorkerByAddressOnceItAnswersWithItsToken(t *testing.T) {
 	srv := newTestServer(t)
 	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
 	addr := tagger.CurrentPool().Workers()[0].URL
+	forbids := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	t.Cleanup(forbids.Close)
 	add := func(name, url_, token string) string {
 		t.Helper()
 		w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {name}, "url": {url_}, "token": {token}, "gateway_token": {""}})
@@ -122,6 +124,7 @@ func TestAddAWorkerByAddressOnceItAnswersWithItsToken(t *testing.T) {
 		{"rented", "ftp://example.invalid", "tok", "must start with http:// or https://"},
 		{"rented", addr, "", "A token is required"},
 		{"rented", addr, "wrong", "refused the token"},
+		{"rented", forbids.URL, "tok", "The worker at " + forbids.URL + " refused the token."},
 		{"rented", "http://127.0.0.1:1", "tok", "No worker answered at http://127.0.0.1:1"},
 	} {
 		wantIn(t, add(tc.name, tc.url, tc.token), tc.want)

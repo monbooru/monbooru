@@ -59,6 +59,8 @@ var wantFreeRoutes = []string{
 	"POST /internal/open-folder",
 	"POST /login",
 	"POST /logout",
+	"GET /settings",
+	"GET /settings/tagger/{name}/labels",
 	"POST /settings/auth/booru-endpoint",
 	"POST /settings/auth/booru-gallery",
 	"POST /settings/auth/password",
@@ -148,13 +150,15 @@ var wantFreeRoutes = []string{
 	"POST /internal/monloader/reconnect",
 	"POST /internal/plugin/relay",
 	"POST /upload",
-	"POST /api/v1/images",
-	"POST /api/v1/images/{id}/file",
+	"GET /api/v1/",
+	"POST /api/v1/",
+	"PUT /api/v1/",
+	"PATCH /api/v1/",
+	"DELETE /api/v1/",
+	"OPTIONS /api/v1/",
 	"POST /settings/plugins/pair/window",
 	"POST /settings/plugins/pair/{id}/approve",
 	"POST /settings/plugins/pair/{id}/deny",
-	"GET /api/v1/events",
-	"DELETE /api/v1/sources/{source}",
 	"POST /settings/plugins/theme",
 	"POST /settings/plugins/theme/remove",
 	"POST /settings/plugins/{name}/pause",
@@ -292,8 +296,8 @@ func TestGalleryExportPinsTheGalleryInsteadOfTheLock(t *testing.T) {
 func TestWritesFromAPageOfAnotherGalleryAreRefused(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	checkedFree := []string{
-		"POST /images/{id}/lookup", "POST /images/{id}/ptr-pull", "POST /images/{id}/replace", "POST /images/{id}/sources/fetch",
-		"POST /internal/batch-download", "POST /internal/plugin/relay",
+		"POST /images/{id}/lookup", "POST /images/{id}/ptr-contrib", "POST /images/{id}/ptr-pull", "POST /images/{id}/replace", "POST /images/{id}/sources/fetch",
+		"POST /internal/batch-download", "POST /internal/plugin/relay", "POST /tags/{id}/ptr-contrib",
 	}
 	wildcard := regexp.MustCompile(`\{[^}]*\}`)
 	for pattern, mode := range registeredModes(srv) {
@@ -351,6 +355,40 @@ func TestUploadsReadTheirBodyOutsideTheGalleryLock(t *testing.T) {
 	}
 }
 
+func TestTheAPIReadsAJSONBodyOutsideTheGalleryLock(t *testing.T) {
+	srv := newTestServer(t)
+	setTokens(srv, []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("bearer-1"), Scopes: config.AllScopes}})
+	id := strconv.FormatInt(seedImage(t, srv, "a.png", 10, 10), 10)
+	for _, tc := range []struct{ method, path, start, end string }{
+		{"PATCH", "/api/v1/images/" + id, `{"collection":`, `"slow"}`},
+		{"POST", "/api/v1/images", `{"path":`, `"none.png"}`},
+		{"POST", "/api/v1/tags", `{"name":`, `"slow"}`},
+	} {
+		pr, pw := io.Pipe()
+		req := httptest.NewRequest(tc.method, tc.path, pr)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer bearer-1")
+		w := httptest.NewRecorder()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			srv.Handler().ServeHTTP(w, req)
+		}()
+		_, _ = pw.Write([]byte(tc.start))
+		if srv.Set.TryLock() {
+			srv.Set.Unlock()
+		} else {
+			t.Errorf("%s %s holds the gallery lock while its body streams", tc.method, tc.path)
+		}
+		_, _ = pw.Write([]byte(tc.end))
+		_ = pw.Close()
+		<-done
+		if tc.path != "/api/v1/images" && w.Code >= 400 {
+			t.Errorf("%s %s = %d %s", tc.method, tc.path, w.Code, w.Body.String())
+		}
+	}
+}
+
 func TestUploadsLeaveNoTempFile(t *testing.T) {
 	srv := newTestServer(t)
 	setTokens(srv, []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("bearer-1"), Scopes: config.AllScopes}})
@@ -381,6 +419,7 @@ func TestUploadsLeaveNoTempFile(t *testing.T) {
 
 func TestImageBytesStreamWithoutTheGalleryLock(t *testing.T) {
 	srv := newTestServer(t)
+	setTokens(srv, []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("bearer-1"), Scopes: config.AllScopes}})
 	img := strconv.FormatInt(seedImage(t, srv, "a.png", 10, 10), 10)
 	manga := strconv.FormatInt(seedManga(t, srv, "m.cbz", [][]byte{tinyPNG(t, 8, 8, color.RGBA{1, 2, 3, 255})}), 10)
 	for _, path := range []string{
@@ -388,12 +427,19 @@ func TestImageBytesStreamWithoutTheGalleryLock(t *testing.T) {
 		"/images/" + img + "/view",
 		"/images/" + manga + "/page/1",
 		"/images/" + manga + "/page/1/thumb",
+		"/api/v1/images/" + img + "/file",
+		"/api/v1/images/" + img + "/still",
+		"/api/v1/images/" + img + "/thumbnail",
+		"/api/v1/images/" + manga + "/page/1",
+		"/api/v1/images/" + manga + "/page/1/thumb",
 	} {
 		sw := &stalledWriter{header: http.Header{}, started: make(chan struct{}), release: make(chan struct{})}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			srv.Handler().ServeHTTP(sw, httptest.NewRequest("GET", path, nil))
+			req := httptest.NewRequest("GET", path, nil)
+			req.Header.Set("Authorization", "Bearer bearer-1")
+			srv.Handler().ServeHTTP(sw, req)
 		}()
 		select {
 		case <-sw.started:
