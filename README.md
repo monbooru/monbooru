@@ -5,7 +5,7 @@ Your own private, lightweight and fast booru: a Danbooru-style tag-based gallery
 Organize images, videos, animated GIFs and manga archives in one searchable library. Tag media by hand or automatically with local ONNX models (WD14, PixAI, etc.), manage tag relationships and provenance, and search by tags, metadata and more.
 Monbooru is fully functional as a standalone application. The app itself never touches the internet, unless you add a tagging worker on a remote machine; online features (downloading from boorus, reverse image lookup) are handled by [monloader](https://github.com/monbooru/monloader), while local and remote auto-tagging is available through [monworker](https://github.com/monbooru/monworker), both optional companions.
 
-**[Demo](https://monbooru.github.io/demo/)** · **[Documentation](https://monbooru.github.io/mondocs/)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monbooru/releases)** · **[Changelog](CHANGELOG.md)**
+**[Demo](https://monbooru.com/demo/)** · **[Documentation](https://docs.monbooru.com/)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monbooru/releases)** · **[Changelog](CHANGELOG.md)**
 
 <table>
   <tr>
@@ -89,7 +89,7 @@ Linux bundled builds are also available as an AppImage and Flatpak.
 
 ### Next steps
 
-The [documentation](https://monbooru.github.io/mondocs/) covers the first steps.
+The [documentation](https://docs.monbooru.com/) covers the first steps.
 
 ## Warning
 

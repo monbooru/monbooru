@@ -119,8 +119,8 @@ Repos: [monbooru](https://github.com/monbooru/monbooru) · [monloader](https://g
 
 References:
 
-- [Troubleshooting (monbooru)](https://monbooru.github.io/mondocs/advanced/troubleshooting.html)
-- [Troubleshooting (monsender)](https://monbooru.github.io/mondocs/addons/monsender/troubleshooting.html)
+- [Troubleshooting (monbooru)](https://docs.monbooru.com/advanced/troubleshooting.html)
+- [Troubleshooting (monsender)](https://docs.monbooru.com/addons/monsender/troubleshooting.html)
 
 ## Change the code
 
@@ -172,10 +172,10 @@ See [project board](https://github.com/orgs/monbooru/projects/4) for the roadmap
 
 References:
 
-- [Building monbooru from source](https://monbooru.github.io/mondocs/advanced/building.html)
-- [Building monloader from source](https://monbooru.github.io/mondocs/addons/monloader/development.html#building-from-source)
-- [REST API and tokens](https://monbooru.github.io/mondocs/advanced/api.html)
-- [monloader API and error codes](https://monbooru.github.io/mondocs/addons/monloader/development.html#api-tokens)
+- [Building monbooru from source](https://docs.monbooru.com/advanced/building.html)
+- [Building monloader from source](https://docs.monbooru.com/addons/monloader/development.html#building-from-source)
+- [REST API and tokens](https://docs.monbooru.com/advanced/api.html)
+- [monloader API and error codes](https://docs.monbooru.com/addons/monloader/development.html#api-tokens)
 
 ## Registry
 
