@@ -518,22 +518,48 @@ func withNote(msg, note string) string {
 	return strings.TrimSuffix(msg, ".") + "; " + note + "."
 }
 
-func (s *Library[C]) CreateTagPost(w http.ResponseWriter, r *http.Request) {
+// tagBoxForm reads the box that adds or rejects names: the category of the
+// names that give none, and the names.
+func tagBoxForm(w http.ResponseWriter, r *http.Request) (fallback int64, tokens []string, ok bool) {
 	if !shell.ParseFormOK(w, r) {
-		return
+		return 0, nil, false
 	}
 	fallback, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
 	if err != nil {
 		shell.ExternalErr(w, r, "Invalid category.", http.StatusBadRequest)
-		return
+		return 0, nil, false
 	}
-	tokens, err := splitTagTokens(r.FormValue("name"))
+	tokens, err = splitTagTokens(r.FormValue("name"))
 	if err != nil {
 		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
-		return
+		return 0, nil, false
 	}
 	if len(tokens) == 0 {
 		shell.ExternalErr(w, r, "Name required.", http.StatusBadRequest)
+		return 0, nil, false
+	}
+	return fallback, tokens, true
+}
+
+// tagBoxDone refreshes rather than redirects, which keeps the listing's filter.
+func tagBoxDone(w http.ResponseWriter, r *http.Request, msg string, refused []string, fallback string) {
+	kind := "ok"
+	if len(refused) > 0 {
+		kind = "warn"
+		msg += " Refused " + strings.Join(refused, "; ") + "."
+	}
+	if !shell.IsHTMXRequest(r) {
+		http.Redirect(w, r, fallback, http.StatusSeeOther)
+		return
+	}
+	shell.SetFlashHeader(w, msg, kind, nil)
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Library[C]) CreateTagPost(w http.ResponseWriter, r *http.Request) {
+	fallback, tokens, ok := tagBoxForm(w, r)
+	if !ok {
 		return
 	}
 	var created, existing, refused, refusals, namespaces []string
@@ -576,22 +602,7 @@ func (s *Library[C]) CreateTagPost(w http.ResponseWriter, r *http.Request) {
 		parts = append(parts, fmt.Sprintf("Created %d tags: %s.", len(created), strings.Join(created, ", ")))
 	}
 	parts = append(parts, existing...)
-	msg := withNote(strings.Join(parts, " "), unknownPrefixNote(namespaces...))
-	if len(refused) > 0 {
-		msg += " Refused " + strings.Join(refused, "; ") + "."
-	}
-	if !shell.IsHTMXRequest(r) {
-		http.Redirect(w, r, "/tags", http.StatusSeeOther)
-		return
-	}
-	// A refresh rather than a redirect keeps the listing's filter.
-	kind := "ok"
-	if len(refused) > 0 {
-		kind = "warn"
-	}
-	shell.SetFlashHeader(w, msg, kind, nil)
-	w.Header().Set("HX-Refresh", "true")
-	w.WriteHeader(http.StatusNoContent)
+	tagBoxDone(w, r, withNote(strings.Join(parts, " "), unknownPrefixNote(namespaces...)), refused, "/tags")
 }
 
 func (s *Library[C]) existingTagNote(typed string, catID int64, existing *tags.Tag) string {
@@ -744,16 +755,20 @@ func (s *Library[C]) DeleteTagsSearchPost(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Library[C]) runDeleteTagsByIDs(ids []int64) {
-	deleted, skipped, reasons, cancelled := s.runTagScopeLoop(ids, "deleting tags…", 50, func(id int64) (bool, error) {
-		if err := s.TagSvc().DeleteTag(id); err != nil {
-			logx.Warnf("delete tag %d: %v", id, err)
+	s.runEachTag(ids, "delete", "deleting", "deleted", s.TagSvc().DeleteTag)
+}
+
+func (s *Library[C]) runEachTag(ids []int64, verb, gerund, past string, op func(id int64) error) {
+	changed, skipped, reasons, cancelled := s.runTagScopeLoop(ids, gerund+" tags…", 50, func(id int64) (bool, error) {
+		if err := op(id); err != nil {
+			logx.Warnf("%s tag %d: %v", verb, id, err)
 			return false, err
 		}
 		return true, nil
 	})
 
-	summary := skippedSuffix(fmt.Sprintf("deleted %d tag%s", deleted, webui.Plural(deleted, "", "s")), skipped)
-	s.finishTagScopeJob(deleted, reasons, cancelled, "delete tags", summary)
+	summary := skippedSuffix(fmt.Sprintf("%s %d tag%s", past, changed, webui.Plural(changed, "", "s")), skipped)
+	s.finishTagScopeJob(changed, reasons, cancelled, verb+" tags", summary)
 }
 
 func (s *Library[C]) renameCollisionOffer(id int64, name string, catID int64) string {

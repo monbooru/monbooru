@@ -274,16 +274,7 @@ func (s *Library[C]) RunImplicationEdges(edges []tags.Implication, op string) {
 	// Edges from one parent, or parents on one image, walk an image more than once.
 	reached := map[int64]struct{}{}
 	for _, e := range edges {
-		var p tags.Propagation
-		var err error
-		if op == "remove" {
-			var closure []int64
-			if closure, err = s.TagSvc().ImplicationClosure(e.ImpliedID); err == nil {
-				p, err = s.TagSvc().SweepImplicationRemoval(ctx, e.ParentID, closure, progress)
-			}
-		} else {
-			p, err = s.TagSvc().PropagateImplication(ctx, e.ParentID, progress)
-		}
+		p, err := s.TagSvc().EdgeChanged(ctx, e.ParentID, e.ImpliedID, op == "remove", progress)
 		processed += len(p.Walked)
 		total += p.Total
 		for _, id := range p.Walked {

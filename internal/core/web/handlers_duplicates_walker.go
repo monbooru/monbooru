@@ -306,7 +306,9 @@ func (s *Library[C]) MarkedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Re
 		return
 	}
 	from, args := markedDuplicatesFrom(s.ResolveCeiling(r, cx))
-	members, err := queryMarkedMembers(cx, `SELECT m.image_id, g.original_image_id, o.is_missing, o.canonical_path`+from, args...)
+	members, err := db.QueryAll(cx.DB.Read, db.ScanRow(func(m *markedMember) []any {
+		return []any{&m.imageID, &m.originalID, &m.originalMissing, &m.originalPath}
+	}), `SELECT m.image_id, g.original_image_id, o.is_missing, o.canonical_path`+from, args...)
 	if err != nil {
 		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -343,10 +345,4 @@ type markedMember struct {
 	imageID, originalID int64
 	originalMissing     bool
 	originalPath        string
-}
-
-func queryMarkedMembers(cx *gallery.Gallery, q string, args ...any) ([]markedMember, error) {
-	return db.QueryAll(cx.DB.Read, db.ScanRow(func(m *markedMember) []any {
-		return []any{&m.imageID, &m.originalID, &m.originalMissing, &m.originalPath}
-	}), q, args...)
 }

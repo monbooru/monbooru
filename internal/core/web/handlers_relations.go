@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"database/sql"
 	"errors"
 	"fmt"
 	"html/template"
@@ -308,26 +307,13 @@ func versionChainGensForImage(cx *gallery.Gallery, imageID int64) ([][]int64, er
 	if err != nil {
 		return nil, err
 	}
-	members := []int64{root}
-	cur := root
-	for i := 0; i < relations.MaxVersionChainDepth; i++ {
-		var c int64
-		err := cx.DB.Read.QueryRow(`SELECT child_image_id FROM version_edges WHERE parent_image_id = ?`, cur).Scan(&c)
-		if errors.Is(err, sql.ErrNoRows) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		members = append(members, c)
-		cur = c
+	below, err := relations.ChainPath(cx.DB.Read, "version_edges", "child_image_id", "parent_image_id", root)
+	if err != nil || len(below) == 0 {
+		return nil, err
 	}
-	if len(members) <= 1 {
-		return nil, nil
-	}
-	gens := make([][]int64, len(members))
-	for i, m := range members {
-		gens[i] = []int64{m}
+	gens := [][]int64{{root}}
+	for _, m := range below {
+		gens = append(gens, []int64{m})
 	}
 	return gens, nil
 }

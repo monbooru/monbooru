@@ -74,6 +74,19 @@ func (s *Service) SweepImplicationRemoval(ctx context.Context, parentID int64, c
 	})
 }
 
+// EdgeChanged walks parentID's images once its edge to impliedID was declared,
+// or removed.
+func (s *Service) EdgeChanged(ctx context.Context, parentID, impliedID int64, removed bool, progress func(done, total int)) (Propagation, error) {
+	if !removed {
+		return s.PropagateImplication(ctx, parentID, progress)
+	}
+	closure, err := s.ImplicationClosure(impliedID)
+	if err != nil {
+		return Propagation{}, err
+	}
+	return s.SweepImplicationRemoval(ctx, parentID, closure, progress)
+}
+
 func (s *Service) walkParent(ctx context.Context, parentID int64, progress func(done, total int), perImage func(*sql.Tx, int64) error) (Propagation, error) {
 	ids, err := db.QueryIDsContext(ctx, s.db.Read,
 		`SELECT image_id FROM image_tags WHERE tag_id = ? ORDER BY image_id`, parentID)

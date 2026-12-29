@@ -9,26 +9,11 @@ import (
 
 	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/moncore/app/shell"
-	"github.com/monbooru/moncore/logx"
-	"github.com/monbooru/moncore/webui"
 )
 
 func (s *Library[C]) RejectTagsPost(w http.ResponseWriter, r *http.Request) {
-	if !shell.ParseFormOK(w, r) {
-		return
-	}
-	fallback, err := strconv.ParseInt(r.FormValue("category_id"), 10, 64)
-	if err != nil {
-		shell.ExternalErr(w, r, "Invalid category.", http.StatusBadRequest)
-		return
-	}
-	tokens, err := splitTagTokens(r.FormValue("name"))
-	if err != nil {
-		shell.ExternalErr(w, r, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if len(tokens) == 0 {
-		shell.ExternalErr(w, r, "Name required.", http.StatusBadRequest)
+	fallback, tokens, ok := tagBoxForm(w, r)
+	if !ok {
 		return
 	}
 	var rejected, refused, namespaces []string
@@ -59,21 +44,7 @@ func (s *Library[C]) RejectTagsPost(w http.ResponseWriter, r *http.Request) {
 	if len(rejected) > 1 {
 		msg = fmt.Sprintf("Rejected %d names: %s.", len(rejected), strings.Join(rejected, ", "))
 	}
-	msg = withNote(msg, unknownPrefixNote(namespaces...))
-	if len(refused) > 0 {
-		msg += " Refused " + strings.Join(refused, "; ") + "."
-	}
-	if !shell.IsHTMXRequest(r) {
-		http.Redirect(w, r, "/tags?type=rejected", http.StatusSeeOther)
-		return
-	}
-	kind := "ok"
-	if len(refused) > 0 {
-		kind = "warn"
-	}
-	shell.SetFlashHeader(w, msg, kind, nil)
-	w.Header().Set("HX-Refresh", "true")
-	w.WriteHeader(http.StatusNoContent)
+	tagBoxDone(w, r, withNote(msg, unknownPrefixNote(namespaces...)), refused, "/tags?type=rejected")
 }
 
 func (s *Library[C]) RejectTagPost(w http.ResponseWriter, r *http.Request) {
@@ -115,13 +86,7 @@ func (s *Library[C]) UnrejectTagPost(w http.ResponseWriter, r *http.Request) {
 		shell.FlashHeaderErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if !shell.IsHTMXRequest(r) {
-		http.Redirect(w, r, "/tags/"+strconv.FormatInt(id, 10), http.StatusSeeOther)
-		return
-	}
-	shell.SetFlashHeader(w, tag.Name+" is a tag again.", "ok", nil)
-	w.Header().Set("HX-Refresh", "true")
-	w.WriteHeader(http.StatusNoContent)
+	shell.HXDone(w, r, tag.Name+" is a tag again.", "", "/tags/"+strconv.FormatInt(id, 10))
 }
 
 func (s *Library[C]) RejectTagsSearchPost(w http.ResponseWriter, r *http.Request) {
@@ -129,14 +94,5 @@ func (s *Library[C]) RejectTagsSearchPost(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Library[C]) runRejectTagsByIDs(ids []int64) {
-	rejected, skipped, reasons, cancelled := s.runTagScopeLoop(ids, "rejecting tags…", 50, func(id int64) (bool, error) {
-		if err := s.TagSvc().RejectTag(id); err != nil {
-			logx.Warnf("reject tag %d: %v", id, err)
-			return false, err
-		}
-		return true, nil
-	})
-
-	summary := skippedSuffix(fmt.Sprintf("rejected %d tag%s", rejected, webui.Plural(rejected, "", "s")), skipped)
-	s.finishTagScopeJob(rejected, reasons, cancelled, "reject tags", summary)
+	s.runEachTag(ids, "reject", "rejecting", "rejected", s.TagSvc().RejectTag)
 }

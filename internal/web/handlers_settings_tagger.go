@@ -30,22 +30,21 @@ import (
 
 // Install snippets are built in Go so the template never does shell quoting.
 type taggerRow struct {
-	Name                string
-	Description         string
-	Size                int64
-	Available           bool
-	Reason              string
-	Malformed           bool
-	Enabled             bool
-	Withdrawn           bool
-	ConfidenceThreshold float64
-	ConfigSummary       string
-	Differs             bool
-	LegacyOn            []string
-	Installed           bool
-	Supported           bool
-	Gated               bool
-	HostCommand         string
+	Name          string
+	Description   string
+	Size          int64
+	Available     bool
+	Reason        string
+	Malformed     bool
+	Enabled       bool
+	Withdrawn     bool
+	ConfigSummary string
+	Differs       bool
+	LegacyOn      []string
+	Installed     bool
+	Supported     bool
+	Gated         bool
+	HostCommand   string
 	// Lacking names the workers to install on that miss the model's files;
 	// AddTo is a model another worker holds whole.
 	Lacking string
@@ -85,18 +84,17 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		t.Reason = localOffReason
 	}
 	return taggerRow{
-		Name:                t.Name,
-		Available:           t.Available,
-		Reason:              t.Reason,
-		Malformed:           t.Malformed,
-		Enabled:             t.Enabled,
-		Withdrawn:           s.signed.Withdraws("taggers", t.Name),
-		ConfidenceThreshold: t.ConfidenceThreshold,
-		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
-		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
-		LegacyOn:            legacyOn(t.Name, lines),
-		Installed:           true,
-		DeleteLines:         lines,
+		Name:          t.Name,
+		Available:     t.Available,
+		Reason:        t.Reason,
+		Malformed:     t.Malformed,
+		Enabled:       t.Enabled,
+		Withdrawn:     s.signed.Withdraws("taggers", t.Name),
+		ConfigSummary: taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
+		Differs:       taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
+		LegacyOn:      legacyOn(t.Name, lines),
+		Installed:     true,
+		DeleteLines:   lines,
 	}
 }
 

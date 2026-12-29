@@ -126,15 +126,34 @@ func newTab(href string) bool {
 	return strings.HasPrefix(href, "/settings") || !strings.HasPrefix(href, "#") && !strings.HasPrefix(href, "/")
 }
 
-func linked(href string, inner template.HTML) template.HTML {
-	if href == "" {
+// anchor opens a link to href, and is empty without one.
+func anchor(href string) string {
+	switch {
+	case href == "":
+		return ""
+	case newTab(href):
+		return fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener">`, html.EscapeString(href))
+	}
+	return fmt.Sprintf(`<a href="%s">`, html.EscapeString(href))
+}
+
+func (ln pathLine) anchor() string {
+	switch {
+	case ln.Focus != "":
+		return fmt.Sprintf(`<a href="%s" onclick="document.getElementById('%s').focus();return false">`, ln.Href, ln.Focus)
+	case ln.AliasInto != 0:
+		return fmt.Sprintf(`<a href="#" data-alias-into="%d" data-alias-name="%s">`, ln.AliasInto, html.EscapeString(ln.AliasName))
+	case ln.Action != "":
+		return fmt.Sprintf(`<a href="#" onclick="document.getElementById('%s').click();return false">`, ln.Action)
+	}
+	return anchor(ln.Href)
+}
+
+func linked(open string, inner template.HTML) template.HTML {
+	if open == "" {
 		return inner
 	}
-	target := ""
-	if newTab(href) {
-		target = ` target="_blank" rel="noopener"`
-	}
-	return template.HTML(fmt.Sprintf(`<a href="%s"%s>%s</a>`, html.EscapeString(href), target, inner))
+	return template.HTML(open) + inner + "</a>"
 }
 
 var stateMark = map[string][]pathPart{"stop": {part(" ×", "err")}, "cond": {part(" ?", "warn")}}
@@ -144,7 +163,7 @@ func (p tagPath) rows() []pathRow {
 	for _, band := range p.Bands {
 		rows = append(rows, pathRow{Band: band.Label, Count: band.Count})
 		for _, l := range band.Lanes {
-			row := pathRow{Name: linked(l.NameHref, partsHTML([]pathPart{{Text: l.Name, Class: l.NameClass, Color: l.NameColor}}))}
+			row := pathRow{Name: linked(anchor(l.NameHref), partsHTML([]pathPart{{Text: l.Name, Class: l.NameClass, Color: l.NameColor}}))}
 			switch l.Kind {
 			case "site", "tagger":
 				first := l.Steps[0]
@@ -156,7 +175,7 @@ func (p tagPath) rows() []pathRow {
 				if first.Right != "" {
 					layer = []pathPart{part("  "+first.Right, "dim")}
 				}
-				row.Mid = linked(first.Href, partsHTML(slices.Concat(num, first.Parts, stateMark[first.State], layer)))
+				row.Mid = linked(anchor(first.Href), partsHTML(slices.Concat(num, first.Parts, stateMark[first.State], layer)))
 				var end []pathPart
 				href := ""
 				for i, st := range l.Steps[1:] {
@@ -177,11 +196,11 @@ func (p tagPath) rows() []pathRow {
 						}
 					}
 				}
-				row.End = linked(href, partsHTML(end))
+				row.End = linked(anchor(href), partsHTML(end))
 			case "implies":
 				row.Mid = partsHTML([]pathPart{part(l.LineNote, "dim")})
 			default:
-				row.Mid = linked(l.Span.Href, partsHTML(l.Span.Parts))
+				row.Mid = linked(anchor(l.Span.Href), partsHTML(l.Span.Parts))
 			}
 			rows = append(rows, row)
 		}
@@ -197,18 +216,7 @@ func (p tagPath) galleryRows() []template.HTML {
 			if i == 0 {
 				parts = append([]pathPart{part(g.Title+": ", "fg")}, parts...)
 			}
-			inner := partsHTML(parts)
-			switch {
-			case ln.Focus != "":
-				inner = template.HTML(fmt.Sprintf(`<a href="%s" onclick="document.getElementById('%s').focus();return false">%s</a>`, ln.Href, ln.Focus, inner))
-			case ln.AliasInto != 0:
-				inner = template.HTML(fmt.Sprintf(`<a href="#" data-alias-into="%d" data-alias-name="%s">%s</a>`, ln.AliasInto, html.EscapeString(ln.AliasName), inner))
-			case ln.Action != "":
-				inner = template.HTML(fmt.Sprintf(`<a href="#" onclick="document.getElementById('%s').click();return false">%s</a>`, ln.Action, inner))
-			default:
-				inner = linked(cmp.Or(ln.Href, g.Href), inner)
-			}
-			out = append(out, inner)
+			out = append(out, linked(cmp.Or(ln.anchor(), anchor(g.Href)), partsHTML(parts)))
 		}
 	}
 	return out
@@ -452,15 +460,8 @@ func siteLanes(name, cat string, rules loader.TagRules, web mlWeb, catColor func
 		}
 		lanes = append(lanes, siteLane(name, cat, r, web, catColor))
 	}
-	switch len(folded) {
-	case 0:
-	case 1:
-		lanes = append(lanes, siteLane(name, cat, folded[0], web, catColor))
-	default:
-		lane := siteLane(name, cat, folded[0], web, catColor)
-		lane.Name, lane.NameClass, lane.Site = fmt.Sprintf("%d other sites", len(folded)), "dim", ""
-		lane.Steps[0].Href = ""
-		lanes = append(lanes, lane)
+	if len(folded) > 0 {
+		lanes = append(lanes, foldedLane(name, cat, folded, web, catColor))
 	}
 	if len(lanes) == 0 {
 		lanes = []pathLane{{Kind: "note", Name: "monloader", NameClass: "dim", Span: &pathBox{Parts: []pathPart{part("no site configured", "dim")}}}}
@@ -487,6 +488,16 @@ func allSitesLane(name, cat string, sites []loader.TagRule, web mlWeb, catColor 
 	lane.Name, lane.Site = "all sites", ""
 	lane.Steps[0].Right = ""
 	return []pathLane{lane}, rest
+}
+
+// foldedLane stands for sites that all do the same with the name.
+func foldedLane(name, cat string, sites []loader.TagRule, web mlWeb, catColor func(string) string) pathLane {
+	lane := siteLane(name, cat, sites[0], web, catColor)
+	if len(sites) > 1 {
+		lane.Name, lane.NameClass, lane.Site = fmt.Sprintf("%d other sites", len(sites)), "dim", ""
+		lane.Steps[0].Href = ""
+	}
+	return lane
 }
 
 func siteLane(name, cat string, r loader.TagRule, web mlWeb, catColor func(string) string) pathLane {
@@ -633,12 +644,7 @@ func aliasLanes(cat string, aliases []tags.Tag, answers []loader.TagRules, web m
 			continue
 		}
 		if len(folded) > 0 {
-			lane := siteLane(a.Name, a.CategoryName, folded[0], web, catColor)
-			if len(folded) > 1 {
-				lane.Name, lane.NameClass, lane.Site = fmt.Sprintf("%d other sites", len(folded)), "dim", ""
-				lane.Steps[0].Href = ""
-			}
-			loud = append(loud, lane)
+			loud = append(loud, foldedLane(a.Name, a.CategoryName, folded, web, catColor))
 		}
 		lead := []pathPart{colored(spelling(a, cat), catColor(a.CategoryName)), part(": ", "fg")}
 		for _, l := range loud {
@@ -1000,18 +1006,9 @@ func (b *svgWriter) line(x1, y1, x2, y2 float64, arrow, dashed bool) {
 	b.f(`<line x1="%g" y1="%g" x2="%g" y2="%g" class="tp-sdim"%s/>`, x1, y1, x2, y2, extra)
 }
 
-func (b *svgWriter) open(href, action string) bool {
-	switch {
-	case action != "":
-		b.f(`<a href="#" onclick="document.getElementById('%s').click();return false">`, action)
-	case href == "":
-		return false
-	case newTab(href):
-		b.f(`<a href="%s" target="_blank" rel="noopener">`, html.EscapeString(href))
-	default:
-		b.f(`<a href="%s">`, html.EscapeString(href))
-	}
-	return true
+func (b *svgWriter) open(anchor string) bool {
+	b.WriteString(anchor)
+	return anchor != ""
 }
 
 func (b *svgWriter) close(opened bool) {
@@ -1024,7 +1021,7 @@ var boxStroke = map[string]string{"": "sborder", "stop": "serr", "away": "sdim",
 
 func (b *svgWriter) box(x, w, cy float64, num string, bx *pathBox) {
 	top := cy - tpBH/2
-	opened := b.open(bx.Href, "")
+	opened := b.open(anchor(bx.Href))
 	width := 0.0
 	if bx.State == "cond" {
 		width = 1.5
@@ -1119,7 +1116,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 			return
 		}
 		top, bot := run[0]-tpBH/2, run[len(run)-1]+tpBH/2
-		opened := b.open(runHref, "")
+		opened := b.open(anchor(runHref))
 		b.rect(c.x3, top, tp3W, bot-top, "sborder", false, 0)
 		b.spans(c.x3+8, (top+bot)/2+4, []pathPart{part("3 ", "dim"), colored(cat+" ", p.CatColor), part("kept", "fg")}, 12, tp3W-16)
 		b.close(opened)
@@ -1130,7 +1127,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 		run = nil
 	}
 	source := func(cy float64, l pathLane) {
-		opened := b.open(l.NameHref, "")
+		opened := b.open(anchor(l.NameHref))
 		b.rect(tpSX, cy-tpBH/2, tpSW, tpBH, "sborder", l.Kind == "note" || l.Kind == "tagger" && l.Steps[0].State == "off", 0)
 		name := []pathPart{{Text: l.Name, Class: l.NameClass, Color: l.NameColor}}
 		if strings.HasPrefix(l.NameHref, "/") {
@@ -1189,7 +1186,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 			case "tagger":
 				b.line(tpSX+tpSW, cy, c.tx, cy, true, ml)
 				if l.Steps[0].State == "off" {
-					opened := b.open(l.Steps[0].Href, "")
+					opened := b.open(anchor(l.Steps[0].Href))
 					b.rect(c.tx, cy-tpBH/2, c.tcx+tp3W-c.tx, tpBH, "sdim", true, 0)
 					b.spans(c.tx+8, cy+4, l.Steps[0].Parts, 12, 0)
 					b.close(opened)
@@ -1208,7 +1205,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 				}
 			case "span":
 				b.line(tpSX+tpSW, cy, c.tx, cy, true, ml)
-				opened := b.open(l.Span.Href, "")
+				opened := b.open(anchor(l.Span.Href))
 				b.rect(c.tx, cy-tpBH/2, c.tcx+tp3W-c.tx, tpBH, "sborder", true, 0)
 				b.spans(c.tx+8, cy+4, l.Span.Parts, 12, c.tcx+tp3W-c.tx-16)
 				b.close(opened)
@@ -1239,7 +1236,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 				}
 				passC = append(passC, cy)
 			case "note":
-				opened := b.open(l.Span.Href, "")
+				opened := b.open(anchor(l.Span.Href))
 				b.spans(tpSX+tpSW+14, cy+4, l.Span.Parts, 11, 0)
 				b.close(opened)
 			}
@@ -1274,7 +1271,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 		case "stop":
 			stroke, width = "serr", 2
 		}
-		opened := b.open(g.Href, "")
+		opened := b.open(anchor(g.Href))
 		b.rect(c.gx, gy, c.gw, h, stroke, dim, width)
 		title := "fg"
 		if dim {
@@ -1283,17 +1280,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 		b.text(c.gx+8, gy+17, g.Title, title, 12, "start", true)
 		b.close(opened)
 		for i, ln := range g.Lines {
-			o := false
-			if ln.Focus != "" {
-				b.f(`<a href="%s" onclick="document.getElementById('%s').focus();return false">`, ln.Href, ln.Focus)
-				o = true
-			} else {
-				o = b.open(ln.Href, ln.Action)
-			}
-			if ln.AliasInto != 0 {
-				b.f(`<a href="#" data-alias-into="%d" data-alias-name="%s">`, ln.AliasInto, html.EscapeString(ln.AliasName))
-				o = true
-			}
+			o := b.open(ln.anchor())
 			room := float64(c.gw - 16)
 			if g.State == "stop" {
 				room -= 16
@@ -1359,7 +1346,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 	}
 	b.text(c.gx+8, iy+17, img.Title, titleClass, 12, "start", true)
 	for i, ln := range imgLines {
-		o := b.open(ln.Href, "")
+		o := b.open(anchor(ln.Href))
 		b.spans(c.gx+8, iy+34+float64(i)*15, ln.Parts, 11, c.gw-16)
 		b.close(o)
 	}

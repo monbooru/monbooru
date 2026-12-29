@@ -431,8 +431,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		pxW, pxH = *pic.Width, *pic.Height
 	}
 	previewScaled := !isManga && !picture.IsVideoType(img.FileType) && picture.NeedsViewRendition(pxW, pxH)
-	boxW, boxH := pxW, pxH
-	placeholder := boxW > 0 && !noPreview
+	placeholder := pxW > 0 && !noPreview
 
 	baseName := filepath.Base(img.CanonicalPath)
 	// FolderPath, not the disk dir: a root-level file has no folder to name.
@@ -511,8 +510,8 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		PreviewNote:       previewNote,
 		PreviewScaled:     previewScaled,
 		PreviewMaxDim:     picture.ViewMaxDim,
-		BoxW:              boxW,
-		BoxH:              boxH,
+		BoxW:              pxW,
+		BoxH:              pxH,
 		Placeholder:       placeholder,
 		RewrittenBy:       files.RewrittenBy(s.Db().Read, img.ID),
 		OnDisk:            onDisk,

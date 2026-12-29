@@ -1393,8 +1393,6 @@ document.addEventListener('DOMContentLoaded', function() {
   var mode = readStash(appKey('select_mode'), 30000, true);
   if (mode && mode.url === selectionKey()) selectMode = true;
   syncSelectionBoxes();
-  // Every box is set: across a reload a browser restores form state by
-  // position.
   var tagIDs = takeTagStash();
   document.querySelectorAll('.tag-select').forEach(function(cb) {
     cb.checked = tagIDs.indexOf(cb.value) !== -1;

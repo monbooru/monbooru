@@ -237,10 +237,6 @@ func (s *Library[C]) AddTagToImage(w http.ResponseWriter, r *http.Request) {
 	s.renderTagList(w, r, id, addErrMsg, addWarnMsg, addOkMsg, input, rejectedRows)
 }
 
-func (s *Library[C]) renderTagListWithSidebar(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string) {
-	s.renderTagList(w, r, id, errMsg, warnMsg, okMsg, input, nil)
-}
-
 // A non-nil input replaces the add box's text; nil leaves it as typed.
 func (s *Library[C]) renderTagList(w http.ResponseWriter, r *http.Request, id int64, errMsg, warnMsg, okMsg string, input *string, rejectedRows []*tags.Tag) {
 	folderPath, imageTags, _ := s.TagSvc().GetImageTags(id)
@@ -406,13 +402,13 @@ func (s *Library[C]) removeImageTagsWithMsg(w http.ResponseWriter, r *http.Reque
 	}
 	msg, err := remove(id)
 	if err != nil {
-		s.renderTagListWithSidebar(w, r, id, err.Error(), "", "", nil)
+		s.renderTagList(w, r, id, err.Error(), "", "", nil, nil)
 		return
 	}
 	if msg != "" {
 		w.Header().Set("HX-Trigger", "tags-changed")
 	}
-	s.renderTagListWithSidebar(w, r, id, "", "", msg, nil)
+	s.renderTagList(w, r, id, "", "", msg, nil, nil)
 }
 
 func (s *Library[C]) RemoveTagFromImage(w http.ResponseWriter, r *http.Request) {
@@ -546,5 +542,5 @@ func (s *Library[C]) GetImageTagsHandler(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	s.renderTagListWithSidebar(w, r, id, "", "", "", nil)
+	s.renderTagList(w, r, id, "", "", "", nil, nil)
 }
