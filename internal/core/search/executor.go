@@ -205,30 +205,24 @@ func Execute(ctx context.Context, src Source, q Query) (*SearchResult, error) {
 	}
 
 	readPage := func() ([]item.Image, error) {
+		cond, sort, tailArgs, skip := where, orderClause, orderArgs, offset
+		if cursor != nil {
+			cmpSQL := cursor.nextCmp
+			sort, tailArgs, skip = cursor.nextSort, cursor.at, 0
+			if reverse {
+				cmpSQL, sort = cursor.prevCmp, cursor.prevSort
+			}
+			cond += " AND " + cmpSQL
+		}
 		dataSQL := fmt.Sprintf(
 			"SELECT "+item.ImageRowColumns()+`
 			 FROM images i%s
 			 WHERE %s
 			 %s
 			 LIMIT ? OFFSET ?`,
-			dataHint, where, orderClause,
+			dataHint, cond, sort,
 		)
-		dataArgs := append(slices.Concat(args, orderArgs), limit, offset)
-		if cursor != nil {
-			cmpSQL, sort, cursorArgs := cursor.nextCmp, cursor.nextSort, cursor.nextArgs
-			if reverse {
-				cmpSQL, sort, cursorArgs = cursor.prevCmp, cursor.prevSort, cursor.prevArgs
-			}
-			dataSQL = fmt.Sprintf(
-				"SELECT "+item.ImageRowColumns()+`
-				 FROM images i%s
-				 WHERE %s AND %s
-				 %s
-				 LIMIT ?`,
-				dataHint, where, cmpSQL, sort,
-			)
-			dataArgs = append(slices.Concat(args, cursorArgs), limit)
-		}
+		dataArgs := append(slices.Concat(args, tailArgs), limit, skip)
 		images, err := db.QueryAllContext(ctx, database.Read, scanImageRow, dataSQL, dataArgs...)
 		if err != nil {
 			return nil, fmt.Errorf("data query: %w", err)
@@ -470,37 +464,22 @@ const RandomAdjacencyBucketSize = 2000
 const AndAdjacencyBucketSize = 10000
 
 // orderCursor must match BuildOrder's sort=order total order.
-func orderCursor(series string, order sql.NullInt64, id int64, desc bool) (before, after, fwd, rev string, beforeArgs, afterArgs []any) {
+func orderCursor(series string, order sql.NullInt64, id int64, desc bool) (before, after, fwd, rev string, args []any) {
+	lt, gt, asc, dsc := "<", ">", "ASC", "DESC"
 	if desc {
-		fwd = "ORDER BY i.series DESC, i.series_order IS NULL, i.series_order DESC, i.id DESC"
-		rev = "ORDER BY i.series ASC, i.series_order IS NULL DESC, i.series_order ASC, i.id ASC"
-		if order.Valid {
-			before = "(i.series > ? OR (i.series = ? AND i.series_order IS NOT NULL AND (i.series_order, i.id) > (?, ?)))"
-			after = "(i.series < ? OR (i.series = ? AND (i.series_order IS NULL OR (i.series_order, i.id) < (?, ?))))"
-			beforeArgs = []any{series, series, order.Int64, id}
-			afterArgs = []any{series, series, order.Int64, id}
-		} else {
-			before = "(i.series > ? OR (i.series = ? AND (i.series_order IS NOT NULL OR (i.series_order IS NULL AND i.id > ?))))"
-			after = "(i.series < ? OR (i.series = ? AND i.series_order IS NULL AND i.id < ?))"
-			beforeArgs = []any{series, series, id}
-			afterArgs = []any{series, series, id}
-		}
-		return
+		lt, gt, asc, dsc = gt, lt, dsc, asc
 	}
-	fwd = "ORDER BY i.series ASC, i.series_order IS NULL, i.series_order ASC, i.id ASC"
-	rev = "ORDER BY i.series DESC, i.series_order IS NULL DESC, i.series_order DESC, i.id DESC"
+	fwd = "ORDER BY i.series " + asc + ", i.series_order IS NULL, i.series_order " + asc + ", i.id " + asc
+	rev = "ORDER BY i.series " + dsc + ", i.series_order IS NULL DESC, i.series_order " + dsc + ", i.id " + dsc
+	before, after = "(i.series "+lt+" ? OR (i.series = ? AND ", "(i.series "+gt+" ? OR (i.series = ? AND "
 	if order.Valid {
-		before = "(i.series < ? OR (i.series = ? AND i.series_order IS NOT NULL AND (i.series_order, i.id) < (?, ?)))"
-		after = "(i.series > ? OR (i.series = ? AND (i.series_order IS NULL OR (i.series_order, i.id) > (?, ?))))"
-		beforeArgs = []any{series, series, order.Int64, id}
-		afterArgs = []any{series, series, order.Int64, id}
-	} else {
-		before = "(i.series < ? OR (i.series = ? AND (i.series_order IS NOT NULL OR (i.series_order IS NULL AND i.id < ?))))"
-		after = "(i.series > ? OR (i.series = ? AND i.series_order IS NULL AND i.id > ?))"
-		beforeArgs = []any{series, series, id}
-		afterArgs = []any{series, series, id}
+		before += "i.series_order IS NOT NULL AND (i.series_order, i.id) " + lt + " (?, ?)))"
+		after += "(i.series_order IS NULL OR (i.series_order, i.id) " + gt + " (?, ?))))"
+		return before, after, fwd, rev, []any{series, series, order.Int64, id}
 	}
-	return
+	before += "(i.series_order IS NOT NULL OR (i.series_order IS NULL AND i.id " + lt + " ?))))"
+	after += "i.series_order IS NULL AND i.id " + gt + " ?))"
+	return before, after, fwd, rev, []any{series, series, id}
 }
 
 type CollectionLeg struct {
@@ -549,8 +528,7 @@ type keyCursor struct {
 	nextCmp  string
 	prevSort string
 	nextSort string
-	prevArgs []any
-	nextArgs []any
+	at       []any
 }
 
 type cursorRow struct {
@@ -573,9 +551,7 @@ func readCursorRow(ctx context.Context, database *db.DB, id int64) (cursorRow, e
 func (r cursorRow) cursor(sort, order string, seed int64) (keyCursor, bool) {
 	var c keyCursor
 	if sort == "order" {
-		before, after, fwd, rev, bArgs, aArgs := orderCursor(r.series, r.seriesOrder, r.id, order == "desc")
-		c.prevCmp, c.prevSort, c.prevArgs = before, rev, bArgs
-		c.nextCmp, c.nextSort, c.nextArgs = after, fwd, aArgs
+		c.prevCmp, c.nextCmp, c.nextSort, c.prevSort, c.at = orderCursor(r.series, r.seriesOrder, r.id, order == "desc")
 		return c, true
 	}
 	var keyVal any
@@ -602,19 +578,15 @@ func (r cursorRow) cursor(sort, order string, seed int64) (keyCursor, bool) {
 
 	// Row values, not the equivalent OR: only `(A, id) < (?, ?)`
 	// seeks the (A, id) index.
-	if order == "asc" || sort == "random" {
-		c.prevCmp = fmt.Sprintf("(%s, i.id) < (?, ?)", c.keyCol)
-		c.nextCmp = fmt.Sprintf("(%s, i.id) > (?, ?)", c.keyCol)
-		c.prevSort = fmt.Sprintf("ORDER BY %s DESC, i.id DESC", c.keyCol)
-		c.nextSort = fmt.Sprintf("ORDER BY %s ASC, i.id ASC", c.keyCol)
-	} else {
-		c.prevCmp = fmt.Sprintf("(%s, i.id) > (?, ?)", c.keyCol)
-		c.nextCmp = fmt.Sprintf("(%s, i.id) < (?, ?)", c.keyCol)
-		c.prevSort = fmt.Sprintf("ORDER BY %s ASC, i.id ASC", c.keyCol)
-		c.nextSort = fmt.Sprintf("ORDER BY %s DESC, i.id DESC", c.keyCol)
+	lt, gt, asc, desc := "<", ">", "ASC", "DESC"
+	if order != "asc" && sort != "random" {
+		lt, gt, asc, desc = gt, lt, desc, asc
 	}
-	c.prevArgs = []any{keyVal, r.id}
-	c.nextArgs = []any{keyVal, r.id}
+	c.prevCmp = fmt.Sprintf("(%s, i.id) %s (?, ?)", c.keyCol, lt)
+	c.nextCmp = fmt.Sprintf("(%s, i.id) %s (?, ?)", c.keyCol, gt)
+	c.prevSort = fmt.Sprintf("ORDER BY %s %s, i.id %[2]s", c.keyCol, desc)
+	c.nextSort = fmt.Sprintf("ORDER BY %s %s, i.id %[2]s", c.keyCol, asc)
+	c.at = []any{keyVal, r.id}
 	return c, true
 }
 
@@ -835,7 +807,7 @@ func ExecuteAdjacent(ctx context.Context, src Source, q Query, currentID int64) 
 		}
 		return &id
 	}
-	return lookup(p.prevCmp, p.prevSort, p.prevArgs), lookup(p.nextCmp, p.nextSort, p.nextArgs), nil
+	return lookup(p.prevCmp, p.prevSort, p.at), lookup(p.nextCmp, p.nextSort, p.at), nil
 }
 
 // finishSimilarityFan releases the fan lock its caller took.
@@ -917,15 +889,15 @@ func RankInQuery(ctx context.Context, src Source, q Query, currentID int64) (int
 			" UNION ALL " +
 			fmt.Sprintf(legSQL, "i.folder_path >= ? COLLATE NOCASE AND i.folder_path < ? COLLATE NOCASE")
 		qargs = slices.Concat(
-			[]any{p.folderEq}, p.args, p.prevArgs,
-			[]any{p.folderLo, p.folderHi}, p.args, p.prevArgs,
+			[]any{p.folderEq}, p.args, p.at,
+			[]any{p.folderLo, p.folderHi}, p.args, p.at,
 		)
 	} else {
 		rows = fmt.Sprintf(
 			"SELECT 1 FROM images i%s WHERE %s AND %s",
 			p.indexHint, p.WhereSQL, p.prevCmp,
 		)
-		qargs = slices.Concat(p.args, p.prevArgs)
+		qargs = slices.Concat(p.args, p.at)
 	}
 
 	var rank int

@@ -19,9 +19,8 @@ func dualMetadataLike(b *search.WhereBuilder, sdCol, comfyCol, val string) strin
 		return "1=0"
 	}
 	pat := "%" + db.EscapeLike(val) + "%"
-	b.Args = append(b.Args, pat, pat)
-	return `(i.id IN (SELECT image_id FROM sd_metadata WHERE ` + sdCol + ` LIKE ? ESCAPE '\')` +
-		` OR i.id IN (SELECT image_id FROM comfyui_metadata WHERE ` + comfyCol + ` LIKE ? ESCAPE '\'))`
+	return "(" + b.ImageIDIn("sd_metadata", sdCol+` LIKE ? ESCAPE '\'`, false, pat) +
+		" OR " + b.ImageIDIn("comfyui_metadata", comfyCol+` LIKE ? ESCAPE '\'`, false, pat) + ")"
 }
 
 func dual(sdCol, comfyCol string) func(*search.WhereBuilder, search.FilterExpr) string {
@@ -97,12 +96,11 @@ func aiValueMatches(sourceType, val string) bool {
 func buildSourceFilter(b *search.WhereBuilder, e search.FilterExpr) string {
 	switch strings.ToLower(e.Val) {
 	case "", "none":
-		return "i.id NOT IN (SELECT image_id FROM image_sources)"
+		return b.ImageIDIn("image_sources", "", true)
 	case "any":
-		return "i.id IN (SELECT image_id FROM image_sources)"
+		return b.ImageIDIn("image_sources", "", false)
 	}
-	b.Args = append(b.Args, e.Val)
-	return "i.id IN (SELECT image_id FROM image_sources WHERE site = ? COLLATE NOCASE)"
+	return b.ImageIDIn("image_sources", "site = ? COLLATE NOCASE", false, e.Val)
 }
 
 // sourceurl: without a * is a prefix; with one it is a glob over the
@@ -114,15 +112,16 @@ func buildSourceURLFilter(b *search.WhereBuilder, e search.FilterExpr) string {
 	}
 	stem, _, glob := strings.Cut(key, "*")
 	var preds []string
+	var args []any
 	if stem != "" {
-		b.Args = append(b.Args, stem, stem+search.PrefixCeil)
+		args = append(args, stem, stem+search.PrefixCeil)
 		preds = append(preds, "key >= ? AND key < ?")
 	}
 	if glob {
-		b.Args = append(b.Args, search.GlobPattern(key))
+		args = append(args, search.GlobPattern(key))
 		preds = append(preds, `key LIKE ? ESCAPE '\'`)
 	}
-	return "i.id IN (SELECT image_id FROM image_source_urls WHERE " + strings.Join(preds, " AND ") + ")"
+	return b.ImageIDIn("image_source_urls", strings.Join(preds, " AND "), false, args...)
 }
 
 // sourceURLKey is the key image_source_urls stores for a URL: past its

@@ -143,17 +143,15 @@ func WalkLeaves(expr Expr, visit func(Expr) bool) bool {
 }
 
 // A nil expr reaches pred as a leaf, and every pred here answers false
-// for it: allLeaves(nil) is false, not vacuously true.
+// for it: WalkLeaves(nil) is false, not vacuously true.
 func anyLeaf(expr Expr, pred func(Expr) bool) bool {
 	return !WalkLeaves(expr, func(e Expr) bool { return !pred(e) })
 }
 
-func allLeaves(expr Expr, pred func(Expr) bool) bool { return WalkLeaves(expr, pred) }
-
 // Pinning the sort index pays when every leaf is a cheap per-row test; a leaf
 // with a selective index of its own would lose its seek to a full walk.
 func isPureTagExpr(expr Expr) bool {
-	return allLeaves(expr, func(e Expr) bool {
+	return WalkLeaves(expr, func(e Expr) bool {
 		switch v := e.(type) {
 		case TagExpr:
 			return true
@@ -649,6 +647,35 @@ func (b *WhereBuilder) ImageIDExists(fromBody, alias, where string, negate bool)
 	return fmt.Sprintf("%s (SELECT 1 FROM %s WHERE %s.image_id = i.id AND %s)", op, fromBody, alias, where)
 }
 
+// Up to this many images, listing a set costs a batch less than probing
+// its table for each row.
+const perRowSetMax = 1000
+
+// ImageIDIn tests an image against the rows of table where and args pick.
+// SQLite reads such a set once per statement, so per row, where each batch
+// is a statement, a small set is listed and a larger one probed.
+func (b *WhereBuilder) ImageIDIn(table, where string, negate bool, args ...any) string {
+	op := "IN"
+	if negate {
+		op = "NOT IN"
+	}
+	set := "SELECT image_id FROM " + table
+	if where != "" {
+		set += " WHERE " + where
+	}
+	if b.perRow {
+		ids, err := db.QueryIDs(b.Db.Read, set+" LIMIT ?", append(slices.Clone(args), perRowSetMax+1)...)
+		if err == nil && len(ids) <= perRowSetMax {
+			return "i.id " + op + " (" + InlineIDs(ids) + ")"
+		}
+	}
+	b.Args = append(b.Args, args...)
+	if b.perRow {
+		return b.ImageIDExists(table, table, where, negate)
+	}
+	return "i.id " + op + " (" + set + ")"
+}
+
 func (b *WhereBuilder) imageTagsPredicate(where string, negate bool) string {
 	return b.ImageIDExists("image_tags it", "it", where, negate)
 }
@@ -670,7 +697,7 @@ func buildWhereDBDriverFull(expr Expr, src Source, legs []AndDriverLeg) (string,
 
 // BuildWherePerRow is for a caller testing a bounded set of rows: a
 // predicate that would materialise a set over the whole library first
-// tests each row on its own instead.
+// tests each row on its own instead, or against a short list.
 func BuildWherePerRow(expr Expr, src Source) (string, []any) {
 	b := newWhereBuilder(src)
 	b.perRow = true
@@ -1133,8 +1160,7 @@ func (b *WhereBuilder) buildCollectionFilter(e FilterExpr) string {
 	if strings.ToLower(e.Val) == "any" {
 		return "i.series != ''"
 	}
-	b.Args = append(b.Args, e.Val)
-	return "i.id IN (SELECT image_id FROM image_collections WHERE name = ?)"
+	return b.ImageIDIn("image_collections", "name = ?", false, e.Val)
 }
 
 // Alias paths count too: a duplicate found under another name still

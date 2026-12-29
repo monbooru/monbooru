@@ -92,7 +92,9 @@
           <button type="button" id="session-swap" title="Swap which side is left (W)">Swap sides (W)</button>
 {{template "slot/session_actions" .}}
         </div>
-        {{if .Pair.SharedAncestor}}
+        {{if .Pair.AncestorHidden}}
+        <span class="session-distance-sub" title="Hidden by the rating ceiling">both based on a hidden image</span>
+        {{else if .Pair.SharedAncestor}}
         <div class="session-parent">
           <span>both based on</span>
           <a href="/images/{{.Pair.SharedAncestor}}" target="_blank">
@@ -140,7 +142,7 @@
       <div class="session-buttons session-buttons-secondary">
         {{if .Pair.SharedAncestor}}
         <button type="submit" name="type" value="not_related"
-                data-prompt-sentence="{left} and {right} have no direct relation - they stay siblings under #{{.Pair.SharedAncestor}}."
+                data-prompt-sentence="{left} and {right} have no direct relation - they stay siblings{{if not .Pair.AncestorHidden}} under #{{.Pair.SharedAncestor}}{{end}}."
                 title="Simple siblings (5)">5 Simple siblings</button>
         {{else}}
         <button type="submit" name="type" value="not_related"

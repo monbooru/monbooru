@@ -4,6 +4,9 @@ package db
 
 /*
 #include <stdint.h>
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 typedef struct sqlite3 sqlite3;
 typedef struct sqlite3_context sqlite3_context;
@@ -66,6 +69,15 @@ static int library_functions(sqlite3 *db, const char **err, const void *api) {
 static int register_library_functions(void) {
 	return sqlite3_auto_extension((void (*)(void))library_functions);
 }
+
+// glibc keeps what SQLite frees in an arena per thread, where
+// debug.FreeOSMemory does not reach. It settles the number of arenas once a
+// few threads run, so this comes before Go starts them.
+#ifdef __GLIBC__
+__attribute__((constructor)) static void limit_arenas(void) {
+	mallopt(M_ARENA_MAX, 2);
+}
+#endif
 */
 import "C"
 

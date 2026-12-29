@@ -211,6 +211,31 @@ func ceilingGet(t *testing.T, srv *Server, path, ceiling string) string {
 	return w.Body.String()
 }
 
+func TestSession_HidesASharedSourceAboveTheCeiling(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	source, a, b := seedImage(t, srv, "source.png", 20, 20), seedImage(t, srv, "a.png", 21, 21), seedImage(t, srv, "b.png", 22, 22)
+	mustAddTag(t, cx.TagSvc, source, ratingTagIDWeb(t, cx.DB, "explicit"), false, nil)
+	if err := errors.Join(cx.RelationsSvc.AddDerivativeEdge(source, a), cx.RelationsSvc.AddDerivativeEdge(source, b)); err != nil {
+		t.Fatal(err)
+	}
+	queueRow(t, cx.DB, a, b, 4)
+	cx.InvalidateCaches()
+	tile, number := fmt.Sprintf(`/thumbnails/%s/%d.jpg`, srv.ActiveGallery(), source), fmt.Sprintf("#%d", source)
+
+	open := ceilingGet(t, srv, "/relations/session", "")
+	wantIn(t, open, tile)
+	wantIn(t, open, "they stay siblings under "+number+".")
+
+	under := ceilingGet(t, srv, "/relations/session", "sensitive")
+	wantIn(t, under, "both based on a hidden image")
+	wantIn(t, under, "they stay siblings.")
+	wantIn(t, under, "5 Simple siblings")
+	wantNotIn(t, under, tile)
+	wantNotIn(t, under, fmt.Sprintf(`"/images/%d"`, source))
+	wantNotIn(t, under, number+"<")
+}
+
 func TestRelationsHub_DeclaredCountersHonourCeiling(t *testing.T) {
 	srv := newTestServer(t)
 	cx := srv.Active()

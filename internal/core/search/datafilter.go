@@ -2,7 +2,6 @@ package search
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -36,33 +35,30 @@ func (b *WhereBuilder) buildDataFilter(e FilterExpr) string {
 		}
 		return "1=0"
 	}
-	const holds = `i.id IN (SELECT d.image_id FROM image_plugin_data d WHERE d.plugin = ? AND d.key = ?%s)`
-	isText := func(text string) string {
-		b.Args = append(b.Args, plugin, key, text)
-		return fmt.Sprintf(holds, " AND d.num IS NULL AND d.text = ?")
+	holds := func(cond string, args ...any) string {
+		return b.ImageIDIn("image_plugin_data", "plugin = ? AND key = ?"+cond, false, append([]any{plugin, key}, args...)...)
 	}
+	isText := func(text string) string { return holds(" AND num IS NULL AND text = ?", text) }
 	if quoted {
 		return isText(cond)
 	}
-	from := len(b.Args)
-	b.Args = append(b.Args, plugin, key)
 	if cond == "" {
-		return fmt.Sprintf(holds, "")
+		return holds("")
 	}
-	num := b.BuildCompFilter(" AND d.num %s ?", cond, ParseFloatValue)
+	sub := &WhereBuilder{}
+	num := sub.BuildCompFilter(" AND num %s ?", cond, ParseFloatValue)
 	op, text := parseCompOp(cond)
 	_, _, equal := compOf(cond, ParseFloatValue)
 	switch {
 	case num == "1=0":
-		b.Args = b.Args[:from]
 		if op != "=" {
 			return num
 		}
 		return isText(text)
 	case op == "=" && equal:
-		return "(" + fmt.Sprintf(holds, num) + " OR " + isText(text) + ")"
+		return "(" + holds(num, sub.Args...) + " OR " + isText(text) + ")"
 	}
-	return fmt.Sprintf(holds, num)
+	return holds(num, sub.Args...)
 }
 
 // DataSort is the PLUGIN.KEY a data: sort names.

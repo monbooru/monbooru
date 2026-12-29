@@ -40,6 +40,7 @@ type SessionPairView struct {
 	Score           float64
 	LeftID          int64
 	SharedAncestor  int64
+	AncestorHidden  bool
 	LeftAOriginalID int64
 	LeftAHasTags    bool
 	LeftAHasSources bool
@@ -125,6 +126,7 @@ func (s *Library[C]) SessionPage(w http.ResponseWriter, r *http.Request) {
 			logx.Debugf("session shared ancestor: %v", sErr)
 		} else if ok {
 			pair.SharedAncestor = src
+			pair.AncestorHidden = s.aboveCeiling(r, 0, []int64{src})[src]
 		}
 		origA, hasTagsA, hasSourcesA, err := cx.RelationsSvc.DuplicateCandidateDetails(pair.A.ID, pair.B.ID)
 		if err != nil {
