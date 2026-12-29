@@ -123,7 +123,7 @@ func TestTheseQuestionsCanBeTurnedOff(t *testing.T) {
 		"implication_group_header.html: removing tags, aliases or implications": 1,
 		"implications_dialog.html: removing tags, aliases or implications":      1,
 		"settings_page.html: removing tags, aliases or implications":            1,
-		"tags_detail.html: removing tags, aliases or implications":              3,
+		"tags_detail.html: removing tags, aliases or implications":              2,
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("questions that can be turned off:\n%v\nwant:\n%v", slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)))

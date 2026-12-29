@@ -70,16 +70,7 @@
            data-left-b-orig="{{.Pair.LeftBOriginalID}}" data-left-b-tags="{{.Pair.LeftBHasTags}}"{{template "slot/session_pair_b" .}}
            data-left-a-group="{{.Pair.LeftAGroupNote}}" data-left-b-group="{{.Pair.LeftBGroupNote}}">
     <div class="session-cells">
-      <div class="session-cell" data-side="{{$firstSide}}">
-        <h4 class="session-role" data-role="left">Left</h4>
-        <a href="/images/{{$first.ID}}" target="_blank">
-          {{template "slot/session_media" (dict "ID" $first.ID "FileType" $first.FileType "ActiveGallery" $.ActiveGallery)}}
-        </a>
-        <div class="session-cell-meta">
-          <strong class="session-cell-filename">{{$first.Filename}}</strong>
-          <div class="session-facts mono-small">#{{$first.ID}}</div>
-        </div>
-      </div>
+      {{template "session_cell" (dict "Img" $first "Side" $firstSide "Role" "Left" "ActiveGallery" $.ActiveGallery)}}
       <div class="session-bridge">
         <div class="session-distance" aria-hidden="true">
           <span class="session-distance-line"></span>
@@ -119,16 +110,7 @@
         </div>
         {{end}}
       </div>
-      <div class="session-cell" data-side="{{$secondSide}}">
-        <h4 class="session-role" data-role="right">Right</h4>
-        <a href="/images/{{$second.ID}}" target="_blank">
-          {{template "slot/session_media" (dict "ID" $second.ID "FileType" $second.FileType "ActiveGallery" $.ActiveGallery)}}
-        </a>
-        <div class="session-cell-meta">
-          <strong class="session-cell-filename">{{$second.Filename}}</strong>
-          <div class="session-facts mono-small">#{{$second.ID}}</div>
-        </div>
-      </div>
+      {{template "session_cell" (dict "Img" $second "Side" $secondSide "Role" "Right" "ActiveGallery" $.ActiveGallery)}}
     </div>
 
     <p class="session-prompt"><span id="session-prompt-text" data-default="How is the right image related to the left one?">How is the right image related to the left one?</span></p>
@@ -491,3 +473,14 @@
 
 {{template "shell/layout_end" .}}
 {{end}}
+
+{{define "session_cell"}}<div class="session-cell" data-side="{{.Side}}">
+        <h4 class="session-role" data-role="{{if eq .Role "Left"}}left{{else}}right{{end}}">{{.Role}}</h4>
+        <a href="/images/{{.Img.ID}}" target="_blank">
+          {{template "slot/session_media" (dict "ID" .Img.ID "FileType" .Img.FileType "ActiveGallery" .ActiveGallery)}}
+        </a>
+        <div class="session-cell-meta">
+          <strong class="session-cell-filename">{{.Img.Filename}}</strong>
+          <div class="session-facts mono-small">#{{.Img.ID}}</div>
+        </div>
+      </div>{{end}}

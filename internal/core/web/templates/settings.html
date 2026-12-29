@@ -141,7 +141,7 @@
   <section id="galleries" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Galleries"}}
     <div class="table-scroll">
-    <table class="gallery-table stack-table">
+    <table class="gallery-table stack-table data-table">
       <thead>
         <tr>
           <th>Name</th><th>Gallery path</th><th>Status</th><th>Content</th><th>Actions</th>
@@ -684,7 +684,7 @@
         <div class="settings-sub">
           <h4>Disk</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Missing images" "Desc" "Forget images whose file is gone from disk, with their tags and notes" "View" "/?q=missing:true" "URL" "/settings/maintenance/prune-missing" "Verb" "Remove" "Danger" true "Confirm" "Remove the images marked missing whose file is gone from disk?" "ConfirmDanger" "Their tags, sources and notes go too." "ConfirmOK" "Remove"}}
               {{template "maintenance_row" dict "Title" "Orphaned thumbnails" "Desc" "Remove thumbnail files with no matching image" "URL" "/settings/maintenance/prune-orphaned-thumbnails" "Verb" "Remove" "Confirm" "Remove every thumbnail file with no matching image?" "ConfirmOK" "Remove"}}
@@ -699,7 +699,7 @@
         <div class="settings-sub">
           <h4>Tags</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Tag counts" "Desc" "Fix the image counts shown next to tags" "URL" "/settings/maintenance/recalc-tags" "Verb" "Recalculate"}}
               {{template "maintenance_row" dict "Title" "Category conflicts" "Desc" "List tag names used in more than one category" "URL" "/settings/maintenance/tag-conflicts" "Verb" "List" "Mark" "report"}}
@@ -716,7 +716,7 @@
         <div class="settings-sub">
           <h4>Derived data</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
 {{template "slot/maintenance_rows" .}}
             </tbody>
@@ -729,7 +729,7 @@
         <div class="settings-sub">
           <h4>Database</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Vacuum database" "Desc" "Shrink the database file after deleting many images" "URL" "/settings/maintenance/vacuum-db" "Verb" "Vacuum" "Mark" "long job" "Confirm" "Compact the SQLite database now?" "ConfirmNote" "Edits and other jobs wait until it finishes." "ConfirmOK" "Vacuum"}}
 {{template "slot/maintenance_rows_database" .}}

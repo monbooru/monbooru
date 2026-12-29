@@ -1281,24 +1281,19 @@ function clearSelection() {
   updateBatchBar();
 }
 
-function selectAll() {
+// The page only: picks on other pages are not on screen to reconsider.
+function pickPage(want) {
   document.querySelectorAll('.thumb-checkbox').forEach(function(cb) {
-    cb.checked = true;
+    cb.checked = want(cb);
     pickCheckbox(cb);
   });
   writeSelection();
   updateBatchBar();
 }
 
-// Flips the page only: picks on other pages are not on screen to reconsider.
-function invertSelection() {
-  document.querySelectorAll('.thumb-checkbox').forEach(function(cb) {
-    cb.checked = !cb.checked;
-    pickCheckbox(cb);
-  });
-  writeSelection();
-  updateBatchBar();
-}
+function selectAll() { pickPage(function() { return true; }); }
+
+function invertSelection() { pickPage(function(cb) { return !cb.checked; }); }
 
 // Minutes, not seconds: a batch job's reload can come long after the click.
 var selectionStashMs = 300000;
@@ -2772,50 +2767,36 @@ function deleteTagFlow(btn, tagID, onSuccess) {
     alt = {label: 'Delete and reject', run: function() { rejectTagFlow(btn, tagID, onSuccess); }};
   }
   showConfirm(msg, function() {
-    btn.disabled = true;
-    var el = document.getElementById('tag-flash');
-    setFlashText(el, 'warn', (isRating ? 'Clearing' : 'Deleting') + ' "' + name + '"…');
-    postForm('/tags/' + tagID, null, {
-      method: 'DELETE',
-      catchMsg: 'Delete request failed.',
-      onDone: function() {
-        btn.disabled = false;
-        el.textContent = '';
-      },
-      onOK: function() {
-        // A raw fetch does not process HX-Trigger, so the flash is
-        // stashed by hand.
-        stashActionFlash(escapeHTML(isRating
-          ? 'Cleared "' + name + '" from every image.'
-          : 'Tag "' + name + '" deleted.'), 'ok');
-        onSuccess();
-      },
-      onErr: function(t) {
-        btn.disabled = false;
-        setFlashText(el, 'err', t || 'Delete failed.');
-      }
-    });
+    postTagFlow(btn, '/tags/' + tagID, 'DELETE', 'Delete', (isRating ? 'Clearing' : 'Deleting') + ' "' + name + '"…',
+      isRating ? 'Cleared "' + name + '" from every image.' : 'Tag "' + name + '" deleted.', onSuccess);
   }, danger, isRating ? 'Clear' : 'Delete', alt, undefined, undefined, removingTags);
 }
 
 function rejectTagFlow(btn, tagID, onSuccess) {
   var name = btn.dataset.name;
+  postTagFlow(btn, '/tags/' + tagID + '/reject', 'POST', 'Reject', 'Rejecting "' + name + '"…', 'Rejected "' + name + '".', onSuccess);
+}
+
+function postTagFlow(btn, url, method, verb, doing, done, onSuccess) {
   btn.disabled = true;
   var el = document.getElementById('tag-flash');
-  setFlashText(el, 'warn', 'Rejecting "' + name + '"…');
-  postForm('/tags/' + tagID + '/reject', null, {
-    catchMsg: 'Reject request failed.',
+  setFlashText(el, 'warn', doing);
+  postForm(url, null, {
+    method: method,
+    catchMsg: verb + ' request failed.',
     onDone: function() {
       btn.disabled = false;
       el.textContent = '';
     },
     onOK: function() {
-      stashActionFlash(escapeHTML('Rejected "' + name + '".'), 'ok');
+      // A raw fetch does not process HX-Trigger, so the flash is
+      // stashed by hand.
+      stashActionFlash(escapeHTML(done), 'ok');
       onSuccess();
     },
     onErr: function(t) {
       btn.disabled = false;
-      setFlashText(el, 'err', t || 'Reject failed.');
+      setFlashText(el, 'err', t || verb + ' failed.');
     }
   });
 }

@@ -2,7 +2,7 @@
 {{if .Implications}}
 <p class="field-hint">Adding {{.Parent.Name}} also adds these.</p>
 {{range groupImplicationsByOrigin .Implications}}
-{{if $.OriginKinds}}{{template "partials/implication_group_header.html" (dict "Group" . "OriginKinds" $.OriginKinds "BaseURL" (printf "/tags/%d/implications/group" $.Parent.ID))}}{{end}}
+{{if $.OriginKinds}}{{template "partials/implication_group_header.html" (dict "Group" . "Count" (len .Implications) "Noun" "implication" "All" "implications" "Verb" "Remove" "Lost" "tags they implied" "OriginKinds" $.OriginKinds "BaseURL" (printf "/tags/%d/implications/group" $.Parent.ID))}}{{end}}
 <ul class="tag-list">
   {{range .Implications}}
   <li class="tag-item" style="color:{{catColor .ImpliedCategoryColor}}">

@@ -48,6 +48,7 @@
   #peer-light { font-size: 0; gap: 0; }
 }
 button.footer-rating-link {
+  color: var(--fg-dim);
   background: none;
   border: none;
   padding: 0;
@@ -59,13 +60,12 @@ button.footer-rating-link:hover { color: var(--fg); }
 .footer-rating-active { color: var(--link); }
 .footer-hidden:empty { display: none; }
 #peer-light:empty, #peer-light:empty + .footer-peer-sep { display: none; }
-button.footer-rating-link { color: var(--fg-dim); }
 #viewer-zoom {
   height: 20px;
   padding: 2px 7px 0;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-end;
 }
 @media (pointer: coarse) {
   #viewer-zoom { height: 28px; }
@@ -373,9 +373,7 @@ button.footer-rating-link { color: var(--fg-dim); }
 .lookup-status-verdict { color: var(--fg); }
 .lookup-line-off { opacity: 0.55; }
 .lookup-history { margin: 4px 0 0; word-break: normal; }
-.tagger-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-.tagger-table th, .tagger-thresh-table th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); font-weight: normal; color: var(--fg-dim); }
-.tagger-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.tagger-thresh-table th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); font-weight: normal; color: var(--fg-dim); }
 .tagger-table [id^="tagger-config-summary-"] { scroll-margin-top: 32px; }
 @media (max-width: 600px) {
   .tagger-table [id^="tagger-config-summary-"] { scroll-margin-top: 112px; }
@@ -547,6 +545,8 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
 .compare-captions .compare-caption { flex: 1; text-align: center; }
 .manga-pill {
   position: absolute;
+  right: 4px;
+  pointer-events: none;
   bottom: 4px;
   background: color-mix(in srgb, var(--scrim) 70%, transparent);
   color: var(--fg);
@@ -554,7 +554,6 @@ section#tagger .tagger-table .tagger-row-size { white-space: nowrap; }
   padding: 1px 4px;
   z-index: 1;
 }
-.manga-pill { right: 4px; pointer-events: none; }
 .batch-lookup-op { display: block; margin-top: 8px; }
 .batch-lookup-op:first-of-type { margin-top: 0; }
 .batch-lookup-sub { display: block; padding-left: 2ch; }
@@ -637,6 +636,8 @@ body.reader-body {
   pointer-events: none;
 }
 .reader-bar {
+  position: sticky;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -646,7 +647,6 @@ body.reader-body {
   color: var(--fg-dim);
   font-size: 12px;
 }
-.reader-bar { position: sticky; bottom: 0; }
 .reader-bar a, .reader-bar button { color: var(--fg-dim); text-decoration: none; background: transparent; border: 0; cursor: pointer; padding: 2px 6px; font: inherit; }
 .reader-bar a:hover, .reader-bar button:hover { color: var(--link); }
 .reader-counter { border: 1px dashed var(--border); padding: 2px 8px; }
@@ -718,7 +718,6 @@ body.reader-body {
 .viewer-menu-row { display: grid; grid-template-columns: 16ch auto; align-items: center; gap: 10px; padding: 7px 12px; color: var(--fg-dim); }
 .viewer-menu-row + .viewer-menu-row { border-top: 1px dashed var(--border); }
 .viewer-menu-zoom { display: flex; align-items: center; gap: 8px; }
-#viewer-zoom { justify-content: flex-end; }
 .viewer-menu a { color: var(--link); text-decoration: none; }
 .viewer-bar [data-viewer="menu"][aria-expanded="true"] { color: var(--link); }
 @media (max-width: 600px) {
@@ -803,7 +802,7 @@ body.reader-body {
 .worker-table .worker-name { white-space: nowrap; }
 .worker-table .worker-name strong { white-space: normal; overflow-wrap: anywhere; }
 .worker-table th.cell-action { padding-right: 8px; }
-.ptr-contrib-card { border: 1px solid var(--border); padding: 8px 10px; margin-top: 12px; }
+.ptr-contrib-card { border: 1px solid var(--border); border-left: 3px solid var(--monloader); padding: 8px 10px; margin-top: 12px; }
 #footer:has(.plugin-state) :is(.footer-rating-label, .peer-light-long) { display: none; }
 .viewer-variants:not(:has(.viewer-variant:not([hidden]))) { display: none; }
 .viewer-bar .viewer-variant { border: 1px dashed var(--border); padding: 2px 8px; color: var(--plugin); }
@@ -813,7 +812,6 @@ body.reader-body {
 .viewer-bar .plugin-inline { flex: none; flex-wrap: nowrap; max-width: 100%; box-sizing: border-box; overflow-x: auto; scrollbar-width: none; margin: 0; }
 .viewer-bar .plugin-btn { flex: none; height: 24px; padding: 0 8px; font-size: 13px; color: var(--plugin); background: color-mix(in srgb, var(--plugin) 16%, transparent); }
 .viewer-bar .plugin-btn:hover { color: var(--bg); background: var(--plugin); }
-.ptr-contrib-card { border-left: 3px solid var(--monloader); }
 .ptr-contrib-head { display: flex; justify-content: space-between; align-items: baseline; }
 .ptr-contrib-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .ptr-contrib-lines { flex: 1 1 260px; }

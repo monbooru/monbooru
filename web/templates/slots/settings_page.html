@@ -105,7 +105,7 @@
       </div>
       {{if $rows}}
       <div class="table-scroll">
-      <table class="tagger-table stack-table">
+      <table class="tagger-table stack-table data-table">
         <thead>
           <tr><th>Tagger</th><th>Status</th><th>Workers</th><th>Configuration</th><th>Actions</th></tr>
         </thead>
@@ -183,7 +183,7 @@
     <div class="settings-sub" id="other-models">
       <h4>Other models</h4>
       <div class="table-scroll">
-      <table class="tagger-table stack-table">
+      <table class="tagger-table stack-table data-table">
         <thead>
           <tr><th>Model</th><th>Status</th><th>Workers</th><th>Used by</th><th>Actions</th></tr>
         </thead>
@@ -493,7 +493,7 @@
         <div class="settings-sub">
           <h4>Sources</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Look up unsourced images" "Accent" "peer-accent" "Desc" "Run the scheduled lookup now on the images that are due" "URL" "/settings/maintenance/lookup-due" "Verb" "Look up" "JobKick" true "Confirm" "Look up the images that are due now?" "ConfirmNote" "Online lookups count against monloader's daily budget." "ConfirmOK" "Look up" "Disabled" (not .Extra.MonloaderUsable) "DisabledReason" (monloaderOffReason .Extra.MonloaderConn) "MlGated" true}}
             </tbody>

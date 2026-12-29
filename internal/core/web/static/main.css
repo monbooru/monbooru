@@ -938,8 +938,7 @@ dialog select { max-width: 100%; }
 #alias-create-dialog .field select { width: 100%; max-width: 360px; }
 
 /* 520px keeps the format bar on one line. */
-#tag-note-dialog { width: min-content; }
-#tag-note-dialog { min-width: min(520px, 100% - 2rem); }
+#tag-note-dialog { width: min-content; min-width: min(520px, 100% - 2rem); }
 #tag-note-dialog .field textarea { width: 100%; max-width: 100%; }
 
 .detail-body {
@@ -1399,9 +1398,6 @@ dialog select { max-width: 100%; }
 .empty-folders-list label:hover { background: var(--bg-surface); }
 .empty-folders-date { margin-left: auto; padding-left: 16px; color: var(--fg-dim); }
 
-.maintenance-table, .gallery-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-.gallery-table th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); font-weight: normal; color: var(--fg-dim); }
-.maintenance-table td, .gallery-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .maintenance-table td:last-child { text-align: right; white-space: nowrap; }
 #settings-page .settings-sub .maintenance-table { margin-bottom: 0; }
 #cat-cleanup-dialog .field-hint { display: block; margin: 2px 0 0; }
@@ -1818,8 +1814,7 @@ details[open] > .relations-card-summary::before { content: "▼"; }
   padding: 1px 4px;
   z-index: 1;
 }
-.relation-marker { right: 4px; pointer-events: none; }
-.relation-marker { line-height: 1.2; }
+.relation-marker { right: 4px; pointer-events: none; line-height: 1.2; }
 
 .missing-banner {
   background: var(--bg-input);
@@ -2018,8 +2013,7 @@ dialog input[type="file"] { max-width: 100%; }
 .field input.int-field { width: calc(var(--digits) * 1ch + 48px); }
 .plugin-button-decl { color: var(--plugin); }
 
-.plugin-card { border: 1px solid var(--border); padding: 8px 10px; margin-top: 12px; }
-.plugin-card { border-left: 3px solid var(--plugin); }
+.plugin-card { border: 1px solid var(--border); border-left: 3px solid var(--plugin); padding: 8px 10px; margin-top: 12px; }
 .plugin-card-title { color: var(--plugin); font-weight: bold; }
 .plugin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 #footer-plugins { display: contents; }
