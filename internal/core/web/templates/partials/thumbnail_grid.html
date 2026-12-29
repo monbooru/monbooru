@@ -79,16 +79,17 @@
     </a>
   </div>
   {{else}}
+  {{$terms := withoutSort $.Query}}
   <div class="no-results mascot-empty">
     {{if $.Degraded}}{{with $.Mascot.panic}}<img src="{{.}}" alt="" class="mascot">{{end}}
-    {{else if or (not $.Query) (eq $.Query "inbox:true")}}{{with $.Mascot.sleep}}<img src="{{.}}" alt="" class="mascot">{{end}}
+    {{else if or (not $terms) (eq $terms "inbox:true")}}{{with $.Mascot.sleep}}<img src="{{.}}" alt="" class="mascot">{{end}}
     {{else}}{{with $.Mascot.lost}}<img src="{{.}}" alt="" class="mascot">{{end}}{{end}}
     <div>
     {{if $.Degraded}}No images found. (≖_≖ )
     <p class="field-hint">The gallery folder can't be read. Check its path in the configuration.</p>
-    {{else if eq $.Query "inbox:true"}}Inbox zero. (－ω－) zzZ
+    {{else if eq $terms "inbox:true"}}Inbox zero. (－ω－) zzZ
     <p class="field-hint">New images land here. Press <kbd>Y</kbd> to sync now.</p>
-    {{else if $.Query}}No images found. (￣～￣;)
+    {{else if $terms}}No images found. (￣～￣;)
     <p class="field-hint">Try fewer tags{{template "slot/empty_hint" $}}.</p>
     {{else}}No images found.
     <p class="field-hint empty-gallery-hint">

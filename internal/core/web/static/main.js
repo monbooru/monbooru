@@ -576,7 +576,8 @@ document.addEventListener('keydown', function(e) {
     if (e.key === 'End')  { if (jumpGridCursor('last'))  { e.preventDefault(); return; } }
   }
 
-  if (e.key === 'Delete' || e.key === 'Del') {
+  // Held down with the question off, it would delete one image after another.
+  if ((e.key === 'Delete' || e.key === 'Del') && !e.repeat) {
     if (batchBarVisible()) { e.preventDefault(); openBatchDeleteDialog('selection'); return; }
     if (clickFirstSelector([
       '#delete-image-btn',
@@ -683,6 +684,26 @@ document.addEventListener('click', function(e) {
   if (!link) return;
   if (detailRefBack()) e.preventDefault();
 });
+
+// The image a delete opens keeps its own Delete still for a moment: the end
+// of a double click would take it before anyone looked at it.
+var deleteHeldUntil = 0;
+
+function holdDelete() {
+  if (readStash(appKey('image_deleted'), stashStalenessMs, true)) deleteHeldUntil = performance.now() + 500;
+}
+holdDelete();
+window.addEventListener('pageshow', function(e) { if (e.persisted) holdDelete(); });
+
+document.body.addEventListener('htmx:beforeRequest', function(e) {
+  if (e.detail.elt.id === 'delete-image-btn') writeStash(appKey('image_deleted'), {});
+});
+
+document.addEventListener('click', function(e) {
+  if (e.timeStamp >= deleteHeldUntil || !e.target.closest('#delete-image-btn')) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
 
 // history.back, not HX-Redirect: a redirect pushes a fresh entry and
 // drops the ref chain behind it.
@@ -2704,6 +2725,34 @@ function dropAliasAndRename(btn) {
   });
 }
 
+var removingTags = 'removing tags, aliases or implications';
+
+// The removal runs whatever comes of the save. A refusal is kept too for the
+// page the removal may open.
+document.body.addEventListener('confirm-mute', function(e) {
+  postForm('/settings/general/skip-confirm-remove-tags', null, {
+    onOK: function() {
+      document.body.dataset.confirmMuted = [document.body.dataset.confirmMuted, e.detail.what].filter(Boolean).join('|');
+      var box = document.querySelector('input[name="skip_confirm_remove_tags"]');
+      if (box) box.checked = box.defaultChecked = true;
+      e.detail.run();
+    },
+    onErr: function(t) {
+      var text = 'Could not save "Don\'t ask again": ' + t.trim();
+      showPageNotice(text);
+      writeStash(appKey('page_notice'), {text: text});
+      e.detail.run();
+    },
+    onDone: e.detail.run,
+    catchMsg: 'the server did not answer.'
+  });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+  var stash = readStash(appKey('page_notice'), stashStalenessMs, true);
+  if (stash) showPageNotice(stash.text);
+});
+
 function deleteTagFlow(btn, tagID, onSuccess) {
   var name = btn.dataset.name;
   var isRating = btn.dataset.category === 'rating';
@@ -2743,7 +2792,7 @@ function deleteTagFlow(btn, tagID, onSuccess) {
         setFlashText(el, 'err', t || 'Delete failed.');
       }
     });
-  }, danger, isRating ? 'Clear' : 'Delete', alt);
+  }, danger, isRating ? 'Clear' : 'Delete', alt, undefined, undefined, removingTags);
 }
 
 function rejectTagFlow(btn, tagID, onSuccess) {

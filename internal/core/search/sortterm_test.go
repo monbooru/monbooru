@@ -49,6 +49,10 @@ func TestParse_ASortTermLeavesTheExpression(t *testing.T) {
 		{"( cat sort:id ) OR dog sort:random", "( cat ) OR dog"},
 		{"cat - sort:filesize", "cat -"},
 		{"cat order:random", "cat"},
+		{"-sort:filesize", ""},
+		{"cat -sort:filesize", "cat"},
+		{"cat OR NOT sort:filesize:asc", "cat"},
+		{`cat sort:"filesize"`, "cat"},
 	} {
 		if got, want := Parse(tc.in), Parse(tc.want); got != want {
 			t.Errorf("Parse(%q) = %#v, want %#v", tc.in, got, want)

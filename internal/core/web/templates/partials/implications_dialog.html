@@ -10,7 +10,7 @@
     <button class="tag-remove-btn"
             hx-delete="/tags/{{.ParentID}}/implications/{{.ImpliedID}}"
             hx-target="#tag-flash"
-            hx-confirm="Remove the implication that {{$.Parent.Name}} implies {{.ImpliedName}}?"
+            hx-confirm="Remove the implication that {{$.Parent.Name}} implies {{.ImpliedName}}?" data-confirm-mute="removing tags, aliases or implications"
             data-confirm-ok="Remove"
             hx-on::after-request="if(event.detail.successful){pruneRelationRow(this)}"
             title="Remove this implication">×</button>

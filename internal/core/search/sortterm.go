@@ -42,7 +42,7 @@ func (t token) sort() (sort, order string, ok bool) {
 
 // cutSorts takes the sort: terms out, wherever they stand: a sort is the
 // whole search's, not an operand. The last one counts. A negated one stays,
-// to be read as a filter.
+// for the parser to name and skip.
 func cutSorts(tokens []token) (rest []token, sort, order string) {
 	negated := false
 	for i, t := range tokens {
@@ -76,15 +76,6 @@ func ResolveSort(query, sort, order string) (string, string) {
 		return s, o
 	}
 	return sort, order
-}
-
-// A known sort only reaches here negated, which says nothing. Any other
-// value is a tag of a category a library already named sort.
-func (b *WhereBuilder) buildSortFilter(e FilterExpr) string {
-	if _, _, ok := readSort(e.Val); ok {
-		return "1=1"
-	}
-	return b.buildDefaultFilter(e)
 }
 
 // WithoutSort is query less its sort: terms.

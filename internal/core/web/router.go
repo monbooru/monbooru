@@ -168,6 +168,7 @@ type BaseData struct {
 	Degraded         bool
 	ActiveGallery    string
 	GalleryHeader    string
+	ConfirmMuted     string
 	Galleries        []gallery.GalleryEntry
 	VisibleCount     int
 	InboxCount       int
@@ -241,6 +242,7 @@ func (s *Library[C]) Base(r *http.Request, nav, title string) BaseData {
 		Degraded:         degraded,
 		ActiveGallery:    s.ActiveGallery(),
 		GalleryHeader:    s.O.GalleryHeader,
+		ConfirmMuted:     s.confirmMuted(),
 		Galleries:        galleries,
 		VisibleCount:     visible,
 		InboxCount:       inbox,

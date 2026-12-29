@@ -1,4 +1,4 @@
-{{define "slot/body"}} data-gallery="{{.ActiveGallery}}" data-gallery-header="{{.GalleryHeader}}"{{end}}
+{{define "slot/body"}} data-gallery="{{.ActiveGallery}}" data-gallery-header="{{.GalleryHeader}}" data-confirm-muted="{{.ConfirmMuted}}"{{end}}
 
 {{define "slot/nav"}}<a href="/" class="nav-images{{if and (eq .ActiveNav "gallery") (not .InboxNavActive)}} active{{end}}">Images</a>
       <a id="inbox-nav" href="/?q=inbox:true" class="nav-inbox{{if .InboxNavActive}} active{{end}}">Inbox<span id="inbox-nav-count">{{if gt .InboxCount 0}} ({{.InboxCount}}){{end}}</span></a>

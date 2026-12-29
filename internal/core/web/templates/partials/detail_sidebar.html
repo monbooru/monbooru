@@ -50,6 +50,7 @@
                   hx-confirm="Remove the {{.DeleteCount}} {{.Name}} {{plural .DeleteCount "tag" "tags"}} on this image?"
                   title="Remove every {{.Name}} tag on this image"
                   {{end}}
+                  data-confirm-mute="removing tags, aliases or implications"
                   data-confirm-ok="Remove">[x]</button>
           {{end}}
         </div>
@@ -80,7 +81,7 @@
       <span>{{.StaleCount}} stale tag{{if ne .StaleCount 1}}s{{end}}</span>
       <button type="button" class="tag-group-delete"
               hx-delete="/images/{{$sb.ImageID}}/stale-tags"
-              hx-confirm="Remove the {{.StaleCount}} stale tag{{if ne .StaleCount 1}}s{{end}} on this image?"
+              hx-confirm="Remove the {{.StaleCount}} stale tag{{if ne .StaleCount 1}}s{{end}} on this image?" data-confirm-mute="removing tags, aliases or implications"
               data-confirm-ok="Remove"
               title="Remove every tag the sources stopped carrying">[remove all]</button>
     </div>

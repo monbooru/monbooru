@@ -13,7 +13,7 @@
             id="delete-image-btn"
             hx-delete="/images/{{.ImageID}}?ref={{.Ref}}{{.BackKVQS}}"
             hx-swap="none"
-            hx-confirm="Delete this image?"
+            hx-confirm="Delete this image?"{{if not (or .RewrittenBy .ExtraPaths)}} data-confirm-mute="deleting an image" data-confirm-mute-tab{{end}}
             data-confirm-danger="{{if .RewrittenBy}}The file stays on disk: it holds image #{{.RewrittenBy}}'s bytes, and the next sync gives it to #{{.RewrittenBy}}.{{if .ExtraPaths}} Its identical cop{{if eq .ExtraPaths 1}}y{{else}}ies{{end}} filed elsewhere {{if eq .ExtraPaths 1}}is{{else}}are{{end}} deleted.{{end}}{{else}}{{if .ExtraPaths}}Deletes {{add .ExtraPaths 1}} files: this one and {{.ExtraPaths}} identical cop{{if eq .ExtraPaths 1}}y{{else}}ies{{end}} filed elsewhere. {{end}}Files are permanently deleted from disk.{{end}} This cannot be undone."
             data-confirm-ok="Delete">Delete image</button>
   </div>

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -64,6 +65,8 @@ func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request)
 		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
 			sec.UI.ThumbnailFit = fit
 		}
+		sec.UI.SkipConfirmRemoveTags = r.FormValue("skip_confirm_remove_tags") == "on"
+		sec.UI.SkipConfirmDeleteImage = r.FormValue("skip_confirm_delete_image") == "on"
 		return nil
 	}); err != nil {
 		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
@@ -71,7 +74,35 @@ func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request)
 	}
 	saved()
 	logx.Infof("settings: general updated")
+	trigger, _ := json.Marshal(map[string]string{"confirm-muted": s.confirmMuted()})
+	w.Header().Set("HX-Trigger", string(trigger))
 	shell.WriteInlineFlash(w, "ok", "Saved.")
+}
+
+// confirmMuted names what the pages do not ask before, as data-confirm-mute
+// words it.
+func (s *Library[C]) confirmMuted() string {
+	var muted []string
+	ui := s.conf().UI
+	if ui.SkipConfirmRemoveTags {
+		muted = append(muted, "removing tags, aliases or implications")
+	}
+	if ui.SkipConfirmDeleteImage {
+		muted = append(muted, "deleting an image")
+	}
+	return strings.Join(muted, "|")
+}
+
+func (s *Library[C]) SkipConfirmRemoveTagsPost(w http.ResponseWriter, r *http.Request) {
+	if err := s.WithConfig(func(c *C) error {
+		s.O.Sections(c).UI.SkipConfirmRemoveTags = true
+		return nil
+	}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	logx.Infof("settings: no question before removing tags")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Library[C]) SettingsIgnorePost(w http.ResponseWriter, r *http.Request) {

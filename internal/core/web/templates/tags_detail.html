@@ -178,7 +178,7 @@
       <p class="relation-origin-sub">{{if .Stale}}stale, {{end}}added by {{originLabel $kinds .Origin}}
         {{if gt (len .Tags) 1}}<button type="button" class="btn-link-accent"
                 hx-delete="/tags/{{$.Tag.ID}}/aliases/group?origin={{urlQ .Origin}}&stale={{if .Stale}}1{{else}}0{{end}}"
-                hx-confirm="Delete all {{len .Tags}} {{if .Stale}}stale {{end}}aliases added by {{originLabel $kinds .Origin}}?"
+                hx-confirm="Delete all {{len .Tags}} {{if .Stale}}stale {{end}}aliases added by {{originLabel $kinds .Origin}}?" data-confirm-mute="removing tags, aliases or implications"
                 data-confirm-danger="Nothing records which spellings they mapped."
                 data-confirm-ok="Delete"
                 hx-on::after-request="if(event.detail.successful){pruneRelationGroup(this)}"
@@ -189,7 +189,7 @@
           <a href="/tags/{{.ID}}" style="color:{{catColor .CategoryColor}}" title="Alias details">{{.Name}}</a>
           <button class="tag-remove-btn"
                   hx-delete="/tags/{{.ID}}"
-                  hx-confirm="Delete the alias {{.Name}}?"
+                  hx-confirm="Delete the alias {{.Name}}?" data-confirm-mute="removing tags, aliases or implications"
                   data-confirm-ok="Delete"
                   hx-on::after-request="if(event.detail.successful){pruneRelationRow(this)}"
                   title="Delete this alias">×</button>
@@ -219,7 +219,7 @@
           <button class="tag-remove-btn"
                   hx-delete="/tags/{{.ParentID}}/implications/{{$.Tag.ID}}"
                   hx-target="#tag-flash"
-                  hx-confirm="Remove the implication that {{.ParentName}} implies {{$.Tag.Name}}?"
+                  hx-confirm="Remove the implication that {{.ParentName}} implies {{$.Tag.Name}}?" data-confirm-mute="removing tags, aliases or implications"
                   data-confirm-ok="Remove"
                   hx-on::after-request="if(event.detail.successful){pruneRelationRow(this)}"
                   title="Remove this implication">×</button>

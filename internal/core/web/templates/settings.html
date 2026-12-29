@@ -10,6 +10,7 @@
                   {{end}}{{if .Confirm}}hx-confirm="{{.Confirm}}"
                   {{if .ConfirmDanger}}data-confirm-danger="{{.ConfirmDanger}}"
                   {{else if not .Danger}}data-confirm-note="{{with .ConfirmNote}}{{.}}{{end}}"
+                  {{end}}{{with .ConfirmMute}}data-confirm-mute="{{.}}"
                   {{end}}data-confirm-ok="{{.ConfirmOK}}"
                   {{end}}style="display:inline">
               <button type="submit" class="{{if .Danger}}btn-danger {{end}}btn-sm{{if .Accent}} {{.Accent}}{{end}}"{{if .MlGated}} data-peer-title=""{{end}}{{if .Disabled}} disabled title="{{.DisabledReason}}"{{end}}>{{.Verb}}</button>
@@ -81,6 +82,18 @@
             Apply to files found on disk too
           </label>
           <span class="field-hint">Also file new images that appear in the gallery folder (sync or watcher).</span>
+        </div>
+        <div class="field">
+          <label>Don't ask again</label>
+          <div>
+            <label><input type="checkbox" name="skip_confirm_remove_tags" {{if $cfg.UI.SkipConfirmRemoveTags}}checked{{end}}> Before removing tags, aliases or implications</label>
+            <span class="field-hint">Delete and Reject on a selection of the Tags page, a category's Clean up and Reset tags always ask.</span>
+          </div>
+          <div style="margin-top:8px">
+            <label><input type="checkbox" name="skip_confirm_delete_image" {{if $cfg.UI.SkipConfirmDeleteImage}}checked{{end}}> Before deleting an image</label>
+            <span class="field-hint">Several at once, or one with identical copies, always asks.</span>
+            <span class="field-hint" data-tab-muted="deleting an image" hidden>Not asked in this tab for now. <button type="button" class="btn-link-accent" onclick="askAgainInTab()">[ask again]</button></span>
+          </div>
         </div>
       </div>
       <div class="settings-actions"><button type="submit">Save</button></div>

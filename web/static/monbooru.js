@@ -1410,9 +1410,23 @@ keyHooks.keys.push(function(e) {
   return false;
 });
 
+// Against fingerprinting, some browsers hand a page noise for what it drew,
+// and the copy would be made of that.
+function canvasReadsTrue() {
+  var ctx = document.createElement('canvas').getContext('2d');
+  ctx.fillStyle = 'rgb(40, 160, 240)';
+  ctx.fillRect(0, 0, 8, 8);
+  var want = [40, 160, 240, 255];
+  return ctx.getImageData(0, 0, 8, 8).data.every(function(v, i) { return Math.abs(v - want[i % 4]) <= 8; });
+}
+
 // The write starts inside the click and takes the PNG as a promise: a large
 // image encodes for seconds, past what a browser allows after a click.
 function copyImage(btn) {
+  if (!canvasReadsTrue()) {
+    showActionFlash("Could not copy the image: this browser's fingerprinting protection blocks it.", 'err');
+    return;
+  }
   var img = document.querySelector('.detail-img');
   btn.disabled = true;
   var png = img.decode().then(function() {

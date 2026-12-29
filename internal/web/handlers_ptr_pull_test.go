@@ -101,6 +101,7 @@ func TestPullTagsButton(t *testing.T) {
 		}
 		wantIn(t, body, ">1</span> tag this image does not carry.")
 	}
+	stub.preview = pullPreview("", "null")
 	mustCode(t, do(srv, "GET", "/images/1/ptr-pull-dialog"), http.StatusConflict)
 }
 

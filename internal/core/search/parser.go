@@ -313,6 +313,11 @@ func (p *parser) parseTerm() Expr {
 		} else if eq := strings.Index(val, `="`); eq > 0 && len(val) >= eq+3 && val[len(val)-1] == '"' {
 			val = val[:eq+1] + unescapeQuoted(val[eq+2:len(val)-1])
 		}
+		// cutSorts took the others: this one is negated or quoted.
+		if _, _, ok := readSort(val); ok && key == sortKey {
+			p.problem(key + ":" + val)
+			return nil
+		}
 		return FilterExpr{Key: key, Val: val}
 
 	case tokTag:
@@ -394,10 +399,6 @@ func Unreadable(query string) []string {
 }
 
 func unreadableFilter(f FilterExpr) bool {
-	if f.Key == sortKey {
-		_, _, negated := readSort(f.Val)
-		return negated
-	}
 	return (keys.IsOrdinal(f.Key) || f.Key == dataFilterKey) && registeredKeys()[f.Key].Build(&WhereBuilder{}, f) == "1=0"
 }
 

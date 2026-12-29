@@ -97,6 +97,7 @@ func (s *Library[C]) RegisterRoutes(rt Table) {
 
 	rt.Read("POST /settings/general", s.SettingsGeneralPost)
 	rt.Read("POST /settings/general/ignore", s.SettingsIgnorePost)
+	rt.Read("POST /settings/general/skip-confirm-remove-tags", s.SkipConfirmRemoveTagsPost)
 	rt.Read("PATCH /settings/categories/{id}", s.UpdateCategoryPatch)
 	rt.Free("GET /internal/import-files", s.ImportFilesGet)
 	rt.Read("POST /settings/maintenance/prune-missing", s.PruneMissingImagesPost)
