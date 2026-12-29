@@ -1031,6 +1031,9 @@ func (q *booruQuery) term(tok string, vocab booruVocabulary) string {
 			q.sort, q.order = booruOrder(strings.ToLower(val))
 		}
 		return ""
+	case "sort":
+		// Not a Danbooru metatag, so dropped as its other unknown ones.
+		return ""
 	case "pool", "ordpool":
 		// A pool is a collection; ordpool lists it in its own order.
 		out := booruPool(val, vocab)

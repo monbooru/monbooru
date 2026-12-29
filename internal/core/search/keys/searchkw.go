@@ -37,6 +37,7 @@ var keywordTable = []struct{ key, desc string }{
 	{"id", "image id"},
 	{"batch", "upload batch id"},
 	{"data", "plugin data: a plugin's key, or its value"},
+	{"sort", "order of the results"},
 }
 
 // A Key is an app's own filter keyword: its line in the system: cheat
@@ -180,6 +181,7 @@ var Expansions = map[string][]string{
 	"id":         {">=", "<=", ">", "<", "=", ".."},
 	"via":        {"ingest", "upload", "extract", "generate"},
 	"relation":   {"duplicate", "original", "alternate", "version", "derivative", "source", "collection", "any", "none"},
+	"sort":       {"newest", "filesize", "order", "random", "similarity", "id"},
 }
 
 // ordinalKeys take a comparison or a lo..hi range, so their Expansions
@@ -321,5 +323,13 @@ var ExpansionDescriptions = map[string]map[string]string{
 	},
 	"tagged": {
 		"user": "added by hand",
+	},
+	"sort": {
+		"newest":     "date added, newest first (:asc for oldest)",
+		"filesize":   "largest first (:asc for smallest)",
+		"order":      "collection order (:desc for last to first)",
+		"random":     "shuffled",
+		"similarity": "closest first, with similar:",
+		"id":         "highest id first (:asc for lowest)",
 	},
 }

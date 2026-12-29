@@ -162,9 +162,9 @@ func TestGalleryCachesItsListUnderTheDetailNavQuery(t *testing.T) {
 		}
 	}
 
-	w = do(srv, "GET", "/?sort=random&seed=7", cookie)
+	w = do(srv, "GET", "/?q=sort:random&seed=7", cookie)
 	mustCode(t, w, http.StatusOK)
-	sq = web.AdjacentSearchQuery("", "random", "desc", "7", ceiling)
+	sq = web.AdjacentSearchQuery("sort:random", "random", "desc", "7", ceiling)
 	if page, listed := search.PageOf(srv.Source(), sq, first, 1); !listed || page == 0 {
 		t.Errorf("random: PageOf(%d) = %d, %v; want a page, true", first, page, listed)
 	}
@@ -186,7 +186,7 @@ func TestGallery_NextAndPrevCarryTheEdgeRows(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), fmt.Sprintf(`data-id="%d"`, ids[1]))
 
-	if random := mustGetBody(t, srv, "/?sort=random&seed=7&page=2"); strings.Contains(random, "&amp;after=") {
+	if random := mustGetBody(t, srv, "/?q=sort:random&seed=7&page=2"); strings.Contains(random, "&amp;after=") {
 		t.Errorf("a random sort has no key to page from; got a cursor link: %s", sliceAround(random, "&amp;after=", 200))
 	}
 }

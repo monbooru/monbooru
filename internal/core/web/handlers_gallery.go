@@ -87,6 +87,41 @@ type inboxCluster struct {
 	Whole      bool // every row of the batch is on this page
 }
 
+// viewSort is the sort and direction the gallery shows query in: its sort:
+// term's, the ones asked beside it, or the usual one of what it searches.
+func viewSort(query string, expr search.Expr, sort, order string) (string, string) {
+	sort, order = search.ResolveSort(query, sort, order)
+	if sort == "" && search.HasSimilarTerm(expr) {
+		sort = "similarity"
+	}
+	// The executor falls back to newest too; this keeps the Sort select honest.
+	if sort == "similarity" && !search.HasSimilarTerm(expr) {
+		sort = "newest"
+	}
+	if sort == "" && order == "" && collectionFilterActive(expr) {
+		sort, order = "order", "asc"
+	}
+	sort = cmp.Or(sort, "newest")
+	return sort, cmp.Or(order, search.DefaultOrder(sort))
+}
+
+// withSort is query with the sort as a term, or query as it is when it
+// already sorts that way or would not read the term back.
+func withSort(query string, expr search.Expr, sort, order string) string {
+	if s, o := viewSort(query, expr, "", ""); s == sort && o == order {
+		return query
+	}
+	term := "sort:" + sort
+	if order != search.DefaultOrder(sort) {
+		term += ":" + order
+	}
+	out := strings.TrimSpace(query + " " + term)
+	if s, o := search.ResolveSort(out, "", ""); s != sort || o != order {
+		return query
+	}
+	return out
+}
+
 func (s *Library[C]) GalleryHandler(w http.ResponseWriter, r *http.Request) {
 	// The grid swap pushes this URL, so a Back that misses the bfcache
 	// would otherwise be served the cached fragment as the page.
@@ -94,20 +129,14 @@ func (s *Library[C]) GalleryHandler(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
 	expr := search.Parse(queryStr)
-	sortStr := q.Get("sort")
-	orderStr := q.Get("order")
-	if sortStr == "" && search.HasSimilarTerm(expr) {
-		sortStr = "similarity"
+	sortStr, orderStr := viewSort(queryStr, expr, q.Get("sort"), q.Get("order"))
+	if moved := withSort(queryStr, expr, sortStr, orderStr); moved != queryStr && !shell.IsHTMXRequest(r) {
+		q.Set("q", moved)
+		q.Del("sort")
+		q.Del("order")
+		http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
+		return
 	}
-	// The executor falls back to newest too; this keeps the Sort select honest.
-	if sortStr == "similarity" && !search.HasSimilarTerm(expr) {
-		sortStr = "newest"
-	}
-	if sortStr == "" && orderStr == "" && collectionFilterActive(expr) {
-		sortStr, orderStr = "order", "asc"
-	}
-	sortStr = cmp.Or(sortStr, "newest")
-	orderStr = cmp.Or(orderStr, search.DefaultOrder(sortStr))
 	pageStr := q.Get("page")
 	page := 1
 	pageNonPositive := false
@@ -414,8 +443,9 @@ func buildCountURL(q, sort, order string, page int, seed int64, count bool, firs
 func (s *Library[C]) GalleryCount(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
-	data := galleryData{Query: queryStr, Sort: cmp.Or(q.Get("sort"), "newest"), Page: 1}
-	data.Order = cmp.Or(q.Get("order"), search.DefaultOrder(data.Sort))
+	sortStr, orderStr := search.ResolveSort(queryStr, q.Get("sort"), q.Get("order"))
+	data := galleryData{Query: queryStr, Sort: cmp.Or(sortStr, "newest"), Page: 1}
+	data.Order = cmp.Or(orderStr, search.DefaultOrder(data.Sort))
 	if p, err := strconv.Atoi(q.Get("page")); err == nil && p > 0 {
 		data.Page = p
 	}
@@ -492,6 +522,7 @@ func (s *Library[C]) pageHoldingImage(ctx context.Context, sq search.Query, id i
 // Only the reads that always hit the DB fan out: a goroutine per cached
 // cx read takes a read-pool slot and costs more than it saves.
 func (s *Library[C]) sidebarLoad(r *http.Request, query string, pageImageIDs []int64, ceiling *Ceiling) sidebarBundle {
+	query = search.WithoutSort(query)
 	var sb sidebarBundle
 	var wg sync.WaitGroup
 	wg.Go(func() {

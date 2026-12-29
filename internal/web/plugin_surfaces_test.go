@@ -275,7 +275,7 @@ func TestASortOptionNamesItsPluginOnlyWhenTheLabelDoesNot(t *testing.T) {
 	srv := newTestServer(t)
 	addFakePlugin(t, srv, "quality", `{"id":"by-score","slot":"sort","label":"Quality","key":"score"}`)
 	addFakePlugin(t, srv, "speed", `{"id":"by-time","slot":"sort","label":"Time taken","key":"time"}`)
-	body := do(srv, "GET", "/?sort=data:gone.score").Body.String()
+	body := do(srv, "GET", "/?q=sort:data:gone.score").Body.String()
 	for _, want := range []string{
 		`<optgroup label="plugins">`, `<option value="data:quality.score">Quality</option>`,
 		`<option value="data:speed.time">Time taken (speed)</option>`, `<option value="data:gone.score" selected>score (gone)</option>`,

@@ -1274,8 +1274,9 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	queryStr := q.Get("q")
-	sortStr := cmp.Or(q.Get("sort"), "newest")
-	orderStr := cmp.Or(q.Get("order"), search.DefaultOrder(sortStr))
+	sortStr, orderStr := search.ResolveSort(queryStr, q.Get("sort"), q.Get("order"))
+	sortStr = cmp.Or(sortStr, "newest")
+	orderStr = cmp.Or(orderStr, search.DefaultOrder(sortStr))
 
 	offset, limit := api.ParsePage(r, h.cfg().UI.PageSize, 200)
 	pageNum := offset/limit + 1

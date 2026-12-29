@@ -1,5 +1,6 @@
 {{define "partials/sidebar_browse.html"}}
   {{if .SourceLabelCounts}}
+  {{$query := withoutSort .Query}}
   <div id="source-labels-section">
     <div class="sidebar-section-header">
       <span class="sidebar-section-title">Sources</span>
@@ -11,7 +12,7 @@
       <li class="folder-node-wrap">
         <div class="folder-node-row">
           <span class="folder-spacer"></span>
-          <a href="/?q={{urlQ $active}}" class="folder-link{{if eq $.Query $active}} active{{end}}" title="{{.Source}}">{{.Source}}</a>
+          <a href="/?q={{urlQ $active}}" class="folder-link{{if eq $query $active}} active{{end}}" title="{{.Source}}">{{.Source}}</a>
           <span class="folder-count" title="{{.Count}} images">{{abbrevCount .Count}}</span>
         </div>
       </li>

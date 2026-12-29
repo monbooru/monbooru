@@ -250,13 +250,32 @@ function pruneRelationGroup(btn) {
   sub.remove();
 }
 
+var SORT_TERM = /^(sort:|order:((newest|filesize|order|random|similarity|id)([:_](asc|desc))?$|data:))/i;
+
+// The usual sort is left out, but a similar: or collection: search has one
+// of its own, so there every pick is written.
+function writeSortTerm(sort, order) {
+  var si = document.getElementById('search-input');
+  if (!si) return;
+  var terms = queryTerms(si.value);
+  var kept = terms.filter(function(t) { return !SORT_TERM.test(t); });
+  if (kept.length !== terms.length) kept = tidyQueryTerms(kept);
+  var usual = sort === 'order' ? 'asc' : 'desc';
+  if (sort === 'random') order = usual;
+  if (sort !== 'newest' || order !== usual || kept.some(function(t) { return /^(similar|collection):/i.test(t); })) {
+    kept.push('sort:' + sort + (order === usual ? '' : ':' + order));
+  }
+  si.value = kept.join(' ');
+}
+
 // Collection order forces asc: a descending pick carried over would
 // render the collection backwards.
-function applySortChange(sortEl) {
-  if (sortEl.value === 'order') {
-    var orderEl = document.querySelector('#search-form select[name="order"]');
-    if (orderEl) orderEl.value = 'asc';
-  }
+function applySortChange(changed) {
+  var sortEl = document.getElementById('search-sort');
+  var orderEl = document.getElementById('search-order');
+  if (!sortEl || !orderEl) return false;
+  if (changed === sortEl && sortEl.value === 'order') orderEl.value = 'asc';
+  writeSortTerm(sortEl.value, orderEl.value);
   // A seed belongs to the random sort; left on the form it rides into the
   // pushed URL and into Save search.
   if (sortEl.value !== 'random') {
@@ -281,10 +300,10 @@ function cycleSort() {
 }
 
 function flipSortDirection() {
-  var orderEl = document.querySelector('#search-form select[name="order"]');
+  var orderEl = document.getElementById('search-order');
   if (!orderEl) return false;
   orderEl.value = orderEl.value === 'asc' ? 'desc' : 'asc';
-  return submitSearch();
+  return applySortChange(orderEl);
 }
 
 // Dispatch, not form.submit(): htmx listens for the submit event, which
@@ -717,9 +736,6 @@ document.body.addEventListener('htmx:historyRestore', function() {
   if (form && document.getElementById('gallery-grid')) {
     const input = document.getElementById('search-input');
     if (input) input.value = params.get('q') || '';
-    const orderEl = form.querySelector('select[name="order"]');
-    const order = params.get('order');
-    if (orderEl && (order === 'asc' || order === 'desc')) orderEl.value = order;
     let seedEl = form.querySelector('input[name="seed"]');
     const seed = params.get('seed');
     if (seed && !seedEl) {
@@ -1428,10 +1444,10 @@ function openSaveSearchDialog() {
   var ss = document.getElementById('save-search-sort');
   var so = document.getElementById('save-search-order');
   var se = document.getElementById('save-search-seed');
-  var savedSort = url.searchParams.get('sort') || '';
-  if (ss) ss.value = savedSort;
+  var sortEl = document.getElementById('search-sort');
+  if (ss) ss.value = url.searchParams.get('sort') || '';
   if (so) so.value = url.searchParams.get('order') || '';
-  if (se) se.value = savedSort === 'random' ? (url.searchParams.get('seed') || '') : '';
+  if (se) se.value = sortEl && sortEl.value === 'random' ? (url.searchParams.get('seed') || '') : '';
   document.getElementById('save-search-name').value = '';
   clearSlots('save-search-result');
   dlg.showModal();
@@ -2048,7 +2064,7 @@ function scopeCount(scope, countEl, nounEl) {
 function searchScopeParts() {
   var params = new URLSearchParams(location.search);
   var sortEl = document.getElementById('search-sort');
-  var orderEl = document.querySelector('#search-form select[name="order"]');
+  var orderEl = document.getElementById('search-order');
   var parts = ['q=' + encodeURIComponent(params.get('q') || ''),
                'sort=' + encodeURIComponent(params.get('sort') || (sortEl ? sortEl.value : 'newest')),
                'order=' + encodeURIComponent(params.get('order') || (orderEl ? orderEl.value : 'desc'))];

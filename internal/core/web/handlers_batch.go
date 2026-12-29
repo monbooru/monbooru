@@ -39,7 +39,8 @@ func (s *Library[C]) searchScopeIDs(w http.ResponseWriter, r *http.Request, errL
 	sc := search.NewScope(search.Parse(r.FormValue("q")), s.ReadRatingCookie(r))
 	if viewOrder {
 		seed, _ := strconv.ParseInt(r.FormValue("seed"), 10, 64)
-		sc = sc.InViewOrder(r.FormValue("sort"), r.FormValue("order"), seed)
+		sortStr, orderStr := search.ResolveSort(r.FormValue("q"), r.FormValue("sort"), r.FormValue("order"))
+		sc = sc.InViewOrder(sortStr, orderStr, seed)
 	}
 	ids, err := sc.IDs(s.Source())
 	if err != nil {

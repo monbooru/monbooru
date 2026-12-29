@@ -169,7 +169,8 @@ func TemplateFuncs() template.FuncMap {
 			}
 			return strings.TrimPrefix(u.Host, "www.")
 		},
-		"truncate": truncateRunes,
+		"truncate":    truncateRunes,
+		"withoutSort": search.WithoutSort,
 		"hasFavFilter": func(query string) bool {
 			return slices.ContainsFunc(strings.Fields(query), func(tok string) bool { return strings.EqualFold(tok, "fav:true") })
 		},

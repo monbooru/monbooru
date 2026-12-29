@@ -517,7 +517,7 @@ func buildSpec(baseURL string) map[string]any {
 				"get": op("Search images", "searchImages",
 					[]map[string]any{
 						galleryParam(),
-						queryParam("q", "Search query (tag list, filters, wildcards)"),
+						queryParam("q", "Search query (tag list, filters, wildcards). A sort: term in it, such as sort:filesize or sort:filesize:asc, wins over sort and order"),
 						queryParam("sort", "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id, data:PLUGIN.KEY (a plugin's data; an image without it goes last, and pages go by offset)"),
 						queryParam("order", "Sort order: asc, desc"),
 						queryParam("seed", "Random-sort seed for stable pagination when sort=random"),

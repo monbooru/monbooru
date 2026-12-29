@@ -685,7 +685,7 @@ func TestGalleryFragmentMidSyncCountsWhatTheGridShows(t *testing.T) {
 func TestGallerySearchParamsPreserved(t *testing.T) {
 	srv := newTestServer(t)
 
-	w := do(srv, "GET", "/?q=mycategory&sort=newest&order=asc&page=1")
+	w := do(srv, "GET", "/?q=mycategory+sort:newest:asc&page=1")
 
 	wantCode(t, w, http.StatusOK)
 	body := w.Body.String()

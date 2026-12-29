@@ -266,7 +266,8 @@ func (s *Library[C]) ReceivedNaming(galleryName string) (writeDir string, n file
 func (s *Library[C]) searchPreviewIDs(r *http.Request, want int) []int64 {
 	q := r.URL.Query()
 	seed, _ := strconv.ParseInt(q.Get("seed"), 10, 64)
-	sc := search.NewScope(search.Parse(q.Get("q")), s.ReadRatingCookie(r)).InViewOrder(q.Get("sort"), q.Get("order"), seed)
+	sortStr, orderStr := search.ResolveSort(q.Get("q"), q.Get("sort"), q.Get("order"))
+	sc := search.NewScope(search.Parse(q.Get("q")), s.ReadRatingCookie(r)).InViewOrder(sortStr, orderStr, seed)
 	ids, err := sc.FirstIDs(s.Source(), want)
 	if err != nil {
 		logx.Warnf("name preview search: %v", err)
@@ -278,8 +279,9 @@ func (s *Library[C]) searchPreviewIDs(r *http.Request, want int) []int64 {
 func (s *Library[C]) searchPreviewTotal(r *http.Request) int {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
-	sortStr := cmp.Or(q.Get("sort"), "newest")
-	sq := viewQuery(search.Parse(queryStr), queryStr, sortStr, cmp.Or(q.Get("order"), search.DefaultOrder(sortStr)), s.ResolveCeiling(r, s.Active()))
+	sortStr, orderStr := search.ResolveSort(queryStr, q.Get("sort"), q.Get("order"))
+	sortStr = cmp.Or(sortStr, "newest")
+	sq := viewQuery(search.Parse(queryStr), queryStr, sortStr, cmp.Or(orderStr, search.DefaultOrder(sortStr)), s.ResolveCeiling(r, s.Active()))
 	sq.RandomSeed, _ = strconv.ParseInt(q.Get("seed"), 10, 64)
 	n, err := search.Count(r.Context(), s.Source(), sq)
 	if err != nil {

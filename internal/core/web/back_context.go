@@ -68,8 +68,9 @@ func (b backContext) Walk(r *http.Request, id int64) (ref *int64, sort, order st
 	if b.Sort == "" && b.Q == "" {
 		return nil, b.Sort, b.Order, false
 	}
-	sort = cmp.Or(b.Sort, "newest")
-	return nil, sort, cmp.Or(b.Order, search.DefaultOrder(sort)), true
+	sort, order = search.ResolveSort(b.Q, b.Sort, b.Order)
+	sort = cmp.Or(sort, "newest")
+	return nil, sort, cmp.Or(order, search.DefaultOrder(sort)), true
 }
 
 func (b backContext) URLValues() url.Values { return b.values("back_") }

@@ -864,6 +864,7 @@ var filterKeys = map[string]FilterKey{
 	"folderonly": {Build: nocaseEq("i.folder_path", "i.folder_path = ''")},
 	"rating":     {Build: (*WhereBuilder).buildRatingFilter, Count: FastCountRating, PerRow: true},
 	"data":       {Build: (*WhereBuilder).buildDataFilter},
+	sortKey:      {Build: (*WhereBuilder).buildSortFilter},
 }
 
 var keysWired bool

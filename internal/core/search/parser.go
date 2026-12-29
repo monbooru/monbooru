@@ -49,6 +49,7 @@ func parse(query string) (Expr, []string) {
 	if len(tokens) > maxQueryTokens {
 		return TagExpr{}, []string{"query too long"}
 	}
+	tokens, _, _ = cutSorts(tokens)
 	p := newParser(tokens, open)
 	return p.parseOr(), p.problems
 }
@@ -384,12 +385,20 @@ func QuoteTag(name string) string {
 func Unreadable(query string) []string {
 	expr, out := parse(query)
 	WalkLeaves(expr, func(e Expr) bool {
-		if f, ok := e.(FilterExpr); ok && (keys.IsOrdinal(f.Key) || f.Key == dataFilterKey) && registeredKeys()[f.Key].Build(&WhereBuilder{}, f) == "1=0" {
+		if f, ok := e.(FilterExpr); ok && unreadableFilter(f) {
 			out = append(out, f.Key+":"+f.Val)
 		}
 		return true
 	})
 	return out
+}
+
+func unreadableFilter(f FilterExpr) bool {
+	if f.Key == sortKey {
+		_, _, negated := readSort(f.Val)
+		return negated
+	}
+	return (keys.IsOrdinal(f.Key) || f.Key == dataFilterKey) && registeredKeys()[f.Key].Build(&WhereBuilder{}, f) == "1=0"
 }
 
 // SuggestContext is what a term typed after query is ANDed with, or nil
