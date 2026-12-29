@@ -290,10 +290,7 @@
 
 {{define "slot/session_copy_has"}}    var hasSources = isLeftA ? (pair.dataset.leftASources === 'true') : (pair.dataset.leftBSources === 'true');{{end}}
 
-{{define "slot/session_copy_reset"}}    var copySourcesLabel = document.getElementById('postdecide-copy-sources-label');
-    var copySourcesBox = document.getElementById('postdecide-copy-sources');
-    if (copySourcesBox) copySourcesBox.checked = false;
-    if (copySourcesLabel) copySourcesLabel.hidden = !hasSources;{{end}}
+{{define "slot/session_copy_reset"}}    offerCopy('sources', hasSources);{{end}}
 
 {{define "slot/session_copies"}}function() { pdCopy('sources', next); }{{end}}
 

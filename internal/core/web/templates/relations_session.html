@@ -286,6 +286,21 @@
   var decideSent = false;
   var decideRedirect = null;
 
+  function copyTicks() {
+    try { return JSON.parse(localStorage.getItem(appKey('duplicate_copy'))) || {}; } catch (e) { return {}; }
+  }
+  function offerCopy(what, offered) {
+    document.getElementById('postdecide-copy-' + what + '-label').hidden = !offered;
+    document.getElementById('postdecide-copy-' + what).checked = offered && copyTicks()[what] === true;
+  }
+  function keepCopyTicks() {
+    var ticks = copyTicks();
+    postdecideDlg.querySelectorAll('.field:not([hidden]) input[type="checkbox"]').forEach(function(box) {
+      ticks[box.id.replace('postdecide-copy-', '')] = box.checked;
+    });
+    try { localStorage.setItem(appKey('duplicate_copy'), JSON.stringify(ticks)); } catch (e) {}
+  }
+
   function openDuplicateDialog() {
     if (!postdecideDlg || !pair) return;
     decideSent = false;
@@ -307,11 +322,7 @@
     var noteEl = document.getElementById('postdecide-group-note');
     if (noteEl) { noteEl.textContent = groupNote(); noteEl.hidden = !groupNote(); }
 
-    var copyTagsLabel = document.getElementById('postdecide-copy-tags-label');
-    var copyTagsBox = document.getElementById('postdecide-copy-tags');
-    if (copyTagsBox) copyTagsBox.checked = false;
-    if (copyTagsLabel) copyTagsLabel.hidden = !hasTags;
-
+    offerCopy('tags', hasTags);
 {{template "slot/session_copy_reset" .}}
 
     if (pdFlash) pdFlash.innerHTML = '';
@@ -339,6 +350,7 @@
     if (formDetector) params.detector = formDetector.value;
 
     decideSent = true;
+    keepCopyTicks();
     postForm('/relations/session/decide', params, {
       hx: true, flashId: 'postdecide-flash',
       onOK: function(res) {

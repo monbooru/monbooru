@@ -157,6 +157,25 @@ func TestDetailPage_HoldsTheMangaCoverBoxAndDrawsItsThumbnail(t *testing.T) {
 	wantNotIn(t, detailBody(t, srv, id), "background-image")
 }
 
+func TestDetailPage_OffersToCopyAStillOnDiskOnly(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	const button = `id="copy-image"`
+	still := seedImage(t, srv, "still.png", 10, 10)
+	wantIn(t, detailBody(t, srv, still), button)
+
+	mustExec(t, cx.DB.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, still)
+	wantNotIn(t, detailBody(t, srv, still), button)
+
+	src := filepath.Join(cx.GalleryPath, "clip.mp4")
+	mustWriteFile(t, src, append([]byte("\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"), make([]byte, 64)...), 0o644)
+	video, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, src, "")
+	wantNotIn(t, detailBody(t, srv, video.ID), button)
+
+	manga := seedManga(t, srv, "m.cbz", [][]byte{tinyPNG(t, 30, 40, color.RGBA{0, 0, 0, 255})})
+	wantNotIn(t, detailBody(t, srv, manga), button)
+}
+
 func TestBuildAnnotationViews_ClampsToImageBounds(t *testing.T) {
 	w, h := 40, 30
 	img := &item.Image{Ext: models.Picture{Width: &w, Height: &h}}

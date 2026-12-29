@@ -999,9 +999,11 @@ dialog select { max-width: 100%; }
 
 .detail-topbar-right {
   width: 420px;
+  min-width: max-content;
   flex-shrink: 0;
   display: flex;
   align-items: center;
+  column-gap: 8px;
   justify-content: space-between;
 }
 #relations-walker-page .detail-topbar-right {
@@ -1021,7 +1023,7 @@ dialog select { max-width: 100%; }
 .nav-arrow-placeholder { visibility: hidden; }
 .back-link { color: var(--link); font-size: 13px; text-decoration: none; flex-shrink: 0; }
 .back-link:hover { text-decoration: underline; }
-.detail-actions { display: flex; gap: 8px; align-items: center; }
+.detail-actions { display: flex; gap: 6px; align-items: center; }
 .detail-actions .btn-sm { font-size: 13px; line-height: 1.4; }
 .detail-filename {
   color: var(--fg-dim);
@@ -1840,7 +1842,7 @@ details[open] > .relations-card-summary::before { content: "▼"; }
 @media (max-width: 600px) {
   .detail-topbar { flex-wrap: wrap; row-gap: 6px; gap: 12px; }
   .detail-nav-group { flex-basis: 100%; }
-  .detail-topbar-right { flex-basis: 100%; justify-content: flex-start; flex-wrap: wrap; row-gap: 6px; }
+  .detail-topbar-right { flex-basis: 100%; min-width: 0; justify-content: flex-start; flex-wrap: wrap; row-gap: 6px; }
 }
 
 /* A dialog opened by a deep link takes focus itself before any click, which

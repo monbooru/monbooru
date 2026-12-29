@@ -6,7 +6,8 @@
         <button type="button" id="viewer-btn" class="btn-sm btn-view" onclick="viewer.start(this)"
                 data-start="{{.Image.ID}}"{{if $playable}} data-playable="1"{{end}}{{if isVideo .Image.FileType}} data-video="1"{{end}}{{if .Silent}} data-silent="1"{{end}}{{if or .PrevID .NextID}} data-walk="1"{{end}} data-q="{{.BackQuery}}" data-sort="{{.BackSort}}" data-order="{{.BackOrder}}" data-seed="{{if .BackSeed}}{{.BackSeed}}{{end}}" data-next="{{if .NextID}}{{deref64 .NextID}}{{end}}" data-back="{{.BackQS}}"
                 title="View, and play the search from this image (v)">{{template "icon-play"}}</button>
-        {{end}}{{end}}
+        {{end}}{{if and $playable (not (isVideo .Image.FileType))}}<button type="button" id="copy-image" class="btn-sm" onclick="copyImage(this)" title="Copy image">{{template "icon-copy"}}</button>
+        <script>if (!window.ClipboardItem) document.getElementById('copy-image').remove();</script>{{end}}{{end}}
 
 {{define "slot/item_dialogs"}}  {{template "partials/external_edit_dialog_head.html" dict "Stem" "source" "Action" "sources/set" "ImageID" .Image.ID}}
       <input type="hidden" id="source-has-prev" name="has_prev" value="">

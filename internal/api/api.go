@@ -17,6 +17,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire"
 )
 
@@ -240,11 +241,14 @@ func (h *Handler) Mount(rt *shell.Routes) {
 			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"api":     "monbooru",
-			"version": h.version,
-			"docs":    "/api/v1/docs",
-			"openapi": "/api/v1/openapi.json",
+		server := h.cfg().Server
+		httpx.WriteJSON(w, http.StatusOK, monwire.Info{
+			API:          monwire.AppMonbooru,
+			Version:      h.version,
+			Docs:         "/api/v1/docs",
+			OpenAPI:      "/api/v1/openapi.json",
+			MonbooruURL:  session.SelfURL(server.BaseURL, r),
+			MonloaderURL: session.ReachableURL(server.MonloaderURL, r),
 		})
 	})
 	rt.API("/api/v1/", "", func(w http.ResponseWriter, r *http.Request) {

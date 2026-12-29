@@ -1407,6 +1407,28 @@ keyHooks.keys.push(function(e) {
   return false;
 });
 
+// The write starts inside the click and takes the PNG as a promise: a large
+// image encodes for seconds, past what a browser allows after a click.
+function copyImage(btn) {
+  var img = document.querySelector('.detail-img');
+  btn.disabled = true;
+  var png = img.decode().then(function() {
+    if (img.dataset.fallback) throw new Error('the page shows the thumbnail');
+    var canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+    return new Promise(function(resolve, reject) {
+      canvas.toBlob(function(blob) { blob ? resolve(blob) : reject(new Error('no PNG')); });
+    });
+  });
+  navigator.clipboard.write([new ClipboardItem({'image/png': png})]).then(function() {
+    showActionFlash('Image copied, ' + img.naturalWidth + ' × ' + img.naturalHeight + '.', 'ok');
+  }, function() {
+    showActionFlash('Could not copy the image.', 'err');
+  }).then(function() { btn.disabled = false; });
+}
+
 var pausedAtSpace = null;
 
 function togglePlay(vid) {
