@@ -308,7 +308,7 @@
 
   <dialog id="gallery-export-dialog">
     <form id="gallery-export-form" method="get" action=""
-          onsubmit="setTimeout(function(){document.getElementById('gallery-export-dialog').close()}, 100)">
+          onsubmit="setTimeout(function(){document.getElementById('gallery-export-dialog').close(); refreshJobStatus()}, 100)">
       <p class="dlg-title">Export gallery <strong id="gallery-export-src"></strong>{{template "webui/dialog_x"}}</p>
       <div class="field">
         <label><input type="radio" name="format" value="db" checked> Database (.db): SQLite snapshot, {{.Frame.App}} format</label>

@@ -186,6 +186,7 @@ func downloadZipName(q, galleryName string) string {
 	return time.Now().Format("20060102-150405") + "-" + SanitizeCollectionFilename(label) + ".zip"
 }
 
+// Files and Bytes stay 0 for a gallery export, whose size is not known.
 type activeDownload struct {
 	Name      string
 	Files     int

@@ -29,8 +29,10 @@
   {{end}}{{end}}
   {{range .Downloads}}
     <span class="job-download st-running" title="Downloading {{.Name}}">
-      <span class="job-type">zip</span>
-      {{if .Sent}}
+      <span class="job-type">{{if .Files}}zip{{else}}export{{end}}</span>
+      {{if not .Files}}
+        <span class="job-msg">{{if .Sent}}{{humanBytes .Sent}}{{else}}preparing...{{end}}</span>
+      {{else if .Sent}}
         <span class="job-progress">{{.Done}}/{{.Files}}</span>
         <span class="job-msg">{{humanBytes .Sent}} of {{humanBytes .Bytes}}</span>
       {{else}}

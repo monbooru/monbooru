@@ -244,30 +244,36 @@ func (s *Library[C]) SettingsGalleryExport(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "unknown gallery", http.StatusNotFound)
 		return
 	}
+	progress := &activeDownload{}
+	out := countingWriter{w, &progress.bytesSent}
 	var ext, contentType string
 	var write func(cx *gallery.Gallery) error
 	switch {
 	case format == "light" && withImages:
 		ext, contentType = "-light.zip", "application/zip"
-		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, w) }
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, out) }
 	case format == "light":
 		ext, contentType = "-light.json", "application/json"
-		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLightManifest(cx.Handle, w) }
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLightManifest(cx.Handle, out) }
 	case (format == "db" || format == "json") && withImages:
 		ext, contentType = ".zip", "application/zip"
-		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, format, w) }
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, format, out) }
 	case format == "db":
 		ext, contentType = ".db", "application/vnd.sqlite3"
-		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, w) }
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, out) }
 	case format == "json":
 		ext, contentType = ".json", "application/json"
-		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, w, nil) }
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, out, nil) }
 	default:
 		http.Error(w, "format must be db, json, or light", http.StatusBadRequest)
 		return
 	}
+	progress.Name = name + ext
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+name+ext+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+progress.Name+`"`)
+
+	s.downloads.add(progress)
+	defer s.downloads.remove(progress)
 	if err := s.ExportGallery(name, write); err != nil {
 		logx.Warnf("gallery export %q: %v", name, err)
 		// The headers are out: a clean end would pass a truncated file

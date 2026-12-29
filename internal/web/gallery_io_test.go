@@ -1364,3 +1364,37 @@ func TestImportGallery_ARefusedUploadLeavesTheGalleryOpen(t *testing.T) {
 		t.Error("a refused upload closed and reopened the gallery")
 	}
 }
+
+type statusOnWrite struct {
+	*httptest.ResponseRecorder
+	status func() string
+	seen   []string
+}
+
+func (w *statusOnWrite) Write(p []byte) (int, error) {
+	w.seen = append(w.seen, w.status())
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestGalleryExport_ShowsInTheTopbarWhileItRuns(t *testing.T) {
+	srv := newMultiGalleryServer(t)
+	get := func(w http.ResponseWriter, path string) {
+		srv.Handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+	}
+	status := func() string {
+		w := httptest.NewRecorder()
+		get(w, "/internal/job/status")
+		return w.Body.String()
+	}
+	for _, format := range []string{"db", "json", "light", "db&with_images=true"} {
+		w := &statusOnWrite{ResponseRecorder: httptest.NewRecorder(), status: status}
+		get(w, "/settings/galleries/stock/export?format="+format)
+		if len(w.seen) == 0 || !strings.Contains(w.seen[0], "preparing...") || !strings.Contains(w.seen[0], "Downloading stock") {
+			t.Errorf("%s: no line at the first byte: %q", format, w.seen)
+		}
+		if n := len(w.seen); n > 1 && !strings.Contains(w.seen[n-1], "B</span>") {
+			t.Errorf("%s: the last write has no size: %q", format, w.seen[n-1])
+		}
+		wantNotIn(t, status(), "job-download")
+	}
+}
