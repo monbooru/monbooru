@@ -2,8 +2,8 @@
 
 Your own private, lightweight and fast booru: a Danbooru-style tag-based gallery for your local media.
 
-Organize images, videos, animated GIFs and manga archives in one searchable library. Tag media by hand or automatically with local ONNX models (WD14, PixAI, etc.), manage tag relationships and provenance, and search by tags, metadata and more.
-Monbooru is fully functional as a standalone application. The app itself never touches the internet, unless you add a tagging worker on a remote machine; online features (downloading from boorus, reverse image lookup) are handled by [monloader](https://github.com/monbooru/monloader), while local and remote auto-tagging is available through [monworker](https://github.com/monbooru/monworker), both optional companions.
+Organize images, videos, animated GIFs and manga archives in one searchable library. Tag media by hand or automatically with local ONNX models, manage tag relationships and provenance, and search by tags, metadata and more.
+On its own, Monbooru never touches the internet. Two optional companions add the rest: [monloader](https://github.com/monbooru/monloader) downloads from boorus and looks up your images online, and [monworker](https://github.com/monbooru/monworker) runs the auto-tagging models, on this machine or another.
 
 **[Demo](https://demo.monbooru.com/)** · **[Documentation](https://docs.monbooru.com/)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monbooru/releases)** · **[Changelog](CHANGELOG.md)**
 
@@ -61,7 +61,7 @@ Monbooru is fully functional as a standalone application. The app itself never t
 - **Optional password login**
 - **REST API** with scoped tokens, an OpenAPI spec, and built-in docs
 - **Booru client apps**: a read-only Danbooru-compatible address per gallery, for Boorusama, LoliSnatcher, Grabber and others
-- **Plugins and themes**: drop one in the plugins or themes folder, or install one the registry lists from monloader's Registry tab, and turn it on in Settings; monbooru launches and supervises plugins for you
+- **Plugins and themes** from the [monbooru registry](https://github.com/monbooru/registry) or your own folder; a plugin can add new features, with its own buttons and pages
 - **Downloads and reverse lookup** through the optional [monloader](#related-applications) companion
 
 ## Install
@@ -72,20 +72,18 @@ Monbooru runs on Linux (x86_64, arm64) and Windows (x86_64). Once started, it's 
 
 Edit the volume paths in [`docker/docker-compose.yml`](docker/docker-compose.yml), then run `docker compose up -d`.
 
-The standard images include monworker for local auto-tagging, except for `latest-lite` which requires a separate monworker instance that can run either locally or remotely. Auto-tagging is entirely optional.
+The image tag sets where auto-tagging runs:
 
-For GPU-accelerated auto-tagging, use `latest-cuda` (NVIDIA GPUs) or `latest-webgpu` (AMD and Intel GPUs). The default `latest` image supports CPU inference only.
+- `latest`: on the CPU
+- `latest-cuda`: on an NVIDIA GPU
+- `latest-webgpu`: on an AMD or Intel GPU
+- `latest-lite`: without monworker, for no auto-tagging or a worker you run yourself
 
 ### Download
 
 Download a build for your system from the [releases](https://github.com/monbooru/monbooru/releases), unpack it, and run it; a browser opens on a short setup page.
 
-Downloads come in two flavours:
-
-- **lite**: Monbooru and ffmpeg only. Requires a separate monworker for auto-tagging.
-- **bundled**: Includes monworker, so auto-tagging works out of the box.
-
-Linux bundled builds are also available as an AppImage and Flatpak.
+Each build comes as **bundled**, with monworker for auto-tagging, or **lite**, without it. Linux bundled builds are also available as an AppImage and Flatpak.
 
 ### Next steps
 
@@ -101,7 +99,7 @@ Monbooru is a single self-contained Go binary, web assets embedded, with few dep
 
 ## Related applications
 
-Monbooru works offline and on its own. These optional companions add the online features and auto-tagging:
+How Monbooru and its optional companions fit together:
 
 ```mermaid
 ---
@@ -129,11 +127,10 @@ Machine Learning worker`"]
     web -->|paste URL| loader
     loader -->|push images, tags, source| booru
 
-    booru -.->|lookup by hash| loader
-    loader -.->|reverse lookup: md5 + similarity| web
-    ptr <-.->|"`sync: sha256 tags + aliases + implications
-contribute back`"| loader
-    worker <-.->|handle auto-tagging| booru
+    booru -.->|look up a file| loader
+    loader -.->|reverse lookup| web
+    ptr <-.->|sync tags, contribute back| loader
+    worker <-.->|auto-tagging| booru
 
     classDef hub  fill:#9d2235,stroke:#ef8f99,stroke-width:3px,color:#ffffff;
     classDef tool fill:#1a1818,stroke:#9d2235,stroke-width:1.5px,color:#e8e4e2;
@@ -145,11 +142,10 @@ contribute back`"| loader
 ```
 
 - **monbooru**: this application; organizes, tags, and serves your collection.
-- **[monloader](https://github.com/monbooru/monloader)**: downloader and online lookup companion. Fetches files and metadata from supported boorus and galleries through gallery-dl, then pushes them into Monbooru.
-It also handles reverse image lookups through boorus, IQDB and SauceNAO, and synchronizes tags, aliases and implications with the Hydrus Public Tag Repository. When a matched post has a better-quality file, you can replace your local copy with one click.
+- **[monloader](https://github.com/monbooru/monloader)**: downloader; fetches images and their tags from the web into monbooru, and finds tags for the files already in it.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
 - **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru and the models its plugins ask for, on the same machine or on another one.
-- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes and taggers shared by the community.
+- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes, taggers, rule sets, site profiles and apps shared by the community.
 
 ## Contributing
 
