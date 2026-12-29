@@ -18,7 +18,7 @@ import (
 
 // A name made only of these is content-free; emoticons like ">_<" pass on
 // their other runes.
-const tagDecorationClass = "_()!@#$.~+:-"
+const tagDecorationClass = "_-()"
 
 // '"' and '*' survive so the validator can reject them.
 func NormalizeTagName(name string) string { return tagname.Fold(name, `"*`) }
@@ -39,7 +39,7 @@ func ValidateTagName(name string) (string, error) {
 		return "", fmt.Errorf(`%w: contains invalid characters (allowed: any character except whitespace, " and *)`, ErrInvalidTagName)
 	}
 	if !HasTagContent(name) {
-		return "", fmt.Errorf("%w: name must contain at least one letter, digit, or emoticon character", ErrInvalidTagName)
+		return "", fmt.Errorf("%w: name must contain a character other than _ - ( )", ErrInvalidTagName)
 	}
 	return name, nil
 }

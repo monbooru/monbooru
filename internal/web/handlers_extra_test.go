@@ -2034,7 +2034,7 @@ func TestCreateTagPost_CreatesEachNameAndRefreshesTheListing(t *testing.T) {
 		t.Errorf("character:luna: %v", err)
 	}
 
-	w := postHTMXForm(t, srv, "/tags/new", url.Values{"name": {"--- ..."}, "category_id": {general}})
+	w := postHTMXForm(t, srv, "/tags/new", url.Values{"name": {"--- ()"}, "category_id": {general}})
 	wantIn(t, w.Body.String(), "flash-err")
 	wantIn(t, w.Body.String(), "---: ")
 }

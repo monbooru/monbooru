@@ -18,10 +18,16 @@ var (
 	underscoreRuns        = regexp.MustCompile(`_+`)
 )
 
-// LegacyFold returns the spelling the old charset would have stored for name.
+const legacyDecorationClass = "_()!@#$.~+:-"
+
+// LegacyFold returns the spelling the old charset would have stored for
+// name, "" when it refused it.
 func LegacyFold(name string) string {
 	name = legacyDisallowedChars.ReplaceAllString(name, "_")
 	name = underscoreRuns.ReplaceAllString(name, "_")
+	if strings.Trim(name, legacyDecorationClass) == "" {
+		return ""
+	}
 	return strings.Trim(name, "_")
 }
 

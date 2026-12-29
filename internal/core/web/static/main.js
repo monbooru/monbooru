@@ -1820,7 +1820,7 @@ function applySearchSuggest(tagName) {
   }
   // A row ending in a colon or an operator waits for its value, so no
   // trailing space.
-  var keepCursor = /[:<>=]$|\.\.$/.test(tagName);
+  var keepCursor = /^[^\s":]+:(.*([:<>=]|\.\.))?$/.test(tagName);
   si.value = words.join('') + (keepCursor ? '' : ' ');
   clearSlots('search-suggest');
   si.focus();

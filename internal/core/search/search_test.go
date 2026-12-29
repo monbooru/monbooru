@@ -200,6 +200,22 @@ func TestParse_QuoteAfterEqualsKeepsTheValueWhole(t *testing.T) {
 	}
 }
 
+func TestQuoteTag_ReadsBackAsTheTag(t *testing.T) {
+	for _, name := range []string{
+		"@_@", "+_+", "._.", "...", "!", "+++", "+_-", ":+", ":)", ":(", ";)", ">:(", "$", "~_~", "-o-", "(o)_(o)", "or",
+	} {
+		if got := Parse(QuoteTag(name)); got != (TagExpr{Tag: name}) {
+			t.Errorf("Parse(%s) = %#v, want the tag %q", QuoteTag(name), got, name)
+		}
+		if got := Parse("-" + QuoteTag(name)); got != (NotExpr{Expr: TagExpr{Tag: name}}) {
+			t.Errorf("Parse(-%s) = %#v, want the tag %q negated", QuoteTag(name), got, name)
+		}
+		if got := Parse("general:" + name); got != (FilterExpr{Key: "general", Val: name}) {
+			t.Errorf("Parse(general:%s) = %#v, want the general tag %q", name, got, name)
+		}
+	}
+}
+
 func TestQuoteValueRoundTrip(t *testing.T) {
 	for _, label := range []string{
 		`saga`,
