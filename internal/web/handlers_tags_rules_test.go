@@ -648,3 +648,12 @@ func TestTagPathSVG_AStepOneRunIsNotCutWithMonloaderBeside(t *testing.T) {
 	wantNotIn(t, svg, "<title>")
 	wantIn(t, svg, ">set verify-two<")
 }
+
+func TestTagPathSVG_ALongNameIsCutBeforeTheGallery(t *testing.T) {
+	long := "as " + strings.Repeat("x", 180)
+	p := tagPath{Monloader: "off", GalleryName: "default", Category: "general", Bands: []pathBand{{Label: long}}}
+	svg := string(tagPathSVG(&tags.Tag{Name: long[3:], CategoryName: "general"}, p, 1150))
+	wantIn(t, svg, "<title>"+long+"</title>")
+	wantIn(t, svg, "x…</tspan>")
+	wantNotIn(t, svg, ">"+long+"</tspan>")
+}

@@ -93,7 +93,7 @@ button.footer-rating-link { color: var(--fg-dim); }
 .tag-path svg { display: block; margin-inline: auto; max-width: 100%; height: auto; font-family: var(--font-mono); }
 .tag-path svg text { white-space: pre; }
 .tag-path-list { display: none; font-size: 12px; line-height: 1.5; }
-.tag-path-list h4 { font-size: 11.5px; margin: 10px 0 2px; }
+.tag-path-list h4 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 11.5px; margin: 10px 0 2px; }
 .tag-path-row { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 0 8px; padding: 3px 0; border-bottom: 1px dashed var(--border); }
 .tag-path-row > span { min-width: 0; overflow-wrap: anywhere; }
 .tag-path-row > span:last-child { grid-column: 2; }
@@ -225,6 +225,23 @@ button.footer-rating-link { color: var(--fg-dim); }
   background-size: contain;
   background-repeat: no-repeat;
 }
+.detail-img[hidden] { display: none; }
+.no-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 240px;
+  max-width: 100%;
+  min-height: 200px;
+  border: 1px solid var(--border);
+  color: var(--fg-dim);
+  background: var(--bg-input);
+  font-size: 12px;
+  line-height: normal;
+}
+.no-preview::before { content: "?"; font-size: 24px; }
+.detail-media-sized .no-preview { width: 100%; aspect-ratio: var(--w) / var(--h); }
 .detail-media-frame {
   position: relative;
   display: inline-block;
@@ -907,6 +924,12 @@ label.ptr-row:hover { background: var(--bg-input); }
 .tagger-jobs .range-slider-row { width: 200px; }
 .tagger-jobs .range-row > label { white-space: nowrap; }
 .tagger-jobs .range-row > output { order: 1; min-width: 4ch; }
+.settings-cols > .range-row { align-content: start; }
+@media (min-width: 701px) {
+  /* Room for a label of two lines, so the sliders of a row sit level. */
+  .settings-cols > .range-row { grid-template-rows: minmax(2.6em, auto); }
+  .settings-cols > .range-row > :is(label, output) { align-self: end; }
+}
 #worker-add-dialog .code-block { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .tagger-jobs { order: 1; flex-basis: 100%; align-items: flex-end; margin-left: 0; }

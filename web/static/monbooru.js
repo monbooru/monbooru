@@ -44,6 +44,37 @@ function handlePagesGridKey(e) {
   return false;
 }
 
+// The grid's mark, for a picture the browser cannot draw.
+function noPreview() {
+  var mark = document.createElement('div');
+  mark.className = 'no-preview';
+  mark.textContent = 'preview unavailable';
+  return mark;
+}
+
+// A damaged file can load and draw nothing, an empty box of one colour. So is
+// a plain picture, which has a thumbnail: ask only where there is none.
+function drawsNothing(img) {
+  var canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  canvas.width = canvas.height = 8;
+  ctx.drawImage(img, 0, 0, 8, 8);
+  return ctx.getImageData(0, 0, 8, 8).data.every(function (v, i, all) { return v === all[i % 4]; });
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  var img = document.querySelector('.detail-img');
+  if (!img) return;
+  function check() {
+    if (!img.complete || img.hidden) return;
+    if (img.naturalWidth && !(img.dataset.noPreview && drawsNothing(img))) return;
+    img.hidden = true;
+    img.after(noPreview());
+  }
+  img.addEventListener('load', check);
+  img.addEventListener('error', check);
+  check();
+});
+
 function pinchOf(points) {
   var p = Object.values(points);
   return {
@@ -143,8 +174,11 @@ function zoomer(stage, opts) {
     delete points[e.pointerId];
     if (pinch) {
       pinch = null;
+      // Two fingers never keep their distance exactly.
+      var fits = Math.abs(scale - 1) < 0.05;
+      if (fits) reset();
       var rest = Object.values(points);
-      if (rest.length === 1) { startPan(rest[0].x, rest[0].y); pressed = true; pressMoved = true; }
+      if (rest.length === 1) { if (!fits) startPan(rest[0].x, rest[0].y); pressed = true; pressMoved = true; }
       else { panning = false; stage.classList.remove('grabbing'); }
       return;
     }
@@ -356,15 +390,28 @@ var viewer = (function () {
         media.onload = media.onloadeddata = media.onerror = null;
         if (err) reject(new Error(err)); else resolve(media);
       }
-      media.onerror = function () { finish('Could not load #' + item.id + '.'); };
+      function mark() {
+        if (settled || media.parentNode !== slot) return;
+        media = noPreview();
+        slot.replaceChildren(media);
+        finish();
+      }
+      function failed() { finish('Could not load #' + item.id + '.'); }
+      function drawn() { thumbed.then(function (has) { if (!has && drawsNothing(media)) mark(); else finish(); }); }
+      media.onerror = failed;
       if (item.video) {
         media.preload = 'auto';
         media.muted = true;
         media.playsInline = true;
         media.onloadeddata = function () { finish(); };
       } else {
+        var thumbed = fetch('/thumbnails/' + activeGallery() + '/' + item.id + '.jpg', { method: 'HEAD' }).then(function (r) { return r.status === 200; }, function () { return true; });
         media.alt = '';
-        media.onload = function () { media.decode().then(function () { finish(); }, function () { finish(); }); };
+        media.onload = function () { media.decode().then(drawn, drawn); };
+        // A file that is there and does not load is one the browser cannot draw.
+        media.onerror = function () {
+          fetch(item.src, { method: 'HEAD' }).then(function (r) { if (r.ok) mark(); else failed(); }, failed);
+        };
       }
       slot.appendChild(media);
       media.src = item.src;

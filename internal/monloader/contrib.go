@@ -260,7 +260,7 @@ func (p TagPairRow) Label() string {
 
 type TagContribDiff struct {
 	Local, PTROnly []TagPairRow
-	Pullable       bool
+	Pull           []string
 	Provisional    bool
 	KnownAs        string
 	Unknown        bool
@@ -331,7 +331,11 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		d.Unknown = true
 		return d, nil
 	}
-	d.Pullable = pullWouldAdd(tagSvc, id, info, known)
+	pull, err := LookupGroups(tagSvc, id, tagForm, known, info)
+	if err != nil {
+		return nil, err
+	}
+	d.Pull = pullLabels(pull, tagForm)
 	d.Empty = len(info.Aliases) == 0 && len(info.Implications) == 0 && len(info.ImpliedBy) == 0 &&
 		(info.Ideal == "" || info.Ideal == known)
 	// Only pairs the index holds (petition or pending) qualify; the rest
@@ -465,16 +469,24 @@ func heldByCluster(tagSvc func() *tags.Service, row TagPairRow, tagForm, known s
 	}
 }
 
-// Uses applyPTRTagInfo's normalization and row lookups: comparing
-// spellings as strings would keep offering a pull that adopts nothing.
-func pullWouldAdd(tagSvc func() *tags.Service, tagID int64, info loader.PTRTagInfo, tagForm string) bool {
-	svc := tagSvc()
-	free := func(n string) bool { return n != "" && n != tagForm && svc.FormFree(n) }
-	implies := func(forward bool) func(string) bool {
-		return func(im string) bool { return im != "" && im != tagForm && svc.WouldAddImplication(tagID, im, forward) }
+func pullLabels(groups []LookupGroup, tagForm string) []string {
+	var out []string
+	for _, g := range groups {
+		for _, r := range g.Rows {
+			if !r.Adds {
+				continue
+			}
+			row := TagPairRow{Kind: loader.ContribParent, A: r.Name, B: tagForm}
+			switch g.Kind {
+			case LookupAliases:
+				row.Kind = loader.ContribSibling
+			case LookupImplies:
+				row.A, row.B = row.B, row.A
+			}
+			out = append(out, row.Label())
+		}
 	}
-	return slices.ContainsFunc(info.Aliases, free) || free(info.Ideal) ||
-		slices.ContainsFunc(info.Implications, implies(true)) || slices.ContainsFunc(info.ImpliedBy, implies(false))
+	return out
 }
 
 // Each value is a TagPairRow's Value: "kind a b".

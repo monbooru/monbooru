@@ -244,8 +244,7 @@ func (s *Library[C]) DissolveCollectionPost(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Library[C]) RunRenameCollection(ids []int64, oldName, newName string) {
-	processed, cancelled, err := s.Active().RenameCollection(s.Jobs.Context(), s.Jobs, ids, oldName, newName)
-	s.Jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", processed, len(ids)), fmt.Sprintf("Renamed collection across %d image%s.", processed, webui.Plural(processed, "", "s")))
+	s.Active().RenameCollectionJob(s.Jobs.Context(), s.Jobs, ids, oldName, newName)
 }
 
 func (s *Library[C]) RunDissolveCollection(ids []int64, name string) {

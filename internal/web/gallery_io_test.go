@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1036,7 +1037,7 @@ func TestImportHandler_MergeKeepsTheActiveGallery(t *testing.T) {
 	}
 }
 
-func TestImportHandler_RejectsBadConfirmName(t *testing.T) {
+func TestImportAndDelete_RejectABadConfirmName(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	body, ct := buildMultipart(t, map[string]string{
 		"_csrf":        srv.Sessions.CSRFToken("anon"),
@@ -1044,7 +1045,10 @@ func TestImportHandler_RejectsBadConfirmName(t *testing.T) {
 	}, "file", "stock.db", []byte("whatever"))
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
 
-	wantIn(t, w.Body.String(), "confirm")
+	const refusal = "That is not the gallery&#39;s name: stock"
+	wantIn(t, w.Body.String(), refusal)
+	w = postForm(t, srv, "/settings/galleries/stock/delete", url.Values{"confirm_name": {"wrong"}})
+	wantIn(t, w.Body.String(), refusal)
 }
 
 func TestSettingsRendersImportExportActions(t *testing.T) {

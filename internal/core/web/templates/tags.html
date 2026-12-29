@@ -157,7 +157,7 @@
   <div id="tag-flash" data-action-flash role="status"></div>
 {{template "slot/tags_notices" .}}
 
-  <div id="tag-batch-bar" data-total="{{.Total}}" hidden>
+  <div id="tag-batch-bar" data-total="{{.Total}}"{{if eq $scope "global"}} data-global="1"{{end}} hidden>
     <button type="button" id="btn-batch-select-all" class="btn-sm">Select all</button>
     <button type="button" id="btn-batch-clear" class="btn-sm">Cancel</button>
     <span id="tag-batch-count"></span>
@@ -204,7 +204,7 @@
       {{range .Tags}}
       {{$tag := .}}
       <tr class="tag-row" id="tag-row-{{.ID}}">
-        <td class="tag-select-col"><input type="checkbox" class="tag-select" value="{{.ID}}" data-name="{{.Name}}" data-color="{{catColor .CategoryColor}}" data-category="{{.CategoryName}}"{{with index $.DistinctOf .ID}} data-distinct="{{range $i, $p := .}}{{if $i}} {{end}}{{$p.ID}}{{end}}"{{end}} aria-label="Select {{.Name}}"></td>
+        <td class="tag-select-col"><input type="checkbox" class="tag-select" value="{{.ID}}" data-name="{{.Name}}" data-color="{{catColor .CategoryColor}}" data-category="{{.CategoryName}}"{{if .Global}} data-global="1"{{end}}{{with index $.DistinctOf .ID}} data-distinct="{{range $i, $p := .}}{{if $i}} {{end}}{{$p.ID}}{{end}}"{{end}} aria-label="Select {{.Name}}"></td>
         <td class="tag-name-cell{{if and (not .IsAlias) (eq .CategoryName "rating")}} tag-name-builtin{{end}}"
             title="{{.Name}}{{if .IsAlias}} → {{.CanonicalName}}{{else if .Rejected}} → nothing{{end}}">
           <span class="tag-name-line">
@@ -291,8 +291,8 @@
             <button class="btn-sm tag-action-spacer" tabindex="-1" aria-hidden="true">Rename</button>
             {{end}}
             {{end}}
-            <button class="btn-sm btn-danger btn-delete-tag"
-                    title="{{if eq .CategoryName "rating"}}Remove this rating from every image. The rating itself stays.{{else if .Rejected}}Forget the name: it is no longer dropped on arrival{{else}}Delete this tag from every image{{end}}"
+            <button class="btn-sm btn-danger btn-delete-tag"{{if .Global}} disabled{{end}}
+                    title="{{if .Global}}This tag is global: make it local first{{else if eq .CategoryName "rating"}}Remove this rating from every image. The rating itself stays.{{else if .Rejected}}Forget the name: it is no longer dropped on arrival{{else}}Delete this tag from every image{{end}}"
                     data-id="{{.ID}}" data-name="{{.Name}}" data-category="{{.CategoryName}}" data-rejected="{{if .Rejected}}1{{end}}" data-alias="{{if .IsAlias}}1{{end}}">{{if eq .CategoryName "rating"}}Clear{{else}}Delete{{end}}</button>
           </div>
         </td>
@@ -522,6 +522,11 @@ function updateTagBatchBar() {
     count.textContent = ids.length + ' selected';
     link.hidden = !(pageBox && pageBox.checked);
   }
+  // A selection of both is deleted without its global tags, and says so.
+  var picked = Array.from(document.querySelectorAll('.tag-select:checked'));
+  var del = document.getElementById('btn-batch-delete');
+  del.disabled = tagSelectAllMatching ? !!bar.dataset.global : picked.every(function(b) { return b.dataset.global; });
+  del.title = !del.disabled ? '' : !tagSelectAllMatching && picked.length === 1 ? 'This tag is global: make it local first' : 'These tags are global: make them local first';
 }
 
 function handleTagSelectClick(box, e) {

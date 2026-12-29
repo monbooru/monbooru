@@ -176,8 +176,8 @@ func (s *Library[C]) ResetTagsPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
-	if strings.TrimSpace(r.FormValue("confirm_name")) != s.Active().Name {
-		shell.WriteInlineFlash(w, "err", "type-to-confirm name does not match")
+	if name := s.Active().Name; strings.TrimSpace(r.FormValue("confirm_name")) != name {
+		refuseConfirmName(w, name)
 		return
 	}
 	ratingAliases, ids, global, _, _, err := s.TagSvc().TagResetScope()

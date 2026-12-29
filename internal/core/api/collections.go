@@ -94,9 +94,7 @@ func (h *Library) patchCollection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.collectionJob(w, g, c.Name, "collection rename started", func(ctx context.Context, ids []int64) {
-		n, cancelled, err := g.RenameCollection(ctx, h.Jobs, ids, c.Name, name)
-		h.Jobs.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", n, len(ids)),
-			fmt.Sprintf("Renamed collection across %d %s.", n, webui.Plural(n, "image", "images")))
+		g.RenameCollectionJob(ctx, h.Jobs, ids, c.Name, name)
 	})
 }
 

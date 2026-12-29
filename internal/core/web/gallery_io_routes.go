@@ -334,7 +334,7 @@ func (s *Library[C]) SettingsGalleryImport(w http.ResponseWriter, r *http.Reques
 	}
 	if mode == "replace" {
 		if fields["confirm_name"] != name {
-			shell.WriteInlineFlash(w, "err", "type-to-confirm name does not match")
+			refuseConfirmName(w, name)
 			return
 		}
 	}

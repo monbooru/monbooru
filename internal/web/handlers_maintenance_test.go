@@ -607,7 +607,7 @@ func TestResetTags_TakesTheTypedGalleryNameAndKeepsOnlyTheRatings(t *testing.T) 
 	wantIn(t, w.Body.String(), "Type <strong>"+cx.Name+"</strong> to confirm")
 
 	w = postForm(t, srv, "/settings/maintenance/reset-tags", url.Values{"confirm_name": {cx.Name + "x"}})
-	wantIn(t, w.Body.String(), "type-to-confirm name does not match")
+	wantIn(t, w.Body.String(), "That is not the gallery&#39;s name: "+cx.Name)
 	if n := countRows(t, srv.Db(), "tags WHERE id = ?", rapi.ID); n != 1 {
 		t.Fatalf("a mistyped name deleted tags")
 	}

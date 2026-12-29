@@ -1142,7 +1142,7 @@ func tagPathSVG(tag *tags.Tag, p tagPath, avail float64) template.HTML {
 		b.close(opened)
 	}
 	for _, band := range p.Bands {
-		b.spans(tpSX, y, []pathPart{part(band.Label, "fg"), part(band.Count, "dim")}, 11, 0)
+		b.spans(tpSX, y, []pathPart{part(band.Label, "fg"), part(band.Count, "dim")}, 11, c.bus-tpSX-8)
 		y += 22
 		siteYs, taggerYs = append(siteYs, nil), append(taggerYs, nil)
 		bi := len(siteYs) - 1

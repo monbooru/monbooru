@@ -278,15 +278,20 @@ func (s *Server) tagPtrContribPanel(w http.ResponseWriter, r *http.Request) {
 			petitionTags = append(petitionTags, p.Label())
 		}
 	}
+	held := petitionTags
+	if len(diff.Pull) > 0 {
+		held = diff.Pull
+	}
 	canContribute, contribHint := s.ml.ContribHint()
 	s.RenderTemplate(w, "partials/tag_ptr_contrib_panel.html", map[string]any{
 		"TagID":          id,
 		"NewCount":       len(newTags),
 		"PetitionCount":  len(petitionTags),
-		"Pullable":       diff.Pullable,
+		"HeldCount":      len(held),
+		"HeldTip":        strings.Join(held, "\n"),
+		"CanPull":        len(diff.Pull) > 0,
 		"PTRReady":       s.ml.PTRReady(),
 		"NewTip":         strings.Join(newTags, "\n"),
-		"PetitionTip":    strings.Join(petitionTags, "\n"),
 		"KnownAs":        diff.KnownAs,
 		"Unknown":        diff.Unknown,
 		"Empty":          diff.Empty,

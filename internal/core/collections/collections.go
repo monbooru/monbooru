@@ -532,6 +532,13 @@ func CollectionMemberIDs(database *db.DB, name string) ([]int64, error) {
 		`SELECT image_id FROM image_collections WHERE name = ? COLLATE NOCASE`, name)
 }
 
+// CollectionSize gives the name as it is stored and counts missing rows too;
+// no member is an empty name and zero.
+func CollectionSize(database *db.DB, name string) (stored string, members int, err error) {
+	err = database.Read.QueryRow(`SELECT COALESCE(MIN(name), ''), COUNT(*) FROM image_collections WHERE name = ?`, name).Scan(&stored, &members)
+	return stored, members, err
+}
+
 func AddCollectionToImages(database *db.DB, ids []int64, name string) error {
 	placeholders, args := db.InPlaceholders(ids)
 	return db.InWriteTx(database.Write, func(tx *sql.Tx) error {

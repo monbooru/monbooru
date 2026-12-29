@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/moncore/webui"
 )
 
 const CollectionChunk = 500
@@ -48,6 +50,24 @@ func (cx *Gallery) RenameCollection(ctx context.Context, mgr *jobs.Manager, ids 
 		}
 		return collections.RenameCollectionFindRelations(d, oldName, newName, merging)
 	}))
+}
+
+// RenameCollectionJob runs RenameCollection as mgr's job. A merge ends on the
+// target's name and what it now holds.
+func (cx *Gallery) RenameCollectionJob(ctx context.Context, mgr *jobs.Manager, ids []int64, oldName, newName string) {
+	_, held, err := collections.CollectionSize(cx.DB, newName)
+	if err != nil {
+		mgr.Fail(err.Error())
+		return
+	}
+	n, cancelled, err := cx.RenameCollection(ctx, mgr, ids, oldName, newName)
+	done := fmt.Sprintf("Renamed collection across %d %s.", n, webui.Plural(n, "image", "images"))
+	if err == nil && held > 0 && !strings.EqualFold(oldName, newName) {
+		var into string
+		into, held, err = collections.CollectionSize(cx.DB, newName)
+		done = fmt.Sprintf("Merged %d %s into %s (%d).", n, webui.Plural(n, "image", "images"), into, held)
+	}
+	mgr.Finish(err, cancelled, fmt.Sprintf("rename cancelled (%d/%d processed)", n, len(ids)), done)
 }
 
 // DissolveCollection takes name off ids, its members, and drops its opt-in,

@@ -42,7 +42,9 @@
                 hx-delete="/search/saved/{{.ID}}"
                 hx-target="#ss-{{.ID}}"
                 hx-swap="outerHTML"
-                title="Remove saved search">×</button>
+                hx-confirm="Delete the saved search {{.Name}}?"
+                data-confirm-ok="Delete"
+                title="Delete this saved search">×</button>
       </li>
       {{end}}
     </ul>

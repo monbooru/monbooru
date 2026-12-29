@@ -246,6 +246,30 @@ func TestRenameCollection_MergesIntoExisting(t *testing.T) {
 	}
 }
 
+func TestRenameCollection_SaysWhenItMerged(t *testing.T) {
+	srv := newTestServer(t)
+	var ids []int64
+	for i, label := range []string{"Src", "Src", "Dst", "Dst"} {
+		id := seedImage(t, srv, fmt.Sprintf("m%d.png", i), 10+i, 10+i)
+		mustSetHome(t, srv.Db(), id, label, nil)
+		ids = append(ids, id)
+	}
+	mustAddCollection(t, srv.Db(), ids[0], "Dst", nil)
+
+	for _, c := range []struct{ prev, name, want string }{
+		{"Src", "dst", "Merged 2 images into Dst (4)."},
+		{"Dst", "DST", "Renamed collection across 4 images."},
+		{"DST", "New", "Renamed collection across 4 images."},
+	} {
+		w := postForm(t, srv, "/collections/rename", url.Values{"prev": {c.prev}, "name": {c.name}})
+		mustCode(t, w, http.StatusAccepted)
+		awaitJobsDrain(t, srv)
+		if got := srv.Jobs.Get().Summary; got != c.want {
+			t.Errorf("%s to %s says %q, want %q", c.prev, c.name, got, c.want)
+		}
+	}
+}
+
 func TestRenameCollection_MergeOntoACaseVariantKeepsTheTargetsSpelling(t *testing.T) {
 	srv := newTestServer(t)
 	var ids []int64

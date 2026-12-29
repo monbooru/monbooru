@@ -45,7 +45,8 @@
     <p class="dlg-title">Rename / move this image{{template "webui/dialog_x"}}</p>
     <form id="place-image-form"
           hx-post="/images/{{.ImageID}}/place"
-          hx-target="#place-image-error" hx-swap="innerHTML">
+          hx-target="#place-image-error" hx-swap="innerHTML"
+          oninput="clearSlots('place-image-error')" onchange="clearSlots('place-image-error')">
       {{template "partials/name_tokens.html" (dict "Targets" "place-image-folder-input place-image-name" "Folder" true)}}
       <div class="field">
         {{template "dest_row" dict "Prefix" "place-image" "Folder" .PlaceFolder "NameHint" "The extension is kept."}}

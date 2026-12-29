@@ -163,7 +163,7 @@
         {{else if .IsManga}}
         <div class="detail-media-frame{{if .BoxW}} detail-media-sized{{end}}"{{if .BoxW}} style="--w:{{.BoxW}};--h:{{.BoxH}}"{{end}}>
         <a href="/images/{{.Image.ID}}/read?page={{if .ResumePage}}{{.ResumePage}}{{else}}1{{end}}" title="Open in reader">
-          <img src="/images/{{.Image.ID}}/page/1" alt="Cover of manga {{.Image.ID}}" class="detail-img"{{if .Placeholder}}
+          <img src="/images/{{.Image.ID}}/page/1" alt="Cover of manga {{.Image.ID}}" class="detail-img"{{if .NoPreview}} data-no-preview="1"{{end}}{{if .Placeholder}}
                style="background-image:url('/thumbnails/{{.ActiveGallery}}/{{.Image.ID}}.jpg');color:transparent" onload="this.style.backgroundImage='none'"{{end}}
                onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='/thumbnails/{{.ActiveGallery}}/{{.Image.ID}}.jpg';}else{this.onerror=null;}">
         </a>
@@ -171,7 +171,7 @@
         {{else}}
         <div class="detail-media-frame{{if .BoxW}} detail-media-sized{{end}}"{{if .BoxW}} style="--w:{{.BoxW}};--h:{{.BoxH}}"{{end}}>
           <a href="/images/{{.Image.ID}}/view" target="_blank"{{if not .Image.IsMissing}} class="detail-img-link" onclick="return viewer.click(event)"{{end}}>
-            <img src="/images/{{.Image.ID}}/view" alt="image {{.Image.ID}}" class="detail-img"{{if .Placeholder}}
+            <img src="/images/{{.Image.ID}}/view" alt="image {{.Image.ID}}" class="detail-img"{{if .NoPreview}} data-no-preview="1"{{end}}{{if .Placeholder}}
                  style="background-image:url('/thumbnails/{{.ActiveGallery}}/{{.Image.ID}}.jpg');color:transparent" onload="this.style.backgroundImage='none'"{{end}}
                  onerror="if(!this.dataset.fallback){this.dataset.fallback='1';this.src='/thumbnails/{{.ActiveGallery}}/{{.Image.ID}}.jpg';}else{this.onerror=null;}">
           </a>

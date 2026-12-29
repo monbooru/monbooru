@@ -727,11 +727,13 @@ func TestTagContribPanelKnownThroughAlias(t *testing.T) {
 	dialog := mustGetBody(t, srv, base+"/ptr-pull-dialog")
 	wantIn(t, dialog, `known there as <span class="ptr-known-as">blond_hair</span>`)
 	wantIn(t, dialog, `name="implies" value="long_hair" checked`)
-	wantIn(t, body, `class="ptr-count" title="yellow_hair -&gt; blond_hair"`)
+	wantIn(t, body, `class="ptr-count" title="blonde_hair =&gt; long_hair"`)
 
 	longHair := mustTag(t, srv.TagSvc(), "long_hair", srv.Active().GeneralCategoryID)
 	mustAddImply(t, srv.TagSvc(), tagID, longHair.ID)
 	_, body = getBody(t, srv, "/tags/"+strconv.FormatInt(tagID, 10)+"/ptr-contrib-panel")
+
+	wantIn(t, body, `class="ptr-count" title="yellow_hair -&gt; blond_hair"`)
 	if !strings.Contains(body, `>1</span> of this tag's relations is new`) || !strings.Contains(body, `title="blonde_hair =&gt; hair"`) {
 		t.Errorf("cluster-held relations still read as new: %q", body)
 	}
@@ -803,6 +805,7 @@ func TestTagContribPanelPullGating(t *testing.T) {
 
 	_, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
 	wantIn(t, body, "Pull aliases and implications")
+	wantIn(t, body, `title="1_female -&gt; 1girl`+"\n"+`1girls -&gt; 1girl`+"\n"+`sole_female =&gt; 1girl">3</span> relations for this tag not declared here`)
 	wantNotIn(t, body, "nothing new to contribute")
 
 	mustCreateAlias(t, srv.TagSvc(), "1girls", genID, tag.ID)

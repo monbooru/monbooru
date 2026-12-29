@@ -59,16 +59,14 @@
           <div class="dest-row">
             <div class="dest-part">
               {{template "webui/folder_picker" .UploadFolder}}
+              <span class="field-hint">Blank = the gallery root.</span>
             </div>
             <span class="dest-sep" aria-hidden="true">/</span>
             <div class="dest-part">
               <label for="default_upload_name">name</label>
               <input type="text" name="default_upload_name" id="default_upload_name" value="{{$cfg.Gallery.DefaultUploadName}}" placeholder="(the sender's name)">
+              <span class="field-hint">Blank = the sender's name.</span>
             </div>
-          </div>
-          <div class="dest-hints">
-            <span class="field-hint">Blank = the gallery root.</span>
-            <span class="field-hint">Blank = the sender's name.</span>
           </div>
           <div id="upload-dest-preview"
                hx-get="/internal/name/preview"
@@ -179,7 +177,7 @@
             <button class="btn-sm btn-gallery-rename" data-name="{{.Name}}">Rename</button>
             <button class="btn-sm btn-gallery-export" data-name="{{.Name}}">Export</button>
             <button class="btn-sm btn-danger btn-gallery-import"
-                    data-name="{{.Name}}"
+                    data-name="{{.Name}}" data-path="{{.GalleryPath}}"
                     data-can-replace="{{if or (eq .Name $active) (eq .Name $cfg.DefaultGallery)}}false{{else}}true{{end}}">Import</button>
             {{if and (ne .Name $active) (ne .Name $cfg.DefaultGallery) (gt (len $galleries) 1)}}
             <button class="btn-sm btn-danger btn-gallery-delete" data-name="{{.Name}}" data-keeps="{{range $i, $k := .LeavesOut}}{{if $i}}, {{end}}{{$k}}{{end}}">Delete</button>
@@ -342,7 +340,7 @@
       <div class="field">
         <label><input type="radio" name="mode" value="replace" onchange="syncImportModeFields()"> Replace: wipe this gallery and restore from the uploaded file</label>
       </div>
-      <p id="gallery-import-danger" class="confirm-dialog-danger">The current database is replaced. With a .zip that has images, the gallery folder too.</p>
+      <p id="gallery-import-danger" class="confirm-dialog-danger">The current database is replaced. With a .zip that has images, the files in <code id="gallery-import-path"></code> are deleted first, also those {{.Frame.App}} does not list.</p>
       <div class="field" id="gallery-import-confirm-row">
         <label>Type the gallery name to confirm</label>
         <input type="text" name="confirm_name" autocomplete="off">
@@ -393,6 +391,7 @@
     var canReplace = btn.dataset.canReplace !== 'false';
     var form = document.getElementById('gallery-import-form');
     document.getElementById('gallery-import-src').textContent = name;
+    document.getElementById('gallery-import-path').textContent = btn.dataset.path;
     clearSlots('flash-gallery-import');
     form.reset();
     setImportBusy(form, false);

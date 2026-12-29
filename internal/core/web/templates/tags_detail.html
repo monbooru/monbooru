@@ -48,9 +48,9 @@
       {{end}}{{end}}
       {{end}}
       {{template "plugin_inline" dict "Plugins" .Plugins "Scope" (printf "tag=%d" .Tag.ID)}}
-      <button type="button" id="btn-detail-delete" class="btn-sm btn-danger" onclick="deleteThisTag(this)"
+      <button type="button" id="btn-detail-delete" class="btn-sm btn-danger" onclick="deleteThisTag(this)"{{if .Tag.Global}} disabled{{end}}
               data-name="{{.Tag.Name}}" data-category="{{.Tag.CategoryName}}" data-rejected="{{if .Tag.Rejected}}1{{end}}" data-alias="{{if .Tag.IsAlias}}1{{end}}"
-              title="{{if .IsRating}}Remove this rating from every image. The rating itself stays.{{else if .Tag.Rejected}}Forget the name: it is no longer dropped on arrival{{else}}Delete this tag from every image{{end}}">{{if .IsRating}}Clear{{else}}Delete{{end}}</button>
+              title="{{if .Tag.Global}}This tag is global: make it local first{{else if .IsRating}}Remove this rating from every image. The rating itself stays.{{else if .Tag.Rejected}}Forget the name: it is no longer dropped on arrival{{else}}Delete this tag from every image{{end}}">{{if .IsRating}}Clear{{else}}Delete{{end}}</button>
     </span>
   </h2>
 

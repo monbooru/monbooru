@@ -2628,16 +2628,7 @@ function initInboxUpload() {
   }
   renderList();
 
-  ['dragenter', 'dragover'].forEach(function(ev) {
-    dz.addEventListener(ev, function(e) { e.preventDefault(); dz.classList.add('drag-over'); });
-  });
-  ['dragleave', 'drop'].forEach(function(ev) {
-    dz.addEventListener(ev, function(e) { e.preventDefault(); dz.classList.remove('drag-over'); });
-  });
-  dz.addEventListener('drop', function(e) {
-    if (!e.dataTransfer || !e.dataTransfer.files) return;
-    appendFiles(e.dataTransfer.files);
-  });
+  dz.takeFiles = appendFiles;
 
   // htmx:xhr:progress fires for the response download too; the latch
   // keeps its events from rewinding the counter.
@@ -2683,6 +2674,20 @@ function initInboxUpload() {
 }
 
 document.addEventListener('DOMContentLoaded', initInboxUpload);
+
+// A file is taken anywhere in the page: beside the box the browser would open it.
+['dragenter', 'dragover', 'dragleave', 'drop'].forEach(function(ev) {
+  document.addEventListener(ev, function(e) {
+    var dz = document.getElementById('inbox-upload-drop');
+    if (!dz || !dz.takeFiles || !document.getElementById('content').contains(e.target)) return;
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+    e.preventDefault();
+    dz.classList.toggle('drag-over', ev === 'dragenter' || ev === 'dragover');
+    if (ev !== 'drop') return;
+    dz.takeFiles(e.dataTransfer.files);
+    dz.scrollIntoView({block: 'nearest'});
+  });
+});
 
 function mergeCategoryCollision(tagID, catID) {
   showConfirm('Merge this tag into the existing one?', function() {

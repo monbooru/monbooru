@@ -153,7 +153,8 @@
 <dialog id="batch-place-dialog">
   <p class="dlg-title">Rename / move {{template "batch_count" "batch-place"}}{{template "webui/dialog_x"}}</p>
   <p class="field-hint">A plain name gets numbers: holiday01, holiday02, ... Extensions are kept.</p>
-  <form id="batch-place-form" onsubmit="event.preventDefault(); confirmBatchPlace();">
+  <form id="batch-place-form" onsubmit="event.preventDefault(); confirmBatchPlace();"
+        oninput="clearSlots('batch-place-flash')" onchange="clearSlots('batch-place-flash')">
     <input type="hidden" id="batch-place-scope">
     {{template "partials/name_tokens.html" (dict "Targets" "batch-place-folder-input batch-place-name" "Batch" true "Folder" true)}}
     <div class="field">
