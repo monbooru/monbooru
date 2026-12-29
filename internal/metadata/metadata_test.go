@@ -552,6 +552,31 @@ func TestReadPNGTextChunks_zTXt(t *testing.T) {
 	}
 }
 
+func TestExtractFromPNG_Latin1Text(t *testing.T) {
+	const want = "1girl, caf\u00e9, 90\u00b0 angle"
+	const tail = "\nSteps: 20, Sampler: Euler a, CFG scale: 7, Seed: 1, Model: mod\u00e8le"
+	latin1 := strings.NewReplacer("\u00e9", "\xe9", "\u00b0", "\xb0", "\u00e8", "\xe8").Replace(want + tail)
+	for name, png := range map[string][]byte{
+		"tEXt latin-1": makePNGWithTextChunk("parameters", latin1),
+		"zTXt latin-1": makePNGWithZTXtChunk("parameters", latin1, 0),
+		"tEXt utf-8":   makePNGWithTextChunk("parameters", want+tail),
+		"zTXt utf-8":   makePNGWithZTXtChunk("parameters", want+tail, 0),
+		"iTXt utf-8":   makePNGWithITXtChunk("parameters", want+tail),
+	} {
+		path := filepath.Join(t.TempDir(), "a.png")
+		if err := os.WriteFile(path, png, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sd, _ := Extract(path, "png")
+		if sd == nil {
+			t.Fatalf("%s: no metadata", name)
+		}
+		if sd.Prompt != want || sd.Model != "mod\u00e8le" {
+			t.Errorf("%s: prompt %q, model %q", name, sd.Prompt, sd.Model)
+		}
+	}
+}
+
 func makePNGWithZTXtChunk(key, val string, method byte) []byte {
 	return pngWithChunk("zTXt", slices.Concat([]byte(key), []byte{0, method}, zlibBytes(val)))
 }

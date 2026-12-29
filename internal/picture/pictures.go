@@ -69,10 +69,10 @@ func (pictures) Render(path, thumbnailsPath string, imageID int64, fileType stri
 }
 
 func (pictures) Derive(h files.Handle, path string, imageID int64, fileType, logCtx string, fresh bool) *int64 {
-	// The reader serves cached pages without revalidating them, so the
-	// old contents' cache must go.
-	if !fresh && fileType == models.FileTypeCBZ {
-		removeMangaCache(h.ThumbnailsPath, imageID)
+	// New bytes that draw nothing must not keep the old picture's thumbnail,
+	// and the reader serves cached pages without revalidating them.
+	if !fresh {
+		RemoveImageArtifacts(h.ThumbnailsPath, imageID, fileType)
 	}
 	phash := regenerateDerived(h.DB, h.ThumbnailsPath, path, imageID, fileType, logCtx)
 	// After the thumbnail, which is what the greyscale probe reads.

@@ -110,7 +110,7 @@ func ensureRendition(ctx context.Context, dst, srcPath, dstDir, fileType string,
 		return "", fmt.Errorf("create rendition dir: %w", err)
 	}
 	if IsFFmpegStill(fileType) {
-		if err := renderStill(srcPath, dst, maxDim); err != nil {
+		if err := renderStill(context.WithoutCancel(ctx), srcPath, dst, maxDim); err != nil {
 			return "", err
 		}
 		return dst, nil
@@ -277,9 +277,17 @@ func ffmpegRefusal() string {
 	return "ffmpeg could not decode it"
 }
 
+// A PNG is read up to its palette and a JPEG up to its frame header, past
+// any profile, text or XMP before them.
+const maxHeaderBytes = 64 << 20
+
+func decodeHeader(r io.Reader, head *bytes.Buffer) (image.Config, string, error) {
+	return image.DecodeConfig(io.TeeReader(io.LimitReader(r, maxHeaderBytes), head))
+}
+
 func budgetRefusal(r io.Reader) string {
 	var head bytes.Buffer
-	cfg, format, err := image.DecodeConfig(io.TeeReader(r, &head))
+	cfg, format, err := decodeHeader(r, &head)
 	if err != nil {
 		return ""
 	}
@@ -293,8 +301,7 @@ func budgetRefusal(r io.Reader) string {
 // maxImageBytes; it replays the header bytes, so r need not seek.
 func DecodeImageWithCap(r io.Reader) (image.Image, error) {
 	var buf bytes.Buffer
-	tee := io.TeeReader(r, &buf)
-	cfg, format, err := image.DecodeConfig(tee)
+	cfg, format, err := decodeHeader(r, &buf)
 	if err != nil {
 		return nil, fmt.Errorf("decode config: %w", err)
 	}
@@ -308,7 +315,26 @@ func DecodeImageWithCap(r io.Reader) (image.Image, error) {
 	if err == nil && img.Bounds().Empty() {
 		return nil, fmt.Errorf("image decodes to %v, it has no pixels", img.Bounds())
 	}
+	if err == nil && format == "gif" {
+		return onGIFCanvas(img, cfg)
+	}
 	return img, err
+}
+
+// image/gif returns the first frame at its own size, not the picture's.
+func onGIFCanvas(frame image.Image, cfg image.Config) (image.Image, error) {
+	full := image.Rect(0, 0, cfg.Width, cfg.Height)
+	if frame.Bounds() == full {
+		return frame, nil
+	}
+	// The budget was sized for the frame's one byte a pixel.
+	cfg.ColorModel = color.NRGBAModel
+	if err := decodeBudgetError(cfg, "gif", nil); err != nil {
+		return nil, err
+	}
+	canvas := image.NewNRGBA(full)
+	draw.Draw(canvas, frame.Bounds(), frame, frame.Bounds().Min, draw.Src)
+	return canvas, nil
 }
 
 // The animation flag of the VP8X header.
@@ -421,7 +447,7 @@ func writeThumbnails(srcPath, dstDir string, imageID int64, fileType string, pag
 		return nil
 	}
 	if IsFFmpegStill(fileType) {
-		return renderStill(srcPath, dstPath, thumbMaxDim)
+		return renderStill(context.Background(), srcPath, dstPath, thumbMaxDim)
 	}
 	if fileType == "cbz" {
 		return generateMangaThumbnails(srcPath, dstDir, imageID, pagesInline)
@@ -536,7 +562,7 @@ func pregenerateMangaPageThumbs(srcPath, imageDir string) {
 func generateOneMangaPageThumb(archive *Manga, idx int, dstPath string) error {
 	if archive.ffmpegPage(idx) {
 		return archive.withPageFile(idx, func(page string) error {
-			return renderStill(page, dstPath, thumbMaxDim)
+			return renderStill(context.Background(), page, dstPath, thumbMaxDim)
 		})
 	}
 	rc, err := archive.pageReader(idx)

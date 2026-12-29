@@ -2,6 +2,8 @@ package metadata
 
 import (
 	"archive/zip"
+	"bytes"
+	"encoding/binary"
 	"encoding/xml"
 	"io"
 	"strconv"
@@ -84,9 +86,17 @@ func ParseComicInfo(zr *zip.Reader) (*models.MangaMetadata, error) {
 	if truncated {
 		body = body[:ComicInfoMaxRawXML]
 	}
+	switch {
+	case bytes.HasPrefix(body, []byte{0xFF, 0xFE}):
+		body = []byte(utf16Text(binary.LittleEndian, body[2:]))
+	case bytes.HasPrefix(body, []byte{0xFE, 0xFF}):
+		body = []byte(utf16Text(binary.BigEndian, body[2:]))
+	}
 	var doc comicInfoXML
+	dec := xml.NewDecoder(bytes.NewReader(body))
+	dec.CharsetReader = comicInfoCharset
 	// Malformed XML still earns a row, so the raw XML stays inspectable.
-	_ = xml.Unmarshal(body, &doc)
+	_ = dec.Decode(&doc)
 	return &models.MangaMetadata{
 		Title:           strings.TrimSpace(doc.Title),
 		Series:          strings.TrimSpace(doc.Series),
@@ -117,6 +127,16 @@ func ParseComicInfo(zr *zip.Reader) (*models.MangaMetadata, error) {
 		XMLPageCount:    comicInt(doc.PageCount),
 		RawXML:          string(body),
 	}, nil
+}
+
+// The declaration is not trusted: .NET's StringWriter puts utf-16 on text
+// that is then saved as UTF-8.
+func comicInfoCharset(label string, r io.Reader) (io.Reader, error) {
+	if !strings.EqualFold(label, "iso-8859-1") {
+		return r, nil
+	}
+	b, err := io.ReadAll(r)
+	return strings.NewReader(latin1Text(b)), err
 }
 
 func comicInt(s string) *int {

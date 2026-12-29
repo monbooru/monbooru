@@ -104,9 +104,17 @@ func (m *Manga) Reader() *zip.Reader {
 	return &m.zr.Reader
 }
 
+const pageInflateFloor = 64 << 20
+
+// A page past both twice its archive and pageInflateFloor is a zip bomb,
+// refused before memory or the disk fills; a flat PNG page deflates forty
+// times, hence the floor. The zip reader holds an entry to its declared size.
 func (m *Manga) pageReader(n int) (io.ReadCloser, error) {
 	if n < 0 || n >= len(m.Pages) {
 		return nil, fmt.Errorf("page %d out of range [1,%d]", n+1, len(m.Pages))
+	}
+	if size := m.Pages[n].file.UncompressedSize64; size > pageInflateFloor && size > uint64(2*m.size) {
+		return nil, fmt.Errorf("page %d inflates past twice the archive's size", n+1)
 	}
 	return m.Pages[n].file.Open()
 }
@@ -131,20 +139,12 @@ func CoverOrientation(path string) int {
 	return m.pageOrientation(0)
 }
 
-const pageInflateFloor = 64 << 20
-
-// A page past both twice its archive and pageInflateFloor is a zip bomb,
-// refused before the disk fills; a flat PNG page deflates forty times, hence
-// the floor. The zip reader holds an entry to its declared size.
 func (m *Manga) extractPage(n int, dst string) error {
 	rc, err := m.pageReader(n)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rc.Close() }()
-	if size := m.Pages[n].file.UncompressedSize64; size > pageInflateFloor && size > uint64(2*m.size) {
-		return fmt.Errorf("page %d inflates past twice the archive's size", n+1)
-	}
 	return fsx.WriteAtomic(dst, ".page.*", func(f *os.File) error {
 		if _, err := io.Copy(f, rc); err != nil {
 			return fmt.Errorf("write page %d: %w", n+1, err)

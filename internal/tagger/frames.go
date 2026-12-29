@@ -1,6 +1,7 @@
 package tagger
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -68,7 +69,7 @@ func UpscaleFrame(dst io.Writer, path, fileType string, scale int, fill [3]uint8
 		return ErrNoPicture
 	}
 	if picture.IsFFmpegStill(fileType) {
-		frame, err := picture.RenderStillFrame(path, os.TempDir(), 0)
+		frame, err := picture.RenderStillFrame(context.Background(), path, os.TempDir(), 0)
 		if err != nil {
 			return err
 		}

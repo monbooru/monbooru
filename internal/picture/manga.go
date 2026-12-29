@@ -118,7 +118,7 @@ func EnsureMangaPageThumb(thumbnailsPath, canonPath string, imageID int64, n int
 func EnsureMangaPageView(thumbnailsPath, canonPath string, imageID int64, n int) (string, error) {
 	view := mangaPageViewPath(mangaImageDir(thumbnailsPath, imageID), n)
 	return ensureFromPage(thumbnailsPath, canonPath, imageID, n, view, func(page, dst string) error {
-		return renderStill(page, dst, 0)
+		return renderStill(context.Background(), page, dst, 0)
 	})
 }
 
@@ -143,7 +143,7 @@ func generateImageThumbFromAny(srcPath, dstPath string) error {
 	}
 	fileType := item.ExtFileType(srcPath)
 	if IsFFmpegStill(fileType) {
-		return renderStill(srcPath, dstPath, thumbMaxDim)
+		return renderStill(context.Background(), srcPath, dstPath, thumbMaxDim)
 	}
 	return generateImageThumb(srcPath, dstPath, fileType)
 }

@@ -296,6 +296,9 @@ func (ps *Steps) autotag(s *schedule.Scheduler, r *jobs.Reservation, cx *gallery
 			logx.Warnf("scheduler autotag %q: %v", cx.Name, err)
 			return err
 		}
+		if !finished {
+			return nil
+		}
 	}
 	if last != after {
 		s.Keep(autotagAfterKey, func(kept any) any {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -71,7 +72,7 @@ func (h *Handler) serveImageStill(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, canonPath)
 		return
 	}
-	frame, err := picture.RenderStillFrame(canonPath, os.TempDir(), 0)
+	frame, err := picture.RenderStillFrame(context.Background(), canonPath, os.TempDir(), 0)
 	if api.ServerError(w, err) {
 		return
 	}

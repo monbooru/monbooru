@@ -3,6 +3,7 @@ package tagger
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -73,7 +74,7 @@ func TestFramesForTagging_CBZIteratesEveryPage(t *testing.T) {
 	cbz := makeCBZ(t, dir, "m.cbz", [][]byte{pic, pic, pic, pic, pic})
 
 	cacheRoot := t.TempDir()
-	paths, cleanup := framesForTagging(cbz, "cbz", cacheRoot, 42)
+	paths, cleanup := framesForTagging(t.Context(), cbz, "cbz", cacheRoot, 42)
 	defer cleanup()
 
 	if len(paths) != 5 {
@@ -92,7 +93,7 @@ func TestFramesForTagging_CBZKeepsPagesOutOfTheReaderCache(t *testing.T) {
 	cbz := makeCBZ(t, dir, "m.cbz", [][]byte{pic, pic})
 	dataDir := t.TempDir()
 	cacheRoot := filepath.Join(dataDir, "manga")
-	paths, cleanup := framesForTagging(cbz, "cbz", cacheRoot, 7)
+	paths, cleanup := framesForTagging(t.Context(), cbz, "cbz", cacheRoot, 7)
 	if len(paths) != 2 {
 		t.Fatalf("got %d frames, want 2", len(paths))
 	}
@@ -112,11 +113,23 @@ func TestFramesForTagging_CBZKeepsPagesOutOfTheReaderCache(t *testing.T) {
 	}
 }
 
+func TestFramesForTagging_StopsAtACancel(t *testing.T) {
+	pic := solidPNG(t, 8, 8, color.RGBA{0, 0, 0, 255})
+	cbz := makeCBZ(t, t.TempDir(), "m.cbz", [][]byte{pic, pic, pic})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	paths, cleanup := framesForTagging(ctx, cbz, "cbz", t.TempDir(), 1)
+	defer cleanup()
+	if len(paths) != 0 {
+		t.Errorf("%d pages extracted after the cancel, want none", len(paths))
+	}
+}
+
 func TestFramesForTagging_StaticImageUnchanged(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "x.png")
 	mustWriteFile(t, src, solidPNG(t, 4, 4, color.RGBA{0, 0, 0, 255}), 0o644)
-	paths, cleanup := framesForTagging(src, "png", "", 1)
+	paths, cleanup := framesForTagging(t.Context(), src, "png", "", 1)
 	defer cleanup()
 	if len(paths) != 1 || paths[0] != src {
 		t.Errorf("static branch = %v, want [%q]", paths, src)
@@ -134,7 +147,7 @@ func TestFramesForTagging_FFmpegStills(t *testing.T) {
 				t.Skipf("ffmpeg cannot encode %s: %v", tc.codec, err)
 			}
 
-			paths, cleanup := framesForTagging(src, tc.fileType, "", 1)
+			paths, cleanup := framesForTagging(t.Context(), src, tc.fileType, "", 1)
 			if len(paths) != 1 || paths[0] == src {
 				cleanup()
 				t.Fatalf("frames = %v, want one rendered WebP", paths)
@@ -172,7 +185,7 @@ func TestFramesForTagging_CBZRendersAJPEGXLPage(t *testing.T) {
 	cbz := makeNamedCBZ(t, dir, "m.cbz", []string{"01.jxl", "02.png"},
 		[][]byte{jxl, solidPNG(t, 8, 8, color.RGBA{0, 0, 0, 255})})
 
-	paths, cleanup := framesForTagging(cbz, "cbz", t.TempDir(), 5)
+	paths, cleanup := framesForTagging(t.Context(), cbz, "cbz", t.TempDir(), 5)
 	if len(paths) != 2 {
 		cleanup()
 		t.Fatalf("got %d frames, want 2", len(paths))
@@ -202,7 +215,7 @@ func TestFramesForTagging_TransparentJXLKeepsItsAlpha(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Skipf("ffmpeg cannot encode libjxl: %v", err)
 	}
-	paths, cleanup := framesForTagging(src, "jxl", "", 1)
+	paths, cleanup := framesForTagging(t.Context(), src, "jxl", "", 1)
 	defer cleanup()
 	if len(paths) != 1 {
 		t.Fatalf("frames = %v, want one", paths)
@@ -224,7 +237,7 @@ func TestFramesForTagging_TransparentJXLKeepsItsAlpha(t *testing.T) {
 func TestFramesForTagging_UndecodableStillYieldsNothing(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "broken.jxl")
 	mustWriteFile(t, src, []byte{0xFF, 0x0A, 0, 0}, 0o644)
-	paths, cleanup := framesForTagging(src, "jxl", "", 1)
+	paths, cleanup := framesForTagging(t.Context(), src, "jxl", "", 1)
 	defer cleanup()
 	if len(paths) != 0 {
 		t.Errorf("frames = %v, want none", paths)

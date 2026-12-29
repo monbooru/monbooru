@@ -93,9 +93,9 @@ type Pool struct {
 	free    *sync.Cond
 	dir     string
 	workers []*poolWorker
-	// interactive counts the calls of a person waiting, which pass the
-	// batch ones to a free slot.
-	interactive int
+	// interactive are the calls of a person waiting, which pass the batch
+	// ones to a free slot of the workers they may go to.
+	interactive []*slotCall
 	waiting     int
 	httpClient  *http.Client
 	far         func(ctx context.Context, rawURL string) bool
@@ -104,6 +104,13 @@ type Pool struct {
 	job         *jobCalls
 	// cacheMu orders a cache file's write after Set and before Forget.
 	cacheMu sync.Mutex
+}
+
+type slotCall struct {
+	models []string
+	skip   map[*poolWorker]bool
+	only   []string
+	again  *poolWorker
 }
 
 type jobCalls struct {
@@ -1057,42 +1064,59 @@ func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, s
 	defer stop()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	call := &slotCall{models, skip, only, again}
 	if interactive {
-		p.interactive++
-		defer func() { p.interactive-- }()
+		p.interactive = append(p.interactive, call)
+		defer func() {
+			p.interactive = slices.DeleteFunc(p.interactive, func(c *slotCall) bool { return c == call })
+			// A batch call it held back may take what it leaves free.
+			p.free.Broadcast()
+		}()
 	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		ws := p.eligible(models, skip, only)
+		ws := p.mayTake(call)
 		if len(ws) == 0 {
 			if down := p.holding(models, skip, only, stopped); len(down) > 0 {
 				return nil, fmt.Errorf("worker %s stopped answering", down[0].def.Name)
 			}
 			return nil, fmt.Errorf("%w holds %s", errNoWorker, strings.Join(models, ", "))
 		}
-		if slices.Contains(ws, again) {
-			ws = []*poolWorker{again}
+		// The one with the most free slots, so a worker that also takes the
+		// job's other calls leaves this one to the rest.
+		var best *poolWorker
+		for _, w := range ws {
+			if !interactive && p.wanted(w) {
+				continue
+			}
+			if free := w.slots() - w.inUse; free > 0 && (best == nil || free > best.slots()-best.inUse) {
+				best = w
+			}
 		}
-		if interactive || p.interactive == 0 {
-			// The one with the most free slots, so a worker that also
-			// takes the job's other calls leaves this one to the rest.
-			var best *poolWorker
-			for _, w := range ws {
-				if free := w.slots() - w.inUse; free > 0 && (best == nil || free > best.slots()-best.inUse) {
-					best = w
-				}
-			}
-			if best != nil {
-				best.inUse++
-				return best, nil
-			}
+		if best != nil {
+			best.inUse++
+			return best, nil
 		}
 		p.waiting++
 		p.free.Wait()
 		p.waiting--
 	}
+}
+
+// Caller holds p.mu.
+func (p *Pool) mayTake(c *slotCall) []*poolWorker {
+	ws := p.eligible(c.models, c.skip, c.only)
+	if slices.Contains(ws, c.again) {
+		return []*poolWorker{c.again}
+	}
+	return ws
+}
+
+// wanted is a worker a person's waiting call may go to. Caller holds p.mu.
+func (p *Pool) wanted(w *poolWorker) bool {
+	return slices.ContainsFunc(p.interactive, func(c *slotCall) bool { return slices.Contains(p.mayTake(c), w) })
 }
 
 // Load is where the calls stand: how many wait for a slot, and the slots

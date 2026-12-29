@@ -14,6 +14,8 @@ import (
 	"image/color/palette"
 	"image/gif"
 	"image/jpeg"
+	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -264,6 +266,39 @@ func TestGenerate_AnimatedWebPThumbnailsFromItsFirstFrame(t *testing.T) {
 	}
 }
 
+func TestDecodeImageWithCap_DrawsASmallGIFFrameOnTheCanvas(t *testing.T) {
+	pal := color.Palette{color.Black, color.White}
+	frame := image.NewPaletted(image.Rect(80, 80, 120, 100), pal)
+	frame.SetColorIndex(80, 80, 1)
+	encode := func(w, h int) []byte {
+		var buf bytes.Buffer
+		if err := gif.EncodeAll(&buf, &gif.GIF{
+			Config: image.Config{Width: w, Height: h, ColorModel: pal},
+			Image:  []*image.Paletted{frame}, Delay: []int{10},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	img, err := DecodeImageWithCap(bytes.NewReader(encode(200, 160)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds() != image.Rect(0, 0, 200, 160) {
+		t.Fatalf("bounds %v, want the 200x160 canvas", img.Bounds())
+	}
+	if r, _, _, a := img.At(80, 80).RGBA(); r>>8 != 255 || a>>8 != 255 {
+		t.Errorf("(80,80) = r%d a%d, want the frame's white corner", r>>8, a>>8)
+	}
+	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+		t.Errorf("(0,0) alpha = %d, want the canvas left transparent outside the frame", a>>8)
+	}
+
+	if _, err := DecodeImageWithCap(bytes.NewReader(encode(50000, 50000))); err == nil || !strings.Contains(err.Error(), "decode cap") {
+		t.Errorf("a small frame on a 50000x50000 canvas: err = %v, want it refused by the cap", err)
+	}
+}
+
 func jpegHeader(sof byte, w, h int, factors ...byte) []byte {
 	b := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0}
 	b = append(b, 0xFF, sof, 0, byte(8+3*len(factors)), 8, byte(h>>8), byte(h), byte(w>>8), byte(w), byte(len(factors)))
@@ -347,6 +382,45 @@ func TestDecodeImageWithCap_AnimatedWebPWithAnOversizedFrameChunk(t *testing.T) 
 			t.Errorf("%s: allocated %d MiB", tc.name, grew>>20)
 		}
 	}
+}
+
+func TestDecodeImageWithCap_BoundsTheHeaderItKeeps(t *testing.T) {
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewPaletted(image.Rect(0, 0, 8, 8), color.Palette{color.Black, color.White})); err != nil {
+		t.Fatal(err)
+	}
+	const ihdrEnd = 33
+	page := buf.Bytes()
+	chunkHead := func(size uint32) []byte {
+		return append(binary.BigEndian.AppendUint32(nil, size), "zzZz"...)
+	}
+
+	const kept = 20 << 20
+	crc := crc32.NewIEEE()
+	_, _ = crc.Write(append([]byte("zzZz"), make([]byte, kept)...))
+	large := slices.Concat(page[:ihdrEnd], chunkHead(kept), make([]byte, kept), binary.BigEndian.AppendUint32(nil, crc.Sum32()), page[ihdrEnd:])
+	if _, err := DecodeImageWithCap(bytes.NewReader(large)); err != nil {
+		t.Errorf("a PNG with 20 MiB before its palette: %v", err)
+	}
+
+	endless := io.MultiReader(bytes.NewReader(page[:ihdrEnd]), bytes.NewReader(chunkHead(1<<30)), io.LimitReader(zeros{}, 1<<30))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := DecodeImageWithCap(endless)
+	runtime.ReadMemStats(&after)
+	if err == nil {
+		t.Error("a PNG with 1 GiB before its palette decoded")
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > 512<<20 {
+		t.Errorf("allocated %d MiB", grew>>20)
+	}
+}
+
+type zeros struct{}
+
+func (zeros) Read(b []byte) (int, error) {
+	clear(b)
+	return len(b), nil
 }
 
 func TestPreviewRefusal_NamesAnOversizedProgressiveJPEG(t *testing.T) {

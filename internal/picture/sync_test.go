@@ -1147,6 +1147,25 @@ func TestInPlaceEdit_AFailedThumbnailClearsThePhash(t *testing.T) {
 	}
 }
 
+func TestInPlaceEdit_DropsTheOldThumbnailWhenTheNewBytesDoNotDecode(t *testing.T) {
+	database, env, galleryDir := setupSyncTest(t)
+	path := createTestPNGFileSize(t, galleryDir, "cut.png", 40, 40)
+	env.sync(t, database)
+	thumb := ThumbnailPath(env.thumbnailsPath, imageIDByPath(t, database, path))
+	info := mustStat(t, path)
+	mustStat(t, thumb)
+
+	b := mustReadFile(t, path)
+	mustWriteFile(t, path, b[:len(b)/2], 0o644)
+	future := info.ModTime().Add(2 * time.Second)
+	mustChtimes(t, path, future, future)
+	env.sync(t, database)
+
+	if _, err := os.Stat(thumb); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the old thumbnail is still there (err = %v)", err)
+	}
+}
+
 func TestSync_InPlaceEditOntoAnExistingSHAIsReported(t *testing.T) {
 	database, env, galleryDir := setupSyncTest(t)
 	keep := createTestPNGFileSize(t, galleryDir, "keep.png", 12, 12)
