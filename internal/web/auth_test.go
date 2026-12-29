@@ -26,11 +26,11 @@ func setTestPassword(t *testing.T, srv *Server, password string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.cfgMu.Lock()
-	srv.cfg.Auth.EnablePassword = true
-	srv.cfg.Auth.PasswordHash = string(hash)
-	srv.cfg.Auth.SessionLifetimeDays = 1
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Auth.EnablePassword = true
+		c.Auth.PasswordHash = string(hash)
+		c.Auth.SessionLifetimeDays = 1
+	})
 }
 
 func TestLoginPost_AcceptsCorrectPassword(t *testing.T) {
@@ -137,7 +137,7 @@ func TestSettingsPasswordPost_RejectsWrongCurrent(t *testing.T) {
 	})
 
 	wantIn(t, w.Body.String(), "Current password is incorrect")
-	if err := bcrypt.CompareHashAndPassword([]byte(srv.cfg.Auth.PasswordHash), []byte("initial")); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(srv.Conf.Current().Auth.PasswordHash), []byte("initial")); err != nil {
 		t.Error("password hash should still verify against 'initial' after a rejected change")
 	}
 }
@@ -145,19 +145,19 @@ func TestSettingsPasswordPost_RejectsWrongCurrent(t *testing.T) {
 func TestSettingsPasswordPost_ChecksAHashLeftWithAuthOff(t *testing.T) {
 	srv := newTestServer(t)
 	setTestPassword(t, srv, "initial")
-	srv.cfg.Auth.EnablePassword = false
+	editConfig(srv, func(c *config.Config) { c.Auth.EnablePassword = false })
 
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), `name="current_password"`)
 	for _, current := range []string{"", "WRONG"} {
 		form := url.Values{"current_password": {current}, "new_password": {"taken"}}
 		wantIn(t, postForm(t, srv, "/settings/auth/password", form).Body.String(), "Current password is incorrect")
 	}
-	if srv.cfg.Auth.EnablePassword || bcrypt.CompareHashAndPassword([]byte(srv.cfg.Auth.PasswordHash), []byte("initial")) != nil {
+	if srv.Conf.Current().Auth.EnablePassword || bcrypt.CompareHashAndPassword([]byte(srv.Conf.Current().Auth.PasswordHash), []byte("initial")) != nil {
 		t.Fatal("a change without the current password took the password over")
 	}
 	form := url.Values{"current_password": {"initial"}, "new_password": {"replacement"}}
 	postForm(t, srv, "/settings/auth/password", form)
-	if bcrypt.CompareHashAndPassword([]byte(srv.cfg.Auth.PasswordHash), []byte("replacement")) != nil {
+	if bcrypt.CompareHashAndPassword([]byte(srv.Conf.Current().Auth.PasswordHash), []byte("replacement")) != nil {
 		t.Error("the right current password did not change it")
 	}
 }
@@ -186,10 +186,10 @@ func TestSettingsPasswordPost_SetsPassword(t *testing.T) {
 	}
 	postForm(t, srv, "/settings/auth/password", form)
 
-	if !srv.cfg.Auth.EnablePassword {
+	if !srv.Conf.Current().Auth.EnablePassword {
 		t.Error("EnablePassword should be true after setting a password")
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(srv.cfg.Auth.PasswordHash), []byte("freshpass")); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(srv.Conf.Current().Auth.PasswordHash), []byte("freshpass")); err != nil {
 		t.Errorf("password hash should verify against 'freshpass', got err %v", err)
 	}
 }
@@ -226,7 +226,7 @@ func TestSettingsPasswordPost_RejectsEmptyNewPassword(t *testing.T) {
 	w := postForm(t, srv, "/settings/auth/password", form)
 
 	wantIn(t, w.Body.String(), "New password required")
-	if srv.cfg.Auth.EnablePassword {
+	if srv.Conf.Current().Auth.EnablePassword {
 		t.Error("empty new_password must not enable auth")
 	}
 }
@@ -239,16 +239,16 @@ func TestSettingsRemovePasswordPost_RequiresCorrectCurrent(t *testing.T) {
 	w := postFormAs(t, srv, sessID, "/settings/auth/remove-password", url.Values{"current_password": {"WRONG"}})
 
 	wantIn(t, w.Body.String(), "Current password is incorrect")
-	if !srv.cfg.Auth.EnablePassword {
+	if !srv.Conf.Current().Auth.EnablePassword {
 		t.Error("auth must remain enabled after a rejected remove")
 	}
 
 	postFormAs(t, srv, sessID, "/settings/auth/remove-password", url.Values{"current_password": {"original"}})
 
-	if srv.cfg.Auth.EnablePassword {
+	if srv.Conf.Current().Auth.EnablePassword {
 		t.Error("auth should be disabled after successful remove")
 	}
-	if srv.cfg.Auth.PasswordHash != "" {
+	if srv.Conf.Current().Auth.PasswordHash != "" {
 		t.Error("PasswordHash should be cleared after remove")
 	}
 }
@@ -540,8 +540,8 @@ func TestRevokingTheMonloaderTokenWarnsWhenUnreachable(t *testing.T) {
 
 	body := revokeToken(srv, tok.ID)
 
-	if srv.PairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
-		t.Errorf("the monloader pairing outlived its revoke: %+v", srv.cfg.Monloader)
+	if srv.PairedWith(monloader.App) || srv.Conf.Current().Monloader.APIToken != "" {
+		t.Errorf("the monloader pairing outlived its revoke: %+v", srv.Conf.Current().Monloader)
 	}
 	wantIn(t, body, "could not reach monloader")
 }
@@ -552,14 +552,14 @@ func TestPairedTokenPrivilegesLocked(t *testing.T) {
 
 	w := postForm(t, srv, "/settings/auth/tokens/"+tok.ID+"/privileges", url.Values{"scope": {monwire.ScopeRead}})
 
-	if got := strings.Join(srv.cfg.Auth.Tokens[0].Scopes, " "); got != strings.Join(config.AllScopes, " ") {
+	if got := strings.Join(srv.Conf.Current().Auth.Tokens[0].Scopes, " "); got != strings.Join(config.AllScopes, " ") {
 		t.Fatalf("paired token scopes changed to %q; want them unchanged (manage via pairing)", got)
 	}
 	wantIn(t, w.Body.String(), "pairing")
 }
 
 func wantBooruURL(srv *Server, tok apitoken.Token) string {
-	return "http://example.com" + api.BooruPath(srv.cfg.Galleries[0].Name, api.BooruKey(tok.TokenHash, srv.cfg.Galleries[0].Name))
+	return "http://example.com" + api.BooruPath(srv.Conf.Current().Galleries[0].Name, api.BooruKey(tok.TokenHash, srv.Conf.Current().Galleries[0].Name))
 }
 
 func newBooruEndpointToken() apitoken.Token {
@@ -569,11 +569,11 @@ func newBooruEndpointToken() apitoken.Token {
 }
 
 func shareBooruGalleries(srv *Server) {
-	srv.cfgMu.Lock()
-	for i := range srv.cfg.Galleries {
-		srv.cfg.Galleries[i].Booru = true
-	}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		for i := range c.Galleries {
+			c.Galleries[i].Booru = true
+		}
+	})
 	saveConfigFile(srv)
 }
 
@@ -614,7 +614,7 @@ func TestBooruEndpointInSettings(t *testing.T) {
 	srv := newTestServer(t)
 	body := postHTMXForm(t, srv, "/settings/auth/booru-gallery", url.Values{"gallery": {"default"}, "on": {"1"}}).Body.String()
 	wantIn(t, body, "create the Danbooru compatible endpoint first")
-	if srv.cfg.Galleries[0].Booru {
+	if srv.Conf.Current().Galleries[0].Booru {
 		t.Error("a gallery turned on without an endpoint")
 	}
 }
@@ -625,7 +625,7 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
 	wantIn(t, body, "endpoint created. Turn on the galleries to share.")
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Turn a gallery on, then add its address as a Danbooru site")
-	tok := srv.cfg.Auth.Tokens.ByClass(api.BooruClass)
+	tok := srv.Conf.Current().Auth.Tokens.ByClass(api.BooruClass)
 	if tok == nil || len(tok.Scopes) != 1 || !tok.HasScope(monwire.ScopeRead) {
 		t.Fatalf("the endpoint's token = %+v, want one locked to read", tok)
 	}
@@ -633,13 +633,13 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	wantIn(t, body, `id="auth-tokens" hx-swap-oob="true"`)
 	wantIn(t, body, `id="booru-endpoints" hx-swap-oob="true"`)
 	wantIn(t, body, "Remove endpoint")
-	if srv.cfg.Galleries[0].Booru {
+	if srv.Conf.Current().Galleries[0].Booru {
 		t.Error("a new endpoint shares a gallery unasked")
 	}
 
 	body = postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
 	wantIn(t, body, "already exists")
-	if n := len(srv.cfg.Auth.Tokens); n != 1 {
+	if n := len(srv.Conf.Current().Auth.Tokens); n != 1 {
 		t.Errorf("%d tokens after creating twice, want 1", n)
 	}
 }
@@ -658,11 +658,11 @@ func TestRemovingTheBooruEndpointRevokesItsToken(t *testing.T) {
 	body := sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+tok.ID, url.Values{}, [2]string{"HX-Request", "true"}).Body.String()
 	wantIn(t, body, "Danbooru compatible endpoint removed.")
 	wantIn(t, body, "[+ create danbooru compatible endpoint]")
-	if srv.cfg.Auth.Tokens.ByClass(api.BooruClass) != nil || srv.cfg.Auth.Tokens.ByID(reader.ID) == nil {
-		t.Errorf("tokens left: %+v, want only reader", srv.cfg.Auth.Tokens)
+	if srv.Conf.Current().Auth.Tokens.ByClass(api.BooruClass) != nil || srv.Conf.Current().Auth.Tokens.ByID(reader.ID) == nil {
+		t.Errorf("tokens left: %+v, want only reader", srv.Conf.Current().Auth.Tokens)
 	}
 
-	if srv.cfg.Galleries[0].Booru {
+	if srv.Conf.Current().Galleries[0].Booru {
 		t.Error("the gallery still answers")
 	}
 	wantIn(t, revokeToken(srv, reader.ID), "Token revoked.")
@@ -677,7 +677,7 @@ func TestBooruEndpointTokenPrivilegesLocked(t *testing.T) {
 
 	body := setTokenScopes(t, srv, tok.ID, monwire.ScopeRead, monwire.ScopeWrite)
 	wantIn(t, body, "managed by the Danbooru compatible endpoint")
-	if got := srv.cfg.Auth.Tokens.ByID(tok.ID).Scopes; len(got) != 1 {
+	if got := srv.Conf.Current().Auth.Tokens.ByID(tok.ID).Scopes; len(got) != 1 {
 		t.Errorf("scopes = %v, want read only", got)
 	}
 }
@@ -726,14 +726,12 @@ func TestTurningABooruGalleryOn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
 			setTokens(srv, []apitoken.Token{tok})
-			srv.cfgMu.Lock()
-			srv.cfg.Galleries[0].Booru = tc.before
-			srv.cfgMu.Unlock()
+			editConfig(srv, func(c *config.Config) { c.Galleries[0].Booru = tc.before })
 			saveConfigFile(srv)
 			form := url.Values{"gallery": {tc.gallery}, "on": {tc.on}}
 			body := postHTMXForm(t, srv, "/settings/auth/booru-gallery", form).Body.String()
 			wantIn(t, body, tc.flash)
-			if got := srv.cfgSnapshot().Galleries[0].Booru; got != tc.want {
+			if got := srv.Conf.Current().Galleries[0].Booru; got != tc.want {
 				t.Errorf("default turned on = %v, want %v", got, tc.want)
 			}
 			if tc.flash == "Could not save" {
@@ -753,13 +751,13 @@ func TestBooruLayerAnswersPastTheLogin(t *testing.T) {
 	tok := newBooruEndpointToken()
 	setTokens(srv, []apitoken.Token{tok})
 	shareBooruGalleries(srv)
-	path := api.BooruPath(srv.cfg.Galleries[0].Name, api.BooruKey(tok.TokenHash, srv.cfg.Galleries[0].Name))
+	path := api.BooruPath(srv.Conf.Current().Galleries[0].Name, api.BooruKey(tok.TokenHash, srv.Conf.Current().Galleries[0].Name))
 	cases := []struct {
 		name, path string
 		code       int
 	}{
 		{"its address", path + "/posts.json", http.StatusOK},
-		{"a wrong key", api.BooruPath(srv.cfg.Galleries[0].Name, strings.Repeat("0", 32)) + "/posts.json", http.StatusUnauthorized},
+		{"a wrong key", api.BooruPath(srv.Conf.Current().Galleries[0].Name, strings.Repeat("0", 32)) + "/posts.json", http.StatusUnauthorized},
 		{"the web UI still", "/", http.StatusSeeOther},
 	}
 	for _, tc := range cases {
@@ -883,7 +881,7 @@ func TestACreatedTokenResetsItsFormThroughAnEvent(t *testing.T) {
 	if trig := w.Header().Get("HX-Trigger"); trig != "token-created" {
 		t.Errorf("HX-Trigger = %q, want token-created", trig)
 	}
-	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Token ci created.</div><div hx-swap-oob="beforeend:#new-token"><div data-token="`+srv.cfg.Auth.Tokens[len(srv.cfg.Auth.Tokens)-1].ID+`"><p class="field-hint"><strong>ci</strong></p>`)
+	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Token ci created.</div><div hx-swap-oob="beforeend:#new-token"><div data-token="`+srv.Conf.Current().Auth.Tokens[len(srv.Conf.Current().Auth.Tokens)-1].ID+`"><p class="field-hint"><strong>ci</strong></p>`)
 	wantIn(t, w.Body.String(), "Token generated")
 	wantNotIn(t, w.Body.String(), "<script")
 }

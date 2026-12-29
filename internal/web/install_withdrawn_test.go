@@ -28,9 +28,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	srv, tok := installServer(t, true)
 	_, priv := useTestKey(t, srv)
 	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("simple-edit")
 	waitForManaged(t, srv, "simple-edit", "running")
@@ -38,7 +36,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	withdrawn := registry.Withdrawn{Kind: "plugins", Name: "simple-edit"}
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, withdrawn)), http.StatusNoContent)
 	waitForManaged(t, srv, "simple-edit", "stopped")
-	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
+	if p := srv.Conf.Current().FindPlugin("simple-edit"); p == nil || p.Enabled {
 		t.Errorf("block = %+v, want enabled false", p)
 	}
 	page := do(srv, "GET", "/settings").Body.String()
@@ -51,7 +49,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	w := postForm(t, srv, "/settings/plugins/simple-edit/start", url.Values{})
 	wantIn(t, w.Body.String(), "simple-edit is withdrawn by the registry")
 	time.Sleep(50 * time.Millisecond)
-	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled || srv.Peers.State("simple-edit") != "stopped" {
+	if p := srv.Conf.Current().FindPlugin("simple-edit"); p == nil || p.Enabled || srv.Peers.State("simple-edit") != "stopped" {
 		t.Errorf("Enable on a withdrawn plugin: block %+v, state %s", p, srv.Peers.State("simple-edit"))
 	}
 
@@ -69,9 +67,7 @@ func TestAWithdrawnTaggerIsTurnedOff(t *testing.T) {
 	ml, secret := apitoken.New("monloader (paired)", config.AllScopes)
 	ml.Paired = "monloader"
 	setTokens(srv, []apitoken.Token{ml})
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = false
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = false })
 	_, priv := useTestKey(t, srv)
 
 	bundle := signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}, registry.Withdrawn{Kind: "taggers", Name: "other"})
@@ -244,7 +240,7 @@ func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
 	if state := srv.Peers.State("simple-edit"); state == "running" || state == "starting" {
 		t.Errorf("a withdrawn plugin enabled by hand started: %s", state)
 	}
-	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
+	if p := srv.Conf.Current().FindPlugin("simple-edit"); p == nil || p.Enabled {
 		t.Errorf("block = %+v, want enabled false", p)
 	}
 	if taggerEnabled(srv, "fresh") {
@@ -280,9 +276,7 @@ func TestAWithdrawalArrivesWithInstallsOff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(srv.PluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("simple-edit")
 	waitForManaged(t, srv, "simple-edit", "running")

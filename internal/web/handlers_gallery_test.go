@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/search"
@@ -40,7 +41,7 @@ func TestInboxClusterHeader_UnreadableQueryOffersNoWholeBatch(t *testing.T) {
 
 func TestGallery_TheCountAddsItsTimeToTheRows(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 2
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 2 })
 	for i := range 5 {
 		seedImage(t, srv, "took_"+strconv.Itoa(i)+".png", 10+i, 10)
 	}
@@ -65,7 +66,7 @@ func TestGallery_TheCountAddsItsTimeToTheRows(t *testing.T) {
 func TestGallery_AtOpensThePageHoldingTheImage(t *testing.T) {
 	raiseRankPageBudget(t)
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "at", 12)
 	card := fmt.Sprintf(`data-id="%d"`, ids[3])
 
@@ -78,7 +79,7 @@ func TestGallery_AtOpensThePageHoldingTheImage(t *testing.T) {
 func TestGallery_AtIgnoresTheCursor(t *testing.T) {
 	raiseRankPageBudget(t)
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "atcursor", 12)
 
 	w := do(srv, "GET", fmt.Sprintf("/?after=%d&at=%d", ids[11], ids[3]))
@@ -89,7 +90,7 @@ func TestGallery_AtIgnoresTheCursor(t *testing.T) {
 func TestGallery_AtMovesAPageThatDoesNotHoldTheImage(t *testing.T) {
 	raiseRankPageBudget(t)
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "atpage", 12)
 	card := fmt.Sprintf(`data-id="%d"`, ids[3])
 
@@ -175,7 +176,7 @@ func TestGalleryCachesItsListUnderTheDetailNavQuery(t *testing.T) {
 
 func TestGallery_NextAndPrevCarryTheEdgeRows(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "cursor", 12)
 
 	body := mustGetBody(t, srv, "/?page=2")
@@ -193,7 +194,7 @@ func TestGallery_NextAndPrevCarryTheEdgeRows(t *testing.T) {
 
 func TestGallery_ACursorPage1WithRowsAboveOffersPrev(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "above", 12)
 	insertRankRows(t, srv, "landed", 3)
 	srv.Active().InvalidateCaches()
@@ -210,7 +211,7 @@ func TestGallery_ACursorPage1WithRowsAboveOffersPrev(t *testing.T) {
 
 func TestGallery_AnInboxBatchCutByACursorPageEdgeIsNotWhole(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "cut", 12)
 	insertRankRows(t, srv, "landed", 3)
 
@@ -233,7 +234,7 @@ func TestGallery_AnInboxBatchCutByACursorPageEdgeIsNotWhole(t *testing.T) {
 
 func TestGallery_ACursorPageKeepsItsRowsWhenMatchesLeaveAbove(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "leave", 16)
 	if _, err := srv.Db().Write.Exec(`UPDATE images SET is_missing = 1 WHERE id >= ?`, ids[10]); err != nil {
 		t.Fatal(err)
@@ -256,7 +257,7 @@ func TestGallery_ACursorPageKeepsItsRowsWhenMatchesLeaveAbove(t *testing.T) {
 
 func TestGalleryCount_AFullCursorPageWithRowsPastItKeepsNext(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "countnext", 10)
 	if _, err := srv.Db().Write.Exec(`UPDATE images SET is_missing = 1 WHERE id >= ?`, ids[8]); err != nil {
 		t.Fatal(err)
@@ -275,7 +276,7 @@ func TestGallery_ACursorTailOffersNoNextWhenMatchesArriveAbove(t *testing.T) {
 	}{{"full", 10}, {"short", 8}} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			srv.cfg.UI.PageSize = 5
+			editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 			ids := insertRankRows(t, srv, "tail"+tc.name, tc.rows)
 			insertRankRows(t, srv, "landed"+tc.name, 3)
 			srv.Active().InvalidateCaches()
@@ -292,7 +293,7 @@ func TestGallery_ACursorTailOffersNoNextWhenMatchesArriveAbove(t *testing.T) {
 
 func TestGalleryCount_ACursorTailKeepsItsPageCount(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "counttail", 13)
 
 	none := mustGetBody(t, srv, fmt.Sprintf("/internal/search/count?count=1&page=2&first=%d&last=%d&next=none", ids[4], ids[0]))
@@ -322,7 +323,7 @@ func TestGallery_AnAbandonedRequestStopsItsSearch(t *testing.T) {
 
 func TestGallery_AClampDropsTheCursor(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "clampcur", 6)
 
 	w := do(srv, "GET", fmt.Sprintf("/?page=4&after=%d", ids[0]))

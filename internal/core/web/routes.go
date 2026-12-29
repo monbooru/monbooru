@@ -124,6 +124,7 @@ func (s *Library[C]) RegisterRoutes(rt Table) {
 	rt.Read("GET /relations/browse-groups", s.BrowseGroupsRedirect)
 	rt.Read("GET /relations/session", s.SessionPage)
 	rt.Read("POST /relations/session/decide", s.SessionDecidePost)
+	rt.Read("POST /relations/session/undo", s.SessionUndoPost)
 	rt.Read("POST /relations/dup-group/{id}/copy-tags", s.CopyTagsToOriginalPost)
 	rt.Read("GET /relations/dup-group/{id}/copy-tags/preview", s.CopyTagsToOriginalPreview)
 	rt.Read("POST /relations/reset-skipped", s.ResetSkippedPost)

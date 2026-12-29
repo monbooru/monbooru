@@ -33,7 +33,7 @@ func newSetupServer(t *testing.T) *Server {
 func postSetup(srv *Server, body string) *httptest.ResponseRecorder {
 	r := localRequest("POST", "/setup", body)
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	if srv.cfgSnapshot().Auth.EnablePassword {
+	if srv.Conf.Current().Auth.EnablePassword {
 		r.AddCookie(&http.Cookie{Name: "monbooru_session", Value: srv.Sessions.Create(1)})
 	}
 	w := httptest.NewRecorder()
@@ -104,7 +104,7 @@ func TestSetupGateAnswersTheAPIInItsOwnEnvelope(t *testing.T) {
 
 func TestSetupGateRefusalIsReadableAcrossOrigins(t *testing.T) {
 	srv := newSetupServer(t)
-	srv.cfg.Server.CORSOrigins = []string{"moz-extension://x"}
+	editConfig(srv, func(c *config.Config) { c.Server.CORSOrigins = []string{"moz-extension://x"} })
 	h := srv.Handler()
 	r := localRequest("POST", "/api/v1/pair/request", "")
 	r.Header.Set("Origin", "moz-extension://x")
@@ -190,7 +190,7 @@ func TestSetupRefusesAnUnreadableFolder(t *testing.T) {
 	if !srv.SetupPending() {
 		t.Error("a failed submit must not clear the gate")
 	}
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }
@@ -208,7 +208,7 @@ func TestSetupOpensTheBindToTheNetwork(t *testing.T) {
 	srv := newSetupServer(t)
 	w := postSetup(srv, setupForm(t, "reach=lan"))
 	mustCode(t, w, http.StatusSeeOther)
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "0.0.0.0:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "0.0.0.0:8455" {
 		t.Errorf("bind = %q, want 0.0.0.0:8455", got)
 	}
 }
@@ -217,7 +217,7 @@ func TestSetupKeepsLoopbackForThisComputerOnly(t *testing.T) {
 	srv := newSetupServer(t)
 	w := postSetup(srv, setupForm(t, "reach=local"))
 	mustCode(t, w, http.StatusSeeOther)
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q", got)
 	}
 }
@@ -254,7 +254,7 @@ func TestSetupLeavesTheLoginAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		postSetup(srv, setupForm(t, "reach="+reach))
-		cfg := srv.cfgSnapshot()
+		cfg := srv.Conf.Current()
 		if !cfg.Auth.EnablePassword || cfg.Auth.PasswordHash != "$2a$10$hash" {
 			t.Errorf("reach=%s dropped the password: %+v", reach, cfg.Auth)
 		}
@@ -280,7 +280,7 @@ func TestSetupIsGoneOnceDone(t *testing.T) {
 	wantCode(t, w, http.StatusNotFound)
 	w = postSetup(srv, setupForm(t, "reach=lan"))
 	wantCode(t, w, http.StatusNotFound)
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }
@@ -296,7 +296,7 @@ func TestSetupRefusesARemotePeer(t *testing.T) {
 	if !srv.SetupPending() {
 		t.Error("a remote submit must not clear the gate")
 	}
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }
@@ -321,14 +321,14 @@ func TestSetupFormNamesTheDefaultGallery(t *testing.T) {
 func TestSetupPageShowsTheThemesHelloDrawingOrNone(t *testing.T) {
 	srv := newSetupServer(t)
 	for theme, want := range map[string]string{"dark": "/static/mascot-hello.png", "light": "/static/light/mascot-hello.png"} {
-		srv.cfg.Server.Theme = theme
+		editConfig(srv, func(c *config.Config) { c.Server.Theme = theme })
 		body := do(srv, "GET", "/setup").Body.String()
 		wantIn(t, body, `<div id="setup-page" class="setup-drawn">`)
 		wantIn(t, body, `src="`+want+`"`)
 		wantIn(t, body, `<h1>Mon<span class="wordmark-accent">booru</span></h1>`)
 	}
 	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
-	srv.cfg.Server.Theme = "plain"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "plain" })
 	body := do(srv, "GET", "/setup").Body.String()
 	if strings.Contains(body, `class="mascot"`) {
 		t.Error("a setup page under a theme without drawings shows one")
@@ -339,7 +339,7 @@ func TestSetupPageShowsTheThemesHelloDrawingOrNone(t *testing.T) {
 func TestSetupGateLetsTheWizardLoadAThemesDrawing(t *testing.T) {
 	srv := newSetupServer(t)
 	installThemes(t, srv, map[string]string{"aurora/theme.css": ":root{}", "aurora/mascot-hello.png": "hello-bytes"})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 	wantIn(t, do(srv, "GET", "/setup").Body.String(), `src="/theme.mascot/hello"`)
 	if rr := do(srv, "GET", "/theme.mascot/hello"); rr.Code != http.StatusOK || rr.Body.String() != "hello-bytes" {
 		t.Errorf("/theme.mascot/hello during setup = %d %q", rr.Code, rr.Body.String())

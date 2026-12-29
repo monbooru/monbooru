@@ -373,7 +373,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		comfyNodes = meta.ParseComfyWorkflowNodes(comfyMeta.RawWorkflow)
 	}
 
-	enabledTaggers, taggersPresent, taggerReason := tagger.GalleryTaggers(s.cfgSnapshot(), s.ActiveGallery())
+	enabledTaggers, taggersPresent, taggerReason := tagger.GalleryTaggers(s.Conf.Current(), s.ActiveGallery())
 	autoSources := web.DistinctTaggerNames(imageTags, true)
 	imageSources := web.DistinctTaggerNames(imageTags, false)
 	hasUserTags, hasStaleTags := web.UserAndStaleTags(imageTags)

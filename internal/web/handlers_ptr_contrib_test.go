@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monbooru/internal/config"
 )
 
 type stubContribMonloader struct {
@@ -63,8 +65,10 @@ func newStubContribMonloader(t *testing.T) *stubContribMonloader {
 func pairContribServer(t *testing.T, srv *Server, stub *stubContribMonloader) {
 	t.Helper()
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.srv.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.srv.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 	srv.ml.Cache.Expire()
 	srv.monloaderStatusHandler(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monloader-status", nil))
 }
@@ -521,7 +525,7 @@ func TestContribSendUnavailableCollapses(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 	}))
 	defer down.Close()
-	srv.cfg.Monloader.APIURL = down.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = down.URL })
 	w := postForm(t, srv, "/images/1/ptr-contrib", form)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "unavailable") {
 		t.Errorf("collapse = %d %q", w.Code, w.Body.String())
@@ -539,7 +543,7 @@ func TestContribSendNamesTheRefusal(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"ptr_banned","error":"the contribution account is banned"}`))
 	}))
 	defer banned.Close()
-	srv.cfg.Monloader.APIURL = banned.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = banned.URL })
 	w := postForm(t, srv, "/images/1/ptr-contrib", form)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "the contribution account is banned") {
 		t.Errorf("refusal = %d %q", w.Code, w.Body.String())

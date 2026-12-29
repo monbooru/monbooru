@@ -9,14 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func setDestination(srv *Server, folder, name string) {
-	srv.cfgMu.Lock()
-	srv.cfg.Gallery.DefaultUploadFolder, srv.cfg.Gallery.DefaultUploadName = folder, name
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Gallery.DefaultUploadFolder, c.Gallery.DefaultUploadName = folder, name })
 }
 
 func applyDestination(t *testing.T, srv *Server, check bool) string {

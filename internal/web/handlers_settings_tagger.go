@@ -266,7 +266,7 @@ func (s *Server) settingsTaggerPost(w http.ResponseWriter, r *http.Request) {
 	}
 	// The worker restarts on another provider or environment, which would
 	// fail a job's calls in flight; the lane stays held until it is back.
-	next := s.cfgSnapshot()
+	next := s.Conf.Current().Clone()
 	_ = set(next)
 	if newProvider != s.executionProvider() || s.local.restartsOn(next) {
 		res, err := s.Jobs.Reserve()
@@ -899,7 +899,7 @@ func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request)
 // Through discovery: a tagger a worker holds may have no entry yet, and
 // reads its catalog defaults.
 func (s *Server) resolveTaggerInstance(name string) (config.TaggerInstance, bool) {
-	for _, t := range tagger.DiscoverTaggers(s.cfgSnapshot()) {
+	for _, t := range tagger.DiscoverTaggers(s.Conf.Current()) {
 		if t.Name == name {
 			return t.TaggerInstance, true
 		}
@@ -1018,7 +1018,7 @@ func catalogEntry(catalog []worker.CatalogEntry, name string) *worker.CatalogEnt
 // deliberately. Until every worker has described what it holds, nothing
 // reads as missing, so nothing is disabled.
 func (s *Server) reconcileTaggers() {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	asked, all := tagger.WorkersDescribed()
 	if !asked {
 		return

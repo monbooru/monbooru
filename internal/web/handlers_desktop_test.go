@@ -307,7 +307,7 @@ func TestOpenFolderCreatesATaggerSubfolder(t *testing.T) {
 	srv := newDesktopServer(t)
 	models, ours := srv.desktopFolder("models")
 	dir, err := modelFolder(localRequest("POST", "/internal/open-folder", "kind=models&name=wd-swinv2"), "models", models)
-	if want := filepath.Join(srv.cfgSnapshot().Paths.ModelPath, "wd-swinv2"); err != nil || dir != want || !ours {
+	if want := filepath.Join(srv.Conf.Current().Paths.ModelPath, "wd-swinv2"); err != nil || dir != want || !ours {
 		t.Errorf("folder %q %v, ours %v, want %q", dir, err, ours, want)
 	}
 }

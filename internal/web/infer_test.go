@@ -177,9 +177,7 @@ func TestInferIsForTheApprovedModelsOfAPluginWithTheGrant(t *testing.T) {
 	refusedWith(t, askInfer(srv, bearer, "other-x4", id), http.StatusForbidden, "model_not_approved")
 	refusedWith(t, askInfer(srv, "Bearer no", x4, id), http.StatusUnauthorized, "unauthorized")
 	made, secret := apitoken.New("made", config.AllScopes)
-	srv.cfgMu.Lock()
-	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, made)
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Auth.Tokens = append(c.Auth.Tokens, made) })
 	refusedWith(t, askInfer(srv, "Bearer "+secret, x4, id), http.StatusForbidden, "no_plugin")
 
 	srv, bearer = selfManaged(t, "quality", `{"contract":2,"grants":["read","write","delete"]}`)
@@ -324,7 +322,7 @@ func TestWhatEndsAPluginEndsItsInfers(t *testing.T) {
 	srv, bearer, w := inferServer(t)
 	w.Hold(true)
 	job := jobOf(t, askInfer(srv, bearer, x4, imageOf(t, srv, "a.png", 4, 4)))
-	mustCode(t, sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+srv.cfgSnapshot().Auth.Tokens[0].ID, url.Values{}), http.StatusOK)
+	mustCode(t, sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+srv.Conf.Current().Auth.Tokens[0].ID, url.Values{}), http.StatusOK)
 	if _, err := srv.infers.Progress("any", strings.TrimPrefix(job, "/api/v1/infer/")); err == nil {
 		t.Error("a revoked token's job stays")
 	}

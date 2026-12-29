@@ -25,19 +25,15 @@ func modelFolder(r *http.Request, kind, dir string) (string, error) {
 
 // The gallery is not ours to create: an empty one would be a second library.
 func (s *Server) desktopFolder(kind string) (string, bool) {
-	s.cfgMu.RLock()
-	dataPath := s.cfg.Paths.DataPath
-	modelPath := s.cfg.Paths.ModelPath
-	s.cfgMu.RUnlock()
 	switch kind {
 	case "config":
 		return filepath.Dir(s.ConfigPath), true
 	case "data":
-		return dataPath, true
+		return s.dataPath(), true
 	case "logs":
 		return s.LogDir, true
 	case "models":
-		return modelPath, true
+		return s.modelPath(), true
 	case "gallery":
 		if cx := s.Active(); cx != nil {
 			return cx.GalleryPath, false

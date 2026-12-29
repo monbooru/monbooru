@@ -83,7 +83,7 @@ func (d workersData) None() bool {
 }
 
 func (s *Server) workersView() workersData {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker")}
 	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !session.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
@@ -293,10 +293,7 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := r.PathValue("name")
-	s.cfgMu.RLock()
-	listed := peer.FindWorker(s.cfg, name) != nil
-	s.cfgMu.RUnlock()
-	if !listed {
+	if peer.FindWorker(s.Conf.Current(), name) == nil {
 		s.renderWorkers(w, false)
 		return
 	}
@@ -372,7 +369,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	taken := func(c *config.Config) bool { return peer.FindWorker(c, def.Name) != nil }
-	if taken(s.cfgSnapshot()) {
+	if taken(s.Conf.Current()) {
 		shell.WriteInlineFlash(w, "err", "A worker named "+def.Name+" is already listed.")
 		return
 	}

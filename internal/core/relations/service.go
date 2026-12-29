@@ -839,7 +839,6 @@ func (s *Service) OnImagesDeleteTx(tx *sql.Tx, imageIDs []int64) error {
 	if len(imageIDs) == 0 {
 		return nil
 	}
-	// An undo could name an image that is going away, so it goes first.
 	s.clearUndo()
 	for _, cfg := range []groupMerge{dupGroupMerge, altGroupMerge} {
 		if err := groupsOnBatchDeleteTx(tx, cfg.membersTbl, cfg.groupTbl, imageIDs, cfg.promoteOriginal); err != nil {

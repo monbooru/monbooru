@@ -163,7 +163,7 @@ func (s *Library[C]) SessionPage(w http.ResponseWriter, r *http.Request) {
 		Order:           order,
 		Detector:        detector,
 		TagPairs:        tagPairs,
-		CanRollback:     cx.RelationsSvc.HasUndo(),
+		CanUndo:         cx.RelationsSvc.HasUndo(),
 		Left:            leftFacts,
 		Right:           rightFacts,
 		SharedTags:      sharedTags,
@@ -194,7 +194,7 @@ type sessionPageData struct {
 	HiddenByCeiling int
 	Skipped         int
 	Ceiling         string
-	CanRollback     bool
+	CanUndo         bool
 	Order           string
 	Detector        string
 	TagPairs        bool
@@ -436,9 +436,7 @@ func writeDuplicatePostDecideHeaders(w http.ResponseWriter, cx *gallery.Gallery,
 	return true
 }
 
-// SessionRollbackPost puts back what the last decision changed. The pair it
-// touched is pinned, and the walk keeps its order and its Found by scope.
-func (s *Library[C]) SessionRollbackPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) SessionUndoPost(w http.ResponseWriter, r *http.Request) {
 	cx, ok := s.RelationsForm(w, r)
 	if !ok {
 		return

@@ -72,11 +72,11 @@ func addFakePlugin(t *testing.T, srv *Server, name, slots string) *fakePlugin {
 	if _, r := plugins.Host().ParseJSON([]byte(manifest)); r.Err() != nil {
 		t.Fatal(r.Err())
 	}
-	srv.cfgMu.Lock()
-	defer srv.cfgMu.Unlock()
-	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
-	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, apitoken.Token{ID: "id-" + name, Name: name, Paired: name,
-		Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name), Scopes: config.AllScopes})
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
+		c.Auth.Tokens = append(c.Auth.Tokens, apitoken.Token{ID: "id-" + name, Name: name, Paired: name,
+			Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name), Scopes: config.AllScopes})
+	})
 	return f
 }
 
@@ -309,7 +309,9 @@ func TestAFooterStatusKeepsItsPluginsNameApartFromItsText(t *testing.T) {
 
 func TestThePageOfAPluginThatIsOffSaysSo(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "quality", Contract: 2, Manifest: `{"contract":2}`})
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: "quality", Contract: 2, Manifest: `{"contract":2}`})
+	})
 	w := do(srv, "GET", "/plugins/quality/look")
 	if w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != "plugin quality is not available" {
 		t.Errorf("page = %d %q", w.Code, w.Body.String())

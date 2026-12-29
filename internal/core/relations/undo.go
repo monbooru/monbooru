@@ -8,8 +8,6 @@ import (
 	"github.com/monbooru/monbooru/internal/core/db"
 )
 
-// undoSnapshot is the relation state one session decision is about to
-// change, kept in memory so the operator can put exactly that back.
 type undoSnapshot struct {
 	kind string
 	a, b int64
@@ -68,24 +66,18 @@ func scanUndoQueueRows(rows *sql.Rows, dst *[]undoQueueRow) error {
 	return rows.Err()
 }
 
-// clearUndo forgets the kept decision, and runs on every write the
-// service commits elsewhere.
 func (s *Service) clearUndo() {
 	s.undoMu.Lock()
 	s.undo = nil
 	s.undoMu.Unlock()
 }
 
-// HasUndo reports whether the last session decision can still be undone.
 func (s *Service) HasUndo() bool {
 	s.undoMu.Lock()
 	defer s.undoMu.Unlock()
 	return s.undo != nil
 }
 
-// SessionDecide applies one decision the session page offers and keeps
-// what it changed in memory. Only the last decision can be undone: a new
-// decision replaces the kept state.
 func (s *Service) SessionDecide(kind string, left, right int64) error {
 	snap, err := s.captureUndo(kind, left, right)
 	if err != nil {
@@ -108,8 +100,6 @@ func (s *Service) SessionDecide(kind string, left, right int64) error {
 	return nil
 }
 
-// UndoLastSessionDecision puts back what the last decision changed and
-// names the pair it touched. ok is false when nothing is left to undo.
 func (s *Service) UndoLastSessionDecision() (a, b int64, ok bool, err error) {
 	s.undoMu.Lock()
 	snap := s.undo
@@ -163,8 +153,6 @@ func (s *Service) captureUndo(kind string, a, b int64) (*undoSnapshot, error) {
 	return snap, nil
 }
 
-// captureGroups keeps every group the pair is in, with its members and its
-// original, so a merge can be split back the way it was.
 func (s *Service) captureGroups(snap *undoSnapshot, membersTbl, groupTbl string, withOriginal bool) error {
 	cols := "g.id, 0, g.created_at"
 	if withOriginal {
@@ -208,8 +196,6 @@ func (s *Service) captureGroups(snap *undoSnapshot, membersTbl, groupTbl string,
 	return nil
 }
 
-// captureGroupQueue keeps the queued pairs the merge is about to prune:
-// both sides end up in the same group, so the pair leaves the queue.
 func (s *Service) captureGroupQueue(snap *undoSnapshot, membersTbl string) error {
 	inGroup := `SELECT ? UNION SELECT ? UNION SELECT image_id FROM ` + membersTbl + `
 		WHERE group_id IN (SELECT group_id FROM ` + membersTbl + ` WHERE image_id IN (?, ?))`
@@ -223,8 +209,6 @@ func (s *Service) captureGroupQueue(snap *undoSnapshot, membersTbl string) error
 	return scanUndoQueueRows(rows, &snap.queue)
 }
 
-// captureChainQueue keeps the queued pairs an edge is about to prune: every
-// ancestor of the parent and every descendant of the child.
 func (s *Service) captureChainQueue(snap *undoSnapshot, table, parentCol, childCol string) error {
 	above, _, err := chainSpan(s.Db.Read, table, parentCol, childCol, snap.a)
 	if err != nil {
@@ -338,9 +322,6 @@ func (s *Service) restoreUndo(snap *undoSnapshot) error {
 	})
 }
 
-// restoreGroupsTx drops the groups the pair is in now and puts back the
-// captured ones, members and original included. Created ids are reused, so
-// the ids the operator saw before the decision come back too.
 func restoreGroupsTx(tx *sql.Tx, snap *undoSnapshot, membersTbl, groupTbl string, withOriginal bool) error {
 	gids, err := db.QueryIDs(tx,
 		`SELECT DISTINCT group_id FROM `+membersTbl+` WHERE image_id IN (?, ?)`, snap.a, snap.b)

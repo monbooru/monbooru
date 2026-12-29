@@ -127,11 +127,11 @@ func TestALocalWorkerTurnedOffOffersToEnable(t *testing.T) {
 	w := postForm(t, srv, "/settings/workers/local/enable", url.Values{})
 	wantIn(t, w.Body.String(), "Local worker enabled.")
 	wantIn(t, w.Header().Get("HX-Trigger"), "settings-changed")
-	if !srv.cfgSnapshot().Tagger.LocalWorker {
+	if !srv.Conf.Current().Tagger.LocalWorker {
 		t.Error("enable left local_worker off")
 	}
 	_ = postForm(t, srv, "/settings/workers/local/disable", url.Values{})
-	if srv.cfgSnapshot().Tagger.LocalWorker {
+	if srv.Conf.Current().Tagger.LocalWorker {
 		t.Error("disable left local_worker on")
 	}
 
@@ -204,11 +204,11 @@ func TestRemovingAWorkerTellsItAndForgetsIt(t *testing.T) {
 	})
 
 	mustCode(t, postForm(t, srv, "/settings/workers/gpu-box/pause", url.Values{}), http.StatusOK)
-	if w := peer.FindWorker(srv.cfgSnapshot(), "gpu-box"); w == nil || !w.Paused {
+	if w := peer.FindWorker(srv.Conf.Current(), "gpu-box"); w == nil || !w.Paused {
 		t.Fatalf("after pause: %+v", w)
 	}
 	mustCode(t, postForm(t, srv, "/settings/workers/gpu-box/resume", url.Values{}), http.StatusOK)
-	if w := peer.FindWorker(srv.cfgSnapshot(), "gpu-box"); w == nil || w.Paused {
+	if w := peer.FindWorker(srv.Conf.Current(), "gpu-box"); w == nil || w.Paused {
 		t.Fatalf("after resume: %+v", w)
 	}
 
@@ -216,8 +216,8 @@ func TestRemovingAWorkerTellsItAndForgetsIt(t *testing.T) {
 	if told != "Bearer its-token" {
 		t.Errorf("the worker was told with %q", told)
 	}
-	if len(srv.cfgSnapshot().Workers) != 0 {
-		t.Errorf("workers after remove = %+v", srv.cfgSnapshot().Workers)
+	if len(srv.Conf.Current().Workers) != 0 {
+		t.Errorf("workers after remove = %+v", srv.Conf.Current().Workers)
 	}
 	wantNotIn(t, w.Body.String(), "could not reach")
 }
@@ -228,7 +228,7 @@ func TestTheInstallDialogNamesEachWorkersFolder(t *testing.T) {
 		tagger.WorkerDef{Name: "gpu-box", URL: fakeWorker(t, "cuda", "a").URL, Token: "tok"},
 		tagger.WorkerDef{Name: "desktop", URL: fakeWorker(t, "cpu", "a").URL, Token: "tok"},
 	)
-	targets := srv.installTargets(srv.cfgSnapshot(), srv.workersView())
+	targets := srv.installTargets(srv.Conf.Current(), srv.workersView())
 	if len(targets) != 2 || targets[0] != (installTarget{Name: "gpu-box", Dir: "/models"}) {
 		t.Errorf("targets = %+v", targets)
 	}

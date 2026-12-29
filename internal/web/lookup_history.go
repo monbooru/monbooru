@@ -76,9 +76,7 @@ func (v lookupBackendView) Status() lookupStatus {
 
 func (s *Server) lookupViewFor(cx *gallery.Gallery, imageID int64) lookupView {
 	v := lookupView{ImageID: imageID}
-	s.cfgMu.RLock()
-	sched := s.cfg.Schedule
-	s.cfgMu.RUnlock()
+	sched := s.Conf.Current().Schedule
 
 	st, err := lookup.StandingOf(cx.DB, imageID)
 	if err != nil {

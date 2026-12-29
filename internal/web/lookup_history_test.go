@@ -20,11 +20,11 @@ func pairStubMonloader(t *testing.T, srv *Server, handler http.HandlerFunc) *htt
 	t.Cleanup(stub.Close)
 	tok, _ := apitoken.New("monloader (paired)", config.AllScopes)
 	tok.Paired = "monloader"
-	srv.cfgMu.Lock()
-	srv.cfg.Auth.Tokens = []apitoken.Token{tok}
-	srv.cfg.Monloader.APIToken = "ml-token"
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Auth.Tokens = []apitoken.Token{tok}
+		c.Monloader.APIToken = "ml-token"
+		c.Monloader.APIURL = stub.URL
+	})
 	return stub
 }
 

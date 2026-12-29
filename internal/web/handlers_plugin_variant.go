@@ -41,7 +41,7 @@ type viewerVariant struct {
 
 // Sorted by plugin name: the first one on is the one the u key flips.
 func (s *Server) viewerVariants() []viewerVariant {
-	declared := s.Peers.Declared(s.cfgSnapshot(), plugin.SlotViewerVariant)
+	declared := s.Peers.Declared(s.Conf.Current(), plugin.SlotViewerVariant)
 	slices.SortStableFunc(declared, func(a, b plugins.Declared) int { return strings.Compare(a.Plugin.Name, b.Plugin.Name) })
 	var out []viewerVariant
 	labels := make([]string, len(declared))
@@ -75,7 +75,7 @@ func (s *Server) planVariant(w http.ResponseWriter, r *http.Request) (variantPla
 	p, _ := s.Plugin(r.PathValue("name"))
 	m, _ := p.Approved()
 	slot, ok := m.Slot(r.FormValue("slot"))
-	why, shown := s.Peers.Standing(s.cfgSnapshot(), p)
+	why, shown := s.Peers.Standing(s.Conf.Current(), p)
 	if !ok || !shown || slot.Slot != plugin.SlotViewerVariant {
 		http.Error(w, "no such copy", http.StatusNotFound)
 		return variantPlan{}, false

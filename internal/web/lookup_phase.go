@@ -22,9 +22,7 @@ func (s *Server) lookupDuePost(w http.ResponseWriter, r *http.Request) {
 		shell.WriteInlineFlash(w, "err", "monloader is unreachable")
 		return
 	}
-	s.cfgMu.RLock()
-	sched := s.cfg.Schedule
-	s.cfgMu.RUnlock()
+	sched := s.Conf.Current().Schedule
 	if !sched.LookupPTR && !sched.LookupBooru {
 		shell.WriteInlineFlash(w, "err", "no lookup is enabled in Settings > Schedule")
 		return

@@ -47,7 +47,7 @@ var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 // off answers while the installs switch is off; nil refuses.
 func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cfg := s.cfgSnapshot()
+		cfg := s.Conf.Current()
 		if !api.CORSOK(w, r, cfg) {
 			return
 		}
@@ -105,7 +105,7 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
 		return
-	case len(b.Files) > 0 && s.cfgSnapshot().Monloader.InstallsOff:
+	case len(b.Files) > 0 && s.Conf.Current().Monloader.InstallsOff:
 		installsOff(w)
 		return
 	}
@@ -191,7 +191,7 @@ func (s *Server) installPlugins() []install.Plugin {
 }
 
 func (s *Server) taggerEnabled() map[string]bool {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	out := map[string]bool{}
 	for _, t := range cfg.Tagger.Taggers {
 		out[t.Name] = t.Enabled

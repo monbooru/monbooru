@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/config"
 )
 
 func TestRelationsHub_PhashMissingHonoursCeiling(t *testing.T) {
@@ -156,7 +158,7 @@ func TestGallery_HiddenByCeilingIndicator_BoundedTotal(t *testing.T) {
 
 func TestGallery_ASlowCountLoadsAfterTheGrid(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 2
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 2 })
 	for i := range 5 {
 		seedImage(t, srv, "slow_"+strconv.Itoa(i)+".png", 10+i, 10)
 	}

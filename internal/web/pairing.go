@@ -31,7 +31,7 @@ import (
 // The pairing routes sit outside the api auth wrapper, since the operator's
 // approval is the gate, so they apply its CORS policy themselves.
 func (s *Server) pairCORS(w http.ResponseWriter, r *http.Request) bool {
-	return api.CORSOK(w, r, s.cfgSnapshot())
+	return api.CORSOK(w, r, s.Conf.Current())
 }
 
 func (s *Server) newAnswer() *link.Answer {
@@ -62,9 +62,7 @@ func (p pairings) Unpair(r *http.Request) (string, error) { return p.s.unpairCal
 func (p pairings) Holder(secret string) string { return p.s.pairHolder(secret) }
 
 func (s *Server) pairTarget(req link.Offer) string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return cmp.Or(peer.OverrideURL(s.cfg, req.App), req.Address())
+	return cmp.Or(peer.OverrideURL(s.Conf.Current(), req.App), req.Address())
 }
 
 func (s *Server) admitOffer(r *http.Request, body link.Body) (link.Offer, *pairing.Refusal) {
@@ -204,18 +202,14 @@ func (s *Server) pairedBy(secret string) (app, peerURL string) {
 	if secret == "" {
 		return "", ""
 	}
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	if tok := s.cfg.Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil && tok.Class != apitoken.ClassPlugin {
+	if tok := s.Conf.Current().Auth.Tokens.ByHash(apitoken.Hash(secret)); tok != nil && tok.Class != apitoken.ClassPlugin {
 		return tok.Paired, tok.PeerURL
 	}
 	return "", ""
 }
 
 func (s *Server) addedByAddress(name string) bool {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return peer.AddedByAddress(s.cfg, name)
+	return peer.AddedByAddress(s.Conf.Current(), name)
 }
 
 func listedByAddress(name string) string {
@@ -398,12 +392,10 @@ func (s *Server) teardownMonloaderPairing(r *http.Request) (saveErr, notifyErr e
 
 func (s *Server) teardownWorkerPairing(r *http.Request, name string) (saveErr, notifyErr error) {
 	var url, token string
-	s.cfgMu.RLock()
 	// A worker added by address holds no pairing to be told the end of.
-	if wc := peer.FindWorker(s.cfg, name); wc != nil && !wc.Manual {
+	if wc := peer.FindWorker(s.Conf.Current(), name); wc != nil && !wc.Manual {
 		url, token = wc.URL, wc.Token
 	}
-	s.cfgMu.RUnlock()
 	if saveErr = s.removePairing(peer.WorkerKey(name)); saveErr != nil {
 		logx.Errorf("pairing: remove worker %s failed: %v", name, saveErr)
 		return saveErr, nil

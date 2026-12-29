@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/monloader"
 )
 
@@ -30,8 +31,10 @@ func TestMonloaderStatusLight(t *testing.T) {
 
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Server.MonloaderURL = stub.URL
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Server.MonloaderURL = stub.URL
+	})
 	rr := httptest.NewRecorder()
 	srv.monloaderStatusHandler(rr, httptest.NewRequest("GET", "/internal/monloader-status", nil))
 	if body := rr.Body.String(); !strings.Contains(body, "connected to ") || !strings.Contains(body, ">monloader</a>") || !strings.Contains(body, "v1.2.3") {
@@ -64,7 +67,7 @@ func TestAPairingWithNoAddressStopsChecking(t *testing.T) {
 	if srv.ml.Usable() {
 		t.Error("a link with no address reads usable")
 	}
-	srv.cfg.Monloader.APIURL = healthStub(t, "v1.2.3").URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = healthStub(t, "v1.2.3").URL })
 	body := light()
 	wantIn(t, body, "v1.2.3")
 	wantIn(t, body, `data-peer-off=""`)
@@ -80,7 +83,7 @@ func TestMonloaderLightNamesAnAPIMismatch(t *testing.T) {
 	t.Cleanup(stub.Close)
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = stub.URL })
 	rr := httptest.NewRecorder()
 	srv.monloaderStatusHandler(rr, httptest.NewRequest("GET", "/internal/monloader-status", nil))
 	body := rr.Body.String()
@@ -100,8 +103,10 @@ func TestMonloaderLightNamesAnAPIMismatchWhenTheTokenIsRejected(t *testing.T) {
 	t.Cleanup(stub.Close)
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "revoked"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "revoked"
+	})
 	rr := httptest.NewRecorder()
 	srv.monloaderStatusHandler(rr, httptest.NewRequest("GET", "/internal/monloader-status", nil))
 	body := rr.Body.String()
@@ -115,7 +120,7 @@ func TestMonloaderLightSeedsCachedStatus(t *testing.T) {
 
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = stub.URL })
 
 	page := func() string {
 		w := do(srv, "GET", "/")
@@ -144,18 +149,20 @@ func TestMonloaderFooterLink(t *testing.T) {
 		return w.Body.String()
 	}
 
-	srv.cfg.Server.MonloaderURL = "http://localhost:8081/"
+	editConfig(srv, func(c *config.Config) { c.Server.MonloaderURL = "http://localhost:8081/" })
 	link := `<a href="http://localhost:8081/queue" target="_blank" rel="noopener">monloader</a>`
 	wantIn(t, page(), link)
 	wantIn(t, poll(), link)
 
-	srv.cfg.Server.MonloaderURL = ""
-	srv.cfg.Monloader.APIURL = "http://monloader:8081"
+	editConfig(srv, func(c *config.Config) {
+		c.Server.MonloaderURL = ""
+		c.Monloader.APIURL = "http://monloader:8081"
+	})
 	if out := poll(); strings.Contains(out, "<a ") {
 		t.Errorf("footer word should be plain when only the api url is set, got %q", out)
 	}
 
-	srv.cfg.Monloader.APIURL = ""
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = "" })
 	if out := poll(); strings.Contains(out, "<a ") {
 		t.Errorf("footer word should be plain when no monloader url is set, got %q", out)
 	}
@@ -167,8 +174,10 @@ func TestMonloaderProbeReadsPTRCapability(t *testing.T) {
 
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 
 	poll := func() {
 		srv.ml.Cache.Expire()
@@ -213,7 +222,7 @@ func TestBackgroundProbeRefreshesMonloader(t *testing.T) {
 
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = stub.URL })
 
 	srv.ml.Cache.Store(monloader.Status{Conn: "down"})
 	srv.ml.Cache.Expire()
@@ -225,7 +234,7 @@ func TestBackgroundProbeRefreshesMonloader(t *testing.T) {
 		t.Error("a companion answering its probe must read usable")
 	}
 
-	srv.cfg.Monloader.Paused = true
+	editConfig(srv, func(c *config.Config) { c.Monloader.Paused = true })
 	srv.ml.Cache.Store(monloader.Status{Conn: "down"})
 	srv.ml.Cache.Expire()
 	srv.RefreshPluginProbes(t.Context())
@@ -240,8 +249,10 @@ func TestMonloaderLightTriggersOnAChangeTheBackgroundProbeSaw(t *testing.T) {
 
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 
 	seenRe := regexp.MustCompile(`"seen":"([^"]*)"`)
 	poll := func(seen string) (trigger, nextSeen string) {
@@ -279,8 +290,10 @@ func TestMonloaderProbeReadsContribGate(t *testing.T) {
 
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 
 	reprobe := func() bool {
 		srv.ml.Cache.Expire()

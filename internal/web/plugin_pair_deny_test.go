@@ -32,7 +32,7 @@ func TestPluginPairDeny_MintsNothingAndDropsThePending(t *testing.T) {
 	if srv.PairedWith("monedit") {
 		t.Error("a denied pairing minted a token")
 	}
-	if p := srv.cfgSnapshot().FindPlugin("monedit"); p != nil {
+	if p := srv.Conf.Current().FindPlugin("monedit"); p != nil {
 		t.Errorf("a denied pairing wrote a [[plugin]] block: %+v", *p)
 	}
 
@@ -82,7 +82,7 @@ func TestTeardownPluginPairing_DropsBothHalves(t *testing.T) {
 	if srv.PairedWith("monedit") {
 		t.Error("the local token survived the teardown")
 	}
-	if p := srv.cfgSnapshot().FindPlugin("monedit"); p != nil && p.PeerToken != "" {
+	if p := srv.Conf.Current().FindPlugin("monedit"); p != nil && p.PeerToken != "" {
 		t.Errorf("the peer token survived the teardown: %+v", *p)
 	}
 }

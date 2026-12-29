@@ -18,9 +18,9 @@ import (
 
 func enableOnWorkers(t *testing.T, srv *Server, defs ...tagger.WorkerDef) []*taggertest.Worker {
 	t.Helper()
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd14", Enabled: true, ConfidenceThreshold: 0.1}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd14", Enabled: true, ConfidenceThreshold: 0.1}}
+	})
 	return taggertest.UsePool(t, map[string][]string{"wd14": {"landscape"}}, defs...)
 }
 
@@ -129,25 +129,23 @@ func TestAddAWorkerByAddressOnceItAnswersWithItsToken(t *testing.T) {
 	} {
 		wantIn(t, add(tc.name, tc.url, tc.token), tc.want)
 	}
-	if len(srv.cfg.Workers) != 0 {
-		t.Fatalf("a refused form wrote %+v", srv.cfg.Workers)
+	if len(srv.Conf.Current().Workers) != 0 {
+		t.Fatalf("a refused form wrote %+v", srv.Conf.Current().Workers)
 	}
 	if body := add("rented", addr+"/", "tok"); body != "" {
 		t.Fatalf("a worker that answers was refused: %s", body)
 	}
-	if got := srv.cfg.Workers; len(got) != 1 || got[0].Name != "rented" || got[0].URL != addr || got[0].Token != "tok" || !got[0].Manual {
+	if got := srv.Conf.Current().Workers; len(got) != 1 || got[0].Name != "rented" || got[0].URL != addr || got[0].Token != "tok" || !got[0].Manual {
 		t.Fatalf("workers = %+v", got)
 	}
 	var told bool
 	gone := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { told = true }))
 	t.Cleanup(gone.Close)
-	srv.cfgMu.Lock()
-	srv.cfg.Workers[0].URL = gone.URL
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Workers[0].URL = gone.URL })
 	wantIn(t, add("rented", addr, "tok"), "A worker named rented is already listed")
 	mustCode(t, postForm(t, srv, "/settings/workers/rented/remove", url.Values{}), http.StatusOK)
-	if told || len(srv.cfgSnapshot().Workers) != 0 {
-		t.Errorf("removing a worker added by address: told %v, left %+v; it holds no pairing to end", told, srv.cfgSnapshot().Workers)
+	if told || len(srv.Conf.Current().Workers) != 0 {
+		t.Errorf("removing a worker added by address: told %v, left %+v; it holds no pairing to end", told, srv.Conf.Current().Workers)
 	}
 }
 
@@ -245,7 +243,9 @@ func TestTheImagePageOffersWorkersOnceOneIsOnDemand(t *testing.T) {
 
 func TestAnImageJobLeavesOutATaggerOnlyAnUntickedOnDemandWorkerHolds(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd14", Enabled: true, ConfidenceThreshold: 0.1}, {Name: "px", Enabled: true, ConfidenceThreshold: 0.1}}
+	editConfig(srv, func(c *config.Config) {
+		c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd14", Enabled: true, ConfidenceThreshold: 0.1}, {Name: "px", Enabled: true, ConfidenceThreshold: 0.1}}
+	})
 	defs := []tagger.WorkerDef{{Name: "gpu-box"}, {Name: "rented", OnDemand: true}}
 	taggertest.UsePool(t, map[string][]string{"wd14": {"landscape"}}, defs[:1]...)
 	taggertest.UsePool(t, map[string][]string{"px": {"sky"}}, defs[1:]...)
@@ -283,9 +283,7 @@ func TestAnOnDemandWorkerAddedByAddressCanBeNamedAtOnce(t *testing.T) {
 	srv := newTestServer(t)
 	enableOnWorkers(t, srv, tagger.WorkerDef{Name: "gpu-box"})
 	addr := tagger.CurrentPool().Workers()[0].URL
-	srv.cfgMu.Lock()
-	srv.cfg.Workers = []config.WorkerConfig{{Name: "gpu-box", URL: addr, Token: "tok"}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Workers = []config.WorkerConfig{{Name: "gpu-box", URL: addr, Token: "tok"}} })
 	srv.pool = tagger.CurrentPool()
 	w := postForm(t, srv, "/settings/workers/add", url.Values{"name": {"rented"}, "url": {addr}, "token": {"tok"}, "on_demand": {"on"}})
 	mustCode(t, w, http.StatusOK)

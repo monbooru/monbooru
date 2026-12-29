@@ -29,7 +29,7 @@ func TestSettingsTaggerPost_SavesTheAcceptedFormAndRefusesABadProvider(t *testin
 		"idle_release_after_minutes": {"7"},
 	})
 	mustCode(t, w, http.StatusOK)
-	cfg := srv.cfgSnapshot()
+	cfg := srv.Conf.Current()
 	if cfg.Tagger.ExecutionProvider != "cpu" {
 		t.Errorf("execution_provider = %q, want cpu", cfg.Tagger.ExecutionProvider)
 	}
@@ -51,7 +51,7 @@ func TestSettingsTaggerPost_SavesTheAcceptedFormAndRefusesABadProvider(t *testin
 	})
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Invalid execution provider")
-	if got := srv.cfgSnapshot().Tagger.Parallel; got != 3 {
+	if got := srv.Conf.Current().Tagger.Parallel; got != 3 {
 		t.Errorf("parallel = %d, want the refused form to have changed nothing", got)
 	}
 }
@@ -239,9 +239,7 @@ func TestSettingsShowsAMalformedTaggerFolderWithoutActions(t *testing.T) {
 }
 
 func taggerEnabled(srv *Server, name string) bool {
-	srv.cfgMu.Lock()
-	defer srv.cfgMu.Unlock()
-	for _, t := range srv.cfg.Tagger.Taggers {
+	for _, t := range srv.Conf.Current().Tagger.Taggers {
 		if t.Name == name {
 			return t.Enabled
 		}
@@ -269,9 +267,9 @@ func TestSettingsListsAModelOfAnotherKindUnderItsWorkerAlone(t *testing.T) {
 	w.Refresh()
 	_, body := getBody(t, srv, "/settings")
 	if !taggerEnabled(srv, "joytag") || !taggerEnabled(srv, "kindless") {
-		t.Errorf("taggers = %+v, want joytag and kindless enabled", srv.cfgSnapshot().Tagger.Taggers)
+		t.Errorf("taggers = %+v, want joytag and kindless enabled", srv.Conf.Current().Tagger.Taggers)
 	}
-	if slices.ContainsFunc(srv.cfgSnapshot().Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == "realesrgan-x4" }) {
+	if slices.ContainsFunc(srv.Conf.Current().Tagger.Taggers, func(t config.TaggerInstance) bool { return t.Name == "realesrgan-x4" }) {
 		t.Error("the upscaler became a tagger")
 	}
 	wantIn(t, workerRowHTML(t, body, "fake"), "realesrgan-x4")
@@ -291,7 +289,7 @@ func TestSettingsEnablesWhatTheAskedWorkersHoldBeforeAPausedOneHasAnswered(t *te
 	taggertest.UsePool(t, map[string][]string{"fresh": {"red"}}, tagger.WorkerDef{Name: "nas"}, tagger.WorkerDef{Name: "laptop", Paused: true})
 	getBody(t, srv, "/settings")
 	if !taggerEnabled(srv, "fresh") || !taggerEnabled(srv, "wd-swinv2") {
-		t.Errorf("taggers = %+v, want fresh enabled and wd-swinv2, which laptop may hold, kept", srv.cfgSnapshot().Tagger.Taggers)
+		t.Errorf("taggers = %+v, want fresh enabled and wd-swinv2, which laptop may hold, kept", srv.Conf.Current().Tagger.Taggers)
 	}
 }
 
@@ -302,7 +300,7 @@ func TestSettingsAutoEnablesAndDisablesInOneVisit(t *testing.T) {
 	getBody(t, srv, "/settings")
 
 	if taggerEnabled(srv, "wd-swinv2") || !taggerEnabled(srv, "fresh") {
-		t.Errorf("taggers = %+v, want wd-swinv2 disabled and fresh enabled", srv.cfgSnapshot().Tagger.Taggers)
+		t.Errorf("taggers = %+v, want wd-swinv2 disabled and fresh enabled", srv.Conf.Current().Tagger.Taggers)
 	}
 	saved, err := config.File().Load(srv.ConfigPath, "", nil)
 	if err != nil {
@@ -373,7 +371,7 @@ func TestSettingsTaggerPost_RestartsNoLocalWorkerUnderAJob(t *testing.T) {
 	}
 	defer held.Release()
 
-	cfg := srv.cfgSnapshot()
+	cfg := srv.Conf.Current()
 	form := url.Values{
 		"execution_provider":         {cfg.Tagger.ExecutionProvider},
 		"parallel":                   {strconv.Itoa(cfg.Tagger.Parallel)},
@@ -382,7 +380,7 @@ func TestSettingsTaggerPost_RestartsNoLocalWorkerUnderAJob(t *testing.T) {
 	}
 	w := postForm(t, srv, "/settings/tagger", form)
 	wantIn(t, w.Body.String(), "A job is running")
-	if got := srv.cfgSnapshot().Tagger.IdleReleaseAfterMinutes; got != cfg.Tagger.IdleReleaseAfterMinutes {
+	if got := srv.Conf.Current().Tagger.IdleReleaseAfterMinutes; got != cfg.Tagger.IdleReleaseAfterMinutes {
 		t.Errorf("idle minutes = %d under a running job, want %d kept", got, cfg.Tagger.IdleReleaseAfterMinutes)
 	}
 	if after := srv.Peers.PID(localWorkerName); after != before {
@@ -396,7 +394,7 @@ func TestSettingsTaggerPost_RestartsNoLocalWorkerUnderAJob(t *testing.T) {
 
 func taggerNames(srv *Server) []string {
 	var out []string
-	for _, t := range srv.cfgSnapshot().Tagger.Taggers {
+	for _, t := range srv.Conf.Current().Tagger.Taggers {
 		out = append(out, t.Name)
 	}
 	return out
@@ -468,12 +466,12 @@ func TestSettingsTaggerJobsSavesThePreparationCount(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Saved.") {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
-	if got := srv.cfg.Tagger.PrepareParallel; got != 12 {
+	if got := srv.Conf.Current().Tagger.PrepareParallel; got != 12 {
 		t.Errorf("prepare_parallel = %d, want 12", got)
 	}
 	w = postForm(t, srv, "/settings/tagger/jobs", url.Values{"prepare_parallel": {"-1"}})
-	if !strings.Contains(w.Body.String(), "must be 0 or more") || srv.cfg.Tagger.PrepareParallel != 12 {
-		t.Errorf("a negative count was taken: %s, now %d", w.Body.String(), srv.cfg.Tagger.PrepareParallel)
+	if !strings.Contains(w.Body.String(), "must be 0 or more") || srv.Conf.Current().Tagger.PrepareParallel != 12 {
+		t.Errorf("a negative count was taken: %s, now %d", w.Body.String(), srv.Conf.Current().Tagger.PrepareParallel)
 	}
 }
 
@@ -599,7 +597,7 @@ func TestSettingsTaggerConfigPost_TakesTheMappingLeftOpen(t *testing.T) {
 			if len(rules) != tc.rules || tc.rules > 0 && rules[0] != (worker.Mapping{Source: "engrish", Category: "meta", Name: tc.rename}) {
 				t.Errorf("rules = %+v", rules)
 			}
-			if got := srv.cfgSnapshot().Tagger.Taggers[0].ConfidenceThreshold; got != tc.threshold {
+			if got := srv.Conf.Current().Tagger.Taggers[0].ConfidenceThreshold; got != tc.threshold {
 				t.Errorf("threshold = %v, want %v", got, tc.threshold)
 			}
 		})

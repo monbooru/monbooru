@@ -53,7 +53,7 @@ func TestTaggerDeleteOnAWorkerKeepsTheEntryWhileAnotherHoldsIt(t *testing.T) {
 	if d := ws[0].Fake().Deletes; len(d) != 1 {
 		t.Errorf("NAS deletes = %v", d)
 	}
-	if got := srv.cfgSnapshot().Tagger.Taggers; len(got) != 1 || !got[0].Enabled {
+	if got := srv.Conf.Current().Tagger.Taggers; len(got) != 1 || !got[0].Enabled {
 		t.Errorf("taggers = %v, want wd-swinv2 kept on", got)
 	}
 	if l := deleteLineOf(t, srv, "wd-swinv2", "box"); l.Reason != "" || !l.Last {
@@ -61,7 +61,7 @@ func TestTaggerDeleteOnAWorkerKeepsTheEntryWhileAnotherHoldsIt(t *testing.T) {
 	}
 	w = postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"box"}})
 	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from box and turned off.")
-	if got := srv.cfgSnapshot().Tagger.Taggers; len(got) != 0 {
+	if got := srv.Conf.Current().Tagger.Taggers; len(got) != 0 {
 		t.Errorf("taggers = %v, want the entry gone with the last copy", got)
 	}
 }
@@ -90,7 +90,7 @@ func TestTaggerDeleteOfTheLastWorkingCopyTurnsTheTaggerOff(t *testing.T) {
 
 	w = postForm(t, srv, "/settings/tagger/wd-swinv2/delete", url.Values{"worker": {"NAS"}})
 	wantIn(t, w.Body.String(), "Tagger wd-swinv2 deleted from NAS and turned off.")
-	got := srv.cfgSnapshot().Tagger.Taggers
+	got := srv.Conf.Current().Tagger.Taggers
 	if len(got) != 1 || got[0].Enabled || got[0].ConfidenceThreshold != 0.5 {
 		t.Errorf("taggers = %+v, want wd-swinv2 kept, turned off, while box holds a copy", got)
 	}

@@ -35,9 +35,7 @@ func installServer(t *testing.T, allow bool) (*Server, installTokens) {
 	pl, plSecret := apitoken.New("monedit (paired)", config.AllScopes)
 	pl.Paired = "monedit"
 	setTokens(srv, []apitoken.Token{ml, hand, pl})
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = !allow
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = !allow })
 	return srv, installTokens{"Bearer " + mlSecret, "Bearer " + handSecret, "Bearer " + plSecret}
 }
 
@@ -77,9 +75,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 	for _, c := range []struct{ method, path string }{{"PUT", "/api/v1/install/themes/mine"}, {"POST", "/api/v1/install/themes/mine/remove"}} {
 		mustCode(t, send(srv, c.method, c.path, tok.monloader, tarball), http.StatusForbidden)
 	}
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = false
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = false })
 	for _, bearer := range []string{tok.handMade, tok.plugin} {
 		mustCode(t, send(srv, "GET", "/api/v1/install", bearer, nil), http.StatusForbidden)
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", bearer, tarball), http.StatusForbidden)
@@ -122,13 +118,9 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	for _, name := range []string{"light", "dark", "con", "nul", "aux.x", "abc."} {
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, themeTar(t, good)), http.StatusUnprocessableEntity)
 	}
-	srv.cfgMu.Lock()
-	srv.cfg.Server.Theme = "mine"
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "mine" })
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusConflict)
-	srv.cfgMu.Lock()
-	srv.cfg.Server.Theme = ""
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "" })
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusNoContent)
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/light/remove", tok.monloader, nil), http.StatusNotFound)
 	if os.Geteuid() != 0 {

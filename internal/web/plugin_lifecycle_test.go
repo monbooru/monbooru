@@ -62,7 +62,7 @@ func disable(t *testing.T, srv *Server, name string) {
 }
 
 func ownToken(srv *Server, name string) *apitoken.Token {
-	return srv.cfgSnapshot().Auth.Tokens.Paired(name)
+	return srv.Conf.Current().Auth.Tokens.Paired(name)
 }
 
 func galleriesAs(srv *Server, secret string) int {
@@ -80,7 +80,7 @@ func refusedWith(t *testing.T, w *httptest.ResponseRecorder, status int, code st
 func TestEnableHandsAContract2PluginItsTokenAndDisableEndsIt(t *testing.T) {
 	srv := pluginServer(t)
 	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
-	before := len(srv.cfgSnapshot().Auth.Tokens)
+	before := len(srv.Conf.Current().Auth.Tokens)
 
 	mustCode(t, enable(t, srv, "quality"), http.StatusOK)
 	run := plugintest.WaitRun(t, folder, 1)
@@ -124,8 +124,8 @@ func TestEnableHandsAContract2PluginItsTokenAndDisableEndsIt(t *testing.T) {
 	if code := galleriesAs(srv, secret); code != http.StatusUnauthorized {
 		t.Errorf("a stopped plugin's token answers %d", code)
 	}
-	if p, _ := srv.Plugin("quality"); p.Enabled || p.PeerToken != "" || len(srv.cfgSnapshot().Auth.Tokens) != before {
-		t.Errorf("block after Disable = %+v, %d tokens", p, len(srv.cfgSnapshot().Auth.Tokens))
+	if p, _ := srv.Plugin("quality"); p.Enabled || p.PeerToken != "" || len(srv.Conf.Current().Auth.Tokens) != before {
+		t.Errorf("block after Disable = %+v, %d tokens", p, len(srv.Conf.Current().Auth.Tokens))
 	}
 	if _, err := os.Stat(data); err != nil {
 		t.Errorf("Disable took the data folder: %v", err)
@@ -317,9 +317,8 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 		defer up.Close()
 		srv := newTestServer(t)
-		srv.cfgMu.Lock()
-		secret := lost(srv.cfg)
-		srv.cfgMu.Unlock()
+		var secret string
+		editConfig(srv, func(c *config.Config) { secret = lost(c) })
 		mustCode(t, send(srv, "POST", "/api/v1/pair/check", "Bearer "+secret, []byte(`{"app":"notes","url":"http://127.0.0.1:1"}`)), http.StatusUnauthorized)
 		ended(t, srv, secret)
 
@@ -398,7 +397,7 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 func checked(t *testing.T, srv *Server, name string) (plugins.Probe, string) {
 	t.Helper()
 	p, _ := srv.Plugin(name)
-	srv.Peers.Check(t.Context(), srv.cfgSnapshot(), p)
+	srv.Peers.Check(t.Context(), srv.Conf.Current(), p)
 	f, _ := srv.Peers.Fault(name)
 	return srv.Peers.ProbeSeed(name), f.Call + ": " + f.Text
 }

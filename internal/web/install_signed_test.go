@@ -393,7 +393,7 @@ func TestAnUpscalerInstallsAndIsRemovedAsATagger(t *testing.T) {
 	state := send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String()
 	wantIn(t, state, `{"name":"new-x4","kind":"upscaler","state":"installed","enabled":false}`)
 	wantIn(t, state, `{"name":"wd-swinv2","state":"installed","enabled":true}`)
-	for _, tg := range srv.cfgSnapshot().Tagger.Taggers {
+	for _, tg := range srv.Conf.Current().Tagger.Taggers {
 		if tg.Name == "new-x4" {
 			t.Error("the upscaler was enabled as a tagger")
 		}

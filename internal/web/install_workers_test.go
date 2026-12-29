@@ -159,9 +159,7 @@ func TestAWorkerSlowToKeepTheLastByteIsWaitedFor(t *testing.T) {
 
 func TestAPausedOrAsleepWorkerIsAnswered(t *testing.T) {
 	srv, tok, _ := installPool(t, 1024)
-	srv.cfgMu.Lock()
-	srv.cfg.Workers = append(srv.cfg.Workers, config.WorkerConfig{Name: "NAS"})
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Workers = append(c.Workers, config.WorkerConfig{Name: "NAS"}) })
 	p := tagger.CurrentPool()
 	views := p.Workers()
 	def := tagger.WorkerDef{Name: "NAS", URL: views[0].URL, Token: "tok", Paused: true}
@@ -227,9 +225,7 @@ func TestACheckMarksAFailingCopy(t *testing.T) {
 
 func TestRemovingTheLastEnabledCopyTurnsTheTaggerOff(t *testing.T) {
 	srv, tok, f := installPool(t, 1024)
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}} })
 	res, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
@@ -242,8 +238,8 @@ func TestRemovingTheLastEnabledCopyTurnsTheTaggerOff(t *testing.T) {
 		t.Fatalf("removed under a job: %v", f.Deletes)
 	}
 	mustCode(t, send(srv, "POST", modelPath+"/remove", tok.monloader, nil), http.StatusNoContent)
-	if len(f.Deletes) != 1 || len(srv.cfgSnapshot().Tagger.Taggers) != 0 {
-		t.Errorf("deletes %v, taggers %v", f.Deletes, srv.cfgSnapshot().Tagger.Taggers)
+	if len(f.Deletes) != 1 || len(srv.Conf.Current().Tagger.Taggers) != 0 {
+		t.Errorf("deletes %v, taggers %v", f.Deletes, srv.Conf.Current().Tagger.Taggers)
 	}
 }
 
@@ -252,11 +248,9 @@ func TestRemovingTheLastWorkingCopyKeepsTheTaggerOffWhileABrokenOneStays(t *test
 	ws := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"}, tagger.WorkerDef{Name: "box"})
 	ws[0].Refresh()
 	tagger.CurrentPool().SetFailing("box", "wd-swinv2", "the model does not load")
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}} })
 	mustCode(t, send(srv, "POST", modelPath+"/remove", tok.monloader, nil), http.StatusNoContent)
-	if got := srv.cfgSnapshot().Tagger.Taggers; len(got) != 1 || got[0].Enabled {
+	if got := srv.Conf.Current().Tagger.Taggers; len(got) != 1 || got[0].Enabled {
 		t.Errorf("taggers %v, want wd-swinv2 kept and off", got)
 	}
 }

@@ -363,9 +363,9 @@ func TestRemoveTakesWhatIsTicked(t *testing.T) {
 func TestRemoveEndsASelfManagedContract2Pairing(t *testing.T) {
 	srv := newTestServer(t)
 	tok := pairPeer(srv, "notes")
-	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "notes", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = []plugins.PluginConfig{{Name: "notes", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
+	})
 	if row := rowOf(t, srv, "notes"); !row.SelfManaged || !row.V2.Removable || row.TokenName != tok.Name {
 		t.Errorf("row = %+v %+v", row, row.V2)
 	}
@@ -383,10 +383,8 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 	srv := pluginServer(t)
 	ml, secret := apitoken.New("monloader (paired)", config.AllScopes)
 	ml.Paired = "monloader"
-	setTokens(srv, append(srv.cfgSnapshot().Auth.Tokens, ml))
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = false
-	srv.cfgMu.Unlock()
+	setTokens(srv, append(srv.Conf.Current().Auth.Tokens, ml))
+	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = false })
 	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)

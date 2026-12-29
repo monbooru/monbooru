@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/monloader"
@@ -42,8 +43,10 @@ func stubPTRGraph(t *testing.T, srv *Server, results map[string]any, asked *[]st
 		_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
 	}))
 	t.Cleanup(stub.Close)
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK, PTR: true})
 }
 
@@ -345,8 +348,10 @@ func TestPTRLookupTag_UnavailableStopsWithoutFailing(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"ptr_unavailable"}`))
 	}))
 	defer stub.Close()
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK, PTR: true})
 
 	postPTRLookup(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-lookup", url.Values{})

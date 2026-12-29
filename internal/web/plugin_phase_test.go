@@ -18,9 +18,7 @@ import (
 )
 
 func setConfig(srv *Server, edit func(*config.Config)) {
-	srv.cfgMu.Lock()
-	edit(srv.cfg)
-	srv.cfgMu.Unlock()
+	editConfig(srv, edit)
 	saveConfigFile(srv)
 }
 
@@ -174,7 +172,7 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 	form := url.Values{"time": {"02:00"}, "mode": {"off"}, "plugin_step": {"quality/night"}, "quality/night": {"on"},
 		"scope_action": {"quality/night"}, "on_quality/night": {"default"}}
 	wantIn(t, postForm(t, srv, "/settings/schedule", form).Body.String(), "Saved.")
-	if got := srv.cfg.Schedule; !slices.Equal(got.Plugins, []string{"away/night", "quality/night"}) || !slices.Equal(got.Galleries["quality/night"], []string{"default"}) {
+	if got := srv.Conf.Current().Schedule; !slices.Equal(got.Plugins, []string{"away/night", "quality/night"}) || !slices.Equal(got.Galleries["quality/night"], []string{"default"}) {
 		t.Errorf("schedule = %+v", got)
 	}
 	again, err := config.File().Load(srv.ConfigPath, "", func(*config.Config) {})
@@ -183,7 +181,7 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 	}
 	form.Del("quality/night")
 	postForm(t, srv, "/settings/schedule", form)
-	if got := srv.cfg.Schedule.Plugins; !slices.Equal(got, []string{"away/night"}) {
+	if got := srv.Conf.Current().Schedule.Plugins; !slices.Equal(got, []string{"away/night"}) {
 		t.Errorf("after an untick = %v", got)
 	}
 }

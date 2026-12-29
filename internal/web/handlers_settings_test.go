@@ -29,14 +29,10 @@ func TestScheduleTableShowsOnceThereIsAChoice(t *testing.T) {
 		t.Error("a lone gallery with no list drew the table")
 	}
 
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule.Galleries = map[string][]string{schedule.ActionSyncGallery: {}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule.Galleries = map[string][]string{schedule.ActionSyncGallery: {}} })
 	wantIn(t, settings(), `name="every_sync_gallery"`)
 
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule.Galleries = nil
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule.Galleries = nil })
 	addRemovableGallery(t, srv, "photos", filepath.Join(t.TempDir(), "photos"))
 	body := settings()
 	wantIn(t, body, `aria-label="Sync gallery: photos"`)
@@ -53,9 +49,9 @@ func TestScheduleTableShowsOnceThereIsAChoice(t *testing.T) {
 func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "photos", filepath.Join(t.TempDir(), "photos"))
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule.Galleries = map[string][]string{config.ActionLookupPTR: {"photos"}, schedule.ActionSyncGallery: {"photos"}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule.Galleries = map[string][]string{config.ActionLookupPTR: {"photos"}, schedule.ActionSyncGallery: {"photos"}}
+	})
 	saveConfigFile(srv)
 
 	mustCode(t, postForm(t, srv, "/settings/schedule", url.Values{
@@ -73,7 +69,7 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 		schedule.ActionFindRelationPairs: {},
 		config.ActionLookupPTR:           {"photos"},
 	}
-	got := srv.cfgSnapshot().Schedule
+	got := srv.Conf.Current().Schedule
 	if !maps.EqualFunc(got.Galleries, want, slices.Equal) {
 		t.Errorf("galleries = %#v, want %#v", got.Galleries, want)
 	}
@@ -90,26 +86,24 @@ func TestScheduleSaveReadsTheGalleryTable(t *testing.T) {
 	}
 
 	mustCode(t, postForm(t, srv, "/settings/schedule", url.Values{"time": {"02:00"}}), http.StatusOK)
-	if got := srv.cfgSnapshot().Schedule.Galleries; !maps.EqualFunc(got, want, slices.Equal) {
+	if got := srv.Conf.Current().Schedule.Galleries; !maps.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("a save without the table changed the lists to %#v", got)
 	}
 }
 
 func TestScheduleSaveKeepsTheLookupsItDidNotDraw(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule.LookupPTR, srv.cfg.Schedule.LookupBooru = true, true
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule.LookupPTR, c.Schedule.LookupBooru = true, true })
 
 	mustCode(t, postForm(t, srv, "/settings/schedule", url.Values{"time": {"03:00"}}), http.StatusOK)
-	if got := srv.cfgSnapshot().Schedule; !got.LookupPTR || !got.LookupBooru {
+	if got := srv.Conf.Current().Schedule; !got.LookupPTR || !got.LookupBooru {
 		t.Errorf("a save without the switches turned them off: %+v", got)
 	}
 
 	mustCode(t, postForm(t, srv, "/settings/schedule", url.Values{
 		"time": {"03:00"}, "lookup_switches": {"1"}, "lookup_booru": {"on"},
 	}), http.StatusOK)
-	if got := srv.cfgSnapshot().Schedule; got.LookupPTR || !got.LookupBooru {
+	if got := srv.Conf.Current().Schedule; got.LookupPTR || !got.LookupBooru {
 		t.Errorf("a save with the switches drawn: ptr=%v booru=%v, want false true", got.LookupPTR, got.LookupBooru)
 	}
 }
@@ -125,7 +119,7 @@ func TestGeneralSaveKeepsAnEnvPinnedKey(t *testing.T) {
 
 	w := postForm(t, srv, "/settings/general", url.Values{"page_size": {"25"}})
 	mustCode(t, w, http.StatusOK)
-	if got := srv.cfgSnapshot().Gallery.MaxFileSizeMB; got != 300 {
+	if got := srv.Conf.Current().Gallery.MaxFileSizeMB; got != 300 {
 		t.Errorf("running max_file_size_mb = %d, want the environment's 300", got)
 	}
 	t.Setenv("MONBOORU_GALLERY_MAX_FILE_SIZE_MB", "")
@@ -145,8 +139,8 @@ func TestLocalWorkerToggleKeepsAnEnvPinnedKey(t *testing.T) {
 	w := postHTMXForm(t, srv, "/settings/workers/local/disable", url.Values{})
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Set by MONBOORU_TAGGER_LOCAL_WORKER.")
-	if !srv.cfgSnapshot().Tagger.LocalWorker || w.Header().Get("HX-Trigger") != "" {
-		t.Errorf("local_worker = %v, trigger = %q, want the environment's true kept", srv.cfgSnapshot().Tagger.LocalWorker, w.Header().Get("HX-Trigger"))
+	if !srv.Conf.Current().Tagger.LocalWorker || w.Header().Get("HX-Trigger") != "" {
+		t.Errorf("local_worker = %v, trigger = %q, want the environment's true kept", srv.Conf.Current().Tagger.LocalWorker, w.Header().Get("HX-Trigger"))
 	}
 }
 

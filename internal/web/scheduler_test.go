@@ -38,9 +38,7 @@ func seedImage(t *testing.T, srv *Server, name string, w, h int) int64 {
 
 func TestScheduledRemoveOrphans_RemovesStrayFiles(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true} })
 
 	id := seedImage(t, srv, "keeper.png", 10, 10)
 
@@ -74,9 +72,7 @@ func TestScheduledRemoveOrphans_RemovesStrayFiles(t *testing.T) {
 
 func TestScheduledRemoveOrphans_ReportsViaJobManager(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true} })
 	cx := srv.Active()
 
 	orphanJpg := filepath.Join(cx.ThumbnailsPath, "424242.jpg")
@@ -99,9 +95,7 @@ func TestScheduledRemoveOrphans_ReportsViaJobManager(t *testing.T) {
 
 func TestScheduledSync_IngestsNewFiles(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", SyncGallery: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", SyncGallery: true} })
 	cx := srv.Active()
 
 	path := filepath.Join(cx.GalleryPath, "dropped.png")
@@ -117,9 +111,7 @@ func TestScheduledSync_IngestsNewFiles(t *testing.T) {
 
 func TestScheduleStatus_RecordsLastRun(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true} })
 
 	if got := srv.Sched.Status(); !got.LastRun.IsZero() {
 		t.Fatalf("fresh server: LastRun should be zero, got %v", got.LastRun)
@@ -137,13 +129,13 @@ func TestScheduleStatus_RecordsLastRun(t *testing.T) {
 func TestScheduledRun_SkipsWhenJobRunning(t *testing.T) {
 	srv := newTestServer(t)
 
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{
-		Time:          "01:00",
-		SyncGallery:   true,
-		RemoveOrphans: true,
-	}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{
+			Time:          "01:00",
+			SyncGallery:   true,
+			RemoveOrphans: true,
+		}
+	})
 
 	mustStartJob(t, srv.Jobs, "sync")
 	defer srv.Jobs.Complete("test")
@@ -161,13 +153,13 @@ func TestScheduledRun_SkipsWhenJobRunning(t *testing.T) {
 
 func TestScheduledRun_CancelAbortsRemainingPhases(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{
-		Time:          "01:00",
-		SyncGallery:   true,
-		RemoveOrphans: true,
-	}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{
+			Time:          "01:00",
+			SyncGallery:   true,
+			RemoveOrphans: true,
+		}
+	})
 
 	cx := srv.Active()
 	orphan := filepath.Join(cx.ThumbnailsPath, "55555.jpg")
@@ -191,14 +183,14 @@ func TestScheduledRun_CancelAbortsRemainingPhases(t *testing.T) {
 
 func TestScheduledRun_ExecutesEnabledPhases(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{
-		Time:           "01:00",
-		SyncGallery:    true,
-		RemoveOrphans:  true,
-		RunAutoTaggers: true,
-	}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{
+			Time:           "01:00",
+			SyncGallery:    true,
+			RemoveOrphans:  true,
+			RunAutoTaggers: true,
+		}
+	})
 
 	cx := srv.Active()
 
@@ -223,15 +215,15 @@ func TestScheduledRun_ExecutesEnabledPhases(t *testing.T) {
 func TestScheduledRunTakesEachActionToItsGalleries(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "photos", filepath.Join(t.TempDir(), "photos"))
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{
-		Time: "01:00", SyncGallery: true, RemoveOrphans: true,
-		Galleries: map[string][]string{
-			schedule.ActionSyncGallery:   {"default"},
-			schedule.ActionRemoveOrphans: {"photos"},
-		},
-	}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{
+			Time: "01:00", SyncGallery: true, RemoveOrphans: true,
+			Galleries: map[string][]string{
+				schedule.ActionSyncGallery:   {"default"},
+				schedule.ActionRemoveOrphans: {"photos"},
+			},
+		}
+	})
 
 	dropped, orphans := map[string]string{}, map[string]string{}
 	for _, name := range []string{"default", "photos"} {
@@ -260,9 +252,7 @@ func TestScheduledRunTakesEachActionToItsGalleries(t *testing.T) {
 
 func TestScheduledRun_ReleasesTheLaneAndRecordsTheRun(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true} })
 
 	srv.Sched.RunNow()
 
@@ -282,9 +272,7 @@ func TestScheduledRun_ReleasesTheLaneAndRecordsTheRun(t *testing.T) {
 func TestScheduledRun_AFailedPhaseLeavesTheRestToRun(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "photos", filepath.Join(t.TempDir(), "photos"))
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", RemoveOrphans: true} })
 
 	broken := srv.Get("default").ThumbnailsPath
 	if err := os.RemoveAll(broken); err != nil {
@@ -308,9 +296,7 @@ func TestScheduledRun_AFailedPhaseLeavesTheRestToRun(t *testing.T) {
 
 func TestScheduledRun_FindPairsQueuesANearDuplicate(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", FindRelationPairs: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", FindRelationPairs: true} })
 	cx := srv.Active()
 	a := seedImage(t, srv, "pair_a.png", 10, 10)
 	b := seedImage(t, srv, "pair_b.png", 12, 12)

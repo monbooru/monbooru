@@ -22,7 +22,6 @@ func TestUndoLastSessionDecision_SplitsTheMergedDuplicateGroups(t *testing.T) {
 	if !pGroup.Valid || !qGroup.Valid || pGroup.Int64 == qGroup.Int64 {
 		t.Fatalf("setup groups: p=%v q=%v, want two different groups", pGroup, qGroup)
 	}
-	// Both pairs go: the merge puts their members in one group.
 	insertQueuePairRow(t, database, p, b)
 	insertQueuePairRow(t, database, a, b)
 

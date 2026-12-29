@@ -685,7 +685,7 @@ func (s *Server) elsewhereLines(tag *tags.Tag, aliases []tags.Tag) []pathLine {
 // a label lands on a spelling of it; a tagger off for this gallery shows
 // so on the name's own lane, and one that knows neither has no lane.
 func (s *Server) taggerLanes(tag *tags.Tag, aliases []tags.Tag, catColor func(string) string) (own, spelled []pathLane) {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	catIDs, _ := s.categoryChoices()
 	active := s.ActiveGallery()
 	reaches := func(v tagger.LabelView, name, cat string) bool {

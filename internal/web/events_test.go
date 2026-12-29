@@ -460,7 +460,7 @@ func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugins.Host().Events))
 	}
 	today := time.Now().Format(time.DateOnly)
-	if got := srv.cfgSnapshot().API.EventsRead; got != today {
+	if got := srv.Conf.Current().API.EventsRead; got != today {
 		t.Errorf("events_read = %q, want %s", got, today)
 	}
 
@@ -494,8 +494,8 @@ func TestAPluginsReadLogsNoOtherType(t *testing.T) {
 	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
 	setTokens(srv, []apitoken.Token{tok})
 	readEvents(t, srv, "Bearer "+secret, "gallery=default", http.StatusOK)
-	if n := countRows(t, srv.Db(), "event_types_on"); n != 0 || srv.cfgSnapshot().API.EventsRead != "" {
-		t.Errorf("a plugin's read turned %d types on, events_read %q", n, srv.cfgSnapshot().API.EventsRead)
+	if n := countRows(t, srv.Db(), "event_types_on"); n != 0 || srv.Conf.Current().API.EventsRead != "" {
+		t.Errorf("a plugin's read turned %d types on, events_read %q", n, srv.Conf.Current().API.EventsRead)
 	}
 }
 

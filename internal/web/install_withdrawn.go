@@ -39,7 +39,7 @@ func (s *Server) turnOffWithdrawn() {
 		}
 	}
 	withdrawn := func(t config.TaggerInstance) bool { return t.Enabled && s.signed.Withdraws("taggers", t.Name) }
-	if !slices.ContainsFunc(s.cfgSnapshot().Tagger.Taggers, withdrawn) {
+	if !slices.ContainsFunc(s.Conf.Current().Tagger.Taggers, withdrawn) {
 		return
 	}
 	var off []string

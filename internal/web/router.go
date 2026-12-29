@@ -54,8 +54,6 @@ import (
 type Server struct {
 	*web.Library[config.Config]
 
-	cfg    *config.Config
-	cfgMu  sync.RWMutex // guards cfg, which a save swaps for the provider's new copy
 	pool   *tagger.Pool
 	local  *localWorker
 	syncMu sync.Mutex // held by syncWorkers, so the last config written is the last applied
@@ -105,9 +103,8 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 
 	staticFS := webFS.Static
 
-	s := &Server{cfg: cfg}
+	s := &Server{}
 	s.Library = web.NewLibrary(nil, jobManager, s.libraryOptions())
-	conf.OnSave(s.mirrorConfig)
 	conf.AfterSave(s.afterSave)
 	s.Server = shell.New(s.shellOptions(conf, configPath, dk, tmpl, staticFS, build))
 	s.Answer = s.newAnswer()
@@ -127,11 +124,13 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 	}
 	s.SyncEventTypes()
 	s.Sched = schedule.New(s.Set, jobManager, schedHost{s}, filepath.Join(filepath.Dir(configPath), "state.toml"), s.Done())
-	s.schedSteps = daily.AddSteps(s.Sched, s.ml, s.cfgSnapshot)
+	s.schedSteps = daily.AddSteps(s.Sched, s.ml, conf.Current)
 
 	if cfg.Server.ThemeColor != "" && !tags.IsValidCategoryColor(cfg.Server.ThemeColor) {
 		logx.Warnf("server.theme_color %q is not a #rgb / #rrggbb colour; the bundled palette is used", cfg.Server.ThemeColor)
-		s.cfg.Server.ThemeColor = ""
+		next := cfg.Clone()
+		next.Server.ThemeColor = ""
+		conf.Store(next)
 	}
 
 	go s.RunMemoryReclaim()
@@ -177,13 +176,6 @@ func health(h monwire.Health) any {
 	}{h, plugins.Offered()}
 }
 
-// mirrorConfig follows the provider: a save swaps in its new copy.
-func (s *Server) mirrorConfig(_, next *config.Config) {
-	s.cfgMu.Lock()
-	s.cfg = next
-	s.cfgMu.Unlock()
-}
-
 func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPath string, dk shell.Desktop, tmpl *template.Template, staticFS fs.FS, build string) shell.Options[config.Config] {
 	return shell.Options[config.Config]{
 		App: "monbooru", Name: "Monbooru", Title: "Monbooru",
@@ -208,7 +200,7 @@ func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPat
 		API:          api.Guard(conf.Current),
 		Open:         appOpenPath,
 		SetupRefusal: "monbooru has not been set up yet",
-		CORS:         func(w http.ResponseWriter, r *http.Request) { api.SetCORS(w, r, s.cfgSnapshot()) },
+		CORS:         func(w http.ResponseWriter, r *http.Request) { api.SetCORS(w, r, s.Conf.Current()) },
 		CSRFExempt:   web.IsPluginMount,
 		Noisy:        func(r *http.Request) bool { return isNoisyPath(r.URL.Path) },
 		Redact:       api.RedactBooruPath,
@@ -388,7 +380,6 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
 	rt.Free("GET /internal/plugins/{name}/variant", s.pluginVariant)
 	rt.Free("DELETE /internal/plugins/{name}/variant", s.pluginVariantLeave)
-	rt.Read("POST /relations/session/rollback", s.SessionRollbackPost)
 
 	rt.Unguarded("GET /api/v1/install", s.Answer.Note(s.installAuth(s.installGet, s.installGetOff)))
 	rt.Unguarded("PUT /api/v1/install/manifest", s.Answer.Note(s.installAuth(s.installManifestPut, s.installManifestPut)))
@@ -405,7 +396,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 	// A table of its own, whose routes take the gallery lock themselves. The
 	// methods are spelled out: a bare "/api/v1/" conflicts with "GET /".
 	apiRoutes := s.NewRoutes()
-	api.New(s.cfgSnapshot, s.Jobs, s.ApiResolver, Version).WithGalleryLock(func() func() {
+	api.New(s.Conf.Current, s.Jobs, s.ApiResolver, Version).WithGalleryLock(func() func() {
 		s.Set.RLock()
 		return s.Set.RUnlock
 	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.Done()).WithEventsRead(s.Peers.ReadEvents).WithClientReads(s.ClientReadsEvents).WithFavicon(func() string {
@@ -447,33 +438,19 @@ var Variant = ""
 var Package = "source"
 
 func (s *Server) modelPath() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Paths.ModelPath
+	return s.Conf.Current().Paths.ModelPath
 }
 
 func (s *Server) dataPath() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Paths.DataPath
+	return s.Conf.Current().Paths.DataPath
 }
 
 func (s *Server) themeColor() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Server.ThemeColor
+	return s.Conf.Current().Server.ThemeColor
 }
 
 func (s *Server) executionProvider() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Tagger.ExecutionProvider
-}
-
-func (s *Server) cfgSnapshot() *config.Config {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Clone()
+	return s.Conf.Current().Tagger.ExecutionProvider
 }
 
 var assetVersion = webui.AssetVersion(web.FS, webFS.FS, webui.Static, shell.Static)
@@ -485,19 +462,16 @@ var ownScheme = func() string {
 }()
 
 func (s *Server) monloaderLink() monloader.LinkConfig {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	c := monloader.LinkConfig{APIURL: s.cfg.Monloader.APIURL, Token: s.cfg.Monloader.APIToken, Paused: s.cfg.Monloader.Paused}
-	if t := s.cfg.Auth.Tokens.Paired(monloader.App); t != nil {
+	cfg := s.Conf.Current()
+	c := monloader.LinkConfig{APIURL: cfg.Monloader.APIURL, Token: cfg.Monloader.APIToken, Paused: cfg.Monloader.Paused}
+	if t := cfg.Auth.Tokens.Paired(monloader.App); t != nil {
 		c.PeerURL, c.Paired = t.PeerURL, true
 	}
 	return c
 }
 
 func (s *Server) monloaderWebBase() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return strings.TrimRight(s.cfg.Server.MonloaderURL, "/")
+	return strings.TrimRight(s.Conf.Current().Server.MonloaderURL, "/")
 }
 
 func (s *Server) resolveMangaImage(idStr string) (string, bool) {
@@ -678,7 +652,7 @@ func (s *Server) syncWorkers() {
 	}
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	defs := make([]tagger.WorkerDef, 0, len(cfg.Workers)+1)
 	if s.local != nil && s.local.apply(s.Peers.Supervisor, cfg) {
 		defs = append(defs, s.local.def())

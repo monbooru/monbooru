@@ -89,11 +89,10 @@ func (s *Server) inferWorkers(e plugins.Effective, models []string, row *web.Con
 
 func (s *Server) monloaderRow() web.PluginRowView {
 	ml := s.ml.Status()
-	s.cfgMu.RLock()
-	apiURL, webURL := s.cfg.Monloader.APIURL, s.cfg.Server.MonloaderURL
-	apiPinned, webPinned := s.cfg.EnvPinned("monloader.api_url"), s.cfg.EnvPinned("server.monloader_url")
-	paused, allow := s.cfg.Monloader.Paused, !s.cfg.Monloader.InstallsOff
-	s.cfgMu.RUnlock()
+	cfg := s.Conf.Current()
+	apiURL, webURL := cfg.Monloader.APIURL, cfg.Server.MonloaderURL
+	apiPinned, webPinned := cfg.EnvPinned("monloader.api_url"), cfg.EnvPinned("server.monloader_url")
+	paused, allow := cfg.Monloader.Paused, !cfg.Monloader.InstallsOff
 	name, scopes := s.PairedTokenInfo(monloader.App)
 	paired, offered := s.PairedWith(monloader.App), !allow || s.monloaderHasRegistry()
 	summary := append([]string{"addresses"}, web.PeerSummary(scopes, 0)...)

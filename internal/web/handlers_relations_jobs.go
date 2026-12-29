@@ -19,11 +19,8 @@ func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.cfgMu.RLock()
-	distance := s.cfg.Relations.DefaultDistance
-	tagPairs := s.cfg.Relations.TagPairs
-	tagPairThreshold := s.cfg.Relations.TagPairThreshold
-	s.cfgMu.RUnlock()
+	conf := s.Conf.Current().Relations
+	distance := conf.DefaultDistance
 	if n, err := strconv.Atoi(r.FormValue("distance")); err == nil && n >= 0 && n <= config.MaxPhashDistance {
 		distance = n
 	}
@@ -38,8 +35,8 @@ func (s *Server) findRelationPairsPost(w http.ResponseWriter, r *http.Request) {
 	opts := relations.FindPairsOptions{
 		Distance:         distance,
 		Replace:          replace,
-		TagPairs:         tagPairs,
-		TagPairThreshold: config.ClampTagPairThreshold(tagPairThreshold),
+		TagPairs:         conf.TagPairs,
+		TagPairThreshold: config.ClampTagPairThreshold(conf.TagPairThreshold),
 	}
 	s.GoJob(w, jobs.JobTypeRelations, "Find-pairs started.", func(ctx context.Context) {
 		added, err := galleryext.FindPairs(ctx, cx, opts, func(processed, total int, phase string) {

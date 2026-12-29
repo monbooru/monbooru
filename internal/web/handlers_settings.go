@@ -83,7 +83,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request) {
 	panel.Notice = nil
 	catalog := tagger.LoadCatalog()
 	s.reconcileTaggers()
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	taggers := tagger.DiscoverTaggers(cfg)
 	taggerByName := map[string]tagger.TaggerStatus{}
 	for _, t := range taggers {
@@ -423,7 +423,7 @@ type scheduleRow struct {
 }
 
 func (s *Server) renderScheduleOOB(w http.ResponseWriter) {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	v := s.scheduleTable(cfg, tagger.DiscoverTaggers(cfg))
 	v.OOB = true
 	s.RenderTemplate(w, "schedule_table", v)
@@ -631,11 +631,9 @@ func (s *Server) monloaderPages() string {
 	}
 	web := s.monloaderWebBase()
 	if web == "" {
-		s.cfgMu.RLock()
-		if t := s.cfg.Auth.Tokens.Paired(monloader.App); t != nil {
+		if t := s.Conf.Current().Auth.Tokens.Paired(monloader.App); t != nil {
 			web = strings.TrimRight(t.PeerURL, "/")
 		}
-		s.cfgMu.RUnlock()
 	}
 	if web == "" || !s.monloaderHasRegistry() {
 		return ""
@@ -651,7 +649,7 @@ func (s *Server) monloaderShare() string {
 }
 
 func (s *Server) monloaderRegistry() string {
-	if web := s.monloaderPages(); web != "" && !s.cfgSnapshot().Monloader.InstallsOff {
+	if web := s.monloaderPages(); web != "" && !s.Conf.Current().Monloader.InstallsOff {
 		return web + "/registry"
 	}
 	return ""

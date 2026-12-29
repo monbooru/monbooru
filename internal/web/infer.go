@@ -114,7 +114,7 @@ func (s *Server) startInfer(ctx context.Context, token, name string, ask inferAs
 		return "", err
 	}
 	// A plugin turned off since the call came has had its jobs ended.
-	if s.cfgSnapshot().Auth.Tokens.ByID(token) == nil {
+	if s.Conf.Current().Auth.Tokens.ByID(token) == nil {
 		_ = s.infers.Drop(token, id)
 		return "", &refusal{http.StatusUnauthorized, monwire.CodeUnauthorized, "the token was revoked"}
 	}
@@ -320,9 +320,7 @@ func (s *Server) inferDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) endInfers() {
-	s.cfgMu.RLock()
-	tokens := slices.Clone(s.cfg.Auth.Tokens)
-	s.cfgMu.RUnlock()
+	tokens := s.Conf.Current().Auth.Tokens
 	s.infers.Keep(func(id string) bool { return tokens.ByID(id) != nil })
 }
 

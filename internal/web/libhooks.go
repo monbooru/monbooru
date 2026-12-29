@@ -113,10 +113,7 @@ func sourceLabels(cx *gallery.Gallery, ceiling *web.Ceiling) any {
 }
 
 func (s *Server) searchSource(cx *gallery.Gallery) search.Source {
-	s.cfgMu.RLock()
-	backends := s.cfg.LookupBackends(cx.Name)
-	s.cfgMu.RUnlock()
-	return searchkeys.WithLookups(cx.Source(), backends)
+	return searchkeys.WithLookups(cx.Source(), s.Conf.Current().LookupBackends(cx.Name))
 }
 
 type gridExtra struct {
@@ -129,7 +126,7 @@ type gridExtra struct {
 }
 
 func (s *Server) gridExtra(r *http.Request) any {
-	enabled, present, reason := tagger.GalleryTaggers(s.cfgSnapshot(), s.ActiveGallery())
+	enabled, present, reason := tagger.GalleryTaggers(s.Conf.Current(), s.ActiveGallery())
 	return gridExtra{
 		EnabledTaggers: enabled, TaggersPresent: present, TaggerReason: reason, AutotagWorkers: batchAutotagWorkers(),
 		ViewerPlugins:  s.PluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
@@ -197,7 +194,7 @@ func applyRelationsConfig(rc config.RelationsConfig) {
 }
 
 func (s *Server) galleryRenaming(oldName, newName string) func(context.Context) string {
-	g := s.cfgSnapshot().FindGallery(oldName)
+	g := s.Conf.Current().FindGallery(oldName)
 	shared := g != nil && g.Booru
 	return func(ctx context.Context) string {
 		notes := ""
@@ -234,7 +231,7 @@ type setHost struct{ s *Server }
 
 func (h setHost) Layout() gallery.Layout {
 	s := h.s
-	c := s.cfgSnapshot()
+	c := s.Conf.Current()
 	return gallery.Layout{
 		Galleries:   c.Entries(),
 		DataPath:    c.Paths.DataPath,

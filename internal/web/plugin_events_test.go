@@ -99,7 +99,7 @@ func TestEventsRoute_ARestartOrARenameMakesNoGap(t *testing.T) {
 	}
 	readEvents(t, srv, one, query("third"), http.StatusOK)
 
-	galleries = srv.cfgSnapshot().Galleries
+	galleries = srv.Conf.Current().Galleries
 	srv.Close()
 	srv = newTestServerWith(t, false, keep)
 	one, _ = keepEvents(t, srv)

@@ -94,9 +94,11 @@ func TestTheDeleteDialogSaysWhyAModelStays(t *testing.T) {
 func TestAModelAPluginRunsShowsUntilAWorkerHoldsIt(t *testing.T) {
 	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	srv, _ := selfManaged(t, "upscale", upscaleManifest)
-	own := srv.cfg.Auth.Tokens
+	own := srv.Conf.Current().Auth.Tokens
 	setTokens(srv, append(own, pairPeer(srv, "monloader")))
-	srv.cfg.Monloader.APIURL, srv.cfg.Monloader.APIToken, srv.cfg.Server.MonloaderURL = stub.URL, "tok", stub.URL
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL, c.Monloader.APIToken, c.Server.MonloaderURL = stub.URL, "tok", stub.URL
+	})
 	srv.ml.Refresh(t.Context())
 	ws := taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "box"}, tagger.WorkerDef{Name: "attic"})
 	link := `href="` + stub.URL + `/registry?view=plugins"`
@@ -129,11 +131,13 @@ func TestAModelAPluginRunsShowsUntilAWorkerHoldsIt(t *testing.T) {
 
 func TestTheModelsOfALocalWorkerTurnedOffReadSo(t *testing.T) {
 	srv, _ := selfManaged(t, "upscale", upscaleManifest)
-	srv.cfg.Paths.ModelPath = t.TempDir()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
+	editConfig(srv, func(c *config.Config) {
+		c.Paths.ModelPath = t.TempDir()
+		c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
+	})
 	taggertest.UsePool(t, map[string][]string{"wd": {"smile"}}, tagger.WorkerDef{Name: "box"})
-	installTagger(t, srv.cfg.Paths.ModelPath, "wd-swinv2")
-	installTagger(t, srv.cfg.Paths.ModelPath, x4)
+	installTagger(t, srv.Conf.Current().Paths.ModelPath, "wd-swinv2")
+	installTagger(t, srv.Conf.Current().Paths.ModelPath, x4)
 	const off = `title="the local worker is off">unavailable<`
 	row, dialog := otherModelHTML(t, srv, x4)
 	wantIn(t, row, off)

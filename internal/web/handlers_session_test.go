@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/relations"
@@ -216,7 +217,7 @@ func TestSessionPage_DecisionFormSwapsIntoTheFlashSlot(t *testing.T) {
 
 func TestSessionPage_OrderFormKeepsTheDetector(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Relations.TagPairs = true
+	editConfig(srv, func(c *config.Config) { c.Relations.TagPairs = true })
 	a := insertBareImage(t, srv, "/tmp/order_a.png", "png", "sha_order_a")
 	b := insertBareImage(t, srv, "/tmp/order_b.png", "png", "sha_order_b")
 	queueRow(t, srv.Db(), a, b, 3)

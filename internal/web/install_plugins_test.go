@@ -22,6 +22,7 @@ import (
 	"testing/iotest"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
@@ -147,7 +148,7 @@ func TestAPluginTurnedOffForMonloaderSaysItCouldNotSave(t *testing.T) {
 			listing(t, srv, map[string][]byte{"simple-edit": archive})
 			dir := installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 			before := folderFiles(t, dir)
-			srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
+			editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}} })
 			if tc.runs {
 				srv.Peers.StartManaged(srv.EffectivePlugins())
 				defer srv.Peers.Stop("simple-edit")
@@ -268,7 +269,7 @@ func TestTheAnswerListsNoPluginOfItsOwn(t *testing.T) {
 func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
 	srv, tok := installServer(t, true)
 	dir := installPluginFolder(t, srv, "flaky", "command = \"./run.sh\"\n", "exit 1\n")
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "flaky", Enabled: true}}
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "flaky", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("flaky")
 	waitForManaged(t, srv, "flaky", "restarting (1)")
@@ -279,7 +280,7 @@ func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
 	if got := srv.Peers.State("flaky"); got != "stopped" {
 		t.Errorf("state = %q, want stopped", got)
 	}
-	if p := srv.cfgSnapshot().FindPlugin("flaky"); p == nil || p.Enabled {
+	if p := srv.Conf.Current().FindPlugin("flaky"); p == nil || p.Enabled {
 		t.Errorf("block = %+v, want enabled = false", p)
 	}
 }
@@ -317,19 +318,21 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 	defer stub.Close()
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	for i := range srv.cfg.Auth.Tokens {
-		if srv.cfg.Auth.Tokens[i].Paired == "monedit" {
-			srv.cfg.Auth.Tokens[i].PeerURL = stub.URL
+	for i := range srv.Conf.Current().Auth.Tokens {
+		if srv.Conf.Current().Auth.Tokens[i].Paired == "monedit" {
+			editConfig(srv, func(c *config.Config) { c.Auth.Tokens[i].PeerURL = stub.URL })
 		}
 	}
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
-		Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
+			Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
+	})
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
 	if srv.PairedWith("monedit") {
 		t.Error("the paired token survived the removal")
 	}
 	mustCode(t, send(srv, "GET", "/api/v1/tags", tok.plugin, nil), http.StatusUnauthorized)
-	if p := srv.cfgSnapshot().FindPlugin("monedit"); p != nil && (p.PeerToken != "" || len(p.Buttons) > 0 || p.Enabled) {
+	if p := srv.Conf.Current().FindPlugin("monedit"); p != nil && (p.PeerToken != "" || len(p.Buttons) > 0 || p.Enabled) {
 		t.Errorf("block = %+v, want no pairing, no buttons, not enabled", p)
 	}
 	if _, ok := pluginRowNamed(srv, "monedit"); ok {
@@ -343,7 +346,7 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", Enabled: true}}
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "monedit", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("monedit")
 	waitForManaged(t, srv, "monedit", "running")
