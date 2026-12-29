@@ -385,7 +385,8 @@ func storeTagPairTx(tx *sql.Tx, p tagPairInsert) (bool, error) {
 	res, err = tx.Exec(
 		`INSERT OR IGNORE INTO potential_relation_pairs
 		     (a_image_id, b_image_id, distance, created_at, source, score)
-		 VALUES (?, ?, ?, ?, ?, ?)`,
+		 SELECT ?1, ?2, ?, ?, ?, ?
+		  WHERE EXISTS (SELECT 1 FROM images WHERE id = ?1) AND EXISTS (SELECT 1 FROM images WHERE id = ?2)`,
 		p.lo, p.hi, TagPairDistance(p.score), time.Now().UTC().Format(time.RFC3339), SourceTags, p.score)
 	if err != nil {
 		return false, err

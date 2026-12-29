@@ -80,6 +80,25 @@ func TestFindPairsCancelKeepsTheCountedPairs(t *testing.T) {
 	}
 }
 
+func TestFindPairsAnImageDeletedMeanwhileLosesOnlyItsPairs(t *testing.T) {
+	database, _ := setupTestDB(t)
+	a := insertImage(t, database, "a", 100)
+	b := insertImage(t, database, "b", 200)
+	c := insertImage(t, database, "c", 300)
+	setPhash(t, database, map[int64]int64{a: 0, b: 1, c: 2})
+
+	added := mustFindPairs(t, context.Background(), database, NewBKTree(), relations.FindPairsOptions{Distance: 2}, func(processed, _ int, phase string) {
+		if phase == "probing" && processed == 0 {
+			mustExec(t, database.Write, `DELETE FROM images WHERE id = ?`, c)
+		}
+	})
+
+	if added != 1 {
+		t.Errorf("added = %d, want 1 (only a-b is left)", added)
+	}
+	assertQueuedPair(t, database, a, b)
+}
+
 func TestFindPairsReplaceWipesQueue(t *testing.T) {
 	database, _ := setupTestDB(t)
 	a := insertImage(t, database, "a", 100)

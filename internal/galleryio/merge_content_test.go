@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -336,6 +337,27 @@ func TestMergeGallery_StopsWhenCancelled(t *testing.T) {
 	}
 	if n := countRows(t, stock.DB, "images"); n != 0 {
 		t.Errorf("images = %d, want 0", n)
+	}
+}
+
+func TestMergeGallery_Zip_StopsWhenTheDatabasesDiskIsFull(t *testing.T) {
+	stock := newGallery(t, t.TempDir(), "stock")
+	entries := [][2]string{}
+	for i := range 40 {
+		name := fmt.Sprintf("pic%d.png", i)
+		entries = append(entries, [2]string{name, string(makeUniquePNG(t, uint8(i)))}, [2]string{name + ".txt", "blue_sky\n"})
+	}
+	if _, err := stock.DB.Write.Exec(`PRAGMA max_page_count = 1`); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := mergeUpload(context.Background(), libGallery(stock), "zip", bytes.NewReader(zipOf(t, entries)))
+
+	if !errors.Is(err, galleryio.ErrDiskFull) {
+		t.Errorf("err = %v, want galleryio.ErrDiskFull", err)
+	}
+	if res.Skipped != 0 {
+		t.Errorf("result = %+v, want the merge stopped at the first record refused", res)
 	}
 }
 

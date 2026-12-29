@@ -2160,6 +2160,21 @@ func TestExecute_RatingUnusedShortCircuits(t *testing.T) {
 	}
 }
 
+func TestExecute_RatingFindsAMissingImageNoVisibleOneShares(t *testing.T) {
+	database, env := setupSearchDB(t)
+	id := ingestTestImageWithID(t, database, env, "rating_gone.png")
+	attachTag(t, database, id, ratingTagID(t, database, "explicit"))
+	mustExec(t, database.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, id)
+	if _, err := tags.RecalcDBCount(database); err != nil {
+		t.Fatal(err)
+	}
+
+	checkSearchSet(t, database, "missing:true rating:explicit", id)
+	checkSearchSet(t, database, "rating:explicit missing:true", id)
+	checkSearchSet(t, database, "missing:true rating:general")
+	checkSearchSet(t, database, "rating:explicit")
+}
+
 func TestExecute_FullSync(t *testing.T) {
 	database, env := setupSearchDB(t)
 	ingestTestImage(t, database, env, "a.png")
@@ -3490,6 +3505,30 @@ func TestExecuteAdjacent_Order(t *testing.T) {
 			}
 			if rank != i {
 				t.Errorf("[%s] id %d rank=%d want %d (order %v)", order, ids[i], rank, i, ids)
+			}
+		}
+	}
+}
+
+func TestExecuteAdjacent_IDWhenTheDatesRunBackwards(t *testing.T) {
+	database, cfg := setupSearchDB(t)
+	for i, n := range []string{"id_a.png", "id_b.png", "id_c.png", "id_d.png"} {
+		id := ingestTestImageWithID(t, database, cfg, n)
+		mustExec(t, database.Write, `UPDATE images SET folder_path = 'f', ingested_at = ? WHERE id = ?`, fmt.Sprintf("2024-01-%02dT00:00:00Z", 20-i), id)
+	}
+
+	for _, expr := range []search.Expr{nil, search.FilterExpr{Key: "folder", Val: "f"}} {
+		for _, order := range []string{"asc", "desc"} {
+			q := search.Query{Expr: expr, Sort: "id", Order: order, Page: 1, Limit: 40}
+			ids := resultIDs(mustExecute(t, database, q))
+			if len(ids) != 4 {
+				t.Fatalf("setup Execute: %v", ids)
+			}
+			assertAdjacencyChain(t, database, q, ids)
+			for want, id := range ids {
+				if rank, err := search.RankInQuery(context.Background(), testSource(database), q, id); err != nil || rank != want {
+					t.Errorf("%v %s: rank of %d = %d (%v), want %d", expr, order, id, rank, err, want)
+				}
 			}
 		}
 	}

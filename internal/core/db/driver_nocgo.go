@@ -11,3 +11,5 @@ import (
 func registerDriver() {
 	sql.Register(Driver, &sqlite3.SQLiteDriver{})
 }
+
+func IsFull(error) bool { return false }

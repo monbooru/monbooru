@@ -71,6 +71,7 @@ import "C"
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
@@ -86,4 +87,9 @@ func registerDriver() {
 			return err
 		},
 	})
+}
+
+func IsFull(err error) bool {
+	e, ok := errors.AsType[sqlite3.Error](err)
+	return ok && e.Code == sqlite3.ErrFull
 }

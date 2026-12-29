@@ -683,6 +683,8 @@ func newWhereBuilder(src Source) *WhereBuilder {
 }
 
 func (b *WhereBuilder) build(expr Expr) (string, []any, bool, bool) {
+	// The flag drops the default is_missing = 0, which would empty -missing:false.
+	b.hasMissingFilter = containsMissingFilter(expr)
 	expr = b.peelCeilingForColumnRewrite(expr)
 	if expr != nil {
 		part := b.buildExpr(expr)
@@ -834,7 +836,7 @@ var filterKeys = map[string]FilterKey{
 	"inbox":   {Build: boolCol("i.is_inbox"), Count: fastCountInbox, PerRow: true},
 	"cat":     {Build: (*WhereBuilder).buildCatFilter, Count: fastCountCat, PerRow: true},
 	"date":    {Build: func(b *WhereBuilder, e FilterExpr) string { return b.BuildDateFilter(e.Val) }, PerRow: true},
-	"missing": {Build: (*WhereBuilder).buildMissingFilter},
+	"missing": {Build: boolCol("i.is_missing")},
 	// Common lists like type:image cover most rows, and the per-row
 	// file_type test is cheap.
 	"type":       {Build: (*WhereBuilder).buildTypeFilter, Broad: notNegated},
@@ -1100,12 +1102,6 @@ func zeroHolds(op, raw string) bool {
 	return n == 0
 }
 
-// The flag drops the default is_missing = 0, which would empty -missing:false.
-func (b *WhereBuilder) buildMissingFilter(e FilterExpr) string {
-	b.hasMissingFilter = true
-	return boolColumnFilter("i.is_missing", e.Val)
-}
-
 func (b *WhereBuilder) buildTypeFilter(e FilterExpr) string {
 	buckets := map[string][]string{}
 	for _, ft := range item.RegisteredFileTypes() {
@@ -1348,8 +1344,9 @@ func (b *WhereBuilder) buildRatingFilter(e FilterExpr) string {
 	if !ok {
 		return "1=0"
 	}
-	// An unused level: its EXISTS would scan every visible row to find nothing.
-	if b.RatingUsage[val] == 0 {
+	// An unused level: its EXISTS would scan every visible row to find
+	// nothing. Usage counts leave the missing rows out.
+	if b.RatingUsage[val] == 0 && !b.hasMissingFilter {
 		return "1=0"
 	}
 	b.Args = append(b.Args, selfID)

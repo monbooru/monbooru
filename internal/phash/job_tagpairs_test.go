@@ -417,22 +417,47 @@ func (c *cancelAfter) Err() error {
 	return c.Context.Err()
 }
 
-func TestFindTagPairs_CancelKeepsTheAdmittedPairs(t *testing.T) {
-	database, _ := setupTestDB(t)
+func seedTagTwins(t *testing.T, database *db.DB, pairs int) (last int64) {
+	t.Helper()
 	everywhere := insertTagRow(t, database, "everywhere")
 	for i := range 20 {
 		attachTagRow(t, database, insertImage(t, database, fmt.Sprintf("cp_filler_%02d", i), 90), everywhere)
 	}
-	const pairs = 6
 	for p := range pairs {
 		a := insertImage(t, database, fmt.Sprintf("cp_%d_a", p), 100)
-		b := insertImage(t, database, fmt.Sprintf("cp_%d_b", p), 100)
+		last = insertImage(t, database, fmt.Sprintf("cp_%d_b", p), 100)
 		for i := range relations.TagPairMinShared {
 			id := insertTagRow(t, database, fmt.Sprintf("cp_%d_%02d", p, i))
 			attachTagRow(t, database, a, id)
-			attachTagRow(t, database, b, id)
+			attachTagRow(t, database, last, id)
 		}
 	}
+	return last
+}
+
+func TestFindTagPairs_AnImageDeletedMeanwhileLosesOnlyItsPair(t *testing.T) {
+	database, _ := setupTestDB(t)
+	const pairs = 6
+	last := seedTagTwins(t, database, pairs)
+
+	added, err := relations.FindTagPairs(context.Background(), database, visibleImages(t, database), 0.85, func(processed, _ int, _ string) {
+		if processed == 0 {
+			mustExec(t, database.Write, `DELETE FROM images WHERE id = ?`, last)
+		}
+	})
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countRows(t, database, "potential_relation_pairs"); n != pairs-1 || added != n {
+		t.Errorf("queue holds %d pairs and the run reported %d, want %d", n, added, pairs-1)
+	}
+}
+
+func TestFindTagPairs_CancelKeepsTheAdmittedPairs(t *testing.T) {
+	database, _ := setupTestDB(t)
+	const pairs = 6
+	seedTagTwins(t, database, pairs)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

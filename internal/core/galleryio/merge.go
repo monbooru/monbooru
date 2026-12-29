@@ -824,18 +824,13 @@ var ErrDiskFull = errors.New("the disk is full")
 const (
 	windowsHandleDiskFull syscall.Errno = 39
 	windowsDiskFull       syscall.Errno = 112
-	sqliteFull                          = 13
 )
 
 func isDiskFull(err error) bool {
 	if runtime.GOOS == "windows" && (errors.Is(err, windowsDiskFull) || errors.Is(err, windowsHandleDiskFull)) {
 		return true
 	}
-	var coded interface{ Code() int }
-	if errors.As(err, &coded) && coded.Code()&0xff == sqliteFull {
-		return true
-	}
-	return errors.Is(err, syscall.ENOSPC)
+	return db.IsFull(err) || errors.Is(err, syscall.ENOSPC)
 }
 
 // apply returns only what stops the merge: the ctx's error or ErrDiskFull.

@@ -592,6 +592,9 @@ func (r cursorRow) cursor(sort, order string, seed int64) (keyCursor, bool) {
 	case "filesize":
 		c.keyCol = "i.file_size"
 		keyVal = r.fileSize
+	case "id":
+		c.keyCol = "i.id"
+		keyVal = r.id
 	default: // "newest"
 		c.keyCol = "i.ingested_at"
 		keyVal = r.ingestedAt
