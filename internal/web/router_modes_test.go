@@ -137,6 +137,7 @@ var wantFreeRoutes = []string{
 	"GET /tags/{id}/rules",
 	"GET /tags/{id}/ptr-lookup-preview",
 	"GET /tags/{id}/ptr-lookup-search",
+	"GET /tags/{id}/ptr-pull-dialog",
 	"POST /images/{id}/lookup",
 	"POST /images/{id}/ptr-contrib",
 	"POST /images/{id}/ptr-pull",

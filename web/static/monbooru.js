@@ -1121,17 +1121,19 @@ function ptrContribRefresh(form) {
       if (n > 0 && was && input) input.focus();
     }
   });
-  var adds = counts[0] || 0, pets = counts[1] || 0;
+  var pull = form.dataset.verb === 'pull';
+  var adds = pull ? counts.reduce(function(a, b) { return a + b; }, 0) : counts[0] || 0;
+  var pets = pull ? 0 : counts[1] || 0;
   var noun = form.dataset.noun, parts = [];
   if (adds) parts.push(form.dataset.verb + ' ' + adds + ' ' + noun + (adds > 1 ? 's' : ''));
   if (pets) parts.push('petition the removal of ' + pets + ' ' + noun + (pets > 1 ? 's' : ''));
   var summary = form.querySelector('#ptr-contrib-summary');
   if (summary) summary.textContent = parts.length ? 'asks to ' + parts.join(' and ') + '.' : 'nothing selected yet.';
-  var send = form.querySelector('#ptr-contrib-send');
+  var send = form.querySelector('#ptr-contrib-send, #ptr-lookup-pull');
   if (!send) return;
   var none = form.dataset.none || '';
   send.disabled = (adds + pets) === 0 && !none;
-  if (form.dataset.verb === 'pull') send.textContent = parts[0] || none || 'pull tags';
+  if (pull && send.id === 'ptr-contrib-send') send.textContent = parts[0] || none || 'pull ' + noun + 's';
 }
 
 document.body.addEventListener('change', function(e) {

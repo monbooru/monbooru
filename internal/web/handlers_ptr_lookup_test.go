@@ -127,6 +127,28 @@ func TestPTRLookupTag_MergeIntoItselfFailsBeforeTheSweep(t *testing.T) {
 	}
 }
 
+func TestPTRLookupTag_PostsTheTicks(t *testing.T) {
+	srv := newTestServer(t)
+	tag := mustTag(t, srv.TagSvc(), "cat", srv.Active().GeneralCategoryID)
+	var asked []string
+	stubPTRGraph(t, srv, map[string]any{"cat": map[string]any{
+		"known": true, "ideal": "cat", "aliases": []string{"kitty", "neko"},
+		"implications": []string{"animal", "pet"}, "implied_by": []string{"lion", "tabby"},
+	}}, &asked)
+	path := "/tags/" + strconv.FormatInt(tag.ID, 10) + "/ptr-lookup"
+
+	postPTRLookup(t, srv, path, url.Values{"ticked": {"1"}, "alias": {"neko"}, "implies": {"pet"}, "implied_by": {"lion"}})
+	for form, free := range map[string]bool{"neko": false, "pet": false, "lion": false, "kitty": true, "animal": true, "tabby": true} {
+		if got := srv.TagSvc().FormFree(form); got != free {
+			t.Errorf("%s free = %v, want %v", form, got, free)
+		}
+	}
+	postPTRLookup(t, srv, path, url.Values{"ticked": {"1"}})
+	if !srv.TagSvc().FormFree("kitty") {
+		t.Error("a pull with nothing ticked took an alias")
+	}
+}
+
 func TestPTRLookupTag_MergeNeedsASpelling(t *testing.T) {
 	srv := newTestServer(t)
 	tag := mustTag(t, srv.TagSvc(), "lone_tag", srv.Active().GeneralCategoryID)

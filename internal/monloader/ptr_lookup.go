@@ -19,6 +19,8 @@ const (
 	StandingHeld
 	StandingAliasElsewhere
 	StandingTag
+	StandingRejected
+	StandingLoops
 	StandingInvalid
 )
 
@@ -43,7 +45,6 @@ const (
 type LookupGroup struct {
 	Kind LookupGroupKind
 	Rows []LookupRow
-	Adds int
 }
 
 func ptrLookupAliasRow(tagSvc func() *tags.Service, tagID int64, name string) LookupRow {
@@ -66,13 +67,15 @@ func formStanding(tagSvc func() *tags.Service, name string, self int64) LookupRo
 		row.Standing = StandingHeld
 	case held.IsAlias:
 		row.Standing, row.Canonical = StandingAliasElsewhere, held.CanonicalName
+	case held.Rejected:
+		row.Standing = StandingRejected
 	default:
 		row.Standing, row.Usage = StandingTag, held.Usage
 	}
 	return row
 }
 
-func ptrLookupImplRow(tagSvc func() *tags.Service, name string, declared map[string]bool) LookupRow {
+func ptrLookupImplRow(tagSvc func() *tags.Service, tagID int64, name string, declared map[string]bool, implied bool) LookupRow {
 	if declared[localForm(tagSvc, name)] {
 		return LookupRow{Name: name, Standing: StandingHeld}
 	}
@@ -80,7 +83,13 @@ func ptrLookupImplRow(tagSvc func() *tags.Service, name string, declared map[str
 		return LookupRow{Name: name, Standing: StandingInvalid}
 	}
 	row := formStanding(tagSvc, name, 0)
-	row.Adds = row.Standing == StandingFree || row.Standing == StandingTag
+	row.Adds = row.Standing == StandingFree
+	if row.Standing == StandingTag {
+		row.Adds = tagSvc().WouldAddImplication(tagID, name, implied)
+		if !row.Adds {
+			row.Standing = StandingLoops
+		}
+	}
 	return row
 }
 
@@ -107,15 +116,11 @@ func LookupGroups(tagSvc func() *tags.Service, id int64, tagForm, spelling strin
 			continue
 		}
 		seen[name] = true
-		row := ptrLookupAliasRow(tagSvc, id, name)
-		if row.Adds {
-			aliases.Adds++
-		}
-		aliases.Rows = append(aliases.Rows, row)
+		aliases.Rows = append(aliases.Rows, ptrLookupAliasRow(tagSvc, id, name))
 	}
-	implies := ptrLookupImplGroup(tagSvc, LookupGroup{Kind: LookupImplies},
+	implies := ptrLookupImplGroup(tagSvc, id, LookupGroup{Kind: LookupImplies},
 		info.Implications, localImplied, tagForm, spelling)
-	implied := ptrLookupImplGroup(tagSvc, LookupGroup{Kind: LookupImpliedBy},
+	implied := ptrLookupImplGroup(tagSvc, id, LookupGroup{Kind: LookupImpliedBy},
 		info.ImpliedBy, localImpliedBy, tagForm, spelling)
 	var groups []LookupGroup
 	for _, g := range []LookupGroup{aliases, implies, implied} {
@@ -126,16 +131,12 @@ func LookupGroups(tagSvc func() *tags.Service, id int64, tagForm, spelling strin
 	return groups, nil
 }
 
-func ptrLookupImplGroup(tagSvc func() *tags.Service, g LookupGroup, names []string, declared map[string]bool, tagForm, spelling string) LookupGroup {
+func ptrLookupImplGroup(tagSvc func() *tags.Service, tagID int64, g LookupGroup, names []string, declared map[string]bool, tagForm, spelling string) LookupGroup {
 	for _, name := range names {
 		if name == "" || name == tagForm || name == spelling {
 			continue
 		}
-		row := ptrLookupImplRow(tagSvc, name, declared)
-		if row.Adds {
-			g.Adds++
-		}
-		g.Rows = append(g.Rows, row)
+		g.Rows = append(g.Rows, ptrLookupImplRow(tagSvc, tagID, name, declared, g.Kind == LookupImplies))
 	}
 	return g
 }

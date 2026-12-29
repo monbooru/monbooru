@@ -372,6 +372,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Read("GET /tags/{id}/ptr-lookup-dialog", s.tagPtrLookupDialog)
 	rt.Free("GET /tags/{id}/ptr-lookup-preview", s.tagPtrLookupPreview)
 	rt.Free("GET /tags/{id}/ptr-lookup-search", s.tagPtrLookupSearch)
+	rt.Free("GET /tags/{id}/ptr-pull-dialog", s.tagPtrPullDialog)
 	rt.Read("POST /tags/{id}/ptr-lookup", s.ptrLookupTagPost)
 	rt.Read("POST /images/{id}/autotag", s.autotagImage)
 

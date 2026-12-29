@@ -30,7 +30,10 @@
     <div class="ptr-contrib-actions">
       {{if .Pullable}}
       <button type="button" class="btn-ptr-pull peer-accent"
-              {{if .PTRReady}}onclick="pullTagPTR('Pull aliases and implications', 'Pull the PTR aliases and implications for this tag{{if .KnownAs}} (known there as {{.KnownAs}}){{end}}?')"
+              {{if .PTRReady}}hx-get="/tags/{{.TagID}}/ptr-pull-dialog"
+              hx-target="#ptr-contrib-dialog-host" hx-swap="innerHTML"
+              hx-on::before-request="ptrContribOpen()"
+              hx-on::after-request="ptrContribOpened()"
               {{else}}disabled title="the Public Tag Repository is still syncing"{{end}}>Pull aliases and implications</button>
       {{end}}
       {{template "ptr_contrib_button" (dict "DialogURL" (printf "/tags/%d/ptr-contrib-dialog" .TagID) "CanContribute" .CanContribute "NewCount" .NewCount "PetitionCount" .PetitionCount "ContribHint" .ContribHint)}}

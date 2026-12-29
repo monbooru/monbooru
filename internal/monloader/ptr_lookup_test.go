@@ -65,11 +65,17 @@ func TestLookupGroupsClassifiesEachSpelling(t *testing.T) {
 	if _, err := svc.AddImplication(target, mustTag("hair")); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.AddImplication(mustTag("dirty_blonde"), target); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.RejectTag(mustTag("junk")); err != nil {
+		t.Fatal(err)
+	}
 
 	info := loader.PTRTagInfo{
 		Known: true, Ideal: "yellow_hair",
-		Aliases:      []string{"blond_hair", "golden_hair", "platinum_hair", "bad*wolf"},
-		Implications: []string{"hair", "long_hair", "new_tag", "golden_hair"},
+		Aliases:      []string{"blond_hair", "golden_hair", "platinum_hair", "bad*wolf", "junk"},
+		Implications: []string{"hair", "long_hair", "new_tag", "golden_hair", "junk", "dirty_blonde"},
 	}
 	groups, err := LookupGroups(tagSvc, target, "blonde_hair", "blonde_hair", info)
 	if err != nil {
@@ -84,11 +90,12 @@ func TestLookupGroupsClassifiesEachSpelling(t *testing.T) {
 		LookupAliases: {
 			{"yellow_hair", StandingTag, false}, {"blond_hair", StandingHeld, false},
 			{"golden_hair", StandingAliasElsewhere, false}, {"platinum_hair", StandingFree, true},
-			{"bad*wolf", StandingInvalid, false},
+			{"bad*wolf", StandingInvalid, false}, {"junk", StandingRejected, false},
 		},
 		LookupImplies: {
 			{"hair", StandingHeld, false}, {"long_hair", StandingTag, true},
 			{"new_tag", StandingFree, true}, {"golden_hair", StandingAliasElsewhere, false},
+			{"junk", StandingRejected, false}, {"dirty_blonde", StandingLoops, false},
 		},
 	}
 	if len(groups) != len(want) {
@@ -96,15 +103,11 @@ func TestLookupGroupsClassifiesEachSpelling(t *testing.T) {
 	}
 	for _, g := range groups {
 		var got []row
-		adds := 0
 		for _, r := range g.Rows {
 			got = append(got, row{r.Name, r.Standing, r.Adds})
-			if r.Adds {
-				adds++
-			}
 		}
-		if !slices.Equal(got, want[g.Kind]) || g.Adds != adds {
-			t.Errorf("group %d = %+v (adds %d), want %+v", g.Kind, got, g.Adds, want[g.Kind])
+		if !slices.Equal(got, want[g.Kind]) {
+			t.Errorf("group %d = %+v, want %+v", g.Kind, got, want[g.Kind])
 		}
 		if g.Kind == LookupAliases && g.Rows[2].Canonical != "yellow_hair" {
 			t.Errorf("golden_hair names %q as its canonical, want yellow_hair", g.Rows[2].Canonical)

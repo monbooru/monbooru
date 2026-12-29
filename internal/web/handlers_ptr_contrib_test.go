@@ -690,9 +690,11 @@ func TestTagContribPanelKnownThroughAlias(t *testing.T) {
 		t.Errorf("panel = %d %q", code, body)
 	}
 	wantNotIn(t, body, "does not know this tag")
-	if !strings.Contains(body, "Pull aliases and implications") || !strings.Contains(body, "known there as blond_hair") {
-		t.Errorf("pull not offered through the alias: %q", body)
-	}
+	base := "/tags/" + strconv.FormatInt(tagID, 10)
+	wantIn(t, body, `hx-get="`+base+`/ptr-pull-dialog"`)
+	dialog := mustGetBody(t, srv, base+"/ptr-pull-dialog")
+	wantIn(t, dialog, `known there as <span class="ptr-known-as">blond_hair</span>`)
+	wantIn(t, dialog, `name="implies" value="long_hair" checked`)
 	wantIn(t, body, `class="ptr-count" title="yellow_hair -&gt; blond_hair"`)
 
 	longHair := mustTag(t, srv.TagSvc(), "long_hair", srv.Active().GeneralCategoryID)
@@ -975,18 +977,20 @@ func TestTagPtrLookupDialogAndPreview(t *testing.T) {
 		`>golden_hair</span><span class="ptr-note">a tag here (usage 0)</span>`,
 		`>blond_hair</span><span class="ptr-note">already an alias here</span>`,
 		`>yellow_hair</span><span class="ptr-note">a tag here (usage 0)</span>`,
-		`>new_spelling</span><span class="ptr-note">new alias</span>`,
-		`>long_hair</span><span class="ptr-note">new implication</span>`,
-		`>hair</span><span class="ptr-note">declared</span>`,
-		`>brand_new</span><span class="ptr-note">new implication, new tag</span>`,
+		`name="alias" value="new_spelling" checked`,
+		`name="implies" value="long_hair" checked`,
+		`>hair</span><span class="ptr-note">already implied</span>`,
+		`name="implies" value="brand_new" checked`,
+		`>brand_new</span><span class="ptr-note">new tag</span>`,
+		`a new tag brings its own aliases and implications`,
 		`@@ implied by`,
-		`>dirty_blonde</span><span class="ptr-note">new implication</span>`,
-		`would add 1 alias and 3 implications; 2 already declared, 2 left as is.`,
-		`onclick="pullTagPTRAs(&#34;golden_hair&#34;)"`,
+		`name="implied_by" value="dirty_blonde" checked`,
+		`<summary>2 already declared, 2 left as is</summary>`,
+		`onclick="pullTagPTR(this.form, &#34;golden_hair&#34;)"`,
 	} {
 		wantIn(t, body, want)
 	}
-	wantNotIn(t, body, `id="ptr-lookup-pull" class="peer-accent" onclick="pullTagPTRAs(&#34;golden_hair&#34;)" disabled`)
+	wantNotIn(t, body, `id="ptr-lookup-pull" class="peer-accent" onclick="pullTagPTR(this.form, &#34;golden_hair&#34;)" disabled`)
 
 	_, body = getBody(t, srv, base+"/ptr-lookup-preview?as=nope")
 	if !strings.Contains(body, "the Public Tag Repository does not know nope.") || strings.Contains(body, "ptr-lookup-pull") {
@@ -998,15 +1002,17 @@ func TestTagPtrLookupDialogAndPreview(t *testing.T) {
 
 	stub.graph = `{"results":{"blond_hair":{"known":true,"ideal":"blond_hair"}}}`
 	_, body = getBody(t, srv, base+"/ptr-lookup-preview?as=blond_hair")
-	if !strings.Contains(body, "here: alias of this tag.") || !strings.Contains(body, `pullTagPTRAs(&#34;blond_hair&#34;)" disabled`) {
+	if !strings.Contains(body, "here: alias of this tag.") || !strings.Contains(body, `pullTagPTR(this.form, &#34;blond_hair&#34;)" disabled`) {
 		t.Errorf("declared-spelling preview = %q", body)
 	}
 
 	stub.statusBody = `{"enabled":true,"state":"syncing","contrib":{"account":true,"banned":false}}`
 	srv.ml.Cache.Expire()
 	srv.monloaderStatusHandler(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monloader-status", nil))
-	if code, _ := getBody(t, srv, base+"/ptr-lookup-dialog"); code != http.StatusConflict {
-		t.Errorf("dialog under a syncing index = %d, want 409", code)
+	for _, path := range []string{"/ptr-lookup-dialog", "/ptr-pull-dialog"} {
+		if code, _ := getBody(t, srv, base+path); code != http.StatusConflict {
+			t.Errorf("%s under a syncing index = %d, want 409", path, code)
+		}
 	}
 }
 
@@ -1027,7 +1033,7 @@ func TestTagPtrLookupPreviewOffersTheMerge(t *testing.T) {
 		{"blonde_hair", false},
 	} {
 		_, body := getBody(t, srv, base+tc.spelling)
-		want := `onclick="pullTagPTRKeeping(&#34;` + tc.spelling + `&#34;)"`
+		want := `onclick="pullTagPTRKeeping(this.form, &#34;` + tc.spelling + `&#34;)"`
 		if !strings.Contains(body, want) {
 			t.Fatalf("%s: preview lacks the merge control:\n%s", tc.spelling, body)
 		}

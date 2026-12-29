@@ -843,8 +843,13 @@ body.reader-body {
   border-bottom: 1px solid var(--border);
 }
 .ptr-hunk .ptr-live { color: var(--fg); }
-.ptr-hunk-note { color: var(--fg-dim); font-size: 11px; font-style: italic; white-space: nowrap; }
+.ptr-hunk > span:first-child { white-space: nowrap; }
+.ptr-hunk-note { flex: 1; min-width: 0; color: var(--fg-dim); font-size: 11px; font-style: italic; overflow-wrap: anywhere; }
 .ptr-hunk-tools { margin-left: auto; white-space: nowrap; display: flex; align-items: baseline; gap: 4px; }
+@media (max-width: 600px) {
+  .ptr-hunk { flex-wrap: wrap; row-gap: 0; }
+  .ptr-hunk-note { order: 1; flex-basis: 100%; }
+}
 .ptr-row {
   position: relative;
   display: grid;

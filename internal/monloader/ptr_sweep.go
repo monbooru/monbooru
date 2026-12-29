@@ -17,7 +17,7 @@ import (
 
 // Both halves share the job slot the caller already holds.
 // The spelling is exact, a bare one meaning general, as the PTR writes it.
-func (l *Link) PTRMergeSweep(svc *tags.Service, id int64, spelling string) {
+func (l *Link) PTRMergeSweep(svc *tags.Service, id int64, spelling string, picks *PTRPicks) {
 	catID, bare, ok := svc.ParseForm(spelling)
 	if !ok {
 		l.jobs.Fail("not a tag name: " + spelling)
@@ -33,7 +33,7 @@ func (l *Link) PTRMergeSweep(svc *tags.Service, id int64, spelling string) {
 		l.jobs.Fail(err.Error())
 		return
 	}
-	l.PTRTagSweep(svc, []int64{target.ID}, "")
+	l.PTRTagSweep(svc, []int64{target.ID}, "", picks)
 }
 
 type ptrLookupCand struct {
@@ -179,8 +179,9 @@ func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []p
 }
 
 // Each id is swept at most once, which is what ends the follow-up rounds
-// over tags the fan-in created.
-func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string) {
+// over tags the fan-in created. Picks hold for the ids asked, nil taking
+// everything; a tag the fan-in creates brings all of its own.
+func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string, picks *PTRPicks) {
 	ctx := l.jobs.Context()
 	lookedUpAs := as
 
@@ -242,6 +243,9 @@ func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string) {
 					unknown++
 					retired += syncPTRStaleness(svc, c.id, nil, support[c.id])
 				} else {
+					if picks != nil && seed[c.id] {
+						info = picks.keep(svc, c.id, info)
+					}
 					a, i, d, al, r := applyPTRTagInfo(svc, c.id, info, support[c.id], fanOutParents, createdTags, seed[c.id])
 					aliases += a
 					implications += i

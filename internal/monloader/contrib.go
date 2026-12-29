@@ -312,13 +312,10 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		d.Local = append(d.Local, TagPairRow{Kind: loader.ContribParent, A: tagForm, B: tagname.Form(im.ImpliedCategoryName, im.ImpliedName), Rel: "implies"})
 		localImplied[tagname.Form(im.ImpliedCategoryName, im.ImpliedName)] = true
 	}
-	names := append([]string{tagForm}, aliasForms...)
-	names = names[:min(len(names), loader.MaxPTRTags)]
-	graph, err := l.PTRTagLookup(ctx, names)
+	known, info, ok, err := l.resolveTag(ctx, tagForm, aliasForms)
 	if err != nil {
 		return nil, err
 	}
-	known, info, ok := resolvePTRSpelling(graph, tagForm, aliasForms)
 	if ok && known != tagForm {
 		d.KnownAs = known
 	}
@@ -411,6 +408,16 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		d.PTROnly = append(d.PTROnly, *row)
 	}
 	return d, nil
+}
+
+func (l *Link) resolveTag(ctx context.Context, tagForm string, aliasForms []string) (string, loader.PTRTagInfo, bool, error) {
+	names := append([]string{tagForm}, aliasForms...)
+	graph, err := l.PTRTagLookup(ctx, names[:min(len(names), loader.MaxPTRTags)])
+	if err != nil {
+		return "", loader.PTRTagInfo{}, false, err
+	}
+	known, info, ok := resolvePTRSpelling(graph, tagForm, aliasForms)
+	return known, info, ok, nil
 }
 
 // Each preview is a monloader round trip and a hub tag has dozens, so a

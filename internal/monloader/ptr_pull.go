@@ -116,3 +116,38 @@ func (l *Link) PullPTR(ctx context.Context, cx *gallery.Gallery, id int64, sha s
 	})
 	return sum, err
 }
+
+// PTRPicks is what the operator left ticked of a tag's relations, by the
+// names the answer gave them.
+type PTRPicks struct{ Aliases, Implies, ImpliedBy []string }
+
+// Only what the pull would add can be unticked: a relation declared here
+// stays in the answer, which the staleness sync reads.
+func (p *PTRPicks) keep(svc *tags.Service, tagID int64, info loader.PTRTagInfo) loader.PTRTagInfo {
+	alias := func(name string) bool { return !svc.FormFree(name) || slices.Contains(p.Aliases, name) }
+	edge := func(picked []string, implied bool) func(string) bool {
+		return func(name string) bool {
+			return !slices.Contains(picked, name) && svc.WouldAddImplication(tagID, name, implied)
+		}
+	}
+	if !alias(info.Ideal) {
+		info.Ideal = ""
+	}
+	info.Aliases = slices.DeleteFunc(slices.Clone(info.Aliases), func(name string) bool { return !alias(name) })
+	info.Implications = slices.DeleteFunc(slices.Clone(info.Implications), edge(p.Implies, true))
+	info.ImpliedBy = slices.DeleteFunc(slices.Clone(info.ImpliedBy), edge(p.ImpliedBy, false))
+	return info
+}
+
+func (l *Link) TagPullPreview(ctx context.Context, tagSvc func() *tags.Service, id int64, tagForm string) (known string, groups []LookupGroup, err error) {
+	forms, err := ptrAliasForms(tagSvc(), []int64{id})
+	if err != nil {
+		return "", nil, err
+	}
+	known, info, ok, err := l.resolveTag(ctx, tagForm, forms[id])
+	if err != nil || !ok {
+		return "", nil, err
+	}
+	groups, err = LookupGroups(tagSvc, id, tagForm, known, info)
+	return known, groups, err
+}
