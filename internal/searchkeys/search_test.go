@@ -276,6 +276,27 @@ func TestExecute_AZeroExactCountSkipsThePage(t *testing.T) {
 	}
 }
 
+func TestUnknownWords(t *testing.T) {
+	database, _ := setupSearchDB(t)
+	mustExec(t, database.Write, `INSERT INTO tags (name, category_id) VALUES ('reimu', ?), ('nier:automata', ?)`, categoryID(t, database, "character"), categoryID(t, database, "general"))
+	mustExec(t, database.Write, `INSERT INTO tags (name, category_id, is_alias, canonical_tag_id) SELECT 'red_white', category_id, 1, id FROM tags WHERE name = 'reimu'`)
+	for query, want := range map[string][2][]string{
+		"reimu red_white character:reimu nier:automata": {},
+		"hakurei_remu reimu":                            {{"hakurei_remu"}},
+		"Hakurei Reimu":                                 {{"hakurei"}},
+		"( remu OR reimu ) remu":                        {{"remu"}},
+		"artist:reimu character:remu":                   {{"artist:reimu", "character:remu"}},
+		"widht:>100 remu favorite:maybe":                {{"remu"}, {"widht:>100", "favorite:maybe"}},
+		"-remu -widht:3 -( a OR b )":                    {},
+		"remu* *remu * widht: character: type:video":    {},
+	} {
+		names, keyed := search.UnknownWords(testSource(database), search.ApplyCeiling(search.Parse(query), "general"))
+		if !slices.Equal(names, want[0]) || !slices.Equal(keyed, want[1]) {
+			t.Errorf("%s: unknown = %q, %q, want %q", query, names, keyed, want)
+		}
+	}
+}
+
 func TestExecute_DisjointPopularTagsAnswerZero(t *testing.T) {
 	database, _ := setupSearchDB(t)
 	seedVisibleRows(t, database, 60000)

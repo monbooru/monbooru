@@ -850,6 +850,7 @@ tr.tag-implications-row > td { padding: 8px 12px 10px; background: var(--bg-surf
 .tag-implied-cell a { text-decoration: none; }
 .tag-implied-cell a:hover { text-decoration: underline; }
 .tag-row:hover { background: var(--bg-surface); }
+.no-results > div { min-width: 0; overflow-wrap: anywhere; }
 .empty-gallery-hint { font-size: 12px; }
 .cat-table { margin-bottom: 10px; }
 .tag-table tr { background: var(--bg); }

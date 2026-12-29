@@ -36,6 +36,7 @@ type galleryData struct {
 	BaseData
 	Query             string
 	SearchWarning     string
+	EmptyWhy          string
 	Sort              string
 	Order             string
 	ThumbnailFit      string
@@ -343,6 +344,9 @@ func (s *Library[C]) GalleryHandler(w http.ResponseWriter, r *http.Request) {
 		PluginSlot:        s.PluginSlots(r, plugins.Place{}, plugin.SlotBatchBar),
 		ActiveTagTerms:    computeActiveTagTerms(queryStr),
 		SearchTime:        took,
+	}
+	if len(result.Results) == 0 {
+		data.EmptyWhy = unknownWords(s.Source(), expr)
 	}
 	if s.O.GridExtra != nil {
 		data.GridExtra = s.O.GridExtra(r)
@@ -818,6 +822,18 @@ func SearchWarning(query string, expr search.Expr) string {
 		parts = append(parts, "Unknown filter value: "+strings.Join(unknown, ", "))
 	}
 	return strings.Join(parts, ". ")
+}
+
+func unknownWords(src search.Source, expr search.Expr) string {
+	names, keyed := search.UnknownWords(src, expr)
+	var parts []string
+	if len(names) > 0 {
+		parts = append(parts, "No tag named "+strings.Join(names, " or ")+".")
+	}
+	if len(keyed) > 0 {
+		parts = append(parts, "No tag or filter named "+strings.Join(keyed, " or ")+".")
+	}
+	return strings.Join(parts, " ")
 }
 
 func unknownFilterValues(expr search.Expr) []string {

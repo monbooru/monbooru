@@ -90,7 +90,7 @@
     {{else if eq $terms "inbox:true"}}Inbox zero. (－ω－) zzZ
     <p class="field-hint">New images land here. Press <kbd>Y</kbd> to sync now.</p>
     {{else if $terms}}No images found. (￣～￣;)
-    <p class="field-hint">Try fewer tags{{template "slot/empty_hint" $}}.</p>
+    <p class="field-hint">{{with $.EmptyWhy}}{{.}}{{else}}Try fewer tags{{template "slot/empty_hint" $}}.{{end}}</p>
     {{else}}No images found.
     <p class="field-hint empty-gallery-hint">
       <button type="button" class="btn-link-accent" onclick="document.getElementById('sync-form').requestSubmit()">[sync gallery]</button>

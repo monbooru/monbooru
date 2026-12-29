@@ -1394,6 +1394,49 @@ func (b *WhereBuilder) buildDefaultFilter(e FilterExpr) string {
 	return b.imageTagsPredicate(`it.tag_id IN (SELECT COALESCE(canonical_tag_id, id) FROM tags WHERE name = ?)`, false)
 }
 
+// UnknownWords names the words of expr no tag or alias answers, and apart
+// those whose key is no filter and no category either. A negated word is left
+// out: it empties no result.
+func UnknownWords(src Source, expr Expr) (names, keyed []string) {
+	add := func(words []string, word string, ids []int64, ok bool) []string {
+		if !ok || len(ids) > 0 || slices.Contains(words, word) {
+			return words
+		}
+		return append(words, word)
+	}
+	b := newWhereBuilder(src)
+	var walk func(Expr)
+	walk = func(expr Expr) {
+		switch e := expr.(type) {
+		case AndExpr:
+			walk(e.Left)
+			walk(e.Right)
+		case OrExpr:
+			walk(e.Left)
+			walk(e.Right)
+		case TagExpr:
+			if e.Tag != "" && e.Wildcard == "" {
+				ids, _, ok := resolveDriverCanonicals(src.DB, e)
+				names = add(names, e.Tag, ids, ok)
+			}
+		case FilterExpr:
+			if _, known := registeredKeys()[e.Key]; known || e.Val == "" {
+				return
+			}
+			word := e.Key + ":" + e.Val
+			if b.categoryExists(e.Key) {
+				ids, ok := b.resolveCategoryTagByName(e.Key, tags.NormalizeTagName(e.Val))
+				names = add(names, word, ids, ok)
+				return
+			}
+			ids, _, ok := resolveDriverCanonicals(src.DB, TagExpr{Tag: tags.NormalizeTagName(word)})
+			keyed = add(keyed, word, ids, ok)
+		}
+	}
+	walk(expr)
+	return names, keyed
+}
+
 var dateFilterRe = regexp.MustCompile(`^\d{4}(-\d{2}(-\d{2}(T\d{2}(:\d{2}(:\d{2})?)?)?)?)?$`)
 
 // In time.Local, the zone every rendered timestamp uses, so a date means
