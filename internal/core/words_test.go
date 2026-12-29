@@ -69,10 +69,10 @@ var pictureWordsKept = map[string][]string{
 
 var pictureWordsInTests = []string{
 	"imports_test.go", "words_test.go",
-	"db/db_test.go", "db/events_since_test.go", "db/events_test.go", "db/placeholders_test.go", "db/wiring_test.go",
-	"search/cache_test.go", "search/counts_test.go", "search/search_test.go", "search/tagwalk_test.go", "search/wiring_test.go",
+	"db/db_test.go", "db/events_since_test.go", "db/events_test.go", "db/placeholders_test.go",
+	"search/cache_test.go", "search/counts_test.go", "search/search_test.go", "search/tagwalk_test.go",
 	"tags/changes_test.go", "tags/forms_test.go", "tags/image_tag_sources_test.go", "tags/reject_test.go",
-	"tags/service_test.go", "tags/strip_test.go", "tags/sync_test.go", "tags/wiring_test.go",
+	"tags/service_test.go", "tags/strip_test.go", "tags/sync_test.go",
 	"plugins/check_test.go", "plugins/effective_names_test.go", "plugins/effective_test.go", "plugins/env_test.go", "plugins/identity_test.go", "plugins/main_test.go", "plugins/slot_test.go",
 	"web/handlers_collection_generate_test.go", "web/handlers_gallery_test.go", "web/handlers_nametmpl_test.go",
 	"textapp/pages/pages_test.go",

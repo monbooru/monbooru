@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -260,16 +262,16 @@ func postJSON[T any](l *Link, ctx context.Context, path string, payload any) (*T
 	return &out, nil
 }
 
-// The caller keeps a call's names under monloader's request limit.
 func (l *Link) PTRTagLookup(ctx context.Context, names []string) (map[string]loader.PTRTagInfo, error) {
-	out, err := postJSON[loader.PTRTagsResponse](l, ctx, "/api/v1/ptr/tags", loader.PTRTagsRequest{Tags: names})
-	if err != nil {
-		return nil, err
+	graph := map[string]loader.PTRTagInfo{}
+	for part := range slices.Chunk(names, loader.MaxPTRTags) {
+		out, err := postJSON[loader.PTRTagsResponse](l, ctx, "/api/v1/ptr/tags", loader.PTRTagsRequest{Tags: part})
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(graph, out.Results)
 	}
-	if out.Results == nil {
-		return map[string]loader.PTRTagInfo{}, nil
-	}
-	return out.Results, nil
+	return graph, nil
 }
 
 func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int) (clusters []loader.PTRCluster, truncated bool, err error) {

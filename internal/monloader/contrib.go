@@ -2,7 +2,6 @@ package monloader
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -67,13 +66,9 @@ func (l *Link) ptrSubmitSpellings(ctx context.Context, storage []string, byTag m
 	if len(names) == 0 {
 		return storage, nil
 	}
-	graph := map[string]loader.PTRTagInfo{}
-	for start := 0; start < len(names); start += loader.MaxPTRTags {
-		part, err := l.PTRTagLookup(ctx, names[start:min(start+loader.MaxPTRTags, len(names))])
-		if err != nil {
-			return storage, nil
-		}
-		maps.Copy(graph, part)
+	graph, err := l.PTRTagLookup(ctx, names)
+	if err != nil {
+		return storage, nil
 	}
 	sent := make([]string, len(storage))
 	taken := make(map[string]bool, len(storage))
@@ -167,20 +162,14 @@ func (l *Link) PTRUnattributed(rctx context.Context, tagSvc func() *tags.Service
 func (l *Link) ownPTRIdeals(rctx context.Context, names []string) []string {
 	ctx, cancel := context.WithTimeout(rctx, 8*time.Second)
 	defer cancel()
-	var kept []string
-	for start := 0; start < len(names); start += loader.MaxPTRTags {
-		part := names[start:min(start+loader.MaxPTRTags, len(names))]
-		graph, err := l.PTRTagLookup(ctx, part)
-		if err != nil {
-			return names
-		}
-		for _, name := range part {
-			if ideal := graph[name].Ideal; ideal == "" || ideal == name {
-				kept = append(kept, name)
-			}
-		}
+	graph, err := l.PTRTagLookup(ctx, names)
+	if err != nil {
+		return names
 	}
-	return kept
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+		ideal := graph[name].Ideal
+		return ideal != "" && ideal != name
+	})
 }
 
 func isPTRSource(src tags.TagSource) bool { return strings.EqualFold(src.Source, loader.SourcePTR) }

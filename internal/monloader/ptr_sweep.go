@@ -157,13 +157,11 @@ func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []p
 	for _, id := range retry {
 		all = append(all, forms[id]...)
 	}
-	for start := 0; start < len(all); start += loader.MaxPTRTags {
-		part, err := l.PTRTagLookup(ctx, all[start:min(start+loader.MaxPTRTags, len(all))])
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(graph, part)
+	aliases, err := l.PTRTagLookup(ctx, all)
+	if err != nil {
+		return nil, err
 	}
+	maps.Copy(graph, aliases)
 	for _, c := range chunk {
 		if _, done := out[c.id]; done {
 			continue
@@ -506,17 +504,14 @@ func (l *Link) ptrImpliedBySupport(ctx context.Context, svc *tags.Service, chunk
 			}
 		}
 	}
-	targets := slices.Sorted(maps.Keys(byTarget))
-	for start := 0; start < len(targets); start += loader.MaxPTRTags {
-		graph, err := l.PTRTagLookup(ctx, targets[start:min(start+loader.MaxPTRTags, len(targets))])
-		if err != nil {
-			return nil, err
-		}
-		for form, info := range graph {
-			for _, e := range byTarget[form] {
-				if slices.Contains(info.ImpliedBy, e.childForm) {
-					mark(e.child, e.target)
-				}
+	graph, err := l.PTRTagLookup(ctx, slices.Sorted(maps.Keys(byTarget)))
+	if err != nil {
+		return nil, err
+	}
+	for form, info := range graph {
+		for _, e := range byTarget[form] {
+			if slices.Contains(info.ImpliedBy, e.childForm) {
+				mark(e.child, e.target)
 			}
 		}
 	}

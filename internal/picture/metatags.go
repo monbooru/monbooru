@@ -216,16 +216,10 @@ func applyMetaTags(database *db.DB, tagSvc *tags.Service, metaCatID int64, thumb
 // Every claim this package writes has a ledger row, so the ledger alone
 // is the whole claim.
 func heldMetaTags(database *db.DB, imageID int64) (map[int64]bool, error) {
-	ids, err := db.QueryIDs(database.Read,
+	out := map[int64]bool{}
+	err := db.QueryIDsFunc(database.Read, func(id int64) bool { out[id] = true; return true },
 		`SELECT tag_id FROM image_tag_sources WHERE image_id = ? AND source = ?`, imageID, tags.AppSource())
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[int64]bool, len(ids))
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, nil
+	return out, err
 }
 
 // SilentVideos is the ids among ids that monbooru tagged video and not

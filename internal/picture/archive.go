@@ -61,21 +61,9 @@ func OpenManga(path string) (*Manga, error) {
 	pages := make([]MangaPage, 0, len(zr.File))
 	for _, f := range zr.File {
 		name := f.Name
-		if strings.HasSuffix(name, "/") {
-			continue
-		}
-		if strings.HasPrefix(name, "__MACOSX/") {
-			continue
-		}
-		base := strings.ToLower(filepath.Base(name))
-		if _, skip := pageSkipBasenames[base]; skip {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(name))
-		if _, ok := pageImageExts[ext]; !ok {
-			continue
-		}
-		if f.UncompressedSize64 == 0 {
+		_, skip := pageSkipBasenames[strings.ToLower(filepath.Base(name))]
+		_, isImage := pageImageExts[strings.ToLower(filepath.Ext(name))]
+		if skip || !isImage || f.UncompressedSize64 == 0 || strings.HasSuffix(name, "/") || strings.HasPrefix(name, "__MACOSX/") {
 			continue
 		}
 		pages = append(pages, MangaPage{Path: name, OriginalName: filepath.Base(name), file: f})

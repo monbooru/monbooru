@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/monbooru/monbooru/internal/core/db"
@@ -68,29 +69,11 @@ func (l *Link) BatchLookup(ctx context.Context, cx *gallery.Gallery, opts BatchL
 			).Scan(&canonPath, &sha, &storedMD5); err != nil {
 				continue
 			}
+			queued := 1
 			var err error
-			switch opts.Mode {
-			case "refresh":
-				queued, qErr := l.enqueueSourceFetches(ctx, cx, id, sha)
-				if qErr != nil {
-					if authRefused(qErr) {
-						refused++
-						continue
-					}
-					if link.IsStatusError(qErr) {
-						skipped++
-						continue
-					}
-					stop(qErr)
-					return
-				}
-				if queued == 0 {
-					skipped++
-				} else {
-					enqueued += queued
-				}
-				continue
-			default:
+			if opts.Mode == "refresh" {
+				queued, err = l.enqueueSourceFetches(ctx, cx, id, sha)
+			} else {
 				md5, hashErr := LookupMD5(ctx, cx, id, storedMD5)
 				if hashErr != nil {
 					skipped++
@@ -98,19 +81,17 @@ func (l *Link) BatchLookup(ctx context.Context, cx *gallery.Gallery, opts BatchL
 				}
 				err = l.EnqueueLookup(ctx, cx, id, loader.LookupBooru, md5, sha, true, false)
 			}
-			if err != nil {
-				if authRefused(err) {
-					refused++
-					continue
-				}
-				if link.IsStatusError(err) {
-					skipped++
-					continue
-				}
+			switch {
+			case authRefused(err):
+				refused++
+			case link.IsStatusError(err) || err == nil && queued == 0:
+				skipped++
+			case err != nil:
 				stop(err)
 				return
+			default:
+				enqueued += queued
 			}
-			enqueued++
 		}
 	}
 	if opts.Mode == "refresh" {
@@ -147,8 +128,7 @@ func authRefused(err error) bool {
 
 func unsourcedOnly(cx *gallery.Gallery, ids []int64) []int64 {
 	var out []int64
-	for start := 0; start < len(ids); start += 500 {
-		chunk := ids[start:min(start+500, len(ids))]
+	for chunk := range slices.Chunk(ids, 500) {
 		placeholders, args := db.InPlaceholders(chunk)
 		found, err := db.QueryIDs(cx.DB.Read,
 			`SELECT i.id FROM images i WHERE i.id IN (`+placeholders+`) AND NOT `+lookup.SourcedClause,

@@ -79,13 +79,7 @@ const (
 )
 
 func ClampTagPairThreshold(v float64) float64 {
-	switch {
-	case v < MinTagPairThreshold:
-		return MinTagPairThreshold
-	case v > 1:
-		return 1
-	}
-	return v
+	return min(max(v, MinTagPairThreshold), 1)
 }
 
 type RelationsConfig struct {

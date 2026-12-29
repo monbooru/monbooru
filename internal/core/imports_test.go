@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -33,7 +34,12 @@ var folderAllowed = map[string][]string{
 	"textapp": {kit + "/app/shell", kit + "/app/link", kit + "/app/config", kit + "/apitoken", kit + "/theme"},
 }
 
-var wiredToMonbooru = []string{"db", "search", "tags", "plugins"}
+var wiredToMonbooru = map[string]string{
+	"db":      module + "/internal/wiring/wired",
+	"search":  module + "/internal/wiring/wired",
+	"tags":    module + "/internal/wiring/wired",
+	"plugins": module + "/internal/wiring",
+}
 
 func TestCoreImportsNothingOfMonbooru(t *testing.T) {
 	err := filepath.WalkDir(".", func(p string, d fs.DirEntry, err error) error {
@@ -72,7 +78,7 @@ func refused(dir, imp string, test bool) string {
 	case imp == core || strings.HasPrefix(imp, core+"/"):
 		return ""
 	case imp == module || strings.HasPrefix(imp, module+"/"):
-		if test && imp == module+"/internal/wiring" && slices.Contains(wiredToMonbooru, dir) {
+		if test && imp == wiredToMonbooru[dir] {
 			return ""
 		}
 		return "the core imports nothing of monbooru outside internal/core"
@@ -105,6 +111,9 @@ func TestOnlyTheLibraryWiresTheCoreParts(t *testing.T) {
 			b, err := os.ReadFile(p)
 			if err != nil {
 				return err
+			}
+			if !strings.HasSuffix(p, "_test.go") && bytes.Contains(b, []byte(`/wired"`)) {
+				t.Errorf("%s imports a wired package: only a test does", filepath.ToSlash(p))
 			}
 			for _, m := range partWire.FindAllStringSubmatch(string(b), -1) {
 				if m[1] == "keys" && strings.HasSuffix(dir, "/core/search") {
