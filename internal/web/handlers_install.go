@@ -74,7 +74,7 @@ func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 }
 
 func installsOff(w http.ResponseWriter) {
-	httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "installs are off on monloader's row in Settings > Plugins")
+	httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "installs are off on monloader's row in Settings > Plugins and themes")
 }
 
 func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {

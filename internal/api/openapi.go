@@ -1514,7 +1514,7 @@ func buildSpec(baseURL string) map[string]any {
 				"get": op("Read what monloader may install here", "installState",
 					nil,
 					map[string]any{
-						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, signed and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
+						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins and themes; otherwise allowed, version, platform, themes, plugins, signed and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
 						"403": resp("Any token but monloader's paired one: install_not_allowed", "#/components/schemas/Error"),
 					}),
 			},
@@ -1555,7 +1555,7 @@ func buildSpec(baseURL string) map[string]any {
 				"post": op("Remove an installed plugin", "removePlugin",
 					[]map[string]any{pathParam("name", "The plugin's folder name")},
 					map[string]any{
-						"204": map[string]any{"description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go. The code folder alone goes: the tags, data and settings of a contract 2 plugin stay until Remove on its row in Settings -> Plugins"},
+						"204": map[string]any{"description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go. The code folder alone goes: the tags, data and settings of a contract 2 plugin stay until Remove on its row in Settings -> Plugins and themes"},
 						"404": resp("No such plugin folder", "#/components/schemas/Error"),
 						"409": resp("running: stop it first", "#/components/schemas/Error"),
 					}),
@@ -1564,7 +1564,7 @@ func buildSpec(baseURL string) map[string]any {
 				"post": op("Stop an installed plugin", "stopPlugin",
 					[]map[string]any{pathParam("name", "The plugin's folder name")},
 					map[string]any{
-						"204": map[string]any{"description": "The plugin is off, as Disable on its row in Settings -> Plugins turns it off: it is stopped, and not started again at the next start of monbooru, until Enable there"},
+						"204": map[string]any{"description": "The plugin is off, as Disable on its row in Settings -> Plugins and themes turns it off: it is stopped, and not started again at the next start of monbooru, until Enable there"},
 						"404": resp("not_installed: no such plugin folder", "#/components/schemas/Error"),
 					}),
 			},

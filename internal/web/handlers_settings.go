@@ -137,7 +137,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request) {
 		Settings: s.SettingsPage(r,
 			shell.Section{ID: "general", Title: "General", Template: "settings/general"},
 			shell.Section{ID: "galleries", Title: "Galleries", Template: "settings/galleries"},
-			shell.Section{ID: "plugins", Title: "Plugins", CountID: "settings-pair-count", Count: len(panel.Requests.Rows), Template: "settings/plugins"},
+			shell.Section{ID: "plugins", Title: "Plugins and themes", CountID: "settings-pair-count", Count: len(panel.Requests.Rows), Template: "settings/plugins"},
 			shell.Section{ID: "workers", Title: "Workers", CountID: "settings-worker-count", Count: len(workers.Pending), Template: "settings/workers"},
 			shell.Section{ID: "tagger", Title: "Models", Template: "settings/tagger"},
 			shell.Section{ID: "relations", Title: "Relations", Template: "settings/relations"},
