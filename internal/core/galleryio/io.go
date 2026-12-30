@@ -334,6 +334,8 @@ type imagePathRow struct {
 	IsCanonical int    `json:"is_canonical"`
 	MtimeUnix   int64  `json:"mtime_unix,omitempty"`
 	MtimeNsec   int64  `json:"mtime_nsec,omitempty"`
+	CreatedUnix int64  `json:"created_unix,omitempty"`
+	CreatedNsec int64  `json:"created_nsec,omitempty"`
 }
 
 type imageTagRow struct {
@@ -583,9 +585,9 @@ var ExportTables = []Section{
 		Fields: func(r *imageCollectionRow) []any { return []any{&r.ImageID, &r.Name, &r.Position} }},
 	Table[findRelationsRow]{Name: "collection_find_relations", Label: "collection_find_relations", Cols: `name`, Order: `name`, OrIgnore: true,
 		Fields: func(r *findRelationsRow) []any { return []any{&r.Name} }},
-	Table[imagePathRow]{Name: "image_paths", Label: "image_path", Cols: `id, image_id, path, is_canonical, mtime_unix, mtime_nsec`, Scope: "image_id", Order: `id`,
+	Table[imagePathRow]{Name: "image_paths", Label: "image_path", Cols: `id, image_id, path, is_canonical, mtime_unix, mtime_nsec, created_unix, created_nsec`, Scope: "image_id", Order: `id`,
 		Fields: func(r *imagePathRow) []any {
-			return []any{&r.ID, &r.ImageID, &r.Path, &r.IsCanonical, &r.MtimeUnix, &r.MtimeNsec}
+			return []any{&r.ID, &r.ImageID, &r.Path, &r.IsCanonical, &r.MtimeUnix, &r.MtimeNsec, &r.CreatedUnix, &r.CreatedNsec}
 		}},
 	Table[imageTagRow]{Name: "image_tags", Label: "image_tag", Cols: `image_id, tag_id, is_auto, is_implied, confidence, tagger_name, created_at, stale`, Scope: "image_id",
 		Fields: func(r *imageTagRow) []any {

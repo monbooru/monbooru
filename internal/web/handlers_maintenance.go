@@ -98,6 +98,9 @@ func rebuildThumbs(ctx context.Context, cx *gallery.Gallery, progress func(proce
 			if _, err := galleryext.RecomputePhash(ctx, cx, img.ID); err != nil {
 				logx.Debugf("rebuild phash %d: %v", img.ID, err)
 			}
+			if _, err := picture.RecomputeAndStoreColor(ctx, cx.DB, img.ID, cx.ThumbnailsPath); err != nil {
+				logx.Debugf("rebuild color %d: %v", img.ID, err)
+			}
 		}
 		// An AVIF or JPEG XL decodes to answer, so it is probed only
 		// when its size is missing.
@@ -185,6 +188,9 @@ func (s *Server) turnUpgradedThumbs() {
 				}
 				if _, err := galleryext.RecomputePhash(ctx, cx, img.ID); err != nil {
 					logx.Debugf("turn phash %d: %v", img.ID, err)
+				}
+				if _, err := picture.RecomputeAndStoreColor(ctx, cx.DB, img.ID, cx.ThumbnailsPath); err != nil {
+					logx.Debugf("turn color %d: %v", img.ID, err)
 				}
 				if o >= 5 {
 					if w, h, ok := picture.DisplayDimensions(img.Path, img.FileType); ok {

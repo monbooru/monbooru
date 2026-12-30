@@ -91,6 +91,7 @@ func ingestWithHash(h Handle, path, hash, sum, origin string) (*item.Image, inge
 			return nil, ingestCreated, fmt.Errorf("stat file: %w", statErr)
 		}
 		mtime, mtimeNano := fi.ModTime().Unix(), fi.ModTime().UnixNano()
+		created, createdNano, _ := BirthTime(path)
 
 		if img.IsMissing {
 			newFolder := FolderPath(galleryPath, path)
@@ -136,8 +137,8 @@ func ingestWithHash(h Handle, path, hash, sum, origin string) (*item.Image, inge
 		}
 
 		_, aliasErr := database.Write.Exec(
-			`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 0, ?, ?)`,
-			existingID, path, mtime, mtimeNano,
+			`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec, created_unix, created_nsec) VALUES (?, ?, 0, ?, ?, ?, ?)`,
+			existingID, path, mtime, mtimeNano, created, createdNano,
 		)
 		if aliasErr != nil {
 			logx.Warnf("ingest alias: %v", aliasErr)
@@ -160,6 +161,7 @@ func ingestWithHash(h Handle, path, hash, sum, origin string) (*item.Image, inge
 	if err != nil {
 		return nil, ingestCreated, fmt.Errorf("stat file: %w", err)
 	}
+	created, createdNano, _ := BirthTime(path)
 
 	folderPath := FolderPath(galleryPath, path)
 
@@ -193,8 +195,8 @@ func ingestWithHash(h Handle, path, hash, sum, origin string) (*item.Image, inge
 				return fmt.Errorf("race: fetch existing sha: %w", err)
 			}
 			if _, err := tx.Exec(
-				`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 0, ?, ?)`,
-				racedID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(),
+				`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec, created_unix, created_nsec) VALUES (?, ?, 0, ?, ?, ?, ?)`,
+				racedID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(), created, createdNano,
 			); err != nil {
 				return fmt.Errorf("race: insert alias path: %w", err)
 			}
@@ -205,8 +207,8 @@ func ingestWithHash(h Handle, path, hash, sum, origin string) (*item.Image, inge
 		}
 
 		if _, err := tx.Exec(
-			`INSERT INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 1, ?, ?)`,
-			imgID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(),
+			`INSERT INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec, created_unix, created_nsec) VALUES (?, ?, 1, ?, ?, ?, ?)`,
+			imgID, path, fi.ModTime().Unix(), fi.ModTime().UnixNano(), created, createdNano,
 		); err != nil {
 			return fmt.Errorf("inserting image_path: %w", err)
 		}

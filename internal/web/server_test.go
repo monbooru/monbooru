@@ -640,7 +640,7 @@ func TestGalleryHTMXPartialReturnsGrid(t *testing.T) {
 func TestGalleryPageAndFragmentBothVaryOnHXTarget(t *testing.T) {
 	srv := newTestServer(t)
 	for _, target := range []string{"", "gallery-grid"} {
-		req := httptest.NewRequest("GET", "/?q=test&sort=newest", nil)
+		req := httptest.NewRequest("GET", "/?q=test", nil)
 		if target != "" {
 			req.Header.Set("HX-Request", "true")
 			req.Header.Set("HX-Target", target)
@@ -688,7 +688,7 @@ func TestGalleryFragmentMidSyncCountsWhatTheGridShows(t *testing.T) {
 func TestGallerySearchParamsPreserved(t *testing.T) {
 	srv := newTestServer(t)
 
-	w := do(srv, "GET", "/?q=mycategory+sort:newest:asc&page=1")
+	w := do(srv, "GET", "/?q=mycategory&sort=newest&order=asc&page=1")
 
 	wantCode(t, w, http.StatusOK)
 	body := w.Body.String()

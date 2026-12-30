@@ -47,9 +47,12 @@ func Bootstrap(db *DB) error {
 	b.Exec("create idx_images_basename_lower_visible", `CREATE INDEX IF NOT EXISTS idx_images_basename_lower_visible ON images(basename_lower) WHERE is_missing = 0 AND basename_lower != ''`)
 	b.EnsureColumn("image_paths", "basename_lower",
 		`ALTER TABLE image_paths ADD COLUMN basename_lower TEXT GENERATED ALWAYS AS (lower(basename(path))) VIRTUAL`)
+	b.EnsureColumn("image_paths", "created_unix", `ALTER TABLE image_paths ADD COLUMN created_unix INTEGER NOT NULL DEFAULT 0`)
+	b.EnsureColumn("image_paths", "created_nsec", `ALTER TABLE image_paths ADD COLUMN created_nsec INTEGER NOT NULL DEFAULT 0`)
 	b.EnsureColumn("images", "series", `ALTER TABLE images ADD COLUMN series TEXT NOT NULL DEFAULT ''`)
 	// NULL = no position; sorts after the numbered members.
 	b.EnsureColumn("images", "series_order", `ALTER TABLE images ADD COLUMN series_order INTEGER`)
+	b.EnsureColumn("images", "color_bucket", `ALTER TABLE images ADD COLUMN color_bucket INTEGER`)
 	b.Exec("create idx_images_series", `CREATE INDEX IF NOT EXISTS idx_images_series ON images(series) WHERE series != ''`)
 	b.Exec("create idx_images_series_nocase", `CREATE INDEX IF NOT EXISTS idx_images_series_nocase ON images(series COLLATE NOCASE)`)
 	// folder: compares NOCASE, which the BINARY idx_images_folder_visible

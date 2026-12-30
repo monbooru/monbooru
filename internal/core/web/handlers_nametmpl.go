@@ -280,7 +280,7 @@ func (s *Library[C]) searchPreviewTotal(r *http.Request) int {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
 	sortStr, orderStr := search.ResolveSort(queryStr, q.Get("sort"), q.Get("order"))
-	sortStr = cmp.Or(sortStr, "newest")
+	sortStr = cmp.Or(sortStr, search.DefaultSort)
 	sq := viewQuery(search.Parse(queryStr), queryStr, sortStr, cmp.Or(orderStr, search.DefaultOrder(sortStr)), s.ResolveCeiling(r, s.Active()))
 	sq.RandomSeed, _ = strconv.ParseInt(q.Get("seed"), 10, 64)
 	n, err := search.Count(r.Context(), s.Source(), sq)

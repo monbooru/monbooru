@@ -177,7 +177,7 @@ var Expansions = map[string][]string{
 	"id":         {">=", "<=", ">", "<", "=", ".."},
 	"via":        {"ingest", "upload", "extract", "generate"},
 	"relation":   {"duplicate", "original", "alternate", "version", "derivative", "source", "collection", "any", "none"},
-	"sort":       {"newest", "filesize", "order", "random", "similarity", "id"},
+	"sort":       {"created", "newest", "modified", "filesize", "resolution", "width", "height", "color", "filename", "tagcount", "order", "random", "similarity", "id"},
 }
 
 // ordinalKeys take a comparison or a lo..hi range, so their Expansions
@@ -320,8 +320,16 @@ var ExpansionDescriptions = map[string]map[string]string{
 		"user": "added by hand",
 	},
 	"sort": {
+		"created":    "file creation time, newest first (:asc for oldest; unknown files last)",
 		"newest":     "date added, newest first (:asc for oldest)",
+		"modified":   "file modification time, newest first (:asc for oldest; unknown files last)",
 		"filesize":   "largest first (:asc for smallest)",
+		"resolution": "largest pixel count first (:asc for smallest; unknown sizes last)",
+		"width":      "widest first (:asc for narrowest; unknown widths last)",
+		"height":     "tallest first (:asc for shortest; unknown heights last)",
+		"color":      "dominant thumbnail colour, red to pink (:desc reverses the colours; neutral and unknown last)",
+		"filename":   "name A to Z, ignoring case and folders (:desc for Z to A)",
+		"tagcount":   "most tags first (:asc for fewest)",
 		"order":      "collection order (:desc for last to first)",
 		"random":     "shuffled",
 		"similarity": "closest first, with similar:",

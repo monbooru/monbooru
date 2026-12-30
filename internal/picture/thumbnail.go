@@ -702,5 +702,8 @@ func regenerateDerived(database *db.DB, thumbnailsPath, path string, imageID int
 		logx.Warnf("%s: phash for %q: %v", logCtx, path, err)
 		return nil
 	}
+	if _, err := RecomputeAndStoreColor(context.Background(), database, imageID, thumbnailsPath); err != nil {
+		logx.Warnf("%s: color for %q: %v", logCtx, path, err)
+	}
 	return &h
 }

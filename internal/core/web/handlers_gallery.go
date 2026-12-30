@@ -92,32 +92,16 @@ func viewSort(query string, expr search.Expr, sort, order string) (string, strin
 	if sort == "" && search.HasSimilarTerm(expr) {
 		sort = "similarity"
 	}
-	// The executor falls back to newest too; this keeps the Sort select honest.
+	// A similarity sort without a similar: term would otherwise fall through
+	// to the executor's newest fallback.
 	if sort == "similarity" && !search.HasSimilarTerm(expr) {
-		sort = "newest"
+		sort = search.DefaultSort
 	}
 	if sort == "" && order == "" && collectionFilterActive(expr) {
 		sort, order = "order", "asc"
 	}
-	sort = cmp.Or(sort, "newest")
+	sort = cmp.Or(sort, search.DefaultSort)
 	return sort, cmp.Or(order, search.DefaultOrder(sort))
-}
-
-// withSort is query with the sort as a term, or query as it is when it
-// already sorts that way or would not read the term back.
-func withSort(query string, expr search.Expr, sort, order string) string {
-	if s, o := viewSort(query, expr, "", ""); s == sort && o == order {
-		return query
-	}
-	term := "sort:" + sort
-	if order != search.DefaultOrder(sort) {
-		term += ":" + order
-	}
-	out := strings.TrimSpace(query + " " + term)
-	if s, o := search.ResolveSort(out, "", ""); s != sort || o != order {
-		return query
-	}
-	return out
 }
 
 func (s *Library[C]) GalleryHandler(w http.ResponseWriter, r *http.Request) {
@@ -125,15 +109,26 @@ func (s *Library[C]) GalleryHandler(w http.ResponseWriter, r *http.Request) {
 	// would otherwise be served the cached fragment as the page.
 	w.Header().Add("Vary", "HX-Target")
 	q := r.URL.Query()
-	queryStr := q.Get("q")
-	expr := search.Parse(queryStr)
-	sortStr, orderStr := viewSort(queryStr, expr, q.Get("sort"), q.Get("order"))
-	if moved := withSort(queryStr, expr, sortStr, orderStr); moved != queryStr && !shell.IsHTMXRequest(r) {
-		q.Set("q", moved)
-		q.Del("sort")
-		q.Del("order")
-		http.Redirect(w, r, "/?"+q.Encode(), http.StatusSeeOther)
-		return
+	rawQuery := q.Get("q")
+	expr := search.Parse(rawQuery)
+	sortStr, orderStr := viewSort(rawQuery, expr, q.Get("sort"), q.Get("order"))
+	queryStr := search.WithoutSort(rawQuery)
+	if queryStr != rawQuery {
+		if !shell.IsHTMXRequest(r) {
+			if queryStr == "" {
+				q.Del("q")
+			} else {
+				q.Set("q", queryStr)
+			}
+			setSortParams(q, sortStr, orderStr)
+			target := "/"
+			if encoded := q.Encode(); encoded != "" {
+				target += "?" + encoded
+			}
+			http.Redirect(w, r, target, http.StatusSeeOther)
+			return
+		}
+		expr = search.Parse(queryStr)
 	}
 	pageStr := q.Get("page")
 	page := 1
@@ -375,7 +370,7 @@ func (s *Library[C]) GalleryHandler(w http.ResponseWriter, r *http.Request) {
 		data.PagerMoreNext = next == "more"
 	}
 	if inboxClustersActive(sortStr, orderStr, expr) {
-		data.InboxClusterAtIdx = ComputeInboxClusters(result.Results, queryStr, page > 1 || data.PagerMorePrev, page < totalPages || result.TotalUnknown || data.PagerMoreNext)
+		data.InboxClusterAtIdx = ComputeInboxClusters(result.Results, queryStr, sortStr, orderStr, page > 1 || data.PagerMorePrev, page < totalPages || result.TotalUnknown || data.PagerMoreNext)
 	}
 	if result.TotalUnknown || hiddenLater {
 		data.CountURL = buildCountURL(queryStr, sortStr, orderStr, page, randomSeed, result.TotalUnknown, first, last, data.PagerMorePrev, next, took)
@@ -439,13 +434,26 @@ func buildCountURL(q, sort, order string, page int, seed int64, count bool, firs
 	return "/internal/search/count?" + v.Encode()
 }
 
+func setSortParams(q url.Values, sort, order string) {
+	if sort == search.DefaultSort {
+		q.Del("sort")
+	} else {
+		q.Set("sort", sort)
+	}
+	if order == search.DefaultOrder(sort) {
+		q.Del("order")
+	} else {
+		q.Set("order", order)
+	}
+}
+
 // galleryCount fills in what the gallery render left out: a total its page
 // could not tell, and the images the rating ceiling hides from the search.
 func (s *Library[C]) GalleryCount(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	queryStr := q.Get("q")
 	sortStr, orderStr := search.ResolveSort(queryStr, q.Get("sort"), q.Get("order"))
-	data := galleryData{Query: queryStr, Sort: cmp.Or(sortStr, "newest"), Page: 1}
+	data := galleryData{Query: queryStr, Sort: cmp.Or(sortStr, search.DefaultSort), Page: 1}
 	data.Order = cmp.Or(orderStr, search.DefaultOrder(data.Sort))
 	if p, err := strconv.Atoi(q.Get("page")); err == nil && p > 0 {
 		data.Page = p
@@ -860,7 +868,7 @@ func inboxClustersActive(sort, order string, expr search.Expr) bool {
 	return inboxFilterActive(expr)
 }
 
-func ComputeInboxClusters(images []item.Image, queryStr string, moreAbove, moreBelow bool) []*inboxCluster {
+func ComputeInboxClusters(images []item.Image, queryStr, sort, order string, moreAbove, moreBelow bool) []*inboxCluster {
 	if len(images) == 0 {
 		return nil
 	}
@@ -882,7 +890,7 @@ func ComputeInboxClusters(images []item.Image, queryStr string, moreAbove, moreB
 		}
 		if closeCluster {
 			spills := (start == 0 && moreAbove) || (i == len(images) && moreBelow)
-			markers[start] = buildInboxCluster(images[start:i], queryStr, !spills)
+			markers[start] = buildInboxCluster(images[start:i], queryStr, sort, order, !spills)
 			if flagged {
 				markers[start].RangeLink, markers[start].RangeQuery = "", ""
 			}
@@ -894,7 +902,7 @@ func ComputeInboxClusters(images []item.Image, queryStr string, moreAbove, moreB
 
 func sameBatch(a, b *int64) bool { return a != nil && b != nil && *a == *b }
 
-func buildInboxCluster(rows []item.Image, queryStr string, whole bool) *inboxCluster {
+func buildInboxCluster(rows []item.Image, queryStr, sort, order string, whole bool) *inboxCluster {
 	// Local time: the date: filter reads its bounds in the local zone.
 	newest := rows[0].IngestedAt.In(time.Local)
 	oldest := rows[len(rows)-1].IngestedAt.In(time.Local)
@@ -916,7 +924,7 @@ func buildInboxCluster(rows []item.Image, queryStr string, whole bool) *inboxClu
 		Count:      len(rows),
 		DateLabel:  dateLabel,
 		RangeLabel: rangeLabel,
-		RangeLink:  "/?" + url.Values{"q": []string{clusterQ}}.Encode(),
+		RangeLink:  "/?" + url.Values{"q": []string{clusterQ}, "sort": []string{sort}, "order": []string{order}}.Encode(),
 		RangeQuery: clusterQ,
 		Whole:      whole,
 	}

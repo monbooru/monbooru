@@ -1357,7 +1357,7 @@ func searchAfter(w http.ResponseWriter, g *gallery.Gallery, sq *search.Query, af
 		return false
 	}
 	if !search.CursorPaging(*sq) {
-		httpx.WriteError(w, http.StatusBadRequest, plugin.CodeBadCursor, "after takes an image id, under the sorts newest, filesize and, outside a collection, order")
+		httpx.WriteError(w, http.StatusBadRequest, plugin.CodeBadCursor, "after takes an image id, under the sorts newest, filesize, created, modified, resolution, width, height, color, filename, tagcount and, outside a collection, order")
 		return false
 	}
 	known, err := imageExists(g, id)

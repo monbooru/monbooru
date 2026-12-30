@@ -518,11 +518,11 @@ func buildSpec(baseURL string) map[string]any {
 					[]map[string]any{
 						galleryParam(),
 						queryParam("q", "Search query (tag list, filters, wildcards). A sort: term in it, such as sort:filesize or sort:filesize:asc, wins over sort and order"),
-						queryParam("sort", "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id, data:PLUGIN.KEY (a plugin's data; an image without it goes last, and pages go by offset)"),
+						queryParam("sort", "Sort field: newest, filesize, created, modified, resolution, width, height, color, filename, tagcount, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id, data:PLUGIN.KEY (a plugin's data; an image without it goes last, and pages go by offset)"),
 						queryParam("order", "Sort order: asc, desc"),
 						queryParam("seed", "Random-sort seed for stable pagination when sort=random"),
 						queryParam("page", "Page number (1-based)"),
-						queryParam("after", "Image id: reads the results past that image and ignores page, so a walk misses none when one is added or gone meanwhile. For the sorts newest, filesize and, outside a collection, order"),
+						queryParam("after", "Image id: reads the results past that image and ignores page, so a walk misses none when one is added or gone meanwhile. For the sorts newest, filesize, created, modified, resolution, width, height, color, filename, tagcount and, outside a collection, order"),
 						queryParam("limit", "Results per page (max 200)"),
 						queryParam("page_size", "Synonym for limit"),
 					},

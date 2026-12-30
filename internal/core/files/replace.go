@@ -38,6 +38,7 @@ func ApplyReplacedFile(h Handle, imageID int64, stagedPath, newSHA, newMD5, newT
 	if err != nil {
 		return nil, fmt.Errorf("stat staged file: %w", err)
 	}
+	created, createdNano, _ := BirthTime(stagedPath)
 	// newType comes from the client's filename; the bytes decide.
 	if actual, magicErr := RegisteredMedium().Sniff(stagedPath); magicErr == nil {
 		newType = actual
@@ -80,7 +81,7 @@ func ApplyReplacedFile(h Handle, imageID int64, stagedPath, newSHA, newMD5, newT
 		// backfill and the nightly auto-tag revisit a NULL, never a stale one.
 		if _, err := tx.Exec(
 			`UPDATE images SET sha256 = ?, md5 = ?, canonical_path = ?, file_type = ?, file_size = ?,
-			        width = ?, height = ?, source_type = ?, phash = NULL, auto_tagged_at = NULL WHERE id = ?`,
+			        width = ?, height = ?, source_type = ?, phash = NULL, color_bucket = NULL, auto_tagged_at = NULL WHERE id = ?`,
 			newSHA, newMD5, newPath, newType, fi.Size(), facts.Width, facts.Height, facts.SourceType, imageID,
 		); err != nil {
 			return fmt.Errorf("update images row: %w", err)
@@ -89,8 +90,8 @@ func ApplyReplacedFile(h Handle, imageID int64, stagedPath, newSHA, newMD5, newT
 			return err
 		}
 		if _, err := tx.Exec(
-			`UPDATE image_paths SET path = ?, mtime_unix = ?, mtime_nsec = ? WHERE image_id = ? AND is_canonical = 1`,
-			newPath, fi.ModTime().Unix(), fi.ModTime().UnixNano(), imageID,
+			`UPDATE image_paths SET path = ?, mtime_unix = ?, mtime_nsec = ?, created_unix = ?, created_nsec = ? WHERE image_id = ? AND is_canonical = 1`,
+			newPath, fi.ModTime().Unix(), fi.ModTime().UnixNano(), created, createdNano, imageID,
 		); err != nil {
 			return fmt.Errorf("update canonical path: %w", err)
 		}
@@ -114,6 +115,15 @@ func ApplyReplacedFile(h Handle, imageID int64, stagedPath, newSHA, newMD5, newT
 	if err := MoveIntoPlace(stagedPath, newPath); err != nil {
 		PutOldFileBack(database, galleryPath, imageID, oldPath, newPath, backupPath, hadOld)
 		return nil, fmt.Errorf("place replaced file: %w", err)
+	}
+	if fi, statErr := os.Stat(newPath); statErr == nil {
+		created, createdNano, _ := BirthTime(newPath)
+		if _, err := database.Write.Exec(
+			`UPDATE image_paths SET mtime_unix = ?, mtime_nsec = ?, created_unix = ?, created_nsec = ? WHERE image_id = ? AND is_canonical = 1`,
+			fi.ModTime().Unix(), fi.ModTime().UnixNano(), created, createdNano, imageID,
+		); err != nil {
+			logx.Warnf("replace: refresh path timestamps for image %d: %v", imageID, err)
+		}
 	}
 	if err := os.Remove(backupPath); err != nil && !os.IsNotExist(err) {
 		logx.Warnf("replace: removing backup %q: %v", backupPath, err)

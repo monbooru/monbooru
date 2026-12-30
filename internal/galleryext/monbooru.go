@@ -56,6 +56,43 @@ func (x *monbooruState) ReleaseIdle(idle time.Duration) bool { return x.bkTree.R
 func (x *monbooruState) Start(cx *gallery.Gallery) {
 	startMangaReclaim(cx)
 	indexWorkflows(cx)
+	backfillBirthTimes(cx)
+	backfillColors(cx)
+}
+
+// Existing libraries get their stored file-creation times from the files
+// still on disk. This runs once per gallery open, off the request path, in
+// bounded batches; files without a real birth time stay unknown.
+func backfillBirthTimes(cx *gallery.Gallery) {
+	pending, err := files.BirthTimesPending(cx.DB)
+	if err != nil || pending == 0 {
+		return
+	}
+	go func() {
+		_, updated, err := files.BackfillBirthTimes(context.Background(), cx.DB, cx.InvalidateCaches)
+		if err != nil {
+			logx.Warnf("gallery %q: file creation backfill: %v", cx.Name, err)
+			return
+		}
+		logx.Infof("gallery %q: recorded %d file creation %s", cx.Name, updated, webui.Plural(updated, "time", "times"))
+	}()
+}
+
+// Existing libraries derive colour buckets from their current thumbnails.
+// This runs once per gallery open, off the request path, in bounded batches.
+func backfillColors(cx *gallery.Gallery) {
+	pending, err := picture.ColorsPending(cx.DB)
+	if err != nil || pending == 0 {
+		return
+	}
+	go func() {
+		_, updated, err := picture.BackfillColors(context.Background(), cx.DB, cx.ThumbnailsPath, cx.InvalidateCaches)
+		if err != nil {
+			logx.Warnf("gallery %q: colour backfill: %v", cx.Name, err)
+			return
+		}
+		logx.Infof("gallery %q: recorded %d colour %s", cx.Name, updated, webui.Plural(updated, "bucket", "buckets"))
+	}()
 }
 
 func (x *monbooruState) Stop(cx *gallery.Gallery) { stopMangaReclaim(cx) }

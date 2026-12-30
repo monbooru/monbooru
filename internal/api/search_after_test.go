@@ -29,7 +29,7 @@ func TestSearchImages_WalksPastACursor(t *testing.T) {
 		mustDecode(t, w, &p)
 		return p
 	}
-	for _, sort := range []string{"", "sort=newest&order=asc&", "sort=filesize&", "sort=filesize&order=asc&", "sort=order&", "sort=order&order=desc&", "q=type:image&"} {
+	for _, sort := range []string{"", "sort=newest&order=asc&", "sort=filesize&", "sort=filesize&order=asc&", "sort=order&", "sort=order&order=desc&", "sort=created&", "sort=modified&", "sort=resolution&", "sort=width&", "sort=height&", "sort=color&", "sort=filename&", "sort=tagcount&", "q=type:image&"} {
 		var want []int64
 		for n := 1; n <= 2; n++ {
 			for _, img := range read(fmt.Sprintf("%slimit=200&page=%d", sort, n)).Results {

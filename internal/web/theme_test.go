@@ -550,8 +550,8 @@ func TestEmptyGalleryStatesPickTheirFace(t *testing.T) {
 	b = body("/?q=inbox:true")
 	wantIn(t, b, `src="/static/mascot-sleep.png"`)
 	wantIn(t, b, "Inbox zero.")
-	wantIn(t, body("/?q=sort:filesize"), "empty-gallery-hint")
-	wantIn(t, body("/?q=inbox:true+sort:filesize:asc"), "Inbox zero.")
+	wantIn(t, body("/?sort=filesize"), "empty-gallery-hint")
+	wantIn(t, body("/?q=inbox:true&sort=filesize&order=asc"), "Inbox zero.")
 	srv.Active().Degraded = true
 	b = body("/")
 	wantIn(t, b, `src="/static/mascot-panic.png"`)

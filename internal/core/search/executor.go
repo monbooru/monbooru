@@ -18,7 +18,7 @@ import (
 
 type Query struct {
 	Expr        Expr
-	Sort        string // "newest" | "filesize" | "random" | "order" | "similarity" | "id" | "data:PLUGIN.KEY"
+	Sort        string // "created" | "newest" | "modified" | "filesize" | "resolution" | "width" | "height" | "color" | "filename" | "tagcount" | "random" | "order" | "similarity" | "id" | "data:PLUGIN.KEY"
 	Order       string // "asc" | "desc"
 	RandomSeed  int64
 	Page        int // 1-based
@@ -39,6 +39,9 @@ type Query struct {
 	CeilingLevel    string
 	OrderCollection string
 }
+
+// DefaultSort is the gallery's order when the viewer has not chosen one.
+const DefaultSort = "newest"
 
 func (q Query) ListKey(src Source) string {
 	if !q.Cached {
@@ -343,7 +346,7 @@ func exactTotal(ctx context.Context, src Source, expr Expr) (int, error) {
 // by a position only its own legs walk.
 func CursorPaging(q Query) bool {
 	switch q.Sort {
-	case "", "newest", "filesize":
+	case "", "newest", "filesize", "created", "modified", "resolution", "width", "height", "color", "filename", "tagcount":
 		return true
 	case "order":
 		return q.OrderCollection == ""
@@ -537,19 +540,68 @@ type cursorRow struct {
 	fileSize    int64
 	series      string
 	seriesOrder sql.NullInt64
+	width       sql.NullInt64
+	height      sql.NullInt64
+	basename    string
+	tagCount    int64
+	createdNS   sql.NullInt64
+	modifiedNS  sql.NullInt64
+	colorBucket sql.NullInt64
 }
 
 func readCursorRow(ctx context.Context, database *db.DB, id int64) (cursorRow, error) {
 	r := cursorRow{id: id}
 	err := database.Read.QueryRowContext(ctx,
-		`SELECT ingested_at, file_size, series, series_order FROM images WHERE id = ?`, id,
-	).Scan(&r.ingestedAt, &r.fileSize, &r.series, &r.seriesOrder)
+		`SELECT i.ingested_at, i.file_size, i.series, i.series_order, i.width, i.height, i.basename_lower, i.tag_count, i.color_bucket,
+		        `+canonicalTimeSQL("created_unix", "created_nsec")+`, `+canonicalTimeSQL("mtime_unix", "mtime_nsec")+`
+		   FROM images i WHERE i.id = ?`, id,
+	).Scan(&r.ingestedAt, &r.fileSize, &r.series, &r.seriesOrder, &r.width, &r.height, &r.basename, &r.tagCount, &r.colorBucket, &r.createdNS, &r.modifiedNS)
 	return r, err
+}
+
+// canonicalTimeSQL is the canonical path's full-precision timestamp as a
+// single integer, or NULL when its seconds column says it was never recorded.
+// The scalar subquery never duplicates an image when aliases exist.
+func canonicalTimeSQL(secCol, nsecCol string) string {
+	return "(SELECT CASE WHEN ip." + secCol + " != 0 THEN ip." + secCol + " * 1000000000 + ip." + nsecCol + " END" +
+		" FROM image_paths ip WHERE ip.image_id = i.id AND ip.is_canonical = 1 LIMIT 1)"
+}
+
+func colorMissingSQL() string {
+	return fmt.Sprintf("(i.color_bucket IS NULL OR i.color_bucket = %d)", item.ColorNeutral)
+}
+
+func colorKeySQL() string {
+	return "CASE WHEN " + colorMissingSQL() + " THEN 0 ELSE i.color_bucket END"
+}
+
+// nullableKeyCursor is the total order (missing state, key, id), with the
+// missing state always first and the key and id in the requested direction.
+// The comparisons and ORDER BYs walk the same order as BuildOrder.
+func nullableKeyCursor(keyExpr, missingExpr string, known bool, key, id int64, order string) keyCursor {
+	c := keyCursor{keyCol: keyExpr}
+	lt, gt, asc, desc := "<", ">", "ASC", "DESC"
+	if order == "desc" {
+		lt, gt, asc, desc = ">", "<", "DESC", "ASC"
+	}
+	c.prevSort = fmt.Sprintf("ORDER BY %s DESC, %s %s, i.id %s", missingExpr, keyExpr, desc, desc)
+	c.nextSort = fmt.Sprintf("ORDER BY %s ASC, %s %s, i.id %s", missingExpr, keyExpr, asc, asc)
+	if known {
+		c.prevCmp = fmt.Sprintf("(%s = 0 AND (%s, i.id) %s (?, ?))", missingExpr, keyExpr, lt)
+		c.nextCmp = fmt.Sprintf("((%s = 1) OR (%s = 0 AND (%s, i.id) %s (?, ?)))", missingExpr, missingExpr, keyExpr, gt)
+		c.at = []any{key, id}
+		return c
+	}
+	c.prevCmp = fmt.Sprintf("((%s = 0) OR (%s = 1 AND i.id %s ?))", missingExpr, missingExpr, lt)
+	c.nextCmp = fmt.Sprintf("(%s = 1 AND i.id %s ?)", missingExpr, gt)
+	c.at = []any{id}
+	return c
 }
 
 // cursor's ok is false for an unseeded random sort, which has no key.
 func (r cursorRow) cursor(sort, order string, seed int64) (keyCursor, bool) {
 	var c keyCursor
+	order = cmp.Or(order, DefaultOrder(sort))
 	if sort == "order" {
 		c.prevCmp, c.nextCmp, c.nextSort, c.prevSort, c.at = orderCursor(r.series, r.seriesOrder, r.id, order == "desc")
 		return c, true
@@ -571,6 +623,33 @@ func (r cursorRow) cursor(sort, order string, seed int64) (keyCursor, bool) {
 	case "id":
 		c.keyCol = "i.id"
 		keyVal = r.id
+	case "filename":
+		c.keyCol = "i.basename_lower"
+		keyVal = r.basename
+	case "tagcount":
+		c.keyCol = "i.tag_count"
+		keyVal = r.tagCount
+	case "resolution":
+		keyExpr := "(i.width * i.height)"
+		return nullableKeyCursor(keyExpr, "(i.width IS NULL OR i.height IS NULL)",
+			r.width.Valid && r.height.Valid, cmp.Or(r.width.Int64, 0)*cmp.Or(r.height.Int64, 0), r.id, order), true
+	case "width":
+		return nullableKeyCursor("i.width", "i.width IS NULL", r.width.Valid, r.width.Int64, r.id, order), true
+	case "height":
+		return nullableKeyCursor("i.height", "i.height IS NULL", r.height.Valid, r.height.Int64, r.id, order), true
+	case "color":
+		known := r.colorBucket.Valid && r.colorBucket.Int64 != item.ColorNeutral
+		key := int64(0)
+		if known {
+			key = r.colorBucket.Int64
+		}
+		return nullableKeyCursor(colorKeySQL(), colorMissingSQL(), known, key, r.id, order), true
+	case "created":
+		keyExpr := canonicalTimeSQL("created_unix", "created_nsec")
+		return nullableKeyCursor(keyExpr, "("+keyExpr+") IS NULL", r.createdNS.Valid, r.createdNS.Int64, r.id, order), true
+	case "modified":
+		keyExpr := canonicalTimeSQL("mtime_unix", "mtime_nsec")
+		return nullableKeyCursor(keyExpr, "("+keyExpr+") IS NULL", r.modifiedNS.Valid, r.modifiedNS.Int64, r.id, order), true
 	default: // "newest"
 		c.keyCol = "i.ingested_at"
 		keyVal = r.ingestedAt
@@ -629,7 +708,8 @@ func BuildAdjacencyPlan(ctx context.Context, src Source, q Query, currentID int6
 	// would repeat it.
 	p.folderActive, p.folderEq, p.folderLo, p.folderHi = detectPureFolder(q.Expr)
 	// sort=order has no single key column for the folder UNION-ALL legs.
-	if q.Sort == "order" {
+	if q.Sort == "order" || q.Sort == "created" || q.Sort == "modified" || q.Sort == "resolution" ||
+		q.Sort == "width" || q.Sort == "height" || q.Sort == "color" {
 		p.folderActive = false
 	}
 	if p.folderActive {
@@ -961,6 +1041,8 @@ func NewScope(expr Expr, level string) Scope {
 // InViewOrder is only for jobs that depend on position: a sort without a
 // covering index temp-sorts the whole set.
 func (sc Scope) InViewOrder(sort, order string, seed int64) Scope {
+	sort = cmp.Or(sort, DefaultSort)
+	order = cmp.Or(order, DefaultOrder(sort))
 	sc.viewOrder, sc.sort, sc.order, sc.randomSeed = true, sort, order, seed
 	if sort == "order" {
 		sc.orderCollection = PinnedCollectionName(sc.expr)
@@ -1174,10 +1256,10 @@ func PinnedCollectionName(expr Expr) string {
 	return ""
 }
 
-// Collection order reads forwards, 1..N; every other sort leads with the
-// newest or largest.
+// Collection order, filename and colour read forwards; every other sort leads
+// with the newest or largest.
 func DefaultOrder(sort string) string {
-	if sort == "order" {
+	if sort == "order" || sort == "filename" || sort == "color" {
 		return "asc"
 	}
 	return "desc"
@@ -1195,6 +1277,32 @@ func BuildOrder(sort, order string, randomSeed int64) string {
 		return "ORDER BY i.series " + dir + ", i.series_order IS NULL, i.series_order " + dir + ", i.id " + dir
 	case "id":
 		return "ORDER BY i.id " + sqlDir(order, "DESC")
+	case "filename":
+		dir := sqlDir(order, "ASC")
+		return "ORDER BY i.basename_lower " + dir + ", i.id " + dir
+	case "tagcount":
+		dir := sqlDir(order, "DESC")
+		return "ORDER BY i.tag_count " + dir + ", i.id " + dir
+	case "resolution":
+		dir := sqlDir(order, "DESC")
+		return "ORDER BY (i.width IS NULL OR i.height IS NULL), (i.width * i.height) " + dir + ", i.id " + dir
+	case "width":
+		dir := sqlDir(order, "DESC")
+		return "ORDER BY i.width IS NULL, i.width " + dir + ", i.id " + dir
+	case "height":
+		dir := sqlDir(order, "DESC")
+		return "ORDER BY i.height IS NULL, i.height " + dir + ", i.id " + dir
+	case "color":
+		dir := sqlDir(order, "ASC")
+		return "ORDER BY " + colorMissingSQL() + ", " + colorKeySQL() + " " + dir + ", i.id " + dir
+	case "created":
+		dir := sqlDir(order, "DESC")
+		key := canonicalTimeSQL("created_unix", "created_nsec")
+		return "ORDER BY (" + key + ") IS NULL, " + key + " " + dir + ", i.id " + dir
+	case "modified":
+		dir := sqlDir(order, "DESC")
+		key := canonicalTimeSQL("mtime_unix", "mtime_nsec")
+		return "ORDER BY (" + key + ") IS NULL, " + key + " " + dir + ", i.id " + dir
 	case "random":
 		if randomSeed != 0 {
 			// %d emits only digits, so the seed interpolation is

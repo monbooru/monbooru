@@ -510,10 +510,10 @@ function confirmBatchCollection() {
 
 function applyRandomSort() {
   var si = document.getElementById('search-input');
-  writeSortTerm('random', 'desc');
-  var q = si ? si.value : 'sort:random';
+  stripSortTerms();
+  var q = si ? si.value : '';
   var seed = Math.floor(Math.random() * 2147483647) + 1;
-  window.location.href = '/?q=' + encodeURIComponent(q) + '&seed=' + seed;
+  window.location.href = '/?q=' + encodeURIComponent(q) + '&sort=random&order=desc&seed=' + seed;
 }
 
 // A Back re-runs this script; one listener is enough.

@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS images (
     duration_seconds REAL,
     -- Mirror-canonical DCT pHash; NULL = not yet computed or nothing to hash.
     phash          INTEGER,
+    -- Dominant palette bucket from the standard thumbnail; NULL = unknown.
+    color_bucket   INTEGER,
     ingested_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
     -- UnixNano token shared by one web-UI upload's rows; NULL otherwise.
     upload_batch   INTEGER
@@ -68,7 +70,10 @@ CREATE TABLE IF NOT EXISTS image_paths (
     is_canonical INTEGER NOT NULL DEFAULT 0,
     -- Unix seconds and full Unix nanoseconds; 0 = not recorded.
     mtime_unix   INTEGER NOT NULL DEFAULT 0,
-    mtime_nsec   INTEGER NOT NULL DEFAULT 0
+    mtime_nsec   INTEGER NOT NULL DEFAULT 0,
+    -- The file's creation time, when the filesystem reports one; 0 = unknown.
+    created_unix INTEGER NOT NULL DEFAULT 0,
+    created_nsec INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS image_tags (
