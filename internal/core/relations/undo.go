@@ -4,9 +4,31 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"sync"
 
 	"github.com/monbooru/monbooru/internal/core/db"
 )
+
+// lastUndo is shared by every view of a library: a write through any of
+// them forgets it.
+type lastUndo struct {
+	mu   sync.Mutex
+	snap *undoSnapshot
+}
+
+func (u *lastUndo) set(snap *undoSnapshot) {
+	u.mu.Lock()
+	u.snap = snap
+	u.mu.Unlock()
+}
+
+func (u *lastUndo) take() *undoSnapshot {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	snap := u.snap
+	u.snap = nil
+	return snap
+}
 
 type undoSnapshot struct {
 	kind string
@@ -66,16 +88,12 @@ func scanUndoQueueRows(rows *sql.Rows, dst *[]undoQueueRow) error {
 	return rows.Err()
 }
 
-func (s *Service) clearUndo() {
-	s.undoMu.Lock()
-	s.undo = nil
-	s.undoMu.Unlock()
-}
+func (s *Service) clearUndo() { s.undo.set(nil) }
 
 func (s *Service) HasUndo() bool {
-	s.undoMu.Lock()
-	defer s.undoMu.Unlock()
-	return s.undo != nil
+	s.undo.mu.Lock()
+	defer s.undo.mu.Unlock()
+	return s.undo.snap != nil
 }
 
 func (s *Service) SessionDecide(kind string, left, right int64) error {
@@ -94,17 +112,12 @@ func (s *Service) SessionDecide(kind string, left, right int64) error {
 	if err != nil {
 		return err
 	}
-	s.undoMu.Lock()
-	s.undo = snap
-	s.undoMu.Unlock()
+	s.undo.set(snap)
 	return nil
 }
 
 func (s *Service) UndoLastSessionDecision() (a, b int64, ok bool, err error) {
-	s.undoMu.Lock()
-	snap := s.undo
-	s.undo = nil
-	s.undoMu.Unlock()
+	snap := s.undo.take()
 	if snap == nil {
 		return 0, 0, false, nil
 	}

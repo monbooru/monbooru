@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 )
 
 func TestSessionUndo_RequeuesThePairAndKeepsTheScope(t *testing.T) {
@@ -55,5 +56,40 @@ func TestSessionUndoWithNothingToUndoRedirects(t *testing.T) {
 	mustCode(t, w, http.StatusNoContent)
 	if got := w.Header().Get("HX-Redirect"); got != "/relations/session" {
 		t.Errorf("HX-Redirect = %q, want /relations/session", got)
+	}
+}
+
+func TestSessionUndoIsForgottenOnAChangeFromAnotherView(t *testing.T) {
+	for name, change := range map[string]func(srv *Server, a, b, c int64) error{
+		"relation by a token": func(srv *Server, a, _, c int64) error {
+			return srv.Active().As("token").RelationsSvc.Add("alternate", c, a)
+		},
+		"delete by a token": func(srv *Server, _, b, _ int64) error {
+			_, err := srv.Active().As("token").DeleteImages(t.Context(), []int64{b}, gallery.DeleteOptions{}, nil)
+			return err
+		},
+		"relation in a transfer": func(srv *Server, a, _, c int64) error {
+			return srv.Active().InTransfer("other").RelationsSvc.Add("alternate", c, a)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newTestServer(t)
+			a := insertBareImage(t, srv, "/tmp/undo_view_a.png", "png", "sha_undo_view_a")
+			b := insertBareImage(t, srv, "/tmp/undo_view_b.png", "png", "sha_undo_view_b")
+			c := insertBareImage(t, srv, "/tmp/undo_view_c.png", "png", "sha_undo_view_c")
+			svc := srv.Active().RelationsSvc
+			if err := svc.SessionDecide("alternate", a, b); err != nil {
+				t.Fatal(err)
+			}
+			if !svc.HasUndo() {
+				t.Fatal("nothing to undo after a decision")
+			}
+			if err := change(srv, a, b, c); err != nil {
+				t.Fatal(err)
+			}
+			if svc.HasUndo() {
+				t.Error("the undo is still offered")
+			}
+		})
 	}
 }

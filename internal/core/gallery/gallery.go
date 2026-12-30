@@ -108,7 +108,7 @@ func (cx *Gallery) withEvents(c db.EventContext) *Gallery {
 	v := *cx
 	v.DB = cx.DB.WithEvents(c)
 	v.TagSvc = cx.TagSvc.On(v.DB)
-	v.RelationsSvc = relations.New(v.DB, v.TagSvc, cx.InvalidateCaches)
+	v.RelationsSvc = cx.RelationsSvc.On(v.DB, v.TagSvc)
 	return &v
 }
 

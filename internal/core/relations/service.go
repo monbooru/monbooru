@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
@@ -75,16 +74,21 @@ type Service struct {
 	Db       *db.DB
 	tags     *tags.Service
 	onChange func()
-
-	undoMu sync.Mutex
-	undo   *undoSnapshot
+	undo     *lastUndo
 }
 
 // onChange runs after every write the service commits itself to a table
 // a cache reads; a write into a caller's transaction leaves it to that
 // caller.
 func New(database *db.DB, tagSvc *tags.Service, onChange func()) *Service {
-	return &Service{Db: database, tags: tagSvc, onChange: onChange}
+	return &Service{Db: database, tags: tagSvc, onChange: onChange, undo: &lastUndo{}}
+}
+
+// On is the service over another view of the same library.
+func (s *Service) On(database *db.DB, tagSvc *tags.Service) *Service {
+	v := *s
+	v.Db, v.tags = database, tagSvc
+	return &v
 }
 
 func NowISO() string { return time.Now().UTC().Format(time.RFC3339) }
