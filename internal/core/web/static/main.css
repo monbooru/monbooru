@@ -1255,7 +1255,11 @@ dialog select { max-width: 100%; }
 
 .dest-row { display: flex; align-items: flex-start; gap: 6px; flex-wrap: wrap; }
 .dest-row .dest-part { flex: 1 1 190px; min-width: 0; position: relative; }
+.dest-row-stack { flex-direction: column; align-items: stretch; gap: 10px; }
+.dest-row-stack .dest-part { flex: none; width: 100%; }
 .dest-row input[type="text"] { width: 100%; max-width: none; }
+.dest-row.dest-row-stack .dest-part-name input[type="text"] { max-width: none; }
+.dest-part-name .field-hint { display: block; margin: 4px 0 0; }
 .dest-part > label { display: block; font-size: 11px; color: var(--fg-dim); margin-bottom: 3px; }
 .dest-sep { color: var(--fg-dim); padding-top: 22px; }
 /* In a destination row the folder tree opens over what follows, so nothing
@@ -1263,11 +1267,10 @@ dialog select { max-width: 100%; }
 .dest-part .folder-picker, #settings-page .dest-part .folder-picker { margin: 0; }
 .dest-part .folder-picker > label, #settings-page .dest-part .folder-picker > label { display: block; font-size: 11px; color: var(--fg-dim); margin-bottom: 3px; }
 .dest-part .folder-picker-input, .dest-part .folder-picker-panel { max-width: none; }
-/* Shorter than elsewhere, scrolling past six folders or so, so it fits the
-   dialogs. */
-.dest-part .folder-picker-panel { max-height: 150px; }
-/* Room under the row for the open tree, the same in both move dialogs. */
-#place-image-form > .field, #batch-place-form > .field { min-height: 205px; }
+/* Tall enough to show a normal top-level folder list without scrolling. */
+.dest-part .folder-picker-panel { max-height: 320px; }
+/* Room under the stacked fields for the open tree, in both move dialogs. */
+#place-image-form > .field, #batch-place-form > .field { min-height: 450px; }
 .name-preview-err { margin-top: 6px; font-size: 12px; color: var(--error); }
 
 .duplicates-section { margin-bottom: 16px; }
