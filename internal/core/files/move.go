@@ -200,6 +200,7 @@ func PlaceImage(database *db.DB, b *Boundary, id int64, folder, name *string) (*
 // An empty dropOldPath demotes the current canonical to an alias instead
 // of dropping it, as a reactivation wants.
 func RepointCanonical(tx *sql.Tx, id int64, newPath, newFolder, dropOldPath string, mtime, mtimeNano int64) error {
+	created, createdNano, _ := BirthTime(newPath)
 	var owner int64
 	switch err := tx.QueryRow(
 		`SELECT image_id FROM image_paths WHERE path = ? AND image_id != ?`, newPath, id,
@@ -230,9 +231,10 @@ func RepointCanonical(tx *sql.Tx, id int64, newPath, newFolder, dropOldPath stri
 		return fmt.Errorf("drop old canonical: %w", err)
 	}
 	if _, err := tx.Exec(
-		`INSERT INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 1, ?, ?)
-		 ON CONFLICT(path) DO UPDATE SET is_canonical = 1, mtime_unix = excluded.mtime_unix, mtime_nsec = excluded.mtime_nsec`,
-		id, newPath, mtime, mtimeNano,
+		`INSERT INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec, created_unix, created_nsec) VALUES (?, ?, 1, ?, ?, ?, ?)
+		 ON CONFLICT(path) DO UPDATE SET is_canonical = 1, mtime_unix = excluded.mtime_unix, mtime_nsec = excluded.mtime_nsec,
+		                                      created_unix = excluded.created_unix, created_nsec = excluded.created_nsec`,
+		id, newPath, mtime, mtimeNano, created, createdNano,
 	); err != nil {
 		return fmt.Errorf("install new canonical: %w", err)
 	}
@@ -311,6 +313,12 @@ func CommitRename(database *db.DB, id int64, oldCanonical, newPath string, newFo
 		_ = os.Remove(newPath)
 		return fmt.Errorf("rename file: %w", err)
 	}
+	mtime, mtimeNano, created, createdNano := int64(0), int64(0), int64(0), int64(0)
+	fi, statErr := os.Stat(newPath)
+	if statErr == nil {
+		mtime, mtimeNano = fi.ModTime().Unix(), fi.ModTime().UnixNano()
+		created, createdNano, _ = BirthTime(newPath)
+	}
 	err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
 		update, args := `UPDATE images SET canonical_path = ? WHERE id = ?`, []any{newPath, id}
 		if newFolder != nil {
@@ -325,10 +333,13 @@ func CommitRename(database *db.DB, id int64, oldCanonical, newPath string, newFo
 		); err != nil {
 			return fmt.Errorf("drop the image's own alias at the new path: %w", err)
 		}
-		if _, err := tx.Exec(
-			`UPDATE image_paths SET path = ? WHERE image_id = ? AND is_canonical = 1`,
-			newPath, id,
-		); err != nil {
+		updatePath := `UPDATE image_paths SET path = ? WHERE image_id = ? AND is_canonical = 1`
+		pathArgs := []any{newPath, id}
+		if statErr == nil {
+			updatePath = `UPDATE image_paths SET path = ?, mtime_unix = ?, mtime_nsec = ?, created_unix = ?, created_nsec = ? WHERE image_id = ? AND is_canonical = 1`
+			pathArgs = []any{newPath, mtime, mtimeNano, created, createdNano, id}
+		}
+		if _, err := tx.Exec(updatePath, pathArgs...); err != nil {
 			return fmt.Errorf("update image_paths row: %w", err)
 		}
 		return nil

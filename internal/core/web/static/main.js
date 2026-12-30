@@ -250,32 +250,35 @@ function pruneRelationGroup(btn) {
   sub.remove();
 }
 
-var SORT_TERM = /^(sort:|order:((newest|filesize|order|random|similarity|id)([:_](asc|desc))?$|data:))/i;
+var SORT_TERM = /^(sort:|order:((created|newest|modified|filesize|resolution|width|height|color|filename|tagcount|order|random|similarity|id)([:_](asc|desc))?$|data:))/i;
 
-// The usual sort is left out, but a similar: or collection: search has one
-// of its own, so there every pick is written.
-function writeSortTerm(sort, order) {
+// Sort is form state, not search text. Drop any sort term the user typed so
+// the sort and direction controls decide the next view.
+function stripSortTerms() {
   var si = document.getElementById('search-input');
   if (!si) return;
   var terms = queryTerms(si.value);
   var kept = terms.filter(function(t) { return !SORT_TERM.test(t); });
   if (kept.length !== terms.length) kept = tidyQueryTerms(kept);
-  var usual = sort === 'order' ? 'asc' : 'desc';
-  if (sort === 'random') order = usual;
-  if (sort !== 'newest' || order !== usual || kept.some(function(t) { return /^(similar|collection):/i.test(t); })) {
-    kept.push('sort:' + sort + (order === usual ? '' : ':' + order));
-  }
   si.value = kept.join(' ');
 }
 
-// Collection order forces asc: a descending pick carried over would
-// render the collection backwards.
+document.body.addEventListener('htmx:configRequest', function(e) {
+  if (!e.detail || !e.detail.elt || e.detail.elt.id !== 'search-form') return;
+  stripSortTerms();
+  var si = document.getElementById('search-input');
+  if (si && e.detail.parameters) e.detail.parameters.q = si.value;
+});
+
+// Collection order, Name and Colour have ascending defaults; a descending
+// pick carried over from another sort would reverse them.
 function applySortChange(changed) {
   var sortEl = document.getElementById('search-sort');
   var orderEl = document.getElementById('search-order');
   if (!sortEl || !orderEl) return false;
-  if (changed === sortEl && sortEl.value === 'order') orderEl.value = 'asc';
-  writeSortTerm(sortEl.value, orderEl.value);
+  if (changed === sortEl && (sortEl.value === 'order' || sortEl.value === 'filename' || sortEl.value === 'color')) orderEl.value = 'asc';
+  if (sortEl.value === 'random') orderEl.value = 'desc';
+  stripSortTerms();
   // A seed belongs to the random sort; left on the form it rides into the
   // pushed URL and into Save search.
   if (sortEl.value !== 'random') {
@@ -288,7 +291,7 @@ function applySortChange(changed) {
 function cycleSort() {
   var sortEl = document.getElementById('search-sort');
   if (!sortEl) return false;
-  var order = ['newest', 'filesize', 'order', 'random'];
+  var order = ['filename', 'created', 'modified', 'filesize', 'newest', 'resolution', 'height', 'width', 'color', 'tagcount', 'order', 'random'];
   var i = order.indexOf(sortEl.value);
   var next = order[(i + 1) % order.length];
   if (next === 'random') {
@@ -1458,8 +1461,9 @@ function openSaveSearchDialog() {
   var so = document.getElementById('save-search-order');
   var se = document.getElementById('save-search-seed');
   var sortEl = document.getElementById('search-sort');
-  if (ss) ss.value = url.searchParams.get('sort') || '';
-  if (so) so.value = url.searchParams.get('order') || '';
+  var orderEl = document.getElementById('search-order');
+  if (ss) ss.value = sortEl ? sortEl.value : (url.searchParams.get('sort') || '');
+  if (so) so.value = orderEl ? orderEl.value : (url.searchParams.get('order') || '');
   if (se) se.value = sortEl && sortEl.value === 'random' ? (url.searchParams.get('seed') || '') : '';
   document.getElementById('save-search-name').value = '';
   clearSlots('save-search-result');
@@ -2079,7 +2083,7 @@ function searchScopeParts() {
   var sortEl = document.getElementById('search-sort');
   var orderEl = document.getElementById('search-order');
   var parts = ['q=' + encodeURIComponent(params.get('q') || ''),
-               'sort=' + encodeURIComponent(params.get('sort') || (sortEl ? sortEl.value : 'newest')),
+               'sort=' + encodeURIComponent(params.get('sort') || (sortEl ? sortEl.value : 'created')),
                'order=' + encodeURIComponent(params.get('order') || (orderEl ? orderEl.value : 'desc'))];
   // Without the seed, a job that numbers by position walks a different
   // shuffle than the one on screen.

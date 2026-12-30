@@ -23,12 +23,12 @@ import (
 func TestInboxClusterHeader_UnreadableQueryOffersNoWholeBatch(t *testing.T) {
 	srv := newTestServer(t)
 	seedImage(t, srv, "one.png", 8, 8)
-	b := do(srv, "GET", "/?q="+url.QueryEscape("inbox:true")).Body.String()
+	b := do(srv, "GET", "/?q="+url.QueryEscape("inbox:true")+"&sort=newest").Body.String()
 	wantIn(t, b, `class="thumb-cluster-range"`)
 	wantIn(t, b, "data-cluster-all=")
 	wantIn(t, b, "data-cluster-select")
 
-	b = do(srv, "GET", "/?q="+url.QueryEscape("inbox:true (")).Body.String()
+	b = do(srv, "GET", "/?q="+url.QueryEscape("inbox:true (")+"&sort=newest").Body.String()
 	wantIn(t, b, "Could not read: unclosed (")
 	wantIn(t, b, `class="thumb-cluster-header"`)
 	wantIn(t, b, "data-cluster-select")
@@ -163,9 +163,9 @@ func TestGalleryCachesItsListUnderTheDetailNavQuery(t *testing.T) {
 		}
 	}
 
-	w = do(srv, "GET", "/?q=sort:random&seed=7", cookie)
+	w = do(srv, "GET", "/?sort=random&order=desc&seed=7", cookie)
 	mustCode(t, w, http.StatusOK)
-	sq = web.AdjacentSearchQuery("sort:random", "random", "desc", "7", ceiling)
+	sq = web.AdjacentSearchQuery("", "random", "desc", "7", ceiling)
 	if page, listed := search.PageOf(srv.Source(), sq, first, 1); !listed || page == 0 {
 		t.Errorf("random: PageOf(%d) = %d, %v; want a page, true", first, page, listed)
 	}
@@ -187,7 +187,7 @@ func TestGallery_NextAndPrevCarryTheEdgeRows(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), fmt.Sprintf(`data-id="%d"`, ids[1]))
 
-	if random := mustGetBody(t, srv, "/?q=sort:random&seed=7&page=2"); strings.Contains(random, "&amp;after=") {
+	if random := mustGetBody(t, srv, "/?sort=random&order=desc&seed=7&page=2"); strings.Contains(random, "&amp;after=") {
 		t.Errorf("a random sort has no key to page from; got a cursor link: %s", sliceAround(random, "&amp;after=", 200))
 	}
 }
@@ -221,8 +221,8 @@ func TestGallery_AnInboxBatchCutByACursorPageEdgeIsNotWhole(t *testing.T) {
 	srv.Active().InvalidateCaches()
 
 	for name, url := range map[string]string{
-		"rows above a page 1":    fmt.Sprintf("/?q=inbox:true&page=1&before=%d", ids[6]),
-		"rows below a last page": fmt.Sprintf("/?q=inbox:true&page=3&after=%d", ids[9]),
+		"rows above a page 1":    fmt.Sprintf("/?q=%s&sort=newest&page=1&before=%d", url.QueryEscape("inbox:true"), ids[6]),
+		"rows below a last page": fmt.Sprintf("/?q=%s&sort=newest&page=3&after=%d", url.QueryEscape("inbox:true"), ids[9]),
 	} {
 		body := mustGetBody(t, srv, url)
 		wantIn(t, body, `data-cluster-start="0"`)
@@ -338,7 +338,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 			{ID: 2, IngestedAt: base.Add(time.Minute), UploadBatch: batch(200)},
 			{ID: 1, IngestedAt: base, UploadBatch: batch(100)},
 		}
-		got := web.ComputeInboxClusters(imgs, "inbox:true", false, false)
+		got := web.ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", false, false)
 		if got[0] == nil || got[1] == nil {
 			t.Fatalf("expected two clusters, got %+v / %+v", got[0], got[1])
 		}
@@ -349,7 +349,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 			{ID: 2, IngestedAt: base.Add(30 * time.Minute), UploadBatch: batch(100)},
 			{ID: 1, IngestedAt: base, UploadBatch: batch(100)},
 		}
-		got := web.ComputeInboxClusters(imgs, "inbox:true", false, false)
+		got := web.ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", false, false)
 		if got[0] == nil || got[1] != nil {
 			t.Fatalf("expected one cluster, got %+v / %+v", got[0], got[1])
 		}
@@ -363,7 +363,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 			{ID: 2, IngestedAt: base.Add(time.Minute), UploadBatch: batch(100)},
 			{ID: 1, IngestedAt: base},
 		}
-		got := web.ComputeInboxClusters(imgs, "inbox:true", false, false)
+		got := web.ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", false, false)
 		if got[0] == nil || got[1] == nil {
 			t.Fatalf("expected two clusters, got %+v / %+v", got[0], got[1])
 		}
@@ -374,7 +374,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 			{ID: 2, IngestedAt: base.Add(time.Second), UploadBatch: batch(200)},
 			{ID: 1, IngestedAt: base, UploadBatch: batch(100)},
 		}
-		got := web.ComputeInboxClusters(imgs, "inbox:true", false, false)
+		got := web.ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", false, false)
 		if got[0].RangeQuery != "inbox:true batch:200" || got[1].RangeQuery != "inbox:true batch:100" {
 			t.Fatalf("queries = %q / %q", got[0].RangeQuery, got[1].RangeQuery)
 		}
@@ -386,7 +386,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 			{ID: 1, IngestedAt: base},
 		}
 		for _, q := range []string{"inbox:true ( a OR b", "inbox:true a OR", "inbox:true width:>abc"} {
-			got := web.ComputeInboxClusters(imgs, q, false, false)
+			got := web.ComputeInboxClusters(imgs, q, "newest", "desc", false, false)
 			if got[0] == nil || got[1] == nil {
 				t.Fatalf("%q: expected two clusters, got %+v / %+v", q, got[0], got[1])
 			}
@@ -402,7 +402,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 	})
 
 	t.Run("a tokenless cluster keeps the time range", func(t *testing.T) {
-		got := web.ComputeInboxClusters([]item.Image{{ID: 1, IngestedAt: base}}, "inbox:true", false, false)
+		got := web.ComputeInboxClusters([]item.Image{{ID: 1, IngestedAt: base}}, "inbox:true", "newest", "desc", false, false)
 		if !strings.Contains(got[0].RangeQuery, "date:") {
 			t.Fatalf("query = %q, want a date range", got[0].RangeQuery)
 		}
@@ -413,7 +413,7 @@ func TestComputeInboxClusters_UploadBatch(t *testing.T) {
 			{ID: 2, IngestedAt: base.Add(time.Minute)},
 			{ID: 1, IngestedAt: base},
 		}
-		got := web.ComputeInboxClusters(imgs, "inbox:true", false, false)
+		got := web.ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", false, false)
 		if got[0] == nil || got[1] != nil {
 			t.Fatalf("expected one cluster, got %+v / %+v", got[0], got[1])
 		}

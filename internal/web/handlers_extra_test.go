@@ -1277,7 +1277,7 @@ func TestAddTagToImage_ColonFallbackLiteral(t *testing.T) {
 
 func TestGalleryHandler_RandomSeedFitsInt32(t *testing.T) {
 	srv := newTestServer(t)
-	w := do(srv, "GET", "/?q=sort:random")
+	w := do(srv, "GET", "/?sort=random&order=desc")
 
 	mustCode(t, w, http.StatusSeeOther)
 	loc := w.Header().Get("Location")

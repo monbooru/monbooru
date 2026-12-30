@@ -480,8 +480,10 @@ func reconcileNewFile(h Handle, fi syncFileInfo, bySHA map[string]syncBySHARow, 
 func reconcileExistingSHA(database *db.DB, bound *Boundary, fi syncFileInfo, row syncBySHARow, bySHA map[string]syncBySHARow, known map[string]syncKnownEntry, result *SyncResult) {
 	galleryPath := bound.Root()
 	if k, ok := known[fi.path]; ok && (k.mtime != fi.mtime || k.mtimeNano != fi.mtimeNano) {
+		created, createdNano, _ := BirthTime(fi.path)
 		if _, wErr := database.Write.Exec(
-			`UPDATE image_paths SET mtime_unix = ?, mtime_nsec = ? WHERE path = ?`, fi.mtime, fi.mtimeNano, fi.path,
+			`UPDATE image_paths SET mtime_unix = ?, mtime_nsec = ?, created_unix = ?, created_nsec = ? WHERE path = ?`,
+			fi.mtime, fi.mtimeNano, created, createdNano, fi.path,
 		); wErr != nil {
 			logx.Warnf("sync: persist mtime for %q: %v", fi.path, wErr)
 		}
@@ -504,9 +506,10 @@ func reconcileExistingSHA(database *db.DB, bound *Boundary, fi syncFileInfo, row
 		}
 		return
 	}
+	created, createdNano, _ := BirthTime(fi.path)
 	if _, wErr := database.Write.Exec(
-		`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec) VALUES (?, ?, 0, ?, ?)`,
-		row.id, fi.path, fi.mtime, fi.mtimeNano,
+		`INSERT OR IGNORE INTO image_paths (image_id, path, is_canonical, mtime_unix, mtime_nsec, created_unix, created_nsec) VALUES (?, ?, 0, ?, ?, ?, ?)`,
+		row.id, fi.path, fi.mtime, fi.mtimeNano, created, createdNano,
 	); wErr != nil {
 		logx.Warnf("sync: insert alias path %d: %v", row.id, wErr)
 	}
@@ -538,6 +541,14 @@ func CanonicalGone(bound *Boundary, path string) bool {
 }
 
 func reactivate(database *db.DB, sha string, row syncBySHARow, bySHA map[string]syncBySHARow, result *SyncResult) {
+	if sec, nsec, ok := BirthTime(row.canonicalPath); ok {
+		if _, err := database.Write.Exec(
+			`UPDATE image_paths SET created_unix = ?, created_nsec = ? WHERE image_id = ? AND is_canonical = 1`,
+			sec, nsec, row.id,
+		); err != nil {
+			logx.Warnf("sync: record creation time of %d: %v", row.id, err)
+		}
+	}
 	if _, err := SetMissing(database, row.id, false); err != nil {
 		logx.Warnf("sync: reactivate %d: %v", row.id, err)
 		return
@@ -711,13 +722,14 @@ func applyInPlaceEdit(h Handle, path, newSHA, newMD5 string, newMtime, newMtimeN
 	if err != nil {
 		logx.Warnf("%s: %s %q: %v", logCtx, probeWhat(err), path, err)
 	}
+	created, createdNano, _ := BirthTime(path)
 
 	if err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
 		if _, err := tx.Exec(
 			// duration_seconds is written for every type, or a file that had
 			// one keeps matching the duration: filter. A placeholder read keeps
 			// its auto-tag stamp: its bytes did not change.
-			`UPDATE images SET sha256 = ?, md5 = ?, file_size = ?, file_type = ?, width = ?, height = ?, page_count = ?, duration_seconds = ?, source_type = ?, phash = NULL,
+			`UPDATE images SET sha256 = ?, md5 = ?, file_size = ?, file_type = ?, width = ?, height = ?, page_count = ?, duration_seconds = ?, source_type = ?, phash = NULL, color_bucket = NULL,
 			        auto_tagged_at = CASE WHEN sha256 = ? THEN auto_tagged_at END WHERE id = ?`,
 			newSHA, newMD5, newSize, fileType, facts.Width, facts.Height, facts.PageCount, facts.DurationSec, facts.SourceType, newSHA, imageID,
 		); err != nil {
@@ -728,7 +740,8 @@ func applyInPlaceEdit(h Handle, path, newSHA, newMD5 string, newMtime, newMtimeN
 			return err
 		}
 		if _, err := tx.Exec(
-			`UPDATE image_paths SET mtime_unix = ?, mtime_nsec = ? WHERE path = ?`, newMtime, newMtimeNano, path,
+			`UPDATE image_paths SET mtime_unix = ?, mtime_nsec = ?, created_unix = ?, created_nsec = ? WHERE path = ?`,
+			newMtime, newMtimeNano, created, createdNano, path,
 		); err != nil {
 			return fmt.Errorf("update image_paths mtime: %w", err)
 		}

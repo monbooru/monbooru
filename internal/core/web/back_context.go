@@ -69,7 +69,7 @@ func (b backContext) Walk(r *http.Request, id int64) (ref *int64, sort, order st
 		return nil, b.Sort, b.Order, false
 	}
 	sort, order = search.ResolveSort(b.Q, b.Sort, b.Order)
-	sort = cmp.Or(sort, "newest")
+	sort = cmp.Or(sort, search.DefaultSort)
 	return nil, sort, cmp.Or(order, search.DefaultOrder(sort)), true
 }
 

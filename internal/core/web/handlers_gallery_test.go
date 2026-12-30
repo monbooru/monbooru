@@ -11,7 +11,7 @@ import (
 )
 
 func TestComputeInboxClusters_Empty(t *testing.T) {
-	if got := ComputeInboxClusters(nil, "", false, false); got != nil {
+	if got := ComputeInboxClusters(nil, "", "newest", "desc", false, false); got != nil {
 		t.Fatalf("empty input: got %v, want nil", got)
 	}
 }
@@ -19,7 +19,7 @@ func TestComputeInboxClusters_Empty(t *testing.T) {
 func TestComputeInboxClusters_Singleton(t *testing.T) {
 	base := time.Date(2026, 5, 22, 14, 32, 0, 0, time.Local)
 	imgs := []item.Image{{ID: 1, IngestedAt: base}}
-	got := ComputeInboxClusters(imgs, "", false, false)
+	got := ComputeInboxClusters(imgs, "", "newest", "desc", false, false)
 	if len(got) != 1 || got[0] == nil {
 		t.Fatalf("singleton: got %v, want one cluster marker", got)
 	}
@@ -35,7 +35,7 @@ func TestComputeInboxClusters_ExactBoundary(t *testing.T) {
 			{ID: 2, IngestedAt: base.Add(time.Duration(batchGapMinutes) * time.Minute)},
 			{ID: 1, IngestedAt: base},
 		}
-		got := ComputeInboxClusters(imgs, "", false, false)
+		got := ComputeInboxClusters(imgs, "", "newest", "desc", false, false)
 		if got[0] == nil || got[1] == nil {
 			t.Fatalf("equal-to-gap: expected two clusters, got %+v / %+v", got[0], got[1])
 		}
@@ -48,7 +48,7 @@ func TestComputeInboxClusters_ExactBoundary(t *testing.T) {
 			{ID: 2, IngestedAt: base.Add(time.Duration(batchGapMinutes)*time.Minute - time.Second)},
 			{ID: 1, IngestedAt: base},
 		}
-		got := ComputeInboxClusters(imgs, "", false, false)
+		got := ComputeInboxClusters(imgs, "", "newest", "desc", false, false)
 		if got[0] == nil || got[1] != nil {
 			t.Fatalf("one-second-under-gap: expected single cluster, got %+v / %+v", got[0], got[1])
 		}
@@ -70,7 +70,7 @@ func TestComputeInboxClusters_MixedSizes(t *testing.T) {
 		{ID: 5, IngestedAt: at(21, 22, 20)},
 		{ID: 6, IngestedAt: at(21, 22, 8)},
 	}
-	got := ComputeInboxClusters(imgs, "inbox:true", false, false)
+	got := ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", false, false)
 	wantStarts := map[int]int{0: 3, 3: 1, 4: 2}
 	for i, c := range got {
 		if want, ok := wantStarts[i]; ok {
@@ -103,7 +103,7 @@ func TestComputeInboxClusters_Whole(t *testing.T) {
 	}
 
 	t.Run("one page holds every batch", func(t *testing.T) {
-		got := ComputeInboxClusters(imgs, "inbox:true", false, false)
+		got := ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", false, false)
 		for i, c := range got {
 			if c == nil || !c.Whole {
 				t.Errorf("cluster at %d: whole = %v, want true", i, c)
@@ -112,7 +112,7 @@ func TestComputeInboxClusters_Whole(t *testing.T) {
 	})
 
 	t.Run("the edges the listing runs past are open", func(t *testing.T) {
-		got := ComputeInboxClusters(imgs, "inbox:true", true, true)
+		got := ComputeInboxClusters(imgs, "inbox:true", "newest", "desc", true, true)
 		if got[0].Whole {
 			t.Error("top cluster: whole = true, want false with newer rows on the page before")
 		}
@@ -235,7 +235,7 @@ func TestBuildInboxCluster_LabelsAndBoundsLocal(t *testing.T) {
 	}
 
 	imgs := []item.Image{{ID: 1, IngestedAt: time.Date(2026, 5, 22, 1, 30, 0, 0, time.UTC)}}
-	got := ComputeInboxClusters(imgs, "", false, false)
+	got := ComputeInboxClusters(imgs, "", "newest", "desc", false, false)
 	if len(got) != 1 || got[0] == nil {
 		t.Fatalf("got %v, want one cluster", got)
 	}
@@ -248,5 +248,8 @@ func TestBuildInboxCluster_LabelsAndBoundsLocal(t *testing.T) {
 	}
 	if q := u.Query().Get("q"); !strings.Contains(q, "date:2026-05-21T22:30..2026-05-21T22:30") {
 		t.Errorf("RangeLink q = %q, want local date bounds", q)
+	}
+	if u.Query().Get("sort") != "newest" || u.Query().Get("order") != "desc" {
+		t.Errorf("RangeLink sort/order = %q/%q, want newest/desc", u.Query().Get("sort"), u.Query().Get("order"))
 	}
 }
