@@ -3,6 +3,7 @@ package picture
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -52,10 +53,15 @@ func runFFmpeg(ctx context.Context, combinedOutput bool, name string, args ...st
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	desktop.HideConsole(cmd)
+	run := cmd.Output
 	if combinedOutput {
-		return cmd.CombinedOutput()
+		run = cmd.CombinedOutput
 	}
-	return cmd.Output()
+	out, err := run()
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	return out, err
 }
 
 func FFmpegAvailable() bool {
@@ -137,7 +143,7 @@ func renderStill(ctx context.Context, srcPath, dstPath string, maxDim int) error
 		return render("-c:v", "libwebp", "-lossless", "1")
 	}
 	err := render("-alphablend", "uniform_color", "-q:v", "2")
-	if err != nil && ctx.Err() == nil {
+	if refused := (*exec.ExitError)(nil); errors.As(err, &refused) {
 		// The shipped ffmpeg cannot blend a JPEG XL stored with its colours
 		// multiplied by its alpha, and those are already as over black.
 		err = render("-q:v", "2")
