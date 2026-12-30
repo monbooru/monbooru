@@ -290,13 +290,17 @@ func (h *Handler) Mount(free *shell.Routes) {
 			return
 		}
 		cfg := h.cfg()
+		monloaderURL := cfg.MonloaderBrowserURL()
+		if cfg.Server.MonloaderURL == "" && session.Proxied(r) {
+			monloaderURL = ""
+		}
 		httpx.WriteJSON(w, http.StatusOK, monwire.Info{
 			API:          monwire.AppMonbooru,
 			Version:      h.version,
 			Docs:         "/api/v1/docs",
 			OpenAPI:      "/api/v1/openapi.json",
 			MonbooruURL:  session.SelfURL(cfg.Server.BaseURL, r),
-			MonloaderURL: session.ReachableURL(cfg.MonloaderBrowserURL(), r),
+			MonloaderURL: session.ReachableURL(monloaderURL, r),
 		})
 	})
 	free.API("/api/v1/", "", func(w http.ResponseWriter, r *http.Request) {

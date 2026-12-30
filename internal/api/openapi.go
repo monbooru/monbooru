@@ -233,7 +233,7 @@ func buildSpec(baseURL string) map[string]any {
 					"docs":          map[string]any{"type": "string"},
 					"openapi":       map[string]any{"type": "string"},
 					"monbooru_url":  map[string]any{"type": "string", "description": "monbooru's own address: server.base_url, or the one this request came to while base_url is a localhost address. Its API is under /api/v1/ there"},
-					"monloader_url": map[string]any{"type": "string", "description": "monloader's address as a browser reaches it, its API under /api/v1/ there; the web url of Settings, or the address it paired from while both apps answer on this machine alone; empty when neither is known, or when it is a localhost address and the request came to another host"},
+					"monloader_url": map[string]any{"type": "string", "description": "monloader's address as a browser reaches it, its API under /api/v1/ there; the web url of Settings, or without one the localhost address monbooru calls it at, given only to a caller on the same machine, no proxy between; empty otherwise, or when the web url is a localhost address and the request came to another host"},
 				}),
 				"Health": objectSchema(nil, map[string]any{
 					"app":          map[string]any{"type": "string", "description": "Always monbooru, so a second launch can tell its own instance from another program on the port"},

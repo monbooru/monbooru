@@ -2359,6 +2359,7 @@ func TestRootNamesAMonloaderOnThisMachine(t *testing.T) {
 		"behind a public name": {"", local, "127.0.0.1:8455", "https://booru.example", "localhost:8455", ""},
 		"on a docker network":  {"http://monloader:8456", local, "127.0.0.1:8455", "http://localhost:8455", "localhost:8455", ""},
 		"not paired":           {"", "", "127.0.0.1:8455", "http://localhost:8455", "localhost:8455", ""},
+		"through a proxy":      {"", local, "127.0.0.1:8455", "http://localhost:8455", "127.0.0.1:8455", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			mux := newBareEnv(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
@@ -2372,6 +2373,9 @@ func TestRootNamesAMonloaderOnThisMachine(t *testing.T) {
 			req := httptest.NewRequest("GET", "/api/v1/", nil)
 			req.Host = tc.host
 			req.Header.Set("Authorization", "Bearer tok")
+			if name == "through a proxy" {
+				req.Header.Set("X-Forwarded-For", "192.168.1.9")
+			}
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
 			wantCode(t, w, http.StatusOK)
