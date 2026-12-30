@@ -26,7 +26,7 @@ On its own, Monbooru never touches the internet. Two optional companions add add
 
 ### Library
 
-- **Formats**: JPEG, PNG, WebP, AVIF, JPEG XL, GIF, MP4 and WebM, plus CBZ/ZIP archives read as a single item in a built-in manga reader
+- **Formats**: JPEG, PNG, WebP, AVIF, JPEG XL, GIF, MP4, M4V and WebM, plus CBZ/ZIP archives read as a single item in a built-in manga reader
 - **File watcher** that picks up new, moved and deleted files within seconds; browser upload; SHA-256 deduplication
 - **File naming**: templates set the name and folder of incoming files, from their date, size, hash, origin and more; the same templates rename a selection, or the whole library in one pass
 - **Inbox**: new images wait in the inbox until you've reviewed and tagged them
@@ -45,7 +45,7 @@ On its own, Monbooru never touches the internet. Two optional companions add add
 ### Browse and search
 
 - **Gallery** with folder tree, favorites, collections, related-image suggestions, animated previews on hover, and a media viewer with zoom, video controls and a slideshow of a search or a selection
-- **Search** with wildcards, OR, parentheses, exclusions, saved searches, and filters on folder, date, size, dimensions, category, generation settings, and more
+- **Search** with wildcards, OR, parentheses, exclusions, sort terms, saved searches, and filters on folder, date, size, dimensions, category, generation settings, and more
 - **Batch operations** on a selection or a whole search: add or remove tags, rename, move, delete, auto-tag, set collection or source, download as a zip, and more
 - **Keyboard-driven**: shortcuts on every page, from grid navigation to batch actions; press `?` in the app for the full list
 - **On a phone**: layouts made for a small screen, and swipe between images
@@ -61,8 +61,8 @@ On its own, Monbooru never touches the internet. Two optional companions add add
 - **Optional password login**
 - **REST API** with scoped tokens, an OpenAPI spec, and built-in docs
 - **Booru client apps**: a read-only Danbooru-compatible address per gallery, for Boorusama, LoliSnatcher, Grabber and others
-- **Plugins and themes** from the [monbooru registry](https://github.com/monbooru/registry) or your own folder; a plugin can add new features, with its own buttons and pages
-- **Downloads and reverse lookup** through the optional [monloader](#related-applications) companion
+- **Plugins and themes** from the [monbooru registry](https://github.com/monbooru/registry) or your own folder; a plugin can add new features, with its own buttons, panels and pages
+- **Downloads, reverse lookup and installs from the registry** through the optional [monloader](#related-applications) companion
 
 ## Install
 
@@ -83,7 +83,7 @@ The image tag sets where local auto-tagging runs:
 
 Download a build for your system from the [releases](https://github.com/monbooru/monbooru/releases), unpack it, and run it; a browser opens on a short setup page.
 
-Each build comes as **bundled**, with monworker for local auto-tagging, or **lite**, without it. Linux bundled builds are also available as an AppImage and Flatpak.
+Each build comes as **bundled**, with monworker for local auto-tagging, or **lite**, without it. Beside the portable archives, Windows builds also ship as an installer, Linux bundled builds as an AppImage and as a Flatpak.
 
 ### Next steps
 
@@ -145,7 +145,7 @@ Machine Learning worker`"]
 - **[monloader](https://github.com/monbooru/monloader)**: downloader; fetches images and their tags from the web into monbooru, and finds tags for the files already in it.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
 - **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru and the models its plugins ask for, on the same machine or on another one.
-- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes, taggers, rule sets, site profiles and apps shared by the community.
+- **[monbooru registry](https://github.com/monbooru/registry)**: themes, taggers, plugins, rule sets, site profiles and apps shared by the community.
 
 ## Contributing
 
@@ -155,7 +155,7 @@ See [CONTRIBUTING](CONTRIBUTING.md) for more information.
 
 Bugs and feature requests go in the GitHub issue tracker.
 
-Feel free to ask questions or discuss your setup in [Discussions](https://github.com/monbooru/monbooru/discussions), or on MonBooru Central, the community-run Discord. 
+Feel free to ask questions or discuss your setup in [Discussions](https://github.com/monbooru/monbooru/discussions), or on MonBooru Central, the community-run Discord.
 
 <p align="center">
 <a href="https://discord.gg/t4TmGtKRzK"><img src="/.github/assets/discord.webp" width="640" alt="MonBooru Central, the community-run Discord. Join"/></a>
