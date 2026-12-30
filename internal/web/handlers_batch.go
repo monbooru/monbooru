@@ -57,30 +57,34 @@ func (s *Server) runBatchSource(ids []int64, site, url string) {
 	total := len(ids)
 	cx := s.Active()
 
-	var totalAdded, totalSkipped, totalKept int
+	var n picture.AddedSources
 	processed, cancelled, err := jobs.Chunked(ctx, s.Jobs, ids, chunkSize, "adding a source", func(chunk []int64) error {
 		return cx.Edit(func(d *db.DB) error {
-			added, skipped, kept, err := picture.AddSourceToImages(d, chunk, site, url)
+			c, err := picture.AddSourceToImages(d, chunk, site, url)
 			if err != nil {
 				return err
 			}
-			totalAdded += added
-			totalSkipped += skipped
-			totalKept += kept
+			n.Added += c.Added
+			n.Had += c.Had
+			n.OtherURL += c.OtherURL
+			n.NoURL += c.NoURL
 			return nil
 		})
 	})
 
 	var left []string
-	if totalSkipped > 0 {
-		left = append(left, fmt.Sprintf("%d already had it", totalSkipped))
+	if n.Had > 0 {
+		left = append(left, fmt.Sprintf("%d already had it", n.Had))
 	}
-	if totalKept > 0 {
-		left = append(left, fmt.Sprintf("%d kept %s other URL", totalKept, webui.Plural(totalKept, "its", "their")))
+	if n.OtherURL > 0 {
+		left = append(left, fmt.Sprintf("%d kept %s other URL", n.OtherURL, webui.Plural(n.OtherURL, "its", "their")))
 	}
-	done := fmt.Sprintf("Added the source to %d image%s.", totalAdded, webui.Plural(totalAdded, "", "s"))
+	if n.NoURL > 0 {
+		left = append(left, fmt.Sprintf("%d already had the label, without a URL", n.NoURL))
+	}
+	done := fmt.Sprintf("Added the source to %d image%s.", n.Added, webui.Plural(n.Added, "", "s"))
 	if len(left) > 0 {
-		done = fmt.Sprintf("Added the source to %d of %d image%s (%s).", totalAdded, processed, webui.Plural(processed, "", "s"), strings.Join(left, ", "))
+		done = fmt.Sprintf("Added the source to %d of %d image%s (%s).", n.Added, processed, webui.Plural(processed, "", "s"), strings.Join(left, ", "))
 	}
 	s.Jobs.Finish(err, cancelled, fmt.Sprintf("source cancelled (%d/%d processed)", processed, total), done)
 }

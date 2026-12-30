@@ -513,12 +513,12 @@ func TestAddSourceToImages_AppliesToAllImages(t *testing.T) {
 	id1 := insertImage(t, database, false)
 	id2 := insertImage(t, database, false)
 
-	added, skipped, kept, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "https://danbooru/123")
+	got, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "https://danbooru/123")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added != 2 || skipped != 0 || kept != 0 {
-		t.Fatalf("added = %d, skipped = %d, kept = %d; want 2, 0, 0", added, skipped, kept)
+	if want := (AddedSources{Added: 2}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 	for _, id := range []int64{id1, id2} {
 		srcs, err := SourcesForImage(database, id)
@@ -544,12 +544,12 @@ func TestAddSourceToImages_SkipsExistingWithoutChangingRow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	added, skipped, kept, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "https://d/new")
+	got, err := AddSourceToImages(database, []int64{id1, id2}, "danbooru", "https://d/new")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added != 1 || skipped != 0 || kept != 1 {
-		t.Fatalf("added = %d, skipped = %d, kept = %d; want 1, 0, 1", added, skipped, kept)
+	if want := (AddedSources{Added: 1, OtherURL: 1}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 
 	srcs1, err := SourcesForImage(database, id1)
@@ -574,12 +574,12 @@ func TestAddSourceToImages_SkipsExistingByURL(t *testing.T) {
 	id := insertImage(t, database, false)
 	mustAddSource(t, database, id, "pixiv", "1", "https://example.com/art/1")
 
-	added, skipped, kept, err := AddSourceToImages(database, []int64{id}, "twitter", "https://example.com/art/1")
+	got, err := AddSourceToImages(database, []int64{id}, "twitter", "https://example.com/art/1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added != 0 || skipped != 1 || kept != 0 {
-		t.Fatalf("added = %d, skipped = %d, kept = %d; want 0, 1, 0", added, skipped, kept)
+	if want := (AddedSources{Had: 1}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 
 	srcs, err := SourcesForImage(database, id)
@@ -597,12 +597,12 @@ func TestAddSourceToImages_LabelOnlySkipsAPostOfThatLabel(t *testing.T) {
 	bare := insertImage(t, database, false)
 	mustAddSource(t, database, posted, "danbooru", "123", "https://danbooru.example/posts/123")
 
-	added, skipped, kept, err := AddSourceToImages(database, []int64{posted, bare}, "danbooru", "")
+	got, err := AddSourceToImages(database, []int64{posted, bare}, "danbooru", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added != 1 || skipped != 1 || kept != 0 {
-		t.Fatalf("added = %d, skipped = %d, kept = %d; want 1, 1, 0", added, skipped, kept)
+	if want := (AddedSources{Added: 1, Had: 1}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 	srcs, err := SourcesForImage(database, posted)
 	if err != nil {
@@ -623,12 +623,12 @@ func TestAddSourceToImages_SkipsExistingURLOnlySource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	added, skipped, kept, err := AddSourceToImages(database, []int64{id1, id2}, "", "https://second.example/2")
+	got, err := AddSourceToImages(database, []int64{id1, id2}, "", "https://second.example/2")
 	if err != nil {
 		t.Fatalf("AddSourceToImages returned error on url-only conflict: %v", err)
 	}
-	if added != 1 || skipped != 0 || kept != 1 {
-		t.Fatalf("added = %d, skipped = %d, kept = %d; want 1, 0, 1", added, skipped, kept)
+	if want := (AddedSources{Added: 1, OtherURL: 1}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 
 	srcs1, err := SourcesForImage(database, id1)
@@ -653,12 +653,26 @@ func TestAddSourceToImages_SkipsExistingURLOnlySource(t *testing.T) {
 		t.Errorf("image %d mirror = (%q, %q), want second url", id2, s, u)
 	}
 
-	added, skipped, kept, err = AddSourceToImages(database, []int64{id1}, "", "https://third.example/3")
+	got, err = AddSourceToImages(database, []int64{id1}, "", "https://third.example/3")
 	if err != nil {
 		t.Fatalf("single conflicting url-only AddSourceToImages error: %v", err)
 	}
-	if added != 0 || skipped != 0 || kept != 1 {
-		t.Fatalf("single conflict: added = %d, skipped = %d, kept = %d; want 0, 0, 1", added, skipped, kept)
+	if want := (AddedSources{OtherURL: 1}); got != want {
+		t.Fatalf("single conflict: got %+v, want %+v", got, want)
+	}
+}
+
+func TestAddSourceToImages_LeavesABareLabelRow(t *testing.T) {
+	database := newCollectionsTestDB(t)
+	id := insertImage(t, database, false)
+	mustAddSource(t, database, id, "pixiv", "", "")
+
+	got, err := AddSourceToImages(database, []int64{id}, "pixiv", "https://pixiv.example/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (AddedSources{NoURL: 1}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -666,10 +680,10 @@ func TestAddSourceToImages_InvalidInput(t *testing.T) {
 	database := newCollectionsTestDB(t)
 	id := insertImage(t, database, false)
 
-	if _, _, _, err := AddSourceToImages(database, []int64{id}, "", ""); err == nil {
+	if _, err := AddSourceToImages(database, []int64{id}, "", ""); err == nil {
 		t.Error("AddSourceToImages with empty site and url should fail")
 	}
-	if _, _, _, err := AddSourceToImages(database, []int64{id}, "site", "ftp://invalid"); err == nil {
+	if _, err := AddSourceToImages(database, []int64{id}, "site", "ftp://invalid"); err == nil {
 		t.Error("AddSourceToImages with non-http(s) url should fail")
 	}
 }
@@ -679,12 +693,12 @@ func TestAddSourceToImages_UnselectedUntouched(t *testing.T) {
 	id1 := insertImage(t, database, false)
 	id2 := insertImage(t, database, false)
 
-	added, skipped, kept, err := AddSourceToImages(database, []int64{id1}, "artstation", "https://artstation/1")
+	got, err := AddSourceToImages(database, []int64{id1}, "artstation", "https://artstation/1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if added != 1 || skipped != 0 || kept != 0 {
-		t.Fatalf("added = %d, skipped = %d, kept = %d; want 1, 0, 0", added, skipped, kept)
+	if want := (AddedSources{Added: 1}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 
 	srcs2, err := SourcesForImage(database, id2)

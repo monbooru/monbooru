@@ -470,6 +470,20 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	}
 }
 
+func TestBatchSource_SaysWhenALabelHasNoURL(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedDistinctImage(t, srv, "bare_label.png", 35, 45, 55)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'pixiv', '', '')`, id)
+
+	mustCode(t, postForm(t, srv, "/internal/batch-source", url.Values{
+		"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "site": {"pixiv"}, "url": {"https://pixiv.example/1"},
+	}), http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+	if got, want := srv.Jobs.Get().Summary, "Added the source to 0 of 1 image (1 already had the label, without a URL)."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
 func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 	srv := newTestServer(t)
 	id1 := seedDistinctImage(t, srv, "url_existing.png", 15, 25, 35)
