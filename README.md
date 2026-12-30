@@ -3,7 +3,7 @@
 Your own private, lightweight and fast booru: a Danbooru-style tag-based gallery for your local media.
 
 Organize images, videos, animated GIFs and manga archives in one searchable library. Tag media by hand or automatically with local ONNX models, manage tag relationships and provenance, and search by tags, metadata and more.
-On its own, Monbooru never touches the internet. Two optional companions add the rest: [monloader](https://github.com/monbooru/monloader) downloads from boorus and looks up your images online, and [monworker](https://github.com/monbooru/monworker) runs the auto-tagging models, on this machine or another.
+On its own, Monbooru never touches the internet. Two optional companions add additional features: [monloader](https://github.com/monbooru/monloader) downloads from boorus and looks up your images online, and [monworker](https://github.com/monbooru/monworker) runs the auto-tagging models, on this machine or another.
 
 **[Demo](https://demo.monbooru.com/)** · **[Documentation](https://docs.monbooru.com/)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monbooru/releases)** · **[Changelog](CHANGELOG.md)**
 
@@ -72,18 +72,18 @@ Monbooru runs on Linux (x86_64, arm64) and Windows (x86_64). Once started, it's 
 
 Edit the volume paths in [`docker/docker-compose.yml`](docker/docker-compose.yml), then run `docker compose up -d`.
 
-The image tag sets where auto-tagging runs:
+The image tag sets where local auto-tagging runs:
 
 - `latest`: on the CPU
 - `latest-cuda`: on an NVIDIA GPU
 - `latest-webgpu`: on an AMD or Intel GPU
-- `latest-lite`: without monworker, for no auto-tagging or a worker you run yourself
+- `latest-lite`: without monworker, for no auto-tagging or a separate worker you run yourself
 
 ### Download
 
 Download a build for your system from the [releases](https://github.com/monbooru/monbooru/releases), unpack it, and run it; a browser opens on a short setup page.
 
-Each build comes as **bundled**, with monworker for auto-tagging, or **lite**, without it. Linux bundled builds are also available as an AppImage and Flatpak.
+Each build comes as **bundled**, with monworker for local auto-tagging, or **lite**, without it. Linux bundled builds are also available as an AppImage and Flatpak.
 
 ### Next steps
 

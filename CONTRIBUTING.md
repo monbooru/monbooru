@@ -162,11 +162,11 @@ flowchart TD
     classDef repo fill:#1a1818,stroke:#a09898,stroke-width:1px,color:#a09898;
 ```
 
-The apps have two branches. `dev` is where the work happens: it has one commit per change, the merged pull requests and the tests. `main` only holds one snapshot per release. A pull request targets `dev`, and Verify fails on any other base.
+The apps have two branches. `dev` is where the work happens: it has one commit per change, the merged pull requests and the tests. `main` only holds one snapshot per release. A pull request targets `dev`.
 
 monbooru builds with cgo, for SQLite, so it needs a C compiler. Build and test with `make build` and `make test`: they pass the build tags that a bare `go build` or `go test` leaves out.
 
-The code the apps share lives in two Go modules: [monwire](https://github.com/monbooru/monwire), the words two programs say to each other, and [moncore](https://github.com/monbooru/moncore), what an app is built on. A change that needs one of them and an app is two pull requests, both against `dev`: one in the module, one in the app. While the module's is open, the app's `go.mod` points at your branch with a `replace` line, so its checks build. The module's is merged first, then the app's, without that line.
+The code the apps share lives in two Go modules: [monwire](https://github.com/monbooru/monwire), the contract apps share with each other, and [moncore](https://github.com/monbooru/moncore), what an app is built on. A change that needs one of them and an app is two pull requests, both against `dev`: one in the module, one in the app. While the module's is open, the app's `go.mod` points at your branch with a `replace` line, so its checks build. The module's is merged first, then the app's, without that line.
 
 The roadmap is on the [project board](https://github.com/orgs/monbooru/projects/4).
 
@@ -179,9 +179,8 @@ References:
 
 ## Registry
 
-Site profiles, tag rule sets, themes, taggers, plugins and apps live in the [registry](https://github.com/monbooru/registry). You share one with a pull request there. For a site profile or tag rules, monloader prepares it for you.
-
-The [registry's CONTRIBUTING](https://github.com/monbooru/registry/blob/main/CONTRIBUTING.md) has the steps.
+Site profiles, tag rule sets, themes, taggers, plugins and apps live in the [registry](https://github.com/monbooru/registry). 
+The [registry's CONTRIBUTING](https://github.com/monbooru/registry/blob/main/CONTRIBUTING.md) shows the steps.
 
 ## Credit
 
