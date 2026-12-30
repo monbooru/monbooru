@@ -171,9 +171,51 @@ These cover monbooru and its companion repos ([monloader](https://github.com/mon
 
 Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helped once or many times, and special thanks to [@gary-host-laptop](https://github.com/gary-host-laptop), [@CeareDelafont](https://github.com/CeareDelafont) and [@IkariDevGIT](https://github.com/IkariDevGIT) for their outstanding contributions.
 
+<!-- contributors -->
 <p align="center">
-<a href="CONTRIBUTORS.md"><img src="/.github/assets/contributors.svg" alt="Avatars of everyone listed in CONTRIBUTORS"/></a>
+<a href="https://github.com/283375" title="@283375"><img src="https://github.com/283375.png?size=96" width="48" height="48" alt="@283375"></a>
+<a href="https://github.com/abau2002" title="@abau2002"><img src="https://github.com/abau2002.png?size=96" width="48" height="48" alt="@abau2002"></a>
+<a href="https://github.com/CeareDelafont" title="@CeareDelafont"><img src="https://github.com/CeareDelafont.png?size=96" width="48" height="48" alt="@CeareDelafont"></a>
+<a href="https://github.com/classymonkey" title="@classymonkey"><img src="https://github.com/classymonkey.png?size=96" width="48" height="48" alt="@classymonkey"></a>
+<a href="https://github.com/cobalt-technicals" title="@cobalt-technicals"><img src="https://github.com/cobalt-technicals.png?size=96" width="48" height="48" alt="@cobalt-technicals"></a>
+<a href="https://github.com/dabori-creator" title="@dabori-creator"><img src="https://github.com/dabori-creator.png?size=96" width="48" height="48" alt="@dabori-creator"></a>
+<a href="https://github.com/drunkenpeleg" title="@drunkenpeleg"><img src="https://github.com/drunkenpeleg.png?size=96" width="48" height="48" alt="@drunkenpeleg"></a>
+<a href="https://github.com/ElectricTea" title="@ElectricTea"><img src="https://github.com/ElectricTea.png?size=96" width="48" height="48" alt="@ElectricTea"></a>
+<a href="https://github.com/elmogard" title="@elmogard"><img src="https://github.com/elmogard.png?size=96" width="48" height="48" alt="@elmogard"></a>
+<a href="https://github.com/gary-host-laptop" title="@gary-host-laptop"><img src="https://github.com/gary-host-laptop.png?size=96" width="48" height="48" alt="@gary-host-laptop"></a>
+<a href="https://github.com/GenCreamer" title="@GenCreamer"><img src="https://github.com/GenCreamer.png?size=96" width="48" height="48" alt="@GenCreamer"></a>
+<a href="https://github.com/GideonLovecraft" title="@GideonLovecraft"><img src="https://github.com/GideonLovecraft.png?size=96" width="48" height="48" alt="@GideonLovecraft"></a>
+<a href="https://github.com/Hamuko" title="@Hamuko"><img src="https://github.com/Hamuko.png?size=96" width="48" height="48" alt="@Hamuko"></a>
+<a href="https://github.com/hypentilation" title="@hypentilation"><img src="https://github.com/hypentilation.png?size=96" width="48" height="48" alt="@hypentilation"></a>
+<a href="https://github.com/IkariDevGIT" title="@IkariDevGIT"><img src="https://github.com/IkariDevGIT.png?size=96" width="48" height="48" alt="@IkariDevGIT"></a>
+<a href="https://github.com/ivabus" title="@ivabus"><img src="https://github.com/ivabus.png?size=96" width="48" height="48" alt="@ivabus"></a>
+<a href="https://github.com/IZA09" title="@IZA09"><img src="https://github.com/IZA09.png?size=96" width="48" height="48" alt="@IZA09"></a>
+<a href="https://github.com/JakubGrobelny" title="@JakubGrobelny"><img src="https://github.com/JakubGrobelny.png?size=96" width="48" height="48" alt="@JakubGrobelny"></a>
+<a href="https://github.com/jamesmoore" title="@jamesmoore"><img src="https://github.com/jamesmoore.png?size=96" width="48" height="48" alt="@jamesmoore"></a>
+<a href="https://github.com/JustRoxy" title="@JustRoxy"><img src="https://github.com/JustRoxy.png?size=96" width="48" height="48" alt="@JustRoxy"></a>
+<a href="https://github.com/koyumeishi" title="@koyumeishi"><img src="https://github.com/koyumeishi.png?size=96" width="48" height="48" alt="@koyumeishi"></a>
+<a href="https://github.com/LuxF3rre" title="@LuxF3rre"><img src="https://github.com/LuxF3rre.png?size=96" width="48" height="48" alt="@LuxF3rre"></a>
+<a href="https://github.com/Mar2ck" title="@Mar2ck"><img src="https://github.com/Mar2ck.png?size=96" width="48" height="48" alt="@Mar2ck"></a>
+<a href="https://github.com/maulana-md" title="@maulana-md"><img src="https://github.com/maulana-md.png?size=96" width="48" height="48" alt="@maulana-md"></a>
+<a href="https://github.com/mtp-lac" title="@mtp-lac"><img src="https://github.com/mtp-lac.png?size=96" width="48" height="48" alt="@mtp-lac"></a>
+<a href="https://github.com/NanZan07" title="@NanZan07"><img src="https://github.com/NanZan07.png?size=96" width="48" height="48" alt="@NanZan07"></a>
+<a href="https://github.com/PROP65" title="@PROP65"><img src="https://github.com/PROP65.png?size=96" width="48" height="48" alt="@PROP65"></a>
+<a href="https://github.com/QiE2035" title="@QiE2035"><img src="https://github.com/QiE2035.png?size=96" width="48" height="48" alt="@QiE2035"></a>
+<a href="https://github.com/RustyNova016" title="@RustyNova016"><img src="https://github.com/RustyNova016.png?size=96" width="48" height="48" alt="@RustyNova016"></a>
+<a href="https://github.com/Schw1" title="@Schw1"><img src="https://github.com/Schw1.png?size=96" width="48" height="48" alt="@Schw1"></a>
+<a href="https://github.com/ScrammedEggs" title="@ScrammedEggs"><img src="https://github.com/ScrammedEggs.png?size=96" width="48" height="48" alt="@ScrammedEggs"></a>
+<a href="https://github.com/seli-32" title="@seli-32"><img src="https://github.com/seli-32.png?size=96" width="48" height="48" alt="@seli-32"></a>
+<a href="https://github.com/sflavelle" title="@sflavelle"><img src="https://github.com/sflavelle.png?size=96" width="48" height="48" alt="@sflavelle"></a>
+<a href="https://github.com/spry-key" title="@spry-key"><img src="https://github.com/spry-key.png?size=96" width="48" height="48" alt="@spry-key"></a>
+<a href="CONTRIBUTORS.md" title="@sslxqii-sudo"><img src="https://github.com/ghost.png?size=96" width="48" height="48" alt="@sslxqii-sudo"></a>
+<a href="https://github.com/Stitcher-Frame" title="@Stitcher-Frame"><img src="https://github.com/Stitcher-Frame.png?size=96" width="48" height="48" alt="@Stitcher-Frame"></a>
+<a href="https://github.com/StockholmAlcoholic" title="@StockholmAlcoholic"><img src="https://github.com/StockholmAlcoholic.png?size=96" width="48" height="48" alt="@StockholmAlcoholic"></a>
+<a href="https://github.com/Toaaa" title="@Toaaa"><img src="https://github.com/Toaaa.png?size=96" width="48" height="48" alt="@Toaaa"></a>
+<a href="https://github.com/victorhobdev" title="@victorhobdev"><img src="https://github.com/victorhobdev.png?size=96" width="48" height="48" alt="@victorhobdev"></a>
+<a href="https://github.com/vivalaunravel" title="@vivalaunravel"><img src="https://github.com/vivalaunravel.png?size=96" width="48" height="48" alt="@vivalaunravel"></a>
+<a href="https://github.com/XEarthlydust" title="@XEarthlydust"><img src="https://github.com/XEarthlydust.png?size=96" width="48" height="48" alt="@XEarthlydust"></a>
 </p>
+<!-- /contributors -->
 
 Thanks to tamaki for the mon-chan visuals.
 
