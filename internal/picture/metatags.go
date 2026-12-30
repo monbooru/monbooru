@@ -512,59 +512,90 @@ func animatedAVIF(path string) bool {
 	return n >= 12 && string(buf[4:8]) == "ftyp" && hasFtypBrand(buf[:n], "avis")
 }
 
+func animatedJXL(path string) bool { return readJXLHeader(path).animated }
+
+type jxlHeader struct{ animated, premultiplied bool }
+
 // A container carries the codestream in a jxlc box, or split over jxlp
 // boxes that each open on a four-byte index.
-func animatedJXL(path string) bool {
+func readJXLHeader(path string) (none jxlHeader) {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return none
 	}
 	defer func() { _ = f.Close() }()
 	head := make([]byte, len(jxlContainer))
 	n, _ := io.ReadFull(f, head)
 	if !bytes.Equal(head[:n], jxlContainer) {
-		return jxlHasAnimation(io.MultiReader(bytes.NewReader(head[:n]), f))
+		return parseJXLHeader(io.MultiReader(bytes.NewReader(head[:n]), f))
 	}
 	box := make([]byte, 8)
 	for {
 		if _, err := io.ReadFull(f, box); err != nil {
-			return false
+			return none
 		}
 		size := cmp.Or(int64(binary.BigEndian.Uint32(box)), math.MaxInt64) // 0: the box runs to the end of the file
 		switch string(box[4:]) {
 		case "jxlc":
-			return jxlHasAnimation(io.LimitReader(f, size-8))
+			return parseJXLHeader(io.LimitReader(f, size-8))
 		case "jxlp":
-			return skip(f, 4) && jxlHasAnimation(io.LimitReader(f, size-12))
+			if !skip(f, 4) {
+				return none
+			}
+			return parseJXLHeader(io.LimitReader(f, size-12))
 		}
 		if size < 8 || !skip(f, size-8) {
-			return false
+			return none
 		}
 	}
 }
 
-// jxlHasAnimation reads the codestream's SizeHeader and ImageMetadata
-// (ISO/IEC 18181-1) as far as have_animation.
-func jxlHasAnimation(r io.Reader) bool {
-	// At most 192 bits precede the flag.
-	buf := make([]byte, 24)
+// parseJXLHeader reads the codestream's SizeHeader and ImageMetadata
+// (ISO/IEC 18181-1) as far as the first alpha channel.
+func parseJXLHeader(r io.Reader) (h jxlHeader) {
+	buf := make([]byte, 4096)
 	n, _ := io.ReadFull(r, buf)
 	b := jxlBits{buf: buf[:n]}
 	if b.read(16) != 0x0AFF {
-		return false
+		return h
 	}
 	b.size()
-	if b.read(1) == 1 || b.read(1) == 0 { // all_default, extra_fields
-		return false
+	if b.read(1) == 1 { // all_default
+		return h
 	}
-	b.read(3) // orientation
-	if b.read(1) == 1 {
-		b.size() // intrinsic size
+	if b.read(1) == 1 { // extra_fields
+		b.read(3) // orientation
+		if b.read(1) == 1 {
+			b.size() // intrinsic size
+		}
+		if b.read(1) == 1 {
+			b.preview()
+		}
+		if h.animated = b.read(1) == 1; h.animated {
+			b.animation()
+		}
 	}
-	if b.read(1) == 1 {
-		b.preview()
+	b.bitDepth()
+	b.read(1) // modular_16bit_buffers
+	for range b.value([4]int{0, 0, 4, 12}, [4]uint32{0, 1, 2, 1}) {
+		if b.read(1) == 1 { // all_default: alpha, not premultiplied
+			return h
+		}
+		kind := b.value([4]int{0, 0, 4, 6}, [4]uint32{0, 1, 2, 18})
+		b.bitDepth()
+		b.u32([4]int{0, 0, 0, 3})                                               // dim_shift
+		b.pos += 8 * int(b.value([4]int{0, 4, 5, 10}, [4]uint32{0, 0, 16, 48})) // name
+		switch kind {
+		case 0: // alpha
+			h.premultiplied = b.read(1) == 1
+			return h
+		case 2: // spot colour
+			b.pos += 4 * 16
+		case 5: // colour filter array
+			b.u32([4]int{0, 2, 4, 8})
+		}
 	}
-	return b.read(1) == 1
+	return h
 }
 
 // jxlBits reads least significant bit first. Past the end it reads zeros,
@@ -587,6 +618,26 @@ func (b *jxlBits) read(n int) uint32 {
 
 // u32 skips a U32 field, whose two-bit selector picks one of four widths.
 func (b *jxlBits) u32(widths [4]int) { b.read(widths[b.read(2)]) }
+
+func (b *jxlBits) value(widths [4]int, offsets [4]uint32) uint32 {
+	sel := b.read(2)
+	return offsets[sel] + b.read(widths[sel])
+}
+
+func (b *jxlBits) bitDepth() {
+	float := b.read(1) == 1
+	b.u32([4]int{0, 0, 0, 6})
+	if float {
+		b.read(4)
+	}
+}
+
+func (b *jxlBits) animation() {
+	b.u32([4]int{0, 0, 10, 30}) // ticks per second
+	b.u32([4]int{0, 0, 8, 10})
+	b.u32([4]int{0, 3, 16, 32}) // loops
+	b.read(1)                   // timecodes
+}
 
 func (b *jxlBits) size() {
 	small := b.read(1) == 1

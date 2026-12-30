@@ -202,7 +202,7 @@ func TestAnimatedJXL_ReadsTheImageHeader(t *testing.T) {
 	}
 }
 
-func TestJXLHasAnimation_ReachesTheFlagPastEveryOptionalSize(t *testing.T) {
+func TestParseJXLHeader_ReachesTheFlagPastEveryOptionalSize(t *testing.T) {
 
 	size := [][2]uint32{{0, 1}, {3, 2}, {1<<30 - 1, 30}, {0, 3}, {3, 2}, {1<<30 - 1, 30}}
 	header := packBits(slices.Concat(
@@ -211,11 +211,35 @@ func TestJXLHasAnimation_ReachesTheFlagPastEveryOptionalSize(t *testing.T) {
 		[][2]uint32{{1, 1}, {0, 1}, {3, 2}, {4095, 12}, {0, 3}, {3, 2}, {4095, 12}},
 		[][2]uint32{{1, 1}},
 	))
-	if !jxlHasAnimation(bytes.NewReader(header)) {
+	if !parseJXLHeader(bytes.NewReader(header)).animated {
 		t.Errorf("a %d-byte header with an intrinsic size and a preview read as still", len(header))
 	}
-	if jxlHasAnimation(bytes.NewReader(header[:len(header)-1])) {
+	if parseJXLHeader(bytes.NewReader(header[:len(header)-1])).animated {
 		t.Error("a header cut before the flag read as animated")
+	}
+}
+
+func TestParseJXLHeader_ReachesTheAlphaPastEveryOptionalField(t *testing.T) {
+	header := func(premultiplied uint32) []byte {
+		return packBits([][2]uint32{
+			{0x0AFF, 16}, {1, 1}, {0, 5}, {1, 3},
+			{0, 1}, {1, 1}, {0, 3}, {0, 1}, {0, 1},
+			{1, 1}, {3, 2}, {9, 30}, {3, 2}, {0, 10}, {3, 2}, {0, 32}, {0, 1},
+			{1, 1}, {3, 2}, {31, 6}, {7, 4}, {1, 1},
+			{3, 2}, {2, 12},
+			{0, 1}, {2, 2}, {0, 4}, {0, 1}, {0, 2}, {3, 2}, {0, 3}, {1, 2}, {1, 4}, {'s', 8}, {0, 32}, {0, 32},
+			{0, 1}, {2, 2}, {3, 4}, {0, 1}, {0, 2}, {0, 2}, {0, 2}, {3, 2}, {0, 8},
+			{0, 1}, {0, 2}, {0, 1}, {0, 2}, {0, 2}, {0, 2}, {premultiplied, 1},
+		})
+	}
+	for _, want := range []bool{false, true} {
+		var bit uint32
+		if want {
+			bit = 1
+		}
+		if h := parseJXLHeader(bytes.NewReader(header(bit))); !h.animated || h.premultiplied != want {
+			t.Errorf("header = %+v, want animated, premultiplied %v", h, want)
+		}
 	}
 }
 

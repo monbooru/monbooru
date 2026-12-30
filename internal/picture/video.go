@@ -3,7 +3,6 @@ package picture
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -142,13 +141,12 @@ func renderStill(ctx context.Context, srcPath, dstPath string, maxDim int) error
 	if filepath.Ext(dstPath) == ".webp" {
 		return render("-c:v", "libwebp", "-lossless", "1")
 	}
-	err := render("-alphablend", "uniform_color", "-q:v", "2")
-	if refused := (*exec.ExitError)(nil); errors.As(err, &refused) {
-		// The shipped ffmpeg cannot blend a JPEG XL stored with its colours
-		// multiplied by its alpha, and those are already as over black.
-		err = render("-q:v", "2")
+	if readJXLHeader(srcPath).premultiplied {
+		// Its colours are already as over black. Blended again they darken on
+		// ffmpeg 8.0 and older, and later ones fail or never return.
+		return render("-q:v", "2")
 	}
-	return err
+	return render("-alphablend", "uniform_color", "-q:v", "2")
 }
 
 // RenderStillFrame renders an AVIF or JPEG XL to a lossless WebP in dir
