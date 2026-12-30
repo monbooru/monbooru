@@ -122,18 +122,27 @@ func fitWithin(maxDim int) string {
 // ffmpeg picks the encoder from the extension, so the temp file takes
 // dstPath's.
 func renderStill(ctx context.Context, srcPath, dstPath string, maxDim int) error {
-	return runFFmpegToFile(ctx, dstPath, ".still.*"+filepath.Ext(dstPath), "still", func(tmp string) []string {
-		// The first decode error ends the run: on a truncated JPEG XL, ffmpeg's
-		// libjxl decoder repeats its error forever instead of stopping.
-		args := []string{"-y", "-xerror", "-i", srcPath, "-update", "1", "-frames:v", "1"}
-		if maxDim > 0 {
-			args = append(args, "-vf", fitWithin(maxDim))
-		}
-		if filepath.Ext(dstPath) == ".webp" {
-			return append(args, "-c:v", "libwebp", "-lossless", "1", "--", tmp)
-		}
-		return append(args, "-alphablend", "uniform_color", "-q:v", "2", "--", tmp)
-	})
+	render := func(output ...string) error {
+		return runFFmpegToFile(ctx, dstPath, ".still.*"+filepath.Ext(dstPath), "still", func(tmp string) []string {
+			// The first decode error ends the run: on a truncated JPEG XL, ffmpeg's
+			// libjxl decoder repeats its error forever instead of stopping.
+			args := []string{"-y", "-xerror", "-i", srcPath, "-update", "1", "-frames:v", "1"}
+			if maxDim > 0 {
+				args = append(args, "-vf", fitWithin(maxDim))
+			}
+			return append(append(args, output...), "--", tmp)
+		})
+	}
+	if filepath.Ext(dstPath) == ".webp" {
+		return render("-c:v", "libwebp", "-lossless", "1")
+	}
+	err := render("-alphablend", "uniform_color", "-q:v", "2")
+	if err != nil && ctx.Err() == nil {
+		// The shipped ffmpeg cannot blend a JPEG XL stored with its colours
+		// multiplied by its alpha, and those are already as over black.
+		err = render("-q:v", "2")
+	}
+	return err
 }
 
 // RenderStillFrame renders an AVIF or JPEG XL to a lossless WebP in dir

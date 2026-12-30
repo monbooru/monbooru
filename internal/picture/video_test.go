@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -326,6 +327,33 @@ func TestRenderStill_TransparentJPEGXLTurnsBlack(t *testing.T) {
 		}
 		if r, g, b, _ := img.At(16, 16).RGBA(); r>>8 > 8 || g>>8 > 8 || b>>8 > 8 {
 			t.Errorf("maxDim %d: clear pixel = %d,%d,%d, want black", maxDim, r>>8, g>>8, b>>8)
+		}
+	}
+}
+
+const premultipliedJXL = "/wpHwAAoAQgAEACQAEsYk46FgwkAgYzj5QIyABC7HVZAHo/iHO/nOcs/rtWrAypcxw=="
+
+func TestRenderStill_PremultipliedJPEGXL(t *testing.T) {
+	if !FFmpegAvailable() {
+		t.Skip("ffmpeg not available")
+	}
+	b, err := base64.StdEncoding.DecodeString(premultipliedJXL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "premultiplied.jxl"), filepath.Join(dir, "out.jpg")
+	mustWriteFile(t, src, b, 0o644)
+	if err := renderStill(t.Context(), src, dst, thumbMaxDim); err != nil {
+		t.Fatal(err)
+	}
+	img, err := DecodeImageWithCap(bytes.NewReader(mustReadFile(t, dst)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x, want := range map[int]uint32{5: 0, 16: 100, 27: 200} {
+		if r, _, _, _ := img.At(x, 16).RGBA(); max(r>>8, want)-min(r>>8, want) > 6 {
+			t.Errorf("red at %d = %d, want %d", x, r>>8, want)
 		}
 	}
 }
