@@ -17,16 +17,15 @@
 {{end}}
 
 {{define "dest_row"}}
-      <div class="dest-row">
-        <div class="dest-part">
-          {{template "webui/folder_picker" .Folder}}
-          <span class="field-hint">Blank = the gallery root.</span>
-        </div>
-        <span class="dest-sep" aria-hidden="true">/</span>
-        <div class="dest-part">
+      <div class="dest-row dest-row-stack">
+        <div class="dest-part dest-part-name">
           <label for="{{.Prefix}}-name">name</label>
           <input type="text" name="name" id="{{.Prefix}}-name"{{with .NamePlaceholder}} placeholder="{{.}}"{{end}} autocomplete="off">
           <span class="field-hint">{{.NameHint}}</span>
+        </div>
+        <div class="dest-part">
+          {{template "webui/folder_picker" .Folder}}
+          <span class="field-hint">Blank = the gallery root.</span>
         </div>
       </div>
 {{end}}
