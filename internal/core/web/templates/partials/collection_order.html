@@ -11,7 +11,7 @@
 {{template "slot/collection_order_hint" .}}
 <div class="collection-order-grid">
   {{range .Members}}
-  <button type="button" class="collection-order-tile" data-id="{{.ID}}" data-filename="{{.Filename}}" title="{{.Filename}}">
+  <button type="button" class="collection-order-tile" data-id="{{.ID}}" data-filename="{{.Filename}}" data-width="{{.Width}}" data-height="{{.Height}}" title="{{.Filename}}">
     <img src="/thumbnails/{{$.Gallery}}/{{.ID}}.jpg" alt="image {{.ID}}" loading="lazy">
     <span class="collection-order-num"></span>
     {{with .Order}}<span class="relations-card-id">#{{.}}</span>{{end}}

@@ -101,6 +101,10 @@
   </form>
 </dialog>
 
+<div id="collection-order-preview" class="collection-order-preview" popover="manual" aria-hidden="true">
+  <img id="collection-order-preview-image" alt="">
+</div>
+
 <script>
 function openCollectionRename(btn) {
   var name = btn.dataset.name;
@@ -134,6 +138,13 @@ document.getElementById('collection-rename-form').addEventListener('submit', fun
 var _orderClicks = [];
 var _orderMode = 'order';
 var _origOrder = [];
+var _orderPreviewTimer = 0;
+var _orderPreviewHideTimer = 0;
+var _orderPreviewTile = null;
+var _orderPreviewVisible = false;
+var _orderPreviewX = 0;
+var _orderPreviewY = 0;
+var _orderPreviewLoad = 0;
 
 function captureOrigOrder() {
   _origOrder = Array.prototype.map.call(
@@ -219,6 +230,7 @@ function openCollectionOrder(btn) {
   _orderClicks = [];
   _orderMode = 'order';
   clearSlots('collection-order-error');
+  hideCollectionOrderPreview();
   var body = document.getElementById('collection-order-body');
   body.innerHTML = 'Loading…';
   loadCollectionOrder('/collections/order?name=' + encodeURIComponent(btn.dataset.name), function() {
@@ -240,6 +252,7 @@ function loadCollectionOrder(url, onFail) {
         return;
       }
       return r.text().then(function(html) {
+        hideCollectionOrderPreview();
         document.getElementById('collection-order-body').innerHTML = html;
         captureOrigOrder();
         applyOrderMode();
@@ -248,8 +261,65 @@ function loadCollectionOrder(url, onFail) {
     .catch(onFail);
 }
 
+function collectionOrderPreviewOpen(preview) {
+  return !!(preview && preview.matches && preview.matches(':popover-open'));
+}
+
+function hideCollectionOrderPreview() {
+  clearTimeout(_orderPreviewTimer);
+  clearTimeout(_orderPreviewHideTimer);
+  _orderPreviewTimer = 0;
+  _orderPreviewHideTimer = 0;
+  _orderPreviewTile = null;
+  _orderPreviewVisible = false;
+  _orderPreviewLoad++;
+  var preview = document.getElementById('collection-order-preview');
+  if (collectionOrderPreviewOpen(preview)) preview.hidePopover();
+}
+
+function positionCollectionOrderPreview() {
+  var preview = document.getElementById('collection-order-preview');
+  if (!collectionOrderPreviewOpen(preview)) return;
+  var x = _orderPreviewX + 16;
+  var y = _orderPreviewY + 16;
+  x = Math.max(8, Math.min(x, window.innerWidth - preview.offsetWidth - 8));
+  y = Math.max(8, Math.min(y, window.innerHeight - preview.offsetHeight - 8));
+  preview.style.left = x + 'px';
+  preview.style.top = y + 'px';
+}
+
+function showCollectionOrderPreview(tile) {
+  var preview = document.getElementById('collection-order-preview');
+  var image = document.getElementById('collection-order-preview-image');
+  var source = tile.querySelector('img');
+  if (!preview || !image || !source) return;
+  var originalW = parseInt(tile.dataset.width || '', 10) || 0;
+  var originalH = parseInt(tile.dataset.height || '', 10) || 0;
+  var w = originalW || source.naturalWidth || source.width;
+  var h = originalH || source.naturalHeight || source.height;
+  if (!w || !h) return;
+  var maxSide = Math.max(120, Math.min(630, window.innerWidth - 24, window.innerHeight - 24));
+  var scale = Math.min(maxSide / w, maxSide / h);
+  if (originalW > 0 && originalH > 0) scale = Math.min(1, scale);
+  var token = ++_orderPreviewLoad;
+  image.src = source.currentSrc || source.src;
+  image.alt = source.alt || '';
+  image.style.width = Math.max(1, Math.round(w * scale)) + 'px';
+  image.style.height = Math.max(1, Math.round(h * scale)) + 'px';
+  if (preview.showPopover && !collectionOrderPreviewOpen(preview)) preview.showPopover();
+  _orderPreviewVisible = true;
+  positionCollectionOrderPreview();
+  var full = new Image();
+  full.onload = function() {
+    if (token !== _orderPreviewLoad || _orderPreviewTile !== tile) return;
+    image.src = full.src;
+  };
+  full.src = '/images/' + encodeURIComponent(tile.dataset.id) + '/view';
+}
+
 // The rename writes back the server's name: a collision may have suffixed it.
 function startTileRename(span) {
+  hideCollectionOrderPreview();
   if (span.querySelector('input')) return;
   var tile = span.closest('.collection-order-tile');
   var full = tile.dataset.filename || '';
@@ -322,6 +392,50 @@ document.getElementById('collection-order-body').addEventListener('click', funct
   if (idx >= 0) _orderClicks.splice(idx, 1); else _orderClicks.push(tile.dataset.id);
   renumberOrderTiles();
 });
+
+var collectionOrderBody = document.getElementById('collection-order-body');
+
+collectionOrderBody.addEventListener('mouseover', function(e) {
+  var tile = e.target.closest('.collection-order-tile');
+  if (!tile) return;
+  _orderPreviewX = e.clientX;
+  _orderPreviewY = e.clientY;
+  clearTimeout(_orderPreviewHideTimer);
+  if (tile === _orderPreviewTile) {
+    if (_orderPreviewVisible) positionCollectionOrderPreview();
+    return;
+  }
+  _orderPreviewTile = tile;
+  clearTimeout(_orderPreviewTimer);
+  if (_orderPreviewVisible) {
+    showCollectionOrderPreview(tile);
+    return;
+  }
+  _orderPreviewTimer = setTimeout(function() {
+    if (_orderPreviewTile === tile && tile.isConnected) showCollectionOrderPreview(tile);
+  }, 1000);
+});
+
+collectionOrderBody.addEventListener('mousemove', function(e) {
+  if (!_orderPreviewVisible) return;
+  _orderPreviewX = e.clientX;
+  _orderPreviewY = e.clientY;
+  positionCollectionOrderPreview();
+});
+
+collectionOrderBody.addEventListener('mouseout', function(e) {
+  var from = e.target.closest('.collection-order-tile');
+  if (!from) return;
+  var to = e.relatedTarget;
+  if (to && to.closest && to.closest('.collection-order-tile') === from) return;
+  clearTimeout(_orderPreviewTimer);
+  clearTimeout(_orderPreviewHideTimer);
+  _orderPreviewHideTimer = setTimeout(function() {
+    if (_orderPreviewTile === from) hideCollectionOrderPreview();
+  }, 120);
+});
+
+document.getElementById('collection-order-dialog').addEventListener('close', hideCollectionOrderPreview);
 
 document.getElementById('collection-order-reset').addEventListener('click', function() {
   _orderClicks = [];
