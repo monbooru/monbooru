@@ -13,9 +13,8 @@ import (
 	"github.com/monbooru/monwire"
 )
 
-// companions are what the pairing window approves. A plugin is never
-// approved without a click: its open pages run with the operator's session,
-// and that consent stays a click.
+// companions are what the pairing window approves by itself. A plugin is not
+// one: its open pages run with the user's session, so it takes a click.
 var companions = []string{monloader.App, monwire.AppMonworker}
 
 func companionApp(app string) bool { return slices.Contains(companions, app) }

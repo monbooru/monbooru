@@ -61,7 +61,7 @@ func (h *Library) StartJob(w http.ResponseWriter, g *gallery.Gallery, jobType st
 	return true
 }
 
-// goJob runs a started job's work once a watcher ingest already running has
+// GoJob runs a started job's work once a watcher ingest already running has
 // ended.
 func (h *Library) GoJob(g *gallery.Gallery, work func(ctx context.Context)) {
 	go func(ctx context.Context) {

@@ -39,8 +39,8 @@ func (s *Library[C]) startReserved(res *jobs.Reservation, jobType string) bool {
 	return true
 }
 
-// goJobWork runs the started job's work once a watcher ingest already running
-// in the active gallery has ended, when the job is one the watcher pauses for.
+// GoJobWork first waits for a watcher ingest already running in the active
+// gallery, when the job is one the watcher pauses for.
 func (s *Library[C]) GoJobWork(jobType string, work func(ctx context.Context)) {
 	cx := s.Active()
 	go func(ctx context.Context) {
@@ -51,7 +51,7 @@ func (s *Library[C]) GoJobWork(jobType string, work func(ctx context.Context)) {
 	}(s.Jobs.Context())
 }
 
-// goJob answers with the started flash once work runs on the job context.
+// GoJob answers with the started flash once work runs on the job context.
 func (s *Library[C]) GoJob(w http.ResponseWriter, jobType, started string, work func(ctx context.Context)) {
 	if !s.StartJob(w, jobType) {
 		return

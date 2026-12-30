@@ -113,8 +113,6 @@ func (h *Handler) holdEventWait(token string, limit int) (release func()) {
 	}
 }
 
-// lookAtEvents holds the gallery lock for one read. ok is false for a
-// gallery that is not open.
 func (h *Handler) lookAtEvents(r *http.Request, c eventsCall) (page db.EventPage, ok bool, err error) {
 	if h.lock != nil {
 		defer h.lock()()

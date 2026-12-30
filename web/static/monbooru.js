@@ -91,7 +91,6 @@ function zoomer(stage, opts) {
   var pressed = false, panning = false, px0 = 0, py0 = 0, tx0 = 0, ty0 = 0;
   // Past 4px (16 squared) a press is a pan, and its release is not a click.
   var pressMoved = false;
-  // Fingers on the stage by pointer id, and the last spread of a pinch.
   var points = {}, pinch = null;
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -358,7 +357,6 @@ var viewer = (function () {
     return { id: id, video: video, silent: silent.has(id), src: '/images/' + id + (video ? '/file' : '/view') };
   }
   function setMessage(text) { message.textContent = text; }
-  // Shows text for a moment, then puts the item's own message back.
   function say(text) {
     var was = message.textContent;
     setMessage(text);

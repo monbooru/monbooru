@@ -75,8 +75,6 @@ type PairScope struct {
 	B int64 `json:"b"`
 }
 
-// Fitting are the rows of ids whose media kind applies takes; fileTypes reads
-// their file types.
 func Fitting(ids []int64, applies func(kind string) bool, fileTypes func([]int64) (map[int64]string, error)) []int64 {
 	types, err := fileTypes(ids)
 	// A partial read knows nothing of the rows it never reached; dropping

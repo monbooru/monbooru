@@ -22,7 +22,7 @@ import (
 	"github.com/monbooru/monwire/plugin"
 )
 
-// pluginSettings answers a plugin's own settings, secrets included.
+// PluginSettings answers a plugin's own settings, secrets included.
 func (s *Library[C]) PluginSettings(w http.ResponseWriter, r *http.Request) {
 	p, _ := s.Plugin(plugins.Of(r))
 	m, _ := p.Approved()
@@ -30,7 +30,7 @@ func (s *Library[C]) PluginSettings(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"values": plugins.Values(m, p.Settings)})
 }
 
-// sendSettings hands the plugin its settings as they are when its turn comes.
+// SendSettings hands the plugin its settings as they are when its turn comes.
 // What went wrong is on its row.
 func (s *Library[C]) SendSettings(name string) {
 	defer s.Peers.Sending(name)()
@@ -51,8 +51,6 @@ func (s *Library[C]) SendSettings(name string) {
 	}
 }
 
-// resendPluginSettings gives each plugin its settings again, after a gallery
-// rename.
 func (s *Library[C]) resendPluginSettings() {
 	for _, p := range s.Plugins() {
 		if len(p.Settings) > 0 {
@@ -61,7 +59,7 @@ func (s *Library[C]) resendPluginSettings() {
 	}
 }
 
-// pluginSecrets are the words of a plugin's that no log line may carry.
+// PluginSecrets are the words of a plugin's that no log line may carry.
 func (s *Library[C]) PluginSecrets(name string) []string {
 	p, ok := s.Plugin(name)
 	if !ok {

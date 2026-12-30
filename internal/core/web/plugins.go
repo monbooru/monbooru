@@ -27,7 +27,6 @@ func (s *Library[C]) PluginBase(p plugins.PluginConfig) string {
 	return s.Peers.Base(s.conf().Plugins, p)
 }
 
-// pluginsOf is the plugin host's view of c.
 func (s *Library[C]) pluginsOf(c *C) plugins.Conf { return s.O.Sections(c).Plugins }
 
 func (s *Library[C]) PairedWith(app string) bool {
@@ -47,7 +46,7 @@ func (s *Library[C]) pluginAddress(p plugins.PluginConfig) string {
 	return plugins.Address(s.conf().Plugins, p)
 }
 
-// pluginHost is what the app adds to the plugin pages: the peers it pairs
+// PluginHost is what the app adds to the plugin pages: the peers it pairs
 // beside the plugins, the registry's list, the workers that run models.
 type PluginHost[C any] struct {
 	Kinds []PeerKind[C]
@@ -70,7 +69,7 @@ type PluginHost[C any] struct {
 	Version string
 }
 
-// A peerKind is a kind of peer the app pairs beside the plugins.
+// PeerKind is a kind of peer the app pairs beside the plugins.
 type PeerKind[C any] struct {
 	// Owns tells its pairings by the name each is held under.
 	Owns func(paired string) bool
@@ -104,7 +103,6 @@ func (s *Library[C]) kindOf(paired string) *PeerKind[C] {
 	return nil
 }
 
-// revokePairing takes the pairing held under name out of c.
 func (s *Library[C]) revokePairing(c *C, name string) {
 	if k := s.kindOf(name); k != nil {
 		k.Unpair(c, name)

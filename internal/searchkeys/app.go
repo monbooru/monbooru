@@ -32,7 +32,6 @@ func appExt(b *search.WhereBuilder) AppExt {
 	return ext
 }
 
-// Keys are monbooru's own filter keys.
 func Keys() []search.Key {
 	return []search.Key{
 		// none is the schema default, so it matches most rows.

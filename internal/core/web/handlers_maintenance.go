@@ -62,8 +62,7 @@ func (s *Library[C]) PruneOrphanedThumbnailsPost(w http.ResponseWriter, r *http.
 	})
 }
 
-// emptyFolderListCap bounds the review list; past it the operator removes
-// what is listed and scans again.
+// Past this, removing what is listed and scanning again shows the rest.
 const emptyFolderListCap = 2000
 
 func (s *Library[C]) EmptyFoldersScanPost(w http.ResponseWriter, r *http.Request) {
@@ -258,8 +257,8 @@ func (s *Library[C]) RemoveDuplicatesPost(w http.ResponseWriter, r *http.Request
 		shell.WriteInlineFlash(w, "err", "No duplicate paths selected.")
 		return
 	}
-	// Ceiling-filtered, so delete-all cannot take aliases the operator
-	// cannot see.
+	// Ceiling-filtered, so delete-all cannot take aliases the page does not
+	// show.
 	query := `
 		SELECT ip.id
 		FROM image_paths ip

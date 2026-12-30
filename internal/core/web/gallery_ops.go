@@ -233,7 +233,6 @@ func (s *Library[C]) SettingsGalleryRenamePost(w http.ResponseWriter, r *http.Re
 	w.Header().Set("HX-Refresh", "true")
 }
 
-// refuseConfirmName answers a dialog whose box did not get the gallery's name.
 func refuseConfirmName(w http.ResponseWriter, name string) {
 	shell.WriteInlineFlash(w, "err", "That is not the gallery's name: "+name)
 }

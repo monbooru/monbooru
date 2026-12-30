@@ -235,7 +235,6 @@ func (s *Server) installWorkers() []install.Worker {
 	return out
 }
 
-// A catalog entry has a Command only while the model's folder misses files.
 func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled map[string]bool, failed func(string) string) []install.Model {
 	out := []install.Model{}
 	for _, m := range models {
@@ -522,8 +521,8 @@ func workerAnswer(w http.ResponseWriter, name string, err error) {
 	httpx.WriteError(w, http.StatusBadGateway, "worker_refused", name+" stopped answering")
 }
 
-// workerError is err without the address of the worker name, which a call
-// that got no answer quotes; the log has it.
+// A call that got no answer quotes the worker's address: the answer leaves it
+// out, the log has it.
 func workerError(name string, err error) string {
 	var ue *url.Error
 	if !errors.As(err, &ue) {

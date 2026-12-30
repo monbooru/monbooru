@@ -164,7 +164,6 @@ func readAhead(r *http.Request) {
 	}{io.MultiReader(bytes.NewReader(read), r.Body), r.Body}
 }
 
-// lockedRoutes registers routes that run under the gallery lock.
 type lockedRoutes struct {
 	free *shell.Routes
 	h    *Handler
@@ -201,7 +200,6 @@ func (h *Handler) uploadDestination() (folder, name string) {
 	return cfg.Gallery.DefaultUploadFolder, cfg.Gallery.DefaultUploadName
 }
 
-// imagesExist answers 404 for the first of ids that names no image.
 func imagesExist(w http.ResponseWriter, g *gallery.Gallery, ids []int64) bool {
 	placeholders, args := db.InPlaceholders(ids)
 	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)

@@ -19,7 +19,6 @@ import (
 )
 
 type relationsCounts struct {
-	// Extra is the app's own, from RelationsView.Counts.
 	Extra           any
 	QueueOpen       int
 	QueueSkipped    int

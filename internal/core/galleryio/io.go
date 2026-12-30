@@ -192,11 +192,9 @@ const imageCols = `id, sha256, md5, canonical_path, folder_path, file_type,
 	file_size, is_missing, is_favorited, is_inbox, origin, page_count, duration_seconds, series, series_order, note,
 	last_read_page, upload_batch, ingested_at`
 
-// ImageColumns are a medium's own columns of the images section, which
-// follow the core's. Row is a struct with one field per column, in Cols'
-// order, each keyed by its json tag. In the document a field follows the
-// core key its after tag names, or the field before it; untagged fields
-// before any tagged one follow the core's keys.
+// ImageColumns are a medium's own image columns. Row is a struct with one
+// field per column, in Cols' order. In the document a field follows the core
+// key its after tag names, else the field before it, else every core key.
 type ImageColumns struct {
 	Cols string
 	Row  any
@@ -509,7 +507,6 @@ func ExportGalleryJSON(cx files.Handle, w io.Writer, ids []int64) error {
 	return bw.err
 }
 
-// A Section is one table of the document; Table is one.
 type Section interface {
 	key() string
 	columns() string
@@ -517,8 +514,8 @@ type Section interface {
 	load(tx *sql.Tx, dec *json.Decoder) error
 }
 
-// cols is the SELECT and the INSERT column list, in fields' and args'
-// order; scope names the column a scoped export filters on.
+// Cols is the SELECT and the INSERT column list, in the order of Fields and
+// args; Scope names the column a scoped export filters on.
 type Table[T any] struct {
 	Name, Label, Cols, Scope, Order string
 	OrIgnore                        bool
@@ -634,14 +631,9 @@ var TableByKey = func() map[string]Section {
 	return m
 }()
 
-// Document is the app's part of a gallery document. CopyProvenance carries
-// what the app keeps of an image beside its tags from the source gallery's
-// row to the target's on a transfer; it is required. The rest is optional:
-// the medium's image columns, the app's own sections, each group after the
-// core's section it names, the formats of other apps it imports, in the
-// order Detect tries them, and UpgradeDocument, which brings the app's own
-// rows of a document loaded at version up to the current one, between the
-// core's upgrades.
+// Document is the app's part of a gallery document. Only CopyProvenance is
+// required: a transfer carries over with it what the app keeps beside the
+// tags. UpgradeDocument runs between the core's upgrades.
 type Document struct {
 	ImageColumns    ImageColumns
 	Sections        []Sections
@@ -662,7 +654,7 @@ var (
 	upgradeDocument func(tx *sql.Tx, version int) error
 )
 
-// Wire sets the app's part of the document, once; library.Wire calls it.
+// Wire sets the app's part of the document, once.
 func Wire(d Document) {
 	if copyProvenance != nil {
 		panic("galleryio: wired twice")

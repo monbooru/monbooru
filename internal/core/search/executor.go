@@ -1194,7 +1194,6 @@ func BuildOrder(sort, order string, randomSeed int64) string {
 		dir := sqlDir(order, "ASC")
 		return "ORDER BY i.series " + dir + ", i.series_order IS NULL, i.series_order " + dir + ", i.id " + dir
 	case "id":
-		// For a client that pages by id.
 		return "ORDER BY i.id " + sqlDir(order, "DESC")
 	case "random":
 		if randomSeed != 0 {

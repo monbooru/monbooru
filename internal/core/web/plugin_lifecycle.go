@@ -26,7 +26,7 @@ var (
 	errWithdrawn    = errors.New("it is " + install.ReasonWithdrawn)
 )
 
-// pluginsChanged runs once a config write may have moved what plugins.Heard
+// PluginsChanged runs once a config write may have moved what plugins.Heard
 // says, before a plugin starts on it. The caller holds no gallery lock.
 func (s *Library[C]) PluginsChanged() {
 	s.SyncEventTypes()
@@ -39,13 +39,13 @@ func (s *Library[C]) OwnsToken(name string) bool {
 	return t != nil && t.Class == apitoken.ClassPlugin
 }
 
-// pluginDataDir is the plugin's own folder for what it keeps, outside the
-// one its code is in. Absolute: the process has another working directory.
+// PluginDataDir is outside the folder the plugin's code is in. Absolute: the
+// process has another working directory.
 func (s *Library[C]) PluginDataDir(name string) (string, error) {
 	return filepath.Abs(filepath.Join(s.conf().Paths.DataPath, gallery.PluginDataDir, name))
 }
 
-// startPlugins runs at boot, before any request: a token left by an app
+// StartPlugins runs at boot, before any request: a token left by an app
 // that was killed opens nothing again.
 func (s *Library[C]) StartPlugins() {
 	s.RevokePlugins(func(string) bool { return true })
@@ -66,7 +66,7 @@ func (s *Library[C]) StartPlugins() {
 	s.Peers.StartManaged(rest)
 }
 
-// endUnapproved ends the pairing of a plugin that runs on its own and whose
+// EndUnapproved ends the pairing of a plugin that runs on its own and whose
 // approval the config file lost, as an app older than contract 2 leaves
 // it: it offers itself again, and its block says why it has to.
 func (s *Library[C]) EndUnapproved() {
@@ -115,8 +115,8 @@ func (s *Library[C]) dropApproval(e plugins.Effective) {
 	}
 }
 
-// runPlugin starts the plugin, or turns it off when its folder asks for more
-// than was approved. The caller holds it.
+// RunPlugin turns the plugin off when its folder asks for more than was
+// approved. The caller holds it.
 func (s *Library[C]) RunPlugin(e plugins.Effective) error {
 	more := e.More()
 	if more.Empty() {
@@ -169,7 +169,7 @@ func (s *Library[C]) startPlugin(e plugins.Effective) error {
 	return nil
 }
 
-// stopPlugin ends the process, then its token. The caller holds it.
+// StopPlugin ends the process, then its token. The caller holds it.
 func (s *Library[C]) StopPlugin(name string) {
 	s.Peers.Halt(name)
 	s.revokePlugin(name)
@@ -249,7 +249,7 @@ func (s *Library[C]) DisablePlugin(name string) error {
 	return s.TurnOff(name)
 }
 
-// turnOff stops the plugin whatever the file took: the click asked for that
+// TurnOff stops the plugin whatever the file took: the click asked for that
 // first. The caller holds it.
 func (s *Library[C]) TurnOff(name string) error {
 	err := s.WithConfig(func(c *C) error {

@@ -21,8 +21,8 @@ import (
 	"github.com/monbooru/moncore/webui"
 )
 
-// Long enough that a cold start does not compete with the operator's
-// first pages.
+// Long enough that a cold start does not compete with the first pages
+// opened.
 const graceDelay = 5 * time.Minute
 
 // Past its slot by more than this, the clock was asleep or stepped: the
@@ -68,7 +68,7 @@ type Scheduler struct {
 }
 
 // statePath keeps the last run out of the config: a timestamp rewritten
-// nightly would show in every diff of the operator's file.
+// nightly would show in every diff of the settings file.
 func New(set *gallery.Set, jm *jobs.Manager, host Host, statePath string, done <-chan struct{}) *Scheduler {
 	return &Scheduler{set: set, Jobs: jm, Host: host, statePath: statePath, done: done, reload: make(chan struct{}, 1)}
 }

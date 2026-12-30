@@ -118,7 +118,7 @@ func probeWhat(err error) string {
 
 var theMedium Medium
 
-// Wire sets the medium every gallery holds, once; library.Wire calls it.
+// Wire sets the medium every gallery holds, once.
 func Wire(m Medium) {
 	if theMedium != nil {
 		panic("files: wired twice")

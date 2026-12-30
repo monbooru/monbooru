@@ -899,18 +899,14 @@ var filterKeys = map[string]FilterKey{
 
 var keysWired bool
 
-// A Key is an app's own filter key: its line in the system: cheat sheet
-// and how it filters.
 type Key struct {
 	keys.Key
 	FilterKey
 }
 
-// Wire adds the app's own keys, gives the core's keys the app's words and
-// sets the cheat sheet's order, once and after the file types and the
-// rating levels: type:, mime: and rating: offer the registered ones unless
-// the words name them. A key without a builder, one taken, or tables that
-// disagree are refused. library.Wire calls it.
+// Wire adds the app's own keys and words and sets the cheat sheet's order,
+// once, after the file types and the rating levels: type:, mime: and
+// rating: offer those unless the words name their values.
 func Wire(words []keys.Key, order []string, own ...Key) {
 	if keysWired {
 		panic("search: wired twice")
@@ -934,10 +930,9 @@ func Wire(words []keys.Key, order []string, own ...Key) {
 	keysWired = true
 }
 
-// derivedWords has type: offer the registered kinds and mime: the
-// registered types, in registry order, and rating: the rating levels,
-// where words leave their values out; mime: reads a value past the major
-// type of a MIME type spelled with the type's name.
+// derivedWords fills the values words leave out of type:, mime: and rating:
+// from what the app registered; a MIME type spelled with its type's name
+// gives its major type as a prefix mime: reads past.
 func derivedWords(words []keys.Key) ([]keys.Key, []string) {
 	var kinds, names, prefixes []string
 	for _, ft := range item.RegisteredFileTypes() {

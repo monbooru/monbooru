@@ -67,8 +67,7 @@ type markedDuplicateRow struct {
 	DuplicateID     int64
 	MarkedAt        string
 	HasTagsToCopy   bool
-	// HasOwnToCopy: the app has its own to copy, from RelationsView.OwnToCopy.
-	HasOwnToCopy bool
+	HasOwnToCopy    bool
 }
 
 type relationsWalkerData struct {

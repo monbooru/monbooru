@@ -77,8 +77,8 @@ func oneCase(found []Launch, blocks map[string]int) ([]Launch, []Refusal) {
 	return kept, refused
 }
 
-// CaseTwin is the error of a name another block or pairing has but for the
-// case.
+// CaseTwin refuses a name that differs from another block's or pairing's by
+// case alone.
 func CaseTwin(c Conf, name string) error {
 	var held []string
 	for _, p := range *c.PluginBlocks() {

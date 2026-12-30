@@ -54,7 +54,6 @@ func (s *Library[C]) CollectionSuggest(w http.ResponseWriter, r *http.Request) {
 	s.RenderLabelSuggest(w, r, s.queryCollectionLabels)
 }
 
-// RenderLabelSuggest answers the labels query finds for the typed prefix.
 func (s *Library[C]) RenderLabelSuggest(w http.ResponseWriter, r *http.Request, query func(string, int) []string) {
 	labels := query(strings.TrimSpace(r.URL.Query().Get("prefix")), 10)
 	if len(labels) == 0 {

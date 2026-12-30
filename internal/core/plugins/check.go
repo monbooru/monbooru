@@ -90,7 +90,6 @@ func settingLine(s plugin.Setting) string {
 	return line
 }
 
-// caseTwin is another folder beside folder whose name is its but for the case.
 func caseTwin(folder string) string {
 	items, err := os.ReadDir(filepath.Dir(folder))
 	if err != nil {

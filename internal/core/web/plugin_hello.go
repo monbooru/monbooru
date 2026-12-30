@@ -22,7 +22,7 @@ import (
 	"github.com/monbooru/monwire/plugin"
 )
 
-// pluginAuth admits a current token of the given classes, whatever its
+// PluginAuth admits a current token of the given classes, whatever its
 // scopes: these routes are the plugin's own side of the contract.
 func (s *Library[C]) PluginAuth(next http.HandlerFunc, classes ...string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

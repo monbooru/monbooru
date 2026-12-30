@@ -1,5 +1,5 @@
-// Package plugins launches the plugin binaries an operator put on disk;
-// it never downloads or installs anything.
+// Package plugins runs the plugins whose folders are on disk; it never
+// downloads or installs one.
 package plugins
 
 import (

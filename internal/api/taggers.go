@@ -35,8 +35,6 @@ func (h *Handler) listTaggers(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
-// listTaggerRules serves your rules for every tagger as a rule set writes
-// them, in the taggers' order.
 func (h *Handler) listTaggerRules(w http.ResponseWriter, r *http.Request) {
 	cfg := h.cfg()
 	out := loader.TaggerRules{Rules: []loader.TaggerRule{}}

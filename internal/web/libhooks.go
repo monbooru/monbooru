@@ -297,7 +297,6 @@ func editStatus(err error) int {
 	return 0
 }
 
-// appFuncs are the template functions of monbooru's own parts.
 func appFuncs() template.FuncMap {
 	return template.FuncMap{
 		"isVideo": picture.IsVideoType,

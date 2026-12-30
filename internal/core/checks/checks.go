@@ -159,10 +159,9 @@ func importNames(f *ast.File, want func(path string) bool) map[string]bool {
 	return names
 }
 
-// CallsInADoor refuses a call from dirs into packages that is not in a
-// closure handed to Edit or to one of helpers, unless names has it. The check
-// is lexical: a write through a func value or an unlisted helper slips past
-// it.
+// CallsInADoor refuses a call from dirs into packages outside a closure handed
+// to Edit or to one of helpers, unless names has it. The check is lexical: a
+// write through a func value or an unlisted helper slips past it.
 func CallsInADoor(t *testing.T, dirs, packages, helpers, names []string) {
 	t.Helper()
 	found := map[string]string{}

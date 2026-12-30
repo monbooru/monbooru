@@ -69,10 +69,9 @@ type galleryData struct {
 	// What the searches behind this listing took on the server; the
 	// deferred count adds its own.
 	SearchTime time.Duration
-	// GridExtra is the app's own, from LibraryOptions.GridExtra.
-	GridExtra any
-	PagerPrev string
-	PagerNext string
+	GridExtra  any
+	PagerPrev  string
+	PagerNext  string
 	// A cursor page's label drifts off its place while matches arrive or
 	// leave above it; these say rows lie past an edge the label hides.
 	PagerMorePrev bool
@@ -88,8 +87,6 @@ type inboxCluster struct {
 	Whole      bool // every row of the batch is on this page
 }
 
-// viewSort is the sort and direction the gallery shows query in: its sort:
-// term's, the ones asked beside it, or the usual one of what it searches.
 func viewSort(query string, expr search.Expr, sort, order string) (string, string) {
 	sort, order = search.ResolveSort(query, sort, order)
 	if sort == "" && search.HasSimilarTerm(expr) {

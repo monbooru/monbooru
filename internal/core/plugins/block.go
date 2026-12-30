@@ -42,7 +42,6 @@ func wired() *App {
 	return host
 }
 
-// Host is the vocabulary the app wired.
 func Host() plugin.Host { return wired().Host }
 
 // Conf is what the plugins read and write of the app's settings.
@@ -95,7 +94,6 @@ func ValidatePluginName(name string) error {
 	return nil
 }
 
-// ValidateOffer checks what a plugin's pairing offer says of itself.
 func ValidateOffer(app, version string, buttons []plugin.Button) error {
 	if err := ValidatePluginName(app); err != nil {
 		return err

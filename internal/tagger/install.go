@@ -91,8 +91,6 @@ func (p *Pool) Failing(name, model string) string {
 	return ""
 }
 
-// readingPoll is how often a check asks again whether a worker has read the
-// weights of the model it checks.
 var readingPoll = time.Second
 
 // CheckModel runs picture through model on the named worker alone, once the

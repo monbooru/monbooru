@@ -46,10 +46,9 @@ type pathBox struct {
 	Shared bool
 }
 
-// A lane's kind decides its columns: site runs the three monloader steps,
-// tagger the tagger's rules and categories, span one box on the
-// monbooru side, any the quiet spellings, implies a line straight to the
-// gallery's step 6, note a line of text.
+// A lane's kind decides its columns: site has the three monloader steps,
+// tagger its rules and categories, span one monbooru box, any the quiet
+// spellings, implies a line to the gallery's step 6, note a line of text.
 type pathLane struct {
 	Kind      string
 	Name      string
@@ -126,7 +125,6 @@ func newTab(href string) bool {
 	return strings.HasPrefix(href, "/settings") || !strings.HasPrefix(href, "#") && !strings.HasPrefix(href, "/")
 }
 
-// anchor opens a link to href, and is empty without one.
 func anchor(href string) string {
 	switch {
 	case href == "":

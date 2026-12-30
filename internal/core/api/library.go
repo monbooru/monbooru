@@ -30,7 +30,7 @@ type Library struct {
 }
 
 // NewLibrary selects a request's gallery by its gallery query parameter,
-// else by its header named header.
+// else by the header of that name.
 func NewLibrary(jobManager *jobs.Manager, resolver ResolverFunc, header string) *Library {
 	return &Library{Jobs: jobManager, Resolver: resolver, header: header}
 }

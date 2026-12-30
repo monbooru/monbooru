@@ -126,7 +126,7 @@ func (h *Library) collectionJob(w http.ResponseWriter, g *gallery.Gallery, name,
 
 const MaxBatchIDs = 1000
 
-// maxPosition leaves room for a batch after it.
+// MaxPosition leaves room for a batch after it.
 const MaxPosition = 1_000_000_000
 
 func CheckBatchIDs(w http.ResponseWriter, ids []int64) bool {

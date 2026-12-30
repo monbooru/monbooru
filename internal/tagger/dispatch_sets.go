@@ -70,9 +70,8 @@ func setLayer(sets []SetMapping) []worker.Mapping {
 	return out
 }
 
-// ShareableRules are your rules for a tagger as a rule set's, left
-// out what a set may not hold: a rating label, a rule into rating, a
-// category that is not built in.
+// ShareableRules leaves out what a rule set may not hold: a rating label,
+// a rule into rating, a category that is not built in.
 func ShareableRules(taggerName string, mappings []worker.Mapping) []loader.TaggerRule {
 	return slices.DeleteFunc(LabelRules(taggerName, mappings), func(r loader.TaggerRule) bool {
 		return booru.RatingRank(r.Label) >= 0 || r.Category != "" && (r.Category == "rating" || !slices.Contains(booru.BuiltinCategories, r.Category))

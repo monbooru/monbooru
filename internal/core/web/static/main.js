@@ -1304,13 +1304,12 @@ function activeGallery() {
   return (document.body && document.body.dataset.gallery) || '';
 }
 
-// The header a request names its page's gallery in, the page's to say.
+// The page names the header its gallery is sent in, so no name is fixed here.
 function galleryHeader() {
   return (document.body && document.body.dataset.galleryHeader) || '';
 }
 if (galleryHeader()) scopeHeaders[galleryHeader()] = activeGallery;
 
-// A key the page keeps in the browser, under the app's name.
 function appKey(name) {
   return document.documentElement.dataset.app + '_' + name;
 }
@@ -2178,7 +2177,6 @@ if (pluginNotices) {
   }).observe(pluginNotices, {childList: true});
 }
 
-// Every box of the plugin's on the page, or of all of them without a name.
 function redrawPluginPanels(name) {
   document.querySelectorAll('.plugin-panel-host').forEach(function(host) {
     if (name && host.dataset.plugin !== name || fillingPluginForm(host)) return;

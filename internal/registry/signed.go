@@ -66,9 +66,9 @@ func listed(m wireregistry.Manifest, files map[string][]byte) map[string][]byte 
 	return out
 }
 
-// Accept takes a bundle that checks, at most manifest.MaxAge old and no older
-// than the newest manifest taken; newer when it is newer than that one. A
-// file kept before stays while the new manifest lists it with its bytes.
+// Accept takes a bundle that checks, at most wireregistry.MaxAge old and no
+// older than the newest manifest taken; newer when it is newer than that one.
+// A file kept before stays while the new manifest lists it with its bytes.
 func (s *Signed) Accept(b wireregistry.Bundle) (newer bool, err error) {
 	m, err := b.Verify(s.key)
 	if err != nil {
@@ -174,7 +174,6 @@ func (s *Signed) model(name string) map[string][]byte {
 	return files
 }
 
-// pluginAsset reads a registry plugins/<name>.json for one platform's asset.
 func pluginAsset(data []byte, platform string) (install.PluginAsset, bool) {
 	var p struct {
 		Assets map[string]install.PluginAsset `json:"assets"`

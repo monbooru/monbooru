@@ -455,14 +455,9 @@ type Bootstrapper struct {
 	Existing bool
 }
 
-// App is what an app adds to every library it opens. Name is the app's,
-// as its messages and file names say it. Its steps run at their place
-// among the core's, which an upgrade's column order and its backfills
-// depend on. RatingLevels are the rating category's tags, low to high;
-// RatingRank is the SQL that ranks the rating of the image whose id is in
-// imageIDCol, -1 when it has none. Events are its own
-// event triggers, made and dropped with the core's. CategoryOrder names the
-// categories that lead the default order.
+// App is what an app adds to a library. An upgrade's column order and its
+// backfills depend on where its steps run among the core's. RatingLevels
+// go low to high; RatingRank is SQL that gives -1 for an unrated image.
 type App struct {
 	Name                        string
 	AfterSchema, BeforeTagCount func(*Bootstrapper)
@@ -475,8 +470,7 @@ type App struct {
 
 var app *App
 
-// Wire sets what the app adds, once, before any library opens;
-// library.Wire calls it.
+// Wire sets what the app adds, once, before any library opens.
 func Wire(a App) {
 	if app != nil {
 		panic("db: wired twice")
@@ -493,12 +487,10 @@ func theApp() *App {
 
 func AppName() string { return theApp().Name }
 
-// EventType is what the app calls each event the core logs.
 func EventType() EventTypes { return theApp().EventTypes }
 
 func RatingLevels() []string { return theApp().RatingLevels }
 
-// RatingRank is level's place in RatingLevels, -1 for none of them.
 func RatingRank(level string) int { return slices.Index(theApp().RatingLevels, level) }
 
 func (b *Bootstrapper) run(step func(*Bootstrapper)) {

@@ -21,8 +21,6 @@ import (
 	"github.com/monbooru/moncore/webui"
 )
 
-// monbooruState is what monbooru keeps per open gallery beside the
-// library's state.
 type monbooruState struct {
 	phashGen          atomic.Uint64
 	sourceLabelCounts atomic.Pointer[gallery.Stamped[[]picture.SourceLabelCount]]
@@ -36,7 +34,6 @@ type monbooruState struct {
 	mangaReclaim *picture.MangaCacheReclaimer
 }
 
-// NewExtension builds what monbooru keeps per open gallery.
 func NewExtension(cx *gallery.Gallery) gallery.Extension {
 	return &monbooruState{bkTree: phash.NewBKTree(), phash: counts.NewPhashTally(cx.Tallies)}
 }

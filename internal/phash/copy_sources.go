@@ -14,8 +14,6 @@ import (
 // SourcePhash names the pairs the phash walk queues.
 const SourcePhash = "phash"
 
-// App names the phash walk's pairs, checks a duplicate's own sources
-// before it is merged, and reads a pair's pixel size.
 func App() relations.App {
 	return relations.App{Detector: SourcePhash, UniqueSources: hasSourcesToCopy,
 		PairCols: pairPictureColumns, PairRow: func() item.RowExt { return &PairPicture{} }}

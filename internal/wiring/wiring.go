@@ -44,8 +44,7 @@ var Monbooru = sync.OnceFunc(func() {
 	mimeTypes()
 })
 
-// A companion is monloader, or a worker: each pairs as itself, not as a
-// plugin.
+// Each pairs as itself, not as a plugin.
 func companion(paired string) bool {
 	_, worker := link.Label(monwire.AppMonworker, paired)
 	return paired == monwire.AppMonloader || worker

@@ -15,8 +15,8 @@ const (
 )
 
 // readSort reads the value of a sort: term, a sort and maybe its direction
-// after a colon or an underscore. The direction is ""
-// when none is given; an underscore stays in a plugin's key.
+// after a colon or an underscore, "" when none is given. An underscore
+// stays in a plugin's key.
 func readSort(val string) (sort, order string, ok bool) {
 	for _, dir := range []string{"asc", "desc"} {
 		if n := len(val) - len(dir) - 1; n > 0 && strings.EqualFold(val[n+1:], dir) &&
@@ -78,7 +78,6 @@ func ResolveSort(query, sort, order string) (string, string) {
 	return sort, order
 }
 
-// WithoutSort is query less its sort: terms.
 func WithoutSort(query string) string {
 	tokens, _ := tokenize(query)
 	rest, sort, _ := cutSorts(tokens)

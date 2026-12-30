@@ -443,7 +443,6 @@ func (s *Server) installTargets(cfg *config.Config, d workersData) []installTarg
 	return out
 }
 
-// A worker gives a command for a model only while its folder misses files.
 func lackingTargets(targets []installTarget) (map[string][]string, map[string]string) {
 	lacks, commands := map[string][]string{}, map[string]string{}
 	for _, t := range targets {

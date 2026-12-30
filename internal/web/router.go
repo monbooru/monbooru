@@ -78,9 +78,6 @@ type Server struct {
 	inferFrames sync.Mutex
 }
 
-// parseTemplates parses the link's templates, then the library's pages,
-// then monbooru's pages and its parts of their slots, each over the
-// frame's.
 func parseTemplates(funcs template.FuncMap) (*template.Template, error) {
 	return shell.Parse(funcs, shell.Layer{FS: link.Templates, Patterns: []string{"*.html"}}, web.Pages, webFS.Pages, webFS.Slots)
 }
@@ -256,7 +253,6 @@ func (s *Server) Handler() http.Handler {
 	return s.Wrap(web.PluginMountOrigin(s.GlobalTagsMiddleware(rt)))
 }
 
-// routeTable is shell.Routes as registerRoutes uses it.
 type routeTable interface {
 	shell.Table
 	Unguarded(pattern string, h http.HandlerFunc)
@@ -455,7 +451,6 @@ func (s *Server) executionProvider() string {
 
 var assetVersion = webui.AssetVersion(web.FS, webFS.FS, webui.Static, shell.Static)
 
-// ownScheme is the color-scheme of the sheet served as main.css.
 var ownScheme = func() string {
 	sheet, _ := fs.ReadFile(webFS.Static, "main.css")
 	return theme.SheetScheme(sheet, "")

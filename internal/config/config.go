@@ -331,7 +331,6 @@ func (sc ScheduleConfig) Enabled(action string) bool {
 	return slices.Contains(sc.Plugins, action)
 }
 
-// Actions are the built-in ones, then the plugins' that are ticked.
 func (sc ScheduleConfig) Actions() []string { return slices.Concat(ScheduleActions, sc.Plugins) }
 
 // KeepPluginActions drops a plugin's steps the keep func refuses, with their

@@ -26,7 +26,7 @@ type Library[C any] struct {
 
 	Jobs      *jobs.Manager
 	global    globalTagState
-	eventsMu  sync.Mutex // held by syncEventTypes, so the last config written is the last applied
+	eventsMu  sync.Mutex // held by SyncEventTypes, so the last config written is the last applied
 	Set       *gallery.Set
 	Sched     *schedule.Scheduler
 	Peers     *plugins.Peers
@@ -47,7 +47,7 @@ type LibraryOptions[C any] struct {
 	GalleryHeader string
 	// Reclaim runs at each memory reclaim, before the memory goes back.
 	Reclaim func()
-	// Base gives every page's data the app's own, as baseData.Extra.
+	// Base gives every page's data the app's own, as BaseData.Extra.
 	Base func(r *http.Request) any
 	// GridExtra gives the grid page's data the app's own, as
 	// galleryData.GridExtra.
@@ -97,7 +97,6 @@ type RelationsView struct {
 	OwnToCopy func(svc *relations.Service, groupIDs []int64) (map[int64]bool, error)
 }
 
-// QueueLabel names a pair source on the relations hub.
 type QueueLabel struct{ Source, Label string }
 
 // Sections points into an app's settings at the library's own sections.
@@ -110,8 +109,7 @@ type Sections struct {
 	UI             *gallery.UIConfig
 	// EventsRead is the day a client last read the events.
 	EventsRead *string
-	// Plugins is the plugin host's view of the same settings.
-	Plugins plugins.Conf
+	Plugins    plugins.Conf
 }
 
 func NewLibrary[C any](sh *shell.Server[C], jobManager *jobs.Manager, o LibraryOptions[C]) *Library[C] {

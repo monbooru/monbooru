@@ -64,7 +64,7 @@ func buildAIFilter(b *search.WhereBuilder, e search.FilterExpr) string {
 func aiClause(b *search.WhereBuilder, val string) string {
 	if val == "any" {
 		// Literals so the seek keeps the index. A new models.SourceType*
-		// must be added here, in aiValueMatches and in Words' ai entry
+		// must be added here, in aiValueMatches and in Keys' ai entry
 		// by hand.
 		return "(i.source_type = 'a1111' OR i.source_type = 'comfyui' OR i.source_type = 'a1111,comfyui')"
 	}

@@ -366,8 +366,7 @@ func collectionWithSelf(siblings []collectionSibling, self item.Image) []collect
 	return merged
 }
 
-// markCollectionCuts puts what the cap left out of each collection on its
-// last shown tile, which is the image's own when it sorts past the cap.
+// The last shown tile is the image's own when it sorts past the cap.
 func markCollectionCuts(rows []collectionSibling) {
 	shown, total, last := map[string]int{}, map[string]int{}, map[string]int{}
 	for i, r := range rows {

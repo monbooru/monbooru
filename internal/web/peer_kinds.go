@@ -22,8 +22,6 @@ import (
 	"github.com/monbooru/monwire/worker"
 )
 
-// monbooruHost is monbooru's part of the plugin pages: monloader and the
-// workers beside the plugins, the registry's list, the models a plugin runs.
 func (s *Server) monbooruHost() *web.PluginHost[config.Config] {
 	return &web.PluginHost[config.Config]{
 		Kinds: []web.PeerKind[config.Config]{{
@@ -183,9 +181,8 @@ func asleepText(models []heldModel) string {
 	return strings.Join(out, ", ")
 }
 
-// tileWait bounds the wait for a worker to leave the models of upscales the
-// removal ended: it finishes the tile it runs, which a slow CPU takes a minute
-// for.
+// An upscale the removal ended still finishes the tile it runs, up to a
+// minute on a slow CPU, and its worker refuses the delete until then.
 var tileWait = time.Minute
 
 func inUse(err error) bool {

@@ -518,8 +518,6 @@ func withNote(msg, note string) string {
 	return strings.TrimSuffix(msg, ".") + "; " + note + "."
 }
 
-// tagBoxForm reads the box that adds or rejects names: the category of the
-// names that give none, and the names.
 func tagBoxForm(w http.ResponseWriter, r *http.Request) (fallback int64, tokens []string, ok bool) {
 	if !shell.ParseFormOK(w, r) {
 		return 0, nil, false

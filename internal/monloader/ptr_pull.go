@@ -117,8 +117,8 @@ func (l *Link) PullPTR(ctx context.Context, cx *gallery.Gallery, id int64, sha s
 	return sum, err
 }
 
-// PTRPicks is what the operator left ticked of a tag's relations, by the
-// names the answer gave them.
+// PTRPicks is what was left ticked of a tag's relations, by the names the
+// answer gave them.
 type PTRPicks struct{ Aliases, Implies, ImpliedBy []string }
 
 // Only what the pull would add can be unticked: a relation declared here

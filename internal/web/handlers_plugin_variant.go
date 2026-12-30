@@ -20,8 +20,8 @@ import (
 	"github.com/monbooru/monwire/plugin"
 )
 
-// variantTypes are the types of the stills monbooru keeps: never a page, nor
-// an SVG, which can hold one.
+// Stills only: an HTML page or an SVG that holds one would be served from
+// monbooru's own origin.
 var variantTypes = func() []string {
 	var out []string
 	for _, ft := range models.FileTypes {
@@ -60,7 +60,6 @@ type variantPlan struct {
 	image                 int64
 }
 
-// planVariant answers the request itself when it returns false.
 func (s *Server) planVariant(w http.ResponseWriter, r *http.Request) (variantPlan, bool) {
 	s.Set.RLock()
 	defer s.Set.RUnlock()

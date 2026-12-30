@@ -18,14 +18,8 @@ import (
 	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
-// App is every part an app adds to the core. DB (its Name, RatingRank and
-// EventTypes),
-// FileTypes, Medium and Document.CopyProvenance are required; the rest is
-// optional, as each part's own type says: ImageRow, Extension (nil keeps
-// nothing per gallery), the rest of Document, KeyWords and KeyOrder (the
-// core keys' words and the cheat sheet's order), Keys (the app's own),
-// AutoTagged (nil stamps nothing), OriginName (nil names no tag origin) and
-// Relations.
+// App is every part an app adds to the core. Wire names the required ones it
+// lacks; the rest is optional, its zero value adding nothing.
 type App struct {
 	DB         db.App
 	FileTypes  []item.FileType

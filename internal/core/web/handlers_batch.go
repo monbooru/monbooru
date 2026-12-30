@@ -95,7 +95,6 @@ func (s *Library[C]) RunBulkDelete(ids []int64) {
 	s.Jobs.Finish(err, res.Cancelled, fmt.Sprintf("delete cancelled (%d/%d deleted)", deleted, total), summary)
 }
 
-// keptChanged is the clause a delete adds for the files it left on disk.
 func keptChanged(n int) string {
 	if n == 0 {
 		return ""

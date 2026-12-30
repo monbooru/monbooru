@@ -79,8 +79,8 @@ type Extension interface {
 
 var extend func(cx *Gallery) Extension
 
-// Wire sets how the app builds its extension of a gallery New opens, once;
-// nil is an app that keeps nothing of its own. library.Wire calls it.
+// Wire sets how New builds the app's extension of a gallery, once; nil is
+// an app that keeps nothing of its own.
 func Wire(build func(cx *Gallery) Extension) {
 	if extend != nil {
 		panic("gallery: wired twice")

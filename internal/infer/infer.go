@@ -255,8 +255,6 @@ func (q *Queue) end(j *job, err error) {
 	time.AfterFunc(worker.UpscaleKept, func() { q.forget(j) })
 }
 
-// next is the token's job whose turn it is: one someone waits for, else the
-// oldest. The lane ends with its last job.
 func (q *Queue) next(token string) (j *job, awaited bool) {
 	q.mu.Lock()
 	lane := slices.Clone(q.lanes[token])

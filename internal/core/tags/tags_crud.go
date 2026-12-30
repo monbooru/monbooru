@@ -454,11 +454,9 @@ func (s *Service) UnusedTags() (plain, kept []int64, err error) {
 	return plain, kept, nil
 }
 
-// TagResetScope is everything a tag reset deletes: the aliases pointing at
-// one of the ratings not global, which no canonical delete sweeps, then
-// every plain tag but the ratings and the global ones. Deleting the canonicals
-// takes their aliases and every implication they are part of with them.
-// The global tags are taken off the images and kept with their rules.
+// TagResetScope is everything a tag reset deletes. No canonical delete
+// sweeps the aliases of a rating that is not global, so they come apart;
+// global are the tags taken off the images but kept with their rules.
 func (s *Service) TagResetScope() (ratingAliases, ids, global []int64, aliases, implications int, err error) {
 	canonical := []any{s.ratingCatID}
 	for _, level := range db.RatingLevels() {

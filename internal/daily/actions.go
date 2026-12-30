@@ -46,8 +46,7 @@ type Steps struct {
 	autotagInfo []string
 }
 
-// AddSteps adds auto-tag, the relation pairs and the two lookups to the
-// pass of s, in that order: an external limit can cut the lookups short
+// AddSteps puts the two lookups last: an external limit can cut them short
 // without costing the rest, and their writes must not interleave with
 // auto-tag's.
 func AddSteps(s *schedule.Scheduler, lookups Lookups, conf func() *config.Config) *Steps {
@@ -149,11 +148,9 @@ type autotagGroup struct {
 	ids     []int64
 }
 
-// autotagBacklog is, for each tagger, the visible images it never read,
-// lowest ids first and limit at most (0 for all), grouped by the taggers
-// an image lacks so that one already read is not read again. When the
-// limit cuts, the ids past after come first, then the lower ones, and last
-// is the final one taken; it is 0 when nothing was cut.
+// autotagBacklog groups the visible images by the taggers that never read
+// them, lowest ids first, limit at most (0 for all). When the limit cuts, the
+// ids past after come first, and last is the final one taken, else 0.
 func autotagBacklog(d *db.DB, ffmpeg bool, taggers []string, limit int, after int64) (_ []autotagGroup, last int64, _ error) {
 	q := `SELECT id FROM images i WHERE is_missing = 0
 		AND NOT EXISTS (SELECT 1 FROM image_tagger_runs r WHERE r.image_id = i.id AND r.tagger_name = ?)`
@@ -333,7 +330,6 @@ func autotagAfter(kept any) map[string]int64 {
 	return places
 }
 
-// workersUp keeps the named workers that can take a job now.
 func workersUp(names []string, up []tagger.JobWorker) []string {
 	var out []string
 	for _, name := range names {

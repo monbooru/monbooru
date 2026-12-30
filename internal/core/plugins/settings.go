@@ -57,7 +57,8 @@ func KeptSettings(before, m plugin.Manifest, saved map[string]any) map[string]an
 	return out
 }
 
-// WithoutSecrets is saved for another plugin than the one m was approved for.
+// WithoutSecrets is what of saved may go to another plugin than the one m
+// was approved for.
 func WithoutSecrets(m plugin.Manifest, saved map[string]any) map[string]any {
 	out := map[string]any{}
 	for key, v := range saved {

@@ -41,8 +41,8 @@ type PluginRowView struct {
 	Command      string
 	RunState     string
 	Refused      string
-	// Installed is a plugin found in the plugins folder: its Enable
-	// button is the operator's consent to a launch line they never typed.
+	// Installed is a plugin found in the plugins folder: its Enable button
+	// consents to a launch line nobody typed here.
 	Installed      bool
 	Enabled        bool
 	Withdrawn      bool
@@ -113,8 +113,7 @@ func (s *Library[C]) PluginRows() []PluginRowView {
 	slices.SortFunc(managed, byName)
 	slices.SortFunc(paired, byName)
 
-	// Rendered even unpaired: its api url is an override an operator may
-	// set before pairing.
+	// Listed even unpaired: its API address can be set before pairing.
 	rows := make([]PluginRowView, 0, len(managed)+len(paired)+len(s.O.Plugins.Kinds))
 	for _, k := range s.O.Plugins.Kinds {
 		if k.Row != nil {
@@ -161,7 +160,7 @@ func (s *Library[C]) PairedTokenInfo(app string) (string, []string) {
 	return "", nil
 }
 
-// pairedKey changes with any paired token, a re-pair's new one included.
+// PairedKey changes with any paired token, a re-pair's new one included.
 func (s *Library[C]) PairedKey() string {
 	var ids []string
 	for _, t := range s.sharedConf().Auth.Tokens {
@@ -173,7 +172,7 @@ func (s *Library[C]) PairedKey() string {
 	return strings.Join(ids, ".")
 }
 
-// rowsKey changes with what the plugin rows show of a pairing or of a plugin
+// RowsKey changes with what the plugin rows show of a pairing or of a plugin
 // coming up, so the panel's poll knows to draw them again.
 func (s *Library[C]) RowsKey() string {
 	key := s.PairedKey()
@@ -344,8 +343,7 @@ func (s *Library[C]) PluginPairRemove(w http.ResponseWriter, r *http.Request) {
 }
 
 // A save error leaves the pairing as it was and tells no peer; a notify
-// error is a peer that could not be told, for the operator to clean up
-// there by hand.
+// error is a peer that could not be told, to be cleaned up there by hand.
 func (s *Library[C]) RemovePeerPairing(r *http.Request, name string) (saveErr, notifyErr error) {
 	if k := s.kindOf(name); k != nil {
 		return k.Remove(r, name)

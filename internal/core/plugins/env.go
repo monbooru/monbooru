@@ -24,8 +24,7 @@ func pluginEnv(environ []string) []string {
 	return out
 }
 
-// LaunchEnv is what a contract 2 plugin's process is told of itself: its
-// token, its name, its data folder and the contract spoken.
+// LaunchEnv is what a contract 2 plugin's process is told of itself.
 func LaunchEnv(token, name, dataDir string) []string {
 	h := Host()
 	return []string{

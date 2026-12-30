@@ -52,9 +52,8 @@ type Key struct {
 
 var wired bool
 
-// Wire adds the app's own keys, gives the core's keys the app's words,
-// sets the cheat sheet's order and the MIME major types mime: reads a
-// value past, once; search.Wire calls it.
+// Wire adds the app's own keys and sets the app's words for the core's,
+// the cheat sheet's order and the MIME major types mime: reads past, once.
 func Wire(own, words []Key, order []string, mimePrefixes []string) {
 	if wired {
 		panic("keys: wired twice")
@@ -91,9 +90,6 @@ func register(keys ...Key) {
 	}
 }
 
-// describe gives a core key the app's words: its line in the cheat sheet
-// when Desc is set, and the values it offers with theirs (rating:, type:,
-// mime:).
 func describe(k Key) {
 	if k.Desc != "" {
 		Descriptions[k.Name] = k.Desc
@@ -236,7 +232,6 @@ var boolSpellings = map[string]bool{
 	"false": false, "no": false, "n": false, "off": false, "0": false,
 }
 
-// ParseBool reads a boolean filter value; ok is false for anything else.
 func ParseBool(v string) (val, ok bool) {
 	val, ok = boolSpellings[strings.ToLower(strings.TrimSpace(v))]
 	return val, ok

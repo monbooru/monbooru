@@ -7,7 +7,7 @@ import (
 	"github.com/monbooru/monwire/plugin"
 )
 
-// readManifest takes the manifest as an object, or as the text of a
+// ReadManifest takes the manifest as an object, or as the text of a
 // plugin.toml.
 func ReadManifest(sent json.RawMessage) (plugin.Manifest, plugin.Report) {
 	var text string

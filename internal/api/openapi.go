@@ -1982,7 +1982,6 @@ func extractPluginCall(name string, call map[string]any) endpointView {
 	return e
 }
 
-// flatProps lists a schema's fields and those inside them, blocks[].text.
 func flatProps(prefix string, schema map[string]any) []propertyView {
 	var out []propertyView
 	props, _ := schema["properties"].(map[string]any)

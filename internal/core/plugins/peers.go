@@ -17,7 +17,7 @@ type Probe struct {
 	Conn      string // "" until the first probe, then link.ConnOK or ConnDown
 	Version   string
 	CheckedAt time.Time
-	// Why is what the probe that found it down met.
+	// Why is what a failed probe met, "" for one that answered.
 	Why string
 }
 
@@ -185,8 +185,8 @@ func (p *Peers) Check(ctx context.Context, c Conf, pc PluginConfig) {
 		p.MarkDown(pc.Name)
 		return
 	}
-	// One of contract 1 was never sent the token here, and is down as long as
-	// it is off.
+	// A contract 1 plugin is not sent its token on /health, and one that is off
+	// is only down: no fault is noted for it.
 	var token string
 	if pc.Contract >= 2 {
 		token = pc.PeerToken

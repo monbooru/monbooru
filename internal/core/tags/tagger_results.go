@@ -224,8 +224,8 @@ var (
 )
 
 // Wire sets how the app stamps what it keeps of an image a tagger read,
-// ahead of the runs, once; nil keeps nothing. origin names the tag origins
-// of the app's own; nil has none. library.Wire calls it.
+// ahead of the runs, and what it calls tag origins of its own, once; nil
+// for either has none.
 func Wire(stamp func(tx *sql.Tx, imageID int64, stamp string) error, origin func(origin string) string) {
 	if wired {
 		panic("tags: wired twice")

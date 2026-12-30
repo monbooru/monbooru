@@ -546,8 +546,6 @@
     window.location.reload();
   }
 
-  // A successful import reloads the page to repaint the table, and the
-  // summary rides the stash.
   function onImportResponse(form, e) {
     if (e.target !== form) return;
     setImportBusy(form, false);

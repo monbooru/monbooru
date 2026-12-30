@@ -96,7 +96,7 @@ func (s *Library[C]) PluginPanel(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "partials/plugin_panel.html", v)
 }
 
-// ownPage keeps another site's page from making a plugin work.
+// OwnPage keeps another site's page from making a plugin work.
 func OwnPage(r *http.Request) bool {
 	site := r.Header.Get("Sec-Fetch-Site")
 	return site == "" || site == "same-origin" || site == "none"

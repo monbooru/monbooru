@@ -9,11 +9,8 @@ import (
 )
 
 // App is the app's part of the pairs. Detector names the pairs its own
-// detector queues, which the tag pairs can join as SourceBoth; "" is an
-// app with none. UniqueSources reports whether one of ids carries a source
-// the original lacks; nil is an app that keeps none. PairCols are the
-// columns it reads of the image aliased alias, each followed by ", ", and
-// PairRow scans them; nil reads none.
+// detector queues, "" for none; UniqueSources says whether one of ids has a
+// source the original lacks; each column of PairCols ends in ", ".
 type App struct {
 	Detector      string
 	UniqueSources func(read *sql.DB, ids []int64, original int64) (bool, error)
@@ -23,9 +20,8 @@ type App struct {
 
 var theApp *App
 
-// Wire sets the app's part, once; a detector named as one of the core's
-// sources, or pair columns without their scan, are refused. library.Wire
-// calls it.
+// Wire sets the app's part, once; it refuses a detector named as one of
+// the core's sources, and pair columns without their scan.
 func Wire(a App) {
 	if theApp != nil {
 		panic("relations: wired twice")

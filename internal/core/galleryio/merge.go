@@ -903,10 +903,9 @@ func (m *merger) tag(imageID int64, r mergeRecord) (gained bool, err error) {
 	return gained, nil
 }
 
-// Merged tags go through the tag service so aliases resolve and usage
-// counts move. Tokens resolve before the insert transaction:
-// GetOrCreateTag needs the single write connection itself. Every error is
-// logged here; the one returned is a full disk.
+// Through the tag service, so aliases resolve and usage counts move; tokens
+// first, as GetOrCreateTag needs the one write connection the insert takes.
+// Every error is logged here; the one returned is a full disk.
 func applyImportTagsToImage(database *db.DB, tagSvc *tags.Service, imageID int64, tokens []string, generalID int64, source string) (gained bool, full error) {
 	// Native keeps an unknown namespace verbatim so a round-trip is
 	// lossless; foreign imports drop it.

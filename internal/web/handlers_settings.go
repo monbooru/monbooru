@@ -583,7 +583,6 @@ func httpURLOrBlank(s string) bool {
 
 var tokenRevoked = map[string]string{api.BooruClass: "Danbooru compatible endpoint removed."}
 
-// revokePeerToken answers the revoke of a token a pairing holds.
 func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id string) bool {
 	if app := s.TokenPeer(id); app != "" {
 		own := s.OwnsToken(app)

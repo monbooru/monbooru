@@ -47,10 +47,8 @@
     {{end}}{{end}}
 
 {{define "slot/session_media"}}
-{{- /* Video plays the real bytes in-place so the operator can see the
-       motion that drives the duplicate-vs-variant call. The thumbnail
-       jpg is just the first frame and hides exactly the signal the
-       session is trying to surface. */ -}}
+{{- /* The file itself plays: the cover is only the first frame, and hides
+       the motion that tells a duplicate from a variant. */ -}}
 {{- if isVideo .FileType -}}
 <video class="session-cell-img" src="/images/{{.ID}}/file" muted loop autoplay playsinline preload="metadata"></video>
 {{- /* Archives have no single viewable image; the cover jpg is the only
@@ -199,7 +197,6 @@
   // One transform for both images keeps them aligned under the split.
   var zoom = 1, panX = 0, panY = 0;
   function applyZoom() {
-    // Keep the images covering the stage.
     var w = compareStage.clientWidth, h = compareStage.clientHeight;
     panX = Math.min(0, Math.max(w - w * zoom, panX));
     panY = Math.min(0, Math.max(h - h * zoom, panY));
@@ -213,7 +210,6 @@
     zoom = 1;
     applyZoom();
   }
-  // Zooms around a stage point, so the image under it stays put.
   function setZoom(next, x, y) {
     next = Math.min(16, Math.max(1, next));
     panX = x - (x - panX) * next / zoom;

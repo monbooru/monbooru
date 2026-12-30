@@ -124,7 +124,7 @@ func Sync(ctx context.Context, h Handle, maxFileSizeMB int, naming Naming, progr
 	}
 
 	// A first sync leaves files where they are: naming them would
-	// reorganise a tree the operator arranged before the app saw it.
+	// reorganise a tree arranged before the app saw it.
 	adopting := len(bySHA) == 0
 
 	// A canonical file goes before its copies: rewritten alike, the copy

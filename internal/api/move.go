@@ -15,8 +15,6 @@ import (
 	"github.com/monbooru/monwire"
 )
 
-// refusedPlacement writes the refusal of a folder or a name monbooru
-// cannot use, or of a call that names neither.
 func refusedPlacement(w http.ResponseWriter, g *gallery.Gallery, p gallery.Placement, err error) bool {
 	if err == nil {
 		err = p.CheckFolder(g.Boundary())
