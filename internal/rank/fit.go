@@ -3,151 +3,71 @@ package rank
 import (
 	"context"
 	"fmt"
-	"maps"
 	"math"
-	"slices"
 )
 
-const (
-	// Newton's method can overshoot when it starts far from the answer.
-	fitMaxStep   = 1.0
-	fitTolerance = 1e-10
-	// Two heavily voted groups with few votes between them settle slowly:
-	// the fit stops here, by then well under a rank point from the answer.
-	fitMaxPasses = 1_000
-)
-
-// Fit is the MAP estimate from all votes at once; an image without votes is
-// not in the result.
-func (m *Model) Fit(ctx context.Context, votes []Vote) (map[int64]Estimate, error) {
-	u := m.settings.StartUncertainty
-	return fitVotes(ctx, votes, 1/(u*u))
+// Fitted is what a refit learned: each tag's weight and each voted image's
+// own adjustment, with how unsure each one is. A tag that's never on just
+// one side of a vote can't be told apart from its absence, so it isn't
+// listed and keeps its starting assumption.
+type Fitted struct {
+	Tags        map[int64]Estimate // by tag id
+	Adjustments map[int64]Estimate // by image id; only voted images
 }
 
-type match struct {
-	opponent int
-	score    float64
+// Fit recomputes everything from all votes at once: the tag weights and own
+// adjustments that best explain the votes together with the bell-curve
+// starting assumptions (the MAP estimate), and how unsure each one is. Vote
+// order doesn't matter. tagsOf lists the tags of the voted images; an image
+// it doesn't list has none.
+func (m *Model) Fit(ctx context.Context, votes []Vote, tagsOf map[int64][]int64) (Fitted, error) {
+	return m.FitFrom(ctx, Fitted{}, votes, tagsOf)
 }
 
-// fitVotes runs Newton's method one image at a time, then shifts each group
-// of linked images to average 0. A priorPrecision of 0 is maximum
-// likelihood, with no starting assumption.
-func fitVotes(ctx context.Context, votes []Vote, priorPrecision float64) (map[int64]Estimate, error) {
-	scores := make([]float64, len(votes))
-	position := map[int64]int{}
-	for k, v := range votes {
-		if v.Left == v.Right {
-			return nil, fmt.Errorf("image %d is compared with itself", v.Left)
-		}
-		score, err := v.Outcome.LeftScore()
-		if err != nil {
-			return nil, fmt.Errorf("vote between images %d and %d: %w", v.Left, v.Right, err)
-		}
-		scores[k] = score
-		position[v.Left], position[v.Right] = 0, 0
-	}
-	// In id order, so that vote order cannot change the result.
-	ids := slices.Sorted(maps.Keys(position))
-	for i, id := range ids {
-		position[id] = i
-	}
-	matches := make([][]match, len(ids))
-	for k, v := range votes {
-		l, r := position[v.Left], position[v.Right]
-		matches[l] = append(matches[l], match{opponent: r, score: scores[k]})
-		matches[r] = append(matches[r], match{opponent: l, score: 1 - scores[k]})
-	}
-
-	group, groupCount := connectedGroups(matches)
-	strength := make([]float64, len(ids))
-	for range fitMaxPasses {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		largest := 0.0
-		for i := range strength {
-			balance, certainty := imageBalance(strength, i, matches[i], priorPrecision)
-			step := 0.0
-			if certainty > 0 {
-				step = max(-fitMaxStep, min(fitMaxStep, balance/certainty))
-			}
-			strength[i] += step
-			largest = max(largest, math.Abs(step))
-		}
-		shiftToAverageZero(strength, group, groupCount)
-		if largest < fitTolerance {
-			break
-		}
-	}
-
-	out := make(map[int64]Estimate, len(ids))
-	for i, id := range ids {
-		_, certainty := imageBalance(strength, i, matches[i], priorPrecision)
-		// The diagonal Laplace approximation.
-		e := Estimate{Strength: strength[i], Uncertainty: 1 / math.Sqrt(certainty)}
-		if !usable(e) {
-			// Without a starting assumption, an image that never lost runs
-			// off to infinity.
-			return nil, fmt.Errorf("the votes can't pin down image %d's strength", id)
-		}
-		out[id] = e
-	}
-	return out, nil
+// FitFrom is Fit starting from a previous refit's answer instead of from 0,
+// which is faster when the votes and tags have changed little since. The
+// answer is the same, to within the refit's precision. Weights and
+// adjustments previous doesn't have start at 0.
+func (m *Model) FitFrom(ctx context.Context, previous Fitted, votes []Vote, tagsOf map[int64][]int64) (Fitted, error) {
+	a, t := m.adjustmentUncertainty, m.tagUncertainty
+	return fitVotes(ctx, previous, votes, tagsOf, 1/(a*a), 1/(t*t), fitTolerance)
 }
 
-func imageBalance(strength []float64, i int, matches []match, priorPrecision float64) (balance, certainty float64) {
-	balance = -strength[i] * priorPrecision
-	certainty = priorPrecision
-	for _, m := range matches {
-		gap := strength[i] - strength[m.opponent]
-		// Each computed directly, so that neither rounds to 0 while the
-		// other is close to 1.
-		win, lose := sigmoid(gap), sigmoid(-gap)
-		balance += m.score*lose - (1-m.score)*win
-		certainty += win * lose
+// Estimate is an image's strength, the sum of its tags' weights and its own
+// adjustment, and its uncertainty, the square root of the sum of their
+// variances. Weights and adjustments f doesn't have keep their starting
+// assumption. Each tag must be listed once.
+func (m *Model) Estimate(f Fitted, imageID int64, tags []int64) Estimate {
+	t := m.tagUncertainty
+	var strength, variance float64
+	for _, id := range tags {
+		if w, ok := f.Tags[id]; ok {
+			strength += w.Strength
+			variance += w.Uncertainty * w.Uncertainty
+		} else {
+			variance += t * t
+		}
 	}
-	return balance, certainty
+	if adj, ok := f.Adjustments[imageID]; ok {
+		strength += adj.Strength
+		variance += adj.Uncertainty * adj.Uncertainty
+	} else {
+		a := m.adjustmentUncertainty
+		variance += a * a
+	}
+	return Estimate{Strength: strength, Uncertainty: math.Sqrt(variance)}
 }
 
-// connectedGroups numbers the groups of images linked by chains of votes.
-func connectedGroups(matches [][]match) (group []int, count int) {
-	group = make([]int, len(matches))
-	for i := range group {
-		group[i] = -1
+// fitVotes is FitFrom with the starting assumptions given as precisions (1 ÷
+// uncertainty²) and the solver's tolerance.
+func fitVotes(ctx context.Context, previous Fitted, votes []Vote, tagsOf map[int64][]int64, adjustmentPrecision, tagPrecision, tolerance float64) (Fitted, error) {
+	p, err := newProblem(votes, tagsOf, adjustmentPrecision, tagPrecision)
+	if err != nil {
+		return Fitted{}, err
 	}
-	var stack []int
-	for start := range matches {
-		if group[start] >= 0 {
-			continue
-		}
-		group[start] = count
-		stack = append(stack[:0], start)
-		for len(stack) > 0 {
-			i := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			for _, m := range matches[i] {
-				if group[m.opponent] < 0 {
-					group[m.opponent] = count
-					stack = append(stack, m.opponent)
-				}
-			}
-		}
-		count++
+	x, _, err := solve(ctx, p, p.startFrom(previous), tolerance, fitMaxIterations)
+	if err != nil {
+		return Fitted{}, err
 	}
-	return group, count
-}
-
-// shiftToAverageZero changes no gap a vote sees, and the best guess averages
-// 0 in each group: the direction the image-by-image steps are slowest in.
-// It relies on every image having the same starting assumption.
-func shiftToAverageZero(strength []float64, group []int, groupCount int) {
-	sum := make([]float64, groupCount)
-	size := make([]float64, groupCount)
-	for i, s := range strength {
-		sum[group[i]] += s
-		size[group[i]]++
-	}
-	for i := range strength {
-		strength[i] -= sum[group[i]] / size[group[i]]
-	}
+	return p.fitted(x)
 }

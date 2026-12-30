@@ -13,13 +13,30 @@ func vote(left, right int64, o Outcome) Vote {
 	return Vote{Left: left, Right: right, Outcome: o}
 }
 
+// exactTolerance is the stopping tolerance for tests that check worked
+// values to 1e-8 or closer: far tighter than Fit's fitTolerance, so the fit
+// itself can't be what makes them miss. The solver usually stops first, at
+// the limits of floating-point precision.
+const exactTolerance = 1e-12
+
+// onePoint is one rank point in strength units: how close Fit, stopping at
+// fitTolerance, must stay to the exact fit.
+const onePoint = 1 / pointsPerStrength
+
+// noPrior is a starting uncertainty so wide that the fit is maximum
+// likelihood, as if there were no starting assumption, to well within these
+// tests' tolerances. The refit itself always needs one.
+const noPrior = 1e4
+
+// fitStrengths runs the refit without tags, with the given starting
+// uncertainty, and returns its estimates.
 func fitStrengths(t *testing.T, votes []Vote, startUncertainty float64) map[int64]Estimate {
 	t.Helper()
-	got, err := fitVotes(context.Background(), votes, 1/(startUncertainty*startUncertainty))
+	got, err := fitVotes(context.Background(), Fitted{}, votes, nil, 1/(startUncertainty*startUncertainty), 1, exactTolerance)
 	if err != nil {
 		t.Fatalf("fitVotes: %v", err)
 	}
-	return got
+	return got.Adjustments
 }
 
 func strengthsOf(estimates map[int64]Estimate) map[int64]float64 {
@@ -87,7 +104,7 @@ func balances(t *testing.T, votes []Vote, strengths map[int64]float64) map[int64
 
 func TestFitWithoutPriorMatchesMetricGate(t *testing.T) {
 	votes := metricGateVotes()
-	fit := fitStrengths(t, votes, math.Inf(1))
+	fit := fitStrengths(t, votes, noPrior)
 	want := map[int64]float64{1: 0.530181, 2: 0.173512, 3: -0.173511, 4: -0.530182}
 	for id, w := range want {
 		if got := fit[id].Strength; !near(got, w, 2e-5) {
@@ -117,7 +134,7 @@ func TestFitWithoutPriorMatchesMetricGate(t *testing.T) {
 
 func TestFitWithoutPriorObservedEqualsExpected(t *testing.T) {
 	for name, votes := range map[string][]Vote{"MetricGate": metricGateVotes(), "mixed": mixedVotes()} {
-		strengths := strengthsOf(fitStrengths(t, votes, math.Inf(1)))
+		strengths := strengthsOf(fitStrengths(t, votes, noPrior))
 		for id, b := range balances(t, votes, strengths) {
 			if !near(b, 0, 1e-7) {
 				t.Errorf("%s: image %d observed - expected = %v, want 0", name, id, b)
@@ -173,13 +190,13 @@ func TestFitOneVote(t *testing.T) {
 
 func TestFitWideningPriorApproachesNoPrior(t *testing.T) {
 	votes := metricGateVotes()
-	noPrior := fitStrengths(t, votes, math.Inf(1))
+	widest := fitStrengths(t, votes, noPrior)
 	previous := math.Inf(1)
 	for _, startUncertainty := range []float64{0.5, 1, 2, 10, 100, 1000} {
 		fit := fitStrengths(t, votes, startUncertainty)
 		largest := 0.0
 		for id, s := range fit {
-			largest = math.Max(largest, math.Abs(s.Strength-noPrior[id].Strength))
+			largest = math.Max(largest, math.Abs(s.Strength-widest[id].Strength))
 		}
 		if largest >= previous {
 			t.Errorf("start uncertainty %v: %v from the no-prior fit, not closer than before (%v)", startUncertainty, largest, previous)
@@ -253,31 +270,10 @@ func TestFitSeparateGroups(t *testing.T) {
 	sameFit(t, "groups fitted together", together, want, 1e-8)
 }
 
-func TestConnectedGroups(t *testing.T) {
-
-	matches := [][]match{
-		{{opponent: 1}},
-		{{opponent: 0}, {opponent: 2}},
-		{{opponent: 1}, {opponent: 5}},
-		{{opponent: 4}},
-		{{opponent: 3}},
-		{{opponent: 2}},
-	}
-	group, count := connectedGroups(matches)
-	if count != 2 {
-		t.Fatalf("count = %d, want 2", count)
-	}
-	same := func(a, b int) bool { return group[a] == group[b] }
-	if !same(0, 1) || !same(0, 2) || !same(0, 5) || !same(3, 4) || same(0, 3) {
-		t.Errorf("groups = %v, want {0, 1, 2, 5} and {3, 4}", group)
-	}
-	for i, g := range group {
-		if g < 0 || g >= count {
-			t.Errorf("group[%d] = %d, want 0 to %d", i, g, count-1)
-		}
-	}
-}
-
+// Each group's strengths add up to the sum of their gradient entries ÷ the
+// prior precision (the votes' pushes cancel within a group), so to 0 at the
+// exact answer; the fit stops near the limits of floating-point precision, a
+// little short of it.
 func TestFitEachGroupAveragesZero(t *testing.T) {
 	groupA := []Vote{vote(1, 2, LeftWins), vote(1, 2, LeftWins), vote(2, 3, LeftWins)}
 	groupB := []Vote{vote(11, 12, LeftWins), vote(13, 12, Tie)}
@@ -287,7 +283,7 @@ func TestFitEachGroupAveragesZero(t *testing.T) {
 		for _, id := range ids {
 			total += fit[id].Strength
 		}
-		if !near(total, 0, 1e-9) {
+		if !near(total, 0, 1e-7) {
 			t.Errorf("group %s strengths add up to %v, want 0", name, total)
 		}
 	}
@@ -295,9 +291,6 @@ func TestFitEachGroupAveragesZero(t *testing.T) {
 
 func TestFitUndefeatedImage(t *testing.T) {
 	votes := []Vote{vote(1, 2, LeftWins), vote(3, 1, RightWins), vote(2, 3, LeftWins), vote(3, 2, LeftWins)}
-	if _, err := fitVotes(context.Background(), votes, 0); err == nil {
-		t.Errorf("fit without a starting assumption succeeded, want an error")
-	}
 	fit := fitStrengths(t, votes, 2)
 	if s := fit[1].Strength; math.IsInf(s, 0) || s <= fit[2].Strength || s <= fit[3].Strength {
 		t.Errorf("undefeated image = %v, want finite and above %v and %v", s, fit[2].Strength, fit[3].Strength)
@@ -357,10 +350,11 @@ func TestFitAnswersWhenTwoBusyGroupsBarelyMeet(t *testing.T) {
 
 func TestFitReturnsOnlyVotedImages(t *testing.T) {
 	bt := newTest(t)
-	got, err := bt.Fit(context.Background(), []Vote{vote(5, 8, LeftWins), vote(8, 13, Tie)})
+	fitted, err := bt.Fit(context.Background(), []Vote{vote(5, 8, LeftWins), vote(8, 13, Tie)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	got := fitted.Adjustments
 	_, has5 := got[5]
 	_, has8 := got[8]
 	_, has13 := got[13]
@@ -372,28 +366,27 @@ func TestFitReturnsOnlyVotedImages(t *testing.T) {
 		t.Errorf("Update(Fit results): %v", err)
 	}
 
-	empty, err := bt.Fit(context.Background(), nil)
-	if err != nil || len(empty) != 0 {
-		t.Errorf("Fit(no votes) = %v, %v; want an empty map and no error", empty, err)
+	empty, err := bt.Fit(context.Background(), nil, nil)
+	if err != nil || len(empty.Adjustments) != 0 || len(empty.Tags) != 0 {
+		t.Errorf("Fit(no votes) = %+v, %v; want nothing fitted and no error", empty, err)
 	}
 }
 
 func TestFitUsesSettings(t *testing.T) {
 	for _, startUncertainty := range []float64{1, 2, 3} {
-		bt, err := New(Settings{StartUncertainty: startUncertainty, PerfVariance: 0.5})
+		bt, err := New(Settings{StartUncertainty: startUncertainty, TagShare: 0.5, PerfVariance: 0.5}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := bt.Fit(context.Background(), mixedVotes())
+		fitted, err := bt.Fit(context.Background(), mixedVotes(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := fitStrengths(t, mixedVotes(), startUncertainty)
-		for id, s := range got {
-			if s != want[id] {
-				t.Errorf("start uncertainty %v, image %d: Fit = %+v, want %+v", startUncertainty, id, s, want[id])
-			}
-		}
+		// Half the variance is the own adjustment's: uncertainty start × √½.
+		// Fit stops at fitTolerance, so it matches the exact fit closely
+		// rather than exactly (see TestFitStopsCloseToExact).
+		want := fitStrengths(t, mixedVotes(), startUncertainty*math.Sqrt(0.5))
+		sameFit(t, fmt.Sprintf("start uncertainty %v", startUncertainty), fitted.Adjustments, want, onePoint)
 	}
 }
 
@@ -405,7 +398,7 @@ func TestFitRejectsBadVotes(t *testing.T) {
 		"unknown outcome":      {vote(1, 2, 4)},
 	}
 	for name, votes := range cases {
-		if _, err := bt.Fit(context.Background(), votes); err == nil {
+		if _, err := bt.Fit(context.Background(), votes, nil); err == nil {
 			t.Errorf("%s: Fit succeeded, want an error", name)
 		}
 	}
@@ -415,7 +408,7 @@ func TestFitStopsWhenCancelled(t *testing.T) {
 	bt := newTest(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := bt.Fit(ctx, metricGateVotes()); !errors.Is(err, context.Canceled) {
+	if _, err := bt.Fit(ctx, metricGateVotes(), nil); !errors.Is(err, context.Canceled) {
 		t.Errorf("Fit with a cancelled context: err = %v, want context.Canceled", err)
 	}
 }
@@ -463,7 +456,7 @@ func TestLogLikelihood(t *testing.T) {
 
 func TestFitWithoutPriorMaximizesLikelihood(t *testing.T) {
 	votes := mixedVotes()
-	best := strengthsOf(fitStrengths(t, votes, math.Inf(1)))
+	best := strengthsOf(fitStrengths(t, votes, noPrior))
 	bestLL, err := logLikelihood(votes, best)
 	if err != nil {
 		t.Fatal(err)
