@@ -61,12 +61,20 @@ const (
 
 const impliedModeKey = "implied_mode"
 
+const (
+	TagSortName       = "name"
+	TagSortConfidence = "confidence"
+)
+
+const tagSortKey = "tag_sort"
+
 type TagSidebar struct {
 	ImageID    int64
 	Sections   []tagSidebarSection
 	StaleCount int
 	Mode       string
 	Implied    string
+	Sort       string
 	HasImplied bool
 }
 
@@ -75,6 +83,7 @@ type viewPref struct{ cookie, def, alt string }
 var (
 	TagModePref     = viewPref{cookie: tagModeKey, def: TagModeCategory, alt: TagModeSource}
 	ImpliedModePref = viewPref{cookie: impliedModeKey, def: ImpliedNested, alt: ImpliedOwn}
+	TagSortPref     = viewPref{cookie: tagSortKey, def: TagSortName, alt: TagSortConfidence}
 )
 
 // Pref is p with its cookie under the app's name.
@@ -110,8 +119,9 @@ func (p viewPref) resolve(w http.ResponseWriter, r *http.Request, param string) 
 	return mode
 }
 
-func (s *Library[C]) BuildTagSidebar(imageID int64, mode, impliedMode string, imageTags []tags.ImageTag) TagSidebar {
-	sb := TagSidebar{ImageID: imageID, Mode: mode, Implied: impliedMode}
+func (s *Library[C]) BuildTagSidebar(imageID int64, mode, impliedMode, sortMode string, imageTags []tags.ImageTag) TagSidebar {
+	sortMode = TagSortPref.normalize(sortMode)
+	sb := TagSidebar{ImageID: imageID, Mode: mode, Implied: impliedMode, Sort: sortMode}
 	if len(imageTags) == 0 {
 		return sb
 	}
@@ -139,9 +149,9 @@ func (s *Library[C]) BuildTagSidebar(imageID int64, mode, impliedMode string, im
 	}
 	implied := s.impliedUnder(imageTags)
 	if mode == TagModeSource {
-		sb.Sections = groupTagRowsBySource(imageID, imageTags, rows, implied, ledger, taggerNames)
+		sb.Sections = groupTagRowsBySource(imageID, imageTags, rows, implied, ledger, taggerNames, sortMode)
 	} else {
-		sb.Sections = groupTagRowsByCategory(imageID, imageTags, rows, implied, impliedMode == ImpliedOwn)
+		sb.Sections = groupTagRowsByCategory(imageID, imageTags, rows, implied, impliedMode == ImpliedOwn, sortMode)
 	}
 	return sb
 }
@@ -149,7 +159,7 @@ func (s *Library[C]) BuildTagSidebar(imageID int64, mode, impliedMode string, im
 // A tag several sources vouch for lists under each, so its xN marker goes.
 func groupTagRowsBySource(imageID int64, imageTags []tags.ImageTag,
 	rows map[int64]TagSidebarRow, implied map[int64][]int64,
-	ledger map[int64][]tags.TagSource, taggerNames []string) []tagSidebarSection {
+	ledger map[int64][]tags.TagSource, taggerNames []string, sortMode string) []tagSidebarSection {
 
 	byLabel := map[string][]tags.ImageTag{}
 	shared := map[string]int{}
@@ -182,7 +192,7 @@ func groupTagRowsBySource(imageID int64, imageTags []tags.ImageTag,
 	out := make([]tagSidebarSection, 0, len(names))
 	for _, name := range names {
 		group := byLabel[name]
-		sortForDisplay(group)
+		sortTagList(group, sortMode)
 		section := tagSidebarSection{
 			Name:         name,
 			DeleteCount:  len(group),
@@ -204,7 +214,7 @@ func groupTagRowsBySource(imageID int64, imageTags []tags.ImageTag,
 		out = append(out, section)
 	}
 	if orphans := orphanedImplied(imageTags, implied); len(orphans) > 0 {
-		sortForDisplay(orphans)
+		sortTagList(orphans, sortMode)
 		section := tagSidebarSection{Name: "implied"}
 		for _, t := range orphans {
 			row := rows[t.TagID]
@@ -282,7 +292,7 @@ func sourceHint(sources []tags.TagSource, taggerName string, confidence *float64
 // own lists each implied row in its own category, naming the parents that
 // imply it, instead of nesting it under them.
 func groupTagRowsByCategory(imageID int64, imageTags []tags.ImageTag,
-	rows map[int64]TagSidebarRow, implied map[int64][]int64, own bool) []tagSidebarSection {
+	rows map[int64]TagSidebarRow, implied map[int64][]int64, own bool, sortMode string) []tagSidebarSection {
 
 	tops := make([]tags.ImageTag, 0, len(imageTags))
 	for _, t := range imageTags {
@@ -317,6 +327,22 @@ func groupTagRowsByCategory(imageID int64, imageTags []tags.ImageTag,
 	}
 	tops = append(tops, orphans...)
 	sortForDisplay(tops)
+	if sortMode == TagSortConfidence {
+		// Sections keep their category order; only the rows within each
+		// category are ranked by confidence.
+		for start := 0; start < len(tops); {
+			category := tops[start].Category
+			end := start + 1
+			for end < len(tops) && tops[end].Category == category {
+				end++
+			}
+			group := tops[start:end]
+			sort.SliceStable(group, func(i, j int) bool {
+				return tagConfidenceBefore(group[i], group[j])
+			})
+			start = end
+		}
+	}
 
 	var out []tagSidebarSection
 	for _, t := range tops {
@@ -392,6 +418,31 @@ func sortForDisplay(list []tags.ImageTag) {
 		}
 		return item.NaturalLess(strings.ToLower(list[i].TagName), strings.ToLower(list[j].TagName))
 	})
+}
+
+// sortTagList orders the rows inside one existing group. Confidence is
+// highest first; a row without one follows every scored row, and equal
+// keys fall back to the natural tag name.
+func sortTagList(list []tags.ImageTag, sortMode string) {
+	if sortMode != TagSortConfidence {
+		sortForDisplay(list)
+		return
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		return tagConfidenceBefore(list[i], list[j])
+	})
+}
+
+func tagConfidenceBefore(a, b tags.ImageTag) bool {
+	switch {
+	case a.Confidence != nil && b.Confidence == nil:
+		return true
+	case a.Confidence == nil && b.Confidence != nil:
+		return false
+	case a.Confidence != nil && *a.Confidence != *b.Confidence:
+		return *a.Confidence > *b.Confidence
+	}
+	return item.NaturalLess(strings.ToLower(a.TagName), strings.ToLower(b.TagName))
 }
 
 func (s *Library[C]) aliasNames(imageTags []tags.ImageTag) map[int64]string {

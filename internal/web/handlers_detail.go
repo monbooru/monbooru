@@ -311,6 +311,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 		nextID      *int64
 	)
 	tagMode := s.Pref(web.TagModePref).Read(r)
+	tagSort := s.Pref(web.TagSortPref).Read(r)
 	isManga := img.FileType == models.FileTypeCBZ
 	misnamedExt := ""
 	if claimed := item.ExtFileType(img.CanonicalPath); claimed != "" && claimed != img.FileType {
@@ -319,7 +320,7 @@ func (s *Server) detailHandler(w http.ResponseWriter, r *http.Request) {
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		_, imageTags, _ = s.TagSvc().GetImageTags(id)
-		sidebar = s.BuildTagSidebar(id, tagMode, s.Pref(web.ImpliedModePref).Read(r), imageTags)
+		sidebar = s.BuildTagSidebar(id, tagMode, s.Pref(web.ImpliedModePref).Read(r), tagSort, imageTags)
 	})
 	wg.Go(func() { sdMeta = loadSDMeta(ctx, s.Db(), id) })
 	wg.Go(func() { comfyMeta = loadComfyMeta(ctx, s.Db(), id) })

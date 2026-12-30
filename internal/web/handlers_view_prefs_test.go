@@ -137,6 +137,7 @@ func TestPrefCookieDeletesStayHttpOnlyAndLax(t *testing.T) {
 		"monbooru_rating_ceiling": func(w http.ResponseWriter, r *http.Request) { srv.WriteRatingCookie(w, r, "") },
 		"monbooru_tag_mode":       func(w http.ResponseWriter, r *http.Request) { srv.Pref(web.TagModePref).Write(w, r, "") },
 		"monbooru_implied_mode":   func(w http.ResponseWriter, r *http.Request) { srv.Pref(web.ImpliedModePref).Write(w, r, "") },
+		"monbooru_tag_sort":       func(w http.ResponseWriter, r *http.Request) { srv.Pref(web.TagSortPref).Write(w, r, "") },
 	} {
 		w := httptest.NewRecorder()
 		write(w, httptest.NewRequest("POST", "/", nil))
@@ -179,6 +180,12 @@ func TestTagSidebarPrefs_QueryOverridesAndStoresTheCookie(t *testing.T) {
 		{"implied query", "", "", "implied=own", "[own category]", "monbooru_implied_mode=own"},
 		{"implied query back to default", "monbooru_implied_mode", "own", "implied=nested", "[nested]", "monbooru_implied_mode=;"},
 		{"implied unknown query", "monbooru_implied_mode", "own", "implied=bogus", "[nested]", "monbooru_implied_mode=;"},
+		{"tag sort default", "", "", "", "[name]", ""},
+		{"tag sort cookie", "monbooru_tag_sort", "confidence", "", "[confidence]", ""},
+		{"tag sort unknown cookie", "monbooru_tag_sort", "bogus", "", "[name]", ""},
+		{"tag sort query", "", "", "tagsort=confidence", "[confidence]", "monbooru_tag_sort=confidence"},
+		{"tag sort query back to default", "monbooru_tag_sort", "confidence", "tagsort=name", "[name]", "monbooru_tag_sort=;"},
+		{"tag sort unknown query", "monbooru_tag_sort", "confidence", "tagsort=bogus", "[name]", "monbooru_tag_sort=;"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/images/"+id+"/tags?"+tc.query, nil)
@@ -194,6 +201,7 @@ func TestTagSidebarPrefs_QueryOverridesAndStoresTheCookie(t *testing.T) {
 			if tc.setCookie == "" {
 				wantNotIn(t, cookies, "monbooru_tag_mode")
 				wantNotIn(t, cookies, "monbooru_implied_mode")
+				wantNotIn(t, cookies, "monbooru_tag_sort")
 			} else {
 				wantIn(t, cookies, tc.setCookie)
 			}
@@ -203,6 +211,7 @@ func TestTagSidebarPrefs_QueryOverridesAndStoresTheCookie(t *testing.T) {
 	for _, tc := range []struct{ cookie, value, current string }{
 		{"monbooru_tag_mode", "source", "[source]"},
 		{"monbooru_implied_mode", "own", "[own category]"},
+		{"monbooru_tag_sort", "confidence", "[confidence]"},
 	} {
 		req := httptest.NewRequest("GET", "/images/"+id, nil)
 		req.AddCookie(&http.Cookie{Name: tc.cookie, Value: tc.value})
@@ -210,6 +219,35 @@ func TestTagSidebarPrefs_QueryOverridesAndStoresTheCookie(t *testing.T) {
 		srv.Handler().ServeHTTP(w, req)
 		mustCode(t, w, http.StatusOK)
 		wantIn(t, w.Body.String(), `<span class="tag-mode-current">`+tc.current+`</span>`)
+	}
+}
+
+func TestTagSortSwitchOffersTheOtherChoice(t *testing.T) {
+	srv := newTestServer(t)
+	svc := srv.TagSvc()
+	imageID := seedImage(t, srv, "tag-sort-switch.png", 10, 10)
+	tag := mustTag(t, svc, "switch_tag", srv.Active().GeneralCategoryID)
+	mustAddTag(t, svc, imageID, tag.ID, false, nil)
+	id := strconv.FormatInt(imageID, 10)
+
+	for _, tc := range []struct {
+		name, cookie, value, current, href string
+	}{
+		{"name", "", "", "[name]", `hx-get="/images/` + id + `/tags?tagsort=confidence"`},
+		{"confidence", "monbooru_tag_sort", "confidence", "[confidence]", `hx-get="/images/` + id + `/tags?tagsort=name"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/images/"+id, nil)
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: tc.cookie, Value: tc.value})
+			}
+			w := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(w, req)
+			mustCode(t, w, http.StatusOK)
+			body := w.Body.String()
+			wantIn(t, body, `<span class="tag-mode-current">`+tc.current+`</span>`)
+			wantIn(t, body, tc.href)
+		})
 	}
 }
 
