@@ -204,6 +204,8 @@ type CollectionSample struct {
 	ID       int64
 	Order    *int
 	Filename string
+	Width    int64
+	Height   int64
 }
 
 func collectionFilterWhere(col, nameFilter string) (string, []any) {
@@ -325,9 +327,9 @@ func CollectionMembers(database *db.DB, name string, ceiling item.RankCeiling, l
 	args = append([]any{name}, args...)
 	args = append(args, limit, offset)
 	return db.QueryAll(database.Read, db.ScanRow(func(sample *CollectionSample) []any {
-		return []any{&sample.ID, &sample.Order, &sample.Filename}
+		return []any{&sample.ID, &sample.Order, &sample.Filename, &sample.Width, &sample.Height}
 	}),
-		`SELECT c.image_id, c.position, basename(i.canonical_path)
+		`SELECT c.image_id, c.position, basename(i.canonical_path), COALESCE(i.width, 0), COALESCE(i.height, 0)
 		 FROM image_collections c CROSS JOIN images i ON i.id = c.image_id
 		 WHERE c.name = ? AND i.is_missing = 0`+under+`
 		 ORDER BY c.position IS NULL, c.position, c.image_id LIMIT ? OFFSET ?`, args...)

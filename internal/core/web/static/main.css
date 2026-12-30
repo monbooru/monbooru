@@ -1600,9 +1600,9 @@ details[open] > .relations-card-summary::before { content: "▼"; }
 
 .collection-card-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; margin-bottom: 6px; }
 .collection-find-relations { margin-left: auto; display: flex; align-items: baseline; gap: 4px; }
-#collection-order-dialog { width: 594px; max-width: 80vw; }
+#collection-order-dialog { width: 900px; max-width: 90vw; }
 .collection-order-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 16px; max-height: 60vh; overflow-y: auto; }
-.collection-order-tile { position: relative; width: 130px; aspect-ratio: 1 / 1; border: 1px solid var(--border); padding: 0; background: none; cursor: pointer; overflow: hidden; }
+.collection-order-tile { position: relative; width: 200px; aspect-ratio: 1 / 1; border: 1px solid var(--border); padding: 0; background: none; cursor: pointer; overflow: hidden; }
 .collection-order-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .collection-order-tile:hover { border-color: var(--accent); }
 .collection-order-tile.picked { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: -2px; }
@@ -1615,6 +1615,9 @@ details[open] > .relations-card-summary::before { content: "▼"; }
 .collection-order-fname:hover { text-decoration: underline; }
 .collection-order-fname input { width: 100%; font-size: 11px; padding: 0; border: none; background: transparent; color: var(--fg); }
 .collection-order-tile .relations-card-id { top: 2px; right: 2px; bottom: auto; }
+.collection-order-preview { position: fixed; inset: auto; margin: 0; padding: 4px; border: 1px solid var(--accent); background: var(--bg-surface); box-shadow: 6px 6px 0 0 var(--shadow-block); pointer-events: none; overflow: visible; }
+.collection-order-preview img { display: block; max-width: none; max-height: none; object-fit: contain; }
+@supports not selector(:popover-open) { .collection-order-preview { display: none; } }
 .collection-preview { display: flex; flex-wrap: wrap; gap: 8px; height: 100px; overflow: hidden; }
 .collection-preview .relations-card-thumb { width: 100px; flex: 0 0 auto; }
 .relations-card-original { margin-right: 16px; border-color: var(--accent); }
