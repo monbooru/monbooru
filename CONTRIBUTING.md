@@ -13,12 +13,12 @@ config:
 ---
 flowchart LR
     start(["`**You want to...**`"])
-    start --> a["`**report a bug** or **suggest a feature**
-    → Report it`"]
     start --> f["`**ask a question** or **share your setup**
-    → Ask a question`"]
+    → Questions`"]
+    start --> a["`**report a bug** or **suggest a feature**
+    → Bugs and feature requests`"]
     start --> b["`**change the code**
-    → Change the code`"]
+    → Code changes`"]
     start --> c["`**share a site, tag rules, a theme, a tagger, a plugin or an app**
     → Registry`"]
 
@@ -38,7 +38,7 @@ These aren't rules, more the direction I try to keep monbooru and its companions
 
 1. **Prefer the lightweight solution.** monbooru is meant to run on a modest box at home, so I'd rather have a plain function than a new library, and the standard library than a framework. If something can be done simply with what's already there (Go, SQLite, htmx, plain CSS and JS), that's usually the version I'll go with, even if a heavier one would do a bit more.
 
-2. **Keep things optional and separate.** monbooru works on its own: monloader, monsender, the taggers, ffmpeg, plugins and themes all add to it, but none of them is required. I think a new feature should follow the same idea, by degrading gracefully when a piece is missing and by not adding a hard dependency (a database server, a service, a runtime) that everyone has to install. When something makes sense living outside, as a plugin, a theme or a companion talking through the API, I'd rather it does.
+2. **Keep things optional and separate.** monbooru works on its own: monloader, monsender, monworker and its taggers, ffmpeg, plugins and themes all add to it, but none of them is required. I think a new feature should follow the same idea, by degrading gracefully when a piece is missing and by not adding a hard dependency (a database server, a service, a runtime) that everyone has to install. When something makes sense living outside, as a plugin, a theme or a companion talking through the API, I'd rather it does.
 
 3. **Think of the large libraries.** Something that feels instant on 1,000 images can take seconds on a million. Libraries that big do exist, so it's worth asking how a change behaves when everything grows: what runs on every page, what can wait until it's opened, what can be limited or paged. The target is a home box with spinning disks, not a server.
 
@@ -50,13 +50,13 @@ These aren't rules, more the direction I try to keep monbooru and its companions
 
 7. **Fit in with what's there.** The terminal look and the simple, old-school UI are part of the project as much as the features. Following the existing style, reusing the patterns the code already has and keeping the wording plain makes a contribution much easier to review, and to keep working on afterwards.
 
-## Ask a question
+## Questions
 
-Questions, workflows, setups and general talk go to [Discussions](https://github.com/monbooru/monbooru/discussions), for every repo, so answers stay public and the next person can find them.
+Questions, workflows, setups and general talk go to monbooru's [Discussions](https://github.com/monbooru/monbooru/discussions), whichever repo they are about, so answers stay public and the next person can find them.
 
 For live chat, [MonBooru Central](https://discord.gg/t4TmGtKRzK) is a Discord server created and run by monbooru users. Bugs, feature requests and project decisions stay on GitHub, so a bug found in chat still needs an issue.
 
-## Report it
+## Bugs and feature requests
 
 ```mermaid
 ---
@@ -68,13 +68,13 @@ config:
 flowchart TD
     want{{"You want to..."}}
     want -->|"report a bug"| bug["`**Give the details**
-    version, binary or Docker, steps to reproduce, what you expected, log lines or screenshots`"]
+    the version, how you installed it, the steps to reproduce, what you expected, log lines or screenshots`"]
     want -->|"suggest a feature"| idea["`**Start from the problem**
     describe the problem or workflow first, then the solution you have in mind`"]
     bug & idea --> issue["`**Open an issue in the repo it is about**
     see the graph below`"]
     issue --> state["`**A label says where it stands**
-    accepted, needs info or declined, on hold when it is not for now, then ready for main once the change is on dev; a milestone is the version it ships in`"]
+    needs info, accepted, on hold (not for now), plugin idea (better as a plugin) or declined, then ready for main once the change is on dev. The milestone is the version it ships in.`"]
     state -->|"it leads to a change"| ship(["`**Ships** → Credit`"])
 
     class ship hub;
@@ -119,10 +119,10 @@ Repos: [monbooru](https://github.com/monbooru/monbooru) · [monloader](https://g
 
 References:
 
-- [Troubleshooting (monbooru)](https://monbooru.github.io/mondocs/advanced/troubleshooting.html)
-- [Troubleshooting (monsender)](https://monbooru.github.io/mondocs/addons/monsender/troubleshooting.html)
+- [Troubleshooting (monbooru)](https://docs.monbooru.com/advanced/troubleshooting.html)
+- [Troubleshooting (monsender)](https://docs.monbooru.com/addons/monsender/troubleshooting.html)
 
-## Change the code
+## Code changes
 
 ```mermaid
 ---
@@ -135,17 +135,17 @@ flowchart TD
     size{{"How big is it?"}}
     size -->|"a small fix"| branch
     size -->|"an issue marked help wanted"| claim["`**Comment on the issue to take it**
-    a maintainer assigns it to you; on any other issue, ask first.`"]
+    a maintainer assigns it to you. On an issue that is not marked help wanted, ask before you start.`"]
     size -->|"anything bigger, a new dependency, or changes across many templates or handlers"| ask["`**Open an issue first**
-    say what and why, wait for it to be marked accepted or help wanted`"]
+    say what you want to change and why, then wait for it to be marked accepted or help wanted`"]
     ask --> claim
     claim --> branch["`**Write it on a branch of your fork, off dev**
     follow the existing style, reuse the patterns the code already has, and follow any instructions given in the issue`"]
     branch --> self["`**Read every line of your diff and test it live**
-    make test has to pass`"]
+    make test has to pass; in monsender, npm run build and npm run lint`"]
     self --> pr["`**Open a pull request against dev**
-    name the issue it answers on the Issue: line; Verify builds and lints it; the Go tests run when a maintainer comments /test`"]
-    pr --> review{{"Review answers in the pull request"}}
+    put the issue it answers on the Issue: line. Verify builds and lints it, and the Go tests run when a maintainer comments /test`"]
+    pr --> review{{"The review says..."}}
     review -->|"needs changes"| branch
     review -->|"declined"| declined["`Closed, with the reasons`"]
     review -->|"accepted"| ship(["`**Merged into dev, ships in the next release** → Credit`"])
@@ -162,26 +162,25 @@ flowchart TD
     classDef repo fill:#1a1818,stroke:#a09898,stroke-width:1px,color:#a09898;
 ```
 
-Two branches. `dev` is where the work happens: one commit per change, the pull requests merged in, and the Go tests. `main` holds one snapshot per release. So check that a pull request targets `dev`.
+The apps have two branches. `dev` is where the work happens: it has one commit per change, the merged pull requests and the tests. `main` only holds one snapshot per release. A pull request targets `dev`.
 
-monbooru builds with cgo, for SQLite: it needs a C compiler, and `make build` and `make test` pass the build tags.
+monbooru builds with cgo, for SQLite, so it needs a C compiler. Build and test with `make build` and `make test`: they pass the build tags that a bare `go build` or `go test` leaves out.
 
-The code the apps share lives in two Go modules: [monwire](https://github.com/monbooru/monwire), the words two programs say to each other, and [moncore](https://github.com/monbooru/moncore), what an app is built on. A change that needs one of them and an app is two pull requests; that module's CONTRIBUTING says how.
+The code the apps share lives in two Go modules: [monwire](https://github.com/monbooru/monwire), the contract apps share with each other, and [moncore](https://github.com/monbooru/moncore), what an app is built on. A change that needs one of them and an app is two pull requests, both against `dev`: one in the module, one in the app. While the module's is open, the app's `go.mod` points at your branch with a `replace` line, so its checks build. The module's is merged first, then the app's, without that line.
 
-See [project board](https://github.com/orgs/monbooru/projects/4) for the roadmap.
+The roadmap is on the [project board](https://github.com/orgs/monbooru/projects/4).
 
 References:
 
-- [Building monbooru from source](https://monbooru.github.io/mondocs/advanced/building.html)
-- [Building monloader from source](https://monbooru.github.io/mondocs/addons/monloader/development.html#building-from-source)
-- [REST API and tokens](https://monbooru.github.io/mondocs/advanced/api.html)
-- [monloader API and error codes](https://monbooru.github.io/mondocs/addons/monloader/development.html#api-tokens)
+- [Building monbooru from source](https://docs.monbooru.com/advanced/building.html)
+- [Building monloader from source](https://docs.monbooru.com/addons/monloader/development.html#building-from-source)
+- [REST API and tokens](https://docs.monbooru.com/advanced/api.html)
+- [monloader API and error codes](https://docs.monbooru.com/addons/monloader/development.html#api-tokens)
 
 ## Registry
 
-Site profiles, tag rule sets, themes, taggers, plugins and apps live in the [registry](https://github.com/monbooru/registry). Sharing one is a pull request there, which monloader writes for you for a site profile or tag rules.
-
-The [registry's CONTRIBUTING](https://github.com/monbooru/registry/blob/main/CONTRIBUTING.md) says how.
+Site profiles, tag rule sets, themes, taggers, plugins and apps live in the [registry](https://github.com/monbooru/registry). 
+The [registry's CONTRIBUTING](https://github.com/monbooru/registry/blob/main/CONTRIBUTING.md) shows the steps.
 
 ## Credit
 
@@ -192,13 +191,15 @@ config:
   flowchart:
     wrappingWidth: 220
 ---
-flowchart LR
-    ship(["`**Your report, request or code ships**`"]) --> log["`**Credited in that release's changelog**
-    a thanks line linking the issue or pull request; a merged pull request keeps you as its author on dev`"]
-    log -->|"outstanding contributions"| ack(["`**A line in the README Acknowledgements**`"])
+flowchart TD
+    ship(["`**Your report, request or code ships**`"]) --> log["`**Thanked in that release's changelog**
+    by your GitHub name, on the line of the change, with a link to the issue or pull request; a merged pull request keeps you as its author on dev`"]
+    log --> list["`**Listed in CONTRIBUTORS**
+    with each version that credits you, in bold when it includes your code`"]
+    list -->|"outstanding contributions"| ack(["`**A line in the README Acknowledgements**`"])
 
     class ship,ack hub;
-    class log step;
+    class log,list step;
 
     classDef hub  fill:#9d2235,stroke:#ef8f99,stroke-width:3px,color:#ffffff;
     classDef case fill:#3a161c,stroke:#ef8f99,stroke-width:1.5px,color:#ffffff;
@@ -207,6 +208,8 @@ flowchart LR
     classDef repo fill:#1a1818,stroke:#a09898,stroke-width:1px,color:#a09898;
 ```
 
+[CONTRIBUTORS](CONTRIBUTORS.md) lists everyone credited in a release of an app, and everyone whose pull request was merged in mondocs or the registry. It is updated at each release.
+
 ## License
 
-Contributions are accepted under the repository LICENSE.
+Contributions are accepted under the LICENSE of the repository they go to.

@@ -74,23 +74,22 @@ function confirmPTRLookupSearch() {
   });
 }
 
-function pullTagPTR(okLabel, question) {
-  showConfirm(question, function() { postTagPTRPull(null); }, null, okLabel, null, false, '');
-}
-
-function pullTagPTRAs(spelling) {
-  var d = document.getElementById('ptr-lookup-dialog');
-  if (d) d.close();
-  postTagPTRPull({as: spelling});
+function pullTagPTR(form, spelling) {
+  var ticks = new URLSearchParams(new FormData(form));
+  if (spelling) ticks.set('as', spelling);
+  form.closest('dialog').close();
+  postTagPTRPull(ticks);
 }
 
 // Confirms, unlike the plain pull: the merge moves images, cannot be
 // undone, and the preview never showed it.
-function pullTagPTRKeeping(spelling) {
-  var d = document.getElementById('ptr-lookup-dialog');
-  if (d) d.close();
+function pullTagPTRKeeping(form, spelling) {
+  var ticks = new URLSearchParams(new FormData(form));
+  ticks.set('as', spelling);
+  ticks.set('merge', '1');
+  form.closest('dialog').close();
   showConfirm('Pull and keep ' + spelling + '?', function() {
-    postTagPTRPull({as: spelling, merge: '1'});
+    postTagPTRPull(ticks);
   }, 'Every image tagged ' + TAG_NAME + ' gets it instead, and ' + TAG_NAME + ' keeps working as an alias. This cannot be undone.', 'Pull and keep');
 }{{end}}
 

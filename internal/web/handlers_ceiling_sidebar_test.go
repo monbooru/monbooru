@@ -1,13 +1,17 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/config"
 )
 
 func TestRelationsHub_PhashMissingHonoursCeiling(t *testing.T) {
@@ -154,7 +158,7 @@ func TestGallery_HiddenByCeilingIndicator_BoundedTotal(t *testing.T) {
 
 func TestGallery_ASlowCountLoadsAfterTheGrid(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 2
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 2 })
 	for i := range 5 {
 		seedImage(t, srv, "slow_"+strconv.Itoa(i)+".png", 10+i, 10)
 	}
@@ -207,6 +211,31 @@ func ceilingGet(t *testing.T, srv *Server, path, ceiling string) string {
 	w := do(srv, "GET", path, extra...)
 	mustCode(t, w, http.StatusOK)
 	return w.Body.String()
+}
+
+func TestSession_HidesASharedSourceAboveTheCeiling(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	source, a, b := seedImage(t, srv, "source.png", 20, 20), seedImage(t, srv, "a.png", 21, 21), seedImage(t, srv, "b.png", 22, 22)
+	mustAddTag(t, cx.TagSvc, source, ratingTagIDWeb(t, cx.DB, "explicit"), false, nil)
+	if err := errors.Join(cx.RelationsSvc.AddDerivativeEdge(source, a), cx.RelationsSvc.AddDerivativeEdge(source, b)); err != nil {
+		t.Fatal(err)
+	}
+	queueRow(t, cx.DB, a, b, 4)
+	cx.InvalidateCaches()
+	tile, number := fmt.Sprintf(`/thumbnails/%s/%d.jpg`, srv.ActiveGallery(), source), fmt.Sprintf("#%d", source)
+
+	open := ceilingGet(t, srv, "/relations/session", "")
+	wantIn(t, open, tile)
+	wantIn(t, open, "they stay siblings under "+number+".")
+
+	under := ceilingGet(t, srv, "/relations/session", "sensitive")
+	wantIn(t, under, "both based on a hidden image")
+	wantIn(t, under, "they stay siblings.")
+	wantIn(t, under, "5 Simple siblings")
+	wantNotIn(t, under, tile)
+	wantNotIn(t, under, fmt.Sprintf(`"/images/%d"`, source))
+	wantNotIn(t, under, number+"<")
 }
 
 func TestRelationsHub_DeclaredCountersHonourCeiling(t *testing.T) {
@@ -396,4 +425,67 @@ func TestSameCollection_HonoursCeiling(t *testing.T) {
 		wantNotIn(t, body, explicitTile)
 		wantIn(t, body, safeTile)
 	}
+}
+
+func TestDeclaredRelations_HonourCeiling(t *testing.T) {
+	srv := newTestServer(t)
+	cx := srv.Active()
+	rel := cx.RelationsSvc
+	explicitTag := ratingTagIDWeb(t, cx.DB, "explicit")
+	n := 10
+	img := func(rated bool) int64 {
+		n++
+		id := seedImage(t, srv, fmt.Sprintf("rel%d.png", n), n, n)
+		if rated {
+			mustAddTag(t, cx.TagSvc, id, explicitTag, false, nil)
+		}
+		return id
+	}
+	self := img(false)
+	link := func(add func(a, b int64) error) (hidden, shown int64) {
+		hidden, shown = img(true), img(false)
+		if err := errors.Join(add(self, hidden), add(hidden, shown)); err != nil {
+			t.Fatal(err)
+		}
+		return hidden, shown
+	}
+	var hidden, shown []int64
+	for _, add := range []func(a, b int64) error{rel.AddDuplicateOf, rel.AddAlternate, rel.AddVersionEdge, rel.AddDerivativeEdge} {
+		h, s := link(add)
+		hidden, shown = append(hidden, h), append(shown, s)
+	}
+	cx.InvalidateCaches()
+	tile := func(id int64) string { return fmt.Sprintf(`/thumbnails/%s/%d.jpg`, srv.ActiveGallery(), id) }
+	page, panel := fmt.Sprintf("/images/%d/relations", self), fmt.Sprintf("/internal/images/%d/related-entries", self)
+
+	open := ceilingGet(t, srv, page, "")
+	for _, id := range append(slices.Clone(hidden), shown...) {
+		wantIn(t, open, tile(id))
+	}
+	wantNotIn(t, open, "hidden by the rating ceiling")
+
+	under := ceilingGet(t, srv, page, "sensitive")
+	underPanel := ceilingGet(t, srv, panel, "sensitive")
+	for _, id := range hidden {
+		wantIn(t, ceilingGet(t, srv, panel, ""), tile(id))
+		wantNotIn(t, under, tile(id))
+		wantNotIn(t, underPanel, tile(id))
+	}
+	for _, id := range append(slices.Clone(shown), self) {
+		wantIn(t, under, tile(id))
+	}
+	if got := strings.Count(under, "1 hidden by the rating ceiling."); got != 4 {
+		t.Errorf("%d sections say what they hide, want 4", got)
+	}
+	wantIn(t, under, fmt.Sprintf("Derivative · #%d", shown[3]))
+	wantNotIn(t, under, "[reverse]")
+
+	only := ceilingGet(t, srv, fmt.Sprintf("/internal/images/%d/related-entries", shown[2]), "sensitive")
+	wantIn(t, only, "1 hidden by the rating ceiling.")
+	wantIn(t, only, "[see all]")
+	wantNotIn(t, only, "No declared relations yet.")
+
+	rated := ceilingGet(t, srv, fmt.Sprintf("/images/%d/relations", hidden[2]), "sensitive")
+	wantIn(t, rated, tile(hidden[2]))
+	wantNotIn(t, rated, "hidden by the rating ceiling")
 }

@@ -189,7 +189,10 @@ func extractCeilingShape(expr Expr) (Expr, int, bool) {
 	if rank == top {
 		return nil, 0, false
 	}
-	return peelCeilingChain(expr, rank), rank, true
+	return withoutAndedLeaves(expr, func(leaf Expr) bool {
+		level, ok := ratingNegation(leaf)
+		return ok && db.RatingRank(level) > rank
+	}), rank, true
 }
 
 func ratingNegation(expr Expr) (string, bool) {
@@ -199,30 +202,6 @@ func ratingNegation(expr Expr) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func peelCeilingChain(expr Expr, rank int) Expr {
-	switch v := expr.(type) {
-	case NotExpr:
-		if level, ok := ratingNegation(v); ok && db.RatingRank(level) > rank {
-			return nil
-		}
-		return expr
-	case AndExpr:
-		left := peelCeilingChain(v.Left, rank)
-		right := peelCeilingChain(v.Right, rank)
-		switch {
-		case left == nil && right == nil:
-			return nil
-		case left == nil:
-			return right
-		case right == nil:
-			return left
-		default:
-			return AndExpr{Left: left, Right: right}
-		}
-	}
-	return expr
 }
 
 // Under this many rows the exact COUNT is fast enough, so the bounded

@@ -248,8 +248,11 @@ func RunOn(ctx context.Context, h files.Handle, cfg *config.Config, ids []int64,
 			skipped.Add(1)
 			return nil
 		}
-		framePaths, cleanup := framesForTagging(canonPath, fileType, mangaCacheDir, imageID)
+		framePaths, cleanup := framesForTagging(ctx, canonPath, fileType, mangaCacheDir, imageID)
 		defer cleanup()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if len(framePaths) == 0 {
 			logx.Warnf("tagger: skip image %d: no frames available (missing file, archive, or ffmpeg)", imageID)
 			skipped.Add(1)
@@ -530,11 +533,11 @@ func inferFrames(ctx context.Context, pool *Pool, only []string, priority string
 	return scores, inferred, by, nil
 }
 
-func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) ([]string, func()) {
+func framesForTagging(ctx context.Context, canonPath, fileType, mangaCacheDir string, imageID int64) ([]string, func()) {
 	switch {
 	case picture.IsVideoType(fileType):
 		positions := []float64{0.10, 0.30, 0.50, 0.70, 0.90}
-		frames, _ := picture.ExtractVideoFrames(canonPath, os.TempDir(), positions)
+		frames, _ := picture.ExtractVideoFrames(ctx, canonPath, os.TempDir(), positions)
 		cleanup := func() {
 			for _, p := range frames {
 				_ = os.Remove(p)
@@ -542,7 +545,7 @@ func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) 
 		}
 		return frames, cleanup
 	case picture.IsFFmpegStill(fileType):
-		frame, err := picture.RenderStillFrame(canonPath, os.TempDir(), picture.ViewMaxDim)
+		frame, err := picture.RenderStillFrame(ctx, canonPath, os.TempDir(), picture.ViewMaxDim)
 		if err != nil {
 			return nil, func() {}
 		}
@@ -567,14 +570,17 @@ func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) 
 			return nil, func() {}
 		}
 		paths := make([]string, 0, pageCount)
-		for i := 1; i <= pageCount; i++ {
+		for i := 1; i <= pageCount && ctx.Err() == nil; i++ {
 			path, err := picture.EnsureMangaPageInCache(tempDir, canonPath, imageID, i)
 			if err != nil {
 				logx.Warnf("tagger: extract page %d of %q: %v", i, canonPath, err)
 				continue
 			}
 			if picture.IsFFmpegStill(item.ExtFileType(path)) {
-				frame, err := picture.RenderStillFrame(path, tempDir, picture.ViewMaxDim)
+				frame, err := picture.RenderStillFrame(ctx, path, tempDir, picture.ViewMaxDim)
+				if ctx.Err() != nil {
+					break
+				}
 				if err != nil {
 					logx.Warnf("tagger: render page %d of %q: %v", i, canonPath, err)
 					continue

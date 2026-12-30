@@ -1,6 +1,5 @@
 // Package compatibility translates foreign gallery exports into the
-// light-import manifest. Each application is one file whose Provider Wire
-// registers.
+// light-import manifest.
 package compatibility
 
 import (

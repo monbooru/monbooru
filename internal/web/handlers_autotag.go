@@ -27,7 +27,7 @@ import (
 
 // A non-zero imageID settles the run as that one image's.
 func (s *Server) spawnAutoTagJob(ids []int64, selected []tagger.TaggerStatus, imageID int64, only []string) {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	cx := s.Active()
 	peak := autotagMemoryMark()
 	go func() {
@@ -62,7 +62,7 @@ func autotagMemoryMark() func(scope string) {
 }
 
 func (s *Server) uploadPost(w http.ResponseWriter, r *http.Request) {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	maxFileSizeMB := cfg.Gallery.MaxFileSizeMB
 	maxBytes := int64(maxFileSizeMB) * 1024 * 1024
 	if total := web.UploadMaxBytes(maxFileSizeMB); total > 0 {
@@ -311,7 +311,7 @@ func withoutUnnamedOnDemand(only []string, selected []tagger.TaggerStatus) []tag
 }
 
 func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	if !tagger.IsAvailable(cfg) {
 		shell.FlashStatus(w, http.StatusServiceUnavailable, "Auto-tagging not available: "+tagger.UnavailableReason(cfg)+".")
 		return
@@ -360,7 +360,7 @@ func (s *Server) autotagTrigger(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) autotagImage(w http.ResponseWriter, r *http.Request) {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	if !tagger.IsAvailable(cfg) {
 		reason := tagger.UnavailableReason(cfg)
 		shell.HXErr(w, r, "Auto-tagging not available: "+reason+".", "auto-tagging not available: "+reason, http.StatusServiceUnavailable)

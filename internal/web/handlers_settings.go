@@ -63,20 +63,27 @@ type settingsData struct {
 	DataFree           int64
 }
 
+// The workers and monloader are asked before the gallery lock is taken, and
+// what they answered serves the page.
 func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
+	// The install dialog says to reload this page once the files are in.
+	glance, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	tagger.CurrentPool().Glance(glance)
+	cancel()
+	s.monloaderHasRegistry()
+	s.ReadLock(s.renderSettings)(w, r)
+}
+
+func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request) {
 	// The page carries the Plugins section, whose table lists what the
 	// notice announces.
 	s.Answer.Window.MarkSeen()
 	base := s.Base(r, "settings", "Settings - "+s.AppName())
 	panel := s.PairViewData()
 	panel.Notice = nil
-	// The install dialog says to reload this page once the files are in.
-	glance, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-	tagger.CurrentPool().Glance(glance)
-	cancel()
 	catalog := tagger.LoadCatalog()
 	s.reconcileTaggers()
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	taggers := tagger.DiscoverTaggers(cfg)
 	taggerByName := map[string]tagger.TaggerStatus{}
 	for _, t := range taggers {
@@ -128,9 +135,10 @@ func (s *Server) settingsHandler(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "shell/settings", settingsData{
 		BaseData: base,
 		Settings: s.SettingsPage(r,
-			shell.Section{ID: "general", Title: "General", Template: "settings/general"},
+			shell.Section{ID: "files", Title: "Files", Template: "settings/files"},
+			shell.Section{ID: "interface", Title: "Interface", Template: "settings/interface"},
 			shell.Section{ID: "galleries", Title: "Galleries", Template: "settings/galleries"},
-			shell.Section{ID: "plugins", Title: "Plugins", CountID: "settings-pair-count", Count: len(panel.Requests.Rows), Template: "settings/plugins"},
+			shell.Section{ID: "plugins", Title: "Plugins and themes", CountID: "settings-pair-count", Count: len(panel.Requests.Rows), Template: "settings/plugins"},
 			shell.Section{ID: "workers", Title: "Workers", CountID: "settings-worker-count", Count: len(workers.Pending), Template: "settings/workers"},
 			shell.Section{ID: "tagger", Title: "Models", Template: "settings/tagger"},
 			shell.Section{ID: "relations", Title: "Relations", Template: "settings/relations"},
@@ -416,7 +424,7 @@ type scheduleRow struct {
 }
 
 func (s *Server) renderScheduleOOB(w http.ResponseWriter) {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	v := s.scheduleTable(cfg, tagger.DiscoverTaggers(cfg))
 	v.OOB = true
 	s.RenderTemplate(w, "schedule_table", v)
@@ -576,7 +584,6 @@ func httpURLOrBlank(s string) bool {
 
 var tokenRevoked = map[string]string{api.BooruClass: "Danbooru compatible endpoint removed."}
 
-// revokePeerToken answers the revoke of a token a pairing holds.
 func (s *Server) revokePeerToken(w http.ResponseWriter, r *http.Request, id string) bool {
 	if app := s.TokenPeer(id); app != "" {
 		own := s.OwnsToken(app)
@@ -624,11 +631,9 @@ func (s *Server) monloaderPages() string {
 	}
 	web := s.monloaderWebBase()
 	if web == "" {
-		s.cfgMu.RLock()
-		if t := s.cfg.Auth.Tokens.Paired(monloader.App); t != nil {
+		if t := s.Conf.Current().Auth.Tokens.Paired(monloader.App); t != nil {
 			web = strings.TrimRight(t.PeerURL, "/")
 		}
-		s.cfgMu.RUnlock()
 	}
 	if web == "" || !s.monloaderHasRegistry() {
 		return ""
@@ -644,7 +649,7 @@ func (s *Server) monloaderShare() string {
 }
 
 func (s *Server) monloaderRegistry() string {
-	if web := s.monloaderPages(); web != "" && !s.cfgSnapshot().Monloader.InstallsOff {
+	if web := s.monloaderPages(); web != "" && !s.Conf.Current().Monloader.InstallsOff {
 		return web + "/registry"
 	}
 	return ""

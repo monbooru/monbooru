@@ -28,7 +28,6 @@ type FileType struct {
 
 var fileTypes []FileType
 
-// RegisteredFileTypes is every format ingest stores.
 func RegisteredFileTypes() []FileType {
 	if len(fileTypes) == 0 {
 		panic("item: not wired: the app calls library.Wire at start")
@@ -55,7 +54,6 @@ func ExtFileType(path string) string {
 	return ""
 }
 
-// TypesOfKind names the registered file types of kind, in registry order.
 func TypesOfKind(kind string) []string {
 	var out []string
 	for _, ft := range RegisteredFileTypes() {
@@ -83,7 +81,7 @@ type Image struct {
 	IsFavorited   bool
 	IsInbox       bool
 	Origin        string   // an Origin* constant or the API caller's via label
-	Note          string   // the operator's; never written by a push, enrich or import
+	Note          string   // typed by hand; never written by a push, enrich or import
 	PageCount     *int     // paged rows only; nil otherwise
 	LastReadPage  *int     // 1-based; nil when unstarted or finished
 	DurationSec   *float64 // seconds; nil unless the medium measured it
@@ -165,7 +163,7 @@ type ImageRow struct {
 }
 
 // Wire sets the formats the medium stores and its part of a row of
-// images, once; library.Wire calls it.
+// images, once.
 func Wire(fts []FileType, row ImageRow) {
 	if imageRow != nil {
 		panic("item: wired twice")

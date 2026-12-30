@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -65,6 +66,66 @@ func TestReconcileLookupsResolvesEachJobState(t *testing.T) {
 				t.Errorf("in flight = %v, want %v", inFlight, tc.wantInFlight)
 			}
 		})
+	}
+}
+
+func TestEnqueueLookupKeepsAnOutcomeThatLandsBeforeTheAnswer(t *testing.T) {
+	cx := testGallery(t)
+	seedLookupImage(t, cx, 1)
+	l := stubLink(t, func(w http.ResponseWriter, _ *http.Request) {
+		if err := lookup.RecordInFlight(cx.DB, 1, loader.LookupBooru, lookup.ResultMiss, time.Now()); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"job_id":42}`))
+	})
+	if err := l.EnqueueLookup(t.Context(), cx, 1, loader.LookupAll, strings.Repeat("0", 32), "", false, false); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := lookup.ForImage(cx.DB, 1)
+	if row := rows[loader.LookupBooru]; row.LastResult != lookup.ResultMiss || row.Attempts != 1 || !row.QueuedAt.IsZero() {
+		t.Errorf("booru row = %+v, want its miss kept and nothing in flight", row)
+	}
+	waiting, err := lookup.Waiting(cx.DB, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []lookup.InFlight{{ImageID: 1, Backend: loader.LookupPTR, JobID: 42}}; !slices.Equal(waiting, want) {
+		t.Errorf("in flight = %+v, want %+v", waiting, want)
+	}
+}
+
+func TestEnqueueLookupLeavesNoMarkWhenRefused(t *testing.T) {
+	cx := testGallery(t)
+	seedLookupImage(t, cx, 1)
+	seedLookupImage(t, cx, 2)
+	seedLookupImage(t, cx, 3)
+	now := time.Now()
+	if err := lookup.Record(cx.DB, 2, loader.LookupBooru, lookup.ResultMiss, 0, now); err != nil {
+		t.Fatal(err)
+	}
+	missed, _ := lookup.ForImage(cx.DB, 2)
+	if err := lookup.Enqueued(cx.DB, 3, []string{loader.LookupBooru}, 42, now); err != nil {
+		t.Fatal(err)
+	}
+	l := stubLink(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) })
+	for id := range int64(3) {
+		if err := l.EnqueueLookup(t.Context(), cx, id+1, loader.LookupBooru, strings.Repeat("0", 32), "", true, true); err == nil {
+			t.Fatal("a refused enqueue reported no error")
+		}
+	}
+	if rows, _ := lookup.ForImage(cx.DB, 1); len(rows) != 0 {
+		t.Errorf("a never looked up image has %+v, want no row", rows)
+	}
+	if rows, _ := lookup.ForImage(cx.DB, 2); rows[loader.LookupBooru] != missed[loader.LookupBooru] {
+		t.Errorf("row = %+v, want the miss as it was, %+v", rows[loader.LookupBooru], missed[loader.LookupBooru])
+	}
+	waiting, err := lookup.Waiting(cx.DB, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []lookup.InFlight{{ImageID: 3, Backend: loader.LookupBooru, JobID: 42}}; !slices.Equal(waiting, want) {
+		t.Errorf("in flight = %+v, want the earlier job alone", waiting)
 	}
 }
 

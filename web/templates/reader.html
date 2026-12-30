@@ -13,7 +13,7 @@
 {{$detailHref := printf "/images/%d%s" .Image.ID .BackQS}}{{if .BackToPages}}{{$detailHref = printf "/images/%d/pages%s#page-%d" .Image.ID .BackQS .Page}}{{end}}
 {{$pagesHref := printf "/images/%d/pages%s#page-%d" .Image.ID .BackQS .Page}}
 <body class="reader-body" data-gallery="{{.ActiveGallery}}" data-gallery-header="{{.GalleryHeader}}">
-  <main id="reader" data-image-id="{{.Image.ID}}" data-page="{{.Page}}" data-total="{{.PageCount}}" data-detail-url="{{$detailHref}}">
+  <main id="reader" data-page="{{.Page}}" data-total="{{.PageCount}}" data-detail-url="{{$detailHref}}">
     <script>try { if (localStorage.getItem('monbooru_bar_hidden') === '1') document.getElementById('reader').classList.add('bar-hidden'); } catch (e) {}</script>
     {{template "webui/page_notice"}}
     <div class="reader-stage">
@@ -31,24 +31,24 @@
       {{end}}
     </div>
     <nav class="reader-bar">
-      <a class="reader-back" href="{{$detailHref}}" title="Back ({{if .BackToPages}}to all pages{{else}}to detail{{end}}) (Esc)">← Back</a>
+      <a href="{{$detailHref}}" title="Back ({{if .BackToPages}}to all pages{{else}}to detail{{end}}) (Esc)">← Back</a>
       {{if gt .PageCount 1}}
       <a class="reader-pages" href="{{$pagesHref}}" title="See all pages (P)">≡ Pages <span class="btn-key-hint">(P)</span></a>
       {{end}}
       {{if gt .Page 1}}
-      <a class="reader-nav reader-first" href="/images/{{.Image.ID}}/read?page=1{{.BackKVQS}}" title="First page (Home)">|&lt;</a>
-      <a class="reader-nav reader-prev" href="/images/{{.Image.ID}}/read?page={{sub .Page 1}}{{.BackKVQS}}" title="Previous page (←)">&lt;</a>
+      <a class="reader-first" href="/images/{{.Image.ID}}/read?page=1{{.BackKVQS}}" title="First page (Home)">|&lt;</a>
+      <a href="/images/{{.Image.ID}}/read?page={{sub .Page 1}}{{.BackKVQS}}" title="Previous page (←)">&lt;</a>
       {{else}}
-      <span class="reader-nav reader-first reader-disabled" aria-hidden="true">|&lt;</span>
-      <span class="reader-nav reader-disabled" aria-hidden="true">&lt;</span>
+      <span class="reader-first reader-disabled" aria-hidden="true">|&lt;</span>
+      <span class="reader-disabled" aria-hidden="true">&lt;</span>
       {{end}}
       <button type="button" class="reader-counter" id="reader-counter" title="Jump to page (p)" onclick="openReaderJumpDialog()">{{.Page}} / {{.PageCount}}</button>
       {{if lt .Page .PageCount}}
-      <a class="reader-nav reader-next" href="/images/{{.Image.ID}}/read?page={{add .Page 1}}{{.BackKVQS}}" title="Next page (→)">&gt;</a>
-      <a class="reader-nav reader-last" href="/images/{{.Image.ID}}/read?page={{.PageCount}}{{.BackKVQS}}" title="Last page (End)">&gt;|</a>
+      <a href="/images/{{.Image.ID}}/read?page={{add .Page 1}}{{.BackKVQS}}" title="Next page (→)">&gt;</a>
+      <a class="reader-last" href="/images/{{.Image.ID}}/read?page={{.PageCount}}{{.BackKVQS}}" title="Last page (End)">&gt;|</a>
       {{else}}
-      <span class="reader-nav reader-disabled" aria-hidden="true">&gt;</span>
-      <span class="reader-nav reader-last reader-disabled" aria-hidden="true">&gt;|</span>
+      <span class="reader-disabled" aria-hidden="true">&gt;</span>
+      <span class="reader-last reader-disabled" aria-hidden="true">&gt;|</span>
       {{end}}
       <span id="reader-zoom" class="reader-counter reader-zoom" title="Zoom (wheel, + -, 0 fit, 1 for 1:1)"></span>
       <form class="reader-extract" method="POST" action="/images/{{.Image.ID}}/page/{{.Page}}/extract"

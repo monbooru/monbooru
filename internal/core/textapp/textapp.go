@@ -37,10 +37,8 @@ func TextOf(img item.Image) Text {
 	return t
 }
 
-// Wire hands the app to the core, once.
 var Wire = sync.OnceFunc(func() { library.Wire(App()) })
 
-// App is every part of the app.
 func App() library.App {
 	return library.App{
 		DB: db.App{

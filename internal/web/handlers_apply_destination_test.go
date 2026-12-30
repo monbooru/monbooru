@@ -9,14 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/web"
 )
 
 func setDestination(srv *Server, folder, name string) {
-	srv.cfgMu.Lock()
-	srv.cfg.Gallery.DefaultUploadFolder, srv.cfg.Gallery.DefaultUploadName = folder, name
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Gallery.DefaultUploadFolder, c.Gallery.DefaultUploadName = folder, name })
 }
 
 func applyDestination(t *testing.T, srv *Server, check bool) string {
@@ -137,7 +136,7 @@ func TestApplyDestination_RefusesWithoutADestination(t *testing.T) {
 	if srv.Jobs.Get() != nil {
 		t.Error("a job started with nothing to apply")
 	}
-	wantIn(t, do(srv, "GET", "/settings/maintenance/apply-destination", [2]string{"HX-Request", "true"}).Body.String(), "in General first")
+	wantIn(t, do(srv, "GET", "/settings/maintenance/apply-destination", [2]string{"HX-Request", "true"}).Body.String(), "in Files first")
 }
 
 func TestApplyDestinationPreview_ListsOnlyWhatChanges(t *testing.T) {

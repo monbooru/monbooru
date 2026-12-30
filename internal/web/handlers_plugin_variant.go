@@ -20,8 +20,8 @@ import (
 	"github.com/monbooru/monwire/plugin"
 )
 
-// variantTypes are the types of the stills monbooru keeps: never a page, nor
-// an SVG, which can hold one.
+// Stills only: an HTML page or an SVG that holds one would be served from
+// monbooru's own origin.
 var variantTypes = func() []string {
 	var out []string
 	for _, ft := range models.FileTypes {
@@ -41,7 +41,7 @@ type viewerVariant struct {
 
 // Sorted by plugin name: the first one on is the one the u key flips.
 func (s *Server) viewerVariants() []viewerVariant {
-	declared := s.Peers.Declared(s.cfgSnapshot(), plugin.SlotViewerVariant)
+	declared := s.Peers.Declared(s.Conf.Current(), plugin.SlotViewerVariant)
 	slices.SortStableFunc(declared, func(a, b plugins.Declared) int { return strings.Compare(a.Plugin.Name, b.Plugin.Name) })
 	var out []viewerVariant
 	labels := make([]string, len(declared))
@@ -60,7 +60,6 @@ type variantPlan struct {
 	image                 int64
 }
 
-// planVariant answers the request itself when it returns false.
 func (s *Server) planVariant(w http.ResponseWriter, r *http.Request) (variantPlan, bool) {
 	s.Set.RLock()
 	defer s.Set.RUnlock()
@@ -75,7 +74,7 @@ func (s *Server) planVariant(w http.ResponseWriter, r *http.Request) (variantPla
 	p, _ := s.Plugin(r.PathValue("name"))
 	m, _ := p.Approved()
 	slot, ok := m.Slot(r.FormValue("slot"))
-	why, shown := s.Peers.Standing(s.cfgSnapshot(), p)
+	why, shown := s.Peers.Standing(s.Conf.Current(), p)
 	if !ok || !shown || slot.Slot != plugin.SlotViewerVariant {
 		http.Error(w, "no such copy", http.StatusNotFound)
 		return variantPlan{}, false
@@ -141,6 +140,9 @@ func (s *Server) pluginVariant(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := io.Copy(w, v.Body); err != nil && r.Context().Err() == nil {
 			logx.Warnf("plugin %s: copy of image %d cut short: %v", plan.name, plan.image, s.Peers.MaskError(plan.name, err))
+			// The headers are out: a clean end would pass a cut copy off as
+			// whole.
+			panic(http.ErrAbortHandler)
 		}
 	}
 }

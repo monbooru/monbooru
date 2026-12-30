@@ -141,13 +141,12 @@ func (s *Library[C]) newNotices(w http.ResponseWriter, r *http.Request) []plugin
 	return list
 }
 
-// footerStates are the plugins' lines in the footer. Key changes with them, so
-// that a poll sends them only when they moved.
 type FooterStates struct {
 	List []plugins.Status
 	OOB  bool
 }
 
+// Key changes with the lines, so that a poll sends them only when they moved.
 func (f FooterStates) Key() string {
 	h := fnv.New32a()
 	for _, s := range f.List {
@@ -160,7 +159,6 @@ func (s *Library[C]) footerStates() FooterStates {
 	return FooterStates{List: s.Peers.Statuses(s.conf().Plugins)}
 }
 
-// pluginsReady are the plugins whose buttons work now.
 func (s *Library[C]) pluginsReady() []string { return s.Peers.Ready(s.conf().Plugins) }
 
 func (s *Library[C]) askStatuses(name string) {
@@ -169,7 +167,7 @@ func (s *Library[C]) askStatuses(name string) {
 	s.Peers.AskStatuses(ctx, s.conf().Plugins, name)
 }
 
-// runPluginStatuses asks for every footer at once, whoever has a page open.
+// RunPluginStatuses asks for every footer at once, whoever has a page open.
 func (s *Library[C]) RunPluginStatuses() {
 	ticker := time.NewTicker(plugins.StatusInterval)
 	defer ticker.Stop()

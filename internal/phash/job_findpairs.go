@@ -83,23 +83,29 @@ func FindPairs(ctx context.Context, database *db.DB, tree *BKTree, opts relation
 		if err != nil {
 			return err
 		}
-		stmt, err := tx.Prepare(`INSERT OR IGNORE INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at) VALUES (?, ?, ?, ?)`)
+		stmt, err := tx.Prepare(`INSERT OR IGNORE INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at)
+			SELECT ?1, ?2, ?, ? WHERE EXISTS (SELECT 1 FROM images WHERE id = ?1) AND EXISTS (SELECT 1 FROM images WHERE id = ?2)`)
 		if err != nil {
 			_ = tx.Rollback()
 			return err
 		}
+		landed := 0
 		for _, p := range pending {
-			if _, err := stmt.Exec(p.a, p.b, p.distance, now); err != nil {
+			res, err := stmt.Exec(p.a, p.b, p.distance, now)
+			if err != nil {
 				_ = stmt.Close()
 				_ = tx.Rollback()
 				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				landed++
 			}
 		}
 		_ = stmt.Close()
 		if err := tx.Commit(); err != nil {
 			return err
 		}
-		added += len(pending)
+		added += landed
 		pending = pending[:0]
 		return nil
 	}
@@ -282,14 +288,6 @@ func probeCandidates(database *db.DB, tree *BKTree, phash int64, distance int) (
 		}
 		return hits, nil
 	}
-	rows, err := database.Read.Query(
+	return db.QueryAll(database.Read, db.ScanRow(func(h *phashHit) []any { return []any{&h.id, &h.phash} }),
 		`SELECT id, phash FROM images WHERE phash IS NOT NULL AND hammingdist(phash, ?) <= ?`, phash, distance)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	return db.ScanAll(rows, func(r *sql.Rows) (phashHit, error) {
-		var h phashHit
-		return h, r.Scan(&h.id, &h.phash)
-	})
 }

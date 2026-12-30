@@ -105,8 +105,10 @@ func TestPairWindowLeavesOffersOnACard(t *testing.T) {
 			srv := newTestServer(t)
 			srv.Answer.Window.Open(link.WindowLength)
 
-			srv.cfg.Monloader.APIURL = p.URL
-			srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "monedit", APIURL: p.URL})
+			editConfig(srv, func(c *config.Config) {
+				c.Monloader.APIURL = p.URL
+				c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: "monedit", APIURL: p.URL})
+			})
 			if tc.prepare != nil {
 				tc.prepare(srv)
 			}
@@ -147,7 +149,7 @@ func TestPairWindowButtonOpensAndClosesIt(t *testing.T) {
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Closes in 10:00")
 
 	body = postForm(t, srv, "/settings/plugins/pair/window", url.Values{"open": {"0"}}).Body.String()
-	wantIn(t, body, "Approves monloader, which can then install from the registry, and workers automatically.")
+	wantIn(t, body, "Approves monloader and workers automatically.")
 	wantNotIn(t, body, "Closes in")
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Accept pairings for 10 minutes")
 }
@@ -347,7 +349,9 @@ func TestAWorkerPairedAutomaticallyIsNamedAndLeadsToItsBlock(t *testing.T) {
 func TestOpeningTheWindowApprovesWhatAlreadyWaits(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "monedit", APIURL: p.URL})
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: "monedit", APIURL: p.URL})
+	})
 	offer := func(app, label, at, remote string, headers ...[2]string) string {
 		id, st := offerFrom(t, srv, remote, `{"app":"`+app+`","label":"`+label+`","url":"`+at+`","peer_token":"sek","version":"1.15.0"}`, headers...)
 		if st != pair.Pending {

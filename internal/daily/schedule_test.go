@@ -118,7 +118,8 @@ func TestAutotagBacklogIsEachTaggersOwn(t *testing.T) {
 		autotagGroup{[]string{"joy"}, []int64{wdOnly}})
 }
 
-func TestACappedAutotagTakesTheBacklogFromWhereTheLastRunStopped(t *testing.T) {
+func eightImages(t *testing.T, broken int) *db.DB {
+	t.Helper()
 	d, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +135,7 @@ func TestACappedAutotagTakesTheBacklogFromWhereTheLastRunStopped(t *testing.T) {
 	}
 	for i := range 8 {
 		data := good.Bytes()
-		if i < 3 {
+		if i < broken {
 			data = []byte("truncated download")
 		}
 		path := filepath.Join(dir, fmt.Sprintf("%d.png", i))
@@ -146,6 +147,11 @@ func TestACappedAutotagTakesTheBacklogFromWhereTheLastRunStopped(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	return d
+}
+
+func TestACappedAutotagTakesTheBacklogFromWhereTheLastRunStopped(t *testing.T) {
+	d := eightImages(t, 3)
 	taggertest.Use(t, map[string][]string{"stub": {"landscape"}})
 	mgr := jobs.NewManager()
 	s, host := newTestScheduler(t, config.ScheduleConfig{Autotag: &config.ScheduleAutotag{MaxImages: 3}})
@@ -200,6 +206,37 @@ func TestACappedAutotagTakesTheBacklogFromWhereTheLastRunStopped(t *testing.T) {
 	}
 	if st := s.ReadState(); st[autotagAfterKey] != nil {
 		t.Errorf("state after a run nothing cut = %+v, want no place kept", st)
+	}
+}
+
+func TestACancelledCappedAutotagKeepsItsPlace(t *testing.T) {
+	d := eightImages(t, 0)
+	w := taggertest.Use(t, map[string][]string{"stub": {"landscape"}})
+	mgr := jobs.NewManager()
+	s, host := newTestScheduler(t, config.ScheduleConfig{Autotag: &config.ScheduleAutotag{MaxImages: 3}})
+	ps := AddSteps(s, fakeLookups{}, host.Config)
+	s.Jobs = mgr
+	host.tagger.Taggers = []config.TaggerInstance{{Name: "stub", Enabled: true, ConfidenceThreshold: 0.35}}
+	cx, err := gallery.New(files.Handle{Name: "default", DB: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Keep(autotagAfterKey, func(any) any { return map[string]int64{"default": 2} })
+	r, err := mgr.Reserve()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Release()
+	blocked := w.Block()
+	go func() {
+		<-blocked
+		mgr.Cancel()
+	}()
+	if err := ps.autotag(s, r, cx); err != nil {
+		t.Fatal(err)
+	}
+	if got := autotagAfter(s.Kept(autotagAfterKey))["default"]; got != 2 {
+		t.Errorf("place = %d after a cancelled run, want the 2 it had", got)
 	}
 }
 

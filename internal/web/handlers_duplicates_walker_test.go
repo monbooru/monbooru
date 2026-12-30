@@ -396,21 +396,12 @@ func TestWalkerRowDelete_ReloadsThePageItCameFrom(t *testing.T) {
 
 func TestCopyTagsToOriginalPost_DropsTheUntaggedCount(t *testing.T) {
 	srv := newTestServer(t)
-	cx := srv.Active()
-	a := seedImage(t, srv, "a.png", 10, 10)
-	b := seedImage(t, srv, "b.png", 11, 11)
-	if err := cx.RelationsSvc.AddDuplicate(a, b); err != nil {
+	_, dup := seedMarkedPair(t, srv, "copied", 10)
+	var gid int64
+	if err := srv.Db().Read.QueryRow(`SELECT id FROM dup_groups`).Scan(&gid); err != nil {
 		t.Fatal(err)
 	}
-	var gid, original int64
-	if err := srv.Db().Read.QueryRow(`SELECT id, original_image_id FROM dup_groups`).Scan(&gid, &original); err != nil {
-		t.Fatal(err)
-	}
-	dup := a
-	if original == a {
-		dup = b
-	}
-	mustAddTag(t, srv.TagSvc(), dup, mustTag(t, srv.TagSvc(), "copied_tag", cx.GeneralCategoryID).ID, false, nil)
+	mustAddTag(t, srv.TagSvc(), dup, mustTag(t, srv.TagSvc(), "copied_tag", srv.Active().GeneralCategoryID).ID, false, nil)
 	if got := galleryResultCount(t, srv, "tagged:false"); got != "1" {
 		t.Fatalf("tagged:false = %s before the copy, want the original", got)
 	}

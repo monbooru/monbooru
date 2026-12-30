@@ -3,27 +3,11 @@ package tags
 import (
 	"context"
 	"database/sql"
-	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monwire/tagname"
 )
-
-var (
-	// Runs outside the tag charset used before it was widened; names
-	// stored then were folded into it. Kept in step with the same fold on
-	// the peer that sends tags.
-	legacyDisallowedChars = regexp.MustCompile(`[^a-z0-9_()!@#$.~+:?<>=^-]+`)
-	underscoreRuns        = regexp.MustCompile(`_+`)
-)
-
-// LegacyFold returns the spelling the old charset would have stored for name.
-func LegacyFold(name string) string {
-	name = legacyDisallowedChars.ReplaceAllString(name, "_")
-	name = underscoreRuns.ReplaceAllString(name, "_")
-	return strings.Trim(name, "_")
-}
 
 // ScanFoldedDuplicates pairs each tag A with a richer B in the same
 // category that folds onto it; an A with several such B is ambiguous and
@@ -52,13 +36,13 @@ func (s *Service) ScanFoldedDuplicates() (int, error) {
 	var pairs []pair
 	countByOld := map[int64]int{}
 	for _, b := range all {
-		fold := LegacyFold(b.name)
+		fold := tagname.LegacyFold(b.name)
 		if fold == "" || fold == b.name {
 			continue
 		}
 		// Differing only by collapsed underscores (girls__frontline) is
 		// no widening; pairing it would retire the clean spelling.
-		if !legacyDisallowedChars.MatchString(b.name) {
+		if tagname.InLegacyCharset(b.name) {
 			continue
 		}
 		aID, ok := byNameCat[b.cat][fold]
@@ -135,7 +119,7 @@ func (s *Service) MergeFolded(ctx context.Context, oldIDs []int64) (FoldedMergeR
 		e := s.db.Read.QueryRow(
 			`SELECT fp.new_id, o.name, n.name FROM `+liveFoldedPairs+` WHERE fp.old_id = ? AND fp.ambiguous = 0`, oldID,
 		).Scan(&newID, &oldName, &newName)
-		if e == sql.ErrNoRows || (e == nil && LegacyFold(newName) != oldName) {
+		if e == sql.ErrNoRows || (e == nil && tagname.LegacyFold(newName) != oldName) {
 			res.Skipped++
 			continue
 		}

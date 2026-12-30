@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
@@ -133,7 +134,7 @@ func TestTextLimitsCountCharactersNotBytes(t *testing.T) {
 	}{
 		{"/note", "note", web.MaxImageNoteLen, nil},
 		{"/commentary/set", "commentary", loader.MaxCommentary, url.Values{"site": {"danbooru"}}},
-		{"/annotations/set", "body", maxAnnotationBodyLen, url.Values{"x": {"1"}, "y": {"1"}, "w": {"5"}, "h": {"5"}}},
+		{"/annotations/set", "body", picture.MaxAnnotationBodyLen, url.Values{"x": {"1"}, "y": {"1"}, "w": {"5"}, "h": {"5"}}},
 	} {
 		post := func(n int) *httptest.ResponseRecorder {
 			form := url.Values{c.field: {strings.Repeat("髪", n)}}
@@ -354,8 +355,10 @@ func TestFetchSource_PendingPillAndUnreachable(t *testing.T) {
 
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "fetch1.png", 6, 6)
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 
 	post := func(u string) *httptest.ResponseRecorder {
 		form := url.Values{"url": {u}}
@@ -390,8 +393,10 @@ func TestLookupImage_EnqueuesHashOnMonloader(t *testing.T) {
 
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "lookup1.png", 6, 6)
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 
 	post := func(backend string) *httptest.ResponseRecorder {
 		form := url.Values{"backend": {backend}}
@@ -434,7 +439,7 @@ func TestLookupImage_EnqueuesHashOnMonloader(t *testing.T) {
 	}))
 	defer refuse.Close()
 	srv.ml.Fetches.Clear(srv.ActiveGallery(), id)
-	srv.cfg.Monloader.APIURL = refuse.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = refuse.URL })
 	w = post("ptr")
 	if body := w.Body.String(); !strings.Contains(body, "PTR lookup is unavailable") {
 		t.Errorf("expected the ptr-unavailable message inline, got %q", body)

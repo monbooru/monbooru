@@ -283,9 +283,7 @@ func TestRenameGalleryIsUndoneWhenTheConfigCannotBeSaved(t *testing.T) {
 	if !cx.WatcherRunning() {
 		t.Error("the gallery came back without its watcher")
 	}
-	srv.cfgMu.RLock()
-	cfgName, def := srv.cfg.Galleries[0].Name, srv.cfg.DefaultGallery
-	srv.cfgMu.RUnlock()
+	cfgName, def := srv.Conf.Current().Galleries[0].Name, srv.Conf.Current().DefaultGallery
 	if cfgName != name || def != name {
 		t.Errorf("config names %q with default %q, want %q", cfgName, def, name)
 	}
@@ -316,9 +314,7 @@ func TestRemoveGallery_AFailedConfigSaveKeepsTheGalleryAndItsData(t *testing.T) 
 	if err == nil || !strings.Contains(err.Error(), "persist gallery removal") {
 		t.Fatalf("err = %v, want the failed save", err)
 	}
-	srv.cfgMu.RLock()
-	inConfig := srv.cfg.FindGallery("doomed") != nil
-	srv.cfgMu.RUnlock()
+	inConfig := srv.Conf.Current().FindGallery("doomed") != nil
 	if !slices.Contains(srv.Set.Names(), "doomed") || !inConfig {
 		t.Fatal("the gallery left the set or the config")
 	}
@@ -347,9 +343,7 @@ func TestAPIResolver_TreatsAClosedGalleryAsAbsent(t *testing.T) {
 func TestAClosedGalleryIsAbsentToItsReaders(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "other", filepath.Join(t.TempDir(), "other"))
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", SyncGallery: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", SyncGallery: true} })
 	srv.Get("other").Close()
 
 	ts := httptest.NewServer(srv.Handler())
@@ -525,15 +519,13 @@ func TestRenameGalleryMovesTheDataDirAndRewritesTheConfig(t *testing.T) {
 func TestRenameGalleryTurnsItsDanbooruAddressOff(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "before", filepath.Join(t.TempDir(), "before"))
-	srv.cfgMu.Lock()
-	srv.cfg.FindGallery("before").Booru = true
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.FindGallery("before").Booru = true })
 
 	w := postForm(t, srv, "/settings/galleries/before/rename", url.Values{"new_name": {"after"}})
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "flash-warn")
 	wantIn(t, w.Body.String(), "Renamed before to after. Its Danbooru compatible address is off now")
-	if g := srv.cfgSnapshot().FindGallery("after"); g == nil || g.Booru {
+	if g := srv.Conf.Current().FindGallery("after"); g == nil || g.Booru {
 		t.Error("the renamed gallery still answers at a Danbooru address")
 	}
 	saved, err := config.File().Load(srv.ConfigPath, "", nil)
@@ -553,9 +545,9 @@ func TestRenameGalleryTurnsItsDanbooruAddressOff(t *testing.T) {
 func TestTaggerGalleriesFollowARenameAndARemoval(t *testing.T) {
 	srv := newTestServer(t)
 	addRemovableGallery(t, srv, "before", filepath.Join(t.TempDir(), "before"))
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd", Enabled: true, Galleries: []string{"before"}}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd", Enabled: true, Galleries: []string{"before"}}}
+	})
 	saveConfigFile(srv)
 	saved := func() []string {
 		t.Helper()
@@ -746,12 +738,7 @@ func postAddGallery(t *testing.T, srv *Server, name, galleryPath string) string 
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("POST", "/settings/galleries", &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w.Body.String()
+	return postMultipart(t, srv, "/settings/galleries", &body, mw.FormDataContentType()).Body.String()
 }
 
 func TestGalleryFoldersStayOutOfWhatMonbooruWritesTo(t *testing.T) {

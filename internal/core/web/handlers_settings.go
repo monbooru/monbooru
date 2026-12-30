@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -20,7 +21,7 @@ type ScheduleChoice struct {
 	On   bool
 }
 
-func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) SettingsFilesPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -55,15 +56,8 @@ func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request)
 		sec.Gallery.DefaultUploadFolder = uploadFolder
 		sec.Gallery.DefaultUploadName = uploadName
 		sec.Gallery.RenameOnIngest = r.FormValue("rename_on_ingest") == "on"
-		if s.O.General != nil {
-			saved = s.O.General(c, r)
-		}
-		if n, err := strconv.Atoi(r.FormValue("page_size")); err == nil && n > 0 {
-			sec.UI.PageSize = min(n, gallery.MaxPageSize)
-		}
-		sec.UI.HideAliasSuggestions = r.FormValue("hide_alias_suggestions") == "on"
-		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
-			sec.UI.ThumbnailFit = fit
+		if s.O.Files != nil {
+			saved = s.O.Files(c, r)
 		}
 		return nil
 	}); err != nil {
@@ -71,8 +65,60 @@ func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	saved()
-	logx.Infof("settings: general updated")
+	logx.Infof("settings: files updated")
 	shell.WriteInlineFlash(w, "ok", "Saved.")
+}
+
+func (s *Library[C]) SettingsInterfacePost(w http.ResponseWriter, r *http.Request) {
+	if !shell.ParseFormOK(w, r) {
+		return
+	}
+	if err := s.WithConfig(func(c *C) error {
+		sec := s.O.Sections(c)
+		if n, err := strconv.Atoi(r.FormValue("page_size")); err == nil && n > 0 {
+			sec.UI.PageSize = min(n, gallery.MaxPageSize)
+		}
+		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
+			sec.UI.ThumbnailFit = fit
+		}
+		sec.UI.HideAliasSuggestions = r.FormValue("hide_alias_suggestions") == "on"
+		sec.UI.SkipConfirmRemoveTags = r.FormValue("skip_confirm_remove_tags") == "on"
+		sec.UI.SkipConfirmDeleteImage = r.FormValue("skip_confirm_delete_image") == "on"
+		return nil
+	}); err != nil {
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
+		return
+	}
+	logx.Infof("settings: interface updated")
+	trigger, _ := json.Marshal(map[string]string{"confirm-muted": s.confirmMuted()})
+	w.Header().Set("HX-Trigger", string(trigger))
+	shell.WriteInlineFlash(w, "ok", "Saved.")
+}
+
+// confirmMuted names what the pages do not ask before, as data-confirm-mute
+// words it.
+func (s *Library[C]) confirmMuted() string {
+	var muted []string
+	ui := s.conf().UI
+	if ui.SkipConfirmRemoveTags {
+		muted = append(muted, "removing tags, aliases or implications")
+	}
+	if ui.SkipConfirmDeleteImage {
+		muted = append(muted, "deleting an image")
+	}
+	return strings.Join(muted, "|")
+}
+
+func (s *Library[C]) SkipConfirmRemoveTagsPost(w http.ResponseWriter, r *http.Request) {
+	if err := s.WithConfig(func(c *C) error {
+		s.O.Sections(c).UI.SkipConfirmRemoveTags = true
+		return nil
+	}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	logx.Infof("settings: no question before removing tags")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Library[C]) SettingsIgnorePost(w http.ResponseWriter, r *http.Request) {

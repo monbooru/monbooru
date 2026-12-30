@@ -416,16 +416,7 @@ func (h *Library) propagateImplication(g *gallery.Gallery, parentID, impliedID i
 		verb, done = "removing implication", "Implication removed from %d %s."
 	}
 	progress := func(n, total int) { h.Jobs.Update(n, total, verb+"…") }
-	var p tags.Propagation
-	var err error
-	if remove {
-		var closure []int64
-		if closure, err = g.TagSvc.ImplicationClosure(impliedID); err == nil {
-			p, err = g.TagSvc.SweepImplicationRemoval(ctx, parentID, closure, progress)
-		}
-	} else {
-		p, err = g.TagSvc.PropagateImplication(ctx, parentID, progress)
-	}
+	p, err := g.TagSvc.EdgeChanged(ctx, parentID, impliedID, remove, progress)
 	n := len(p.Walked)
 	h.Jobs.Finish(err, p.Cancelled,
 		fmt.Sprintf("%s cancelled (%d/%d)", verb, n, p.Total),

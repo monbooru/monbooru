@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -79,12 +78,8 @@ label = "Word"
 
 func TestAContract2OfferSendsItsManifestAsAnObjectOrAsPluginTOML(t *testing.T) {
 	srv := newTestServer(t)
-	text, err := json.Marshal(selfManifestTOML)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var kept []string
-	for _, manifest := range []string{selfManifest, string(text)} {
+	for _, manifest := range []string{selfManifest, string(mustMarshal(t, selfManifestTOML))} {
 		mustCode(t, offerAs(srv, `{"app":"notes","url":"http://p:1","contract":2,"manifest":`+manifest+`}`), http.StatusOK)
 		req := srv.Answer.Pairs.ListPending()[0]
 		kept = append(kept, fmt.Sprint(plugins.KeptOf(req).Manifest, req.Scopes, req.Version))
@@ -118,15 +113,12 @@ func TestASelfManagedContract2OfferDrawsItsManifestAndKeepsItsToken(t *testing.T
 	srv := newTestServer(t)
 	body := `{"app":"notes","url":"` + up.URL + `","contract":2,"peer_token":"mine","requested_scopes":["delete"],
 		"buttons":[{"slot":"no such slot"}],"manifest":` + selfManifest + `}`
-	req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(body))
-	req.RemoteAddr = "127.0.0.1:1"
-	mustCode(t, serve(srv, req), http.StatusOK)
+	id, _ := offerFrom(t, srv, "127.0.0.1:1", body)
 
 	card := do(srv, "GET", "/internal/plugins/pairing").Body.String()
 	for _, want := range []string{"read the library; run models on your workers", ">m<", "images added", "&#34;Notes&#34;, page in the top menu; &#34;Notes of a tag&#34;, box on the tag page"} {
 		wantIn(t, card, want)
 	}
-	id := srv.Answer.Pairs.ListPending()[0].ID
 	pairApprove(srv, id)
 	_, st := pairStatus(t, srv, id)
 	tok := ownToken(srv, "notes")
@@ -170,11 +162,7 @@ func TestAnOfferIsApprovedOnTheHealthItsPeerTokenOpens(t *testing.T) {
 	defer up.Close()
 	srv := newTestServer(t)
 	for token, want := range map[string]pair.State{"other": pair.Pending, "mine": pair.Approved} {
-		req := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(
-			`{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"`+token+`","manifest":`+selfManifest+`}`))
-		req.RemoteAddr = "127.0.0.1:1"
-		mustCode(t, serve(srv, req), http.StatusOK)
-		id := srv.Answer.Pairs.ListPending()[0].ID
+		id, _ := offerFrom(t, srv, "127.0.0.1:1", `{"app":"notes","url":"`+up.URL+`","contract":2,"peer_token":"`+token+`","manifest":`+selfManifest+`}`)
 		page := pairApprove(srv, id).Body.String()
 		offer, _ := srv.Answer.Pairs.Get(id)
 		if said := strings.Contains(page, "notes returned 401 Unauthorized to GET /health at "+up.URL); offer.State != want || said != (want == pair.Pending) {
@@ -198,7 +186,7 @@ func TestAnOfferUnderTheNameOfAPluginThatIsGoneGetsNoSecret(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer up.Close()
 	const manifest = `{"contract":2,"settings":{"key":{"type":"secret","label":"Key"},"word":{"type":"text","label":"Word"}}}`
-	const note = "has settings from before"
+	const note = "Approve keeps its old settings"
 	contract1 := `{"app":"notes","url":"` + up.URL + `"}`
 	contract2 := `{"app":"notes","url":"` + up.URL + `","contract":2,"manifest":` + manifest + `}`
 	for name, tc := range map[string]struct {
@@ -220,11 +208,8 @@ func TestAnOfferUnderTheNameOfAPluginThatIsGoneGetsNoSecret(t *testing.T) {
 			})
 			var card string
 			for _, offer := range tc.offers {
-				r := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(offer))
-				r.RemoteAddr = "127.0.0.1:1"
-				mustCode(t, serve(srv, r), http.StatusOK)
+				id, _ := offerFrom(t, srv, "127.0.0.1:1", offer)
 				card = do(srv, "GET", "/internal/plugins/pairing").Body.String()
-				id := srv.Answer.Pairs.ListPending()[0].ID
 				pairApprove(srv, id)
 				if code, st := pairStatus(t, srv, id); code != http.StatusOK || st["token"] == "" {
 					t.Fatalf("claim = %d %v", code, st)

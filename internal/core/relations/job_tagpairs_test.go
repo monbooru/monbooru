@@ -47,17 +47,17 @@ func insertTextRow(t *testing.T, database *db.DB, sha string, fileSize int64) in
 	return id
 }
 
-func queueRow(t *testing.T, database *db.DB, a, b int64) (source string, score *float64, distance int, found bool) {
+func queueRow(t *testing.T, database *db.DB, a, b int64) (score *float64, distance int, found bool) {
 	t.Helper()
 	lo, hi := CanonicalPair(a, b)
 	err := database.Read.QueryRow(
-		`SELECT source, score, distance FROM potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?`,
+		`SELECT score, distance FROM potential_relation_pairs WHERE a_image_id = ? AND b_image_id = ?`,
 		lo, hi,
-	).Scan(&source, &score, &distance)
+	).Scan(&score, &distance)
 	if err != nil {
-		return "", nil, 0, false
+		return nil, 0, false
 	}
-	return source, score, distance, true
+	return score, distance, true
 }
 
 func TestQueueTagPair_KeepsTheStrongerDirection(t *testing.T) {
@@ -96,7 +96,7 @@ func TestQueueTagPair_KeepsTheStrongerDirection(t *testing.T) {
 		t.Error("the second direction must not count as a new row")
 	}
 
-	_, score, distance, found := queueRow(t, database, a, b)
+	score, distance, found := queueRow(t, database, a, b)
 	if !found {
 		t.Fatal("the pair left the queue")
 	}
@@ -108,7 +108,7 @@ func TestQueueTagPair_KeepsTheStrongerDirection(t *testing.T) {
 	}
 
 	queue(a, b, 0.87)
-	if _, score, _, _ = queueRow(t, database, a, b); score == nil || math.Abs(*score-0.94) > 1e-9 {
+	if score, _, _ = queueRow(t, database, a, b); score == nil || math.Abs(*score-0.94) > 1e-9 {
 		t.Errorf("stored score = %v after a weaker pass, want 0.94 kept", score)
 	}
 }

@@ -30,22 +30,21 @@ import (
 
 // Install snippets are built in Go so the template never does shell quoting.
 type taggerRow struct {
-	Name                string
-	Description         string
-	Size                int64
-	Available           bool
-	Reason              string
-	Malformed           bool
-	Enabled             bool
-	Withdrawn           bool
-	ConfidenceThreshold float64
-	ConfigSummary       string
-	Differs             bool
-	LegacyOn            []string
-	Installed           bool
-	Supported           bool
-	Gated               bool
-	HostCommand         string
+	Name          string
+	Description   string
+	Size          int64
+	Available     bool
+	Reason        string
+	Malformed     bool
+	Enabled       bool
+	Withdrawn     bool
+	ConfigSummary string
+	Differs       bool
+	LegacyOn      []string
+	Installed     bool
+	Supported     bool
+	Gated         bool
+	HostCommand   string
 	// Lacking names the workers to install on that miss the model's files;
 	// AddTo is a model another worker holds whole.
 	Lacking string
@@ -85,18 +84,17 @@ func (s *Server) installedTaggerRow(t tagger.TaggerStatus, totalGalleries int, e
 		t.Reason = localOffReason
 	}
 	return taggerRow{
-		Name:                t.Name,
-		Available:           t.Available,
-		Reason:              t.Reason,
-		Malformed:           t.Malformed,
-		Enabled:             t.Enabled,
-		Withdrawn:           s.signed.Withdraws("taggers", t.Name),
-		ConfidenceThreshold: t.ConfidenceThreshold,
-		ConfigSummary:       taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
-		Differs:             taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
-		LegacyOn:            legacyOn(t.Name, lines),
-		Installed:           true,
-		DeleteLines:         lines,
+		Name:          t.Name,
+		Available:     t.Available,
+		Reason:        t.Reason,
+		Malformed:     t.Malformed,
+		Enabled:       t.Enabled,
+		Withdrawn:     s.signed.Withdraws("taggers", t.Name),
+		ConfigSummary: taggerConfigSummary(t.TaggerInstance, totalGalleries, ruleCount),
+		Differs:       taggerDiffersFromStock(t.TaggerInstance, s.dataPath(), entry),
+		LegacyOn:      legacyOn(t.Name, lines),
+		Installed:     true,
+		DeleteLines:   lines,
 	}
 }
 
@@ -268,7 +266,7 @@ func (s *Server) settingsTaggerPost(w http.ResponseWriter, r *http.Request) {
 	}
 	// The worker restarts on another provider or environment, which would
 	// fail a job's calls in flight; the lane stays held until it is back.
-	next := s.cfgSnapshot()
+	next := s.Conf.Current().Clone()
 	_ = set(next)
 	if newProvider != s.executionProvider() || s.local.restartsOn(next) {
 		res, err := s.Jobs.Reserve()
@@ -482,7 +480,7 @@ func exportRuleLines(embedded, overlay []worker.Mapping) []exportLine {
 		b, _ := json.Marshal(e)
 		return "    " + string(b) + ","
 	}
-	lines := []exportLine{{Text: "{"}, {Text: `  "version": 1,`}, {Text: `  "rules": [`}}
+	lines := []exportLine{{Text: "{"}, {Text: fmt.Sprintf(`  "version": %d,`, worker.DispatchVersion)}, {Text: `  "rules": [`}}
 	var run []worker.Mapping
 	flushRun := func() {
 		if len(run) <= 5 {
@@ -542,7 +540,7 @@ func (s *Server) settingsTaggerLabelsGet(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.taggerSets(true)
-	s.renderTaggerLabels(w, r, inst)
+	s.ReadLock(func(w http.ResponseWriter, r *http.Request) { s.renderTaggerLabels(w, r, inst) })(w, r)
 }
 
 func (s *Server) renderTaggerLabels(w http.ResponseWriter, r *http.Request, inst config.TaggerInstance) {
@@ -901,7 +899,7 @@ func (s *Server) settingsTaggerResetPost(w http.ResponseWriter, r *http.Request)
 // Through discovery: a tagger a worker holds may have no entry yet, and
 // reads its catalog defaults.
 func (s *Server) resolveTaggerInstance(name string) (config.TaggerInstance, bool) {
-	for _, t := range tagger.DiscoverTaggers(s.cfgSnapshot()) {
+	for _, t := range tagger.DiscoverTaggers(s.Conf.Current()) {
 		if t.Name == name {
 			return t.TaggerInstance, true
 		}
@@ -1020,7 +1018,7 @@ func catalogEntry(catalog []worker.CatalogEntry, name string) *worker.CatalogEnt
 // deliberately. Until every worker has described what it holds, nothing
 // reads as missing, so nothing is disabled.
 func (s *Server) reconcileTaggers() {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	asked, all := tagger.WorkersDescribed()
 	if !asked {
 		return

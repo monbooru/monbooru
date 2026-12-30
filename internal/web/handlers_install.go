@@ -47,7 +47,7 @@ var pngMagic = []byte("\x89PNG\r\n\x1a\n")
 // off answers while the installs switch is off; nil refuses.
 func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cfg := s.cfgSnapshot()
+		cfg := s.Conf.Current()
 		if !api.CORSOK(w, r, cfg) {
 			return
 		}
@@ -74,7 +74,7 @@ func (s *Server) installAuth(next, off http.HandlerFunc) http.HandlerFunc {
 }
 
 func installsOff(w http.ResponseWriter) {
-	httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "installs are off on monloader's row in Settings > Plugins")
+	httpx.WriteError(w, http.StatusForbidden, install.CodeNotAllowed, "installs are off on monloader's row in Settings > Plugins and themes")
 }
 
 func (s *Server) installGet(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +105,7 @@ func (s *Server) installManifestPut(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "not the registry's bundle: "+err.Error())
 		return
-	case len(b.Files) > 0 && s.cfgSnapshot().Monloader.InstallsOff:
+	case len(b.Files) > 0 && s.Conf.Current().Monloader.InstallsOff:
 		installsOff(w)
 		return
 	}
@@ -191,7 +191,7 @@ func (s *Server) installPlugins() []install.Plugin {
 }
 
 func (s *Server) taggerEnabled() map[string]bool {
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	out := map[string]bool{}
 	for _, t := range cfg.Tagger.Taggers {
 		out[t.Name] = t.Enabled
@@ -235,7 +235,6 @@ func (s *Server) installWorkers() []install.Worker {
 	return out
 }
 
-// A catalog entry has a Command only while the model's folder misses files.
 func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled map[string]bool, failed func(string) string) []install.Model {
 	out := []install.Model{}
 	for _, m := range models {
@@ -262,16 +261,12 @@ func modelStates(models []worker.Model, catalog []worker.CatalogEntry, enabled m
 	return out
 }
 
-func themeRefusal(format string, args ...any) error {
-	return fmt.Errorf(format, args...)
-}
-
 func tarError(err error, why string) error {
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		return err
 	}
-	return themeRefusal("%s", why)
+	return errors.New(why)
 }
 
 func readThemeTar(body io.Reader) (map[string][]byte, error) {
@@ -291,27 +286,27 @@ func readThemeTar(body io.Reader) (map[string][]byte, error) {
 		}
 		switch {
 		case h.Typeflag != tar.TypeReg:
-			return nil, themeRefusal("%s is not a plain file", h.Name)
+			return nil, fmt.Errorf("%s is not a plain file", h.Name)
 		case !slices.Contains(theme.Files(), name):
-			return nil, themeRefusal("%s is not a file a theme holds", h.Name)
+			return nil, fmt.Errorf("%s is not a file a theme holds", h.Name)
 		case files[name] != nil:
-			return nil, themeRefusal("%s is there twice", name)
+			return nil, fmt.Errorf("%s is there twice", name)
 		}
 		data, err := io.ReadAll(io.LimitReader(tr, maxThemeTar+1))
 		if err != nil {
 			return nil, tarError(err, "the tar is cut")
 		}
 		if strings.HasSuffix(name, ".png") && !bytes.HasPrefix(data, pngMagic) {
-			return nil, themeRefusal("%s is not a PNG", name)
+			return nil, fmt.Errorf("%s is not a PNG", name)
 		}
 		files[name] = data
 	}
 	css, ok := files["theme.css"]
 	if !ok {
-		return nil, themeRefusal("the folder has no theme.css")
+		return nil, fmt.Errorf("the folder has no theme.css")
 	}
 	if err := theme.Check(string(css), registry.ThemeApps); err != nil {
-		return nil, themeRefusal("theme.css: %v", err)
+		return nil, fmt.Errorf("theme.css: %v", err)
 	}
 	return files, nil
 }
@@ -447,11 +442,12 @@ func (s *Server) installTarget(w http.ResponseWriter, r *http.Request, file bool
 // too.
 func findTarget(name, model string, file bool) (*tagger.Pool, tagger.WorkerView, worker.CatalogEntry, error) {
 	pool := tagger.CurrentPool()
-	i := slices.IndexFunc(pool.Workers(), func(v tagger.WorkerView) bool { return v.Name == name })
+	workers := pool.Workers()
+	i := slices.IndexFunc(workers, func(v tagger.WorkerView) bool { return v.Name == name })
 	if i < 0 {
 		return nil, tagger.WorkerView{}, worker.CatalogEntry{}, &refusal{http.StatusNotFound, "unknown_worker", fmt.Sprintf("no worker %q", name)}
 	}
-	wv := pool.Workers()[i]
+	wv := workers[i]
 	catalog := pool.WorkerCatalog(name)
 	j := slices.IndexFunc(catalog, func(e worker.CatalogEntry) bool { return e.Name == model })
 	inModels := slices.ContainsFunc(slices.Concat(wv.Models, wv.Others), func(m worker.Model) bool { return m.Name == model })
@@ -478,7 +474,7 @@ func passModel(ctx context.Context, wv tagger.WorkerView, model string, b regist
 	client, _ := pool.InstallClient(wv.Name)
 	switch err := client.PutRegistry(ctx, data); {
 	case lacksRoute(err):
-		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 " + tooOld}
+		return nil, wv, worker.CatalogEntry{}, &refusal{http.StatusConflict, tagger.CodeWorkerTooOld, wv.Name + " needs monworker v1.1.0 " + tooOld}
 	case err != nil:
 		return nil, wv, worker.CatalogEntry{}, err
 	}
@@ -497,14 +493,14 @@ func lacksRoute(err error) bool {
 func readyTarget(ctx context.Context, pool *tagger.Pool, wv tagger.WorkerView) error {
 	switch installWorkerState(wv) {
 	case install.WorkerPaused:
-		return &refusal{http.StatusConflict, "worker_paused", wv.Name + " is paused"}
+		return &refusal{http.StatusConflict, tagger.CodeWorkerPaused, wv.Name + " is paused"}
 	case install.WorkerOffline:
-		return &refusal{http.StatusConflict, "worker_offline", wv.Name + " does not answer"}
+		return &refusal{http.StatusConflict, tagger.CodeWorkerOffline, wv.Name + " does not answer"}
 	case install.WorkerAsleep:
 		ctx, cancel := context.WithTimeout(ctx, installWake)
 		defer cancel()
 		if err := pool.Wake(ctx, []string{wv.Name}, nil); err != nil {
-			return &refusal{http.StatusGatewayTimeout, "worker_asleep", wv.Name + " did not come up: " + err.Error()}
+			return &refusal{http.StatusGatewayTimeout, tagger.CodeWorkerAsleep, wv.Name + " did not come up: " + err.Error()}
 		}
 	}
 	return nil
@@ -525,8 +521,8 @@ func workerAnswer(w http.ResponseWriter, name string, err error) {
 	httpx.WriteError(w, http.StatusBadGateway, "worker_refused", name+" stopped answering")
 }
 
-// workerError is err without the address of the worker name, which a call
-// that got no answer quotes; the log has it.
+// A call that got no answer quotes the worker's address: the answer leaves it
+// out, the log has it.
 func workerError(name string, err error) string {
 	var ue *url.Error
 	if !errors.As(err, &ue) {
@@ -595,7 +591,7 @@ func (s *Server) installModelFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if lacksRoute(err) {
-			err = &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to take a model file"}
+			err = &refusal{http.StatusConflict, tagger.CodeWorkerTooOld, wv.Name + " needs monworker v1.1.0 to take a model file"}
 		}
 		writeInstallError(w, wv.Name, err)
 		return
@@ -671,7 +667,7 @@ func (s *Server) installModelRemove(w http.ResponseWriter, r *http.Request) {
 	model := r.PathValue("model")
 	off, err := s.removeModel(r.Context(), pool, wv.Name, model, func() error { return deleteModel(r.Context(), pool, wv.Name, model) })
 	if lacksRoute(err) {
-		err = &refusal{http.StatusConflict, "worker_too_old", wv.Name + " needs monworker v1.1.0 to remove a model"}
+		err = &refusal{http.StatusConflict, tagger.CodeWorkerTooOld, wv.Name + " needs monworker v1.1.0 to remove a model"}
 	}
 	if err != nil {
 		writeInstallError(w, wv.Name, err)

@@ -420,6 +420,19 @@ func TestFitStopsWhenCancelled(t *testing.T) {
 	}
 }
 
+func logLikelihood(votes []Vote, strengths map[int64]float64) (float64, error) {
+	total := 0.0
+	for _, v := range votes {
+		score, err := v.Outcome.LeftScore()
+		if err != nil {
+			return 0, fmt.Errorf("vote between images %d and %d: %w", v.Left, v.Right, err)
+		}
+		gap := strengths[v.Left] - strengths[v.Right]
+		total += score*logSigmoid(gap) + (1-score)*logSigmoid(-gap)
+	}
+	return total, nil
+}
+
 func TestLogLikelihood(t *testing.T) {
 	cases := []struct {
 		name      string

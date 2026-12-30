@@ -1,3 +1,5 @@
+{{define "relations_hidden"}}{{with .}}<p class="field-hint">{{.}} hidden by the rating ceiling.</p>{{end}}{{end}}
+
 {{define "relations_image.html"}}
 {{template "shell/layout_head" .}}
 {{template "shell/layout_mid" .}}
@@ -75,6 +77,7 @@
       </li>
       {{end}}
     </ul>
+    {{template "relations_hidden" .HiddenDuplicates}}
   </section>
   {{end}}
 
@@ -98,6 +101,7 @@
       </li>
       {{end}}
     </ul>
+    {{template "relations_hidden" .HiddenAlternates}}
   </section>
   {{end}}
 
@@ -118,12 +122,12 @@
         <span class="relations-inline-label">^ This image</span>
         {{else if eq $action "earlier"}}
         {{template "partials/relation_unlink_form.html" (dict "Type" "version" "A" $id "B" $.Image.ID "Label" "[unlink earlier revision]" "ExtraClass" "relations-inline-action")}}
-        {{if eq (len $.VersionChainGens) 2}}
+        {{if $.VersionReversible}}
         {{template "partials/relation_unlink_form.html" (dict "URL" "/relations/reverse" "Type" "version" "A" $id "B" $.Image.ID "Label" "[reverse]" "Title" (printf "Make #%d the newer revision" $id) "Confirm" (printf "Reverse this edge so #%d becomes the newer revision?" $id) "ExtraClass" "relations-inline-action")}}
         {{end}}
         {{else if eq $action "newer"}}
         {{template "partials/relation_unlink_form.html" (dict "Type" "version" "A" $.Image.ID "B" $id "Label" "[unlink newer revision]" "ExtraClass" "relations-inline-action")}}
-        {{if eq (len $.VersionChainGens) 2}}
+        {{if $.VersionReversible}}
         {{template "partials/relation_unlink_form.html" (dict "URL" "/relations/reverse" "Type" "version" "A" $.Image.ID "B" $id "Label" "[reverse]" "Title" (printf "Make #%d the earlier revision" $id) "Confirm" (printf "Reverse this edge so #%d becomes the earlier revision?" $id) "ExtraClass" "relations-inline-action")}}
         {{end}}
         {{end}}
@@ -131,6 +135,7 @@
       {{end}}
       {{end}}
     </div>
+    {{template "relations_hidden" .HiddenVersions}}
   </section>
   {{end}}
 
@@ -163,6 +168,7 @@
       {{if lt $r (len $g.Bands)}}{{template "deriv_band" (dict "G" $g "R" $r)}}{{end}}
       {{end}}
     </div>
+    {{template "relations_hidden" .HiddenDerivatives}}
   </section>
   {{end}}
 </div>

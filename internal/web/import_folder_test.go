@@ -26,7 +26,7 @@ func TestImportFolder_ReplacesAndMergesWithoutAnUpload(t *testing.T) {
 	for _, format := range []string{"zip", "db", "json"} {
 		t.Run(format, func(t *testing.T) {
 			srv := newMultiGalleryServer(t)
-			writeImportedImage(t, srv, "stock")
+			writeImportedImage(t, srv)
 			p := filepath.Join(srv.ImportDir(), "backup."+format)
 			mustWriteFile(t, p, mustExport(t, srv, "stock", format).Bytes(), 0o644)
 			before, err := os.ReadFile(p)
@@ -51,7 +51,7 @@ func TestImportFolder_ReplacesAndMergesWithoutAnUpload(t *testing.T) {
 
 func TestImportFolder_AddsAGalleryFromIt(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	writeImportedImage(t, srv, "stock")
+	writeImportedImage(t, srv)
 	mustWriteFile(t, filepath.Join(srv.ImportDir(), "backup.zip"), mustExport(t, srv, "stock", "zip").Bytes(), 0o644)
 	dir := filepath.Join(t.TempDir(), "fresh")
 	mustMkdirAll(t, dir, 0o755)

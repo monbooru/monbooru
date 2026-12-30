@@ -3,8 +3,10 @@ package metadata
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/binary"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 func zipWith(t *testing.T, entries map[string]string) *zip.Reader {
@@ -144,6 +146,41 @@ func TestParseComicInfo_DropsANonFiniteCommunityRating(t *testing.T) {
 	m := mustParseComicInfo(t, zr)
 	if m.CommunityRating != nil {
 		t.Errorf("CommunityRating = %v, want none for Infinity", *m.CommunityRating)
+	}
+}
+
+func TestParseComicInfo_Encodings(t *testing.T) {
+	const doc = `<ComicInfo><Title>Astérix</Title><Series>Série</Series><Number>3</Number></ComicInfo>`
+	declared := func(label string) string { return `<?xml version="1.0" encoding="` + label + `"?>` + doc }
+	utf16Bytes := func(order binary.ByteOrder, s string) string {
+		b := make([]byte, 2)
+		order.PutUint16(b, 0xFEFF)
+		for _, u := range utf16.Encode([]rune(s)) {
+			b = append(b, 0, 0)
+			order.PutUint16(b[len(b)-2:], u)
+		}
+		return string(b)
+	}
+	for name, body := range map[string]string{
+		"none":                         doc,
+		"utf-8":                        declared("utf-8"),
+		"utf-8 with a BOM":             "\ufeff" + declared("utf-8"),
+		"utf8":                         declared("utf8"),
+		"utf-16 on UTF-8 bytes":        declared("utf-16"),
+		"utf-16 on UTF-8 with a BOM":   "\ufeff" + declared("utf-16"),
+		"utf-16 little endian":         utf16Bytes(binary.LittleEndian, declared("utf-16")),
+		"utf-16 big endian":            utf16Bytes(binary.BigEndian, declared("utf-16")),
+		"utf-16 without a declaration": utf16Bytes(binary.LittleEndian, doc),
+		"iso-8859-1":                   strings.ReplaceAll(declared("ISO-8859-1"), "\u00e9", "\xe9"),
+		"iso-8859-1 on UTF-8 bytes":    declared("ISO-8859-1"),
+	} {
+		m := mustParseComicInfo(t, zipWith(t, map[string]string{"ComicInfo.xml": body}))
+		if m.Title != "Ast\u00e9rix" || m.Series != "S\u00e9rie" || m.Number != "3" {
+			t.Errorf("%s: title %q, series %q, number %q", name, m.Title, m.Series, m.Number)
+		}
+		if !strings.Contains(m.RawXML, "<ComicInfo>") {
+			t.Errorf("%s: raw XML = %q", name, m.RawXML)
+		}
 	}
 }
 

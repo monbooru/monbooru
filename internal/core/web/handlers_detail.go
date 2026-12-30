@@ -63,6 +63,7 @@ func (s *Library[C]) FindAdjacentImages(ctx context.Context, currentID int64, qu
 }
 
 func AdjacentSearchQuery(queryStr, sortStr, orderStr, seedStr string, ceiling *Ceiling) search.Query {
+	sortStr, orderStr = search.ResolveSort(queryStr, sortStr, orderStr)
 	sq := viewQuery(search.Parse(queryStr), queryStr, sortStr, orderStr, ceiling)
 	if sortStr == "random" && seedStr != "" {
 		if seed, err := strconv.ParseInt(seedStr, 10, 64); err == nil {

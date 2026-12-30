@@ -10,6 +10,7 @@
                   {{end}}{{if .Confirm}}hx-confirm="{{.Confirm}}"
                   {{if .ConfirmDanger}}data-confirm-danger="{{.ConfirmDanger}}"
                   {{else if not .Danger}}data-confirm-note="{{with .ConfirmNote}}{{.}}{{end}}"
+                  {{end}}{{with .ConfirmMute}}data-confirm-mute="{{.}}"
                   {{end}}data-confirm-ok="{{.ConfirmOK}}"
                   {{end}}style="display:inline">
               <button type="submit" class="{{if .Danger}}btn-danger {{end}}btn-sm{{if .Accent}} {{.Accent}}{{end}}"{{if .MlGated}} data-peer-title=""{{end}}{{if .Disabled}} disabled title="{{.DisabledReason}}"{{end}}>{{.Verb}}</button>
@@ -20,34 +21,19 @@
 {{end}}
 {{define "slot/settings_top"}}  {{template "webui/action_flash" .Flash}}
 {{end}}
-{{define "settings/general"}}{{$cfg  := .Config}}
-  <section id="general" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "General"}}
-    <form hx-post="/settings/general" hx-target="#action-flash" hx-swap="innerHTML">
+{{define "settings/files"}}{{$cfg  := .Config}}
+  <section id="files" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Files"}}
+    <form hx-post="/settings/files" hx-target="#action-flash" hx-swap="innerHTML">
       <div class="settings-grid">
         {{$sizeHint := "Larger files are skipped."}}{{if eq $cfg.Gallery.MaxFileSizeMB 0}}{{$sizeHint = "0 = no limit."}}{{end}}
         {{template "shell/range_field" dict "Name" "max_file_size_mb" "Label" "Max file size (MB)" "Min" 1 "Max" 5120 "Step" 1 "Value" $cfg.Gallery.MaxFileSizeMB "Ticks" (list 512 1024 2048 3072 4096 5120) "Hint" $sizeHint "Pinned" ($cfg.EnvPinned "gallery.max_file_size_mb")}}
-        {{template "shell/range_field" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
         <div class="field">
           <div class="field-title">
             <label>Ignored files and folders</label>
             <button type="button" class="btn-link-accent" id="ignore-edit" onclick="openIgnoreDialog()">[edit]</button>
           </div>
           {{template "partials/ignore_list.html" (dict "Ignore" $cfg.Gallery.Ignore)}}
-        </div>
-        <div class="field">
-          <label>Thumbnails</label>
-          <div class="radio-row">
-            <label><input type="radio" name="thumbnail_fit" value="square" {{if ne $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Square (cropped)</label>
-            <label><input type="radio" name="thumbnail_fit" value="natural" {{if eq $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Real aspect ratio</label>
-          </div>
-        </div>
-        <div class="field">
-          <label>
-            <input type="checkbox" name="hide_alias_suggestions" {{if $cfg.UI.HideAliasSuggestions}}checked{{end}}>
-            Hide aliases in tag suggestions
-          </label>
-          <span class="field-hint">You can still search for a tag by its alias.</span>
         </div>
         <div class="field">
           <label>
@@ -57,24 +43,22 @@
           </label>
           <span class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Takes effect after a restart.{{end}}</span>
         </div>
-{{template "slot/general_fields" .}}
+{{template "slot/files_fields" .}}
         <div class="field">
           <label>Where received files go</label>
-          <span class="field-hint">Uploads, and files sent {{template "slot/general_senders" .}}through the API.</span>
+          <span class="field-hint">Uploads, and files sent {{template "slot/files_senders" .}}through the API.</span>
           {{template "partials/name_tokens.html" (dict "Targets" "default-upload-folder-input default_upload_name" "Received" true)}}
           <div class="dest-row">
             <div class="dest-part">
               {{template "webui/folder_picker" .UploadFolder}}
+              <span class="field-hint">Blank = the gallery root.</span>
             </div>
             <span class="dest-sep" aria-hidden="true">/</span>
             <div class="dest-part">
               <label for="default_upload_name">name</label>
               <input type="text" name="default_upload_name" id="default_upload_name" value="{{$cfg.Gallery.DefaultUploadName}}" placeholder="(the sender's name)">
+              <span class="field-hint">Blank = the sender's name.</span>
             </div>
-          </div>
-          <div class="dest-hints">
-            <span class="field-hint">Blank = the gallery root.</span>
-            <span class="field-hint">Blank = the sender's name.</span>
           </div>
           <div id="upload-dest-preview"
                hx-get="/internal/name/preview"
@@ -87,7 +71,7 @@
             <input type="checkbox" name="rename_on_ingest" {{if $cfg.Gallery.RenameOnIngest}}checked{{end}}>
             Apply to files found on disk too
           </label>
-          <span class="field-hint">Also file new images that appear in the gallery folder (sync or watcher).</span>
+          <span class="field-hint">Moves and renames files you add to the gallery folder.</span>
         </div>
       </div>
       <div class="settings-actions"><button type="submit">Save</button></div>
@@ -95,7 +79,7 @@
   </section>
 
   <dialog id="ignore-dialog">
-    <form id="ignore-form" hx-post="/settings/general/ignore" hx-target="#flash-ignore" hx-swap="innerHTML"
+    <form id="ignore-form" hx-post="/settings/files/ignore" hx-target="#flash-ignore" hx-swap="innerHTML"
           hx-on::after-request="onIgnoreSaved()">
       <p class="dlg-title">Ignored files and folders{{template "webui/dialog_x"}}</p>
       <textarea name="ignore" id="ignore" rows="12" spellcheck="false" aria-label="Ignored files and folders"></textarea>
@@ -125,7 +109,7 @@
   }
   function onIgnoreSaved() {
     var flash = document.getElementById('flash-ignore');
-    if (flash && flash.querySelector('.flash-ok')) {
+    if (flash.querySelector('.flash-ok')) {
       showActionFlash(flash.innerHTML);
       flash.innerHTML = '';
       document.getElementById('ignore-dialog').close();
@@ -133,11 +117,46 @@
   }
   </script>
 {{end}}
+{{define "settings/interface"}}{{$cfg  := .Config}}
+  <section id="interface" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Interface"}}
+    <form hx-post="/settings/interface" hx-target="#action-flash" hx-swap="innerHTML">
+      <div class="settings-grid">
+        {{template "shell/range_field" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
+        <div class="field">
+          <label>Thumbnails</label>
+          <div class="radio-row">
+            <label><input type="radio" name="thumbnail_fit" value="square" {{if ne $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Square (cropped)</label>
+            <label><input type="radio" name="thumbnail_fit" value="natural" {{if eq $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Real aspect ratio</label>
+          </div>
+        </div>
+        <div class="field">
+          <label>
+            <input type="checkbox" name="hide_alias_suggestions" {{if $cfg.UI.HideAliasSuggestions}}checked{{end}}>
+            Hide aliases in tag suggestions
+          </label>
+          <span class="field-hint">You can still search for a tag by its alias.</span>
+        </div>
+        <div class="field settings-side">
+          <label>Don't ask again</label>
+          <div>
+            <label><input type="checkbox" name="skip_confirm_remove_tags" {{if $cfg.UI.SkipConfirmRemoveTags}}checked{{end}}> Before removing tags, aliases or implications</label>
+          </div>
+          <div style="margin-top:8px">
+            <label><input type="checkbox" name="skip_confirm_delete_image" {{if $cfg.UI.SkipConfirmDeleteImage}}checked{{end}}> Before deleting an image</label>
+            <span class="field-hint" data-tab-muted="deleting an image" hidden>Not asked in this tab for now. <button type="button" class="btn-link-accent" onclick="askAgainInTab()">[ask again]</button></span>
+          </div>
+        </div>
+      </div>
+      <div class="settings-actions"><button type="submit">Save</button></div>
+    </form>
+  </section>
+{{end}}
 {{define "settings/galleries"}}{{$cfg  := .Config}}{{$galleries := .Galleries}}{{$active := .ActiveGallery}}
   <section id="galleries" class="settings-section">
     {{template "webui/settings_section_header" dict "Title" "Galleries"}}
     <div class="table-scroll">
-    <table class="gallery-table stack-table">
+    <table class="gallery-table stack-table data-table">
       <thead>
         <tr>
           <th>Name</th><th>Gallery path</th><th>Status</th><th>Content</th><th>Actions</th>
@@ -173,7 +192,7 @@
             <button class="btn-sm btn-gallery-rename" data-name="{{.Name}}">Rename</button>
             <button class="btn-sm btn-gallery-export" data-name="{{.Name}}">Export</button>
             <button class="btn-sm btn-danger btn-gallery-import"
-                    data-name="{{.Name}}"
+                    data-name="{{.Name}}" data-path="{{.GalleryPath}}"
                     data-can-replace="{{if or (eq .Name $active) (eq .Name $cfg.DefaultGallery)}}false{{else}}true{{end}}">Import</button>
             {{if and (ne .Name $active) (ne .Name $cfg.DefaultGallery) (gt (len $galleries) 1)}}
             <button class="btn-sm btn-danger btn-gallery-delete" data-name="{{.Name}}" data-keeps="{{range $i, $k := .LeavesOut}}{{if $i}}, {{end}}{{$k}}{{end}}">Delete</button>
@@ -245,7 +264,6 @@
   function syncImportToggle() {
     var toggle = document.getElementById('gallery-add-import-toggle');
     var row = document.getElementById('gallery-add-import-row');
-    if (!toggle || !row) return;
     var file = row.querySelector('input[type=file]');
     row.hidden = !toggle.checked;
     file.disabled = !toggle.checked;
@@ -257,7 +275,6 @@
   function setAddGalleryBusy(form, busy) {
     startImportProgress(form, busy && (form.elements.import_file.files.length > 0 || serverFile(form) !== ''));
     var submit = form.querySelector('button[type=submit]');
-    if (!submit) return;
     submit.disabled = busy;
     submit.textContent = busy ? 'Adding…' : 'Add';
   }
@@ -304,7 +321,7 @@
 
   <dialog id="gallery-export-dialog">
     <form id="gallery-export-form" method="get" action=""
-          onsubmit="setTimeout(function(){document.getElementById('gallery-export-dialog').close()}, 100)">
+          onsubmit="setTimeout(function(){document.getElementById('gallery-export-dialog').close(); refreshJobStatus()}, 100)">
       <p class="dlg-title">Export gallery <strong id="gallery-export-src"></strong>{{template "webui/dialog_x"}}</p>
       <div class="field">
         <label><input type="radio" name="format" value="db" checked> Database (.db): SQLite snapshot, {{.Frame.App}} format</label>
@@ -336,7 +353,7 @@
       <div class="field">
         <label><input type="radio" name="mode" value="replace" onchange="syncImportModeFields()"> Replace: wipe this gallery and restore from the uploaded file</label>
       </div>
-      <p id="gallery-import-danger" class="confirm-dialog-danger">The current database is replaced. With a .zip that has images, the gallery folder too.</p>
+      <p id="gallery-import-danger" class="confirm-dialog-danger">The current database is replaced. With a .zip that has images, the files in <code id="gallery-import-path"></code> are deleted first, also those {{.Frame.App}} does not list.</p>
       <div class="field" id="gallery-import-confirm-row">
         <label>Type the gallery name to confirm</label>
         <input type="text" name="confirm_name" autocomplete="off">
@@ -387,6 +404,7 @@
     var canReplace = btn.dataset.canReplace !== 'false';
     var form = document.getElementById('gallery-import-form');
     document.getElementById('gallery-import-src').textContent = name;
+    document.getElementById('gallery-import-path').textContent = btn.dataset.path;
     clearSlots('flash-gallery-import');
     form.reset();
     setImportBusy(form, false);
@@ -415,7 +433,6 @@
 
   function syncImportModeFields() {
     var form = document.getElementById('gallery-import-form');
-    if (!form) return;
     var mode = form.querySelector('input[name="mode"]:checked').value;
     var confirmRow = document.getElementById('gallery-import-confirm-row');
     var confirmInput = confirmRow.querySelector('input[name="confirm_name"]');
@@ -537,15 +554,13 @@
   // A dialog flash matching sel moves to the corner across the reload.
   function reloadWithGalleryFlash(flashId, dialogId, sel) {
     var flash = document.getElementById(flashId);
-    if (!flash || !flash.querySelector(sel)) return;
+    if (!flash.querySelector(sel)) return;
     writeStash('{{.Frame.App}}_import_flash', {h: flash.innerHTML});
     flash.innerHTML = '';
     document.getElementById(dialogId).close();
     window.location.reload();
   }
 
-  // A successful import reloads the page to repaint the table, and the
-  // summary rides the stash.
   function onImportResponse(form, e) {
     if (e.target !== form) return;
     setImportBusy(form, false);
@@ -573,7 +588,7 @@
 {{end}}
 {{define "settings/plugins"}}{{$pluginRows := .PluginRows}}
   <section id="plugins" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "Plugins"}}
+    {{template "webui/settings_section_header" dict "Title" "Plugins and themes"}}
     <div class="settings-sub">
       {{template "link/panel" .PluginPairing}}
     </div>
@@ -656,7 +671,7 @@
           <h4>Rare tag similarity pairs</h4>
           <div class="field">
             <label><input type="checkbox" name="tag_pairs" {{if $cfg.Relations.TagPairs}}checked{{end}}> Also queue pairs that share rare tags</label>
-            <p class="field-hint">Finds recolours and redraws that image similarity misses. Find new pairs takes longer.</p>
+            <p class="field-hint">For recolours and redraws. Find new pairs takes longer.</p>
           </div>
         </div>
       </div>
@@ -679,7 +694,7 @@
         <div class="settings-sub">
           <h4>Disk</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Missing images" "Desc" "Forget images whose file is gone from disk, with their tags and notes" "View" "/?q=missing:true" "URL" "/settings/maintenance/prune-missing" "Verb" "Remove" "Danger" true "Confirm" "Remove the images marked missing whose file is gone from disk?" "ConfirmDanger" "Their tags, sources and notes go too." "ConfirmOK" "Remove"}}
               {{template "maintenance_row" dict "Title" "Orphaned thumbnails" "Desc" "Remove thumbnail files with no matching image" "URL" "/settings/maintenance/prune-orphaned-thumbnails" "Verb" "Remove" "Confirm" "Remove every thumbnail file with no matching image?" "ConfirmOK" "Remove"}}
@@ -694,7 +709,7 @@
         <div class="settings-sub">
           <h4>Tags</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Tag counts" "Desc" "Fix the image counts shown next to tags" "URL" "/settings/maintenance/recalc-tags" "Verb" "Recalculate"}}
               {{template "maintenance_row" dict "Title" "Category conflicts" "Desc" "List tag names used in more than one category" "URL" "/settings/maintenance/tag-conflicts" "Verb" "List" "Mark" "report"}}
@@ -711,7 +726,7 @@
         <div class="settings-sub">
           <h4>Derived data</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
 {{template "slot/maintenance_rows" .}}
             </tbody>
@@ -724,7 +739,7 @@
         <div class="settings-sub">
           <h4>Database</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Vacuum database" "Desc" "Shrink the database file after deleting many images" "URL" "/settings/maintenance/vacuum-db" "Verb" "Vacuum" "Mark" "long job" "Confirm" "Compact the SQLite database now?" "ConfirmNote" "Edits and other jobs wait until it finishes." "ConfirmOK" "Vacuum"}}
 {{template "slot/maintenance_rows_database" .}}
@@ -796,7 +811,7 @@
 
   <dialog id="apply-dest-dialog">
     <p class="dlg-title">Apply the received-file destination to every image in the gallery{{template "webui/dialog_x"}}</p>
-    <p class="field-hint"><a href="#general" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in General]</a></p>
+    <p class="field-hint"><a href="#files" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in Files]</a></p>
     <div id="apply-dest-dialog-body"
          hx-get="/settings/maintenance/apply-destination"
          hx-trigger="preview"

@@ -69,7 +69,7 @@
 
 <dialog id="cat-cleanup-dialog">
   <p class="dlg-title">Clean up <strong id="cat-cleanup-name"></strong>{{template "webui/dialog_x"}}</p>
-  <table class="maintenance-table stack-table">
+  <table class="maintenance-table stack-table data-table">
     <tbody>
       <tr><td><strong>Tags</strong> <span class="field-hint" id="cat-cleanup-tags"></span></td>
           <td><button type="button" class="btn-sm btn-danger" data-cleanup="tags">Delete tags</button></td></tr>
@@ -180,103 +180,87 @@ function openCatRenameDialog(id, name) {
                  name, '/tags/categories/' + id + '/rename');
 }
 
+function categoryCounts(catId, show) {
+  return fetch('/tags/categories/' + catId + '/count').then(function(r) {
+    if (sessionLost(r)) return showLoginNotice();
+    if (r.ok) return r.json().then(show);
+    return r.text().then(function(t) { setFlashText(document.getElementById('cat-flash'), 'err', t); });
+  });
+}
+
 function openCatDeleteDialog(catId, catName) {
   document.getElementById('del-cat-name').textContent = catName;
   clearSlots('del-cat-flash');
 
-  fetch('/tags/categories/' + catId + '/count')
-    .then(function(r) {
-      if (sessionLost(r)) {
-        showLoginNotice();
-        return null;
+  categoryCounts(catId, function(data) {
+    var count = data.count || 0;
+    var aliases = data.aliases || 0;
+    var linked = data.linked_aliases || 0;
+    var info = document.getElementById('del-cat-tag-info');
+    var moveSection = document.getElementById('del-cat-move-section');
+    var deleteAllBtn = document.getElementById('del-cat-delete-all-btn');
+    var moveBtn = document.getElementById('del-cat-move-btn');
+
+    var targetSel = document.getElementById('del-cat-target');
+    Array.from(targetSel.options).forEach(function(opt) {
+      opt.disabled = opt.value == catId;
+      opt.hidden = opt.disabled;
+      if (opt.disabled && targetSel.value == catId) {
+        var first = Array.from(targetSel.options).find(function(o) { return !o.disabled; });
+        if (first) targetSel.value = first.value;
       }
-      if (!r.ok) {
-        r.text().then(function(t) { setFlashText(document.getElementById('cat-flash'), 'err', t); });
-        return null;
-      }
-      return r.json();
-    })
-    .then(function(data) {
-      if (!data) return;
-      var count = data.count || 0;
-      var aliases = data.aliases || 0;
-      var linked = data.linked_aliases || 0;
-      var info = document.getElementById('del-cat-tag-info');
-      var moveSection = document.getElementById('del-cat-move-section');
-      var deleteAllBtn = document.getElementById('del-cat-delete-all-btn');
-      var moveBtn = document.getElementById('del-cat-move-btn');
-
-      var targetSel = document.getElementById('del-cat-target');
-      Array.from(targetSel.options).forEach(function(opt) {
-        opt.disabled = opt.value == catId;
-        opt.hidden = opt.disabled;
-        if (opt.disabled && targetSel.value == catId) {
-          var first = Array.from(targetSel.options).find(function(o) { return !o.disabled; });
-          if (first) targetSel.value = first.value;
-        }
-      });
-
-      if (count === 0 && aliases === 0 && linked === 0) {
-        info.textContent = 'No tags in this category.';
-        moveSection.style.display = 'none';
-        deleteAllBtn.textContent = 'Delete category';
-        moveBtn.style.display = 'none';
-      } else {
-        var what = [count ? count + (count === 1 ? ' tag' : ' tags') : '', aliases ? aliases + (aliases === 1 ? ' alias' : ' aliases') : ''].filter(Boolean).join(', ');
-        info.textContent = what + ' will be affected.' +
-          (linked ? ' Deleting them also deletes ' + linked + (linked === 1 ? ' alias' : ' aliases') + ' in other categories that point at these tags.' : '');
-        moveSection.style.display = '';
-        deleteAllBtn.textContent = 'Delete all ' + what + ' & category';
-        moveBtn.style.display = '';
-      }
-
-      deleteAllBtn.onclick = function() {
-        doDeleteCategory(catId, 'delete_all', null);
-      };
-      moveBtn.onclick = function() {
-        var targetId = document.getElementById('del-cat-target').value;
-        doDeleteCategory(catId, 'move', targetId);
-      };
-
-      document.getElementById('delete-cat-dialog').showModal();
-    })
-    .catch(function() {
-      showConfirm('Delete category "' + catName + '"? Its tags move to general.', function() {
-        doDeleteCategory(catId, 'move', null);
-      }, '', 'Delete');
     });
+
+    if (count === 0 && aliases === 0 && linked === 0) {
+      info.textContent = 'No tags in this category.';
+      moveSection.style.display = 'none';
+      deleteAllBtn.textContent = 'Delete category';
+      moveBtn.style.display = 'none';
+    } else {
+      var what = [count ? count + (count === 1 ? ' tag' : ' tags') : '', aliases ? aliases + (aliases === 1 ? ' alias' : ' aliases') : ''].filter(Boolean).join(', ');
+      info.textContent = what + ' will be affected.' +
+        (linked ? ' Deleting them also deletes ' + linked + (linked === 1 ? ' alias' : ' aliases') + ' in other categories that point at these tags.' : '');
+      moveSection.style.display = '';
+      deleteAllBtn.textContent = 'Delete all ' + what + ' & category';
+      moveBtn.style.display = '';
+    }
+
+    deleteAllBtn.onclick = function() {
+      doDeleteCategory(catId, 'delete_all', null);
+    };
+    moveBtn.onclick = function() {
+      var targetId = document.getElementById('del-cat-target').value;
+      doDeleteCategory(catId, 'move', targetId);
+    };
+
+    document.getElementById('delete-cat-dialog').showModal();
+  }).catch(function() {
+    showConfirm('Delete category "' + catName + '"? Its tags move to general.', function() {
+      doDeleteCategory(catId, 'move', null);
+    }, '', 'Delete');
+  });
 }
 
 function countOf(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
 function openCatCleanupDialog(catId, catName) {
   clearSlots('cat-cleanup-flash');
-  fetch('/tags/categories/' + catId + '/count')
-    .then(function(r) {
-      if (sessionLost(r)) {
-        showLoginNotice();
-        return null;
-      }
-      return r.json();
-    })
-    .then(function(data) {
-      if (!data) return;
-      var dlg = document.getElementById('cat-cleanup-dialog');
-      dlg.dataset.id = catId;
-      dlg.dataset.name = catName;
-      document.getElementById('cat-cleanup-name').textContent = catName;
-      var lines = {
-        tags: [data.count, 'Delete the ' + countOf(data.count, 'tag', 'tags') + ' filed under ' + catName + ' with the aliases pointing at them, and take them off every image.'],
-        implications: [data.implications, 'Delete the ' + countOf(data.implications, 'implication', 'implications') + ' declared on ' + catName + ' tags. Tags they alone added come off the images.'],
-        aliases: [data.aliases, 'Delete the ' + countOf(data.aliases, 'alias', 'aliases') + ' filed under ' + catName + '.']
-      };
-      Object.keys(lines).forEach(function(kind) {
-        document.getElementById('cat-cleanup-' + kind).textContent = lines[kind][1];
-        dlg.querySelector('[data-cleanup="' + kind + '"]').disabled = !lines[kind][0];
-      });
-      dlg.showModal();
-    })
-    .catch(function() { setFlashText(document.getElementById('cat-flash'), 'err', 'Could not count the category.'); });
+  categoryCounts(catId, function(data) {
+    var dlg = document.getElementById('cat-cleanup-dialog');
+    dlg.dataset.id = catId;
+    dlg.dataset.name = catName;
+    document.getElementById('cat-cleanup-name').textContent = catName;
+    var lines = {
+      tags: [data.count, 'Delete the ' + countOf(data.count, 'tag', 'tags') + ' filed under ' + catName + ' with the aliases pointing at them, and take them off every image.'],
+      implications: [data.implications, 'Delete the ' + countOf(data.implications, 'implication', 'implications') + ' declared on ' + catName + ' tags. Tags they alone added come off the images.'],
+      aliases: [data.aliases, 'Delete the ' + countOf(data.aliases, 'alias', 'aliases') + ' filed under ' + catName + '.']
+    };
+    Object.keys(lines).forEach(function(kind) {
+      document.getElementById('cat-cleanup-' + kind).textContent = lines[kind][1];
+      dlg.querySelector('[data-cleanup="' + kind + '"]').disabled = !lines[kind][0];
+    });
+    dlg.showModal();
+  }).catch(function() { setFlashText(document.getElementById('cat-flash'), 'err', 'Could not count the category.'); });
 }
 
 document.getElementById('cat-cleanup-dialog').addEventListener('click', function(e) {

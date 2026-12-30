@@ -19,7 +19,6 @@ import (
 )
 
 type relationsCounts struct {
-	// Extra is the app's own, from RelationsView.Counts.
 	Extra           any
 	QueueOpen       int
 	QueueSkipped    int
@@ -163,7 +162,7 @@ func loadBrowseCardsByKind(cx *gallery.Gallery, kind, sort string, limit, offset
 			if err := rows.Scan(&id, &original, &createdAt); err != nil {
 				return BrowseCard{}, err
 			}
-			members, err := scanGroupMembers(cx, g.membersTable, id)
+			members, err := db.QueryIDs(cx.DB.Read, `SELECT image_id FROM `+g.membersTable+` WHERE group_id = ? ORDER BY image_id`, id)
 			return BrowseCard{Kind: kind, GroupID: id, Members: members, Original: original, CreatedAt: humanISOTime(createdAt)}, err
 		}, `SELECT `+g.cols+` FROM `+g.groupTable+` WHERE 1=1`+where+` `+g.sortClause(sort)+` LIMIT ? OFFSET ?`,
 			append(args, limit, offset)...)
@@ -192,7 +191,7 @@ func loadBrowseCardsByKind(cx *gallery.Gallery, kind, sort string, limit, offset
 		sortVersionCards(trees, sort)
 		cards = append(cards, sliceWindow(trees, offset, limit)...)
 		for i := range cards {
-			cards[i].Graph = layOutDerivatives(cards[i].Members, sourcesOf)
+			cards[i].Graph = layOutDerivatives(cards[i].Members, sourcesOf, nil)
 		}
 		walkedTotal = total
 	case "not_related":
@@ -276,17 +275,11 @@ func sliceWindow(cards []BrowseCard, offset, limit int) []BrowseCard {
 }
 
 func AnnotateBrowseCardIngestedAt(cx *gallery.Gallery, cards []BrowseCard) error {
-	if len(cards) == 0 {
-		return nil
-	}
 	idSet := map[int64]struct{}{}
 	for _, c := range cards {
 		for _, m := range c.Members {
 			idSet[m] = struct{}{}
 		}
-	}
-	if len(idSet) == 0 {
-		return nil
 	}
 	type dateRow struct {
 		id       int64
@@ -347,11 +340,8 @@ func sortedRootsDesc(rootSet map[int64]bool) []int64 {
 	return roots
 }
 
-func finalizeCards(cards []BrowseCard) ([]BrowseCard, int) {
-	sort.SliceStable(cards, func(i, j int) bool {
-		return cards[i].CreatedAt > cards[j].CreatedAt
-	})
-	return cards, len(cards)
+func newestFirst(cards []BrowseCard) {
+	slices.SortStableFunc(cards, func(a, b BrowseCard) int { return cmp.Compare(b.CreatedAt, a.CreatedAt) })
 }
 
 // A chain with any member above the ceiling is dropped whole, so a hidden
@@ -403,8 +393,8 @@ func loadVersionChainCards(cx *gallery.Gallery, ceiling *Ceiling) ([]BrowseCard,
 			CreatedAt: humanISOTime(latestTS),
 		})
 	}
-	cards, total := finalizeCards(cards)
-	return cards, total, nil
+	newestFirst(cards)
+	return cards, len(cards), nil
 }
 
 // One card per component, which has several roots when an image was made
@@ -428,9 +418,7 @@ func loadDerivativeTreeCards(cx *gallery.Gallery, ceiling *Ceiling) ([]BrowseCar
 		derivCreated[e.derivative] = max(derivCreated[e.derivative], e.createdAt)
 	}
 	for src := range derivativesOf {
-		sort.Slice(derivativesOf[src], func(i, j int) bool {
-			return derivativesOf[src][i] < derivativesOf[src][j]
-		})
+		slices.Sort(derivativesOf[src])
 	}
 	rootSet := map[int64]bool{}
 	for src := range derivativesOf {
@@ -463,8 +451,8 @@ func loadDerivativeTreeCards(cx *gallery.Gallery, ceiling *Ceiling) ([]BrowseCar
 			CreatedAt: humanISOTime(latestTS),
 		})
 	}
-	cards, total := finalizeCards(cards)
-	return cards, sourcesOf, total, nil
+	newestFirst(cards)
+	return cards, sourcesOf, len(cards), nil
 }
 
 // X coordinates are per-mille of the graph's width, not a length on
@@ -478,7 +466,6 @@ const (
 type derivNode struct {
 	ID      int64
 	Row     int
-	Col     int
 	Sources []int64
 }
 
@@ -495,7 +482,9 @@ type derivGraph struct {
 	BandH int
 }
 
-func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph {
+// A hidden member keeps its row, so what is made from it does not read as a
+// source, but has no cell and no wire.
+func layOutDerivatives(members []int64, sourcesOf map[int64][]int64, hidden map[int64]bool) *derivGraph {
 	if len(members) == 0 {
 		return nil
 	}
@@ -523,6 +512,7 @@ func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph
 		}
 	}
 
+	members = slices.DeleteFunc(slices.Clone(members), func(id int64) bool { return hidden[id] })
 	byRow := map[int][]int64{}
 	depth := 0
 	for _, id := range members {
@@ -545,7 +535,7 @@ func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph
 		g.Rows[r] = make([]derivNode, len(ids))
 		for c, id := range ids {
 			col[id] = c
-			g.Rows[r][c] = derivNode{ID: id, Row: r, Col: c, Sources: sourcesOf[id]}
+			g.Rows[r][c] = derivNode{ID: id, Row: r, Sources: sourcesOf[id]}
 		}
 		widest = max(widest, len(ids))
 	}
@@ -560,7 +550,7 @@ func layOutDerivatives(members []int64, sourcesOf map[int64][]int64) *derivGraph
 	for _, id := range members {
 		for _, src := range sourcesOf[id] {
 			from, to := row[src], row[id]
-			if to <= from {
+			if to <= from || hidden[src] {
 				continue
 			}
 			x1, x2, span := centreX(src), centreX(id), to-from
@@ -609,10 +599,6 @@ func componentOf(start int64, derivativesOf, sourcesOf map[int64][]int64) (membe
 	slices.Sort(members)
 	slices.Sort(roots)
 	return members, roots
-}
-
-func scanGroupMembers(cx *gallery.Gallery, table string, groupID int64) ([]int64, error) {
-	return db.QueryIDs(cx.DB.Read, `SELECT image_id FROM `+table+` WHERE group_id = ? ORDER BY image_id`, groupID)
 }
 
 // The first entry is each kind's default.

@@ -19,7 +19,7 @@ import (
 // that change: on a library that already follows, it would read them all.
 const applyDestinationScan = 1000
 
-const noDestination = `Set "Where received files go" in General first.`
+const noDestination = `Set "Where received files go" in Files first.`
 
 // The watcher's naming whether or not it applies it to found files.
 func (s *Library[C]) applyDestination() (n files.Naming, folder, name string) {

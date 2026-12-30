@@ -16,7 +16,6 @@ import (
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/plugins"
-	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/apitoken"
@@ -72,11 +71,11 @@ func addFakePlugin(t *testing.T, srv *Server, name, slots string) *fakePlugin {
 	if _, r := plugins.Host().ParseJSON([]byte(manifest)); r.Err() != nil {
 		t.Fatal(r.Err())
 	}
-	srv.cfgMu.Lock()
-	defer srv.cfgMu.Unlock()
-	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
-	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, apitoken.Token{ID: "id-" + name, Name: name, Paired: name,
-		Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name), Scopes: config.AllScopes})
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: name, Contract: 2, Manifest: manifest, PeerToken: "peer-" + name})
+		c.Auth.Tokens = append(c.Auth.Tokens, apitoken.Token{ID: "id-" + name, Name: name, Paired: name,
+			Class: apitoken.ClassPluginPaired, PeerURL: f.URL, TokenHash: apitoken.Hash(name), Scopes: config.AllScopes})
+	})
 	return f
 }
 
@@ -87,15 +86,8 @@ func relayButton(id, slot, path string) string {
 func TestARelayCarriesTheScopeOfItsSlot(t *testing.T) {
 	srv := newTestServer(t)
 	a, b := seedImage(t, srv, "a.png", 8, 8), seedImage(t, srv, "b.png", 9, 9)
-	cat, _, _ := tags.CategoryIDByName(srv.Db(), "character")
-	made, err := srv.TagSvc().GetOrCreateTag("hakurei_reimu", cat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tag := made.ID
-	if err := collections.AddCollectionMembership(srv.Db(), a, "my set", nil); err != nil {
-		t.Fatal(err)
-	}
+	tag := mustTag(t, srv.TagSvc(), "hakurei_reimu", categoryIDByName(t, srv, "character")).ID
+	mustAddCollection(t, srv.Db(), a, "my set", nil)
 	list, err := collections.ListCollections(srv.Db(), "", "", 1, 0, item.RankCeiling{})
 	if err != nil || len(list) != 1 {
 		t.Fatalf("collections = %+v, %v", list, err)
@@ -275,7 +267,7 @@ func TestASortOptionNamesItsPluginOnlyWhenTheLabelDoesNot(t *testing.T) {
 	srv := newTestServer(t)
 	addFakePlugin(t, srv, "quality", `{"id":"by-score","slot":"sort","label":"Quality","key":"score"}`)
 	addFakePlugin(t, srv, "speed", `{"id":"by-time","slot":"sort","label":"Time taken","key":"time"}`)
-	body := do(srv, "GET", "/?sort=data:gone.score").Body.String()
+	body := do(srv, "GET", "/?q=sort:data:gone.score").Body.String()
 	for _, want := range []string{
 		`<optgroup label="plugins">`, `<option value="data:quality.score">Quality</option>`,
 		`<option value="data:speed.time">Time taken (speed)</option>`, `<option value="data:gone.score" selected>score (gone)</option>`,
@@ -309,7 +301,9 @@ func TestAFooterStatusKeepsItsPluginsNameApartFromItsText(t *testing.T) {
 
 func TestThePageOfAPluginThatIsOffSaysSo(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Plugins = append(srv.cfg.Plugins, plugins.PluginConfig{Name: "quality", Contract: 2, Manifest: `{"contract":2}`})
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = append(c.Plugins, plugins.PluginConfig{Name: "quality", Contract: 2, Manifest: `{"contract":2}`})
+	})
 	w := do(srv, "GET", "/plugins/quality/look")
 	if w.Code != http.StatusServiceUnavailable || strings.TrimSpace(w.Body.String()) != "plugin quality is not available" {
 		t.Errorf("page = %d %q", w.Code, w.Body.String())

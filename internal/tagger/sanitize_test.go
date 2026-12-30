@@ -23,9 +23,9 @@ func TestSanitizeLabel_PreservesColon(t *testing.T) {
 }
 
 func TestSanitizeLabel_PlaceholderForAllPunct(t *testing.T) {
-	got, ok := sanitizeLabel(":::", 7)
+	got, ok := sanitizeLabel("---", 7)
 	if got != "_unsupported_7" || ok {
-		t.Errorf("sanitizeLabel(%q, 7) = (%q, %v), want (_unsupported_7, false)", ":::", got, ok)
+		t.Errorf("sanitizeLabel(%q, 7) = (%q, %v), want (_unsupported_7, false)", "---", got, ok)
 	}
 }
 
@@ -70,7 +70,7 @@ func TestSanitizeLabel_Unicode(t *testing.T) {
 }
 
 func TestSanitizeLabel_AllowsEmoticonLabels(t *testing.T) {
-	cases := []string{"??", ">_<", "^_^", "<3", "=3", "=w=", "nani?"}
+	cases := []string{"??", ">_<", "^_^", "<3", "=3", "=w=", "nani?", "@_@", "+_+", "...", "!"}
 	for _, in := range cases {
 		got, ok := sanitizeLabel(in, 0)
 		if got != in || !ok {

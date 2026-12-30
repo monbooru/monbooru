@@ -22,8 +22,6 @@ import (
 	"github.com/monbooru/monwire/worker"
 )
 
-// monbooruHost is monbooru's part of the plugin pages: monloader and the
-// workers beside the plugins, the registry's list, the models a plugin runs.
 func (s *Server) monbooruHost() *web.PluginHost[config.Config] {
 	return &web.PluginHost[config.Config]{
 		Kinds: []web.PeerKind[config.Config]{{
@@ -68,7 +66,7 @@ func (s *Server) monbooruHost() *web.PluginHost[config.Config] {
 		},
 		Redrawn:  s.renderScheduleOOB,
 		CORS:     s.pairCORS,
-		PairHint: "Approves monloader, which can then install from the registry, and workers automatically.",
+		PairHint: "Approves monloader and workers automatically.",
 		Version:  Version,
 	}
 }
@@ -89,11 +87,10 @@ func (s *Server) inferWorkers(e plugins.Effective, models []string, row *web.Con
 
 func (s *Server) monloaderRow() web.PluginRowView {
 	ml := s.ml.Status()
-	s.cfgMu.RLock()
-	apiURL, webURL := s.cfg.Monloader.APIURL, s.cfg.Server.MonloaderURL
-	apiPinned, webPinned := s.cfg.EnvPinned("monloader.api_url"), s.cfg.EnvPinned("server.monloader_url")
-	paused, allow := s.cfg.Monloader.Paused, !s.cfg.Monloader.InstallsOff
-	s.cfgMu.RUnlock()
+	cfg := s.Conf.Current()
+	apiURL, webURL := cfg.Monloader.APIURL, cfg.Server.MonloaderURL
+	apiPinned, webPinned := cfg.EnvPinned("monloader.api_url"), cfg.EnvPinned("server.monloader_url")
+	paused, allow := cfg.Monloader.Paused, !cfg.Monloader.InstallsOff
 	name, scopes := s.PairedTokenInfo(monloader.App)
 	paired, offered := s.PairedWith(monloader.App), !allow || s.monloaderHasRegistry()
 	summary := append([]string{"addresses"}, web.PeerSummary(scopes, 0)...)
@@ -184,9 +181,8 @@ func asleepText(models []heldModel) string {
 	return strings.Join(out, ", ")
 }
 
-// tileWait bounds the wait for a worker to leave the models of upscales the
-// removal ended: it finishes the tile it runs, which a slow CPU takes a minute
-// for.
+// An upscale the removal ended still finishes the tile it runs, up to a
+// minute on a slow CPU, and its worker refuses the delete until then.
 var tileWait = time.Minute
 
 func inUse(err error) bool {

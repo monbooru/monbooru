@@ -359,3 +359,41 @@ func mustDigests(t *testing.T, path string) (sha, sum string) {
 	}
 	return sha, sum
 }
+
+func TestApplyReplacedFile_DropsTheOldThumbnailWhenTheNewFileDoesNotDecode(t *testing.T) {
+	database, env, galleryDir := setupSyncTest(t)
+	orig := createTestPNGFileSize(t, galleryDir, "orig.png", 40, 40)
+	rec, _ := mustIngest(t, database, galleryDir, env.thumbnailsPath, orig, "")
+	thumb, hover := ThumbnailPath(env.thumbnailsPath, rec.ID), hoverPath(env.thumbnailsPath, rec.ID)
+	mustStat(t, thumb)
+	mustWriteFile(t, hover, []byte("RIFF"), 0o644)
+
+	staged := createTestPNGFileSize(t, t.TempDir(), "new.png", 60, 60)
+	b := mustReadFile(t, staged)
+	mustWriteFile(t, staged, b[:len(b)/2], 0o644)
+	sha, sum := mustDigests(t, staged)
+	h := boundHandle(database, files.NewBoundary(galleryDir, nil, nil), env.thumbnailsPath)
+	if _, err := files.ApplyReplacedFile(h, rec.ID, staged, sha, sum, "png"); err != nil {
+		t.Fatalf("ApplyReplacedFile: %v", err)
+	}
+
+	for _, path := range []string{thumb, hover} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s is still there (err = %v), want it gone with the old bytes", filepath.Base(path), err)
+		}
+	}
+	if _, err := RecomputeAndStorePhash(t.Context(), database, rec.ID, env.thumbnailsPath); err == nil {
+		t.Error("the backfill hashed a picture the row no longer holds")
+	}
+}
+
+func TestRebuild_KeepsTheThumbnailWhenTheFileCannotBeRead(t *testing.T) {
+	thumbs := t.TempDir()
+	if err := generate(createTestPNGFileSize(t, t.TempDir(), "a.png", 40, 40), thumbs, 1, "png"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Rebuild(filepath.Join(t.TempDir(), "gone.png"), thumbs, 1, "png"); err == nil {
+		t.Fatal("Rebuild read a file that is not there")
+	}
+	mustStat(t, ThumbnailPath(thumbs, 1))
+}

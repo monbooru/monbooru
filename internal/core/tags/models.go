@@ -46,7 +46,6 @@ type TagCategory struct {
 }
 
 type ImageTag struct {
-	ImageID          int64
 	TagID            int64
 	TagName          string
 	Category         string
@@ -58,7 +57,6 @@ type ImageTag struct {
 	Confidence       *float64
 	TaggerName       string // the auto-tagger or source that applied it; "" for a tag added by hand
 	Stale            bool   // the attributed source's latest fetch no longer carried this tag
-	CreatedAt        time.Time
 }
 
 // Adding ParentID to an image also adds ImpliedID as an implied row.
@@ -71,7 +69,6 @@ type Implication struct {
 	ImpliedName          string
 	ImpliedCategoryName  string
 	ImpliedCategoryColor string
-	CreatedAt            time.Time
 	Origin               string // creation provenance label; "" when not recorded
 	Stale                bool   // the source's latest refresh no longer carried the edge
 }

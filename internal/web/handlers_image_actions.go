@@ -18,10 +18,6 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-const (
-	maxAnnotationBodyLen = picture.MaxAnnotationBodyLen
-)
-
 func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
@@ -131,7 +127,7 @@ func (s *Server) lookupImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var md5 string
-	if backend != "ptr" {
+	if backend != loader.LookupPTR {
 		var err error
 		if md5, err = monloader.LookupMD5(r.Context(), cx, id, storedMD5); err != nil {
 			shell.ExternalErr(w, r, "cannot hash the file: "+err.Error(), http.StatusInternalServerError)
@@ -140,9 +136,9 @@ func (s *Server) lookupImage(w http.ResponseWriter, r *http.Request) {
 	}
 	hashes := "md5 " + md5 + ", sha256 " + sha
 	switch backend {
-	case "ptr":
+	case loader.LookupPTR:
 		hashes = "sha256 " + sha
-	case "booru":
+	case loader.LookupBooru:
 		hashes = "md5 " + md5
 	}
 	s.ml.Fetches.RecordLookup(galleryName, id, hashes)
@@ -270,8 +266,8 @@ func (s *Server) setAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := strings.TrimSpace(r.FormValue("body"))
-	if utf8.RuneCountInString(body) > maxAnnotationBodyLen {
-		shell.ExternalErr(w, r, fmt.Sprintf("annotation too long (max %d chars)", maxAnnotationBodyLen), http.StatusBadRequest)
+	if utf8.RuneCountInString(body) > picture.MaxAnnotationBodyLen {
+		shell.ExternalErr(w, r, fmt.Sprintf("annotation too long (max %d chars)", picture.MaxAnnotationBodyLen), http.StatusBadRequest)
 		return
 	}
 	done := "Annotation added."

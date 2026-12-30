@@ -1,5 +1,5 @@
 {{define "tag_ptr_new_line"}}<span class="ptr-contrib-plus">++</span> <span class="ptr-count" title="{{.NewTip}}">{{.NewCount}}</span> of this tag's relations {{if eq .NewCount 1}}is{{else}}are{{end}} new to the Public Tag Repository.{{end}}
-{{define "tag_ptr_petition_line"}}<span class="ptr-contrib-minus">--</span> the Public Tag Repository holds <span class="ptr-count" title="{{.PetitionTip}}">{{.PetitionCount}}</span> relation{{if gt .PetitionCount 1}}s{{end}} for this tag not declared here.{{end}}
+{{define "tag_ptr_held_line"}}<span class="ptr-contrib-minus">--</span> the Public Tag Repository holds <span class="ptr-count" title="{{.HeldTip}}">{{.HeldCount}}</span> relation{{if gt .HeldCount 1}}s{{end}} for this tag not declared here.{{end}}
 {{define "partials/tag_ptr_contrib_panel.html"}}
 <div class="ptr-contrib-card peer-accent">
   <div class="ptr-contrib-head">
@@ -13,24 +13,26 @@
   {{if .Unknown}}<p class="ptr-contrib-unknown">the Public Tag Repository does not know this tag.</p>
   {{else if .IdealElsewhere}}<p class="ptr-contrib-unknown">the Public Tag Repository files this tag under <span class="ptr-known-as">{{.IdealElsewhere}}</span>, a separate tag here; Alias to... merges them.</p>
   {{else if .KnownAs}}<p class="field-hint">known to the Public Tag Repository as <span class="ptr-known-as">{{.KnownAs}}</span>, an alias here.</p>
-  {{else if .Empty}}<p class="field-hint">the Public Tag Repository holds no relations for this spelling.</p>{{end}}
+  {{else if .Empty}}<p class="field-hint">the PTR has no relations for this name.</p>{{end}}
   {{template "ptr_contrib_failed" (dict "FailedUploads" .FailedUploads "Monloader" .Monloader)}}
   <div class="ptr-contrib-row">
     <div class="ptr-contrib-lines">
-      {{if and (gt .NewCount 0) (gt .PetitionCount 0)}}
+      {{if and (gt .NewCount 0) (gt .HeldCount 0)}}
       <ul>
         <li>{{template "tag_ptr_new_line" .}}</li>
-        <li>{{template "tag_ptr_petition_line" .}}</li>
+        <li>{{template "tag_ptr_held_line" .}}</li>
       </ul>
       {{else if gt .NewCount 0}}<p>{{template "tag_ptr_new_line" .}}</p>
-      {{else if gt .PetitionCount 0}}<p>{{template "tag_ptr_petition_line" .}}</p>
-      {{else if .Pullable}}<p class="field-hint">the Public Tag Repository has aliases or implications for this tag to pull.</p>
+      {{else if gt .HeldCount 0}}<p>{{template "tag_ptr_held_line" .}}</p>
       {{else}}<p class="field-hint">nothing new to contribute for this tag.</p>{{end}}
     </div>
     <div class="ptr-contrib-actions">
-      {{if .Pullable}}
+      {{if .CanPull}}
       <button type="button" class="btn-ptr-pull peer-accent"
-              {{if .PTRReady}}onclick="pullTagPTR('Pull aliases and implications', 'Pull the PTR aliases and implications for this tag{{if .KnownAs}} (known there as {{.KnownAs}}){{end}}?')"
+              {{if .PTRReady}}hx-get="/tags/{{.TagID}}/ptr-pull-dialog"
+              hx-target="#ptr-contrib-dialog-host" hx-swap="innerHTML"
+              hx-on::before-request="ptrContribOpen()"
+              hx-on::after-request="ptrContribOpened()"
               {{else}}disabled title="the Public Tag Repository is still syncing"{{end}}>Pull aliases and implications</button>
       {{end}}
       {{template "ptr_contrib_button" (dict "DialogURL" (printf "/tags/%d/ptr-contrib-dialog" .TagID) "CanContribute" .CanContribute "NewCount" .NewCount "PetitionCount" .PetitionCount "ContribHint" .ContribHint)}}

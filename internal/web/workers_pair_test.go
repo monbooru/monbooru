@@ -43,7 +43,7 @@ func TestTwoWorkersPairUnderTheirNames(t *testing.T) {
 			t.Fatalf("%s: claim = %v", name, out)
 		}
 	}
-	cfg := srv.cfgSnapshot()
+	cfg := srv.Conf.Current()
 	if len(cfg.Workers) != 2 {
 		t.Fatalf("workers = %+v, want one block each", cfg.Workers)
 	}
@@ -82,7 +82,7 @@ func TestAWorkersTokenOpensNoRouteButItsOwnRemoval(t *testing.T) {
 	rr = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, req)
 	mustCode(t, rr, http.StatusOK)
-	if cfg := srv.cfgSnapshot(); len(cfg.Workers) != 0 || cfg.Auth.Tokens.Paired(peer.WorkerKey("gpu-box")) != nil {
+	if cfg := srv.Conf.Current(); len(cfg.Workers) != 0 || cfg.Auth.Tokens.Paired(peer.WorkerKey("gpu-box")) != nil {
 		t.Errorf("after its removal: workers %+v", cfg.Workers)
 	}
 }
@@ -154,7 +154,7 @@ func TestAWorkerThatMovedIsCalledWhereItSaysAtItsCheck(t *testing.T) {
 	mustCode(t, pairApprove(srv, id), http.StatusOK)
 	_, out := pairStatus(t, srv, id)
 	mustCode(t, checkPairing(srv, out["token"], `{"app":"monworker","label":"gpu-box","url":"http://localhost:61234"}`), http.StatusOK)
-	cfg := srv.cfgSnapshot()
+	cfg := srv.Conf.Current()
 	if len(cfg.Workers) != 1 || cfg.Workers[0].URL != "http://127.0.0.1:61234" {
 		t.Errorf("workers = %+v, want gpu-box at its new port", cfg.Workers)
 	}
@@ -184,7 +184,7 @@ func TestAnOfferUnderTheNameOfAWorkerAddedByAddressIsRefused(t *testing.T) {
 	if n := len(srv.Answer.Pairs.ListPending()); n != 0 {
 		t.Errorf("pending = %d, want the offer refused", n)
 	}
-	if ws := srv.cfgSnapshot().Workers; len(ws) != 1 || ws[0] != rented {
+	if ws := srv.Conf.Current().Workers; len(ws) != 1 || ws[0] != rented {
 		t.Errorf("workers = %+v, want the one added by address kept", ws)
 	}
 }
@@ -215,7 +215,7 @@ func TestAnOfferThatCameBeforeAWorkerWasAddedByAddressDoesNotReplaceIt(t *testin
 	if code, _ := pairStatus(t, srv, approved); code != http.StatusNotFound {
 		t.Errorf("a second poll = %d, want the request gone", code)
 	}
-	cfg := srv.cfgSnapshot()
+	cfg := srv.Conf.Current()
 	if w := peer.FindWorker(cfg, "rented"); w == nil || *w != rented {
 		t.Errorf("rented = %+v, want the one added by address kept", w)
 	}
@@ -243,7 +243,7 @@ func TestARePairKeepsOnDemandAndTheGatewayToken(t *testing.T) {
 	if _, out := pairStatus(t, srv, id); len(out["token"]) != 32 {
 		t.Fatalf("re-pair claim = %v", out)
 	}
-	ws := srv.cfgSnapshot().Workers
+	ws := srv.Conf.Current().Workers
 	if len(ws) != 1 || !ws[0].OnDemand || ws[0].GatewayToken != "gw-key" || ws[0].Paused {
 		t.Errorf("workers = %+v, want gpu-box on demand behind its gateway, no longer paused", ws)
 	}
@@ -275,14 +275,14 @@ func TestRemovingAWorkerTellsItOnlyOnceTheSaveWorked(t *testing.T) {
 	if told.Load() {
 		t.Error("the worker was told to unpair although the save failed")
 	}
-	if len(srv.cfgSnapshot().Workers) != 1 {
-		t.Errorf("workers = %+v, want gpu-box kept", srv.cfgSnapshot().Workers)
+	if len(srv.Conf.Current().Workers) != 1 {
+		t.Errorf("workers = %+v, want gpu-box kept", srv.Conf.Current().Workers)
 	}
 
 	srv.Conf.Persist(configPath, "")
 	postHTMXForm(t, srv, "/settings/workers/gpu-box/remove", url.Values{})
-	if !told.Load() || len(srv.cfgSnapshot().Workers) != 0 {
-		t.Errorf("once saved: told = %v, workers = %+v", told.Load(), srv.cfgSnapshot().Workers)
+	if !told.Load() || len(srv.Conf.Current().Workers) != 0 {
+		t.Errorf("once saved: told = %v, workers = %+v", told.Load(), srv.Conf.Current().Workers)
 	}
 }
 
@@ -302,7 +302,7 @@ func TestRevokingAWorkersTokenRowTellsTheWorker(t *testing.T) {
 	id := workerOffer(t, srv, p, "gpu-box")
 	mustCode(t, pairApprove(srv, id), http.StatusOK)
 	pairStatus(t, srv, id)
-	tok := srv.cfgSnapshot().Auth.Tokens.Paired(peer.WorkerKey("gpu-box"))
+	tok := srv.Conf.Current().Auth.Tokens.Paired(peer.WorkerKey("gpu-box"))
 	if tok == nil {
 		t.Fatal("no worker token")
 	}
@@ -310,7 +310,7 @@ func TestRevokingAWorkersTokenRowTellsTheWorker(t *testing.T) {
 	if !told.Load() {
 		t.Error("the worker was not told its pairing ended")
 	}
-	if n := len(srv.cfgSnapshot().Workers); n != 0 {
+	if n := len(srv.Conf.Current().Workers); n != 0 {
 		t.Errorf("workers = %d, want gpu-box gone", n)
 	}
 	wantIn(t, body, "Token revoked, gpu-box pairing removed.")
@@ -319,7 +319,7 @@ func TestRevokingAWorkersTokenRowTellsTheWorker(t *testing.T) {
 func TestRemovingANameNotListedTouchesNoFile(t *testing.T) {
 	p := healthPeer(t)
 	srv := newTestServer(t)
-	data := srv.cfgSnapshot().Paths.DataPath
+	data := srv.Conf.Current().Paths.DataPath
 	victim := filepath.Join(data, "victim.json")
 	mustWriteFile(t, victim, []byte("{}"), 0o644)
 	mustCode(t, postHTMXForm(t, srv, "/settings/workers/..%2fvictim/remove", url.Values{}), http.StatusOK)
@@ -334,7 +334,7 @@ func TestRemovingANameNotListedTouchesNoFile(t *testing.T) {
 	mustMkdirAll(t, filepath.Dir(saved), 0o755)
 	mustWriteFile(t, saved, []byte("{}"), 0o644)
 	mustCode(t, postHTMXForm(t, srv, "/settings/workers/gpu-box/remove", url.Values{}), http.StatusOK)
-	cfg := srv.cfgSnapshot()
+	cfg := srv.Conf.Current()
 	if len(cfg.Workers) != 0 || cfg.Auth.Tokens.Paired(peer.WorkerKey("gpu-box")) != nil {
 		t.Errorf("workers = %+v, want gpu-box and its token gone", cfg.Workers)
 	}
@@ -349,9 +349,9 @@ func TestACheckWithAnAddressWithNoHostKeepsTheWorkersAddress(t *testing.T) {
 	id := workerOffer(t, srv, p, "gpu-box")
 	mustCode(t, pairApprove(srv, id), http.StatusOK)
 	_, out := pairStatus(t, srv, id)
-	was := srv.cfgSnapshot().Workers[0].URL
+	was := srv.Conf.Current().Workers[0].URL
 	mustCode(t, checkPairing(srv, out["token"], `{"url":"8457"}`), http.StatusOK)
-	if got := srv.cfgSnapshot().Workers[0].URL; got != was {
+	if got := srv.Conf.Current().Workers[0].URL; got != was {
 		t.Errorf("url = %q, want %q kept", got, was)
 	}
 }

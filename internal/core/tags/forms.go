@@ -151,7 +151,8 @@ func (s *Service) TagNameExists(catID int64, name string) (bool, error) {
 
 // WouldAddImplication reports whether declaring tagID implies form, or
 // form implies tagID when implied is false, would add an edge: a spelling
-// nothing holds yet always would, an alias never does.
+// nothing holds yet always would, an alias, a rejected tag and an edge
+// that closes a loop never do.
 func (s *Service) WouldAddImplication(tagID int64, form string, implied bool) bool {
 	catID, bare, ok := s.ParseForm(form)
 	if !ok {
@@ -162,14 +163,14 @@ func (s *Service) WouldAddImplication(tagID int64, form string, implied bool) bo
 		return false
 	}
 	var id int64
-	var isAlias int
+	var isAlias, rejected int
 	err = s.db.Read.QueryRow(
-		`SELECT id, is_alias FROM tags WHERE name = ? AND category_id = ?`, norm, catID,
-	).Scan(&id, &isAlias)
+		`SELECT id, is_alias, rejected FROM tags WHERE name = ? AND category_id = ?`, norm, catID,
+	).Scan(&id, &isAlias, &rejected)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true
 	}
-	if err != nil || isAlias == 1 {
+	if err != nil || isAlias == 1 || rejected == 1 {
 		return false
 	}
 	parent, child := tagID, id
@@ -180,11 +181,16 @@ func (s *Service) WouldAddImplication(tagID int64, form string, implied bool) bo
 	err = s.db.Read.QueryRow(
 		`SELECT COUNT(*) FROM tag_implications WHERE parent_tag_id = ? AND implied_tag_id = ?`, parent, child,
 	).Scan(&n)
-	return err == nil && n == 0
+	if err != nil || n > 0 {
+		return false
+	}
+	closure, err := s.ImplicationClosure(child)
+	return err == nil && !slices.Contains(closure, parent)
 }
 
 type FormRow struct {
 	IsAlias       bool
+	Rejected      bool
 	CanonicalID   int64
 	CanonicalName string
 	Usage         int
@@ -194,16 +200,17 @@ func (s *Service) FormRow(form string) (FormRow, bool) {
 	catID, bare, _ := s.ParseForm(form)
 	norm, _ := ValidateTagName(bare)
 	var row FormRow
-	var alias int
+	var alias, rejected int
 	var canon sql.NullInt64
 	var canonName sql.NullString
 	if err := s.db.Read.QueryRow(
-		`SELECT t.is_alias, t.canonical_tag_id, c.name, t.usage_count
+		`SELECT t.is_alias, t.rejected, t.canonical_tag_id, c.name, t.usage_count
 		 FROM tags t LEFT JOIN tags c ON c.id = t.canonical_tag_id
 		 WHERE t.name = ? AND t.category_id = ?`, norm, catID,
-	).Scan(&alias, &canon, &canonName, &row.Usage); err != nil {
+	).Scan(&alias, &rejected, &canon, &canonName, &row.Usage); err != nil {
 		return FormRow{}, false
 	}
+	row.Rejected = rejected == 1
 	row.IsAlias, row.CanonicalID, row.CanonicalName = alias == 1, canon.Int64, canonName.String
 	return row, true
 }
@@ -249,7 +256,7 @@ func (s *Service) AliasForms(tagIDs []int64) (byTag map[string][]string, byAlias
 			canonical := tagname.Form(a.CanonicalCategoryName, a.CanonicalName)
 			byTag[canonical] = append(byTag[canonical], form)
 			byAlias[form] = canonical
-			byAlias[LegacyFold(form)] = canonical
+			byAlias[tagname.LegacyFold(form)] = canonical
 		}
 	}
 	return byTag, byAlias, nil

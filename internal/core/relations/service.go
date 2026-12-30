@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
@@ -75,16 +74,22 @@ type Service struct {
 	Db       *db.DB
 	tags     *tags.Service
 	onChange func()
-
-	undoMu sync.Mutex
-	undo   *undoSnapshot
+	undo     *lastUndo
+	deciding *undoSnapshot
 }
 
 // onChange runs after every write the service commits itself to a table
 // a cache reads; a write into a caller's transaction leaves it to that
 // caller.
 func New(database *db.DB, tagSvc *tags.Service, onChange func()) *Service {
-	return &Service{Db: database, tags: tagSvc, onChange: onChange}
+	return &Service{Db: database, tags: tagSvc, onChange: onChange, undo: &lastUndo{}}
+}
+
+// On is the service over another view of the same library.
+func (s *Service) On(database *db.DB, tagSvc *tags.Service) *Service {
+	v := *s
+	v.Db, v.tags = database, tagSvc
+	return &v
 }
 
 func NowISO() string { return time.Now().UTC().Format(time.RFC3339) }
@@ -95,11 +100,28 @@ func CanonicalPair(a, b int64) (int64, int64) {
 }
 
 func (s *Service) InWriteTx(work func(*sql.Tx) error) error {
-	if err := db.InWriteTx(s.Db.Write, work); err != nil {
+	if err := s.quietTx(work); err != nil {
 		return err
 	}
-	s.changed()
+	if s.onChange != nil {
+		s.onChange()
+	}
 	return nil
+}
+
+func (s *Service) quietTx(work func(*sql.Tx) error) error {
+	return db.InWriteTx(s.Db.Write, func(tx *sql.Tx) error {
+		if s.deciding != nil {
+			if err := captureUndoTx(tx, s.deciding); err != nil {
+				return err
+			}
+		}
+		if err := work(tx); err != nil {
+			return err
+		}
+		s.undo.set(s.deciding)
+		return nil
+	})
 }
 
 func (s *Service) pairTx(a, b int64, work func(*sql.Tx) error) error {
@@ -114,19 +136,12 @@ func eitherWay(colA, colB string) string {
 	return `(` + colA + ` = ? AND ` + colB + ` = ?) OR (` + colA + ` = ? AND ` + colB + ` = ?)`
 }
 
-func (s *Service) changed() {
-	s.clearUndo()
-	if s.onChange != nil {
-		s.onChange()
-	}
-}
-
 // exec commits one statement and signals the change.
-func (s *Service) exec(query string, args ...any) (sql.Result, error) {
-	res, err := s.Db.Write.Exec(query, args...)
-	if err == nil {
-		s.changed()
-	}
+func (s *Service) exec(query string, args ...any) (res sql.Result, err error) {
+	err = s.InWriteTx(func(tx *sql.Tx) error {
+		res, err = tx.Exec(query, args...)
+		return err
+	})
 	return res, err
 }
 
@@ -492,7 +507,8 @@ func (s *Service) MergeDupGroups(groupIDs []int64, keepOriginalFrom int64) error
 }
 
 func (s *Service) mergeGroups(membersTbl, label string, groupIDs []int64, merge func(*sql.Tx, []int64) error) error {
-	groupIDs = dedupAndSortInt64(groupIDs)
+	slices.Sort(groupIDs)
+	groupIDs = slices.Compact(groupIDs)
 	if len(groupIDs) <= 1 {
 		return nil
 	}
@@ -505,14 +521,6 @@ func (s *Service) mergeGroups(membersTbl, label string, groupIDs []int64, merge 
 		}
 		return pruneQueueInGroupTx(tx, membersTbl, groupIDs[0])
 	})
-}
-
-func dedupAndSortInt64(ids []int64) []int64 {
-	if len(ids) == 0 {
-		return nil
-	}
-	slices.Sort(ids)
-	return slices.Compact(ids)
 }
 
 // groupIDs must be deduplicated and ascending; the first survives.
@@ -846,7 +854,6 @@ func (s *Service) OnImagesDeleteTx(tx *sql.Tx, imageIDs []int64) error {
 	if len(imageIDs) == 0 {
 		return nil
 	}
-	// An undo could name an image that is going away, so it goes first.
 	s.clearUndo()
 	for _, cfg := range []groupMerge{dupGroupMerge, altGroupMerge} {
 		if err := groupsOnBatchDeleteTx(tx, cfg.membersTbl, cfg.groupTbl, imageIDs, cfg.promoteOriginal); err != nil {

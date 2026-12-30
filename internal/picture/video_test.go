@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/binary"
 	"fmt"
 	"image"
@@ -297,7 +298,7 @@ func TestRenderStill_TruncatedJPEGXLReturnsAtOnce(t *testing.T) {
 	mustWriteFile(t, src, whole[:len(whole)/2], 0o644)
 	start := time.Now()
 
-	_ = renderStill(src, filepath.Join(dir, "out.jpg"), thumbMaxDim)
+	_ = renderStill(t.Context(), src, filepath.Join(dir, "out.jpg"), thumbMaxDim)
 	if took := time.Since(start); took > 10*time.Second {
 		t.Errorf("rendering took %v", took)
 	}
@@ -317,7 +318,7 @@ func TestRenderStill_TransparentJPEGXLTurnsBlack(t *testing.T) {
 	}
 	for _, maxDim := range []int{0, thumbMaxDim} {
 		dst := filepath.Join(dir, fmt.Sprintf("%d.jpg", maxDim))
-		if err := renderStill(src, dst, maxDim); err != nil {
+		if err := renderStill(t.Context(), src, dst, maxDim); err != nil {
 			t.Fatalf("renderStill(%d): %v", maxDim, err)
 		}
 		img, err := DecodeImageWithCap(bytes.NewReader(mustReadFile(t, dst)))
@@ -330,12 +331,39 @@ func TestRenderStill_TransparentJPEGXLTurnsBlack(t *testing.T) {
 	}
 }
 
+const premultipliedJXL = "/wpHwAAoAQgAEACQAEsYk46FgwkAgYzj5QIyABC7HVZAHo/iHO/nOcs/rtWrAypcxw=="
+
+func TestRenderStill_PremultipliedJPEGXL(t *testing.T) {
+	if !FFmpegAvailable() {
+		t.Skip("ffmpeg not available")
+	}
+	b, err := base64.StdEncoding.DecodeString(premultipliedJXL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "premultiplied.jxl"), filepath.Join(dir, "out.jpg")
+	mustWriteFile(t, src, b, 0o644)
+	if err := renderStill(t.Context(), src, dst, thumbMaxDim); err != nil {
+		t.Fatal(err)
+	}
+	img, err := DecodeImageWithCap(bytes.NewReader(mustReadFile(t, dst)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for x, want := range map[int]uint32{5: 0, 16: 100, 27: 200} {
+		if r, _, _, _ := img.At(x, 16).RGBA(); max(r>>8, want)-min(r>>8, want) > 6 {
+			t.Errorf("red at %d = %d, want %d", x, r>>8, want)
+		}
+	}
+}
+
 func TestRenderStillFrame(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "wide.jxl")
 	generateStill(t, src, 4100, 64)
 	for _, tc := range []struct{ maxDim, wantW int }{{ViewMaxDim, ViewMaxDim}, {0, 4100}} {
 		dir := t.TempDir()
-		got, err := RenderStillFrame(src, dir, tc.maxDim)
+		got, err := RenderStillFrame(t.Context(), src, dir, tc.maxDim)
 		if err != nil {
 			t.Fatalf("RenderStillFrame(%d): %v", tc.maxDim, err)
 		}
@@ -352,7 +380,7 @@ func TestRenderStillFrame_LeavesNothingOnFailure(t *testing.T) {
 	src := filepath.Join(t.TempDir(), "broken.avif")
 	mustWriteFile(t, src, []byte("not an image"), 0o644)
 	dir := t.TempDir()
-	if _, err := RenderStillFrame(src, dir, ViewMaxDim); err == nil {
+	if _, err := RenderStillFrame(t.Context(), src, dir, ViewMaxDim); err == nil {
 		t.Fatal("no error for bytes nothing decodes")
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 0 {
@@ -575,7 +603,7 @@ func TestProbeVideoResolvesTheToolsItself(t *testing.T) {
 		resolveTools()
 	})
 
-	_ = probeVideo(filepath.Join(t.TempDir(), "absent.mp4"))
+	_ = probeVideo(t.Context(), filepath.Join(t.TempDir(), "absent.mp4"))
 	if ffprobePath == "" {
 		t.Error("probeVideo ran with no ffprobe resolved")
 	}
@@ -641,6 +669,39 @@ func webpAnimationMillis(t *testing.T, path string) int {
 		off += 8 + size + size%2
 	}
 	return total
+}
+
+func TestRenderStillFrame_ACancelStopsFFmpeg(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the slow shim is a shell script")
+	}
+	if !FFmpegAvailable() {
+		t.Skip("ffmpeg not available")
+	}
+	dir := t.TempDir()
+	started, shim := filepath.Join(dir, "started"), filepath.Join(dir, "ffmpeg")
+	mustWriteFile(t, shim, []byte("#!/bin/sh\n: > '"+started+"'\nexec sleep 30\n"), 0o755)
+	real := ffmpegPath
+	ffmpegPath = shim
+	t.Cleanup(func() { ffmpegPath = real })
+
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		for {
+			if _, err := os.Stat(started); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	begun := time.Now()
+	if _, err := RenderStillFrame(ctx, filepath.Join(dir, "a.jxl"), dir, 0); err == nil {
+		t.Error("a cancelled render returned a frame")
+	}
+	if took := time.Since(begun); took > 10*time.Second {
+		t.Errorf("the render returned %v after a cancel", took)
+	}
 }
 
 func TestEnsureViewRendition_ConcurrentRequestsRenderOnce(t *testing.T) {

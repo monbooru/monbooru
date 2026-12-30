@@ -2317,6 +2317,79 @@ func TestCORSRefusesBeforeTheTokenCheck(t *testing.T) {
 	wantIn(t, w.Body.String(), `"forbidden"`)
 }
 
+func TestRootNamesBothApps(t *testing.T) {
+	for _, tc := range []struct{ base, loader, host, self, peer string }{
+		{"http://localhost:8455", "", "192.168.1.5:8455", "http://192.168.1.5:8455", ""},
+		{"http://localhost:8455", "http://localhost:8456", "192.168.1.5:8455", "http://192.168.1.5:8455", ""},
+		{"http://localhost:8455", "http://localhost:8456/", "localhost:8455", "http://localhost:8455", "http://localhost:8456"},
+		{"https://booru.example/", "https://loader.example/", "192.168.1.5:8455", "https://booru.example", "https://loader.example"},
+	} {
+		mux := newBareEnv(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
+			cfg.Server.BaseURL, cfg.Server.MonloaderURL = tc.base, tc.loader
+			cfg.Monloader.APIURL = "http://monloader:8456"
+			cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("tok"), Scopes: []string{monwire.ScopeRead}}}
+		})
+		req := httptest.NewRequest("GET", "/api/v1/", nil)
+		req.Host = tc.host
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		wantCode(t, w, http.StatusUnauthorized)
+		req.Header.Set("Authorization", "Bearer tok")
+		w = httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		wantCode(t, w, http.StatusOK)
+		var info monwire.Info
+		if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
+			t.Fatal(err)
+		}
+		if info.MonbooruURL != tc.self || info.MonloaderURL != tc.peer {
+			t.Errorf("base %q loader %q reached at %s: monbooru_url %q monloader_url %q, want %q %q", tc.base, tc.loader, tc.host, info.MonbooruURL, info.MonloaderURL, tc.self, tc.peer)
+		}
+	}
+}
+
+func TestRootNamesAMonloaderOnThisMachine(t *testing.T) {
+	const local = "http://127.0.0.1:8456"
+	for name, tc := range map[string]struct{ api, peer, bind, base, host, want string }{
+		"paired":               {"", local + "/", "127.0.0.1:8455", "http://localhost:8455", "localhost:8455", local},
+		"api url":              {local, "", "127.0.0.1:8455", "http://localhost:8455", "localhost:8455", local},
+		"no base url":          {"", local, "127.0.0.1:8455", "", "localhost:8455", local},
+		"asked from elsewhere": {"", local, "127.0.0.1:8455", "http://localhost:8455", "192.168.1.5:8455", ""},
+		"open to the network":  {"", local, "0.0.0.0:8455", "http://localhost:8455", "localhost:8455", ""},
+		"behind a public name": {"", local, "127.0.0.1:8455", "https://booru.example", "localhost:8455", ""},
+		"on a docker network":  {"http://monloader:8456", local, "127.0.0.1:8455", "http://localhost:8455", "localhost:8455", ""},
+		"not paired":           {"", "", "127.0.0.1:8455", "http://localhost:8455", "localhost:8455", ""},
+		"through a proxy":      {"", local, "127.0.0.1:8455", "http://localhost:8455", "127.0.0.1:8455", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mux := newBareEnv(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {
+				cfg.Server.BaseURL, cfg.Server.BindAddress = tc.base, tc.bind
+				cfg.Monloader.APIURL = tc.api
+				cfg.Auth.Tokens = []apitoken.Token{{ID: "t", Name: "t", TokenHash: apitoken.Hash("tok"), Scopes: []string{monwire.ScopeRead}}}
+				if tc.peer != "" {
+					cfg.Auth.Tokens = append(cfg.Auth.Tokens, apitoken.Token{ID: "p", Name: "monloader", Paired: monwire.AppMonloader, PeerURL: tc.peer})
+				}
+			})
+			req := httptest.NewRequest("GET", "/api/v1/", nil)
+			req.Host = tc.host
+			req.Header.Set("Authorization", "Bearer tok")
+			if name == "through a proxy" {
+				req.Header.Set("X-Forwarded-For", "192.168.1.9")
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			wantCode(t, w, http.StatusOK)
+			var info monwire.Info
+			if err := json.Unmarshal(w.Body.Bytes(), &info); err != nil {
+				t.Fatal(err)
+			}
+			if info.MonloaderURL != tc.want {
+				t.Errorf("monloader_url = %q, want %q", info.MonloaderURL, tc.want)
+			}
+		})
+	}
+}
+
 func corsRequest(t *testing.T, base, method, target, origin string, allowed ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := newBareEnv(t, nil, func(cfg *config.Config, _ *gallery.Gallery) {

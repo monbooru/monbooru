@@ -1322,7 +1322,7 @@ func TestCreateAlias_RefusesRepointingAnExistingAlias(t *testing.T) {
 
 	_, err := svc.CreateAlias("ccc", catID, b.ID)
 	var taken *ErrAliasExists
-	if !errors.As(err, &taken) || taken.CanonicalID != a.ID || taken.Canonical != "general:aaa" {
+	if !errors.As(err, &taken) || taken.Canonical != "general:aaa" {
 		t.Fatalf("CreateAlias(ccc -> bbb) err = %v, want ErrAliasExists naming general:aaa", err)
 	}
 	if _, err := svc.CreateAliasToNewTag("ccc", catID, "fresh_canon", catID); !errors.As(err, &taken) {
@@ -1484,7 +1484,10 @@ func TestValidateTagName_AllowsEmoticonChars(t *testing.T) {
 	_, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
 
-	for _, name := range []string{">_<", "<3", "=3", "=w=", "^_^", "^o^", "nani?", ":<", ":>", ";_;"} {
+	for _, name := range []string{
+		">_<", "<3", "=3", "=w=", "^_^", "^o^", "nani?", ":<", ":>", ";_;",
+		"@_@", "+_+", "._.", "...", "...!", "!", "!!", "+++", "+_-", "+_@", ":+", ":)", ":(", "$", "~_~", "::-:",
+	} {
 		if _, err := svc.GetOrCreateTag(name, catID); err != nil {
 			t.Errorf("GetOrCreateTag(%q) error: %v", name, err)
 		}
@@ -1756,6 +1759,17 @@ func TestFoldedDuplicates_ScanAndMerge(t *testing.T) {
 	}
 }
 
+func TestFoldedDuplicates_IgnoresANameTheOldCharsetRefused(t *testing.T) {
+	_, svc := setupTestDB(t)
+	catID := generalCategoryID(t, svc)
+	mustTag(t, svc, "!", catID)
+	mustTag(t, svc, "ラブライブ!", catID)
+
+	if n, err := svc.ScanFoldedDuplicates(); err != nil || n != 0 {
+		t.Errorf("ScanFoldedDuplicates = %d, %v; want no pair", n, err)
+	}
+}
+
 func TestDeleteCategory_DeletesEmpty(t *testing.T) {
 	_, svc := setupTestDB(t)
 
@@ -1862,9 +1876,10 @@ func TestValidateTagName_TooLong(t *testing.T) {
 func TestValidateTagName_PunctuationOnly(t *testing.T) {
 	_, svc := setupTestDB(t)
 	catID := generalCategoryID(t, svc)
-	_, err := svc.GetOrCreateTag("---", catID)
-	if err == nil {
-		t.Error("expected error for punctuation-only tag name")
+	for _, name := range []string{"---", "-", "_", "___", "_-_", "()", "(", "(_)"} {
+		if _, err := svc.GetOrCreateTag(name, catID); !errors.Is(err, ErrInvalidTagName) {
+			t.Errorf("GetOrCreateTag(%q) error = %v, want ErrInvalidTagName", name, err)
+		}
 	}
 }
 
@@ -1876,10 +1891,6 @@ func TestValidateTagName_AllowsColon(t *testing.T) {
 		if _, err := svc.GetOrCreateTag(name, catID); err != nil {
 			t.Errorf("GetOrCreateTag(%q) error: %v", name, err)
 		}
-	}
-
-	if _, err := svc.GetOrCreateTag("::-:", catID); err == nil {
-		t.Error("expected all-punctuation name to be rejected even with colon allowed")
 	}
 }
 

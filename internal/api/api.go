@@ -2,8 +2,10 @@
 package api
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"slices"
@@ -15,8 +17,10 @@ import (
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/picture"
 	"github.com/monbooru/moncore/app/shell"
 	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire"
 )
 
@@ -108,9 +112,9 @@ func (h *Handler) WithFavicon(url func() string) *Handler {
 	return h
 }
 
-// WithGalleryLock hands the upload routes the gallery lock their caller
-// holds around every other route, to take once their body is read. The
-// booru layer takes it itself too, to let go before a file's bytes.
+// WithGalleryLock hands the routes the gallery lock, which none of their
+// callers holds: a route takes it once its body is read, and lets go of it
+// before a file's bytes.
 func (h *Handler) WithGalleryLock(lock func() (unlock func())) *Handler {
 	h.lock = lock
 	return h
@@ -140,6 +144,8 @@ func (h *Handler) bodyThenLock(next http.HandlerFunc) http.HandlerFunc {
 				}
 				return
 			}
+		} else {
+			readAhead(r)
 		}
 		if h.lock != nil {
 			defer h.lock()()
@@ -148,12 +154,52 @@ func (h *Handler) bodyThenLock(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// readAhead takes a JSON body in, with the byte past the cap that a handler
+// refuses it by. A read that fails here fails again in the handler.
+func readAhead(r *http.Request) {
+	read, _ := io.ReadAll(io.LimitReader(r.Body, api.MaxJSONBody+1))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(read), r.Body), r.Body}
+}
+
+type lockedRoutes struct {
+	free *shell.Routes
+	h    *Handler
+}
+
+func (rt lockedRoutes) API(pattern, scope string, next http.HandlerFunc) {
+	rt.free.API(pattern, scope, func(w http.ResponseWriter, r *http.Request) {
+		readAhead(r)
+		if rt.h.lock != nil {
+			defer rt.h.lock()()
+		}
+		next(w, r)
+	})
+}
+
+// afterLock serves the file plan resolves once the gallery lock is let go: a
+// switch queued behind a slow download would stall every request after it.
+func (h *Handler) afterLock(plan func(http.ResponseWriter, *http.Request) (string, bool)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		path, ok := func() (string, bool) {
+			if h.lock != nil {
+				defer h.lock()()
+			}
+			return plan(w, r)
+		}()
+		if ok {
+			http.ServeFile(w, r, path)
+		}
+	}
+}
+
 func (h *Handler) uploadDestination() (folder, name string) {
 	cfg := h.cfg()
 	return cfg.Gallery.DefaultUploadFolder, cfg.Gallery.DefaultUploadName
 }
 
-// imagesExist answers 404 for the first of ids that names no image.
 func imagesExist(w http.ResponseWriter, g *gallery.Gallery, ids []int64) bool {
 	placeholders, args := db.InPlaceholders(ids)
 	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
@@ -187,8 +233,9 @@ func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (
 	return g, id, true
 }
 
-func (h *Handler) Mount(rt *shell.Routes) {
-	rt.API("POST /api/v1/images", "", h.bodyThenLock(h.createImage))
+func (h *Handler) Mount(free *shell.Routes) {
+	rt := lockedRoutes{free, h}
+	free.API("POST /api/v1/images", "", h.bodyThenLock(h.createImage))
 	rt.API("GET /api/v1/images/search", "", h.searchImages)
 	rt.API("GET /api/v1/images/{id}", "", h.getImage)
 	rt.API("PATCH /api/v1/images/{id}", "", h.patchImage)
@@ -207,17 +254,19 @@ func (h *Handler) Mount(rt *shell.Routes) {
 	rt.API("PUT /api/v1/images/{id}/data/{key}", "", h.putImageData)
 	rt.API("DELETE /api/v1/images/{id}/data/{key}", monwire.ScopeWrite, h.deleteImageData)
 
-	rt.API("GET /api/v1/images/{id}/file", "", h.serveImageFile)
-	rt.API("POST /api/v1/images/{id}/file", "", h.bodyThenLock(h.replaceImageFile))
-	rt.API("GET /api/v1/images/{id}/still", "", h.serveImageStill)
-	rt.API("GET /api/v1/images/{id}/thumbnail", "", h.serveThumbnail)
-	rt.API("GET /api/v1/images/{id}/page/{n}", "", h.serveMangaPage)
-	rt.API("GET /api/v1/images/{id}/page/{n}/thumb", "", h.serveMangaPageThumb)
+	free.API("GET /api/v1/images/{id}/file", "", h.afterLock(h.imageFile))
+	free.API("POST /api/v1/images/{id}/file", "", h.bodyThenLock(h.replaceImageFile))
+	free.API("GET /api/v1/images/{id}/still", "", h.serveImageStill)
+	free.API("GET /api/v1/images/{id}/thumbnail", "", h.afterLock(h.thumbnail))
+	free.API("GET /api/v1/images/{id}/page/{n}", "", h.afterLock(h.mangaPage(picture.EnsureMangaPage)))
+	free.API("GET /api/v1/images/{id}/page/{n}/thumb", "", h.afterLock(h.mangaPage(picture.EnsureMangaPageThumb)))
 
 	h.Library.Mount(rt)
 
-	rt.API("DELETE /api/v1/sources/{source}", "", h.deleteSource)
-	rt.API("GET /api/v1/events", "", h.listEvents)
+	free.API("DELETE /api/v1/sources/{source}", "", h.deleteSource)
+	// It waits for an event up to half a minute, and takes the lock at each
+	// look.
+	free.API("GET /api/v1/events", "", h.listEvents)
 	rt.API("GET /api/v1/galleries", "", h.listGalleries)
 	rt.API("GET /api/v1/folders", "", h.listFolders)
 	rt.API("GET /api/v1/folders/search", "", h.searchFolders)
@@ -228,26 +277,33 @@ func (h *Handler) Mount(rt *shell.Routes) {
 	rt.API("POST /api/v1/relations", "", h.addRelation)
 	rt.API("DELETE /api/v1/relations", "", h.removeRelation)
 
-	h.mountBooru(rt)
+	h.mountBooru(free)
 
-	rt.Unguarded("GET /api/v1/openapi.json", h.openAPIJSON)
-	rt.Unguarded("GET /api/v1/docs", h.openAPIDocs)
+	free.Unguarded("GET /api/v1/openapi.json", h.openAPIJSON)
+	free.Unguarded("GET /api/v1/docs", h.openAPIDocs)
 
-	rt.Unguarded("OPTIONS /api/v1/", h.preflight)
+	free.Unguarded("OPTIONS /api/v1/", h.preflight)
 
-	rt.API("GET /api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
+	free.API("GET /api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/" {
 			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 			return
 		}
-		httpx.WriteJSON(w, http.StatusOK, map[string]any{
-			"api":     "monbooru",
-			"version": h.version,
-			"docs":    "/api/v1/docs",
-			"openapi": "/api/v1/openapi.json",
+		cfg := h.cfg()
+		monloaderURL := cfg.MonloaderBrowserURL()
+		if cfg.Server.MonloaderURL == "" && session.Proxied(r) {
+			monloaderURL = ""
+		}
+		httpx.WriteJSON(w, http.StatusOK, monwire.Info{
+			API:          monwire.AppMonbooru,
+			Version:      h.version,
+			Docs:         "/api/v1/docs",
+			OpenAPI:      "/api/v1/openapi.json",
+			MonbooruURL:  session.SelfURL(cfg.Server.BaseURL, r),
+			MonloaderURL: session.ReachableURL(monloaderURL, r),
 		})
 	})
-	rt.API("/api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
+	free.API("/api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 	})
 }

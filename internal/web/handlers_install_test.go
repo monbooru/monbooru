@@ -35,18 +35,14 @@ func installServer(t *testing.T, allow bool) (*Server, installTokens) {
 	pl, plSecret := apitoken.New("monedit (paired)", config.AllScopes)
 	pl.Paired = "monedit"
 	setTokens(srv, []apitoken.Token{ml, hand, pl})
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = !allow
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = !allow })
 	return srv, installTokens{"Bearer " + mlSecret, "Bearer " + handSecret, "Bearer " + plSecret}
 }
 
 func send(srv *Server, method, target, bearer string, body []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, bytes.NewReader(body))
 	req.Header.Set("Authorization", bearer)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 func themeTar(t *testing.T, files map[string]string, extra ...*tar.Header) []byte {
@@ -77,9 +73,7 @@ func TestOnlyMonloadersTokenWithTheSwitchOnInstalls(t *testing.T) {
 	for _, c := range []struct{ method, path string }{{"PUT", "/api/v1/install/themes/mine"}, {"POST", "/api/v1/install/themes/mine/remove"}} {
 		mustCode(t, send(srv, c.method, c.path, tok.monloader, tarball), http.StatusForbidden)
 	}
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = false
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = false })
 	for _, bearer := range []string{tok.handMade, tok.plugin} {
 		mustCode(t, send(srv, "GET", "/api/v1/install", bearer, nil), http.StatusForbidden)
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/mine", bearer, tarball), http.StatusForbidden)
@@ -122,13 +116,9 @@ func TestAThemeIsInstalledCheckedAndRemoved(t *testing.T) {
 	for _, name := range []string{"light", "dark", "con", "nul", "aux.x", "abc."} {
 		mustCode(t, send(srv, "PUT", "/api/v1/install/themes/"+name, tok.monloader, themeTar(t, good)), http.StatusUnprocessableEntity)
 	}
-	srv.cfgMu.Lock()
-	srv.cfg.Server.Theme = "mine"
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "mine" })
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusConflict)
-	srv.cfgMu.Lock()
-	srv.cfg.Server.Theme = ""
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "" })
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/mine/remove", tok.monloader, nil), http.StatusNoContent)
 	mustCode(t, send(srv, "POST", "/api/v1/install/themes/light/remove", tok.monloader, nil), http.StatusNotFound)
 	if os.Geteuid() != 0 {
@@ -209,9 +199,7 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 			} `json:"schemas"`
 		} `json:"components"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, w.Body.Bytes(), &doc)
 	for schema, typ := range map[string]reflect.Type{
 		"InstallState":  reflect.TypeFor[install.View](),
 		"InstallWorker": reflect.TypeFor[install.Worker](),
@@ -279,9 +267,7 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	edited := func(name string) []string {
 		t.Helper()
 		var v install.View
-		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &v); err != nil {
-			t.Fatal(err)
-		}
+		mustUnmarshal(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &v)
 		for _, th := range v.Themes {
 			if th.Name == name {
 				return th.Edited
@@ -302,9 +288,7 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	}
 
 	hand := filepath.Join(srv.ThemesDir(), "sea_glass")
-	if err := os.MkdirAll(hand, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustMkdirAll(t, hand, 0o755)
 	mustWriteFile(t, filepath.Join(hand, "theme.css"), []byte(okThemeCSS), 0o644)
 	if got := edited("sea_glass"); !slices.Equal(got, []string{"theme.css"}) {
 		t.Errorf("a folder made by hand: %v, want every file", got)

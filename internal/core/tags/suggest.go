@@ -13,8 +13,6 @@ import (
 // makes the candidate GROUP BY slow on a large library.
 const relatedMaxTagUsage = 10000
 
-// sameKindPredicate keeps an archive's related images archives, and any
-// other file's anything but an archive.
 func sameKindPredicate(fileType string) string {
 	archives := item.TypesOfKind("archive")
 	in := slices.Contains(archives, fileType)

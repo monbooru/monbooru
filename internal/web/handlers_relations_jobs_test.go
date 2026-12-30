@@ -137,7 +137,7 @@ func TestSettingsRelationsPost_SavesWhatItWasGiven(t *testing.T) {
 
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), `<div class="flash flash-ok">Saved.</div>`)
-	if rc := srv.cfg.Relations; rc.DefaultDistance != 4 || rc.DefaultSessionOrder != "random" || !rc.TagPairs || rc.TagPairThreshold != 0.9 {
+	if rc := srv.Conf.Current().Relations; rc.DefaultDistance != 4 || rc.DefaultSessionOrder != "random" || !rc.TagPairs || rc.TagPairThreshold != 0.9 {
 		t.Errorf("relations = %+v", rc)
 	}
 }

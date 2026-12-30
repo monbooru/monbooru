@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/plugins/plugintest"
 	"github.com/monbooru/monbooru/internal/core/web"
 )
@@ -152,9 +151,7 @@ func TestASettingIsRefusedByItsName(t *testing.T) {
 	mustMkdirAll(t, filepath.Join(cx.GalleryPath, "sub"), 0o755)
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
 	id := seedImage(t, srv, "one.png", 4, 4)
-	if err := collections.AddCollectionMembership(cx.DB, id, "Pages", nil); err != nil {
-		t.Fatal(err)
-	}
+	mustAddCollection(t, cx.DB, id, "Pages", nil)
 	name := srv.ActiveGallery()
 	for _, tc := range []struct {
 		change []string
@@ -361,16 +358,9 @@ func TestASelfManagedContract2PluginGetsItsSettingsOnceItPairs(t *testing.T) {
 	srv := newTestServer(t)
 	manifest := `{"contract":2,"settings":{"key":{"type":"secret","label":"Key"},"word":{"type":"text","label":"Word","default":"w"}}}`
 	req := `{"app":"notes","url":"` + up + `","contract":2,"peer_token":"mine","manifest":` + manifest + `}`
-	r := httptest.NewRequest("POST", "/api/v1/pair/request", strings.NewReader(req))
-	r.RemoteAddr = "127.0.0.1:9"
-	w := serve(srv, r)
-	mustCode(t, w, http.StatusOK)
-	var accepted struct {
-		RequestID string `json:"request_id"`
-	}
-	mustUnmarshal(t, w.Body.Bytes(), &accepted)
-	pairApprove(srv, accepted.RequestID)
-	_, st := pairStatus(t, srv, accepted.RequestID)
+	id, _ := offerFrom(t, srv, "127.0.0.1:9", req)
+	pairApprove(srv, id)
+	_, st := pairStatus(t, srv, id)
 	want := func(body string) {
 		t.Helper()
 		select {

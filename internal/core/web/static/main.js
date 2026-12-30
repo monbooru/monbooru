@@ -54,7 +54,7 @@ function markChordDigits() {
   var marked = Array.from(chordDigitTargets(chordMap.x)).slice(0, 9);
   marked.forEach(function(b, i) { b.dataset.chordDigit = i + 1; });
   var ended = new MutationObserver(function() {
-    if (hint && hint.isConnected) return;
+    if (hint.isConnected) return;
     ended.disconnect();
     marked.forEach(function(b) { delete b.dataset.chordDigit; });
   });
@@ -250,13 +250,32 @@ function pruneRelationGroup(btn) {
   sub.remove();
 }
 
+var SORT_TERM = /^(sort:|order:((newest|filesize|order|random|similarity|id)([:_](asc|desc))?$|data:))/i;
+
+// The usual sort is left out, but a similar: or collection: search has one
+// of its own, so there every pick is written.
+function writeSortTerm(sort, order) {
+  var si = document.getElementById('search-input');
+  if (!si) return;
+  var terms = queryTerms(si.value);
+  var kept = terms.filter(function(t) { return !SORT_TERM.test(t); });
+  if (kept.length !== terms.length) kept = tidyQueryTerms(kept);
+  var usual = sort === 'order' ? 'asc' : 'desc';
+  if (sort === 'random') order = usual;
+  if (sort !== 'newest' || order !== usual || kept.some(function(t) { return /^(similar|collection):/i.test(t); })) {
+    kept.push('sort:' + sort + (order === usual ? '' : ':' + order));
+  }
+  si.value = kept.join(' ');
+}
+
 // Collection order forces asc: a descending pick carried over would
 // render the collection backwards.
-function applySortChange(sortEl) {
-  if (sortEl.value === 'order') {
-    var orderEl = document.querySelector('#search-form select[name="order"]');
-    if (orderEl) orderEl.value = 'asc';
-  }
+function applySortChange(changed) {
+  var sortEl = document.getElementById('search-sort');
+  var orderEl = document.getElementById('search-order');
+  if (!sortEl || !orderEl) return false;
+  if (changed === sortEl && sortEl.value === 'order') orderEl.value = 'asc';
+  writeSortTerm(sortEl.value, orderEl.value);
   // A seed belongs to the random sort; left on the form it rides into the
   // pushed URL and into Save search.
   if (sortEl.value !== 'random') {
@@ -281,10 +300,10 @@ function cycleSort() {
 }
 
 function flipSortDirection() {
-  var orderEl = document.querySelector('#search-form select[name="order"]');
+  var orderEl = document.getElementById('search-order');
   if (!orderEl) return false;
   orderEl.value = orderEl.value === 'asc' ? 'desc' : 'asc';
-  return submitSearch();
+  return applySortChange(orderEl);
 }
 
 // Dispatch, not form.submit(): htmx listens for the submit event, which
@@ -557,7 +576,8 @@ document.addEventListener('keydown', function(e) {
     if (e.key === 'End')  { if (jumpGridCursor('last'))  { e.preventDefault(); return; } }
   }
 
-  if (e.key === 'Delete' || e.key === 'Del') {
+  // Held down with the question off, it would delete one image after another.
+  if ((e.key === 'Delete' || e.key === 'Del') && !e.repeat) {
     if (batchBarVisible()) { e.preventDefault(); openBatchDeleteDialog('selection'); return; }
     if (clickFirstSelector([
       '#delete-image-btn',
@@ -665,6 +685,26 @@ document.addEventListener('click', function(e) {
   if (detailRefBack()) e.preventDefault();
 });
 
+// The image a delete opens keeps its own Delete still for a moment: the end
+// of a double click would take it before anyone looked at it.
+var deleteHeldUntil = 0;
+
+function holdDelete() {
+  if (readStash(appKey('image_deleted'), stashStalenessMs, true)) deleteHeldUntil = performance.now() + 500;
+}
+holdDelete();
+window.addEventListener('pageshow', function(e) { if (e.persisted) holdDelete(); });
+
+document.body.addEventListener('htmx:beforeRequest', function(e) {
+  if (e.detail.elt.id === 'delete-image-btn') writeStash(appKey('image_deleted'), {});
+});
+
+document.addEventListener('click', function(e) {
+  if (e.timeStamp >= deleteHeldUntil || !e.target.closest('#delete-image-btn')) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
 // history.back, not HX-Redirect: a redirect pushes a fresh entry and
 // drops the ref chain behind it.
 document.body.addEventListener('delete-go-back', function(e) {
@@ -717,9 +757,6 @@ document.body.addEventListener('htmx:historyRestore', function() {
   if (form && document.getElementById('gallery-grid')) {
     const input = document.getElementById('search-input');
     if (input) input.value = params.get('q') || '';
-    const orderEl = form.querySelector('select[name="order"]');
-    const order = params.get('order');
-    if (orderEl && (order === 'asc' || order === 'desc')) orderEl.value = order;
     let seedEl = form.querySelector('input[name="seed"]');
     const seed = params.get('seed');
     if (seed && !seedEl) {
@@ -1244,24 +1281,19 @@ function clearSelection() {
   updateBatchBar();
 }
 
-function selectAll() {
+// The page only: picks on other pages are not on screen to reconsider.
+function pickPage(want) {
   document.querySelectorAll('.thumb-checkbox').forEach(function(cb) {
-    cb.checked = true;
+    cb.checked = want(cb);
     pickCheckbox(cb);
   });
   writeSelection();
   updateBatchBar();
 }
 
-// Flips the page only: picks on other pages are not on screen to reconsider.
-function invertSelection() {
-  document.querySelectorAll('.thumb-checkbox').forEach(function(cb) {
-    cb.checked = !cb.checked;
-    pickCheckbox(cb);
-  });
-  writeSelection();
-  updateBatchBar();
-}
+function selectAll() { pickPage(function() { return true; }); }
+
+function invertSelection() { pickPage(function(cb) { return !cb.checked; }); }
 
 // Minutes, not seconds: a batch job's reload can come long after the click.
 var selectionStashMs = 300000;
@@ -1272,13 +1304,12 @@ function activeGallery() {
   return (document.body && document.body.dataset.gallery) || '';
 }
 
-// The header a request names its page's gallery in, the page's to say.
+// The page names the header its gallery is sent in, so no name is fixed here.
 function galleryHeader() {
   return (document.body && document.body.dataset.galleryHeader) || '';
 }
 if (galleryHeader()) scopeHeaders[galleryHeader()] = activeGallery;
 
-// A key the page keeps in the browser, under the app's name.
 function appKey(name) {
   return document.documentElement.dataset.app + '_' + name;
 }
@@ -1356,8 +1387,6 @@ document.addEventListener('DOMContentLoaded', function() {
   var mode = readStash(appKey('select_mode'), 30000, true);
   if (mode && mode.url === selectionKey()) selectMode = true;
   syncSelectionBoxes();
-  // Every box is set: across a reload a browser restores form state by
-  // position.
   var tagIDs = takeTagStash();
   document.querySelectorAll('.tag-select').forEach(function(cb) {
     cb.checked = tagIDs.indexOf(cb.value) !== -1;
@@ -1428,10 +1457,10 @@ function openSaveSearchDialog() {
   var ss = document.getElementById('save-search-sort');
   var so = document.getElementById('save-search-order');
   var se = document.getElementById('save-search-seed');
-  var savedSort = url.searchParams.get('sort') || '';
-  if (ss) ss.value = savedSort;
+  var sortEl = document.getElementById('search-sort');
+  if (ss) ss.value = url.searchParams.get('sort') || '';
   if (so) so.value = url.searchParams.get('order') || '';
-  if (se) se.value = savedSort === 'random' ? (url.searchParams.get('seed') || '') : '';
+  if (se) se.value = sortEl && sortEl.value === 'random' ? (url.searchParams.get('seed') || '') : '';
   document.getElementById('save-search-name').value = '';
   clearSlots('save-search-result');
   dlg.showModal();
@@ -1820,7 +1849,7 @@ function applySearchSuggest(tagName) {
   }
   // A row ending in a colon or an operator waits for its value, so no
   // trailing space.
-  var keepCursor = /[:<>=]$|\.\.$/.test(tagName);
+  var keepCursor = /^[^\s":]+:(.*([:<>=]|\.\.))?$/.test(tagName);
   si.value = words.join('') + (keepCursor ? '' : ' ');
   clearSlots('search-suggest');
   si.focus();
@@ -2048,7 +2077,7 @@ function scopeCount(scope, countEl, nounEl) {
 function searchScopeParts() {
   var params = new URLSearchParams(location.search);
   var sortEl = document.getElementById('search-sort');
-  var orderEl = document.querySelector('#search-form select[name="order"]');
+  var orderEl = document.getElementById('search-order');
   var parts = ['q=' + encodeURIComponent(params.get('q') || ''),
                'sort=' + encodeURIComponent(params.get('sort') || (sortEl ? sortEl.value : 'newest')),
                'order=' + encodeURIComponent(params.get('order') || (orderEl ? orderEl.value : 'desc'))];
@@ -2148,7 +2177,6 @@ if (pluginNotices) {
   }).observe(pluginNotices, {childList: true});
 }
 
-// Every box of the plugin's on the page, or of all of them without a name.
 function redrawPluginPanels(name) {
   document.querySelectorAll('.plugin-panel-host').forEach(function(host) {
     if (name && host.dataset.plugin !== name || fillingPluginForm(host)) return;
@@ -2593,16 +2621,7 @@ function initInboxUpload() {
   }
   renderList();
 
-  ['dragenter', 'dragover'].forEach(function(ev) {
-    dz.addEventListener(ev, function(e) { e.preventDefault(); dz.classList.add('drag-over'); });
-  });
-  ['dragleave', 'drop'].forEach(function(ev) {
-    dz.addEventListener(ev, function(e) { e.preventDefault(); dz.classList.remove('drag-over'); });
-  });
-  dz.addEventListener('drop', function(e) {
-    if (!e.dataTransfer || !e.dataTransfer.files) return;
-    appendFiles(e.dataTransfer.files);
-  });
+  dz.takeFiles = appendFiles;
 
   // htmx:xhr:progress fires for the response download too; the latch
   // keeps its events from rewinding the counter.
@@ -2649,6 +2668,20 @@ function initInboxUpload() {
 
 document.addEventListener('DOMContentLoaded', initInboxUpload);
 
+// A file is taken anywhere in the page: beside the box the browser would open it.
+['dragenter', 'dragover', 'dragleave', 'drop'].forEach(function(ev) {
+  document.addEventListener(ev, function(e) {
+    var dz = document.getElementById('inbox-upload-drop');
+    if (!dz || !dz.takeFiles || !document.getElementById('content').contains(e.target)) return;
+    if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+    e.preventDefault();
+    dz.classList.toggle('drag-over', ev === 'dragenter' || ev === 'dragover');
+    if (ev !== 'drop') return;
+    dz.takeFiles(e.dataTransfer.files);
+    dz.scrollIntoView({block: 'nearest'});
+  });
+});
+
 function mergeCategoryCollision(tagID, catID) {
   showConfirm('Merge this tag into the existing one?', function() {
     postForm('/tags/' + tagID + '/category', {category_id: String(catID), merge: '1'}, {
@@ -2688,6 +2721,34 @@ function dropAliasAndRename(btn) {
   });
 }
 
+var removingTags = 'removing tags, aliases or implications';
+
+// The removal runs whatever comes of the save. A refusal is kept too for the
+// page the removal may open.
+document.body.addEventListener('confirm-mute', function(e) {
+  postForm('/settings/interface/skip-confirm-remove-tags', null, {
+    onOK: function() {
+      document.body.dataset.confirmMuted = [document.body.dataset.confirmMuted, e.detail.what].filter(Boolean).join('|');
+      var box = document.querySelector('input[name="skip_confirm_remove_tags"]');
+      if (box) box.checked = box.defaultChecked = true;
+      e.detail.run();
+    },
+    onErr: function(t) {
+      var text = 'Could not save "Don\'t ask again": ' + t.trim();
+      showPageNotice(text);
+      writeStash(appKey('page_notice'), {text: text});
+      e.detail.run();
+    },
+    onDone: e.detail.run,
+    catchMsg: 'the server did not answer.'
+  });
+});
+
+document.addEventListener('DOMContentLoaded', function() {
+  var stash = readStash(appKey('page_notice'), stashStalenessMs, true);
+  if (stash) showPageNotice(stash.text);
+});
+
 function deleteTagFlow(btn, tagID, onSuccess) {
   var name = btn.dataset.name;
   var isRating = btn.dataset.category === 'rating';
@@ -2704,50 +2765,36 @@ function deleteTagFlow(btn, tagID, onSuccess) {
     alt = {label: 'Delete and reject', run: function() { rejectTagFlow(btn, tagID, onSuccess); }};
   }
   showConfirm(msg, function() {
-    btn.disabled = true;
-    var el = document.getElementById('tag-flash');
-    setFlashText(el, 'warn', (isRating ? 'Clearing' : 'Deleting') + ' "' + name + '"…');
-    postForm('/tags/' + tagID, null, {
-      method: 'DELETE',
-      catchMsg: 'Delete request failed.',
-      onDone: function() {
-        btn.disabled = false;
-        el.textContent = '';
-      },
-      onOK: function() {
-        // A raw fetch does not process HX-Trigger, so the flash is
-        // stashed by hand.
-        stashActionFlash(escapeHTML(isRating
-          ? 'Cleared "' + name + '" from every image.'
-          : 'Tag "' + name + '" deleted.'), 'ok');
-        onSuccess();
-      },
-      onErr: function(t) {
-        btn.disabled = false;
-        setFlashText(el, 'err', t || 'Delete failed.');
-      }
-    });
-  }, danger, isRating ? 'Clear' : 'Delete', alt);
+    postTagFlow(btn, '/tags/' + tagID, 'DELETE', 'Delete', (isRating ? 'Clearing' : 'Deleting') + ' "' + name + '"…',
+      isRating ? 'Cleared "' + name + '" from every image.' : 'Tag "' + name + '" deleted.', onSuccess);
+  }, danger, isRating ? 'Clear' : 'Delete', alt, undefined, undefined, removingTags);
 }
 
 function rejectTagFlow(btn, tagID, onSuccess) {
   var name = btn.dataset.name;
+  postTagFlow(btn, '/tags/' + tagID + '/reject', 'POST', 'Reject', 'Rejecting "' + name + '"…', 'Rejected "' + name + '".', onSuccess);
+}
+
+function postTagFlow(btn, url, method, verb, doing, done, onSuccess) {
   btn.disabled = true;
   var el = document.getElementById('tag-flash');
-  setFlashText(el, 'warn', 'Rejecting "' + name + '"…');
-  postForm('/tags/' + tagID + '/reject', null, {
-    catchMsg: 'Reject request failed.',
+  setFlashText(el, 'warn', doing);
+  postForm(url, null, {
+    method: method,
+    catchMsg: verb + ' request failed.',
     onDone: function() {
       btn.disabled = false;
       el.textContent = '';
     },
     onOK: function() {
-      stashActionFlash(escapeHTML('Rejected "' + name + '".'), 'ok');
+      // A raw fetch does not process HX-Trigger, so the flash is
+      // stashed by hand.
+      stashActionFlash(escapeHTML(done), 'ok');
       onSuccess();
     },
     onErr: function(t) {
       btn.disabled = false;
-      setFlashText(el, 'err', t || 'Reject failed.');
+      setFlashText(el, 'err', t || verb + ' failed.');
     }
   });
 }

@@ -92,7 +92,6 @@ func TestSanitizeReceivedName_BoundsALongName(t *testing.T) {
 }
 
 func TestReceivedNaming(t *testing.T) {
-
 	dir, n := ReceivedNaming("default", "", "inbox", "{id}")
 	if dir != "inbox" || n.Folder != nil || n.Name == nil {
 		t.Errorf("literal folder: dir=%q folder=%v name=%v", dir, n.Folder, n.Name)
@@ -102,7 +101,6 @@ func TestReceivedNaming(t *testing.T) {
 	if dir != "" || n.Folder == nil || n.Name != nil {
 		t.Errorf("token folder: dir=%q folder=%v name=%v", dir, n.Folder, n.Name)
 	}
-
 	dir, n = ReceivedNaming("default", "pushed", "inbox/{year}", "{id}")
 	if dir != "pushed" || n.Folder != nil || n.Name == nil {
 		t.Errorf("request folder: dir=%q folder=%v name=%v", dir, n.Folder, n.Name)
@@ -118,7 +116,6 @@ func TestIngestNaming(t *testing.T) {
 	if n.Folder == nil || n.Name == nil || n.Gallery != "default" {
 		t.Errorf("literal folder: %+v", n)
 	}
-
 	n = IngestNaming("default", "", "{id}")
 	if n.Folder != nil || n.Name == nil {
 		t.Errorf("blank folder: folder=%v name=%v", n.Folder, n.Name)

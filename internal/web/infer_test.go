@@ -79,9 +79,7 @@ func sendInferFile(t *testing.T, srv *Server, bearer, model string, data io.Read
 	req := httptest.NewRequest("POST", "/api/v1/infer", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", bearer)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 func jobOf(t *testing.T, w *httptest.ResponseRecorder) string {
@@ -100,9 +98,7 @@ func waitInfer(t *testing.T, srv *Server, bearer, job string) worker.UpscaleProg
 		w := send(srv, "GET", job, bearer, nil)
 		mustCode(t, w, http.StatusOK)
 		var at worker.UpscaleProgress
-		if err := json.Unmarshal(w.Body.Bytes(), &at); err != nil {
-			t.Fatal(err)
-		}
+		mustUnmarshal(t, w.Body.Bytes(), &at)
 		if at.Error != "" || at.Done == at.Total {
 			return at
 		}
@@ -177,9 +173,7 @@ func TestInferIsForTheApprovedModelsOfAPluginWithTheGrant(t *testing.T) {
 	refusedWith(t, askInfer(srv, bearer, "other-x4", id), http.StatusForbidden, "model_not_approved")
 	refusedWith(t, askInfer(srv, "Bearer no", x4, id), http.StatusUnauthorized, "unauthorized")
 	made, secret := apitoken.New("made", config.AllScopes)
-	srv.cfgMu.Lock()
-	srv.cfg.Auth.Tokens = append(srv.cfg.Auth.Tokens, made)
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Auth.Tokens = append(c.Auth.Tokens, made) })
 	refusedWith(t, askInfer(srv, "Bearer "+secret, x4, id), http.StatusForbidden, "no_plugin")
 
 	srv, bearer = selfManaged(t, "quality", `{"contract":2,"grants":["read","write","delete"]}`)
@@ -324,7 +318,7 @@ func TestWhatEndsAPluginEndsItsInfers(t *testing.T) {
 	srv, bearer, w := inferServer(t)
 	w.Hold(true)
 	job := jobOf(t, askInfer(srv, bearer, x4, imageOf(t, srv, "a.png", 4, 4)))
-	mustCode(t, sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+srv.cfgSnapshot().Auth.Tokens[0].ID, url.Values{}), http.StatusOK)
+	mustCode(t, sendForm(t, srv, "DELETE", "/settings/auth/tokens/"+srv.Conf.Current().Auth.Tokens[0].ID, url.Values{}), http.StatusOK)
 	if _, err := srv.infers.Progress("any", strings.TrimPrefix(job, "/api/v1/infer/")); err == nil {
 		t.Error("a revoked token's job stays")
 	}
@@ -340,9 +334,7 @@ func TestAWithdrawnPluginRunsNoModel(t *testing.T) {
 	_, priv := useTestKey(t, srv)
 	id := imageOf(t, srv, "a.png", 4, 4)
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "other"}, registry.Withdrawn{Kind: "taggers", Name: "upscale"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "other"}, registry.Withdrawn{Kind: "taggers", Name: "upscale"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -353,9 +345,7 @@ func TestAWithdrawnPluginRunsNoModel(t *testing.T) {
 			t.Fatal("the withdrawal of another name stops it")
 		}
 	}
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}

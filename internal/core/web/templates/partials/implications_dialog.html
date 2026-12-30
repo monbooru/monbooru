@@ -2,7 +2,7 @@
 {{if .Implications}}
 <p class="field-hint">Adding {{.Parent.Name}} also adds these.</p>
 {{range groupImplicationsByOrigin .Implications}}
-{{if $.OriginKinds}}{{template "partials/implication_group_header.html" (dict "Group" . "OriginKinds" $.OriginKinds "BaseURL" (printf "/tags/%d/implications/group" $.Parent.ID))}}{{end}}
+{{if $.OriginKinds}}{{template "partials/implication_group_header.html" (dict "Group" . "Count" (len .Implications) "Noun" "implication" "All" "implications" "Verb" "Remove" "Lost" "tags they implied" "OriginKinds" $.OriginKinds "BaseURL" (printf "/tags/%d/implications/group" $.Parent.ID))}}{{end}}
 <ul class="tag-list">
   {{range .Implications}}
   <li class="tag-item" style="color:{{catColor .ImpliedCategoryColor}}">
@@ -10,7 +10,7 @@
     <button class="tag-remove-btn"
             hx-delete="/tags/{{.ParentID}}/implications/{{.ImpliedID}}"
             hx-target="#tag-flash"
-            hx-confirm="Remove the implication that {{$.Parent.Name}} implies {{.ImpliedName}}?"
+            hx-confirm="Remove the implication that {{$.Parent.Name}} implies {{.ImpliedName}}?" data-confirm-mute="removing tags, aliases or implications"
             data-confirm-ok="Remove"
             hx-on::after-request="if(event.detail.successful){pruneRelationRow(this)}"
             title="Remove this implication">×</button>

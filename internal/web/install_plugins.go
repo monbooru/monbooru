@@ -43,10 +43,6 @@ type unpackedFile struct {
 	exec bool
 }
 
-func pluginRefusal(format string, args ...any) error {
-	return fmt.Errorf(format, args...)
-}
-
 // Regular files only, none leaving name/, none twice even by case, each a name
 // Windows and macOS can hold, 256 MiB at most in all.
 func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
@@ -58,7 +54,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 			if strings.TrimSuffix(raw, "/") == name {
 				return nil
 			}
-			return pluginRefusal("%s is outside the folder %s/", raw, name)
+			return fmt.Errorf("%s is outside the folder %s/", raw, name)
 		}
 		if strings.HasSuffix(rel, "/") {
 			return nil
@@ -66,21 +62,21 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 		clean := path.Clean(rel)
 		switch {
 		case !regular:
-			return pluginRefusal("%s is not a plain file", raw)
+			return fmt.Errorf("%s is not a plain file", raw)
 		case clean != rel || strings.HasPrefix(clean, "../") || clean == ".." || path.IsAbs(clean) || strings.Contains(clean, `\`):
-			return pluginRefusal("%s leaves the folder", raw)
+			return fmt.Errorf("%s leaves the folder", raw)
 		case files[clean].data != nil:
-			return pluginRefusal("%s is there twice", raw)
+			return fmt.Errorf("%s is there twice", raw)
 		case slices.ContainsFunc(strings.Split(clean, "/"), func(part string) bool { return !portableName(part) }):
-			return pluginRefusal("%s is a name not every system can hold", raw)
+			return fmt.Errorf("%s is a name not every system can hold", raw)
 		}
-		tooBig := pluginRefusal("the archive unpacks to more than 256 MiB")
+		tooBig := fmt.Errorf("the archive unpacks to more than 256 MiB")
 		if size > int64(maxPluginUnpacked-total) {
 			return tooBig
 		}
 		body, err := io.ReadAll(io.LimitReader(r, int64(maxPluginUnpacked-total)+1))
 		if err != nil {
-			return pluginRefusal("the archive is cut")
+			return fmt.Errorf("the archive is cut")
 		}
 		if total += len(body); total > maxPluginUnpacked {
 			return tooBig
@@ -95,7 +91,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 			}
 			rc, err := f.Open()
 			if err != nil {
-				return nil, pluginRefusal("%s: %v", f.Name, err)
+				return nil, fmt.Errorf("%s: %v", f.Name, err)
 			}
 			err = add(f.Name, f.Mode().IsRegular(), f.Mode()&0o111 != 0, int64(min(f.UncompressedSize64, 1<<62)), rc)
 			_ = rc.Close()
@@ -107,7 +103,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, pluginRefusal("neither a zip nor a tar.gz")
+		return nil, fmt.Errorf("neither a zip nor a tar.gz")
 	}
 	tr := tar.NewReader(gz)
 	for {
@@ -116,7 +112,7 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 			return withManifest(files)
 		}
 		if err != nil {
-			return nil, pluginRefusal("the archive is cut")
+			return nil, fmt.Errorf("the archive is cut")
 		}
 		if h.Typeflag == tar.TypeDir || h.Typeflag == tar.TypeXGlobalHeader {
 			continue
@@ -129,19 +125,19 @@ func unpackPlugin(name string, data []byte) (map[string]unpackedFile, error) {
 
 func withManifest(files map[string]unpackedFile) (map[string]unpackedFile, error) {
 	if _, ok := files["plugin.toml"]; !ok {
-		return nil, pluginRefusal("the folder has no plugin.toml")
+		return nil, fmt.Errorf("the folder has no plugin.toml")
 	}
 	folded := map[string]string{}
 	for rel := range files {
 		if other, ok := folded[strings.ToLower(rel)]; ok {
-			return nil, pluginRefusal("%s and %s are one name to Windows and macOS", min(rel, other), max(rel, other))
+			return nil, fmt.Errorf("%s and %s are one name to Windows and macOS", min(rel, other), max(rel, other))
 		}
 		folded[strings.ToLower(rel)] = rel
 	}
 	for rel := range files {
 		for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
 			if other, ok := folded[strings.ToLower(dir)]; ok {
-				return nil, pluginRefusal("%s is both a file and a folder", other)
+				return nil, fmt.Errorf("%s is both a file and a folder", other)
 			}
 		}
 	}
@@ -186,8 +182,13 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPluginArchive))
-	if err != nil {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
 		httpx.WriteError(w, http.StatusRequestEntityTooLarge, worker.CodeTooLarge, "a plugin's archive is 64 MiB at most")
+		return
+	case err != nil:
+		httpx.WriteError(w, http.StatusUnprocessableEntity, "bad_archive", "the archive is cut")
 		return
 	}
 	sum := sha256.Sum256(data)
@@ -210,14 +211,11 @@ func (s *Server) installPluginPut(w http.ResponseWriter, r *http.Request) {
 		return
 	case restart:
 		s.StopPlugin(name)
-	case ok && p.Contract2() || s.OwnsToken(name):
+	case ok && (p.Contract2() || p.Enabled) || s.OwnsToken(name):
 		if err := s.TurnOff(name); err != nil {
 			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
 			return
 		}
-	case ok && p.Enabled:
-		_ = s.SetPluginEnabled(name, false)
-		s.Peers.Halt(name)
 	}
 	if err := writePlugin(s.PluginsDir(), name, got, files); err != nil {
 		httpx.WriteError(w, http.StatusConflict, "read_only", "the plugins folder cannot be written: "+err.Error())
@@ -346,14 +344,9 @@ func (s *Server) installPluginStop(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusNotFound, install.CodeNotInstalled, fmt.Sprintf("no plugin %q in the plugins folder", name))
 		return
 	}
-	if p.Contract2() || s.OwnsToken(name) {
-		if err := s.DisablePlugin(name); err != nil {
-			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
-			return
-		}
-	} else {
-		_ = s.SetPluginEnabled(name, false)
-		s.Peers.Halt(name)
+	if err := s.DisablePlugin(name); err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
+		return
 	}
 	logx.Infof("install: stopped plugin %s for monloader", name)
 	w.WriteHeader(http.StatusNoContent)
@@ -373,20 +366,16 @@ func (s *Server) installPluginRemove(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusConflict, "running", name+" is running: stop it first")
 		return
 	}
-	switch {
-	case p.Contract2() || s.OwnsToken(name):
-		if err := s.TurnOff(name); err != nil {
-			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
-			return
-		}
-	case p.PeerToken != "" || s.PairedWith(name):
-		if saveErr, _ := s.RemovePeerPairing(r, name); saveErr != nil {
-			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+saveErr.Error())
-			return
-		}
-	case p.Enabled:
-		_ = s.SetPluginEnabled(name, false)
-		s.Peers.Halt(name)
+	var err error
+	switch owned := p.Contract2() || s.OwnsToken(name); {
+	case !owned && (p.PeerToken != "" || s.PairedWith(name)):
+		err, _ = s.RemovePeerPairing(r, name)
+	case owned || p.Enabled:
+		err = s.TurnOff(name)
+	}
+	if err != nil {
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not save: "+err.Error())
+		return
 	}
 	if err := os.RemoveAll(filepath.Join(s.PluginsDir(), name)); err != nil {
 		httpx.WriteError(w, http.StatusConflict, "read_only", err.Error())

@@ -64,11 +64,8 @@ type workerRow struct {
 type workersData struct {
 	Rows    []workerRow
 	Pending []link.Offer
-	// LocalFound is a monworker beside monbooru or on PATH; LocalPin the
-	// variable that sets local_worker, when one does.
-	LocalFound bool
-	LocalPin   string
-	OOB        bool
+	// LocalPin is the variable that sets local_worker, when one does.
+	LocalPin string
 	// MonbooruURL is base_url when a worker on another machine can use
 	// it; LoopbackBind the bind address when it listens on loopback only.
 	MonbooruURL, LoopbackBind string
@@ -83,8 +80,8 @@ func (d workersData) None() bool {
 }
 
 func (s *Server) workersView() workersData {
-	cfg := s.cfgSnapshot()
-	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker")}
+	cfg := s.Conf.Current()
+	d := workersData{LocalPin: cfg.EnvPinned("tagger.local_worker")}
 	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !session.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
 	}
@@ -94,7 +91,7 @@ func (s *Server) workersView() workersData {
 	views := tagger.CurrentPool().Workers()
 	switch {
 	case slices.ContainsFunc(views, func(v tagger.WorkerView) bool { return v.Local }):
-	case d.LocalFound:
+	case s.local.path != "":
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Disabled: true, Dot: "paused", State: "disabled"})
 	case cfg.Tagger.LocalWorker:
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})
@@ -221,9 +218,9 @@ func onDemandState(v tagger.WorkerView) (dot, state string) {
 	return "paused", "asleep, last seen " + v.Seen.Local().Format("15:04")
 }
 
-func (s *Server) renderWorkers(w http.ResponseWriter, oob bool) {
+func (s *Server) renderWorkers(w http.ResponseWriter) {
 	d := s.workersView()
-	d.OOB, d.Swap = oob, true
+	d.Swap = true
 	s.RenderTemplate(w, "partials/tagger_workers.html", d)
 }
 
@@ -231,7 +228,7 @@ func (s *Server) taggerWorkersGet(w http.ResponseWriter, r *http.Request) {
 	peek, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	tagger.CurrentPool().Peek(peek)
 	cancel()
-	s.renderWorkers(w, false)
+	s.renderWorkers(w)
 }
 
 func (s *Server) taggerStatsGet(w http.ResponseWriter, r *http.Request) {
@@ -276,12 +273,12 @@ func (s *Server) taggerWorkerPausePost(paused bool) http.HandlerFunc {
 			}
 			return nil
 		}); err != nil {
-			s.renderWorkers(w, false)
+			s.renderWorkers(w)
 			shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 			return
 		}
 		shell.SetSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
-		s.renderWorkers(w, false)
+		s.renderWorkers(w)
 		shell.WriteActionFlash(w, "ok", name+map[bool]string{true: " paused.", false: " resumed."}[paused])
 	}
 }
@@ -293,18 +290,15 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	name := r.PathValue("name")
-	s.cfgMu.RLock()
-	listed := peer.FindWorker(s.cfg, name) != nil
-	s.cfgMu.RUnlock()
-	if !listed {
-		s.renderWorkers(w, false)
+	if peer.FindWorker(s.Conf.Current(), name) == nil {
+		s.renderWorkers(w)
 		return
 	}
 	saveErr, notifyErr := s.teardownWorkerPairing(r, name)
 	if saveErr == nil {
 		shell.SetSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
 	}
-	s.renderWorkers(w, false)
+	s.renderWorkers(w)
 	s.RenderAuthTokensOOB(w, r)
 	panel := s.PairViewData()
 	panel.OOB = true
@@ -372,7 +366,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	taken := func(c *config.Config) bool { return peer.FindWorker(c, def.Name) != nil }
-	if taken(s.cfgSnapshot()) {
+	if taken(s.Conf.Current()) {
 		shell.WriteInlineFlash(w, "err", "A worker named "+def.Name+" is already listed.")
 		return
 	}
@@ -386,7 +380,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 	info, err := tagger.CurrentPool().Probe(ctx, def)
 	var se *worker.StatusError
 	switch {
-	case errors.As(err, &se) && se.Status == http.StatusUnauthorized:
+	case errors.As(err, &se) && (se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden):
 		who := "The worker at " + def.URL
 		if def.Gateway != "" {
 			who += " or its gateway"
@@ -425,7 +419,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) workerPairDecided(w http.ResponseWriter, kind, msg string) {
-	s.renderWorkers(w, false)
+	s.renderWorkers(w)
 	shell.WriteActionFlash(w, kind, msg)
 }
 
@@ -449,7 +443,6 @@ func (s *Server) installTargets(cfg *config.Config, d workersData) []installTarg
 	return out
 }
 
-// A worker gives a command for a model only while its folder misses files.
 func lackingTargets(targets []installTarget) (map[string][]string, map[string]string) {
 	lacks, commands := map[string][]string{}, map[string]string{}
 	for _, t := range targets {

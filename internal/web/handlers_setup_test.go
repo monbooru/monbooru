@@ -32,13 +32,10 @@ func newSetupServer(t *testing.T) *Server {
 
 func postSetup(srv *Server, body string) *httptest.ResponseRecorder {
 	r := localRequest("POST", "/setup", body)
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	if srv.cfgSnapshot().Auth.EnablePassword {
+	if srv.Conf.Current().Auth.EnablePassword {
 		r.AddCookie(&http.Cookie{Name: "monbooru_session", Value: srv.Sessions.Create(1)})
 	}
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, r)
-	return w
+	return serveLocal(srv, r)
 }
 
 func setupForm(t *testing.T, extra string) string {
@@ -65,7 +62,7 @@ func TestSetupGateExemptsWhatTheWizardNeeds(t *testing.T) {
 	srv := newSetupServer(t)
 	h := srv.Handler()
 	for _, path := range []string{"/health", "/setup", "/static/main.css"} {
-		w := callLocal(h.ServeHTTP, "GET", path, "")
+		w := callLocal(h.ServeHTTP, "GET", path)
 		if w.Code != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", path, w.Code)
 		}
@@ -83,7 +80,7 @@ func TestSetupGateLeavesTheLoginReachable(t *testing.T) {
 	}
 	h := srv.Handler()
 	for _, path := range []string{"/login", "/manifest.json"} {
-		w := callLocal(h.ServeHTTP, "GET", path, "")
+		w := callLocal(h.ServeHTTP, "GET", path)
 		if w.Code != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", path, w.Code)
 		}
@@ -93,7 +90,7 @@ func TestSetupGateLeavesTheLoginReachable(t *testing.T) {
 func TestSetupGateAnswersTheAPIInItsOwnEnvelope(t *testing.T) {
 	srv := newSetupServer(t)
 	h := srv.Handler()
-	w := callLocal(h.ServeHTTP, "POST", "/api/v1/pair/request", "")
+	w := callLocal(h.ServeHTTP, "POST", "/api/v1/pair/request")
 	mustCode(t, w, http.StatusConflict)
 	var body struct{ Error, Code string }
 	mustUnmarshal(t, w.Body.Bytes(), &body)
@@ -104,12 +101,10 @@ func TestSetupGateAnswersTheAPIInItsOwnEnvelope(t *testing.T) {
 
 func TestSetupGateRefusalIsReadableAcrossOrigins(t *testing.T) {
 	srv := newSetupServer(t)
-	srv.cfg.Server.CORSOrigins = []string{"moz-extension://x"}
-	h := srv.Handler()
+	editConfig(srv, func(c *config.Config) { c.Server.CORSOrigins = []string{"moz-extension://x"} })
 	r := localRequest("POST", "/api/v1/pair/request", "")
 	r.Header.Set("Origin", "moz-extension://x")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	w := serve(srv, r)
 	mustCode(t, w, http.StatusConflict)
 	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "moz-extension://x" {
 		t.Errorf("Access-Control-Allow-Origin = %q, want the listed origin", got)
@@ -118,8 +113,7 @@ func TestSetupGateRefusalIsReadableAcrossOrigins(t *testing.T) {
 	r = localRequest("OPTIONS", "/api/v1/images", "")
 	r.Header.Set("Origin", "moz-extension://x")
 	r.Header.Set("Access-Control-Request-Method", "POST")
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	w = serve(srv, r)
 	mustCode(t, w, http.StatusNoContent)
 	if got := w.Header().Get("Access-Control-Allow-Methods"); got == "" {
 		t.Error("the preflight carries no Access-Control-Allow-Methods")
@@ -141,9 +135,9 @@ func TestSetupGateAnswersHTMXWithARedirectHeader(t *testing.T) {
 func TestSetupGateIsOffWithoutTheDesktopProfile(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.SetupDone = false })
 	h := srv.Handler()
-	w := callLocal(h.ServeHTTP, "GET", "/", "")
+	w := callLocal(h.ServeHTTP, "GET", "/")
 	wantCode(t, w, http.StatusOK)
-	w = callLocal(h.ServeHTTP, "GET", "/setup", "")
+	w = callLocal(h.ServeHTTP, "GET", "/setup")
 	wantCode(t, w, http.StatusNotFound)
 }
 
@@ -167,9 +161,7 @@ func TestSetupIndexesTheFolderItIsGiven(t *testing.T) {
 	srv := newSetupServer(t)
 	dir := filepath.Join(t.TempDir(), "pics")
 	mustMkdirAll(t, dir, 0o755)
-	if err := os.WriteFile(filepath.Join(dir, "a.png"), tinyPNG(t, 8, 8, color.RGBA{R: 200, A: 255}), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWriteFile(t, filepath.Join(dir, "a.png"), tinyPNG(t, 8, 8, color.RGBA{R: 200, A: 255}), 0o644)
 	if w := postSetup(srv, "gallery_path="+url.QueryEscape(dir)+"&reach=local"); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
@@ -190,7 +182,7 @@ func TestSetupRefusesAnUnreadableFolder(t *testing.T) {
 	if !srv.SetupPending() {
 		t.Error("a failed submit must not clear the gate")
 	}
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }
@@ -208,7 +200,7 @@ func TestSetupOpensTheBindToTheNetwork(t *testing.T) {
 	srv := newSetupServer(t)
 	w := postSetup(srv, setupForm(t, "reach=lan"))
 	mustCode(t, w, http.StatusSeeOther)
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "0.0.0.0:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "0.0.0.0:8455" {
 		t.Errorf("bind = %q, want 0.0.0.0:8455", got)
 	}
 }
@@ -217,7 +209,7 @@ func TestSetupKeepsLoopbackForThisComputerOnly(t *testing.T) {
 	srv := newSetupServer(t)
 	w := postSetup(srv, setupForm(t, "reach=local"))
 	mustCode(t, w, http.StatusSeeOther)
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q", got)
 	}
 }
@@ -254,7 +246,7 @@ func TestSetupLeavesTheLoginAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		postSetup(srv, setupForm(t, "reach="+reach))
-		cfg := srv.cfgSnapshot()
+		cfg := srv.Conf.Current()
 		if !cfg.Auth.EnablePassword || cfg.Auth.PasswordHash != "$2a$10$hash" {
 			t.Errorf("reach=%s dropped the password: %+v", reach, cfg.Auth)
 		}
@@ -263,7 +255,7 @@ func TestSetupLeavesTheLoginAlone(t *testing.T) {
 
 func TestSetupDropsTheSectionThePlatformCannotFill(t *testing.T) {
 	srv := newSetupServer(t)
-	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup")
 	body := w.Body.String()
 	mustIn(t, body, "Where are your images?")
 	if got, want := strings.Contains(body, "start_at_login"), srv.DesktopHook().Integration(false).Supported(); got != want {
@@ -276,11 +268,11 @@ func TestSetupIsGoneOnceDone(t *testing.T) {
 	if err := srv.WithConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup")
 	wantCode(t, w, http.StatusNotFound)
 	w = postSetup(srv, setupForm(t, "reach=lan"))
 	wantCode(t, w, http.StatusNotFound)
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }
@@ -289,14 +281,12 @@ func TestSetupRefusesARemotePeer(t *testing.T) {
 	srv := newSetupServer(t)
 	r := localRequest("POST", "/setup", setupForm(t, "reach=lan"))
 	r.RemoteAddr = "192.168.1.20:54321"
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, r)
+	w := serveLocal(srv, r)
 	wantCode(t, w, http.StatusNotFound)
 	if !srv.SetupPending() {
 		t.Error("a remote submit must not clear the gate")
 	}
-	if got := srv.cfgSnapshot().Server.BindAddress; got != "127.0.0.1:8455" {
+	if got := srv.Conf.Current().Server.BindAddress; got != "127.0.0.1:8455" {
 		t.Errorf("bind = %q, want the address left alone", got)
 	}
 }
@@ -313,7 +303,7 @@ func TestSetupFormNamesTheDefaultGallery(t *testing.T) {
 		c.DefaultGallery = "second"
 	})
 	srv.Desktop = true
-	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), `value="`+second+`"`)
 }
@@ -321,14 +311,14 @@ func TestSetupFormNamesTheDefaultGallery(t *testing.T) {
 func TestSetupPageShowsTheThemesHelloDrawingOrNone(t *testing.T) {
 	srv := newSetupServer(t)
 	for theme, want := range map[string]string{"dark": "/static/mascot-hello.png", "light": "/static/light/mascot-hello.png"} {
-		srv.cfg.Server.Theme = theme
+		editConfig(srv, func(c *config.Config) { c.Server.Theme = theme })
 		body := do(srv, "GET", "/setup").Body.String()
 		wantIn(t, body, `<div id="setup-page" class="setup-drawn">`)
 		wantIn(t, body, `src="`+want+`"`)
 		wantIn(t, body, `<h1>Mon<span class="wordmark-accent">booru</span></h1>`)
 	}
 	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
-	srv.cfg.Server.Theme = "plain"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "plain" })
 	body := do(srv, "GET", "/setup").Body.String()
 	if strings.Contains(body, `class="mascot"`) {
 		t.Error("a setup page under a theme without drawings shows one")
@@ -339,7 +329,7 @@ func TestSetupPageShowsTheThemesHelloDrawingOrNone(t *testing.T) {
 func TestSetupGateLetsTheWizardLoadAThemesDrawing(t *testing.T) {
 	srv := newSetupServer(t)
 	installThemes(t, srv, map[string]string{"aurora/theme.css": ":root{}", "aurora/mascot-hello.png": "hello-bytes"})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 	wantIn(t, do(srv, "GET", "/setup").Body.String(), `src="/theme.mascot/hello"`)
 	if rr := do(srv, "GET", "/theme.mascot/hello"); rr.Code != http.StatusOK || rr.Body.String() != "hello-bytes" {
 		t.Errorf("/theme.mascot/hello during setup = %d %q", rr.Code, rr.Body.String())

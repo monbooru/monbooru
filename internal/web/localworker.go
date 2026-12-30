@@ -153,16 +153,15 @@ func (w *localWorker) restart(sup *plugins.Supervisor) {
 	w.start(sup)
 }
 
-func listening(addr string, within time.Duration) bool {
+func listening(addr string, within time.Duration) {
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
 		if c, err := net.DialTimeout("tcp", addr, 200*time.Millisecond); err == nil {
 			_ = c.Close()
-			return true
+			return
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	return false
 }
 
 func (w *localWorker) restartsOn(cfg *config.Config) bool {

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/web"
 	webFS "github.com/monbooru/monbooru/web"
 	"github.com/monbooru/moncore/theme"
@@ -81,7 +82,7 @@ func TestInstalledThemeOverridesABuiltin(t *testing.T) {
 	if len(got) != 2 || got[1].Name != "light" || got[1].Builtin {
 		t.Fatalf("themes = %+v, want the installed light", got)
 	}
-	srv.cfg.Server.Theme = "light"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "light" })
 	e := srv.Themes.Active()
 	if e.Builtin {
 		t.Errorf("active = %+v, want the installed copy", e)
@@ -100,7 +101,7 @@ func TestBuiltinThemesDrawTheMascot(t *testing.T) {
 		{"dark", "/static/logo.png?v=" + assetVersion, "/static/mascot-lost.png"},
 		{"light", "/static/light/logo.png?v=" + assetVersion, "/static/light/mascot-lost.png"},
 	} {
-		srv.cfg.Server.Theme = tc.theme
+		editConfig(srv, func(c *config.Config) { c.Server.Theme = tc.theme })
 		e := srv.Themes.Active()
 		if e.Name != tc.theme {
 			t.Fatalf("%s resolved to %+v", tc.theme, e)
@@ -131,7 +132,7 @@ func TestThemeMascotServesOnlyTheFoldersOwnDrawings(t *testing.T) {
 		"aurora/theme.css":       ":root{--bg:#fff}",
 		"aurora/mascot-lost.png": "lost-bytes",
 	})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 	got := srv.Themes.Mascots(srv.Themes.Active())
 	if got["lost"] != "/theme.mascot/lost" || got["sleep"] != "" {
 		t.Errorf("aurora's drawings = %v, want its lost face and nothing else", got)
@@ -149,12 +150,12 @@ func TestActiveThemeRefusesAnythingButAListedName(t *testing.T) {
 	installThemes(t, srv, map[string]string{"light/theme.css": ":root{--bg:#fff}"})
 
 	for _, name := range []string{"../../etc/passwd", "light/theme.css", "gone", "/etc/passwd"} {
-		srv.cfg.Server.Theme = name
+		editConfig(srv, func(c *config.Config) { c.Server.Theme = name })
 		if e := srv.Themes.Active(); e.Name != "dark" {
 			t.Errorf("theme %q resolved to %+v, want the dark fallback", name, e)
 		}
 	}
-	srv.cfg.Server.Theme = "light"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "light" })
 	if e := srv.Themes.Active(); e.Path == "" {
 		t.Error("a listed name should resolve to a stylesheet")
 	}
@@ -179,7 +180,7 @@ func TestThemeRoutesFollowTheActiveTheme(t *testing.T) {
 	rr := do(srv, "GET", "/settings")
 	wantNotIn(t, rr.Body.String(), `href="/theme.css"`)
 
-	srv.cfg.Server.Theme = "light"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "light" })
 	if code, body := get("/theme.css"); code != http.StatusOK || !strings.Contains(body, "--bg:#fff") {
 		t.Errorf("/theme.css = %d %q", code, body)
 	}
@@ -190,7 +191,7 @@ func TestThemeRoutesFollowTheActiveTheme(t *testing.T) {
 		t.Errorf("logo url = %q, want the theme's", got)
 	}
 
-	srv.cfg.Server.Theme = "plain"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "plain" })
 	if code, _ := get("/theme.logo"); code != http.StatusNotFound {
 		t.Errorf("/theme.logo for a logo-less theme = %d", code)
 	}
@@ -202,7 +203,7 @@ func TestThemeRoutesFollowTheActiveTheme(t *testing.T) {
 func TestThemeFileRevalidatesAgainstItsMtime(t *testing.T) {
 	srv := newTestServer(t)
 	installThemes(t, srv, map[string]string{"aurora/theme.css": ":root{--bg:#fff}"})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 
 	rr := do(srv, "GET", "/theme.css")
 	if cc := rr.Header().Get("Cache-Control"); cc != "private, no-cache" {
@@ -224,7 +225,7 @@ func TestBuiltinThemeFileRevalidatesAgainstItsBytes(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(srv.ThemesDir(), "light")); err != nil {
 		t.Fatal(err)
 	}
-	srv.cfg.Server.Theme = "light"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "light" })
 	for _, path := range []string{"/theme.css"} {
 		rr := do(srv, "GET", path)
 		etag := rr.Header().Get("ETag")
@@ -252,11 +253,11 @@ func installThemesAtOneMtime(t *testing.T, srv *Server, files map[string]string)
 func TestThemeSwitchRevalidatesBetweenThemesWithOneMtime(t *testing.T) {
 	srv := newTestServer(t)
 	installThemesAtOneMtime(t, srv, map[string]string{"a/theme.css": ":root{--bg:#aaa}", "b/theme.css": ":root{--bg:#bbb}"})
-	srv.cfg.Server.Theme = "a"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "a" })
 	rr := do(srv, "GET", "/theme.css")
 	etag := rr.Header().Get("ETag")
 
-	srv.cfg.Server.Theme = "b"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "b" })
 	rr = do(srv, "GET", "/theme.css", [2]string{"If-None-Match", etag})
 	if rr.Code != http.StatusOK || rr.Body.String() != ":root{--bg:#bbb}" {
 		t.Errorf("b revalidated with a's tag %s: %d %q, want 200 with b's sheet", etag, rr.Code, rr.Body.String())
@@ -269,9 +270,9 @@ func TestFaviconVersionNamesTheTheme(t *testing.T) {
 		"a/theme.css": ":root{--bg:#aaa}", "a/favicon.png": "a-tab",
 		"b/theme.css": ":root{--bg:#bbb}", "b/favicon.png": "b-tab",
 	})
-	srv.cfg.Server.Theme = "a"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "a" })
 	first := srv.Themes.FaviconURL(srv.Themes.Active())
-	srv.cfg.Server.Theme = "b"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "b" })
 	if other := srv.Themes.FaviconURL(srv.Themes.Active()); other == first {
 		t.Errorf("a and b share the icon url %q", other)
 	}
@@ -282,7 +283,7 @@ func TestBuiltinLightServesItsSheetAndTheAppsLightArt(t *testing.T) {
 	if err := os.RemoveAll(srv.ThemesDir()); err != nil {
 		t.Fatal(err)
 	}
-	srv.cfg.Server.Theme = "light"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "light" })
 	if e := srv.Themes.Active(); !e.Builtin {
 		t.Fatalf("active = %+v, want the built-in", e)
 	}
@@ -301,7 +302,7 @@ func TestBuiltinLightServesItsSheetAndTheAppsLightArt(t *testing.T) {
 		t.Errorf("favicon url = %q, want the light art", got)
 	}
 
-	srv.cfg.Server.Theme = "dark"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "dark" })
 	if code, body := get("/theme.css"); code != http.StatusOK || body != "" {
 		t.Errorf("/theme.css under dark = %d %q", code, body)
 	}
@@ -322,7 +323,7 @@ func TestThemeLogoLeavesTheFaviconAlone(t *testing.T) {
 		"aurora/theme.css": ":root{--bg:#fff}",
 		"aurora/logo.png":  "png-bytes",
 	})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 
 	if got := srv.Themes.LogoURL(srv.Themes.Active()); got != "/theme.logo" {
 		t.Fatalf("logo url = %q, want the theme's", got)
@@ -351,7 +352,7 @@ func TestThemeFaviconTakesTheTab(t *testing.T) {
 		"light/logo.png":    "topbar-bytes",
 		"light/favicon.png": "tab-bytes",
 	})
-	srv.cfg.Server.Theme = "light"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "light" })
 
 	first := srv.Themes.FaviconURL(srv.Themes.Active())
 	if !strings.HasPrefix(first, "/theme.favicon?v=") {
@@ -379,7 +380,7 @@ func TestThemeFaviconTakesTheTab(t *testing.T) {
 		"aurora/theme.css":   ":root{--bg:#101820}",
 		"aurora/favicon.png": "other-tab-bytes",
 	})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 	if other := srv.Themes.FaviconURL(srv.Themes.Active()); other == first {
 		t.Errorf("aurora and light share the icon url %q", other)
 	}
@@ -402,17 +403,13 @@ func TestThemeSwitchPersistsAndRefuses(t *testing.T) {
 	installThemes(t, srv, map[string]string{"light/theme.css": ":root{--bg:#fff}"})
 
 	post := func(v string) *httptest.ResponseRecorder {
-		r := pluginFormRequest("/settings/plugins/theme", "theme="+v)
-		r.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-		rr := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rr, r)
-		return rr
+		return postForm(t, srv, "/settings/plugins/theme", url.Values{"theme": {v}})
 	}
 	if rr := post("light"); rr.Header().Get("HX-Refresh") != "true" || rr.Header().Get("HX-Redirect") != "/settings#themes" {
 		t.Errorf("switch should repaint the page: %d %q", rr.Code, rr.Body.String())
 	}
-	if srv.cfg.Server.Theme != "light" {
-		t.Errorf("theme = %q", srv.cfg.Server.Theme)
+	if srv.Conf.Current().Server.Theme != "light" {
+		t.Errorf("theme = %q", srv.Conf.Current().Server.Theme)
 	}
 	if rr := post("nope"); rr.Code != http.StatusOK || rr.Header().Get("HX-Retarget") != "#action-flash" || rr.Header().Get("HX-Reswap") != "innerHTML" {
 		t.Errorf("unknown theme = %d %v, want a 200 flash in the corner", rr.Code, rr.Header())
@@ -420,8 +417,8 @@ func TestThemeSwitchPersistsAndRefuses(t *testing.T) {
 		wantIn(t, rr.Body.String(), `<div class="flash flash-err">No theme named nope.</div>`)
 	}
 
-	if rr := post("dark"); rr.Code != http.StatusNoContent || srv.cfg.Server.Theme != "dark" {
-		t.Errorf("dark should be selectable: %d %q", rr.Code, srv.cfg.Server.Theme)
+	if rr := post("dark"); rr.Code != http.StatusNoContent || srv.Conf.Current().Server.Theme != "dark" {
+		t.Errorf("dark should be selectable: %d %q", rr.Code, srv.Conf.Current().Server.Theme)
 	}
 	if e := srv.Themes.Active(); e.Name != "dark" || e.Path != "" {
 		t.Errorf("dark resolved to %+v, want the shipped look", e)
@@ -532,13 +529,13 @@ func TestPagesShowTheActiveThemesDrawingOrNone(t *testing.T) {
 		}
 	}
 	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
-	srv.cfg.Server.Theme = "plain"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "plain" })
 	for _, path := range []string{"/no/such/page", "/?q=no_such_tag"} {
 		if b := body(path); strings.Contains(b, `class="mascot"`) {
 			t.Errorf("%s under a theme without drawings shows one", path)
 		}
 	}
-	srv.cfg.Server.Theme = "light"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "light" })
 	if b := body("/no/such/page"); !strings.Contains(b, `src="/static/light/mascot-lost.png"`) {
 		t.Error("404 under light: want the dark-haired lost drawing")
 	}
@@ -553,6 +550,8 @@ func TestEmptyGalleryStatesPickTheirFace(t *testing.T) {
 	b = body("/?q=inbox:true")
 	wantIn(t, b, `src="/static/mascot-sleep.png"`)
 	wantIn(t, b, "Inbox zero.")
+	wantIn(t, body("/?q=sort:filesize"), "empty-gallery-hint")
+	wantIn(t, body("/?q=inbox:true+sort:filesize:asc"), "Inbox zero.")
 	srv.Active().Degraded = true
 	b = body("/")
 	wantIn(t, b, `src="/static/mascot-panic.png"`)
@@ -574,7 +573,7 @@ func TestRunningJobShowsTheSparkleHead(t *testing.T) {
 		t.Error("a finished job still shows the sparkle head")
 	}
 	installThemes(t, srv, map[string]string{"plain/theme.css": ":root{--bg:#222}"})
-	srv.cfg.Server.Theme = "plain"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "plain" })
 	mustStartJob(t, srv.Jobs, "sync")
 	defer srv.Jobs.Complete("")
 	if b := do(srv, "GET", "/internal/job/status").Body.String(); strings.Contains(b, "job-mascot") {
@@ -599,7 +598,7 @@ func TestTheHeadDeclaresTheActiveThemesColorScheme(t *testing.T) {
 	srv := newTestServer(t)
 	installThemes(t, srv, map[string]string{"plain.css": ":root{--bg:#222}", "paper.css": ":root{color-scheme:light;--bg:#fff}"})
 	for theme, want := range map[string]string{"": "dark", "light": "light", "paper": "light", "plain": "dark"} {
-		srv.cfg.Server.Theme = theme
+		editConfig(srv, func(c *config.Config) { c.Server.Theme = theme })
 		wantIn(t, do(srv, "GET", "/").Body.String(), `<meta name="color-scheme" content="`+want+`">`)
 	}
 }
@@ -617,16 +616,12 @@ func TestTheStylesheetReadsNoThemeVariableAsAURL(t *testing.T) {
 func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testing.T) {
 	srv := newTestServer(t)
 	installThemes(t, srv, map[string]string{"aurora/theme.css": ":root{--bg:#101820}", "dusk.css": ":root{--bg:#111}", "light/theme.css": ":root{--bg:#fff}"})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 	if c := srv.Themes.Cluster(); !c.Removable["dusk"] || c.Removable["aurora"] || c.Removable["light"] || c.Removable["dark"] {
 		t.Errorf("removable = %v, want dusk alone", c.Removable)
 	}
 	post := func(v string) *httptest.ResponseRecorder {
-		r := pluginFormRequest("/settings/plugins/theme/remove", "theme="+v)
-		r.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-		rr := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rr, r)
-		return rr
+		return postForm(t, srv, "/settings/plugins/theme/remove", url.Values{"theme": {v}})
 	}
 	if rr := post("dusk"); rr.Code != http.StatusNoContent || rr.Header().Get("HX-Refresh") != "true" || rr.Header().Get("HX-Redirect") != "/settings#themes" || !strings.Contains(rr.Header().Get("HX-Trigger"), "Removed theme dusk.") {
 		t.Errorf("remove dusk = %d %q, trigger %q", rr.Code, rr.Body.String(), rr.Header().Get("HX-Trigger"))

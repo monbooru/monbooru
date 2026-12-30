@@ -18,11 +18,8 @@ import (
 	"github.com/monbooru/moncore/logx"
 )
 
-// Medium is pictures, the medium of every gallery.
 func Medium() files.Medium { return pictures{} }
 
-// pictures is monbooru's medium: stills, animations, videos and cbz
-// archives.
 type pictures struct{}
 
 func (pictures) Sniff(path string) (string, error) { return MagicFileType(path) }
@@ -37,7 +34,7 @@ func (pictures) Probe(path, fileType, logCtx string) (files.Facts, error) {
 
 func (pictures) Placeholder() files.Facts { return files.Facts{SourceType: models.SourceTypeNone} }
 
-// A file read again keeps its generation rows from OnBytesReplaced.
+// When not fresh, OnBytesReplaced has already replaced the generation rows.
 func (pictures) WriteFacts(tx *sql.Tx, imageID int64, f files.Facts, fresh bool) error {
 	x, _ := f.Ext.(fileFacts)
 	if fresh {
@@ -69,10 +66,10 @@ func (pictures) Render(path, thumbnailsPath string, imageID int64, fileType stri
 }
 
 func (pictures) Derive(h files.Handle, path string, imageID int64, fileType, logCtx string, fresh bool) *int64 {
-	// The reader serves cached pages without revalidating them, so the
-	// old contents' cache must go.
-	if !fresh && fileType == models.FileTypeCBZ {
-		removeMangaCache(h.ThumbnailsPath, imageID)
+	// New bytes that draw nothing must not keep the old picture's thumbnail,
+	// and the reader serves cached pages without revalidating them.
+	if !fresh {
+		RemoveImageArtifacts(h.ThumbnailsPath, imageID, fileType)
 	}
 	phash := regenerateDerived(h.DB, h.ThumbnailsPath, path, imageID, fileType, logCtx)
 	// After the thumbnail, which is what the greyscale probe reads.
@@ -82,7 +79,6 @@ func (pictures) Derive(h files.Handle, path string, imageID int64, fileType, log
 	return phash
 }
 
-// ThumbnailPath is the thumbnail Render draws for imageID.
 func ThumbnailPath(dir string, imageID int64) string {
 	return filepath.Join(dir, fmt.Sprintf("%d.jpg", imageID))
 }

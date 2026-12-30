@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,7 +95,7 @@ func (s *Library[C]) RunMemoryReclaim() {
 			if s.O.Reclaim != nil {
 				s.O.Reclaim()
 			}
-			debug.FreeOSMemory()
+			db.FreeOSMemory()
 		case <-s.Done():
 			return
 		}
@@ -107,7 +106,7 @@ func (s *Library[C]) ActiveGallery() string { return s.Set.ActiveName() }
 
 func (s *Library[C]) Active() *gallery.Gallery { return s.Set.Active() }
 
-// get answers a member an import or a refused rename closed and could not
+// Get answers a member an import or a refused rename closed and could not
 // reopen as it does an unknown name.
 func (s *Library[C]) Get(name string) *gallery.Gallery {
 	if cx := s.Set.Get(name); cx != nil && !cx.Closed() {
@@ -116,7 +115,7 @@ func (s *Library[C]) Get(name string) *gallery.Gallery {
 	return nil
 }
 
-// readLock holds the set's read lock over a read route. A write route takes
+// ReadLock holds the set's read lock over a read route. A write route takes
 // the write lock itself; a free one must not keep a gallery context across
 // a window a mutation could close it in.
 func (s *Library[C]) ReadLock(h http.HandlerFunc) http.HandlerFunc {
@@ -168,6 +167,7 @@ type BaseData struct {
 	Degraded         bool
 	ActiveGallery    string
 	GalleryHeader    string
+	ConfirmMuted     string
 	Galleries        []gallery.GalleryEntry
 	VisibleCount     int
 	InboxCount       int
@@ -179,10 +179,8 @@ type BaseData struct {
 	ActiveRating     string
 	PluginNav        []pluginNavEntry
 	FooterStates     FooterStates
-	// NoticesKey changes with the app's notices, from LibraryOptions.Notices.
-	NoticesKey string
-	// Extra is the app's own, from LibraryOptions.Base.
-	Extra any
+	NoticesKey       string
+	Extra            any
 }
 
 // cookie names a key the library keeps in the browser: the app's name,
@@ -241,6 +239,7 @@ func (s *Library[C]) Base(r *http.Request, nav, title string) BaseData {
 		Degraded:         degraded,
 		ActiveGallery:    s.ActiveGallery(),
 		GalleryHeader:    s.O.GalleryHeader,
+		ConfirmMuted:     s.confirmMuted(),
 		Galleries:        galleries,
 		VisibleCount:     visible,
 		InboxCount:       inbox,

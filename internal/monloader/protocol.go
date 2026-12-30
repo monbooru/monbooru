@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -260,16 +262,16 @@ func postJSON[T any](l *Link, ctx context.Context, path string, payload any) (*T
 	return &out, nil
 }
 
-// The caller keeps a call's names under monloader's request limit.
 func (l *Link) PTRTagLookup(ctx context.Context, names []string) (map[string]loader.PTRTagInfo, error) {
-	out, err := postJSON[loader.PTRTagsResponse](l, ctx, "/api/v1/ptr/tags", loader.PTRTagsRequest{Tags: names})
-	if err != nil {
-		return nil, err
+	graph := map[string]loader.PTRTagInfo{}
+	for part := range slices.Chunk(names, loader.MaxPTRTags) {
+		out, err := postJSON[loader.PTRTagsResponse](l, ctx, "/api/v1/ptr/tags", loader.PTRTagsRequest{Tags: part})
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(graph, out.Results)
 	}
-	if out.Results == nil {
-		return map[string]loader.PTRTagInfo{}, nil
-	}
-	return out.Results, nil
+	return graph, nil
 }
 
 func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int) (clusters []loader.PTRCluster, truncated bool, err error) {
@@ -308,23 +310,24 @@ func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int)
 
 type ContribPreviewToAdd struct {
 	loader.ContribToAdd
-	Color string `json:"-"`
+	Color string
 	// Sent is the spelling the row goes up under; Tag is the one the
 	// operator sees.
-	Sent string `json:"-"`
+	Sent string
 }
 
 func (t ContribPreviewToAdd) PTRDiffers() bool { return strings.ReplaceAll(t.Tag, "_", " ") != t.PTR }
 
 type ContribPreviewPTROnly struct {
 	loader.ContribPTROnly
-	Color string `json:"-"`
+	Color string
 }
 
 type ContribPreview struct {
-	Provisional bool                    `json:"provisional"`
-	ToAdd       []ContribPreviewToAdd   `json:"to_add"`
-	PTROnly     []ContribPreviewPTROnly `json:"ptr_only"`
+	Provisional bool
+	ToAdd       []ContribPreviewToAdd
+	PTROnly     []ContribPreviewPTROnly
+	Pull        []string
 }
 
 func (l *Link) previewContrib(ctx context.Context, sha256 string, tags, implied []string) (*ContribPreview, error) {
@@ -332,8 +335,19 @@ func (l *Link) previewContrib(ctx context.Context, sha256 string, tags, implied 
 	if tags == nil {
 		tags = []string{}
 	}
-	return postJSON[ContribPreview](l, ctx, "/api/v1/ptr/contrib/preview",
+	resp, err := postJSON[loader.ContribPreviewResponse](l, ctx, "/api/v1/ptr/contrib/preview",
 		loader.ContribPreviewRequest{SHA256: sha256, Tags: tags, Implied: implied})
+	if err != nil {
+		return nil, err
+	}
+	out := &ContribPreview{Provisional: resp.Provisional, Pull: resp.Pull}
+	for _, t := range resp.ToAdd {
+		out.ToAdd = append(out.ToAdd, ContribPreviewToAdd{ContribToAdd: t})
+	}
+	for _, t := range resp.PTROnly {
+		out.PTROnly = append(out.PTROnly, ContribPreviewPTROnly{ContribPTROnly: t})
+	}
+	return out, nil
 }
 
 func (l *Link) SendContrib(ctx context.Context, origin string, items []loader.ContribItem) (*loader.ContribResponse, error) {

@@ -20,6 +20,7 @@ import (
 	"github.com/monbooru/moncore/apitoken"
 	appconfig "github.com/monbooru/moncore/app/config"
 	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/plugin"
@@ -79,13 +80,7 @@ const (
 )
 
 func ClampTagPairThreshold(v float64) float64 {
-	switch {
-	case v < MinTagPairThreshold:
-		return MinTagPairThreshold
-	case v > 1:
-		return 1
-	}
-	return v
+	return min(max(v, MinTagPairThreshold), 1)
 }
 
 type RelationsConfig struct {
@@ -111,6 +106,31 @@ type MonloaderConfig struct {
 	// InstallsOff keeps the paired monloader from installing themes, models
 	// and plugins from its Registry.
 	InstallsOff bool `toml:"installs_off,omitempty"`
+}
+
+// MonloaderBrowserURL is the web url. Without one, the address monbooru
+// calls stands in only when both apps and the browser are on loopback: it
+// may name a host a browser cannot resolve.
+func (cfg *Config) MonloaderBrowserURL() string {
+	if cfg.Server.MonloaderURL != "" {
+		return cfg.Server.MonloaderURL
+	}
+	addr := cfg.Monloader.APIURL
+	if t := cfg.Auth.Tokens.Paired(monwire.AppMonloader); addr == "" && t != nil {
+		addr = t.PeerURL
+	}
+	if !loopbackURL(addr) || !session.IsLoopbackAddr(cfg.Server.BindAddress) {
+		return ""
+	}
+	if cfg.Server.BaseURL != "" && !loopbackURL(cfg.Server.BaseURL) {
+		return ""
+	}
+	return addr
+}
+
+func loopbackURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && session.IsLoopbackAddr(u.Host)
 }
 
 func (cfg *Config) FindPlugin(name string) *plugins.PluginConfig {
@@ -337,7 +357,6 @@ func (sc ScheduleConfig) Enabled(action string) bool {
 	return slices.Contains(sc.Plugins, action)
 }
 
-// Actions are the built-in ones, then the plugins' that are ticked.
 func (sc ScheduleConfig) Actions() []string { return slices.Concat(ScheduleActions, sc.Plugins) }
 
 // KeepPluginActions drops a plugin's steps the keep func refuses, with their

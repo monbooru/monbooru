@@ -48,9 +48,9 @@
       {{end}}{{end}}
       {{end}}
       {{template "plugin_inline" dict "Plugins" .Plugins "Scope" (printf "tag=%d" .Tag.ID)}}
-      <button type="button" id="btn-detail-delete" class="btn-sm btn-danger" onclick="deleteThisTag(this)"
+      <button type="button" id="btn-detail-delete" class="btn-sm btn-danger" onclick="deleteThisTag(this)"{{if .Tag.Global}} disabled{{end}}
               data-name="{{.Tag.Name}}" data-category="{{.Tag.CategoryName}}" data-rejected="{{if .Tag.Rejected}}1{{end}}" data-alias="{{if .Tag.IsAlias}}1{{end}}"
-              title="{{if .IsRating}}Remove this rating from every image. The rating itself stays.{{else if .Tag.Rejected}}Forget the name: it is no longer dropped on arrival{{else}}Delete this tag from every image{{end}}">{{if .IsRating}}Clear{{else}}Delete{{end}}</button>
+              title="{{if .Tag.Global}}This tag is global: make it local first{{else if .IsRating}}Remove this rating from every image. The rating itself stays.{{else if .Tag.Rejected}}Forget the name: it is no longer dropped on arrival{{else}}Delete this tag from every image{{end}}">{{if .IsRating}}Clear{{else}}Delete{{end}}</button>
     </span>
   </h2>
 
@@ -60,9 +60,9 @@
     {{if .Tag.Origin}}
       {{$kind := index $kinds .Tag.Origin}}
       {{if eq $kind "user"}}<span class="origin-user">user</span>{{else}}<span class="origin-chip origin-{{$kind}}" title="{{.Tag.Origin}}">{{.Tag.Origin}}</span>{{end}}
-    {{else}}<span class="origin-none">—</span>{{end}}
+    {{else}}<span>—</span>{{end}}
     · created <strong>{{.Tag.CreatedAt.Format "2006-01-02"}}</strong>
-    · last used {{if .Tag.LastUsedAt.IsZero}}<span class="origin-none">—</span>{{else}}<strong>{{.Tag.LastUsedAt.Format "2006-01-02"}}</strong>{{end}}
+    · last used {{if .Tag.LastUsedAt.IsZero}}<span>—</span>{{else}}<strong>{{.Tag.LastUsedAt.Format "2006-01-02"}}</strong>{{end}}
     {{if .Tag.Rejected}}· dropped on arrival <strong>{{.Tag.RejectedDrops}}</strong>{{end}}
     {{if and .Tag.Global .OtherGalleries}}· global, shared with {{joinAnd .OtherGalleries}}{{end}}
   </p>
@@ -175,21 +175,14 @@
       <h3>Aliases pointing here</h3>
       {{if .Aliases}}
       {{range groupTagsByOrigin .Aliases}}
-      <p class="relation-origin-sub">{{if .Stale}}stale, {{end}}added by {{originLabel $kinds .Origin}}
-        {{if gt (len .Tags) 1}}<button type="button" class="btn-link-accent"
-                hx-delete="/tags/{{$.Tag.ID}}/aliases/group?origin={{urlQ .Origin}}&stale={{if .Stale}}1{{else}}0{{end}}"
-                hx-confirm="Delete all {{len .Tags}} {{if .Stale}}stale {{end}}aliases added by {{originLabel $kinds .Origin}}?"
-                data-confirm-danger="Nothing records which spellings they mapped."
-                data-confirm-ok="Delete"
-                hx-on::after-request="if(event.detail.successful){pruneRelationGroup(this)}"
-                title="Delete every alias in this group">[×]</button>{{end}}</p>
+      {{template "partials/implication_group_header.html" (dict "Group" . "Count" (len .Tags) "Noun" "alias" "All" "aliases" "Verb" "Delete" "Lost" "spellings they mapped" "OriginKinds" $kinds "BaseURL" (printf "/tags/%d/aliases/group" $.Tag.ID))}}
       <ul class="tag-list">
         {{range .Tags}}
         <li class="tag-item" data-spelling="{{.CategoryName}}:{{.Name}}">
           <a href="/tags/{{.ID}}" style="color:{{catColor .CategoryColor}}" title="Alias details">{{.Name}}</a>
           <button class="tag-remove-btn"
                   hx-delete="/tags/{{.ID}}"
-                  hx-confirm="Delete the alias {{.Name}}?"
+                  hx-confirm="Delete the alias {{.Name}}?" data-confirm-mute="removing tags, aliases or implications"
                   data-confirm-ok="Delete"
                   hx-on::after-request="if(event.detail.successful){pruneRelationRow(this)}"
                   title="Delete this alias">×</button>
@@ -211,7 +204,7 @@
       {{if .ImpliedBy}}
       <p class="field-hint">These tags add {{.Tag.Name}} automatically.</p>
       {{range groupImplicationsByOrigin .ImpliedBy}}
-      {{template "partials/implication_group_header.html" (dict "Group" . "OriginKinds" $kinds "BaseURL" (printf "/tags/%d/implied-by/group" $.Tag.ID))}}
+      {{template "partials/implication_group_header.html" (dict "Group" . "Count" (len .Implications) "Noun" "implication" "All" "implications" "Verb" "Remove" "Lost" "tags they implied" "OriginKinds" $kinds "BaseURL" (printf "/tags/%d/implied-by/group" $.Tag.ID))}}
       <ul class="tag-list">
         {{range .Implications}}
         <li class="tag-item">
@@ -219,7 +212,7 @@
           <button class="tag-remove-btn"
                   hx-delete="/tags/{{.ParentID}}/implications/{{$.Tag.ID}}"
                   hx-target="#tag-flash"
-                  hx-confirm="Remove the implication that {{.ParentName}} implies {{$.Tag.Name}}?"
+                  hx-confirm="Remove the implication that {{.ParentName}} implies {{$.Tag.Name}}?" data-confirm-mute="removing tags, aliases or implications"
                   data-confirm-ok="Remove"
                   hx-on::after-request="if(event.detail.successful){pruneRelationRow(this)}"
                   title="Remove this implication">×</button>

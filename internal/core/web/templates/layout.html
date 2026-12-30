@@ -1,4 +1,4 @@
-{{define "slot/body"}} data-gallery="{{.ActiveGallery}}" data-gallery-header="{{.GalleryHeader}}"{{end}}
+{{define "slot/body"}} data-gallery="{{.ActiveGallery}}" data-gallery-header="{{.GalleryHeader}}" data-confirm-muted="{{.ConfirmMuted}}"{{end}}
 
 {{define "slot/nav"}}<a href="/" class="nav-images{{if and (eq .ActiveNav "gallery") (not .InboxNavActive)}} active{{end}}">Images</a>
       <a id="inbox-nav" href="/?q=inbox:true" class="nav-inbox{{if .InboxNavActive}} active{{end}}">Inbox<span id="inbox-nav-count">{{if gt .InboxCount 0}} ({{.InboxCount}}){{end}}</span></a>
@@ -206,6 +206,7 @@
           <li><kbd>4</kbd><span>Right is based on left</span></li>
           <li><kbd>5</kbd><span>Not related</span></li>
           <li><kbd>6</kbd><kbd>Space</kbd><span>Skip</span></li>
+          <li data-when="#session-undo"><kbd>U</kbd><span>Undo the last decision</span></li>
           <li><kbd>W</kbd><span>Swap sides</span></li>
 {{template "slot/shortcuts_relations" .}}
           <li><kbd>Esc</kbd><span>Back to Relations</span></li>

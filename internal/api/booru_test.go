@@ -91,7 +91,7 @@ func TestBooruPaths(t *testing.T) {
 
 func TestTranslateBooruQuery(t *testing.T) {
 	vocab := booruVocabulary{
-		known: func(key string) bool { return slices.Contains([]string{"width", "date", "md5", "artist"}, key) },
+		known: func(key string) bool { return slices.Contains([]string{"width", "date", "md5", "artist", "sort"}, key) },
 		tag:   func(name string) bool { return name == "re:zero" },
 		collection: func(name string) string {
 			if name == "trip_a" {
@@ -119,6 +119,7 @@ func TestTranslateBooruQuery(t *testing.T) {
 		{"blue_sky -cloud", "blue_sky -cloud", "newest", "desc"},
 		{"~cat ~dog sky", "sky ( cat OR dog )", "newest", "desc"},
 		{"~cat", "cat", "newest", "desc"},
+		{"sky sort:score:desc", "sky", "newest", "desc"},
 		{"rating:g", "rating:general", "newest", "desc"},
 		{"rating:safe", "rating:sensitive", "newest", "desc"},
 		{"-rating:q,E", "-( rating:questionable OR rating:explicit )", "newest", "desc"},

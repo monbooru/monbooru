@@ -66,9 +66,7 @@ func TestTagsFieldsAskTheTagSuggestRoute(t *testing.T) {
 
 func TestTagSuggest_AnEmptyWordListsNothing(t *testing.T) {
 	srv := newTestServer(t)
-	if _, err := srv.Active().TagSvc.GetOrCreateTag("sword", 1); err != nil {
-		t.Fatal(err)
-	}
+	mustTag(t, srv.TagSvc(), "sword", 1)
 	for _, query := range []string{"tag=", "q=", "target=", ""} {
 		w := do(srv, "GET", "/internal/tags/suggest?"+query)
 		wantCode(t, w, http.StatusNoContent)
@@ -78,9 +76,7 @@ func TestTagSuggest_AnEmptyWordListsNothing(t *testing.T) {
 
 func TestTagSuggest_TheCreateDialogLeavesOutRatings(t *testing.T) {
 	srv := newTestServer(t)
-	if _, err := srv.Active().TagSvc.GetOrCreateTag("questline", srv.Active().GeneralCategoryID); err != nil {
-		t.Fatal(err)
-	}
+	mustTag(t, srv.TagSvc(), "questline", srv.Active().GeneralCategoryID)
 	body := do(srv, "GET", "/internal/tags/suggest?name=ques").Body.String()
 	wantIn(t, body, `data-tag-name="questline"`)
 	wantNotIn(t, body, "rating:questionable")
@@ -178,9 +174,9 @@ func TestSuggest_HideAliases(t *testing.T) {
 		wantIn(t, mustGetBody(t, srv, "/internal/tags/suggest?tag=oce"), "ocean")
 	}
 	check(false)
-	mustCode(t, postForm(t, srv, "/settings/general", url.Values{"hide_alias_suggestions": {"on"}}), http.StatusOK)
+	mustCode(t, postForm(t, srv, "/settings/interface", url.Values{"hide_alias_suggestions": {"on"}}), http.StatusOK)
 	check(true)
-	mustCode(t, postForm(t, srv, "/settings/general", url.Values{}), http.StatusOK)
+	mustCode(t, postForm(t, srv, "/settings/interface", url.Values{}), http.StatusOK)
 	check(false)
 }
 

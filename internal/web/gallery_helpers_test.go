@@ -8,7 +8,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/item"
 )
 
-func seedMergeTarget(t *testing.T, srv *Server, gallery string) (int64, string, string) {
+func seedMergeTarget(t *testing.T, srv *Server, gallery string) (int64, string) {
 	t.Helper()
 	cx := srv.Get(gallery)
 	if cx == nil {
@@ -21,7 +21,7 @@ func seedMergeTarget(t *testing.T, srv *Server, gallery string) (int64, string, 
 	if err != nil {
 		t.Fatalf("ingest: %v", err)
 	}
-	return img.ID, img.SHA256, imgPath
+	return img.ID, img.SHA256
 }
 
 func galleryIngest(srv *Server, name, path string) (*item.Image, bool, error) {

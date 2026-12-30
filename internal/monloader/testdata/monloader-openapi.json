@@ -1,6 +1,33 @@
 {
  "components": {
   "schemas": {
+   "APIInfo": {
+    "properties": {
+     "api": {
+      "description": "Always monloader",
+      "type": "string"
+     },
+     "docs": {
+      "type": "string"
+     },
+     "monbooru_url": {
+      "description": "monbooru's address as a browser reaches it, its API under /api/v1/ there; empty when Settings holds none, or holds a localhost address and the request came to another host",
+      "type": "string"
+     },
+     "monloader_url": {
+      "description": "monloader's own address: server.base_url, or the one this request came to while base_url is a localhost address. Its API is under /api/v1/ there",
+      "type": "string"
+     },
+     "openapi": {
+      "type": "string"
+     },
+     "version": {
+      "description": "monloader version",
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
    "EnqueueResponse": {
     "properties": {
      "job_id": {
@@ -338,6 +365,13 @@
         }
        },
        "type": "object"
+      },
+      "type": "array"
+     },
+     "pull": {
+      "description": "the tags a lookup of the hash would add to the submitted and implied ones, in monbooru form, after the tag rules and the drops; null while the index is still syncing",
+      "items": {
+       "type": "string"
       },
       "type": "array"
      },
@@ -920,6 +954,54 @@
  },
  "openapi": "3.0.3",
  "paths": {
+  "/api/v1/": {
+   "get": {
+    "operationId": "apiInfo",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/APIInfo"
+        }
+       }
+      },
+      "description": "Version, and the addresses of monloader and monbooru"
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "unauthorized: no bearer token, or one that matches none"
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "insufficient_scope: the token lacks the scope this operation needs"
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      },
+      "description": "api_disabled: no API token exists yet"
+     }
+    },
+    "summary": "API info"
+   }
+  },
   "/api/v1/defaults": {
    "get": {
     "description": "The default gallery and folder, and each site's own. A send's gallery and folder options win, then the site's, then these defaults; an empty one leaves the choice to monbooru.",

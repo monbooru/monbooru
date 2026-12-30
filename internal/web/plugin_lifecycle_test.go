@@ -62,7 +62,7 @@ func disable(t *testing.T, srv *Server, name string) {
 }
 
 func ownToken(srv *Server, name string) *apitoken.Token {
-	return srv.cfgSnapshot().Auth.Tokens.Paired(name)
+	return srv.Conf.Current().Auth.Tokens.Paired(name)
 }
 
 func galleriesAs(srv *Server, secret string) int {
@@ -80,7 +80,7 @@ func refusedWith(t *testing.T, w *httptest.ResponseRecorder, status int, code st
 func TestEnableHandsAContract2PluginItsTokenAndDisableEndsIt(t *testing.T) {
 	srv := pluginServer(t)
 	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
-	before := len(srv.cfgSnapshot().Auth.Tokens)
+	before := len(srv.Conf.Current().Auth.Tokens)
 
 	mustCode(t, enable(t, srv, "quality"), http.StatusOK)
 	run := plugintest.WaitRun(t, folder, 1)
@@ -124,8 +124,8 @@ func TestEnableHandsAContract2PluginItsTokenAndDisableEndsIt(t *testing.T) {
 	if code := galleriesAs(srv, secret); code != http.StatusUnauthorized {
 		t.Errorf("a stopped plugin's token answers %d", code)
 	}
-	if p, _ := srv.Plugin("quality"); p.Enabled || p.PeerToken != "" || len(srv.cfgSnapshot().Auth.Tokens) != before {
-		t.Errorf("block after Disable = %+v, %d tokens", p, len(srv.cfgSnapshot().Auth.Tokens))
+	if p, _ := srv.Plugin("quality"); p.Enabled || p.PeerToken != "" || len(srv.Conf.Current().Auth.Tokens) != before {
+		t.Errorf("block after Disable = %+v, %d tokens", p, len(srv.Conf.Current().Auth.Tokens))
 	}
 	if _, err := os.Stat(data); err != nil {
 		t.Errorf("Disable took the data folder: %v", err)
@@ -317,9 +317,8 @@ func TestAPairingWhoseApprovalIsGoneEnds(t *testing.T) {
 		up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 		defer up.Close()
 		srv := newTestServer(t)
-		srv.cfgMu.Lock()
-		secret := lost(srv.cfg)
-		srv.cfgMu.Unlock()
+		var secret string
+		editConfig(srv, func(c *config.Config) { secret = lost(c) })
 		mustCode(t, send(srv, "POST", "/api/v1/pair/check", "Bearer "+secret, []byte(`{"app":"notes","url":"http://127.0.0.1:1"}`)), http.StatusUnauthorized)
 		ended(t, srv, secret)
 
@@ -338,9 +337,7 @@ func hello(srv *Server, secret, base, from string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "/api/v1/plugin/hello", bytes.NewReader(body))
 	req.RemoteAddr = from
 	req.Header.Set("Authorization", "Bearer "+secret)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
@@ -398,7 +395,7 @@ func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
 func checked(t *testing.T, srv *Server, name string) (plugins.Probe, string) {
 	t.Helper()
 	p, _ := srv.Plugin(name)
-	srv.Peers.Check(t.Context(), srv.cfgSnapshot(), p)
+	srv.Peers.Check(t.Context(), srv.Conf.Current(), p)
 	f, _ := srv.Peers.Fault(name)
 	return srv.Peers.ProbeSeed(name), f.Call + ": " + f.Text
 }
@@ -635,7 +632,7 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedMergeTarget(t, srv, cx.Name)
-	added := rowsIn(t, cx, `SELECT COUNT(*) FROM events WHERE type = 'image.added'`)
+	added := countRows(t, cx.DB, "events WHERE type = 'image.added'")
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != fmt.Sprintf("%s %d behind", cx.Name, added) {
 		t.Errorf("lag: %v, want the %d images added alone", got, added)
 	}

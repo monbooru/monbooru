@@ -73,34 +73,45 @@ func AddSourceMembership(database *db.DB, imageID int64, site, postID, url strin
 	})
 }
 
-func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, skipped int, err error) {
+// AddedSources counts images: OtherURL and NoURL are those left alone because
+// a row with another url, or with none, holds the place of the new one.
+type AddedSources struct{ Added, Had, OtherURL, NoURL int }
+
+func AddSourceToImages(database *db.DB, ids []int64, site, url string) (AddedSources, error) {
 	site = strings.TrimSpace(site)
 	url = strings.TrimSpace(url)
 	if site == "" && url == "" {
-		return 0, 0, errors.New("source label or url required")
+		return AddedSources{}, errors.New("source label or url required")
 	}
 	if url != "" && !ValidExternalURL(url) {
-		return 0, 0, errors.New("url must start with http:// or https://")
+		return AddedSources{}, errors.New("url must start with http:// or https://")
 	}
 	if len(ids) == 0 {
-		return 0, 0, nil
+		return AddedSources{}, nil
 	}
-	var txAdded, txSkipped int
-	err = db.InWriteTx(database.Write, func(tx *sql.Tx) error {
+	var n AddedSources
+	err := db.InWriteTx(database.Write, func(tx *sql.Tx) error {
 		for _, id := range ids {
-			var exists int
+			var held string
 			err := tx.QueryRow(
-				`SELECT 1 FROM image_sources
+				`SELECT url FROM image_sources
 				 WHERE image_id = ?
 				   AND (
 				       (site = ? AND (post_id = '' OR ? = ''))
 				       OR (? != '' AND url = ?)
 				   )
-				 LIMIT 1`,
-				id, site, url, url, url,
-			).Scan(&exists)
+				 ORDER BY url = ? DESC LIMIT 1`,
+				id, site, url, url, url, url,
+			).Scan(&held)
 			if err == nil {
-				txSkipped++
+				switch {
+				case url == "" || held == url:
+					n.Had++
+				case held == "":
+					n.NoURL++
+				default:
+					n.OtherURL++
+				}
 				continue
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -124,14 +135,14 @@ func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, s
 			if err := rebindPrimarySourceTx(tx, id); err != nil {
 				return err
 			}
-			txAdded++
+			n.Added++
 		}
 		return nil
 	})
 	if err != nil {
-		return 0, 0, err
+		return AddedSources{}, err
 	}
-	return txAdded, txSkipped, nil
+	return n, nil
 }
 
 func setSourceFieldIfSet(database *db.DB, imageID int64, site, postID, col, val string) error {

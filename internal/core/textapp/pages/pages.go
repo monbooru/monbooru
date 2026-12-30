@@ -27,7 +27,6 @@ import (
 	"github.com/monbooru/monwire"
 )
 
-// Settings is the text app's settings file.
 type Settings struct {
 	SetupDone      bool                   `toml:"setup_done"`
 	Server         appconfig.Server       `toml:"server"`
@@ -45,10 +44,8 @@ type Settings struct {
 	loaded appconfig.Loaded
 }
 
-// PluginBlocks are the plugins' blocks of the settings.
 func (c *Settings) PluginBlocks() *[]plugins.PluginConfig { return &c.Plugins }
 
-// APITokens are the settings' tokens.
 func (c *Settings) APITokens() apitoken.List { return c.Auth.Tokens }
 
 // KeepPluginSteps keeps no step: the text app has no daily pass.
@@ -77,7 +74,6 @@ func Open(dataDir, textsDir, path string) (*Settings, error) {
 	})
 }
 
-// Loader reads and writes the settings file.
 var Loader = &appconfig.Loader[Settings]{
 	App: textapp.Name,
 	Defaults: func(bool) *Settings {
@@ -106,7 +102,6 @@ var static = func() fs.FS {
 	return sub
 }()
 
-// Server is the text app's web server.
 type Server struct {
 	*web.Library[Settings]
 }
@@ -176,7 +171,6 @@ func (s *Server) register(rt web.Table) {
 	rt.Read("GET /settings", s.settings)
 }
 
-// Close ends the jobs and the waits, then closes the galleries.
 func (s *Server) Close() {
 	s.EndWaits()
 	s.Jobs.Cancel()
@@ -200,7 +194,8 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "shell/settings", settingsData{
 		BaseData: base,
 		Settings: s.SettingsPage(r,
-			shell.Section{ID: "general", Title: "General", Template: "settings/general"},
+			shell.Section{ID: "files", Title: "Files", Template: "settings/files"},
+			shell.Section{ID: "interface", Title: "Interface", Template: "settings/interface"},
 			shell.Section{ID: "galleries", Title: "Galleries", Template: "settings/galleries"},
 			shell.Section{ID: "auth", Title: "Authentication", Template: shell.AuthTemplate},
 		),

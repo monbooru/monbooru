@@ -10,8 +10,6 @@ import (
 	"github.com/monbooru/monwire/worker"
 )
 
-const profileSchemaVersion = 1
-
 // ProfileExport is the model's resolved profile as a tagger.json
 // document, and the fields its folder's own tagger.json sets; ok is false
 // for a model no worker describes.
@@ -20,10 +18,7 @@ func ProfileExport(name string) (doc []byte, sidecar []string, ok bool) {
 	if !found || len(h.model.Profile) == 0 {
 		return nil, nil, false
 	}
-	doc, err := json.MarshalIndent(struct {
-		Version int             `json:"version"`
-		Profile json.RawMessage `json:"profile"`
-	}{profileSchemaVersion, h.model.Profile}, "", "  ")
+	doc, err := json.MarshalIndent(worker.ProfileFile{Version: worker.ProfileVersion, Profile: h.model.Profile}, "", "  ")
 	if err != nil {
 		return nil, nil, false
 	}

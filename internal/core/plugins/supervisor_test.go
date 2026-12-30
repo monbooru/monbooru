@@ -44,17 +44,11 @@ func TestRunRefusesToLaunchAfterAStop(t *testing.T) {
 	}
 }
 
-func newTestSupervisor(t *testing.T) (*Supervisor, chan struct{}) {
+func newTestSupervisor(t *testing.T) *Supervisor {
 	t.Helper()
 	done := make(chan struct{})
-	t.Cleanup(func() {
-		select {
-		case <-done:
-		default:
-			close(done)
-		}
-	})
-	return New(func() string { return "http://127.0.0.1:0" }, done), done
+	t.Cleanup(func() { close(done) })
+	return New(func() string { return "http://127.0.0.1:0" }, done)
 }
 
 func waitForState(t *testing.T, s *Supervisor, name, want string) {
@@ -70,7 +64,7 @@ func waitForState(t *testing.T, s *Supervisor, name, want string) {
 }
 
 func TestStartRunsThePluginAndStopEndsIt(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	s.Start(Launch{Name: "sleeper", Command: "/bin/sh", Args: []string{"-c", "cat"}})
 	waitForState(t, s, "sleeper", "running")
 
@@ -79,7 +73,7 @@ func TestStartRunsThePluginAndStopEndsIt(t *testing.T) {
 }
 
 func TestStopKeepsTheSupervisorFromRestarting(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	s.Start(Launch{Name: "sleeper", Command: "/bin/sh", Args: []string{"-c", "cat"}})
 	waitForState(t, s, "sleeper", "running")
 	s.Stop("sleeper")
@@ -92,14 +86,14 @@ func TestStopKeepsTheSupervisorFromRestarting(t *testing.T) {
 }
 
 func TestACrashIsRestartedWithBackoff(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	s.Start(Launch{Name: "crasher", Command: "/bin/sh", Args: []string{"-c", "exit 1"}})
 	waitForState(t, s, "crasher", "restarting (1)")
 	s.Stop("crasher")
 }
 
 func TestStartTwiceKeepsOneSupervisor(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	launch := Launch{Name: "sleeper", Command: "/bin/sh", Args: []string{"-c", "cat"}}
 	s.Start(launch)
 	waitForState(t, s, "sleeper", "running")
@@ -111,7 +105,7 @@ func TestStartTwiceKeepsOneSupervisor(t *testing.T) {
 }
 
 func TestStopAllEndsEveryPlugin(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	for _, name := range []string{"one", "two"} {
 		s.Start(Launch{Name: name, Command: "/bin/sh", Args: []string{"-c", "cat"}})
 		waitForState(t, s, name, "running")
@@ -123,7 +117,7 @@ func TestStopAllEndsEveryPlugin(t *testing.T) {
 }
 
 func TestStopAllWaitsForTheSlowestPluginAlone(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	for _, name := range []string{"one", "two", "three"} {
 		s.Start(Launch{Name: name, Command: "/bin/sh", Args: []string{"-c", "cat; sleep 1"}})
 		waitForState(t, s, name, "running")
@@ -136,14 +130,14 @@ func TestStopAllWaitsForTheSlowestPluginAlone(t *testing.T) {
 }
 
 func TestStateOfAnUnknownPluginIsStopped(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	if got := s.State("never-enabled"); got != "stopped" {
 		t.Errorf("state = %q, want stopped", got)
 	}
 }
 
 func TestStopEndsARunWhoseGrandchildHoldsTheOutput(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	s.Start(Launch{Name: "forker", Command: "/bin/sh", Args: []string{"-c", "sleep 30 & echo up; cat"}})
 	waitForState(t, s, "forker", "running")
 
@@ -152,7 +146,7 @@ func TestStopEndsARunWhoseGrandchildHoldsTheOutput(t *testing.T) {
 }
 
 func TestNothingStartsAfterStopAll(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	launch := Launch{Name: "late", Command: "/bin/sh", Args: []string{"-c", "cat"}}
 	for range 50 {
 		go s.Start(launch)
@@ -169,7 +163,7 @@ func TestNothingStartsAfterStopAll(t *testing.T) {
 }
 
 func TestAStartRightAfterAStopIsSupervised(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	launch := Launch{Name: "quick", Command: "/bin/sh", Args: []string{"-c", "cat"}}
 	for range 30 {
 		s.Start(launch)
@@ -208,7 +202,7 @@ func TestASecretIsHiddenInTheLog(t *testing.T) {
 }
 
 func TestExitSaysWhyTheProcessEndedWhileItWaitsToStartAgain(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	missing := t.TempDir() + "/x"
 	s.Start(Launch{Name: "nothing", Command: missing})
 	s.Start(Launch{Name: "crasher", Command: "/bin/sh", Args: []string{"-c", "echo panic: deliberate crash; exit 3"}})

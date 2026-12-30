@@ -77,7 +77,7 @@ var (
 	ImpliedModePref = viewPref{cookie: impliedModeKey, def: ImpliedNested, alt: ImpliedOwn}
 )
 
-// pref is p with its cookie under the app's name.
+// Pref is p with its cookie under the app's name.
 func (s *Library[C]) Pref(p viewPref) viewPref {
 	p.cookie = s.cookie(p.cookie)
 	return p

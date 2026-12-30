@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/monbooru/monbooru/internal/config"
 )
 
 type stubContribMonloader struct {
@@ -21,6 +23,7 @@ type stubContribMonloader struct {
 	previewReq string
 	sendBody   string
 	sendResp   string
+	lookupResp string
 }
 
 func newStubContribMonloader(t *testing.T) *stubContribMonloader {
@@ -51,6 +54,9 @@ func newStubContribMonloader(t *testing.T) *stubContribMonloader {
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte(s.sendResp))
 	})
+	mux.HandleFunc("/api/v1/ptr/lookup", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(s.lookupResp))
+	})
 	s.srv = httptest.NewServer(mux)
 	t.Cleanup(s.srv.Close)
 	return s
@@ -59,8 +65,10 @@ func newStubContribMonloader(t *testing.T) *stubContribMonloader {
 func pairContribServer(t *testing.T, srv *Server, stub *stubContribMonloader) {
 	t.Helper()
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.srv.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.srv.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 	srv.ml.Cache.Expire()
 	srv.monloaderStatusHandler(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monloader-status", nil))
 }
@@ -170,6 +178,38 @@ func TestContribSendShaMismatchRefused(t *testing.T) {
 	}
 }
 
+func TestPTRRoutesRefuseAPageOfAnotherGallery(t *testing.T) {
+	stub := newStubContribMonloader(t)
+	srv := contribImageServer(t, stub)
+	img, tag := "/images/1", fmt.Sprintf("/tags/%d", seedContribTag(t, srv))
+	hx, another := [2]string{"HX-Request", "true"}, [2]string{"X-Monbooru-Gallery", "another"}
+	for _, path := range []string{
+		img + "/ptr-contrib-panel", img + "/ptr-contrib-dialog", img + "/ptr-pull-dialog",
+		tag + "/ptr-contrib-panel", tag + "/ptr-contrib-dialog", tag + "/ptr-pull-dialog",
+		tag + "/ptr-lookup-dialog", tag + "/ptr-lookup-preview?as=hat", tag + "/ptr-lookup-search",
+	} {
+		w := do(srv, "GET", path, hx, another)
+		if w.Code != http.StatusConflict || w.Header().Get("X-Monbooru-Gallery") != "default" {
+			t.Errorf("GET %s from a page of another gallery = %d %q", path, w.Code, w.Body.String())
+		}
+	}
+	for path, form := range map[string]url.Values{
+		img + "/ptr-contrib": {"add": {"blonde_hair"}},
+		tag + "/ptr-contrib": {"pair": {"sibling a b"}, "suggest_reason": {"same"}},
+	} {
+		w := postForm(t, srv, path, form, hx, another)
+		if w.Code != http.StatusConflict || w.Header().Get("X-Monbooru-Gallery") != "default" {
+			t.Errorf("POST %s from a page of another gallery = %d %q", path, w.Code, w.Body.String())
+		}
+	}
+	if stub.previewReq != "" || stub.sendBody != "" {
+		t.Errorf("monloader was asked %q and sent %q", stub.previewReq, stub.sendBody)
+	}
+	for _, page := range [][][2]string{{hx}, {hx, {"X-Monbooru-Gallery", "default"}}} {
+		mustCode(t, do(srv, "GET", img+"/ptr-contrib-dialog", page...), http.StatusOK)
+	}
+}
+
 func TestContribSendPetitionNoReasonRefused(t *testing.T) {
 	stub := newStubContribMonloader(t)
 	srv := contribImageServer(t, stub)
@@ -192,7 +232,7 @@ func TestContribPanelAllIneligibleCopy(t *testing.T) {
 	srv := contribImageServer(t, stub)
 
 	body := mustGetBody(t, srv, "/images/1/ptr-contrib-panel")
-	wantNotIn(t, body, "all already on the Public Tag Repository")
+	wantNotIn(t, body, "the PTR already has all of this image")
 	wantIn(t, body, "nothing to contribute for this image")
 }
 
@@ -485,7 +525,7 @@ func TestContribSendUnavailableCollapses(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 	}))
 	defer down.Close()
-	srv.cfg.Monloader.APIURL = down.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = down.URL })
 	w := postForm(t, srv, "/images/1/ptr-contrib", form)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "unavailable") {
 		t.Errorf("collapse = %d %q", w.Code, w.Body.String())
@@ -503,7 +543,7 @@ func TestContribSendNamesTheRefusal(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"ptr_banned","error":"the contribution account is banned"}`))
 	}))
 	defer banned.Close()
-	srv.cfg.Monloader.APIURL = banned.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = banned.URL })
 	w := postForm(t, srv, "/images/1/ptr-contrib", form)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "the contribution account is banned") {
 		t.Errorf("refusal = %d %q", w.Code, w.Body.String())
@@ -657,7 +697,7 @@ func TestTagContribPanelEmptyCluster(t *testing.T) {
 	stub.graph = `{"results":{"blonde_hair":{"known":true,"ideal":"blonde_hair"},"blond_hair":{"known":false}}}`
 
 	code, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tagID, 10)+"/ptr-contrib-panel")
-	if code != 200 || !strings.Contains(body, "the Public Tag Repository holds no relations for this spelling.") {
+	if code != 200 || !strings.Contains(body, "the PTR has no relations for this name.") {
 		t.Errorf("panel = %d %q", code, body)
 	}
 	if strings.Contains(body, "does not know this tag") || strings.Contains(body, "Pull aliases and implications") {
@@ -686,14 +726,18 @@ func TestTagContribPanelKnownThroughAlias(t *testing.T) {
 		t.Errorf("panel = %d %q", code, body)
 	}
 	wantNotIn(t, body, "does not know this tag")
-	if !strings.Contains(body, "Pull aliases and implications") || !strings.Contains(body, "known there as blond_hair") {
-		t.Errorf("pull not offered through the alias: %q", body)
-	}
-	wantIn(t, body, `class="ptr-count" title="yellow_hair -&gt; blond_hair"`)
+	base := "/tags/" + strconv.FormatInt(tagID, 10)
+	wantIn(t, body, `hx-get="`+base+`/ptr-pull-dialog"`)
+	dialog := mustGetBody(t, srv, base+"/ptr-pull-dialog")
+	wantIn(t, dialog, `known there as <span class="ptr-known-as">blond_hair</span>`)
+	wantIn(t, dialog, `name="implies" value="long_hair" checked`)
+	wantIn(t, body, `class="ptr-count" title="blonde_hair =&gt; long_hair"`)
 
 	longHair := mustTag(t, srv.TagSvc(), "long_hair", srv.Active().GeneralCategoryID)
 	mustAddImply(t, srv.TagSvc(), tagID, longHair.ID)
 	_, body = getBody(t, srv, "/tags/"+strconv.FormatInt(tagID, 10)+"/ptr-contrib-panel")
+
+	wantIn(t, body, `class="ptr-count" title="yellow_hair -&gt; blond_hair"`)
 	if !strings.Contains(body, `>1</span> of this tag's relations is new`) || !strings.Contains(body, `title="blonde_hair =&gt; hair"`) {
 		t.Errorf("cluster-held relations still read as new: %q", body)
 	}
@@ -765,6 +809,7 @@ func TestTagContribPanelPullGating(t *testing.T) {
 
 	_, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-contrib-panel")
 	wantIn(t, body, "Pull aliases and implications")
+	wantIn(t, body, `title="1_female -&gt; 1girl`+"\n"+`1girls -&gt; 1girl`+"\n"+`sole_female =&gt; 1girl">3</span> relations for this tag not declared here`)
 	wantNotIn(t, body, "nothing new to contribute")
 
 	mustCreateAlias(t, srv.TagSvc(), "1girls", genID, tag.ID)
@@ -971,18 +1016,20 @@ func TestTagPtrLookupDialogAndPreview(t *testing.T) {
 		`>golden_hair</span><span class="ptr-note">a tag here (usage 0)</span>`,
 		`>blond_hair</span><span class="ptr-note">already an alias here</span>`,
 		`>yellow_hair</span><span class="ptr-note">a tag here (usage 0)</span>`,
-		`>new_spelling</span><span class="ptr-note">new alias</span>`,
-		`>long_hair</span><span class="ptr-note">new implication</span>`,
-		`>hair</span><span class="ptr-note">declared</span>`,
-		`>brand_new</span><span class="ptr-note">new implication, new tag</span>`,
+		`name="alias" value="new_spelling" checked`,
+		`name="implies" value="long_hair" checked`,
+		`>hair</span><span class="ptr-note">already implied</span>`,
+		`name="implies" value="brand_new" checked`,
+		`>brand_new</span><span class="ptr-note">new tag</span>`,
+		`a new tag brings its own aliases and implications`,
 		`@@ implied by`,
-		`>dirty_blonde</span><span class="ptr-note">new implication</span>`,
-		`would add 1 alias and 3 implications; 2 already declared, 2 left as is.`,
-		`onclick="pullTagPTRAs(&#34;golden_hair&#34;)"`,
+		`name="implied_by" value="dirty_blonde" checked`,
+		`<summary>2 already declared, 2 left as is</summary>`,
+		`onclick="pullTagPTR(this.form, &#34;golden_hair&#34;)"`,
 	} {
 		wantIn(t, body, want)
 	}
-	wantNotIn(t, body, `id="ptr-lookup-pull" class="peer-accent" onclick="pullTagPTRAs(&#34;golden_hair&#34;)" disabled`)
+	wantNotIn(t, body, `id="ptr-lookup-pull" class="peer-accent" onclick="pullTagPTR(this.form, &#34;golden_hair&#34;)" disabled`)
 
 	_, body = getBody(t, srv, base+"/ptr-lookup-preview?as=nope")
 	if !strings.Contains(body, "the Public Tag Repository does not know nope.") || strings.Contains(body, "ptr-lookup-pull") {
@@ -994,15 +1041,17 @@ func TestTagPtrLookupDialogAndPreview(t *testing.T) {
 
 	stub.graph = `{"results":{"blond_hair":{"known":true,"ideal":"blond_hair"}}}`
 	_, body = getBody(t, srv, base+"/ptr-lookup-preview?as=blond_hair")
-	if !strings.Contains(body, "here: alias of this tag.") || !strings.Contains(body, `pullTagPTRAs(&#34;blond_hair&#34;)" disabled`) {
+	if !strings.Contains(body, "here: alias of this tag.") || !strings.Contains(body, `pullTagPTR(this.form, &#34;blond_hair&#34;)" disabled`) {
 		t.Errorf("declared-spelling preview = %q", body)
 	}
 
 	stub.statusBody = `{"enabled":true,"state":"syncing","contrib":{"account":true,"banned":false}}`
 	srv.ml.Cache.Expire()
 	srv.monloaderStatusHandler(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monloader-status", nil))
-	if code, _ := getBody(t, srv, base+"/ptr-lookup-dialog"); code != http.StatusConflict {
-		t.Errorf("dialog under a syncing index = %d, want 409", code)
+	for _, path := range []string{"/ptr-lookup-dialog", "/ptr-pull-dialog"} {
+		if code, _ := getBody(t, srv, base+path); code != http.StatusConflict {
+			t.Errorf("%s under a syncing index = %d, want 409", path, code)
+		}
 	}
 }
 
@@ -1023,7 +1072,7 @@ func TestTagPtrLookupPreviewOffersTheMerge(t *testing.T) {
 		{"blonde_hair", false},
 	} {
 		_, body := getBody(t, srv, base+tc.spelling)
-		want := `onclick="pullTagPTRKeeping(&#34;` + tc.spelling + `&#34;)"`
+		want := `onclick="pullTagPTRKeeping(this.form, &#34;` + tc.spelling + `&#34;)"`
 		if !strings.Contains(body, want) {
 			t.Fatalf("%s: preview lacks the merge control:\n%s", tc.spelling, body)
 		}

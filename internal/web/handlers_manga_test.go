@@ -620,17 +620,7 @@ func TestReaderNavHrefs_DoNotURLEncodeBackParams(t *testing.T) {
 
 func extractPage(t *testing.T, srv *Server, id int64, n int) *httptest.ResponseRecorder {
 	t.Helper()
-	form := url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}}
-	req := httptest.NewRequest(
-		"POST",
-		fmt.Sprintf("/images/%d/page/%d/extract", id, n),
-		strings.NewReader(form.Encode()),
-	)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return postForm(t, srv, fmt.Sprintf("/images/%d/page/%d/extract", id, n), url.Values{})
 }
 
 func redirectedImageID(t *testing.T, w *httptest.ResponseRecorder) int64 {
@@ -837,10 +827,8 @@ func TestExtractMangaPage_FeedsABuiltBKTree(t *testing.T) {
 func TestLoadMangaMeta_ReadsNullColumnsAsEmpty(t *testing.T) {
 	srv := newTestServer(t)
 	id := insertTestImage(t, srv)
-	if _, err := srv.Db().Write.Exec(`INSERT INTO manga_metadata (image_id, title, year, month, community_rating, raw_xml)
-		VALUES (?, 'Vol One', 2021, 0, 4.5, '<x/>')`, id); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, srv.Db().Write, `INSERT INTO manga_metadata (image_id, title, year, month, community_rating, raw_xml)
+		VALUES (?, 'Vol One', 2021, 0, 4.5, '<x/>')`, id)
 
 	m := loadMangaMeta(t.Context(), srv.Db(), id)
 	if m == nil {

@@ -16,7 +16,7 @@ import (
 )
 
 func (s *Server) ptrLookupSearchPost(w http.ResponseWriter, r *http.Request) {
-	s.StartTagScopeRun(w, r, func(ids []int64) { s.ml.PTRTagSweep(s.TagSvc(), ids, "") })
+	s.StartTagScopeRun(w, r, func(ids []int64) { s.ml.PTRTagSweep(s.TagSvc(), ids, "", nil) })
 }
 
 func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
@@ -38,15 +38,19 @@ func (s *Server) ptrLookupTagPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not a tag name", http.StatusBadRequest)
 		return
 	}
+	var picks *monloader.PTRPicks
+	if r.FormValue("ticked") != "" {
+		picks = &monloader.PTRPicks{Aliases: r.Form["alias"], Implies: r.Form["implies"], ImpliedBy: r.Form["implied_by"]}
+	}
 	if !s.StartJob(w, jobs.JobTypeTag) {
 		return
 	}
 	svc := s.TagSvc()
 	s.GoJobWork(jobs.JobTypeTag, func(context.Context) {
 		if merge {
-			s.ml.PTRMergeSweep(svc, id, as)
+			s.ml.PTRMergeSweep(svc, id, as, picks)
 		} else {
-			s.ml.PTRTagSweep(svc, []int64{id}, as)
+			s.ml.PTRTagSweep(svc, []int64{id}, as, picks)
 		}
 	})
 	w.WriteHeader(http.StatusAccepted)
@@ -60,59 +64,86 @@ type ptrLookupRow struct {
 
 type ptrLookupGroup struct {
 	Title, Note string
+	Field       string
 	Rows        []ptrLookupRow
-	Adds        int
 }
 
-func ptrLookupGroupView(g monloader.LookupGroup, tagForm string, color func(string) string) ptrLookupGroup {
-	v := ptrLookupGroup{Adds: g.Adds}
-	switch g.Kind {
-	case monloader.LookupAliases:
-		v.Title, v.Note = "aliases", "would become aliases of "+tagForm
-	case monloader.LookupImplies:
-		v.Title = "implies"
-	case monloader.LookupImpliedBy:
-		v.Title, v.Note = "implied by", "direct children only, at most 200"
-	}
-	for _, r := range g.Rows {
-		v.Rows = append(v.Rows, ptrLookupRowView(g.Kind, r, color))
+// Field names what a tick posts; Rest is what the pull adds nothing for.
+type ptrPullView struct {
+	Groups          []ptrLookupGroup
+	Rest            []ptrLookupRow
+	Adds            int
+	Declared, Other int
+}
+
+func ptrPullViewOf(found []monloader.LookupGroup, tagForm string, color func(string) string) ptrPullView {
+	var v ptrPullView
+	for _, g := range found {
+		group := ptrLookupGroup{}
+		switch g.Kind {
+		case monloader.LookupAliases:
+			group.Title, group.Field, group.Note = "aliases", "alias", "would become aliases of "+tagForm
+		case monloader.LookupImplies:
+			group.Title, group.Field = "implies", "implies"
+		case monloader.LookupImpliedBy:
+			group.Title, group.Field, group.Note = "implied by", "implied_by", "direct children only, at most 200"
+		}
+		for _, r := range g.Rows {
+			row := ptrLookupRow{Name: r.Name, Color: color(r.Name), Note: ptrLookupNote(g.Kind, r)}
+			switch {
+			case r.Adds:
+				group.Rows = append(group.Rows, row)
+				v.Adds++
+				if g.Kind == monloader.LookupImplies && r.Standing == monloader.StandingFree {
+					group.Note = "a new tag brings its own aliases and implications"
+				}
+				continue
+			case r.Standing == monloader.StandingHeld:
+				row.Class = "ptr-row-ctx"
+				v.Declared++
+			default:
+				row.Class = "ptr-row-refused"
+				v.Other++
+			}
+			v.Rest = append(v.Rest, row)
+		}
+		if len(group.Rows) > 0 {
+			v.Groups = append(v.Groups, group)
+		}
 	}
 	return v
 }
 
-func ptrLookupRowView(kind monloader.LookupGroupKind, r monloader.LookupRow, color func(string) string) ptrLookupRow {
-	row := ptrLookupRow{Name: r.Name, Color: color(r.Name)}
-	switch {
-	case r.Adds:
-		row.Class = "ptr-row-staged"
-	case r.Standing == monloader.StandingHeld:
-		row.Class = "ptr-row-ctx"
-	default:
-		row.Class = "ptr-row-refused"
-	}
+func ptrLookupNote(kind monloader.LookupGroupKind, r monloader.LookupRow) string {
 	alias := kind == monloader.LookupAliases
 	switch r.Standing {
 	case monloader.StandingInvalid:
-		row.Note = "not representable"
+		return "not representable"
 	case monloader.StandingFree:
-		row.Note = "new implication, new tag"
 		if alias {
-			row.Note = "new alias"
+			return ""
 		}
+		return "new tag"
 	case monloader.StandingHeld:
-		row.Note = "declared"
-		if alias {
-			row.Note = "already an alias here"
+		switch kind {
+		case monloader.LookupAliases:
+			return "already an alias here"
+		case monloader.LookupImplies:
+			return "already implied"
+		default:
+			return "already implies this"
 		}
 	case monloader.StandingAliasElsewhere:
-		row.Note = "an alias here of " + r.Canonical
-	case monloader.StandingTag:
-		row.Note = "new implication"
-		if alias {
-			row.Note = fmt.Sprintf("a tag here (usage %d)", r.Usage)
-		}
+		return "an alias here of " + r.Canonical
+	case monloader.StandingRejected:
+		return "rejected here"
+	case monloader.StandingLoops:
+		return "implied the other way round here"
 	}
-	return row
+	if r.Adds {
+		return ""
+	}
+	return fmt.Sprintf("a tag here (usage %d)", r.Usage)
 }
 
 func ptrLookupStatusText(r monloader.LookupRow) string {
@@ -125,6 +156,8 @@ func ptrLookupStatusText(r monloader.LookupRow) string {
 		return "alias of this tag"
 	case monloader.StandingAliasElsewhere:
 		return "alias of " + r.Canonical
+	case monloader.StandingRejected:
+		return "rejected"
 	default:
 		return fmt.Sprintf("a tag here (usage %d)", r.Usage)
 	}
@@ -166,13 +199,13 @@ func (s *Server) ptrSearchRows(clusters []loader.PTRCluster) []ptrSearchRow {
 // A request with no q at all is the seed the dialog opens on; an empty q
 // is a typeahead.
 func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
-	id, tag, ok := s.ptrTagTarget(w, r, s.ml.PTRReady, "the Public Tag Repository is unavailable")
+	_, tag, ok := s.ptrTagTarget(w, r, s.ml.PTRReady, "the Public Tag Repository is unavailable")
 	if !ok {
 		return
 	}
 	query := r.URL.Query()
 	typed, isTypeahead := query["q"]
-	data := map[string]any{"TagID": id, "Seed": !isTypeahead}
+	data := map[string]any{"Seed": !isTypeahead}
 	render := func() { s.RenderTemplate(w, "partials/tag_ptr_lookup_search.html", data) }
 
 	tagForm := tagname.Form(tag.CategoryName, tag.Name)
@@ -246,7 +279,7 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := map[string]any{"TagID": id, "TagName": tag.Name}
+	data := map[string]any{"TagID": id}
 	spelling, ok := s.TagSvc().NormalizeForm(r.URL.Query().Get("as"))
 	if !ok {
 		data["Err"] = "not a tag name"
@@ -275,37 +308,35 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	color := s.contribTagColor()
-	groups := make([]ptrLookupGroup, len(found))
-	for i, g := range found {
-		groups[i] = ptrLookupGroupView(g, tagForm, color)
-	}
-	aliasAdds, implAdds, declared, skipped := 0, 0, 0, 0
-	for _, g := range found {
-		if g.Kind == monloader.LookupAliases {
-			aliasAdds += g.Adds
-		} else {
-			implAdds += g.Adds
-		}
-		for _, r := range g.Rows {
-			switch {
-			case r.Adds:
-			case r.Standing == monloader.StandingHeld:
-				declared++
-			default:
-				skipped++
-			}
-		}
-	}
 	data["Known"] = true
 	data["Ideal"] = info.Ideal
 	data["SpellingColor"] = color(spelling)
 	data["IdealColor"] = color(info.Ideal)
 	local := monloader.LookupLocalStatus(s.TagSvc, id, tagForm, spelling)
 	data["LocalStatus"], data["CanAlias"] = ptrLookupStatusText(local), local.Adds
-	data["Groups"] = groups
-	data["AliasAdds"] = aliasAdds
-	data["ImplAdds"] = implAdds
-	data["Declared"] = declared
-	data["Skipped"] = skipped
+	data["Pull"] = ptrPullViewOf(found, tagForm, color)
 	s.RenderTemplate(w, "partials/tag_ptr_lookup_result.html", data)
+}
+
+func (s *Server) tagPtrPullDialog(w http.ResponseWriter, r *http.Request) {
+	const refusal = "the Public Tag Repository is unavailable"
+	id, tag, ok := s.ptrTagTarget(w, r, s.ml.PTRReady, refusal)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	tagForm := tagname.Form(tag.CategoryName, tag.Name)
+	known, groups, err := s.ml.TagPullPreview(ctx, s.TagSvc, id, tagForm)
+	if err != nil {
+		http.Error(w, refusal, http.StatusConflict)
+		return
+	}
+	if known == tagForm {
+		known = ""
+	}
+	s.RenderTemplate(w, "partials/tag_ptr_pull_dialog.html", map[string]any{
+		"TagForm": tagForm, "KnownAs": known,
+		"Pull": ptrPullViewOf(groups, tagForm, s.contribTagColor()),
+	})
 }

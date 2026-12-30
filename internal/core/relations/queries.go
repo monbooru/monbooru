@@ -78,13 +78,11 @@ func LoadImageRelations(database *db.DB, imageID int64) (*ImageRelations, error)
 		if dg.Original, err = GroupOriginal(database.Read, dg.ID); err != nil {
 			return nil, err
 		}
-		members, err := db.QueryIDs(database.Read,
+		if dg.Members, err = db.QueryIDs(database.Read,
 			`SELECT image_id FROM dup_group_members WHERE group_id = ? ORDER BY image_id`, dg.ID,
-		)
-		if err != nil {
+		); err != nil {
 			return nil, err
 		}
-		dg.Members = members
 		out.DupGroup = &dg
 	}
 
@@ -94,14 +92,11 @@ func LoadImageRelations(database *db.DB, imageID int64) (*ImageRelations, error)
 	}
 	if altGroupID.Valid {
 		out.AltGroupID = &altGroupID.Int64
-		members, err := db.QueryIDs(database.Read,
-			`SELECT image_id FROM alt_group_members WHERE group_id = ? ORDER BY image_id`,
-			altGroupID.Int64,
-		)
-		if err != nil {
+		if out.AltGroupMembers, err = db.QueryIDs(database.Read,
+			`SELECT image_id FROM alt_group_members WHERE group_id = ? ORDER BY image_id`, altGroupID.Int64,
+		); err != nil {
 			return nil, err
 		}
-		out.AltGroupMembers = members
 	}
 
 	parentID, err := optionalID(database.Read, `SELECT parent_image_id FROM version_edges WHERE child_image_id = ?`, imageID)
@@ -119,20 +114,16 @@ func LoadImageRelations(database *db.DB, imageID int64) (*ImageRelations, error)
 		out.VersionChild = &childID.Int64
 	}
 
-	sources, err := db.QueryIDs(database.Read,
+	if out.DerivativeSources, err = db.QueryIDs(database.Read,
 		`SELECT source_image_id FROM derivative_edges WHERE derivative_image_id = ? ORDER BY source_image_id`, imageID,
-	)
-	if err != nil {
+	); err != nil {
 		return nil, err
 	}
-	out.DerivativeSources = sources
-	derivatives, err := db.QueryIDs(database.Read,
+	if out.Derivatives, err = db.QueryIDs(database.Read,
 		`SELECT derivative_image_id FROM derivative_edges WHERE source_image_id = ? ORDER BY derivative_image_id`, imageID,
-	)
-	if err != nil {
+	); err != nil {
 		return nil, err
 	}
-	out.Derivatives = derivatives
 	return out, nil
 }
 

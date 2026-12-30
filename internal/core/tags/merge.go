@@ -17,10 +17,7 @@ var (
 	ErrMergeIntoAlias = errors.New("cannot merge into a tag that is itself an alias")
 )
 
-type ErrAliasExists struct {
-	CanonicalID int64
-	Canonical   string
-}
+type ErrAliasExists struct{ Canonical string }
 
 func (e *ErrAliasExists) Error() string {
 	return "this name is already an alias of " + e.Canonical + "; use Repoint to… on the alias's page to move it"
@@ -125,7 +122,7 @@ func (s *Service) createAlias(name string, categoryID int64, origin string, cano
 			).Scan(&canonical); err != nil {
 				return err
 			}
-			return &ErrAliasExists{CanonicalID: existingCanonID.Int64, Canonical: canonical}
+			return &ErrAliasExists{Canonical: canonical}
 		}
 		if existingCarried == 1 {
 			return ErrAliasNameInUse

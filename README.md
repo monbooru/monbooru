@@ -2,10 +2,10 @@
 
 Your own private, lightweight and fast booru: a Danbooru-style tag-based gallery for your local media.
 
-Organize images, videos, animated GIFs and manga archives in one searchable library. Tag media by hand or automatically with local ONNX models (WD14, PixAI, etc.), manage tag relationships and provenance, and search by tags, metadata and more.
-Monbooru is fully functional as a standalone application. The app itself never touches the internet, unless you add a tagging worker on a remote machine; online features (downloading from boorus, reverse image lookup) are handled by [monloader](https://github.com/monbooru/monloader), while local and remote auto-tagging is available through [monworker](https://github.com/monbooru/monworker), both optional companions.
+Organize images, videos, animated GIFs and manga archives in one searchable library. Tag media by hand or automatically with local ONNX models, manage tag relationships and provenance, and search by tags, metadata and more.
+On its own, Monbooru never touches the internet. Two optional companions add additional features: [monloader](https://github.com/monbooru/monloader) downloads from boorus and looks up your images online, and [monworker](https://github.com/monbooru/monworker) runs the auto-tagging models, on this machine or another.
 
-**[Demo](https://monbooru.github.io/demo/)** · **[Documentation](https://monbooru.github.io/mondocs/)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monbooru/releases)** · **[Changelog](CHANGELOG.md)**
+**[Demo](https://demo.monbooru.com/)** · **[Documentation](https://docs.monbooru.com/)** · **[Install](#install)** · **[Releases](https://github.com/monbooru/monbooru/releases)** · **[Changelog](CHANGELOG.md)**
 
 <table>
   <tr>
@@ -26,7 +26,7 @@ Monbooru is fully functional as a standalone application. The app itself never t
 
 ### Library
 
-- **Formats**: JPEG, PNG, WebP, AVIF, JPEG XL, GIF, MP4 and WebM, plus CBZ/ZIP archives read as a single item in a built-in manga reader
+- **Formats**: JPEG, PNG, WebP, AVIF, JPEG XL, GIF, MP4, M4V and WebM, plus CBZ/ZIP archives read as a single item in a built-in manga reader
 - **File watcher** that picks up new, moved and deleted files within seconds; browser upload; SHA-256 deduplication
 - **File naming**: templates set the name and folder of incoming files, from their date, size, hash, origin and more; the same templates rename a selection, or the whole library in one pass
 - **Inbox**: new images wait in the inbox until you've reviewed and tagged them
@@ -45,7 +45,7 @@ Monbooru is fully functional as a standalone application. The app itself never t
 ### Browse and search
 
 - **Gallery** with folder tree, favorites, collections, related-image suggestions, animated previews on hover, and a media viewer with zoom, video controls and a slideshow of a search or a selection
-- **Search** with wildcards, OR, parentheses, exclusions, saved searches, and filters on folder, date, size, dimensions, category, generation settings, and more
+- **Search** with wildcards, OR, parentheses, exclusions, sort terms, saved searches, and filters on folder, date, size, dimensions, category, generation settings, and more
 - **Batch operations** on a selection or a whole search: add or remove tags, rename, move, delete, auto-tag, set collection or source, download as a zip, and more
 - **Keyboard-driven**: shortcuts on every page, from grid navigation to batch actions; press `?` in the app for the full list
 - **On a phone**: layouts made for a small screen, and swipe between images
@@ -61,8 +61,8 @@ Monbooru is fully functional as a standalone application. The app itself never t
 - **Optional password login**
 - **REST API** with scoped tokens, an OpenAPI spec, and built-in docs
 - **Booru client apps**: a read-only Danbooru-compatible address per gallery, for Boorusama, LoliSnatcher, Grabber and others
-- **Plugins and themes**: drop one in the plugins or themes folder, or install one the registry lists from monloader's Registry tab, and turn it on in Settings; monbooru launches and supervises plugins for you
-- **Downloads and reverse lookup** through the optional [monloader](#related-applications) companion
+- **Plugins and themes** from the [monbooru registry](https://github.com/monbooru/registry) or your own folder; a plugin can add new features, with its own buttons, panels and pages
+- **Downloads, reverse lookup and installs from the registry** through the optional [monloader](#related-applications) companion
 
 ## Install
 
@@ -72,24 +72,22 @@ Monbooru runs on Linux (x86_64, arm64) and Windows (x86_64). Once started, it's 
 
 Edit the volume paths in [`docker/docker-compose.yml`](docker/docker-compose.yml), then run `docker compose up -d`.
 
-The standard images include monworker for local auto-tagging, except for `latest-lite` which requires a separate monworker instance that can run either locally or remotely. Auto-tagging is entirely optional.
+The image tag sets where local auto-tagging runs:
 
-For GPU-accelerated auto-tagging, use `latest-cuda` (NVIDIA GPUs) or `latest-webgpu` (AMD and Intel GPUs). The default `latest` image supports CPU inference only.
+- `latest`: on the CPU
+- `latest-cuda`: on an NVIDIA GPU
+- `latest-webgpu`: on an AMD or Intel GPU
+- `latest-lite`: without monworker, for no auto-tagging or a separate worker you run yourself
 
 ### Download
 
 Download a build for your system from the [releases](https://github.com/monbooru/monbooru/releases), unpack it, and run it; a browser opens on a short setup page.
 
-Downloads come in two flavours:
-
-- **lite**: Monbooru and ffmpeg only. Requires a separate monworker for auto-tagging.
-- **bundled**: Includes monworker, so auto-tagging works out of the box.
-
-Linux bundled builds are also available as an AppImage and Flatpak.
+Each build comes as **bundled**, with monworker for local auto-tagging, or **lite**, without it. Beside the portable archives, Windows builds also ship as an installer, Linux bundled builds as an AppImage and as a Flatpak.
 
 ### Next steps
 
-The [documentation](https://monbooru.github.io/mondocs/) covers the first steps.
+The [documentation](https://docs.monbooru.com/) covers the first steps.
 
 ## Warning
 
@@ -101,7 +99,7 @@ Monbooru is a single self-contained Go binary, web assets embedded, with few dep
 
 ## Related applications
 
-Monbooru works offline and on its own. These optional companions add the online features and auto-tagging:
+How Monbooru and its optional companions fit together:
 
 ```mermaid
 ---
@@ -129,11 +127,10 @@ Machine Learning worker`"]
     web -->|paste URL| loader
     loader -->|push images, tags, source| booru
 
-    booru -.->|lookup by hash| loader
-    loader -.->|reverse lookup: md5 + similarity| web
-    ptr <-.->|"`sync: sha256 tags + aliases + implications
-contribute back`"| loader
-    worker <-.->|handle auto-tagging| booru
+    booru -.->|look up a file| loader
+    loader -.->|reverse lookup| web
+    ptr <-.->|sync tags, contribute back| loader
+    worker <-.->|auto-tagging| booru
 
     classDef hub  fill:#9d2235,stroke:#ef8f99,stroke-width:3px,color:#ffffff;
     classDef tool fill:#1a1818,stroke:#9d2235,stroke-width:1.5px,color:#e8e4e2;
@@ -145,11 +142,10 @@ contribute back`"| loader
 ```
 
 - **monbooru**: this application; organizes, tags, and serves your collection.
-- **[monloader](https://github.com/monbooru/monloader)**: downloader and online lookup companion. Fetches files and metadata from supported boorus and galleries through gallery-dl, then pushes them into Monbooru.
-It also handles reverse image lookups through boorus, IQDB and SauceNAO, and synchronizes tags, aliases and implications with the Hydrus Public Tag Repository. When a matched post has a better-quality file, you can replace your local copy with one click.
+- **[monloader](https://github.com/monbooru/monloader)**: downloader; fetches images and their tags from the web into monbooru, and finds tags for the files already in it.
 - **[monsender](https://github.com/monbooru/monsender)**: browser extension; sends the URL of the page you're browsing to monloader.
 - **[monworker](https://github.com/monbooru/monworker)**: Machine Learning worker; runs the auto-tagging models for monbooru and the models its plugins ask for, on the same machine or on another one.
-- **[monbooru registry](https://github.com/monbooru/registry)**: plugins, themes and taggers shared by the community.
+- **[monbooru registry](https://github.com/monbooru/registry)**: themes, taggers, plugins, rule sets, site profiles and apps shared by the community.
 
 ## Contributing
 
@@ -159,7 +155,7 @@ See [CONTRIBUTING](CONTRIBUTING.md) for more information.
 
 Bugs and feature requests go in the GitHub issue tracker.
 
-Feel free to ask questions or discuss your setup in [Discussions](https://github.com/monbooru/monbooru/discussions), or on MonBooru Central, the community-run Discord. 
+Feel free to ask questions or discuss your setup in [Discussions](https://github.com/monbooru/monbooru/discussions), or on MonBooru Central, the community-run Discord.
 
 <p align="center">
 <a href="https://discord.gg/t4TmGtKRzK"><img src="/.github/assets/discord.webp" width="640" alt="MonBooru Central, the community-run Discord. Join"/></a>
@@ -175,9 +171,59 @@ These cover monbooru and its companion repos ([monloader](https://github.com/mon
 
 Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helped once or many times, and special thanks to [@gary-host-laptop](https://github.com/gary-host-laptop), [@CeareDelafont](https://github.com/CeareDelafont) and [@IkariDevGIT](https://github.com/IkariDevGIT) for their outstanding contributions.
 
+<!-- contributors -->
 <p align="center">
-<a href="CONTRIBUTORS.md"><img src="/.github/assets/contributors.svg" alt="Avatars of everyone listed in CONTRIBUTORS"/></a>
+<a href="https://github.com/283375" title="@283375"><img src="https://github.com/283375.png?size=96" width="48" height="48" alt="@283375"></a>
+<a href="https://github.com/abau2002" title="@abau2002"><img src="https://github.com/abau2002.png?size=96" width="48" height="48" alt="@abau2002"></a>
+<a href="https://github.com/CeareDelafont" title="@CeareDelafont"><img src="https://github.com/CeareDelafont.png?size=96" width="48" height="48" alt="@CeareDelafont"></a>
+<a href="https://github.com/classymonkey" title="@classymonkey"><img src="https://github.com/classymonkey.png?size=96" width="48" height="48" alt="@classymonkey"></a>
+<a href="https://github.com/cobalt-technicals" title="@cobalt-technicals"><img src="https://github.com/cobalt-technicals.png?size=96" width="48" height="48" alt="@cobalt-technicals"></a>
+<a href="https://github.com/dabori-creator" title="@dabori-creator"><img src="https://github.com/dabori-creator.png?size=96" width="48" height="48" alt="@dabori-creator"></a>
+<a href="https://github.com/dpusceddu" title="@dpusceddu"><img src="https://github.com/dpusceddu.png?size=96" width="48" height="48" alt="@dpusceddu"></a>
+<a href="https://github.com/DraconicDragon" title="@DraconicDragon"><img src="https://github.com/DraconicDragon.png?size=96" width="48" height="48" alt="@DraconicDragon"></a>
+<a href="https://github.com/drunkenpeleg" title="@drunkenpeleg"><img src="https://github.com/drunkenpeleg.png?size=96" width="48" height="48" alt="@drunkenpeleg"></a>
+<a href="https://github.com/ElectricTea" title="@ElectricTea"><img src="https://github.com/ElectricTea.png?size=96" width="48" height="48" alt="@ElectricTea"></a>
+<a href="https://github.com/elmogard" title="@elmogard"><img src="https://github.com/elmogard.png?size=96" width="48" height="48" alt="@elmogard"></a>
+<a href="https://github.com/gary-host-laptop" title="@gary-host-laptop"><img src="https://github.com/gary-host-laptop.png?size=96" width="48" height="48" alt="@gary-host-laptop"></a>
+<a href="https://github.com/GenCreamer" title="@GenCreamer"><img src="https://github.com/GenCreamer.png?size=96" width="48" height="48" alt="@GenCreamer"></a>
+<a href="https://github.com/GideonLovecraft" title="@GideonLovecraft"><img src="https://github.com/GideonLovecraft.png?size=96" width="48" height="48" alt="@GideonLovecraft"></a>
+<a href="https://github.com/GreatestFool" title="@GreatestFool"><img src="https://github.com/GreatestFool.png?size=96" width="48" height="48" alt="@GreatestFool"></a>
+<a href="https://github.com/Hamuko" title="@Hamuko"><img src="https://github.com/Hamuko.png?size=96" width="48" height="48" alt="@Hamuko"></a>
+<a href="https://github.com/hypentilation" title="@hypentilation"><img src="https://github.com/hypentilation.png?size=96" width="48" height="48" alt="@hypentilation"></a>
+<a href="https://github.com/IkariDevGIT" title="@IkariDevGIT"><img src="https://github.com/IkariDevGIT.png?size=96" width="48" height="48" alt="@IkariDevGIT"></a>
+<a href="https://github.com/ivabus" title="@ivabus"><img src="https://github.com/ivabus.png?size=96" width="48" height="48" alt="@ivabus"></a>
+<a href="https://github.com/IZA09" title="@IZA09"><img src="https://github.com/IZA09.png?size=96" width="48" height="48" alt="@IZA09"></a>
+<a href="https://github.com/JakubGrobelny" title="@JakubGrobelny"><img src="https://github.com/JakubGrobelny.png?size=96" width="48" height="48" alt="@JakubGrobelny"></a>
+<a href="https://github.com/jamesmoore" title="@jamesmoore"><img src="https://github.com/jamesmoore.png?size=96" width="48" height="48" alt="@jamesmoore"></a>
+<a href="https://github.com/JustRoxy" title="@JustRoxy"><img src="https://github.com/JustRoxy.png?size=96" width="48" height="48" alt="@JustRoxy"></a>
+<a href="https://github.com/koyumeishi" title="@koyumeishi"><img src="https://github.com/koyumeishi.png?size=96" width="48" height="48" alt="@koyumeishi"></a>
+<a href="https://github.com/LuxF3rre" title="@LuxF3rre"><img src="https://github.com/LuxF3rre.png?size=96" width="48" height="48" alt="@LuxF3rre"></a>
+<a href="https://github.com/Mar2ck" title="@Mar2ck"><img src="https://github.com/Mar2ck.png?size=96" width="48" height="48" alt="@Mar2ck"></a>
+<a href="https://github.com/maulana-md" title="@maulana-md"><img src="https://github.com/maulana-md.png?size=96" width="48" height="48" alt="@maulana-md"></a>
+<a href="https://github.com/mtp-lac" title="@mtp-lac"><img src="https://github.com/mtp-lac.png?size=96" width="48" height="48" alt="@mtp-lac"></a>
+<a href="https://github.com/NanZan07" title="@NanZan07"><img src="https://github.com/NanZan07.png?size=96" width="48" height="48" alt="@NanZan07"></a>
+<a href="https://github.com/ndiruhniu" title="@ndiruhniu"><img src="https://github.com/ndiruhniu.png?size=96" width="48" height="48" alt="@ndiruhniu"></a>
+<a href="https://github.com/NidoTojo8" title="@NidoTojo8"><img src="https://github.com/NidoTojo8.png?size=96" width="48" height="48" alt="@NidoTojo8"></a>
+<a href="https://github.com/PROP65" title="@PROP65"><img src="https://github.com/PROP65.png?size=96" width="48" height="48" alt="@PROP65"></a>
+<a href="https://github.com/QiE2035" title="@QiE2035"><img src="https://github.com/QiE2035.png?size=96" width="48" height="48" alt="@QiE2035"></a>
+<a href="https://github.com/Quantumdit" title="@Quantumdit"><img src="https://github.com/Quantumdit.png?size=96" width="48" height="48" alt="@Quantumdit"></a>
+<a href="https://github.com/RustyNova016" title="@RustyNova016"><img src="https://github.com/RustyNova016.png?size=96" width="48" height="48" alt="@RustyNova016"></a>
+<a href="https://github.com/Schw1" title="@Schw1"><img src="https://github.com/Schw1.png?size=96" width="48" height="48" alt="@Schw1"></a>
+<a href="https://github.com/ScrammedEggs" title="@ScrammedEggs"><img src="https://github.com/ScrammedEggs.png?size=96" width="48" height="48" alt="@ScrammedEggs"></a>
+<a href="https://github.com/seli-32" title="@seli-32"><img src="https://github.com/seli-32.png?size=96" width="48" height="48" alt="@seli-32"></a>
+<a href="https://github.com/sflavelle" title="@sflavelle"><img src="https://github.com/sflavelle.png?size=96" width="48" height="48" alt="@sflavelle"></a>
+<a href="https://github.com/shreelakshmi-lqi" title="@shreelakshmi-lqi"><img src="https://github.com/shreelakshmi-lqi.png?size=96" width="48" height="48" alt="@shreelakshmi-lqi"></a>
+<a href="https://github.com/spry-key" title="@spry-key"><img src="https://github.com/spry-key.png?size=96" width="48" height="48" alt="@spry-key"></a>
+<a href="https://github.com/sr-patel" title="@sr-patel"><img src="https://github.com/sr-patel.png?size=96" width="48" height="48" alt="@sr-patel"></a>
+<a href="https://github.com/Stitcher-Frame" title="@Stitcher-Frame"><img src="https://github.com/Stitcher-Frame.png?size=96" width="48" height="48" alt="@Stitcher-Frame"></a>
+<a href="https://github.com/StockholmAlcoholic" title="@StockholmAlcoholic"><img src="https://github.com/StockholmAlcoholic.png?size=96" width="48" height="48" alt="@StockholmAlcoholic"></a>
+<a href="https://github.com/Toaaa" title="@Toaaa"><img src="https://github.com/Toaaa.png?size=96" width="48" height="48" alt="@Toaaa"></a>
+<a href="https://github.com/victorhobdev" title="@victorhobdev"><img src="https://github.com/victorhobdev.png?size=96" width="48" height="48" alt="@victorhobdev"></a>
+<a href="https://github.com/vivalaunravel" title="@vivalaunravel"><img src="https://github.com/vivalaunravel.png?size=96" width="48" height="48" alt="@vivalaunravel"></a>
+<a href="https://github.com/XEarthlydust" title="@XEarthlydust"><img src="https://github.com/XEarthlydust.png?size=96" width="48" height="48" alt="@XEarthlydust"></a>
+<a href="https://github.com/y-young" title="@y-young"><img src="https://github.com/y-young.png?size=96" width="48" height="48" alt="@y-young"></a>
 </p>
+<!-- /contributors -->
 
 Thanks to tamaki for the mon-chan visuals.
 

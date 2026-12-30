@@ -382,11 +382,8 @@ func TestMoveImage_FlashEscapesFolderName(t *testing.T) {
 func TestSourceSuggest_CaseInsensitivePrefix(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "src.png", 7, 7)
-	if _, err := srv.Active().DB.Write.Exec(
-		`INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'Pixiv', '', '')`, id,
-	); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, srv.Active().DB.Write,
+		`INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'Pixiv', '', '')`, id)
 	for _, prefix := range []string{"pix", "Pix", "PIXIV"} {
 		w := do(srv, "GET", "/internal/source/suggest?prefix="+prefix)
 		if w.Code != http.StatusOK {
@@ -1280,7 +1277,7 @@ func TestAddTagToImage_ColonFallbackLiteral(t *testing.T) {
 
 func TestGalleryHandler_RandomSeedFitsInt32(t *testing.T) {
 	srv := newTestServer(t)
-	w := do(srv, "GET", "/?sort=random")
+	w := do(srv, "GET", "/?q=sort:random")
 
 	mustCode(t, w, http.StatusSeeOther)
 	loc := w.Header().Get("Location")
@@ -1479,7 +1476,7 @@ func TestTagDetailPage(t *testing.T) {
 	w := get(fmt.Sprintf("/tags/%d", parent.ID))
 	mustCode(t, w, http.StatusOK)
 	body := w.Body.String()
-	for _, want := range []string{"detail_parent", "danbooru", "Aliases pointing here", "detail_alias", "detail_child", "Recent images"} {
+	for _, want := range []string{"detail_parent", "danbooru", "Aliases pointing here", "detail_alias", "detail_child", "added by the Public Tag Repository", "Recent images"} {
 		wantIn(t, body, want)
 	}
 
@@ -1896,10 +1893,8 @@ func TestBatchTagImply_CountsThePartialRefusalsPastTheCap(t *testing.T) {
 	for i := range 5 {
 		parents = append(parents, strconv.FormatInt(mustTag(t, cx.TagSvc, fmt.Sprintf("cap_parent_%d", i), cx.GeneralCategoryID).ID, 10))
 	}
-	if _, err := srv.Db().Write.Exec(fmt.Sprintf(`CREATE TRIGGER cap_refuse BEFORE INSERT ON tag_implications
-		WHEN NEW.implied_tag_id = %d BEGIN SELECT RAISE(ABORT, 'refused for ' || NEW.parent_tag_id); END`, shut.ID)); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, srv.Db().Write, fmt.Sprintf(`CREATE TRIGGER cap_refuse BEFORE INSERT ON tag_implications
+		WHEN NEW.implied_tag_id = %d BEGIN SELECT RAISE(ABORT, 'refused for ' || NEW.parent_tag_id); END`, shut.ID))
 
 	w := postForm(t, srv, "/tags/batch-imply", url.Values{"ids": {strings.Join(parents, ",")}, "mode": {"add"}, "target": {"cap_open cap_shut"}})
 	mustCode(t, w, http.StatusAccepted)
@@ -2034,7 +2029,7 @@ func TestCreateTagPost_CreatesEachNameAndRefreshesTheListing(t *testing.T) {
 		t.Errorf("character:luna: %v", err)
 	}
 
-	w := postHTMXForm(t, srv, "/tags/new", url.Values{"name": {"--- ..."}, "category_id": {general}})
+	w := postHTMXForm(t, srv, "/tags/new", url.Values{"name": {"--- ()"}, "category_id": {general}})
 	wantIn(t, w.Body.String(), "flash-err")
 	wantIn(t, w.Body.String(), "---: ")
 }
@@ -2611,11 +2606,7 @@ func TestServeImageFile_RejectsTraversal(t *testing.T) {
 
 	outside := filepath.Join(t.TempDir(), "evil.txt")
 	mustWriteFile(t, outside, []byte("leaked"), 0o644)
-	if _, err := srv.Active().DB.Write.Exec(
-		`UPDATE images SET canonical_path = ? WHERE id = ?`, outside, id,
-	); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, srv.Active().DB.Write, `UPDATE images SET canonical_path = ? WHERE id = ?`, outside, id)
 
 	w2 := do(srv, "GET", fmt.Sprintf("/images/%d/file", id))
 	wantCode(t, w2, http.StatusNotFound)
@@ -3079,10 +3070,7 @@ func TestDeleteAlias_FlashesConfirmation(t *testing.T) {
 	srv := newTestServer(t)
 	genID := srv.Active().GeneralCategoryID
 	canon := mustTag(t, srv.TagSvc(), "blonde_hair", genID)
-	alias, err := srv.TagSvc().CreateAlias("blond_hair", genID, canon.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	alias := mustCreateAlias(t, srv.TagSvc(), "blond_hair", genID, canon.ID)
 
 	del := func(id int64) string {
 		w := deleteCSRF(t, srv, fmt.Sprintf("/tags/%d", id))

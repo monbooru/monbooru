@@ -128,7 +128,7 @@ func TestAliasForms_KeysTheFoldedSpellingToo(t *testing.T) {
 	if !slices.Equal(byTag["character:miku"], []string{"character:hatsune_miku(v3)"}) {
 		t.Errorf("byTag = %v", byTag)
 	}
-	for _, form := range []string{"character:hatsune_miku(v3)", LegacyFold("character:hatsune_miku(v3)")} {
+	for _, form := range []string{"character:hatsune_miku(v3)", tagname.LegacyFold("character:hatsune_miku(v3)")} {
 		if byAlias[form] != "character:miku" {
 			t.Errorf("byAlias[%q] = %q, want character:miku", form, byAlias[form])
 		}
@@ -142,8 +142,14 @@ func TestWouldAddImplication(t *testing.T) {
 	animal := mustTag(t, svc, "animal_ears", general)
 	mustCreateAlias(t, svc, "kitty_ears", general, cat.ID)
 	mustAddImply(t, svc, cat.ID, animal.ID)
+	mustAddImply(t, svc, animal.ID, mustTag(t, svc, "ears_visible", general).ID)
+	junk := mustTag(t, svc, "junk", general)
+	if err := svc.RejectTag(junk.ID); err != nil {
+		t.Fatal(err)
+	}
 	for form, want := range map[string]bool{
 		"animal_ears": false,
+		"junk":        false,
 		"kitty_ears":  false,
 		"ears":        true,
 		`bad"name`:    false,
@@ -152,8 +158,10 @@ func TestWouldAddImplication(t *testing.T) {
 			t.Errorf("WouldAddImplication(cat_ears -> %q) = %t, want %t", form, got, want)
 		}
 	}
-	if !svc.WouldAddImplication(cat.ID, "animal_ears", false) {
-		t.Error("the reverse edge is not declared, so it would add one")
+	for form, want := range map[string]bool{"animal_ears": false, "ears_visible": false, "junk": false, "ears": true} {
+		if got := svc.WouldAddImplication(cat.ID, form, false); got != want {
+			t.Errorf("WouldAddImplication(%q -> cat_ears) = %t, want %t", form, got, want)
+		}
 	}
 	if svc.FormFree("kitty_ears") || !svc.FormFree("fox_ears") || !svc.FormExists("kitty_ears") {
 		t.Error("an alias's spelling reads as free, or a new one as taken")

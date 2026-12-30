@@ -2,6 +2,7 @@ package item
 
 import (
 	"database/sql"
+	"slices"
 
 	"github.com/monbooru/monbooru/internal/core/db"
 )
@@ -21,21 +22,20 @@ func ToggleFlag(database *db.DB, id int64, flag ImageFlag) (bool, error) {
 	return v == 1, err
 }
 
-func ToggleFlags(database *db.DB, ids []int64, flag ImageFlag) error {
-	col := string(flag)
+func updateAll(database *db.DB, ids []int64, set string, setArgs ...any) error {
 	return db.Chunked(ids, 500, func(chunk []int64) error {
 		in, args := db.InPlaceholders(chunk)
-		_, err := database.Write.Exec(`UPDATE images SET `+col+` = 1 - `+col+` WHERE id IN (`+in+`)`, args...)
+		_, err := database.Write.Exec(`UPDATE images SET `+set+` WHERE id IN (`+in+`)`, slices.Concat(setArgs, args)...)
 		return err
 	})
 }
 
+func ToggleFlags(database *db.DB, ids []int64, flag ImageFlag) error {
+	return updateAll(database, ids, string(flag)+` = 1 - `+string(flag))
+}
+
 func SetFlag(database *db.DB, ids []int64, flag ImageFlag, on bool) error {
-	return db.Chunked(ids, 500, func(chunk []int64) error {
-		in, args := db.InPlaceholders(chunk)
-		_, err := database.Write.Exec(`UPDATE images SET `+string(flag)+` = ? WHERE id IN (`+in+`)`, append([]any{on}, args...)...)
-		return err
-	})
+	return updateAll(database, ids, string(flag)+` = ?`, on)
 }
 
 // SetNote reports sql.ErrNoRows for an unknown id.
@@ -57,9 +57,5 @@ func SetReadPage(database *db.DB, id int64, page int) error {
 // StampUploadBatch marks one upload's rows so the inbox shows them as one
 // cluster.
 func StampUploadBatch(database *db.DB, ids []int64, token int64) error {
-	return db.Chunked(ids, 500, func(chunk []int64) error {
-		in, args := db.InPlaceholders(chunk)
-		_, err := database.Write.Exec(`UPDATE images SET upload_batch = ? WHERE id IN (`+in+`)`, append([]any{token}, args...)...)
-		return err
-	})
+	return updateAll(database, ids, `upload_batch = ?`, token)
 }

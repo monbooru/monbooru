@@ -49,9 +49,7 @@ func shownTokens(list apitoken.List) apitoken.List {
 // The feature a token's class says manages it, or "" for one the
 // operator manages.
 func (s *Server) tokenManagedBy(id string) string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	t := s.cfg.Auth.Tokens.ByID(id)
+	t := s.Conf.Current().Auth.Tokens.ByID(id)
 	switch {
 	case t == nil:
 	case t.Class == api.BooruClass:
@@ -80,7 +78,7 @@ type booruEndpointsView struct {
 // browser reached, as an app on the same network reaches it. Each gallery
 // shows whether it answers there.
 func (s *Server) booruEndpoints(r *http.Request) booruEndpointsView {
-	c := s.cfgSnapshot()
+	c := s.Conf.Current()
 	tok := api.BooruToken(c.Auth)
 	if tok == nil {
 		return booruEndpointsView{}

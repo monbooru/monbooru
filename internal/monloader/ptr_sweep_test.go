@@ -146,7 +146,7 @@ func TestPTRTagSweep_FollowsTheTagsItCreated(t *testing.T) {
 	l, svc := sweepEnv(t, stub, nil)
 	cat := sweepTag(t, svc, "cat")
 
-	l.PTRTagSweep(svc, []int64{cat}, "")
+	l.PTRTagSweep(svc, []int64{cat}, "", nil)
 
 	if !slices.EqualFunc(stub.calls, [][]string{{"cat"}, {"animal"}}, slices.Equal) {
 		t.Errorf("lookups = %v, want cat, then the animal it created", stub.calls)
@@ -178,7 +178,7 @@ func TestPTRTagSweep_AnOrphanOwnNameResolvesThroughAConnectedAlias(t *testing.T)
 		t.Fatal(err)
 	}
 
-	l.PTRTagSweep(svc, []int64{greatSword}, "")
+	l.PTRTagSweep(svc, []int64{greatSword}, "", nil)
 
 	if names, stale := impliedNames(t, svc, greatSword); !slices.Equal(names, []string{"sword"}) || stale[0] {
 		t.Errorf("implied = %v stale = %v, want great_sword -> sword from the alias's cluster", names, stale)
@@ -195,7 +195,7 @@ func TestPTRTagSweep_StopsWhenThePTRGoesAwayKeepingWhatApplied(t *testing.T) {
 	l, svc := sweepEnv(t, stub, nil)
 	cat := sweepTag(t, svc, "cat")
 
-	l.PTRTagSweep(svc, []int64{cat}, "")
+	l.PTRTagSweep(svc, []int64{cat}, "", nil)
 
 	st := l.jobs.Get()
 	if !strings.HasPrefix(st.Summary, "PTR lookup stopped at 1/2: the PTR became unavailable") || st.Error != "" {
@@ -211,7 +211,7 @@ func TestPTRTagSweep_LooksUpAsTheGivenSpelling(t *testing.T) {
 	l, svc := sweepEnv(t, stub, nil)
 	cat := sweepTag(t, svc, "cat")
 
-	l.PTRTagSweep(svc, []int64{cat}, "felis")
+	l.PTRTagSweep(svc, []int64{cat}, "felis", nil)
 
 	if !slices.EqualFunc(stub.calls, [][]string{{"felis"}}, slices.Equal) {
 		t.Errorf("lookups = %v, want felis only", stub.calls)
@@ -230,13 +230,13 @@ func TestPTRTagSweep_RetiresWhatThePTRNoLongerCarries(t *testing.T) {
 	}}
 	l, svc := sweepEnv(t, stub, nil)
 	cat := sweepTag(t, svc, "cat")
-	l.PTRTagSweep(svc, []int64{cat}, "")
+	l.PTRTagSweep(svc, []int64{cat}, "", nil)
 
 	stub.graph["cat"] = loader.PTRTagInfo{Known: true}
 	if err := l.jobs.Start("ptr-lookup"); err != nil {
 		t.Fatal(err)
 	}
-	l.PTRTagSweep(svc, []int64{cat}, "")
+	l.PTRTagSweep(svc, []int64{cat}, "", nil)
 
 	if names, stale := impliedNames(t, svc, cat); !slices.Equal(names, []string{"animal"}) || !stale[0] {
 		t.Errorf("implied = %v stale = %v, want cat -> animal kept as stale", names, stale)
@@ -257,7 +257,7 @@ func TestPTRTagSweep_KeepsAnImpliedByEdgeTheChildSpellsThroughAnotherTag(t *test
 	sweepTag(t, svc, "firearm")
 	rifle := sweepTag(t, svc, "rifle")
 
-	l.PTRTagSweep(svc, []int64{gun, rifle}, "")
+	l.PTRTagSweep(svc, []int64{gun, rifle}, "", nil)
 
 	names, stale := impliedNames(t, svc, rifle)
 	if !slices.Equal(names, []string{"firearm", "gun"}) || slices.Contains(stale, true) {
@@ -271,7 +271,7 @@ func TestPTRTagSweep_KeepsAnImpliedByEdgeTheChildSpellsThroughAnotherTag(t *test
 	if err := l.jobs.Start("ptr-lookup"); err != nil {
 		t.Fatal(err)
 	}
-	l.PTRTagSweep(svc, []int64{rifle}, "")
+	l.PTRTagSweep(svc, []int64{rifle}, "", nil)
 	if names, stale := impliedNames(t, svc, rifle); !slices.Equal(names, []string{"firearm", "gun"}) || !slices.Equal(stale, []bool{false, true}) {
 		t.Errorf("rifle implies %v stale %v, want gun retired once neither answer lists it", names, stale)
 	}
@@ -290,7 +290,7 @@ func TestPTRTagSweep_CancelledStopsBeforeTheFollowUpRound(t *testing.T) {
 	})
 	cat := sweepTag(t, svc, "cat")
 	armed = true
-	l.PTRTagSweep(svc, []int64{cat}, "")
+	l.PTRTagSweep(svc, []int64{cat}, "", nil)
 
 	if len(stub.calls) != 1 {
 		t.Errorf("lookups = %v, want the follow-up round skipped", stub.calls)
@@ -311,7 +311,7 @@ func TestPTRTagSweep_AFailedSweepStillAppliesTheImplicationsItStored(t *testing.
 		t.Fatal(err)
 	}
 
-	l.PTRTagSweep(svc, []int64{seed}, "")
+	l.PTRTagSweep(svc, []int64{seed}, "", nil)
 
 	if st := l.jobs.Get(); !strings.HasPrefix(st.Error, "PTR lookup failed") {
 		t.Fatalf("error = %q, want the 500 to fail the sweep", st.Error)
@@ -324,7 +324,7 @@ func TestPTRTagSweep_AFailedSweepStillAppliesTheImplicationsItStored(t *testing.
 	if err := l.jobs.Start("ptr-lookup"); err != nil {
 		t.Fatal(err)
 	}
-	l.PTRTagSweep(svc, []int64{seed}, "")
+	l.PTRTagSweep(svc, []int64{seed}, "", nil)
 	if !carries(t, svc, 1, "newparent") {
 		t.Error("the image lacks newparent after a healthy re-run")
 	}
@@ -351,7 +351,7 @@ func TestPTRTagSweep_ARerunAppliesWhatACancelLeftUnapplied(t *testing.T) {
 	}
 	armed = true
 
-	l.PTRTagSweep(svc, ids, "")
+	l.PTRTagSweep(svc, ids, "", nil)
 
 	if len(stub.calls) != 1 || !slices.Contains(stub.calls[0], "cat") {
 		t.Fatalf("lookups = %d, want the cancel to land after the first chunk, which holds cat", len(stub.calls))
@@ -368,7 +368,7 @@ func TestPTRTagSweep_ARerunAppliesWhatACancelLeftUnapplied(t *testing.T) {
 	if err := l.jobs.Start("ptr-lookup"); err != nil {
 		t.Fatal(err)
 	}
-	l.PTRTagSweep(svc, ids[:1], "")
+	l.PTRTagSweep(svc, ids[:1], "", nil)
 	if !carries(t, svc, 1, "animal") {
 		t.Error("the re-run left cat => animal unapplied on the image")
 	}
@@ -401,7 +401,7 @@ func TestPTRTagSweep_AnAnswerWithoutResultsReadsAsUnknown(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			l.PTRTagSweep(svc, []int64{cat}, "")
+			l.PTRTagSweep(svc, []int64{cat}, "", nil)
 
 			if names, _ := impliedNames(t, svc, cat); !slices.Equal(names, []string{"animal"}) {
 				t.Errorf("implied = %v, want cat -> animal through the alias", names)
@@ -421,7 +421,7 @@ func TestPTRTagSweep_PassesARejectedTagBy(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	l.PTRTagSweep(svc, []int64{junk}, "")
+	l.PTRTagSweep(svc, []int64{junk}, "", nil)
 
 	if len(stub.calls) != 0 {
 		t.Errorf("lookups = %v, want none for a rejected tag", stub.calls)
@@ -462,7 +462,7 @@ func TestPTRMergeSweep_AliasesTheOldTagAndSweepsTheTarget(t *testing.T) {
 	l, svc := sweepEnv(t, stub, nil)
 	kitty := sweepTag(t, svc, "kitty")
 
-	l.PTRMergeSweep(svc, kitty, "cat")
+	l.PTRMergeSweep(svc, kitty, "cat", nil)
 
 	if got := canonicalOf(t, svc, "kitty"); got != "cat" {
 		t.Errorf("kitty resolves to %q, want cat", got)
@@ -484,9 +484,70 @@ func TestPTRTagSweep_ACancelDuringARequestReportsCancelled(t *testing.T) {
 	}
 	cat := sweepTag(t, svc, "cat")
 
-	l.PTRTagSweep(svc, []int64{cat}, "")
+	l.PTRTagSweep(svc, []int64{cat}, "", nil)
 
 	if st := l.jobs.Get(); st.Summary != "PTR lookup cancelled (0/1 processed)" || st.Error != "" {
 		t.Errorf("summary = %q error = %q, want a cancel", st.Summary, st.Error)
+	}
+}
+
+func aliasNames(t *testing.T, svc *tags.Service, id int64) []string {
+	t.Helper()
+	forms, err := ptrAliasForms(svc, []int64{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(forms[id])
+	return forms[id]
+}
+
+func TestPTRTagSweep_TakesOnlyWhatIsTicked(t *testing.T) {
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
+		"cat": {Known: true, Ideal: "felis", Aliases: []string{"kitty", "neko"},
+			Implications: []string{"animal", "mammal", "pet"}, ImpliedBy: []string{"tabby", "lion"}},
+		"mammal": {Known: true, Ideal: "mammal", Aliases: []string{"mammalia"}, Implications: []string{"vertebrate"}},
+	}}
+	l, svc := sweepEnv(t, stub, nil)
+	cat := sweepTag(t, svc, "cat")
+	if _, err := svc.AddImplicationFrom(cat, sweepTag(t, svc, "pet"), "ptr"); err != nil {
+		t.Fatal(err)
+	}
+
+	l.PTRTagSweep(svc, []int64{cat}, "", &PTRPicks{Aliases: []string{"neko"}, Implies: []string{"mammal"}, ImpliedBy: []string{"lion"}})
+
+	if got := aliasNames(t, svc, cat); !slices.Equal(got, []string{"neko"}) {
+		t.Errorf("aliases = %v, want neko only", got)
+	}
+	implied, stale := impliedNames(t, svc, cat)
+	if !slices.Equal(implied, []string{"mammal", "pet"}) || slices.Contains(stale, true) {
+		t.Errorf("implied = %v stale = %v, want mammal beside the pet already here, none stale", implied, stale)
+	}
+	for _, name := range []string{"felis", "kitty", "animal", "tabby"} {
+		if !svc.FormFree(name) {
+			t.Errorf("%s was unticked and landed", name)
+		}
+	}
+	if got := aliasNames(t, svc, sweepTag(t, svc, "mammal")); !slices.Equal(got, []string{"mammalia"}) || svc.FormFree("vertebrate") {
+		t.Errorf("mammal's aliases = %v, want a new tag to bring its own relations", got)
+	}
+	by, err := svc.ImpliedBy(cat)
+	if err != nil || len(by) != 1 || by[0].ParentName != "lion" {
+		t.Errorf("implied by = %+v (%v), want lion only", by, err)
+	}
+}
+
+func TestPTRMergeSweep_NothingTickedOnlyMerges(t *testing.T) {
+	stub := &sweepStub{graph: map[string]loader.PTRTagInfo{
+		"cat": {Known: true, Ideal: "cat", Aliases: []string{"neko"}, Implications: []string{"animal"}},
+	}}
+	l, svc := sweepEnv(t, stub, nil)
+
+	l.PTRMergeSweep(svc, sweepTag(t, svc, "kitty"), "cat", &PTRPicks{})
+
+	if got := canonicalOf(t, svc, "kitty"); got != "cat" {
+		t.Errorf("kitty resolves to %q, want cat", got)
+	}
+	if !svc.FormFree("neko") || !svc.FormFree("animal") {
+		t.Error("the merge pulled a relation nobody ticked")
 	}
 }

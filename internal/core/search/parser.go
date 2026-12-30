@@ -49,6 +49,7 @@ func parse(query string) (Expr, []string) {
 	if len(tokens) > maxQueryTokens {
 		return TagExpr{}, []string{"query too long"}
 	}
+	tokens, _, _ = cutSorts(tokens)
 	p := newParser(tokens, open)
 	return p.parseOr(), p.problems
 }
@@ -312,6 +313,11 @@ func (p *parser) parseTerm() Expr {
 		} else if eq := strings.Index(val, `="`); eq > 0 && len(val) >= eq+3 && val[len(val)-1] == '"' {
 			val = val[:eq+1] + unescapeQuoted(val[eq+2:len(val)-1])
 		}
+		// cutSorts took the others: this one is negated or quoted.
+		if _, _, ok := readSort(val); ok && key == sortKey {
+			p.problem(key + ":" + val)
+			return nil
+		}
 		return FilterExpr{Key: key, Val: val}
 
 	case tokTag:
@@ -384,12 +390,16 @@ func QuoteTag(name string) string {
 func Unreadable(query string) []string {
 	expr, out := parse(query)
 	WalkLeaves(expr, func(e Expr) bool {
-		if f, ok := e.(FilterExpr); ok && (keys.IsOrdinal(f.Key) || f.Key == dataFilterKey) && registeredKeys()[f.Key].Build(&WhereBuilder{}, f) == "1=0" {
+		if f, ok := e.(FilterExpr); ok && unreadableFilter(f) {
 			out = append(out, f.Key+":"+f.Val)
 		}
 		return true
 	})
 	return out
+}
+
+func unreadableFilter(f FilterExpr) bool {
+	return (keys.IsOrdinal(f.Key) || f.Key == dataFilterKey) && registeredKeys()[f.Key].Build(&WhereBuilder{}, f) == "1=0"
 }
 
 // SuggestContext is what a term typed after query is ANDed with, or nil

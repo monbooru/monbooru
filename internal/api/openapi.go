@@ -228,10 +228,12 @@ func buildSpec(baseURL string) map[string]any {
 				"PaginatedTags":   paginatedSchema("#/components/schemas/TagRow"),
 				"PaginatedImages": paginatedSchema("#/components/schemas/Image"),
 				"APIInfo": objectSchema(nil, map[string]any{
-					"api":     map[string]any{"type": "string"},
-					"version": map[string]any{"type": "string", "description": "monbooru version"},
-					"docs":    map[string]any{"type": "string"},
-					"openapi": map[string]any{"type": "string"},
+					"api":           map[string]any{"type": "string"},
+					"version":       map[string]any{"type": "string", "description": "monbooru version"},
+					"docs":          map[string]any{"type": "string"},
+					"openapi":       map[string]any{"type": "string"},
+					"monbooru_url":  map[string]any{"type": "string", "description": "monbooru's own address: server.base_url, or the one this request came to while base_url is a localhost address. Its API is under /api/v1/ there"},
+					"monloader_url": map[string]any{"type": "string", "description": "monloader's address as a browser reaches it, its API under /api/v1/ there; the web url of Settings, or without one the localhost address monbooru calls it at, given only to a caller on the same machine, no proxy between; empty otherwise, or when the web url is a localhost address and the request came to another host"},
 				}),
 				"Health": objectSchema(nil, map[string]any{
 					"app":          map[string]any{"type": "string", "description": "Always monbooru, so a second launch can tell its own instance from another program on the port"},
@@ -515,7 +517,7 @@ func buildSpec(baseURL string) map[string]any {
 				"get": op("Search images", "searchImages",
 					[]map[string]any{
 						galleryParam(),
-						queryParam("q", "Search query (tag list, filters, wildcards)"),
+						queryParam("q", "Search query (tag list, filters, wildcards). A sort: term in it, such as sort:filesize or sort:filesize:asc, wins over sort and order"),
 						queryParam("sort", "Sort field: newest, filesize, order, random, similarity (ranks by tag overlap with the image a similar: term names; newest without one), id, data:PLUGIN.KEY (a plugin's data; an image without it goes last, and pages go by offset)"),
 						queryParam("order", "Sort order: asc, desc"),
 						queryParam("seed", "Random-sort seed for stable pagination when sort=random"),
@@ -1512,7 +1514,7 @@ func buildSpec(baseURL string) map[string]any {
 				"get": op("Read what monloader may install here", "installState",
 					nil,
 					map[string]any{
-						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins; otherwise allowed, version, platform, themes, plugins, signed and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
+						"200": map[string]any{"description": "For monloader's paired token: {\"allowed\": false} while installs are off on its row in Settings -> Plugins and themes; otherwise allowed, version, platform, themes, plugins, signed and workers, each worker with its state (online, offline, paused, asleep), free_bytes when it says, writable, its own catalog and its models (installed, also while the worker reads the weights of a folder that misses no file, partial or failing, and enabled)", "content": jsonContent("#/components/schemas/InstallState")},
 						"403": resp("Any token but monloader's paired one: install_not_allowed", "#/components/schemas/Error"),
 					}),
 			},
@@ -1553,7 +1555,7 @@ func buildSpec(baseURL string) map[string]any {
 				"post": op("Remove an installed plugin", "removePlugin",
 					[]map[string]any{pathParam("name", "The plugin's folder name")},
 					map[string]any{
-						"204": map[string]any{"description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go. The code folder alone goes: the tags, data and settings of a contract 2 plugin stay until Remove on its row in Settings -> Plugins"},
+						"204": map[string]any{"description": "The folder is gone; an enabled plugin that is not running, a crashing one waiting to restart, is turned off and stopped first, and a paired one's pairing ends: its token is revoked and its buttons go. The code folder alone goes: the tags, data and settings of a contract 2 plugin stay until Remove on its row in Settings -> Plugins and themes"},
 						"404": resp("No such plugin folder", "#/components/schemas/Error"),
 						"409": resp("running: stop it first", "#/components/schemas/Error"),
 					}),
@@ -1562,7 +1564,7 @@ func buildSpec(baseURL string) map[string]any {
 				"post": op("Stop an installed plugin", "stopPlugin",
 					[]map[string]any{pathParam("name", "The plugin's folder name")},
 					map[string]any{
-						"204": map[string]any{"description": "The plugin is off, as Disable on its row in Settings -> Plugins turns it off: it is stopped, and not started again at the next start of monbooru, until Enable there"},
+						"204": map[string]any{"description": "The plugin is off, as Disable on its row in Settings -> Plugins and themes turns it off: it is stopped, and not started again at the next start of monbooru, until Enable there"},
 						"404": resp("not_installed: no such plugin folder", "#/components/schemas/Error"),
 					}),
 			},
@@ -1980,7 +1982,6 @@ func extractPluginCall(name string, call map[string]any) endpointView {
 	return e
 }
 
-// flatProps lists a schema's fields and those inside them, blocks[].text.
 func flatProps(prefix string, schema map[string]any) []propertyView {
 	var out []propertyView
 	props, _ := schema["properties"].(map[string]any)

@@ -26,4 +26,4 @@ var Order = []string{"fav", "inbox", "ai", "source", "sourceurl", "cat", "width"
 	"pages", "name", "size", "mime", "ratio", "tagcount", "duration",
 	"hash", "md5", "prompt", "comfyui", "model", "sampler", "seed", "via",
 	"phash", "relation", "similar", "id", "batch", "lookup", "upgrade",
-	"data"}
+	"data", "sort"}

@@ -276,6 +276,27 @@ func TestExecute_AZeroExactCountSkipsThePage(t *testing.T) {
 	}
 }
 
+func TestUnknownWords(t *testing.T) {
+	database, _ := setupSearchDB(t)
+	mustExec(t, database.Write, `INSERT INTO tags (name, category_id) VALUES ('reimu', ?), ('nier:automata', ?)`, categoryID(t, database, "character"), categoryID(t, database, "general"))
+	mustExec(t, database.Write, `INSERT INTO tags (name, category_id, is_alias, canonical_tag_id) SELECT 'red_white', category_id, 1, id FROM tags WHERE name = 'reimu'`)
+	for query, want := range map[string][2][]string{
+		"reimu red_white character:reimu nier:automata": {},
+		"hakurei_remu reimu":                            {{"hakurei_remu"}},
+		"Hakurei Reimu":                                 {{"hakurei"}},
+		"( remu OR reimu ) remu":                        {{"remu"}},
+		"artist:reimu character:remu":                   {{"artist:reimu", "character:remu"}},
+		"widht:>100 remu favorite:maybe":                {{"remu"}, {"widht:>100", "favorite:maybe"}},
+		"-remu -widht:3 -( a OR b )":                    {},
+		"remu* *remu * widht: character: type:video":    {},
+	} {
+		names, keyed := search.UnknownWords(testSource(database), search.ApplyCeiling(search.Parse(query), "general"))
+		if !slices.Equal(names, want[0]) || !slices.Equal(keyed, want[1]) {
+			t.Errorf("%s: unknown = %q, %q, want %q", query, names, keyed, want)
+		}
+	}
+}
+
 func TestExecute_DisjointPopularTagsAnswerZero(t *testing.T) {
 	database, _ := setupSearchDB(t)
 	seedVisibleRows(t, database, 60000)
@@ -2160,6 +2181,21 @@ func TestExecute_RatingUnusedShortCircuits(t *testing.T) {
 	}
 }
 
+func TestExecute_RatingFindsAMissingImageNoVisibleOneShares(t *testing.T) {
+	database, env := setupSearchDB(t)
+	id := ingestTestImageWithID(t, database, env, "rating_gone.png")
+	attachTag(t, database, id, ratingTagID(t, database, "explicit"))
+	mustExec(t, database.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, id)
+	if _, err := tags.RecalcDBCount(database); err != nil {
+		t.Fatal(err)
+	}
+
+	checkSearchSet(t, database, "missing:true rating:explicit", id)
+	checkSearchSet(t, database, "rating:explicit missing:true", id)
+	checkSearchSet(t, database, "missing:true rating:general")
+	checkSearchSet(t, database, "rating:explicit")
+}
+
 func TestExecute_FullSync(t *testing.T) {
 	database, env := setupSearchDB(t)
 	ingestTestImage(t, database, env, "a.png")
@@ -3490,6 +3526,30 @@ func TestExecuteAdjacent_Order(t *testing.T) {
 			}
 			if rank != i {
 				t.Errorf("[%s] id %d rank=%d want %d (order %v)", order, ids[i], rank, i, ids)
+			}
+		}
+	}
+}
+
+func TestExecuteAdjacent_IDWhenTheDatesRunBackwards(t *testing.T) {
+	database, cfg := setupSearchDB(t)
+	for i, n := range []string{"id_a.png", "id_b.png", "id_c.png", "id_d.png"} {
+		id := ingestTestImageWithID(t, database, cfg, n)
+		mustExec(t, database.Write, `UPDATE images SET folder_path = 'f', ingested_at = ? WHERE id = ?`, fmt.Sprintf("2024-01-%02dT00:00:00Z", 20-i), id)
+	}
+
+	for _, expr := range []search.Expr{nil, search.FilterExpr{Key: "folder", Val: "f"}} {
+		for _, order := range []string{"asc", "desc"} {
+			q := search.Query{Expr: expr, Sort: "id", Order: order, Page: 1, Limit: 40}
+			ids := resultIDs(mustExecute(t, database, q))
+			if len(ids) != 4 {
+				t.Fatalf("setup Execute: %v", ids)
+			}
+			assertAdjacencyChain(t, database, q, ids)
+			for want, id := range ids {
+				if rank, err := search.RankInQuery(context.Background(), testSource(database), q, id); err != nil || rank != want {
+					t.Errorf("%v %s: rank of %d = %d (%v), want %d", expr, order, id, rank, err, want)
+				}
 			}
 		}
 	}

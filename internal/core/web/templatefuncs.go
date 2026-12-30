@@ -118,10 +118,8 @@ func TemplateFuncs() template.FuncMap {
 				return "an unrecorded source"
 			case kinds[origin] == "user":
 				return "the user"
-			case kinds[origin] == "ptr" || strings.EqualFold(origin, "ptr"):
-				return "the Public Tag Repository"
 			default:
-				return origin
+				return cmp.Or(tags.OriginName(origin), origin)
 			}
 		},
 		"cancelTitle": cancelTitle,
@@ -169,7 +167,8 @@ func TemplateFuncs() template.FuncMap {
 			}
 			return strings.TrimPrefix(u.Host, "www.")
 		},
-		"truncate": truncateRunes,
+		"truncate":    truncateRunes,
+		"withoutSort": search.WithoutSort,
 		"hasFavFilter": func(query string) bool {
 			return slices.ContainsFunc(strings.Fields(query), func(tok string) bool { return strings.EqualFold(tok, "fav:true") })
 		},

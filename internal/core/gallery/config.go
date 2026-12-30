@@ -39,6 +39,9 @@ type UIConfig struct {
 	PageSize             int    `toml:"page_size"`
 	ThumbnailFit         string `toml:"thumbnail_fit"`
 	HideAliasSuggestions bool   `toml:"hide_alias_suggestions"`
+
+	SkipConfirmRemoveTags  bool `toml:"skip_confirm_remove_tags"`
+	SkipConfirmDeleteImage bool `toml:"skip_confirm_delete_image"`
 }
 
 var DefaultIgnore = []string{

@@ -575,6 +575,95 @@ func TestAnInteractiveCallPassesTheBatchOnes(t *testing.T) {
 	}
 }
 
+func TestAnInteractiveCallHoldsBackOnlyTheWorkersItMayGoTo(t *testing.T) {
+	joytag := fakeModel{name: "joytag", labels: labelsOf("a")}
+	a, b := newFake(t, wd()), newFake(t, wd(), joytag)
+	a.Info.Slots, b.Info.Slots = 1, 1
+	p := usePool(t, "",
+		WorkerDef{Name: "a", URL: serve(t, a), Token: "tok"},
+		WorkerDef{Name: "b", URL: serve(t, b), Token: "tok"})
+	take := func(ctx context.Context, model string, interactive bool, only ...string) chan *poolWorker {
+		got := make(chan *poolWorker, 1)
+		go func() {
+			w, _ := p.acquire(ctx, []string{model}, interactive, nil, only, nil)
+			got <- w
+		}()
+		return got
+	}
+	held := func(got chan *poolWorker) *poolWorker {
+		t.Helper()
+		select {
+		case w := <-got:
+			return w
+		case <-time.After(5 * time.Second):
+			t.Fatal("the call is still waiting")
+			return nil
+		}
+	}
+
+	onA := held(take(t.Context(), "wd", false, "a"))
+	ctx, cancel := context.WithCancel(t.Context())
+	person := take(ctx, "wd", true, "a")
+	waitFor(t, func() bool { return p.Load().Waiting == 1 })
+	onB := held(take(t.Context(), "joytag", false))
+	if onB.def.Name != "b" {
+		t.Fatalf("the batch call went to %s, want the idle b", onB.def.Name)
+	}
+
+	cancel()
+	held(person)
+	ctx, cancel = context.WithCancel(t.Context())
+	defer cancel()
+	person = take(ctx, "wd", true)
+	waitFor(t, func() bool { return p.Load().Waiting == 1 })
+	batch := take(t.Context(), "joytag", false)
+	waitFor(t, func() bool { return p.Load().Waiting == 2 })
+	p.release(onB)
+	w := held(person)
+	if w == nil || w.def.Name != "b" {
+		t.Fatalf("the person's call got %v, want b ahead of the batch call", w)
+	}
+	p.release(w)
+	p.release(held(batch))
+	p.release(onA)
+}
+
+func TestABatchCallTakesTheSlotAnInteractiveOneLeaves(t *testing.T) {
+	a := newFake(t, wd())
+	a.Info.Slots = 2
+	p := usePool(t, "", WorkerDef{Name: "a", URL: serve(t, a), Token: "tok"})
+	take := func(interactive bool, got chan<- *poolWorker) {
+		w, _ := p.acquire(t.Context(), []string{"wd"}, interactive, nil, nil, nil)
+		got <- w
+	}
+
+	for range 50 {
+		full := make(chan *poolWorker, 2)
+		take(false, full)
+		take(false, full)
+		got := make(chan *poolWorker, 2)
+		go take(false, got)
+		waitFor(t, func() bool { return p.Load().Waiting == 1 })
+		go take(true, got)
+		waitFor(t, func() bool { return p.Load().Waiting == 2 })
+
+		p.mu.Lock()
+		p.workers[0].inUse = 0
+		p.free.Broadcast()
+		p.mu.Unlock()
+		for range 2 {
+			select {
+			case <-got:
+			case <-time.After(2 * time.Second):
+				t.Fatal("a call waits beside a free slot")
+			}
+		}
+		p.mu.Lock()
+		p.workers[0].inUse = 0
+		p.mu.Unlock()
+	}
+}
+
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

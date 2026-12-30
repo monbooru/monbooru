@@ -64,12 +64,12 @@ func TestScheduledLookupsReachOnlyTheirGalleries(t *testing.T) {
 	srv.ml.Cache.Store(monloader.Status{Conn: "ok", PTR: true})
 	seedPhaseImage(t, srv, 1, strings.Repeat("a", 64))
 	mustExec(t, srv.Get("photos").DB.Write, `INSERT INTO images (id, sha256, canonical_path, file_type, file_size) VALUES (1, ?, '/p/img.png', 'png', 1)`, strings.Repeat("b", 64))
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{
-		Time: "01:00", LookupPTR: true, LookupBooru: true,
-		Galleries: map[string][]string{config.ActionLookupPTR: {"default"}, config.ActionLookupBooru: {}},
-	}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{
+			Time: "01:00", LookupPTR: true, LookupBooru: true,
+			Galleries: map[string][]string{config.ActionLookupPTR: {"default"}, config.ActionLookupBooru: {}},
+		}
+	})
 
 	srv.Sched.RunNow()
 
@@ -101,9 +101,7 @@ func TestScheduledOnlineLookupQueuesOnTheBudgetAndReportsItsLine(t *testing.T) {
 	srv.ml.Cache.Store(monloader.Status{Conn: "ok"})
 	mustExec(t, srv.Db().Write, `INSERT INTO images (id, sha256, md5, canonical_path, file_type, file_size) VALUES (1, ?, ?, '/g/a.png', 'png', 1)`,
 		strings.Repeat("a", 64), strings.Repeat("a", 32))
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", LookupBooru: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", LookupBooru: true} })
 
 	srv.Sched.RunNow()
 
@@ -123,12 +121,12 @@ func TestScheduledLookupSkipLinesNameOnlyTheirGalleries(t *testing.T) {
 	addRemovableGallery(t, srv, "photos", filepath.Join(t.TempDir(), "photos"))
 	pairStubMonloader(t, srv, (&ptrStubHandler{}).handle)
 	srv.ml.Cache.Store(monloader.Status{Conn: "down"})
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{
-		Time: "01:00", LookupPTR: true,
-		Galleries: map[string][]string{config.ActionLookupPTR: {"photos"}},
-	}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{
+			Time: "01:00", LookupPTR: true,
+			Galleries: map[string][]string{config.ActionLookupPTR: {"photos"}},
+		}
+	})
 
 	srv.Sched.RunNow()
 
@@ -139,9 +137,9 @@ func TestScheduledLookupSkipLinesNameOnlyTheirGalleries(t *testing.T) {
 
 func TestLookupPhasesSleepWhileMonloaderIsUnpaired(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", LookupPTR: true, LookupBooru: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{Time: "01:00", LookupPTR: true, LookupBooru: true}
+	})
 
 	srv.Sched.RunNow()
 	if lines := srv.schedSteps.Status().LookupInfo; len(lines) != 0 {
@@ -160,12 +158,12 @@ func TestLookupDueFollowsTheGalleryLists(t *testing.T) {
 	pairStubMonloader(t, srv, (&ptrStubHandler{index: 1}).handle)
 	srv.ml.Cache.Store(monloader.Status{Conn: "ok", PTR: true})
 	schedule := func(ptr []string) {
-		srv.cfgMu.Lock()
-		srv.cfg.Schedule = config.ScheduleConfig{
-			Time: "01:00", LookupPTR: true, LookupBooru: true,
-			Galleries: map[string][]string{config.ActionLookupPTR: ptr, config.ActionLookupBooru: {}},
-		}
-		srv.cfgMu.Unlock()
+		editConfig(srv, func(c *config.Config) {
+			c.Schedule = config.ScheduleConfig{
+				Time: "01:00", LookupPTR: true, LookupBooru: true,
+				Galleries: map[string][]string{config.ActionLookupPTR: ptr, config.ActionLookupBooru: {}},
+			}
+		})
 	}
 
 	schedule([]string{"photos"})
@@ -202,9 +200,9 @@ func runLookupDueAgainst(t *testing.T, ptrStatus int) string {
 		}
 	})
 	srv.ml.Cache.Store(monloader.Status{Conn: "ok", PTR: true})
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", LookupPTR: true, LookupBooru: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Schedule = config.ScheduleConfig{Time: "01:00", LookupPTR: true, LookupBooru: true}
+	})
 	seedPhaseImage(t, srv, 1, strings.Repeat("e", 64))
 
 	wantIn(t, postForm(t, srv, "/settings/maintenance/lookup-due", url.Values{}).Body.String(), "Lookup started")
@@ -240,9 +238,7 @@ func runScheduledPassCancelledMidLookup(t *testing.T, shutdown bool) *Server {
 	})
 	srv.ml.Cache.Store(monloader.Status{Conn: "ok", PTR: true})
 	seedPhaseImage(t, srv, 1, strings.Repeat("a", 64))
-	srv.cfgMu.Lock()
-	srv.cfg.Schedule = config.ScheduleConfig{Time: "01:00", LookupPTR: true}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Schedule = config.ScheduleConfig{Time: "01:00", LookupPTR: true} })
 
 	srv.Sched.RunNow()
 

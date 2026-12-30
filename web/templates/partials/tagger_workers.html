@@ -1,5 +1,5 @@
 {{define "partials/tagger_workers.html"}}
-<div id="tagger-workers" class="settings-sub" hx-get="/internal/workers" hx-trigger="every 5s [!confirmOpen()]" hx-swap="outerHTML"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<div id="tagger-workers" class="settings-sub" hx-get="/internal/workers" hx-trigger="every 5s [!confirmOpen()]" hx-swap="outerHTML">
   {{if .Pending}}
   <div class="pairing-pending">
   <p class="pairing-pending-msg">{{with len .Pending}}{{if eq . 1}}A worker wants{{else}}{{.}} workers want{{end}}{{end}} to pair.</p>
@@ -77,7 +77,7 @@
     <label><input type="radio" name="worker_add_way" value="add"> monbooru reaches the worker</label>
   </div>
   <div data-worker-way="pair">
-    <p class="field-hint">For a worker on your network. Approve it here once it asks to pair.</p>
+    <p class="field-hint">Approve it here once it asks to pair.</p>
     <p class="code-block-label"><strong>On the worker</strong>
       <button type="button" class="btn-sm code-block-copy" data-copy-from="#worker-add-pair-cmd" title="Copy command">Copy</button>
       <span class="copy-flash" hidden>copied</span>
@@ -102,7 +102,7 @@
       <span class="field-hint">Only for a worker behind a gateway that wants its own key.</span></div>
     <div class="field">
       <label><input type="checkbox" name="on_demand"> On demand</label>
-      <span class="field-hint">For a worker billed while it runs. Only a job that names it starts it.</span>
+      <span class="field-hint">For an on demand worker: only jobs that name it start it.</span>
     </div>
     <div id="worker-add-flash"></div>
     {{template "webui/dialog_actions" dict "ID" "worker-add-dialog" "Submit" "Add"}}

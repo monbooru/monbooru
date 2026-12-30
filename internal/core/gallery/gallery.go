@@ -79,8 +79,8 @@ type Extension interface {
 
 var extend func(cx *Gallery) Extension
 
-// Wire sets how the app builds its extension of a gallery New opens, once;
-// nil is an app that keeps nothing of its own. library.Wire calls it.
+// Wire sets how New builds the app's extension of a gallery, once; nil is
+// an app that keeps nothing of its own.
 func Wire(build func(cx *Gallery) Extension) {
 	if extend != nil {
 		panic("gallery: wired twice")
@@ -108,7 +108,7 @@ func (cx *Gallery) withEvents(c db.EventContext) *Gallery {
 	v := *cx
 	v.DB = cx.DB.WithEvents(c)
 	v.TagSvc = cx.TagSvc.On(v.DB)
-	v.RelationsSvc = relations.New(v.DB, v.TagSvc, cx.InvalidateCaches)
+	v.RelationsSvc = cx.RelationsSvc.On(v.DB, v.TagSvc)
 	return &v
 }
 
@@ -147,9 +147,7 @@ func (cx *Gallery) InvalidateCaches() {
 	cx.InboxUnder.Store(nil)
 	cx.folderTreeUnder.Store(nil)
 	cx.Ext.Invalidate()
-	if cx.Tallies != nil {
-		cx.Tallies.Invalidate()
-	}
+	cx.Tallies.Invalidate()
 	cx.Cache.Drop()
 }
 
@@ -346,9 +344,7 @@ func (cx *Gallery) Close() {
 	cx.Ext.Stop(cx)
 	cx.bgMu.Unlock()
 	cx.Cache.Drop()
-	if cx.Tallies != nil {
-		cx.Tallies.Invalidate()
-	}
+	cx.Tallies.Invalidate()
 	if cx.DB != nil {
 		_ = cx.DB.Close()
 	}

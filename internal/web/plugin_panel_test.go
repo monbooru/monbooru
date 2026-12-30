@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/plugins"
 )
 
@@ -37,9 +38,7 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	sha := shaOf(t, srv.Active(), id)
-	if _, err := srv.TagSvc().GetOrCreateTag("known_tag", 1); err != nil {
-		t.Fatal(err)
-	}
+	mustTag(t, srv.TagSvc(), "known_tag", 1)
 	f := addFakePlugin(t, srv, "quality", boxSlot)
 	answerWith(f, http.StatusOK, fmt.Sprintf(`{"refresh":5,"blocks":[
 		{"pair":["4x copy","<script>alert(1)</script>"]},{"meter":0.82,"label":"Score"},
@@ -165,7 +164,7 @@ func TestAPanelIsAskedForByItsOwnPageAlone(t *testing.T) {
 			t.Errorf("%s drew %d %q", target, w.Code, w.Body.String())
 		}
 	}
-	srv.cfg.Plugins[0].Paused = true
+	editConfig(srv, func(c *config.Config) { c.Plugins[0].Paused = true })
 	wantIn(t, do(srv, "GET", panelURL(id)).Body.String(), `<p class="field-hint">paused</p>`)
 	if n := len(f.seen()); n != 0 {
 		t.Errorf("%d requests reached the plugin", n)
@@ -175,8 +174,7 @@ func TestAPanelIsAskedForByItsOwnPageAlone(t *testing.T) {
 func TestAPanelHidesImagesAboveTheViewersCeiling(t *testing.T) {
 	srv := newTestServer(t)
 	id, hidden := seedImage(t, srv, "a.png", 8, 8), seedImage(t, srv, "b.png", 9, 9)
-	mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, created_at)
-		SELECT ?, t.id, 0, datetime('now') FROM tags t JOIN tag_categories c ON c.id = t.category_id WHERE c.name = 'rating' AND t.name = 'explicit'`, hidden)
+	addRatingTag(t, srv.Db(), hidden, "explicit")
 	f := addFakePlugin(t, srv, "quality", boxSlot)
 	answerWith(f, http.StatusOK, `{"blocks":[{"images":[`+strconv.FormatInt(id, 10)+`,`+strconv.FormatInt(hidden, 10)+`]}]}`)
 	link := fmt.Sprintf(`href="/images/%d"`, hidden)
@@ -188,7 +186,7 @@ func TestAStartingPluginsPanelWaitsForItsHello(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	addFakePlugin(t, srv, "quality", boxSlot)
-	srv.cfg.Auth.Tokens[len(srv.cfg.Auth.Tokens)-1].Class = "plugin"
+	editConfig(srv, func(c *config.Config) { c.Auth.Tokens[len(c.Auth.Tokens)-1].Class = "plugin" })
 	body := do(srv, "GET", panelURL(id)).Body.String()
 	wantIn(t, body, `<p class="field-hint">`+plugins.Starting+`</p>`)
 	wantIn(t, body, "plugin-off")
@@ -236,9 +234,7 @@ func TestAFailedCallCarriesNoSecret(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	f := addFakePlugin(t, srv, "quality", boxSlot+`,{"id":"go","slot":"detail-actions","label":"Go","mode":"relay","path":"/go"}`)
-	srv.cfgMu.Lock()
-	srv.cfg.Plugins[0].PeerToken = `open"sesame`
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Plugins[0].PeerToken = `open"sesame` })
 	answerWith(f, http.StatusOK, `{"blocks":[{"button":"x","mode":"open\"sesame","path":"/x"}]}`)
 	page := do(srv, "GET", panelURL(id)).Body.String() + do(srv, "GET", "/settings").Body.String()
 	raw, err := net.Listen("tcp", "127.0.0.1:0")
@@ -257,9 +253,7 @@ func TestAFailedCallCarriesNoSecret(t *testing.T) {
 			_ = c.Close()
 		}
 	}()
-	srv.cfgMu.Lock()
-	srv.cfg.Auth.Tokens[len(srv.cfg.Auth.Tokens)-1].PeerURL = "http://" + raw.Addr().String()
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Auth.Tokens[len(c.Auth.Tokens)-1].PeerURL = "http://" + raw.Addr().String() })
 	answer := relay(srv, fmt.Sprintf("plugin=quality&button=go&ids=%d", id)).Header().Get("HX-Trigger")
 	page += do(srv, "GET", "/settings").Body.String()
 	wantIn(t, page, "box box: block 1 left out")
@@ -303,7 +297,7 @@ func TestAPluginsImagePageButtonsAreInItsBox(t *testing.T) {
 		t.Errorf("the buttons are not the box's first row: %s", body)
 	}
 
-	srv.cfg.Plugins[0].Paused = true
+	editConfig(srv, func(c *config.Config) { c.Plugins[0].Paused = true })
 	body = do(srv, "GET", panelURL(id)).Body.String()
 	wantIn(t, body, `disabled title="quality is paused"`)
 	wantIn(t, body, `<p class="field-hint">paused</p>`)

@@ -45,25 +45,16 @@ func mangaPageViewPath(imageDir string, n int) string {
 
 // The first match wins: a page is only ever extracted under one extension.
 func extractedPageInDir(imageDir string, n int) string {
-	prefix := fmt.Sprintf("page_%04d", n)
+	// The dot, since extra digits mean another page: page_1000 is a prefix of page_10000.
+	prefix := fmt.Sprintf("page_%04d.", n)
 	entries, err := os.ReadDir(imageDir)
 	if err != nil {
 		return ""
 	}
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
+		if !e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
+			return filepath.Join(imageDir, e.Name())
 		}
-		name := e.Name()
-		if !strings.HasPrefix(name, prefix) {
-			continue
-		}
-		// Extra digits mean another page: page_1000 is a prefix of page_10000.
-		rest := name[len(prefix):]
-		if rest == "" || rest[0] != '.' {
-			continue
-		}
-		return filepath.Join(imageDir, name)
 	}
 	return ""
 }
@@ -118,7 +109,7 @@ func EnsureMangaPageThumb(thumbnailsPath, canonPath string, imageID int64, n int
 func EnsureMangaPageView(thumbnailsPath, canonPath string, imageID int64, n int) (string, error) {
 	view := mangaPageViewPath(mangaImageDir(thumbnailsPath, imageID), n)
 	return ensureFromPage(thumbnailsPath, canonPath, imageID, n, view, func(page, dst string) error {
-		return renderStill(page, dst, 0)
+		return renderStill(context.Background(), page, dst, 0)
 	})
 }
 
@@ -143,7 +134,7 @@ func generateImageThumbFromAny(srcPath, dstPath string) error {
 	}
 	fileType := item.ExtFileType(srcPath)
 	if IsFFmpegStill(fileType) {
-		return renderStill(srcPath, dstPath, thumbMaxDim)
+		return renderStill(context.Background(), srcPath, dstPath, thumbMaxDim)
 	}
 	return generateImageThumb(srcPath, dstPath, fileType)
 }
@@ -230,23 +221,13 @@ func (r *MangaCacheReclaimer) sweepOnce() {
 			continue
 		}
 		for _, f := range files {
-			if f.IsDir() {
-				continue
-			}
 			name := f.Name()
-			if !strings.HasPrefix(name, "page_") {
-				continue
-			}
 			// Page thumbnails are pregenerated at ingest; reclaiming one
 			// sends the next page list back to lazy extraction.
-			if strings.HasSuffix(name, "_thumb.jpg") {
+			if f.IsDir() || !strings.HasPrefix(name, "page_") || strings.HasSuffix(name, "_thumb.jpg") {
 				continue
 			}
-			info, err := f.Info()
-			if err != nil {
-				continue
-			}
-			if info.ModTime().Before(cutoff) {
+			if info, err := f.Info(); err == nil && info.ModTime().Before(cutoff) {
 				path := filepath.Join(idDir, name)
 				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 					logx.Debugf("manga reclaim: remove %q: %v", path, err)

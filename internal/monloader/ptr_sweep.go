@@ -17,7 +17,7 @@ import (
 
 // Both halves share the job slot the caller already holds.
 // The spelling is exact, a bare one meaning general, as the PTR writes it.
-func (l *Link) PTRMergeSweep(svc *tags.Service, id int64, spelling string) {
+func (l *Link) PTRMergeSweep(svc *tags.Service, id int64, spelling string, picks *PTRPicks) {
 	catID, bare, ok := svc.ParseForm(spelling)
 	if !ok {
 		l.jobs.Fail("not a tag name: " + spelling)
@@ -33,7 +33,7 @@ func (l *Link) PTRMergeSweep(svc *tags.Service, id int64, spelling string) {
 		l.jobs.Fail(err.Error())
 		return
 	}
-	l.PTRTagSweep(svc, []int64{target.ID}, "")
+	l.PTRTagSweep(svc, []int64{target.ID}, "", picks)
 }
 
 type ptrLookupCand struct {
@@ -157,13 +157,11 @@ func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []p
 	for _, id := range retry {
 		all = append(all, forms[id]...)
 	}
-	for start := 0; start < len(all); start += loader.MaxPTRTags {
-		part, err := l.PTRTagLookup(ctx, all[start:min(start+loader.MaxPTRTags, len(all))])
-		if err != nil {
-			return nil, err
-		}
-		maps.Copy(graph, part)
+	aliases, err := l.PTRTagLookup(ctx, all)
+	if err != nil {
+		return nil, err
 	}
+	maps.Copy(graph, aliases)
 	for _, c := range chunk {
 		if _, done := out[c.id]; done {
 			continue
@@ -179,8 +177,9 @@ func (l *Link) ptrResolveChunk(ctx context.Context, svc *tags.Service, chunk []p
 }
 
 // Each id is swept at most once, which is what ends the follow-up rounds
-// over tags the fan-in created.
-func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string) {
+// over tags the fan-in created. Picks hold for the ids asked, nil taking
+// everything; a tag the fan-in creates brings all of its own.
+func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string, picks *PTRPicks) {
 	ctx := l.jobs.Context()
 	lookedUpAs := as
 
@@ -242,6 +241,9 @@ func (l *Link) PTRTagSweep(svc *tags.Service, ids []int64, as string) {
 					unknown++
 					retired += syncPTRStaleness(svc, c.id, nil, support[c.id])
 				} else {
+					if picks != nil && seed[c.id] {
+						info = picks.keep(svc, c.id, info)
+					}
 					a, i, d, al, r := applyPTRTagInfo(svc, c.id, info, support[c.id], fanOutParents, createdTags, seed[c.id])
 					aliases += a
 					implications += i
@@ -381,7 +383,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 		if exists {
 			continue
 		}
-		if _, err := svc.CreateAliasFrom(normalized, catID, tagID, "ptr"); err != nil {
+		if _, err := svc.CreateAliasFrom(normalized, catID, tagID, loader.SourcePTR); err != nil {
 			logx.Warnf("ptr alias %q: %v", name, err)
 			continue
 		}
@@ -401,7 +403,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 			logx.Warnf("ptr implication %q: %v", name, err)
 			continue
 		}
-		implied, err := svc.GetOrCreateTagFrom(normalized, catID, "ptr")
+		implied, err := svc.GetOrCreateTagFrom(normalized, catID, loader.SourcePTR)
 		if err != nil {
 			logx.Warnf("ptr implication %q: %v", name, err)
 			continue
@@ -414,7 +416,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 		if !exists {
 			createdTags[implied.ID] = struct{}{}
 		}
-		isNew, err := svc.AddImplicationFrom(tagID, implied.ID, "ptr")
+		isNew, err := svc.AddImplicationFrom(tagID, implied.ID, loader.SourcePTR)
 		if err != nil {
 			logx.Warnf("ptr implication %q: %v", name, err)
 			continue
@@ -437,7 +439,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 			// The parent is not swept: its implications reach this tag's
 			// siblings (solo_futanari implies futanari) and would drag
 			// the cluster in.
-			parent, err := svc.GetOrCreateTagFrom(normalized, catID, "ptr")
+			parent, err := svc.GetOrCreateTagFrom(normalized, catID, loader.SourcePTR)
 			if err != nil {
 				logx.Warnf("ptr implied-by %q: %v", name, err)
 				continue
@@ -446,7 +448,7 @@ func applyPTRTagInfo(svc *tags.Service, tagID int64, info loader.PTRTagInfo, sup
 				aliased++
 				continue
 			}
-			isNew, err := svc.AddImplicationFrom(parent.ID, tagID, "ptr")
+			isNew, err := svc.AddImplicationFrom(parent.ID, tagID, loader.SourcePTR)
 			if err != nil {
 				logx.Warnf("ptr implied-by %q: %v", name, err)
 				continue
@@ -502,17 +504,14 @@ func (l *Link) ptrImpliedBySupport(ctx context.Context, svc *tags.Service, chunk
 			}
 		}
 	}
-	targets := slices.Sorted(maps.Keys(byTarget))
-	for start := 0; start < len(targets); start += loader.MaxPTRTags {
-		graph, err := l.PTRTagLookup(ctx, targets[start:min(start+loader.MaxPTRTags, len(targets))])
-		if err != nil {
-			return nil, err
-		}
-		for form, info := range graph {
-			for _, e := range byTarget[form] {
-				if slices.Contains(info.ImpliedBy, e.childForm) {
-					mark(e.child, e.target)
-				}
+	graph, err := l.PTRTagLookup(ctx, slices.Sorted(maps.Keys(byTarget)))
+	if err != nil {
+		return nil, err
+	}
+	for form, info := range graph {
+		for _, e := range byTarget[form] {
+			if slices.Contains(info.ImpliedBy, e.childForm) {
+				mark(e.child, e.target)
 			}
 		}
 	}
@@ -528,12 +527,12 @@ func redirected(got *tags.Tag, name string, categoryID int64) bool {
 
 func syncPTRStaleness(svc *tags.Service, tagID int64, freshAliases map[tags.AliasKey]bool, freshImplied map[int64]bool) int {
 	retired := 0
-	n, err := svc.SyncAliasStaleness(tagID, "ptr", freshAliases)
+	n, err := svc.SyncAliasStaleness(tagID, loader.SourcePTR, freshAliases)
 	if err != nil {
 		logx.Warnf("ptr alias staleness for tag %d: %v", tagID, err)
 	}
 	retired += n
-	n, err = svc.SyncImplicationStaleness(tagID, "ptr", freshImplied)
+	n, err = svc.SyncImplicationStaleness(tagID, loader.SourcePTR, freshImplied)
 	if err != nil {
 		logx.Warnf("ptr implication staleness for tag %d: %v", tagID, err)
 	}

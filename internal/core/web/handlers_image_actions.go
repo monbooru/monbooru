@@ -283,7 +283,7 @@ func (s *Library[C]) SetNote(w http.ResponseWriter, r *http.Request) {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	shell.HXDone(w, r, "Note updated.", "", "/images/"+strconv.FormatInt(id, 10))
+	s.ImageEditDone(w, r, id, "Note updated.")
 }
 
 func (s *Library[C]) PreviewMarkup(w http.ResponseWriter, r *http.Request) {
@@ -380,7 +380,6 @@ func (s *Library[C]) DeleteAlias(w http.ResponseWriter, r *http.Request) {
 	if shell.IsHTMXRequest(r) {
 		// Empty body for HTMX outerHTML swap - removes the row.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(""))
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("/images/%d", id), http.StatusSeeOther)

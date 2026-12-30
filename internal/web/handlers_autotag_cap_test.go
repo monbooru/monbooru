@@ -18,7 +18,7 @@ func stageDummyTagger(t *testing.T, labels ...string) *taggertest.Worker {
 
 func bulkSeedVisibleImages(t *testing.T, srv *Server, n int) {
 	t.Helper()
-	_, err := srv.Db().Write.Exec(`
+	mustExec(t, srv.Db().Write, `
 		WITH RECURSIVE seq(n) AS (
 			SELECT 1
 			UNION ALL
@@ -27,9 +27,6 @@ func bulkSeedVisibleImages(t *testing.T, srv *Server, n int) {
 		INSERT INTO images (sha256, canonical_path, file_type, file_size)
 		SELECT printf('cap-%08d', n), printf('/cap/%08d.png', n), 'png', 1024
 		FROM seq`, n)
-	if err != nil {
-		t.Fatalf("bulk seed %d images: %v", n, err)
-	}
 }
 
 func TestAutotagTrigger_SearchScopeHasNoCap(t *testing.T) {

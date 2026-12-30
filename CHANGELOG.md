@@ -1,5 +1,71 @@
 # Changelog
 
+## [v2.0.0] - 2026-12-31
+### Added
+- A plugin can now add a panel on a page, a page in the top menu, a sort order, a step of the nightly schedule, settings of its own, and its own tags and data on images. The plugins you already run keep working. ([#110](https://github.com/monbooru/monbooru/issues/110), thanks @mtp-lac and @GideonLovecraft for testing)
+  - Enable shows what the plugin may do with your library and the surfaces where it will appear, before it runs.
+  - A plugin can run a model of its own on a worker, such as an upscaler. The viewer can show the plugin's version of an image.
+  - API: collections by id, tags added with a confidence %, images moved and renamed, plugin data on images, and an event log of what changed in a gallery.
+- A `webgpu` execution provider runs the taggers on an AMD, Intel or NVIDIA GPU, on Linux and Windows, with a `latest-webgpu` Docker image. ([#157](https://github.com/monbooru/monbooru/issues/157), thanks @ndiruhniu and @Mar2ck for the suggestion)
+- The pop-up before removing tags, aliases or implications has a `Don't ask again` box, and the one before deleting an image from its page can be skipped for the tab. Settings > Interface has a global switch for each. ([#159](https://github.com/monbooru/monbooru/issues/159), thanks @CeareDelafont for the suggestion)
+- Pull tags opens a list where you tick the PTR tags to pull; needs monloader v2.0.0. On a tag's page, Pull aliases and implications does the same. ([#163](https://github.com/monbooru/monbooru/issues/163), thanks @CeareDelafont for the suggestion)
+- The image page has a Copy image button, where the browser allows it (https or `localhost`). ([#177](https://github.com/monbooru/monbooru/issues/177), thanks @IkariDevGIT for the suggestion)
+- The sort order can be typed in the search: `sort:filesize`, `sort:newest:asc`, `sort:random`; `order:` works in place of `sort:`. The sort control writes its pick in the search. ([#185](https://github.com/monbooru/monbooru/issues/185), thanks @IkariDevGIT for the suggestion)
+- API: `GET /api/v1/` answers `monbooru_url` and `monloader_url`, the addresses of both apps. ([#190](https://github.com/monbooru/monbooru/issues/190), thanks @IkariDevGIT for the suggestion)
+- A tag name can be made of punctuation alone, such as `!`, `...` or `@_@`, and the taggers propose those. ([#191](https://github.com/monbooru/monbooru/issues/191), thanks @IkariDevGIT for the suggestion)
+- The [monbooru registry](https://github.com/monbooru/registry) lists the third party apps and tools made by the community for monbooru. ([#193](https://github.com/monbooru/monbooru/issues/193), thanks @Schw1 for the suggestion)
+- The Relations review session shows the path of each file, and `[undo last]` (or `U`) takes the last decision back. ([#227](https://github.com/monbooru/monbooru/issues/227), thanks @GideonLovecraft for the code)
+- Source in the batch bar adds a source to every selected image. ([#259](https://github.com/monbooru/monbooru/issues/259), thanks @shreelakshmi-lqi for the code, @GreatestFool for the suggestion)
+- `.m4v` videos are supported. ([#274](https://github.com/monbooru/monbooru/issues/274), thanks @IkariDevGIT for the code)
+- In the Relations review session, the duplicate dialog remembers its copy tags and copy sources boxes. ([#283](https://github.com/monbooru/monbooru/issues/283), thanks @IkariDevGIT for the suggestion)
+- Themes, auto-tagger models and plugins install from the monbooru registry on monloader's Registry page; needs monloader v2.0.0. monloader downloads the files and sends them over. ([#312](https://github.com/monbooru/monbooru/issues/312), thanks @GideonLovecraft for the report)
+  - A paired monloader can install plugins, taggers and theme; a box on its row under Settings > Plugins and themes disables it.
+  - Settings shows a preview of each theme and can remove an installed one.
+  - A model goes on the worker you pick; Settings > Models deletes it on any worker that holds it.
+- A tagger's rules can come from a rule set, a list of tag rules someone shared: Import rules copies the ones a set's file has for that tagger. The sets added in monloader apply by themselves; needs monloader v2.0.0.
+- Your tagger rules show on monloader's Rules page and can go in groups there; needs monloader v2.0.0.
+- The Auto-tag dialog of an image's page can start an on-demand worker.
+- A gallery export shows in the status bar while it runs.
+- A search with no result shows the tags it does not know.
+
+### Changed
+- Searches are 2x faster on a large library. ([#282](https://github.com/monbooru/monbooru/issues/282))
+- When you update a zip/tar build, replace every file the archive brings, monworker included: the one of v1.25.1 does not start on `webgpu`.
+- Unpacking an update over the old folder keeps the settings: the archives carry a `monbooru.portable` file in place of an empty `monbooru.toml`.
+- The Linux archives are now `.tar.xz` instead of `.tar.gz`.
+- `webgpu` replaces `directml` and `openvino`: a local worker set to either runs `webgpu`, and `latest-openvino` is now a second name of the `latest-webgpu` image. `MONBOORU_TAGGER_WEBGPU_DEVICE_ID` picks the GPU in place of `MONBOORU_TAGGER_DIRECTML_DEVICE_ID`, and numbers the GPUs its own way.
+- The Flatpak asks for GPU access, for `webgpu`.
+- Settings is reorganised: Workers and Models replace Auto-Tagger, General is split into Files and Interface, Plugins is now Plugins and themes, and the Schedule is one table of steps.
+- Saving in Settings no longer reloads the page, and leaving with unsaved edits asks first.
+- Settings > Models lists the taggers your workers hold; the others come from the registry, through monloader or by hand.
+- A tagger installed before v2.0.0 shows `legacy`: it tags as before, but a later monworker drops its files. Update it from monloader's Registry page; needs monloader v2.0.0.
+- A tagger's mappings are now called rules.
+- Settings > Workers greys the execution providers the local worker cannot load, and says what is missing.
+
+### Fixed
+- On the image page, Left and Right seek and Space plays or pauses a focused video, instead of changing image. ([#263](https://github.com/monbooru/monbooru/issues/263), thanks @Stitcher-Frame for the report)
+- Rename / move works again after a tag edit on the image page. ([#287](https://github.com/monbooru/monbooru/issues/287), thanks @GideonLovecraft for the report)
+- Thumbnails of JPEG XL files with transparency are no longer broken. Settings > Maintenance > Rebuild thumbnails repairs the ones already in a library. ([#294](https://github.com/monbooru/monbooru/issues/294), thanks @DraconicDragon for the report)
+- A rejected tag no longer shows among the tag conflicts, and typing its name no longer picks it over a tag of the same name. ([#297](https://github.com/monbooru/monbooru/issues/297), thanks @CeareDelafont for the report)
+- An upload no longer leaves its temporary file in `/tmp`. ([#304](https://github.com/monbooru/monbooru/issues/304), thanks @NidoTojo8 for the report)
+- Clicking a folder in the sidebar no longer scrolls the folder list back to the top. ([#305](https://github.com/monbooru/monbooru/issues/305), thanks @sr-patel for the report)
+- On Windows, upgrading an image no longer fails when the gallery and the data folder are on different drives. ([#313](https://github.com/monbooru/monbooru/pull/313), thanks @y-young for the code)
+- API: the images of a search carry their `sources`, like a single image. ([#314](https://github.com/monbooru/monbooru/issues/314), thanks @cobalt-technicals for the report)
+- The relations of an image, and the shared source in a review session, follow the rating ceiling.
+
+### Internal
+- The code that will rank images from side-by-side comparisons is in; nothing uses it yet. ([#232](https://github.com/monbooru/monbooru/pull/232), thanks @Quantumdit for the code)
+- Building from source needs a C compiler and Go 1.27.5 or newer; `make build` passes the SQLite tags a bare `go build` leaves out. ([#282](https://github.com/monbooru/monbooru/issues/282))
+- `make dump-schema` prints the schema of a new library, and `make run` starts a build in a folder of its own. ([#285](https://github.com/monbooru/monbooru/pull/285), thanks @spry-key for the code)
+- The code shared with monloader and monworker lives in two modules, [moncore](https://github.com/monbooru/moncore) and [monwire](https://github.com/monbooru/monwire). ([#303](https://github.com/monbooru/monbooru/issues/303))
+
+Co-authored-by: GideonLovecraft <67388368+GideonLovecraft@users.noreply.github.com>
+Co-authored-by: shreelakshmi-lqi <267515549+shreelakshmi-lqi@users.noreply.github.com>
+Co-authored-by: IkariDevGIT <90197782+IkariDevGIT@users.noreply.github.com>
+Co-authored-by: Googleplex <17172063+y-young@users.noreply.github.com>
+Co-authored-by: Spry Key <352177377+spry-key@users.noreply.github.com>
+Co-authored-by: Quantumdit <21698168+Quantumdit@users.noreply.github.com>
+
 ## [v1.25.1] - 2026-12-08
 ### Added
 - The Import and Add gallery dialogs can use a file from the import folder (`import` in the data folder), with no upload.

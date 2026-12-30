@@ -1,5 +1,5 @@
-// Package plugins launches the plugin binaries an operator put on disk;
-// it never downloads or installs anything.
+// Package plugins runs the plugins whose folders are on disk; it never
+// downloads or installs one.
 package plugins
 
 import (
@@ -317,7 +317,7 @@ func (s *Supervisor) Exit(name string) (Fault, bool) {
 	m.mu.Lock()
 	f, waits := m.exit, !m.running && !m.stopped && m.supervising && m.restarts > 0
 	m.mu.Unlock()
-	if !waits || f.Call == "" {
+	if !waits {
 		return Fault{}, false
 	}
 	f.Text = s.Mask(name, f.Text)
@@ -438,9 +438,7 @@ func (m *managedPlugin) terminate() {
 	if cmd == nil {
 		return
 	}
-	if stdin != nil {
-		_ = stdin.Close()
-	}
+	_ = stdin.Close()
 	deadline := time.Now().Add(managedStopGrace)
 	for time.Now().Before(deadline) {
 		m.mu.Lock()
@@ -451,10 +449,8 @@ func (m *managedPlugin) terminate() {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if cmd.Process != nil {
-		_ = cmd.Process.Kill()
-		logx.Warnf("%s: killed after %s", label, managedStopGrace)
-	}
+	_ = cmd.Process.Kill()
+	logx.Warnf("%s: killed after %s", label, managedStopGrace)
 }
 
 func (s *Supervisor) State(name string) string {
@@ -516,7 +512,7 @@ func (s *Supervisor) PID(name string) int {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.proc == nil || m.proc.Process == nil {
+	if m.proc == nil {
 		return 0
 	}
 	return m.proc.Process.Pid

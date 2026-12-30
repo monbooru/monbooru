@@ -49,21 +49,22 @@ func TestBKTreeMatchesLinearScan(t *testing.T) {
 	}
 }
 
-func TestBKTreeRemove(t *testing.T) {
+func TestPhashClearedDropsTheID(t *testing.T) {
 	tree := NewBKTree()
 	tree.Insert(1, 0xAA)
 	tree.Insert(2, 0xBB)
 	tree.Insert(3, 0xCC)
-	tree.Remove(2)
+	tree.built.Store(true)
+	PhashCleared(tree, 2)
 	if got, _ := tree.SearchWithinDistance(0xBB, 0); len(got) != 0 {
-		t.Fatalf("after Remove(2), got %v, want []", got)
+		t.Fatalf("after clearing 2, got %v, want []", got)
 	}
 	if tree.Size() != 2 {
 		t.Fatalf("size = %d, want 2", tree.Size())
 	}
 
-	tree.Remove(2)
-	tree.Remove(999)
+	PhashCleared(tree, 2)
+	PhashCleared(tree, 999)
 }
 
 func TestBKTreeInsertReplacesPreviousPhash(t *testing.T) {

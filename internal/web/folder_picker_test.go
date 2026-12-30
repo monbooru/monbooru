@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/web"
 )
 
@@ -25,9 +26,7 @@ func TestFolderPickerOnTheUploadForm(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
-			srv.cfgMu.Lock()
-			srv.cfg.Gallery.DefaultUploadFolder = tc.defaultFolder
-			srv.cfgMu.Unlock()
+			editConfig(srv, func(c *config.Config) { c.Gallery.DefaultUploadFolder = tc.defaultFolder })
 			w := do(srv, "GET", tc.path)
 			mustCode(t, w, http.StatusOK)
 			for _, s := range tc.want {
@@ -43,9 +42,7 @@ func TestFolderPickerOnTheUploadForm(t *testing.T) {
 func TestFolderPickerInTheMoveDialogsAndSettings(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, filepath.Join(mkFolder(t, srv, "art"), "a.png"), 8, 8)
-	srv.cfgMu.Lock()
-	srv.cfg.Gallery.DefaultUploadFolder = "art/{year}"
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Gallery.DefaultUploadFolder = "art/{year}" })
 	cases := []struct {
 		name, path string
 		want       []string

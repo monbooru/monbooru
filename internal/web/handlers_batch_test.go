@@ -384,9 +384,6 @@ func TestBatchLookup_RefreshQueuesEachSourceOnce(t *testing.T) {
 func seedDistinctImage(t *testing.T, srv *Server, name string, r, g, b uint8) int64 {
 	t.Helper()
 	cx := srv.Active()
-	if cx == nil {
-		t.Fatal("no active gallery")
-	}
 	path := filepath.Join(cx.GalleryPath, name)
 	mustWriteFile(t, path, makePNGBytes(t, 10, 10, r, g, b), 0o644)
 	rec, dup := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, path, "")
@@ -473,6 +470,20 @@ func TestBatchSource_SkipsAlreadyPresentWithoutMutation(t *testing.T) {
 	}
 }
 
+func TestBatchSource_SaysWhenALabelHasNoURL(t *testing.T) {
+	srv := newTestServer(t)
+	id := seedDistinctImage(t, srv, "bare_label.png", 35, 45, 55)
+	mustExec(t, srv.Db().Write, `INSERT INTO image_sources (image_id, site, post_id, url) VALUES (?, 'pixiv', '', '')`, id)
+
+	mustCode(t, postForm(t, srv, "/internal/batch-source", url.Values{
+		"scope": {"selection"}, "ids": {strconv.FormatInt(id, 10)}, "site": {"pixiv"}, "url": {"https://pixiv.example/1"},
+	}), http.StatusAccepted)
+	awaitJobsDrain(t, srv)
+	if got, want := srv.Jobs.Get().Summary, "Added the source to 0 of 1 image (1 already had the label, without a URL)."; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
 func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 	srv := newTestServer(t)
 	id1 := seedDistinctImage(t, srv, "url_existing.png", 15, 25, 35)
@@ -495,7 +506,7 @@ func TestBatchSource_SkipsExistingURLOnlySource(t *testing.T) {
 	if st.Error != "" {
 		t.Fatalf("batch source job failed: %s", st.Error)
 	}
-	if want := "Added the source to 1 of 2 images (1 already had it)."; st.Summary != want {
+	if want := "Added the source to 1 of 2 images (1 kept its other URL)."; st.Summary != want {
 		t.Errorf("summary = %q, want %q", st.Summary, want)
 	}
 

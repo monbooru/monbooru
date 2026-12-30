@@ -67,8 +67,8 @@ func (s *Library[C]) PluginPage(w http.ResponseWriter, r *http.Request) {
 
 type PluginSort struct{ Value, Label string }
 
-// pluginSorts are the sorts plugins add to the list, and the one in use when
-// its plugin is off: the listing stays sorted by what it left.
+// PluginSorts also lists the sort in use when its plugin is off: the listing
+// stays sorted by what it left.
 func (s *Library[C]) PluginSorts(sort string) []PluginSort {
 	var out []PluginSort
 	for _, d := range s.Peers.Declared(s.conf().Plugins, plugin.SlotSort) {

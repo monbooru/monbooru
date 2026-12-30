@@ -77,9 +77,7 @@ func sendFile(t *testing.T, srv *Server, target, bearer, name string, data []byt
 	req := httptest.NewRequest("POST", target, &body)
 	req.Header.Set("Authorization", bearer)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 func shaOf(t *testing.T, cx *gallery.Gallery, id int64) string {
@@ -115,10 +113,7 @@ func TestEvents_OfEachImageWriter(t *testing.T) {
 		`image.tags 1 - {"tag":"explicit","category":"rating","added":true}`,
 		`image.tags 1 - {"tag":"general","category":"rating","removed":true}`)
 
-	tag, err := cx.TagSvc.GetOrCreateTag("sea", cx.GeneralCategoryID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tag := mustTag(t, cx.TagSvc, "sea", cx.GeneralCategoryID)
 	postForm(t, srv, fmt.Sprintf("/tags/%d/reject", tag.ID), url.Values{})
 	settleJobs(t, srv)
 	wantLog(t, "a rejected tag", takeEvents(t, cx), `image.tags 1 - {"tag":"sea","category":"general","removed":true}`)
@@ -236,9 +231,7 @@ func readEvents(t *testing.T, srv *Server, bearer, query string, want int) event
 		t.Fatalf("GET /events?%s = %d %s, want %d", query, w.Code, w.Body.String(), want)
 	}
 	var p eventPage
-	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, w.Body.Bytes(), &p)
 	return p
 }
 
@@ -299,11 +292,7 @@ func TestEventsRoute_ReadsPastACursor(t *testing.T) {
 
 	readEvents(t, srv, one, "", http.StatusBadRequest)
 	readEvents(t, srv, one, "gallery=nope", http.StatusBadRequest)
-	byHeader := httptest.NewRequest("GET", "/api/v1/events", nil)
-	byHeader.Header.Set("Authorization", one)
-	byHeader.Header.Set("X-Monbooru-Gallery", "default")
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, byHeader)
+	w := do(srv, "GET", "/api/v1/events", [2]string{"Authorization", one}, [2]string{"X-Monbooru-Gallery", "default"})
 	mustCode(t, w, http.StatusOK)
 	readEvents(t, srv, one, "gallery=default&types=image.nope", http.StatusBadRequest)
 	readEvents(t, srv, one, "gallery=default&after=x", http.StatusBadRequest)
@@ -460,7 +449,7 @@ func TestAClientsReadLogsEveryTypeForAWeek(t *testing.T) {
 		t.Errorf("types on = %d and %d, want all %d", a, b, len(plugins.Host().Events))
 	}
 	today := time.Now().Format(time.DateOnly)
-	if got := srv.cfgSnapshot().API.EventsRead; got != today {
+	if got := srv.Conf.Current().API.EventsRead; got != today {
 		t.Errorf("events_read = %q, want %s", got, today)
 	}
 
@@ -494,8 +483,8 @@ func TestAPluginsReadLogsNoOtherType(t *testing.T) {
 	tok.Paired, tok.Class = "upscale", apitoken.ClassPluginPaired
 	setTokens(srv, []apitoken.Token{tok})
 	readEvents(t, srv, "Bearer "+secret, "gallery=default", http.StatusOK)
-	if n := countRows(t, srv.Db(), "event_types_on"); n != 0 || srv.cfgSnapshot().API.EventsRead != "" {
-		t.Errorf("a plugin's read turned %d types on, events_read %q", n, srv.cfgSnapshot().API.EventsRead)
+	if n := countRows(t, srv.Db(), "event_types_on"); n != 0 || srv.Conf.Current().API.EventsRead != "" {
+		t.Errorf("a plugin's read turned %d types on, events_read %q", n, srv.Conf.Current().API.EventsRead)
 	}
 }
 

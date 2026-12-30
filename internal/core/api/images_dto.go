@@ -20,7 +20,7 @@ func ValidateImageCollection(s string) error {
 	return ValidateMaxLen("collection", s, loader.MaxCollection)
 }
 
-// validateCollectionName is for a name the caller picks; a push keeps a
+// ValidateCollectionName is for a name the caller picks; a push keeps a
 // site's pool name as it came.
 func ValidateCollectionName(s string) error {
 	if strings.ContainsFunc(s, unicode.IsControl) {

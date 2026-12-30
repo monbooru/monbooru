@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,10 +21,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	coregalleryio "github.com/monbooru/monbooru/internal/core/galleryio"
-	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/web"
@@ -333,7 +332,7 @@ func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 
 func TestMergeGallery_CancelStopsBeforeTheNextRecord(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	_, sha, _ := seedMergeTarget(t, srv, "stock")
+	_, sha := seedMergeTarget(t, srv, "stock")
 	body := mustMarshal(t, coregalleryio.LightManifest{
 		Version: coregalleryio.LightManifestVersion,
 		Images:  []coregalleryio.LightManifestImage{{SHA256: sha, Tags: []string{"never_applied"}}},
@@ -627,9 +626,8 @@ func TestImportGalleryArchive_KeepsTheDatabaseOfAGalleryOnItsDataDir(t *testing.
 	}
 
 	mustImport(t, srv, "pics", "zip", bytes.NewReader(mustExport(t, srv, "default", "zip").Bytes()))
-	var n int
-	if err := srv.Get("pics").DB.Read.QueryRow(`SELECT COUNT(*) FROM images WHERE sha256 = 'default-sha'`).Scan(&n); err != nil || n != 1 {
-		t.Errorf("the imported database lost its row: count=%d err=%v", n, err)
+	if n := countRows(t, srv.Get("pics").DB, "images WHERE sha256 = 'default-sha'"); n != 1 {
+		t.Errorf("the imported database lost its row: count=%d", n)
 	}
 }
 
@@ -769,7 +767,7 @@ func TestImportGallery_PreservesWindowsAliasFolderOnRebase(t *testing.T) {
 
 func TestImportGallery_MakesTheThumbnailsInItsJob(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	writeImportedImage(t, srv, "stock")
+	writeImportedImage(t, srv)
 	mustImport(t, srv, "stock", "zip", mustExport(t, srv, "stock", "zip"))
 
 	state := srv.Jobs.Get()
@@ -786,12 +784,12 @@ func TestImportGallery_MakesTheThumbnailsInItsJob(t *testing.T) {
 	}
 }
 
-func writeImportedImage(t *testing.T, srv *Server, name string) string {
+func writeImportedImage(t *testing.T, srv *Server) string {
 	t.Helper()
-	cx := srv.Get(name)
+	cx := srv.Get("stock")
 	p := filepath.Join(cx.GalleryPath, "one.png")
 	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 9, 8, 7), 0o644)
-	if _, _, err := files.Ingest(cx.Handle, p, item.OriginIngest); err != nil {
+	if _, _, err := galleryIngest(srv, "stock", p); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -822,7 +820,7 @@ func TestImport_AnUploadCutShortLeavesTheGallery(t *testing.T) {
 
 func TestImport_CancelledWhileReceivingChangesNothing(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	p := writeImportedImage(t, srv, "stock")
+	p := writeImportedImage(t, srv)
 	cx := srv.Get("stock")
 	gate := &gateReader{r: mustExport(t, srv, "stock", "zip"), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
@@ -846,7 +844,7 @@ func TestImportHandler_AnswersBeforeALongImportEnds(t *testing.T) {
 	web.ImportAnswerWait = 0
 	t.Cleanup(func() { web.ImportAnswerWait = old })
 	srv := newMultiGalleryServer(t)
-	writeImportedImage(t, srv, "stock")
+	writeImportedImage(t, srv)
 
 	body, ct := buildMultipart(t, map[string]string{"_csrf": srv.Sessions.CSRFToken("anon"), "confirm_name": "stock"},
 		"file", "stock.zip", mustExport(t, srv, "stock", "zip").Bytes())
@@ -953,6 +951,37 @@ func TestExportHandler_ServesDBDownload(t *testing.T) {
 	}
 }
 
+func TestExportHandler_NamesAndTypesEachFormat(t *testing.T) {
+	srv := newMultiGalleryServer(t)
+	seedImportExportFixture(t, srv)
+	for _, tc := range []struct{ query, file, contentType, opens string }{
+		{"format=db", "stock.db", "application/vnd.sqlite3", "SQLite format 3"},
+		{"format=json", "stock.json", "application/json", `{"version":`},
+		{"format=light", "stock-light.json", "application/json", `{"version":`},
+		{"format=db&with_images=true", "stock.zip", "application/zip", "monbooru.db"},
+		{"format=json&with_images=true", "stock.zip", "application/zip", "monbooru.json"},
+		{"format=light&with_images=true", "stock-light.zip", "application/zip", "tags.json"},
+	} {
+		w := do(srv, "GET", "/settings/galleries/stock/export?"+tc.query)
+
+		mustCode(t, w, http.StatusOK)
+		if got := w.Header().Get("Content-Disposition"); got != `attachment; filename="`+tc.file+`"` {
+			t.Errorf("%s: Content-Disposition = %q, want %s", tc.query, got, tc.file)
+		}
+		if got := w.Header().Get("Content-Type"); got != tc.contentType {
+			t.Errorf("%s: Content-Type = %q, want %s", tc.query, got, tc.contentType)
+		}
+		opens := w.Body.String()
+		if zr, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len())); err == nil {
+			opens = zr.File[0].Name
+		}
+		if !strings.HasPrefix(opens, tc.opens) {
+			t.Errorf("%s: the download opens on %.40q, want %q", tc.query, opens, tc.opens)
+		}
+	}
+	mustCode(t, do(srv, "GET", "/settings/galleries/stock/export?format=xml&with_images=true"), http.StatusBadRequest)
+}
+
 func TestExportHandler_CutsOffAFailedExport(t *testing.T) {
 	srv := newTestServer(t)
 
@@ -1005,7 +1034,7 @@ func TestImportHandler_MergeKeepsTheActiveGallery(t *testing.T) {
 	}
 }
 
-func TestImportHandler_RejectsBadConfirmName(t *testing.T) {
+func TestImportAndDelete_RejectABadConfirmName(t *testing.T) {
 	srv := newMultiGalleryServer(t)
 	body, ct := buildMultipart(t, map[string]string{
 		"_csrf":        srv.Sessions.CSRFToken("anon"),
@@ -1013,7 +1042,10 @@ func TestImportHandler_RejectsBadConfirmName(t *testing.T) {
 	}, "file", "stock.db", []byte("whatever"))
 	w := postMultipart(t, srv, "/settings/galleries/stock/import", body, ct)
 
-	wantIn(t, w.Body.String(), "confirm")
+	const refusal = "That is not the gallery&#39;s name: stock"
+	wantIn(t, w.Body.String(), refusal)
+	w = postForm(t, srv, "/settings/galleries/stock/delete", url.Values{"confirm_name": {"wrong"}})
+	wantIn(t, w.Body.String(), refusal)
 }
 
 func TestSettingsRendersImportExportActions(t *testing.T) {
@@ -1327,5 +1359,32 @@ func TestImportGallery_ARefusedUploadLeavesTheGalleryOpen(t *testing.T) {
 	}
 	if srv.Get("stock") != before || before.Closed() {
 		t.Error("a refused upload closed and reopened the gallery")
+	}
+}
+
+type statusOnWrite struct {
+	*httptest.ResponseRecorder
+	status func() string
+	seen   []string
+}
+
+func (w *statusOnWrite) Write(p []byte) (int, error) {
+	w.seen = append(w.seen, w.status())
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestGalleryExport_ShowsInTheTopbarWhileItRuns(t *testing.T) {
+	srv := newMultiGalleryServer(t)
+	status := func() string { return do(srv, "GET", "/internal/job/status").Body.String() }
+	for _, format := range []string{"db", "json", "light", "db&with_images=true"} {
+		w := &statusOnWrite{ResponseRecorder: httptest.NewRecorder(), status: status}
+		srv.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/settings/galleries/stock/export?format="+format, nil))
+		if len(w.seen) == 0 || !strings.Contains(w.seen[0], "preparing...") || !strings.Contains(w.seen[0], "Downloading stock") {
+			t.Errorf("%s: no line at the first byte: %q", format, w.seen)
+		}
+		if n := len(w.seen); n > 1 && !strings.Contains(w.seen[n-1], "B</span>") {
+			t.Errorf("%s: the last write has no size: %q", format, w.seen[n-1])
+		}
+		wantNotIn(t, status(), "job-download")
 	}
 }

@@ -32,7 +32,7 @@
 
 {{define "model_workers"}}{{range $i, $l := .}}{{if $i}},<br>{{end}}{{range $j, $w := $l}}{{if $j}}, {{end}}{{$w.Worker}}{{with $w.Off}} <span class="status-badge status-warn" title="{{.}}">cannot run</span>{{end}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}{{end}}
 
-{{define "slot/general_fields"}}{{$cfg := .Config}}        <div class="field">
+{{define "slot/files_fields"}}{{$cfg := .Config}}        <div class="field">
           <label>
             {{$pin := $cfg.EnvPinned "gallery.auto_meta_tags"}}
             <input type="checkbox" name="auto_meta_tags" {{if $cfg.Gallery.AutoMetaTags}}checked{{end}}{{if $pin}} disabled{{end}}>
@@ -42,7 +42,7 @@
           {{with $pin}}<span class="field-hint">Set by {{.}} in the environment.</span>{{end}}
         </div>{{end}}
 
-{{define "slot/general_senders"}}{{if .Extra.MonloaderUsable}}by monloader or {{end}}{{end}}
+{{define "slot/files_senders"}}{{if .Extra.MonloaderUsable}}by monloader or {{end}}{{end}}
 
 {{define "slot/themes_registry"}}{{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}{{end}}
 
@@ -75,7 +75,7 @@
               <label{{with $off}} class="provider-off" title="{{.}}"{{end}}><input type="radio" name="execution_provider" value="{{.Name}}"{{if $cur}} checked{{end}}{{if or $pin (and $off (not $cur))}} disabled{{end}}> {{.Label}}</label>
               {{end}}
             </div>
-            <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Each provider needs its ONNX Runtime library on this machine.{{end}}</p>
+            {{if $pin}}<p class="field-hint">Set by {{$pin}} in the environment.</p>{{end}}
           </div>
           {{template "shell/range_field" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16)}}
           {{template "shell/range_field" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
@@ -105,7 +105,7 @@
       </div>
       {{if $rows}}
       <div class="table-scroll">
-      <table class="tagger-table stack-table">
+      <table class="tagger-table stack-table data-table">
         <thead>
           <tr><th>Tagger</th><th>Status</th><th>Workers</th><th>Configuration</th><th>Actions</th></tr>
         </thead>
@@ -183,7 +183,7 @@
     <div class="settings-sub" id="other-models">
       <h4>Other models</h4>
       <div class="table-scroll">
-      <table class="tagger-table stack-table">
+      <table class="tagger-table stack-table data-table">
         <thead>
           <tr><th>Model</th><th>Status</th><th>Workers</th><th>Used by</th><th>Actions</th></tr>
         </thead>
@@ -235,7 +235,7 @@
       <p class="dlg-title">{{.Name}} <span class="dlg-title-sub">- {{.Description}}</span>{{template "webui/dialog_x"}}</p>
       {{with $.MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
       {{if .Gated}}
-      <p class="field-hint">Gated on Hugging Face: sign in and accept its terms on the model page first.</p>
+      <p class="field-hint">First sign in to Hugging Face and accept the model's terms.</p>
       {{end}}
       <ol class="tagger-get-steps">
         <li>Download each file:
@@ -267,7 +267,7 @@
           {{end}}
         </tbody>
       </table>
-      <p class="field-hint" id="tagger-cmd-gated" hidden>Gated on Hugging Face: accept its terms on the model page, then <code>export HF_TOKEN=&lt;your access token&gt;</code> before running.</p>
+      <p class="field-hint" id="tagger-cmd-gated" hidden>Accept its terms on Hugging Face, then <code>export HF_TOKEN=&lt;token&gt;</code></p>
       <p class="code-block-label"><strong>Command</strong>
         <button type="button" class="btn-sm code-block-copy" id="tagger-cmd-host-copy" title="Copy command">Copy</button>
         <span class="copy-flash" hidden>copied</span>
@@ -295,21 +295,20 @@
     var btn = e.target.closest && e.target.closest('.tc-edit, .tc-reset, .tc-edit-cancel, .tc-filter, .tc-more-btn');
     if (!btn) return;
     var panel = btn.closest('.tc-mappings');
-    if (!panel) return;
     var search = panel.querySelector('input[name=q]');
     var limit = panel.querySelector('input[name=limit]');
 
     if (btn.classList.contains('tc-filter')) {
       panel.querySelectorAll('.tc-filter').forEach(function(f) { f.classList.toggle('active', f === btn); });
       var hidden = panel.querySelector('input[name=filter]');
-      if (hidden) hidden.value = btn.dataset.filter;
-      if (search) htmx.trigger(search, 'search');
+      hidden.value = btn.dataset.filter;
+      htmx.trigger(search, 'search');
       return;
     }
 
     if (btn.classList.contains('tc-more-btn')) {
-      if (limit) limit.value = btn.dataset.limit;
-      if (search) htmx.trigger(search, 'search');
+      limit.value = btn.dataset.limit;
+      htmx.trigger(search, 'search');
       return;
     }
 
@@ -320,7 +319,6 @@
 
     var row = btn.closest('tr');
     var tpl = panel.querySelector('.tc-editor-template');
-    if (!row || !tpl) return;
     var editor = tpl.content.firstElementChild.cloneNode(true);
     var apply = editor.querySelector('.tc-edit-apply');
     var source = editor.querySelector('.tc-edit-source');
@@ -404,7 +402,6 @@
 
   function taggerGalAllToggle(cb) {
     var form = cb.closest('form');
-    if (!form) return;
     form.querySelectorAll('input[name=gallery_names]').forEach(function(c) {
       c.disabled = cb.checked;
       if (cb.checked) c.checked = true;
@@ -413,9 +410,8 @@
 
   function taggerGalSelect(btn, on) {
     var form = btn.closest('form');
-    if (!form) return;
     var allCb = form.querySelector('input[name=all]');
-    if (allCb && allCb.checked) {
+    if (allCb.checked) {
       allCb.checked = false;
       taggerGalAllToggle(allCb);
     }
@@ -435,7 +431,6 @@
   }
 
   function syncThreshRow(row) {
-    if (!row) return;
     var reset = row.querySelector('.reset-thresh');
     // A class, not hidden: visibility keeps the link's width so the column
     // does not reflow.
@@ -444,7 +439,6 @@
 
   function resetThreshRow(link) {
     var row = link.closest('tr');
-    if (!row) return;
     row.querySelectorAll('input[type=number]').forEach(function(inp) {
       inp.value = inp.dataset.default || '';
     });
@@ -479,13 +473,13 @@
 {{define "slot/settings_auth"}}
     <div class="settings-sub" style="margin-top:16px">
       <h4>Danbooru compatible endpoint</h4>
-      <p class="field-hint">For apps such as LoliSnatcher or Boorusama. Turn a gallery on, then add its address as a Danbooru site; login and API key can stay empty.</p>
+      <p class="field-hint">For clients like LoliSnatcher or Boorusama, added there as a Danbooru site.</p>
       {{template "partials/booru_endpoints.html" (dict "View" .BooruEndpoints)}}
     </div>{{end}}
 
 {{define "slot/maintenance_rows"}}              {{template "maintenance_row" dict "Title" "Compute hashes" "Desc" "Compute the hashes used to find look-alikes and known images, for images missing them" "URL" "/settings/maintenance/compute-hashes" "Verb" "Compute" "Mark" "long job" "JobKick" true "Confirm" "Compute the missing perceptual hashes and md5 digests?" "ConfirmNote" "The md5 pass reads every file in the gallery from disk. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Compute"}}
               {{template "maintenance_row" dict "Title" "Meta tags" "Desc" "Add highres, animated, greyscale... to existing images" "URL" "/settings/maintenance/meta-tags" "Verb" "Generate" "Mark" "long job" "JobKick" true "Confirm" "Derive meta tags for every image in this gallery?" "ConfirmNote" "Reads a thumbnail per image. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Generate"}}
-              {{template "maintenance_row" dict "Title" "Remove meta tags" "Desc" "Remove those tags again" "URL" "/settings/maintenance/meta-tags/remove" "Verb" "Remove" "Mark" "long job" "Danger" true "JobKick" true "Confirm" "Remove every meta tag monbooru derived?" "ConfirmDanger" "Tags you added by hand, and tags a source also vouches for, are kept." "ConfirmOK" "Remove"}}
+              {{template "maintenance_row" dict "Title" "Remove meta tags" "Desc" "Remove those tags again" "URL" "/settings/maintenance/meta-tags/remove" "Verb" "Remove" "Mark" "long job" "Danger" true "JobKick" true "Confirm" "Remove every meta tag monbooru derived?" "ConfirmMute" "removing tags, aliases or implications" "ConfirmDanger" "Tags you added by hand, and tags a source also vouches for, are kept." "ConfirmOK" "Remove"}}
               {{template "maintenance_row" dict "Title" "Index ComfyUI workflows" "Desc" "Rebuild the index comfyui: searches use" "URL" "/settings/maintenance/index-workflows" "Verb" "Index" "Mark" "long job" "JobKick" true "Confirm" "Rebuild the ComfyUI workflow index?" "ConfirmNote" "Re-reads every stored workflow. Other jobs wait until it finishes. Safe to cancel and resume." "ConfirmOK" "Index"}}
               {{template "maintenance_row" dict "Title" "Re-extract metadata" "Desc" "Read prompts and generation settings from every file again" "URL" "/settings/maintenance/re-extract-metadata" "Verb" "Re-extract" "Mark" "long job" "Confirm" "Re-parse metadata for every image in this gallery?" "ConfirmNote" "Other jobs wait until it finishes." "ConfirmOK" "Re-extract"}}{{end}}
 
@@ -493,7 +487,7 @@
         <div class="settings-sub">
           <h4>Sources</h4>
           <div class="table-scroll">
-          <table class="maintenance-table">
+          <table class="maintenance-table data-table">
             <tbody>
               {{template "maintenance_row" dict "Title" "Look up unsourced images" "Accent" "peer-accent" "Desc" "Run the scheduled lookup now on the images that are due" "URL" "/settings/maintenance/lookup-due" "Verb" "Look up" "JobKick" true "Confirm" "Look up the images that are due now?" "ConfirmNote" "Online lookups count against monloader's daily budget." "ConfirmOK" "Look up" "Disabled" (not .Extra.MonloaderUsable) "DisabledReason" (monloaderOffReason .Extra.MonloaderConn) "MlGated" true}}
             </tbody>
@@ -553,7 +547,7 @@
 
 {{define "slot/plugin_companion_id"}}{{if .Companion}} id="plugins-monloader"{{end}}{{end}}
 
-{{define "slot/plugin_companion_hint"}}<div class="field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>{{end}}
+{{define "slot/plugin_companion_hint"}}<div class="field-hint">Not paired yet. Click "Connect to monbooru" in monloader.</div>{{end}}
 
 {{define "slot/plugin_companion"}}          {{if .Companion}}
           <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#action-flash" hx-swap="innerHTML">

@@ -95,8 +95,10 @@ func (s *Library[C]) RegisterRoutes(rt Table) {
 
 	rt.Read("GET /categories", s.CategoriesHandler)
 
-	rt.Read("POST /settings/general", s.SettingsGeneralPost)
-	rt.Read("POST /settings/general/ignore", s.SettingsIgnorePost)
+	rt.Read("POST /settings/files", s.SettingsFilesPost)
+	rt.Read("POST /settings/files/ignore", s.SettingsIgnorePost)
+	rt.Read("POST /settings/interface", s.SettingsInterfacePost)
+	rt.Read("POST /settings/interface/skip-confirm-remove-tags", s.SkipConfirmRemoveTagsPost)
 	rt.Read("PATCH /settings/categories/{id}", s.UpdateCategoryPatch)
 	rt.Free("GET /internal/import-files", s.ImportFilesGet)
 	rt.Read("POST /settings/maintenance/prune-missing", s.PruneMissingImagesPost)
@@ -123,6 +125,7 @@ func (s *Library[C]) RegisterRoutes(rt Table) {
 	rt.Read("GET /relations/browse-groups", s.BrowseGroupsRedirect)
 	rt.Read("GET /relations/session", s.SessionPage)
 	rt.Read("POST /relations/session/decide", s.SessionDecidePost)
+	rt.Read("POST /relations/session/undo", s.SessionUndoPost)
 	rt.Read("POST /relations/dup-group/{id}/copy-tags", s.CopyTagsToOriginalPost)
 	rt.Read("GET /relations/dup-group/{id}/copy-tags/preview", s.CopyTagsToOriginalPreview)
 	rt.Read("POST /relations/reset-skipped", s.ResetSkippedPost)

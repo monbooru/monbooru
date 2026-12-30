@@ -25,7 +25,7 @@ func MergedDispatchRules(dataPath, taggerName string) []worker.Mapping {
 }
 
 func MarshalDispatchDoc(rules []worker.Mapping) ([]byte, error) {
-	return json.MarshalIndent(dispatchDoc{Version: dispatchSchemaVersion, Rules: rules}, "", "  ")
+	return json.MarshalIndent(worker.DispatchFile{Version: worker.DispatchVersion, Rules: rules}, "", "  ")
 }
 
 // Atomic writes alone would still lose one of two edits made from the
@@ -76,7 +76,7 @@ func SaveDispatchOverlay(dataPath, taggerName string, rules []worker.Mapping) er
 		}
 		return nil
 	}
-	data, err := json.MarshalIndent(dispatchDoc{Version: dispatchSchemaVersion, Rules: kept}, "", "  ")
+	data, err := MarshalDispatchDoc(kept)
 	if err != nil {
 		return err
 	}

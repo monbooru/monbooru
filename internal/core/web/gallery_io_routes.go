@@ -244,55 +244,42 @@ func (s *Library[C]) SettingsGalleryExport(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "unknown gallery", http.StatusNotFound)
 		return
 	}
-	switch format {
-	case "db", "json", "light":
+	progress := &activeDownload{}
+	out := countingWriter{w, &progress.bytesSent}
+	var ext, contentType string
+	var write func(cx *gallery.Gallery) error
+	switch {
+	case format == "light" && withImages:
+		ext, contentType = "-light.zip", "application/zip"
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, out) }
+	case format == "light":
+		ext, contentType = "-light.json", "application/json"
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLightManifest(cx.Handle, out) }
+	case (format == "db" || format == "json") && withImages:
+		ext, contentType = ".zip", "application/zip"
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, format, out) }
+	case format == "db":
+		ext, contentType = ".db", "application/vnd.sqlite3"
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, out) }
+	case format == "json":
+		ext, contentType = ".json", "application/json"
+		write = func(cx *gallery.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, out, nil) }
 	default:
 		http.Error(w, "format must be db, json, or light", http.StatusBadRequest)
 		return
 	}
-
-	filename, contentType := exportFilename(name, format, withImages)
+	progress.Name = name + ext
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+progress.Name+`"`)
 
-	var err error
-	switch {
-	case format == "light" && withImages:
-		err = s.ExportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLight(cx.Handle, w) })
-	case format == "light":
-		err = s.ExportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryLightManifest(cx.Handle, w) })
-	case withImages:
-		err = s.ExportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryArchive(cx.Handle, format, w) })
-	case format == "db":
-		err = s.ExportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryDB(cx.Handle, w) })
-	case format == "json":
-		err = s.ExportGallery(name, func(cx *gallery.Gallery) error { return galleryio.ExportGalleryJSON(cx.Handle, w, nil) })
-	}
-	if err != nil {
+	s.downloads.add(progress)
+	defer s.downloads.remove(progress)
+	if err := s.ExportGallery(name, write); err != nil {
 		logx.Warnf("gallery export %q: %v", name, err)
 		// The headers are out: a clean end would pass a truncated file
 		// off as whole.
 		panic(http.ErrAbortHandler)
 	}
-}
-
-func exportFilename(name, format string, withImages bool) (string, string) {
-	if format == "light" && withImages {
-		return name + "-light.zip", "application/zip"
-	}
-	if format == "light" {
-		return name + "-light.json", "application/json"
-	}
-	if withImages {
-		return name + ".zip", "application/zip"
-	}
-	switch format {
-	case "db":
-		return name + ".db", "application/vnd.sqlite3"
-	case "json":
-		return name + ".json", "application/json"
-	}
-	return name, "application/octet-stream"
 }
 
 // The file part comes back unread, so an upload streams instead of spooling
@@ -353,7 +340,7 @@ func (s *Library[C]) SettingsGalleryImport(w http.ResponseWriter, r *http.Reques
 	}
 	if mode == "replace" {
 		if fields["confirm_name"] != name {
-			shell.WriteInlineFlash(w, "err", "type-to-confirm name does not match")
+			refuseConfirmName(w, name)
 			return
 		}
 	}

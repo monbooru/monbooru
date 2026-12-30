@@ -151,18 +151,3 @@ func shiftToAverageZero(strength []float64, group []int, groupCount int) {
 		strength[i] -= sum[group[i]] / size[group[i]]
 	}
 }
-
-// logLikelihood counts a tie as half a win and half a loss (Weng & Lin 2011,
-// eq. 51).
-func logLikelihood(votes []Vote, strengths map[int64]float64) (float64, error) {
-	total := 0.0
-	for _, v := range votes {
-		score, err := v.Outcome.LeftScore()
-		if err != nil {
-			return 0, fmt.Errorf("vote between images %d and %d: %w", v.Left, v.Right, err)
-		}
-		gap := strengths[v.Left] - strengths[v.Right]
-		total += score*logSigmoid(gap) + (1-score)*logSigmoid(-gap)
-	}
-	return total, nil
-}

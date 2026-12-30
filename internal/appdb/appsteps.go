@@ -129,11 +129,9 @@ func afterSchema(b *db.Bootstrapper) {
 		`INSERT OR IGNORE INTO image_source_urls (image_id, key) `+sourceURLKeys("image_sources"),
 		"backfill image_source_urls")
 	b.Exec("create idx_image_source_urls_image", `CREATE INDEX IF NOT EXISTS idx_image_source_urls_image ON image_source_urls(image_id)`)
-	// Triggers, not the write sites: url and original are written by many
-	// paths. A new row only adds its keys; a change or a removal rebuilds
-	// the image's, as another of its sources may share a key. One copy of
-	// sourceURLKeys each, as every write to image_sources compiles them. An
-	// upsert that rewrites the same url fires the update, hence its WHEN.
+	// Triggers, as many paths write url and original. A change or a removal
+	// rebuilds the image's keys, as its sources can share one; WHEN skips an
+	// upsert of the same url. One sourceURLKeys each: every write compiles them.
 	addRow := `INSERT OR IGNORE INTO image_source_urls (image_id, key) ` + sourceURLKeys("(SELECT NEW.image_id AS image_id, NEW.url AS url, NEW.original AS original)")
 	rebuildImage := `DELETE FROM image_source_urls WHERE image_id = OLD.image_id;
 		INSERT OR IGNORE INTO image_source_urls (image_id, key) ` + sourceURLKeys("(SELECT image_id, url, original FROM image_sources WHERE image_id = OLD.image_id)")

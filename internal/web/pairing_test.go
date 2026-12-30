@@ -57,14 +57,14 @@ func TestPairingHandshake(t *testing.T) {
 	if !srv.PairedWith(monloader.App) {
 		t.Error("no paired token after claim")
 	}
-	if srv.cfg.Monloader.APIToken != "ml-secret" {
-		t.Errorf("reverse token not stored: %+v", srv.cfg.Monloader)
+	if srv.Conf.Current().Monloader.APIToken != "ml-secret" {
+		t.Errorf("reverse token not stored: %+v", srv.Conf.Current().Monloader)
 	}
 
 	if got := srv.ml.Base(); got != "http://192.0.2.1:8081" {
 		t.Errorf("api base not derived from request source: %q", got)
 	}
-	tok := srv.cfg.Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
+	tok := srv.Conf.Current().Auth.Tokens.ByHash(apitoken.Hash(st["token"]))
 	if tok == nil || !tok.HasScope(monwire.ScopeWrite) || tok.HasScope(monwire.ScopeDelete) {
 		t.Errorf("issued token scopes wrong: %+v", tok)
 	}
@@ -92,7 +92,7 @@ func TestPairingHandshake(t *testing.T) {
 		t.Fatalf("re-pair claim: code=%d st=%v", code, st)
 	}
 	var paired int
-	for _, t := range srv.cfg.Auth.Tokens {
+	for _, t := range srv.Conf.Current().Auth.Tokens {
 		if t.Paired == "monloader" {
 			paired++
 		}
@@ -100,11 +100,11 @@ func TestPairingHandshake(t *testing.T) {
 	if paired != 1 {
 		t.Errorf("paired tokens = %d, want the re-pair to have replaced the old one", paired)
 	}
-	if srv.cfg.Auth.Tokens.ByHash(apitoken.Hash(st["token"])) == nil {
+	if srv.Conf.Current().Auth.Tokens.ByHash(apitoken.Hash(st["token"])) == nil {
 		t.Error("the re-paired secret is not the token that survived")
 	}
-	if srv.cfg.Monloader.APIToken != "ml-second" {
-		t.Errorf("reverse token not replaced: %+v", srv.cfg.Monloader)
+	if srv.Conf.Current().Monloader.APIToken != "ml-second" {
+		t.Errorf("reverse token not replaced: %+v", srv.Conf.Current().Monloader)
 	}
 }
 
@@ -157,8 +157,8 @@ func TestPairingApproveAndRemove(t *testing.T) {
 
 	rmr := httptest.NewRecorder()
 	srv.PluginPairRemove(rmr, pluginRemoveRequest(monloader.App))
-	if srv.PairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "" {
-		t.Errorf("remove did not tear down: paired=%v creds=%+v", srv.PairedWith(monloader.App), srv.cfg.Monloader)
+	if srv.PairedWith(monloader.App) || srv.Conf.Current().Monloader.APIToken != "" {
+		t.Errorf("remove did not tear down: paired=%v creds=%+v", srv.PairedWith(monloader.App), srv.Conf.Current().Monloader)
 	}
 	if !strings.Contains(rmr.Body.String(), `id="auth-tokens"`) || !strings.Contains(rmr.Body.String(), "hx-swap-oob") {
 		t.Errorf("remove should OOB-refresh the token list, got %q", rmr.Body.String())
@@ -193,7 +193,7 @@ func TestPairingCardShowsTheScopesTheTokenCarries(t *testing.T) {
 
 	pairApprove(srv, id)
 	pairStatus(t, srv, id)
-	tok := srv.cfg.Auth.Tokens.Paired("monedit")
+	tok := srv.Conf.Current().Auth.Tokens.Paired("monedit")
 	if tok == nil || !slices.Equal(tok.Scopes, []string{monwire.ScopeRead, monwire.ScopeWrite}) {
 		t.Errorf("paired token = %+v, want read and write, as the card showed", tok)
 	}
@@ -271,15 +271,15 @@ func TestMonloaderLightPauseIsReversible(t *testing.T) {
 	tok.Paired = "monloader"
 	tok.PeerURL = "http://mon.example:7777"
 	setTokens(srv, []apitoken.Token{tok})
-	srv.cfg.Monloader.APIToken = "sek"
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIToken = "sek" })
 
 	pr := httptest.NewRecorder()
 	srv.monloaderLightDisconnect(pr, httptest.NewRequest("POST", "/internal/monloader/disconnect", nil))
-	if !srv.PairedWith(monloader.App) || srv.cfg.Monloader.APIToken != "sek" {
-		t.Fatalf("pause dropped the pairing: paired=%v creds=%+v", srv.PairedWith(monloader.App), srv.cfg.Monloader)
+	if !srv.PairedWith(monloader.App) || srv.Conf.Current().Monloader.APIToken != "sek" {
+		t.Fatalf("pause dropped the pairing: paired=%v creds=%+v", srv.PairedWith(monloader.App), srv.Conf.Current().Monloader)
 	}
-	if !srv.cfg.Monloader.Paused || srv.ml.Base() != "" {
-		t.Errorf("pause did not suspend connectivity: paused=%v base=%q", srv.cfg.Monloader.Paused, srv.ml.Base())
+	if !srv.Conf.Current().Monloader.Paused || srv.ml.Base() != "" {
+		t.Errorf("pause did not suspend connectivity: paused=%v base=%q", srv.Conf.Current().Monloader.Paused, srv.ml.Base())
 	}
 	if body := pr.Body.String(); !strings.Contains(body, "/internal/monloader/reconnect") || !strings.Contains(body, "paused") {
 		t.Errorf("paused light should offer resume, got %q", body)
@@ -290,8 +290,8 @@ func TestMonloaderLightPauseIsReversible(t *testing.T) {
 	rr := httptest.NewRecorder()
 	srv.monloaderLightReconnect(rr, httptest.NewRequest("POST", "/internal/monloader/reconnect", nil))
 	wantIn(t, rr.Body.String(), `hx-trigger="load delay:1s, every 15s"`)
-	if srv.cfg.Monloader.Paused || srv.ml.Base() != "http://mon.example:7777" {
-		t.Errorf("resume did not restore connectivity: paused=%v base=%q", srv.cfg.Monloader.Paused, srv.ml.Base())
+	if srv.Conf.Current().Monloader.Paused || srv.ml.Base() != "http://mon.example:7777" {
+		t.Errorf("resume did not restore connectivity: paused=%v base=%q", srv.Conf.Current().Monloader.Paused, srv.ml.Base())
 	}
 }
 
@@ -350,7 +350,7 @@ func TestPairingPreservesConfiguredAPIURL(t *testing.T) {
 	defer peer.Close()
 
 	srv := newTestServer(t)
-	srv.cfg.Monloader.APIURL = peer.URL
+	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = peer.URL })
 
 	_, out := pairOffer(t, srv, `{"app":"monloader","url":"http://localhost:8081","requested_scopes":["read","write"],"peer_token":"sek"}`)
 	id := out["request_id"]
@@ -361,8 +361,8 @@ func TestPairingPreservesConfiguredAPIURL(t *testing.T) {
 	if !srv.PairedWith(monloader.App) {
 		t.Fatal("pairing did not complete")
 	}
-	if srv.cfg.Monloader.APIURL != peer.URL {
-		t.Errorf("pairing overwrote the configured api_url: %q", srv.cfg.Monloader.APIURL)
+	if srv.Conf.Current().Monloader.APIURL != peer.URL {
+		t.Errorf("pairing overwrote the configured api_url: %q", srv.Conf.Current().Monloader.APIURL)
 	}
 }
 
@@ -400,8 +400,10 @@ func TestPairingRemoveNotifiesPeer(t *testing.T) {
 
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = peer.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = peer.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 
 	rmr := httptest.NewRecorder()
 	srv.PluginPairRemove(rmr, pluginRemoveRequest(monloader.App))
@@ -440,7 +442,7 @@ func TestPairedPeerAddressFollowsThePeer(t *testing.T) {
 	}
 
 	opTok, opSecret := apitoken.New("script", config.AllScopes)
-	setTokens(srv, append(srv.cfg.Auth.Tokens, opTok))
+	setTokens(srv, append(srv.Conf.Current().Auth.Tokens, opTok))
 	call(opSecret, "203.0.113.9:40000")
 	if got := srv.ml.Base(); got != "http://198.51.100.7:8081" {
 		t.Errorf("an unpaired token moved the peer: %q", got)
@@ -455,7 +457,7 @@ func pluginRemoveRequest(name string) *http.Request {
 
 func TestPairingAndHealthCarryCORSHeaders(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Server.CORSOrigins = []string{"http://tool.example"}
+	editConfig(srv, func(c *config.Config) { c.Server.CORSOrigins = []string{"http://tool.example"} })
 	h := srv.Handler()
 
 	do := func(method, target, origin string) *httptest.ResponseRecorder {

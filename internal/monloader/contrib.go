@@ -2,7 +2,6 @@ package monloader
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -48,6 +47,9 @@ func (l *Link) ImageContribPreview(rctx context.Context, tagSvc func() *tags.Ser
 		}
 	}
 	foldAliasedPTRTags(preview, byAlias)
+	if preview.Pull != nil {
+		preview.Pull = pullAdds(tagSvc(), imageTags, preview.Pull)
+	}
 	return preview, nil
 }
 
@@ -64,13 +66,9 @@ func (l *Link) ptrSubmitSpellings(ctx context.Context, storage []string, byTag m
 	if len(names) == 0 {
 		return storage, nil
 	}
-	graph := map[string]loader.PTRTagInfo{}
-	for start := 0; start < len(names); start += loader.MaxPTRTags {
-		part, err := l.PTRTagLookup(ctx, names[start:min(start+loader.MaxPTRTags, len(names))])
-		if err != nil {
-			return storage, nil
-		}
-		maps.Copy(graph, part)
+	graph, err := l.PTRTagLookup(ctx, names)
+	if err != nil {
+		return storage, nil
 	}
 	sent := make([]string, len(storage))
 	taken := make(map[string]bool, len(storage))
@@ -164,20 +162,14 @@ func (l *Link) PTRUnattributed(rctx context.Context, tagSvc func() *tags.Service
 func (l *Link) ownPTRIdeals(rctx context.Context, names []string) []string {
 	ctx, cancel := context.WithTimeout(rctx, 8*time.Second)
 	defer cancel()
-	var kept []string
-	for start := 0; start < len(names); start += loader.MaxPTRTags {
-		part := names[start:min(start+loader.MaxPTRTags, len(names))]
-		graph, err := l.PTRTagLookup(ctx, part)
-		if err != nil {
-			return names
-		}
-		for _, name := range part {
-			if ideal := graph[name].Ideal; ideal == "" || ideal == name {
-				kept = append(kept, name)
-			}
-		}
+	graph, err := l.PTRTagLookup(ctx, names)
+	if err != nil {
+		return names
 	}
-	return kept
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+		ideal := graph[name].Ideal
+		return ideal != "" && ideal != name
+	})
 }
 
 func isPTRSource(src tags.TagSource) bool { return strings.EqualFold(src.Source, loader.SourcePTR) }
@@ -268,7 +260,7 @@ func (p TagPairRow) Label() string {
 
 type TagContribDiff struct {
 	Local, PTROnly []TagPairRow
-	Pullable       bool
+	Pull           []string
 	Provisional    bool
 	KnownAs        string
 	Unknown        bool
@@ -309,13 +301,10 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		d.Local = append(d.Local, TagPairRow{Kind: loader.ContribParent, A: tagForm, B: tagname.Form(im.ImpliedCategoryName, im.ImpliedName), Rel: "implies"})
 		localImplied[tagname.Form(im.ImpliedCategoryName, im.ImpliedName)] = true
 	}
-	names := append([]string{tagForm}, aliasForms...)
-	names = names[:min(len(names), loader.MaxPTRTags)]
-	graph, err := l.PTRTagLookup(ctx, names)
+	known, info, ok, err := l.resolveTag(ctx, tagForm, aliasForms)
 	if err != nil {
 		return nil, err
 	}
-	known, info, ok := resolvePTRSpelling(graph, tagForm, aliasForms)
 	if ok && known != tagForm {
 		d.KnownAs = known
 	}
@@ -342,7 +331,11 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		d.Unknown = true
 		return d, nil
 	}
-	d.Pullable = pullWouldAdd(tagSvc, id, info, known)
+	pull, err := LookupGroups(tagSvc, id, tagForm, known, info)
+	if err != nil {
+		return nil, err
+	}
+	d.Pull = pullLabels(pull, tagForm)
 	d.Empty = len(info.Aliases) == 0 && len(info.Implications) == 0 && len(info.ImpliedBy) == 0 &&
 		(info.Ideal == "" || info.Ideal == known)
 	// Only pairs the index holds (petition or pending) qualify; the rest
@@ -410,6 +403,16 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 	return d, nil
 }
 
+func (l *Link) resolveTag(ctx context.Context, tagForm string, aliasForms []string) (string, loader.PTRTagInfo, bool, error) {
+	names := append([]string{tagForm}, aliasForms...)
+	graph, err := l.PTRTagLookup(ctx, names[:min(len(names), loader.MaxPTRTags)])
+	if err != nil {
+		return "", loader.PTRTagInfo{}, false, err
+	}
+	known, info, ok := resolvePTRSpelling(graph, tagForm, aliasForms)
+	return known, info, ok, nil
+}
+
 // Each preview is a monloader round trip and a hub tag has dozens, so a
 // few run at once; the first failure stops the rest.
 func (l *Link) pairPreviews(ctx context.Context, rows []*TagPairRow) ([]*loader.PairPreviewResponse, error) {
@@ -466,16 +469,24 @@ func heldByCluster(tagSvc func() *tags.Service, row TagPairRow, tagForm, known s
 	}
 }
 
-// Uses applyPTRTagInfo's normalization and row lookups: comparing
-// spellings as strings would keep offering a pull that adopts nothing.
-func pullWouldAdd(tagSvc func() *tags.Service, tagID int64, info loader.PTRTagInfo, tagForm string) bool {
-	svc := tagSvc()
-	free := func(n string) bool { return n != "" && n != tagForm && svc.FormFree(n) }
-	implies := func(forward bool) func(string) bool {
-		return func(im string) bool { return im != "" && im != tagForm && svc.WouldAddImplication(tagID, im, forward) }
+func pullLabels(groups []LookupGroup, tagForm string) []string {
+	var out []string
+	for _, g := range groups {
+		for _, r := range g.Rows {
+			if !r.Adds {
+				continue
+			}
+			row := TagPairRow{Kind: loader.ContribParent, A: r.Name, B: tagForm}
+			switch g.Kind {
+			case LookupAliases:
+				row.Kind = loader.ContribSibling
+			case LookupImplies:
+				row.A, row.B = row.B, row.A
+			}
+			out = append(out, row.Label())
+		}
 	}
-	return slices.ContainsFunc(info.Aliases, free) || free(info.Ideal) ||
-		slices.ContainsFunc(info.Implications, implies(true)) || slices.ContainsFunc(info.ImpliedBy, implies(false))
+	return out
 }
 
 // Each value is a TagPairRow's Value: "kind a b".

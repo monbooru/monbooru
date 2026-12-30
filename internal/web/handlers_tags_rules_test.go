@@ -78,9 +78,11 @@ func TestTagRulesPanel_DrawsEveryLane(t *testing.T) {
 	stub := rulesStub(t, rulesAnswer)
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "tok"
-	srv.cfg.Server.MonloaderURL = stub.URL
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "tok"
+		c.Server.MonloaderURL = stub.URL
+	})
 	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 	text := mustTag(t, cx.TagSvc, "text", cx.GeneralCategoryID)
@@ -138,9 +140,11 @@ func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
  {"site":"ptr","kind":"lookup","rule":"move","target":"meta:watermark","rule_key":"water*","rule_list":"global","kept":true}]}`)
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "tok"
-	srv.cfg.Server.MonloaderURL = stub.URL
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "tok"
+		c.Server.MonloaderURL = stub.URL
+	})
 	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
@@ -163,8 +167,10 @@ func TestTagRulesPanel_FoldsTheSitesOnlyTheRulesForAllSitesTouch(t *testing.T) {
  {"site":"danbooru","kind":"booru","rule":"none","renamed_from":["wm"],"renamed_from_global":["wm_text"],"kept":true},
  {"site":"gelbooru","kind":"booru","rule":"none","renamed_from_global":["wm_text"],"kept":true},
  {"site":"ptr","kind":"lookup","rule":"none","renamed_from_global":["wm_text"],"kept":true}]}`)
-	srv.cfg.Monloader.APIURL = alone.URL
-	srv.cfg.Server.MonloaderURL = alone.URL
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = alone.URL
+		c.Server.MonloaderURL = alone.URL
+	})
 	body = do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
 	for _, want := range []string{">gelbooru<", ">danbooru<", ">wm, wm_text<", ">wm_text<", "> → here<", "site=danbooru&amp;tab=mapping&amp;q=wm\""} {
 		wantIn(t, body, want)
@@ -240,8 +246,10 @@ func TestTagRulesPanel_NamesAMonloaderTooOldForRules(t *testing.T) {
 	t.Cleanup(stub.Close)
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "tok"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "tok"
+	})
 	tag := mustTag(t, srv.Active().TagSvc, "old_peer", srv.Active().GeneralCategoryID)
 
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
@@ -264,7 +272,7 @@ func TestTagRulesPanel_NamesWhyAPairedMonloaderDrawsNoSiteLanes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newTestServer(t)
 			pairPeer(srv, "monloader")
-			srv.cfg.Monloader.Paused = tc.paused
+			editConfig(srv, func(c *config.Config) { c.Monloader.Paused = tc.paused })
 			srv.ml.Cache.Store(monloader.Status{Conn: tc.conn})
 			tag := mustTag(t, srv.Active().TagSvc, "solo", srv.Active().GeneralCategoryID)
 
@@ -304,8 +312,10 @@ func TestTagRulesPanel_DrawsTheAliasBand(t *testing.T) {
 	t.Cleanup(stub.Close)
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "tok"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "tok"
+	})
 	cx := srv.Active()
 	charID := galleryio.LookupCategoryID(cx.DB, "character")
 	tag := mustTag(t, cx.TagSvc, "hatsune_m", charID)
@@ -535,9 +545,11 @@ func TestTagRulesPanel_NamesTheSetBehindEachStep(t *testing.T) {
  {"site":"ptr","kind":"lookup","rule":"none","kept":true}]}`)
 	srv := newTestServer(t)
 	pairPeer(srv, "monloader")
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "tok"
-	srv.cfg.Server.MonloaderURL = stub.URL
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "tok"
+		c.Server.MonloaderURL = stub.URL
+	})
 	cx := srv.Active()
 	tag := mustTag(t, cx.TagSvc, "watermark", cx.GeneralCategoryID)
 
@@ -569,9 +581,11 @@ func TestTagRulesPanel_AMonloaderFromV2LinksToItsPages(t *testing.T) {
 		stub := rulesStubWith(t, c.version, rulesAnswer, c.taggerRules)
 		srv := newTestServer(t)
 		pairPeer(srv, "monloader")
-		srv.cfg.Monloader.APIURL = stub.URL
-		srv.cfg.Monloader.APIToken = "tok"
-		srv.cfg.Server.MonloaderURL = stub.URL
+		editConfig(srv, func(c *config.Config) {
+			c.Monloader.APIURL = stub.URL
+			c.Monloader.APIToken = "tok"
+			c.Server.MonloaderURL = stub.URL
+		})
 		tag := mustTag(t, srv.Active().TagSvc, "watermark", srv.Active().GeneralCategoryID)
 		srv.ml.Refresh(context.Background())
 		body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
@@ -593,8 +607,10 @@ func TestTagRulesPanel_LinksThroughThePairedAddressAndARenamesSourceName(t *test
 	tok := pairPeer(srv, "monloader")
 	tok.PeerURL = stub.URL + "/"
 	setTokens(srv, []apitoken.Token{tok})
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "tok"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "tok"
+	})
 	tag := mustTag(t, srv.Active().TagSvc, "watermark", srv.Active().GeneralCategoryID)
 	srv.ml.Refresh(context.Background())
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d/rules", tag.ID), hxRules).Body.String()
@@ -647,4 +663,13 @@ func TestTagPathSVG_AStepOneRunIsNotCutWithMonloaderBeside(t *testing.T) {
 	svg := string(tagPathSVG(&tags.Tag{Name: "english_text", CategoryName: "copyright"}, p, 1150))
 	wantNotIn(t, svg, "<title>")
 	wantIn(t, svg, ">set verify-two<")
+}
+
+func TestTagPathSVG_ALongNameIsCutBeforeTheGallery(t *testing.T) {
+	long := "as " + strings.Repeat("x", 180)
+	p := tagPath{Monloader: "off", GalleryName: "default", Category: "general", Bands: []pathBand{{Label: long}}}
+	svg := string(tagPathSVG(&tags.Tag{Name: long[3:], CategoryName: "general"}, p, 1150))
+	wantIn(t, svg, "<title>"+long+"</title>")
+	wantIn(t, svg, "x…</tspan>")
+	wantNotIn(t, svg, ">"+long+"</tspan>")
 }

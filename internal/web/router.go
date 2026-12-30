@@ -54,8 +54,6 @@ import (
 type Server struct {
 	*web.Library[config.Config]
 
-	cfg    *config.Config
-	cfgMu  sync.RWMutex // guards cfg, which a save swaps for the provider's new copy
 	pool   *tagger.Pool
 	local  *localWorker
 	syncMu sync.Mutex // held by syncWorkers, so the last config written is the last applied
@@ -80,9 +78,6 @@ type Server struct {
 	inferFrames sync.Mutex
 }
 
-// parseTemplates parses the link's templates, then the library's pages,
-// then monbooru's pages and its parts of their slots, each over the
-// frame's.
 func parseTemplates(funcs template.FuncMap) (*template.Template, error) {
 	return shell.Parse(funcs, shell.Layer{FS: link.Templates, Patterns: []string{"*.html"}}, web.Pages, webFS.Pages, webFS.Slots)
 }
@@ -105,9 +100,8 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 
 	staticFS := webFS.Static
 
-	s := &Server{cfg: cfg}
+	s := &Server{}
 	s.Library = web.NewLibrary(nil, jobManager, s.libraryOptions())
-	conf.OnSave(s.mirrorConfig)
 	conf.AfterSave(s.afterSave)
 	s.Server = shell.New(s.shellOptions(conf, configPath, dk, tmpl, staticFS, build))
 	s.Answer = s.newAnswer()
@@ -127,11 +121,13 @@ func NewServer(conf *appconfig.Provider[config.Config], configPath string, jobMa
 	}
 	s.SyncEventTypes()
 	s.Sched = schedule.New(s.Set, jobManager, schedHost{s}, filepath.Join(filepath.Dir(configPath), "state.toml"), s.Done())
-	s.schedSteps = daily.AddSteps(s.Sched, s.ml, s.cfgSnapshot)
+	s.schedSteps = daily.AddSteps(s.Sched, s.ml, conf.Current)
 
 	if cfg.Server.ThemeColor != "" && !tags.IsValidCategoryColor(cfg.Server.ThemeColor) {
 		logx.Warnf("server.theme_color %q is not a #rgb / #rrggbb colour; the bundled palette is used", cfg.Server.ThemeColor)
-		s.cfg.Server.ThemeColor = ""
+		next := cfg.Clone()
+		next.Server.ThemeColor = ""
+		conf.Store(next)
 	}
 
 	go s.RunMemoryReclaim()
@@ -177,13 +173,6 @@ func health(h monwire.Health) any {
 	}{h, plugins.Offered()}
 }
 
-// mirrorConfig follows the provider: a save swaps in its new copy.
-func (s *Server) mirrorConfig(_, next *config.Config) {
-	s.cfgMu.Lock()
-	s.cfg = next
-	s.cfgMu.Unlock()
-}
-
 func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPath string, dk shell.Desktop, tmpl *template.Template, staticFS fs.FS, build string) shell.Options[config.Config] {
 	return shell.Options[config.Config]{
 		App: "monbooru", Name: "Monbooru", Title: "Monbooru",
@@ -208,7 +197,7 @@ func (s *Server) shellOptions(conf *appconfig.Provider[config.Config], configPat
 		API:          api.Guard(conf.Current),
 		Open:         appOpenPath,
 		SetupRefusal: "monbooru has not been set up yet",
-		CORS:         func(w http.ResponseWriter, r *http.Request) { api.SetCORS(w, r, s.cfgSnapshot()) },
+		CORS:         func(w http.ResponseWriter, r *http.Request) { api.SetCORS(w, r, s.Conf.Current()) },
 		CSRFExempt:   web.IsPluginMount,
 		Noisy:        func(r *http.Request) bool { return isNoisyPath(r.URL.Path) },
 		Redact:       api.RedactBooruPath,
@@ -264,7 +253,6 @@ func (s *Server) Handler() http.Handler {
 	return s.Wrap(web.PluginMountOrigin(s.GlobalTagsMiddleware(rt)))
 }
 
-// routeTable is shell.Routes as registerRoutes uses it.
 type routeTable interface {
 	shell.Table
 	Unguarded(pattern string, h http.HandlerFunc)
@@ -302,6 +290,8 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("GET /images/{id}/ptr-contrib-panel", s.ptrContribPanel)
 	rt.Free("GET /images/{id}/ptr-contrib-dialog", s.ptrContribDialog)
 	rt.Free("POST /images/{id}/ptr-contrib", s.ptrContribSend)
+	rt.Free("GET /images/{id}/ptr-pull-dialog", s.ptrPullDialog)
+	rt.Free("POST /images/{id}/ptr-pull", s.ptrPullPost)
 	rt.Read("POST /internal/batch-lookup/count", s.batchLookupCount)
 	rt.Read("POST /images/{id}/scheduled-lookup", s.scheduledLookupPost)
 	rt.Read("POST /images/{id}/scheduled-lookup/reset", s.scheduledLookupResetPost)
@@ -314,7 +304,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 
 	rt.Read("POST /collections/generate-cbz", s.generateCollectionCBZ)
 
-	rt.Read("GET /settings", s.settingsHandler)
+	rt.Free("GET /settings", s.settingsHandler)
 	rt.Free("POST /settings/monloader", s.settingsMonloaderPost)
 	rt.Free("POST /settings/tagger", s.settingsTaggerPost)
 	rt.Free("POST /settings/tagger/jobs", s.settingsTaggerJobsPost)
@@ -352,7 +342,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("POST /settings/tagger/{name}/delete", s.settingsTaggerDeletePost)
 	rt.Read("GET /settings/tagger/{name}/config", s.settingsTaggerConfigGet)
 	rt.Free("POST /settings/tagger/{name}/config", s.settingsTaggerConfigPost)
-	rt.Read("GET /settings/tagger/{name}/labels", s.settingsTaggerLabelsGet)
+	rt.Free("GET /settings/tagger/{name}/labels", s.settingsTaggerLabelsGet)
 	rt.Read("POST /settings/tagger/{name}/mapping", s.settingsTaggerMappingPost)
 	rt.Read("POST /settings/tagger/{name}/import", s.settingsTaggerImportPost)
 	rt.Free("POST /settings/tagger/{name}/reset", s.settingsTaggerResetPost)
@@ -370,6 +360,7 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Read("GET /tags/{id}/ptr-lookup-dialog", s.tagPtrLookupDialog)
 	rt.Free("GET /tags/{id}/ptr-lookup-preview", s.tagPtrLookupPreview)
 	rt.Free("GET /tags/{id}/ptr-lookup-search", s.tagPtrLookupSearch)
+	rt.Free("GET /tags/{id}/ptr-pull-dialog", s.tagPtrPullDialog)
 	rt.Read("POST /tags/{id}/ptr-lookup", s.ptrLookupTagPost)
 	rt.Read("POST /images/{id}/autotag", s.autotagImage)
 
@@ -385,7 +376,6 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Free("POST /internal/monloader/reconnect", s.monloaderLightReconnect)
 	rt.Free("GET /internal/plugins/{name}/variant", s.pluginVariant)
 	rt.Free("DELETE /internal/plugins/{name}/variant", s.pluginVariantLeave)
-	rt.Read("POST /relations/session/rollback", s.SessionRollbackPost)
 
 	rt.Unguarded("GET /api/v1/install", s.Answer.Note(s.installAuth(s.installGet, s.installGetOff)))
 	rt.Unguarded("PUT /api/v1/install/manifest", s.Answer.Note(s.installAuth(s.installManifestPut, s.installManifestPut)))
@@ -399,26 +389,19 @@ func (s *Server) registerRoutes(rt routeTable) {
 	rt.Unguarded("POST /api/v1/install/workers/{worker}/models/{model}/check", s.Answer.Note(s.installAuth(s.installModelCheck, nil)))
 	rt.Unguarded("POST /api/v1/install/workers/{worker}/models/{model}/remove", s.Answer.Note(s.installAuth(s.installModelRemove, nil)))
 
-	// A table of its own so the API subtree takes the read mode. The
+	// A table of its own, whose routes take the gallery lock themselves. The
 	// methods are spelled out: a bare "/api/v1/" conflicts with "GET /".
 	apiRoutes := s.NewRoutes()
-	api.New(s.cfgSnapshot, s.Jobs, s.ApiResolver, Version).WithGalleryLock(func() func() {
+	api.New(s.Conf.Current, s.Jobs, s.ApiResolver, Version).WithGalleryLock(func() func() {
 		s.Set.RLock()
 		return s.Set.RUnlock
 	}).WithFetchStatus(s.ml.Fetches.Record).WithMemoryMark(autotagMemoryMark).WithDone(s.Done()).WithEventsRead(s.Peers.ReadEvents).WithClientReads(s.ClientReadsEvents).WithFavicon(func() string {
 		return s.Themes.FaviconURL(s.Themes.Active())
 	}).Mount(apiRoutes)
-	// The uploads take the gallery lock themselves, once their body is in.
-	rt.Mount("POST /api/v1/images", shell.ModeFree, apiRoutes, s.Answer.Note)
-	rt.Mount("POST /api/v1/images/{id}/file", shell.ModeFree, apiRoutes, s.Answer.Note)
-	// It waits for an event up to half a minute, and takes the lock at each
-	// look.
-	rt.Mount("GET /api/v1/events", shell.ModeFree, apiRoutes, s.Answer.Note)
-	rt.Mount("DELETE /api/v1/sources/{source}", shell.ModeFree, apiRoutes, s.Answer.Note)
 	// The exact pairing routes above answer ahead of this subtree, so
 	// they skip the answer's Note: none of them may move a peer.
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
-		rt.Mount(method+" /api/v1/", shell.ModeRead, apiRoutes, s.Answer.Note)
+		rt.Mount(method+" /api/v1/", shell.ModeFree, apiRoutes, s.Answer.Note)
 	}
 	// Read-only and keyed by its path, so no peer to note. Free: the layer
 	// takes the gallery lock itself.
@@ -442,7 +425,7 @@ var Version = "dev"
 var RepoURL = "https://github.com/monbooru/monbooru"
 
 // DocURL is set at build time via -ldflags.
-var DocURL = "https://monbooru.github.io/mondocs/index.html"
+var DocURL = "https://docs.monbooru.com/index.html"
 
 // Variant names the provider build, set via -ldflags; empty on the CPU build.
 var Variant = ""
@@ -451,57 +434,39 @@ var Variant = ""
 var Package = "source"
 
 func (s *Server) modelPath() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Paths.ModelPath
+	return s.Conf.Current().Paths.ModelPath
 }
 
 func (s *Server) dataPath() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Paths.DataPath
+	return s.Conf.Current().Paths.DataPath
 }
 
 func (s *Server) themeColor() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Server.ThemeColor
+	return s.Conf.Current().Server.ThemeColor
 }
 
 func (s *Server) executionProvider() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Tagger.ExecutionProvider
-}
-
-func (s *Server) cfgSnapshot() *config.Config {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Clone()
+	return s.Conf.Current().Tagger.ExecutionProvider
 }
 
 var assetVersion = webui.AssetVersion(web.FS, webFS.FS, webui.Static, shell.Static)
 
-// ownScheme is the color-scheme of the sheet served as main.css.
 var ownScheme = func() string {
 	sheet, _ := fs.ReadFile(webFS.Static, "main.css")
 	return theme.SheetScheme(sheet, "")
 }()
 
 func (s *Server) monloaderLink() monloader.LinkConfig {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	c := monloader.LinkConfig{APIURL: s.cfg.Monloader.APIURL, Token: s.cfg.Monloader.APIToken, Paused: s.cfg.Monloader.Paused}
-	if t := s.cfg.Auth.Tokens.Paired(monloader.App); t != nil {
+	cfg := s.Conf.Current()
+	c := monloader.LinkConfig{APIURL: cfg.Monloader.APIURL, Token: cfg.Monloader.APIToken, Paused: cfg.Monloader.Paused}
+	if t := cfg.Auth.Tokens.Paired(monloader.App); t != nil {
 		c.PeerURL, c.Paired = t.PeerURL, true
 	}
 	return c
 }
 
 func (s *Server) monloaderWebBase() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return strings.TrimRight(s.cfg.Server.MonloaderURL, "/")
+	return strings.TrimRight(s.Conf.Current().Server.MonloaderURL, "/")
 }
 
 func (s *Server) resolveMangaImage(idStr string) (string, bool) {
@@ -682,7 +647,7 @@ func (s *Server) syncWorkers() {
 	}
 	s.syncMu.Lock()
 	defer s.syncMu.Unlock()
-	cfg := s.cfgSnapshot()
+	cfg := s.Conf.Current()
 	defs := make([]tagger.WorkerDef, 0, len(cfg.Workers)+1)
 	if s.local != nil && s.local.apply(s.Peers.Supervisor, cfg) {
 		defs = append(defs, s.local.def())

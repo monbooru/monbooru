@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/core/relations"
@@ -216,7 +217,7 @@ func TestSessionPage_DecisionFormSwapsIntoTheFlashSlot(t *testing.T) {
 
 func TestSessionPage_OrderFormKeepsTheDetector(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Relations.TagPairs = true
+	editConfig(srv, func(c *config.Config) { c.Relations.TagPairs = true })
 	a := insertBareImage(t, srv, "/tmp/order_a.png", "png", "sha_order_a")
 	b := insertBareImage(t, srv, "/tmp/order_b.png", "png", "sha_order_b")
 	queueRow(t, srv.Db(), a, b, 3)
@@ -450,10 +451,7 @@ func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	}
 
 	mustExec(t, srv.Db().Write, `INSERT INTO collection_find_relations (name) VALUES ('album')`)
-	pair, counts, err := web.LoadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
-	if err != nil {
-		t.Fatalf("loadNextPair after opt-in: %v", err)
-	}
+	pair, counts = mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if !pairHas(pair, a, bID) || counts.Open != 1 {
 		t.Fatalf("opted-in pair missing: pair=%v open=%d", pair, counts.Open)
 	}
@@ -464,10 +462,7 @@ func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	for _, id := range []int64{a, bID} {
 		mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'Other')`, id)
 	}
-	pair, counts, err = web.LoadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
-	if err != nil {
-		t.Fatalf("loadNextPair with mixed collections: %v", err)
-	}
+	pair, counts = mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if pair != nil || counts.Open != 0 {
 		t.Fatalf("pair sharing a disabled collection surfaced: pair=%v open=%d", pair, counts.Open)
 	}

@@ -256,8 +256,8 @@ func ingestWithHash(h Handle, path, hash, sum, origin string) (*item.Image, inge
 
 var ErrRewritten = errors.New("was rewritten with the bytes of image")
 
-// images.sha256 is UNIQUE, and which row the operator meant when a file
-// takes another image's bytes is not ours to guess.
+// images.sha256 is UNIQUE, and nothing tells which row a file rewritten with
+// another image's bytes stands for.
 func ingestInPlaceEdit(h Handle, path, hash, sum string, id int64) (*item.Image, ingestOutcome, error) {
 	var otherID int64
 	var otherPath string

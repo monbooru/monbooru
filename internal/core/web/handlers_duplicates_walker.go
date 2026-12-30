@@ -67,8 +67,7 @@ type markedDuplicateRow struct {
 	DuplicateID     int64
 	MarkedAt        string
 	HasTagsToCopy   bool
-	// HasOwnToCopy: the app has its own to copy, from RelationsView.OwnToCopy.
-	HasOwnToCopy bool
+	HasOwnToCopy    bool
 }
 
 type relationsWalkerData struct {
@@ -76,7 +75,6 @@ type relationsWalkerData struct {
 	Kind       string
 	Sha256Rows []sha256DuplicateRow
 	MarkedRows []markedDuplicateRow
-	Total      int
 	Page       int
 	TotalPages int
 }
@@ -107,7 +105,7 @@ func (s *Library[C]) Sha256WalkerPage(w http.ResponseWriter, r *http.Request) {
 	rows, total, err := s.duplicatePaths(r, cx, requested, DuplicatesWalkerPageSize)
 	page, totalPages, offset := walkerPageOffset(r, total)
 	if err == nil && offset != requested {
-		rows, total, err = s.duplicatePaths(r, cx, offset, DuplicatesWalkerPageSize)
+		rows, _, err = s.duplicatePaths(r, cx, offset, DuplicatesWalkerPageSize)
 	}
 	if err != nil {
 		logx.Warnf("sha256 walker query: %v", err)
@@ -118,7 +116,6 @@ func (s *Library[C]) Sha256WalkerPage(w http.ResponseWriter, r *http.Request) {
 		BaseData:   s.Base(r, "relations", "Duplicate files - "+s.AppName()),
 		Kind:       "sha256",
 		Sha256Rows: rows,
-		Total:      total,
 		Page:       page,
 		TotalPages: totalPages,
 	})
@@ -175,7 +172,6 @@ func (s *Library[C]) MarkedWalkerPage(w http.ResponseWriter, r *http.Request) {
 		BaseData:   s.Base(r, "relations", "Duplicate images - "+s.AppName()),
 		Kind:       "marked",
 		MarkedRows: out,
-		Total:      total,
 		Page:       page,
 		TotalPages: totalPages,
 	})
@@ -306,7 +302,9 @@ func (s *Library[C]) MarkedWalkerDeleteAllPost(w http.ResponseWriter, r *http.Re
 		return
 	}
 	from, args := markedDuplicatesFrom(s.ResolveCeiling(r, cx))
-	members, err := queryMarkedMembers(cx, `SELECT m.image_id, g.original_image_id, o.is_missing, o.canonical_path`+from, args...)
+	members, err := db.QueryAll(cx.DB.Read, db.ScanRow(func(m *markedMember) []any {
+		return []any{&m.imageID, &m.originalID, &m.originalMissing, &m.originalPath}
+	}), `SELECT m.image_id, g.original_image_id, o.is_missing, o.canonical_path`+from, args...)
 	if err != nil {
 		shell.FlashHeaderErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -343,10 +341,4 @@ type markedMember struct {
 	imageID, originalID int64
 	originalMissing     bool
 	originalPath        string
-}
-
-func queryMarkedMembers(cx *gallery.Gallery, q string, args ...any) ([]markedMember, error) {
-	return db.QueryAll(cx.DB.Read, db.ScanRow(func(m *markedMember) []any {
-		return []any{&m.imageID, &m.originalID, &m.originalMissing, &m.originalPath}
-	}), q, args...)
 }

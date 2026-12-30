@@ -17,7 +17,6 @@ import (
 
 const maxDataValues = 10000
 
-// dataKey names the plugin whose token made the call and the key it writes.
 func dataKey(w http.ResponseWriter, r *http.Request) (plugin, key string, ok bool) {
 	if plugin = plugins.Of(r); plugin == "" {
 		httpx.WriteError(w, http.StatusForbidden, "no_plugin", "plugin data is a plugin's: this token is not one")

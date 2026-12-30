@@ -48,6 +48,7 @@ import (
 	"github.com/monbooru/moncore/markup"
 	"github.com/monbooru/monwire"
 	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/plugin"
 	"github.com/monbooru/monwire/send"
 	_ "golang.org/x/image/webp"
 )
@@ -1274,8 +1275,9 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	queryStr := q.Get("q")
-	sortStr := cmp.Or(q.Get("sort"), "newest")
-	orderStr := cmp.Or(q.Get("order"), search.DefaultOrder(sortStr))
+	sortStr, orderStr := search.ResolveSort(queryStr, q.Get("sort"), q.Get("order"))
+	sortStr = cmp.Or(sortStr, "newest")
+	orderStr = cmp.Or(orderStr, search.DefaultOrder(sortStr))
 
 	offset, limit := api.ParsePage(r, h.cfg().UI.PageSize, 200)
 	pageNum := offset/limit + 1
@@ -1351,11 +1353,11 @@ func (h *Handler) searchImages(w http.ResponseWriter, r *http.Request) {
 func searchAfter(w http.ResponseWriter, g *gallery.Gallery, sq *search.Query, after string) bool {
 	id, err := strconv.ParseInt(after, 10, 64)
 	if err != nil || id <= 0 {
-		httpx.WriteError(w, http.StatusBadRequest, "bad_cursor", fmt.Sprintf("after takes an image id, which %q is not", after))
+		httpx.WriteError(w, http.StatusBadRequest, plugin.CodeBadCursor, fmt.Sprintf("after takes an image id, which %q is not", after))
 		return false
 	}
 	if !search.CursorPaging(*sq) {
-		httpx.WriteError(w, http.StatusBadRequest, "bad_cursor", "after takes an image id, under the sorts newest, filesize and, outside a collection, order")
+		httpx.WriteError(w, http.StatusBadRequest, plugin.CodeBadCursor, "after takes an image id, under the sorts newest, filesize and, outside a collection, order")
 		return false
 	}
 	known, err := imageExists(g, id)
@@ -1363,7 +1365,7 @@ func searchAfter(w http.ResponseWriter, g *gallery.Gallery, sq *search.Query, af
 		return false
 	}
 	if !known {
-		httpx.WriteError(w, http.StatusBadRequest, "bad_cursor", "the image named by after is gone")
+		httpx.WriteError(w, http.StatusBadRequest, plugin.CodeBadCursor, "the image named by after is gone")
 		return false
 	}
 	sq.After = id

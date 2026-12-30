@@ -37,14 +37,14 @@ var Monbooru = sync.OnceFunc(func() {
 		KeyOrder:   searchkeys.Order,
 		Keys:       searchkeys.Keys(),
 		AutoTagged: tags.StampAutoTaggedAt,
+		OriginName: tags.OriginName,
 		Relations:  phash.App(),
 	})
 	plugins.Wire(plugins.App{Host: plugin.Monbooru, Companion: companion})
 	mimeTypes()
 })
 
-// A companion is monloader, or a worker: each pairs as itself, not as a
-// plugin.
+// Each pairs as itself, not as a plugin.
 func companion(paired string) bool {
 	_, worker := link.Label(monwire.AppMonworker, paired)
 	return paired == monwire.AppMonloader || worker

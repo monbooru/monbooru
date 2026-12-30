@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -143,16 +144,18 @@ func do(srv *Server, method, target string, extra ...[2]string) *httptest.Respon
 	return w
 }
 
+func editConfig(srv *Server, edit func(c *config.Config)) {
+	next := srv.Conf.Current().Clone()
+	edit(next)
+	srv.Conf.Store(next)
+}
+
 func setTokens(srv *Server, tokens []apitoken.Token) {
-	srv.cfgMu.Lock()
-	srv.cfg.Auth.Tokens = tokens
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Auth.Tokens = tokens })
 }
 
 func saveConfigFile(srv *Server) {
-	srv.cfgMu.RLock()
-	defer srv.cfgMu.RUnlock()
-	if err := config.File().Save(srv.cfg, srv.ConfigPath); err != nil {
+	if err := config.File().Save(srv.Conf.Current(), srv.ConfigPath); err != nil {
 		panic(err)
 	}
 }
@@ -326,7 +329,7 @@ func TestSettingsStatsSection(t *testing.T) {
 		`Process memory`,
 		`Database size per gallery`,
 		`Goroutines`,
-		srv.cfg.Galleries[0].Name,
+		srv.Conf.Current().Galleries[0].Name,
 	}
 	for _, c := range checks {
 		wantIn(t, body, c)
@@ -396,7 +399,7 @@ func TestThemeAssets_ReachableWithPasswordAuthAndNoSession(t *testing.T) {
 		"aurora/logo.png":    "PNGBYTES",
 		"aurora/favicon.png": "PNGBYTES",
 	})
-	srv.cfg.Server.Theme = "aurora"
+	editConfig(srv, func(c *config.Config) { c.Server.Theme = "aurora" })
 	setTestPassword(t, srv, "s3cret")
 
 	for _, path := range []string{"/theme.css", "/theme.logo", "/theme.favicon"} {
@@ -444,7 +447,7 @@ func decodeManifest(t *testing.T, srv *Server) map[string]any {
 
 func TestManifest_CarriesConfiguredNameAndPalette(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Server.Name = "Privbooru"
+	editConfig(srv, func(c *config.Config) { c.Server.Name = "Privbooru" })
 
 	m := decodeManifest(t, srv)
 	for _, key := range []string{"name", "short_name"} {
@@ -458,7 +461,7 @@ func TestManifest_CarriesConfiguredNameAndPalette(t *testing.T) {
 		}
 	}
 
-	srv.cfg.Server.ThemeColor = "#f4f1ee"
+	editConfig(srv, func(c *config.Config) { c.Server.ThemeColor = "#f4f1ee" })
 	m = decodeManifest(t, srv)
 	for _, key := range []string{"background_color", "theme_color"} {
 		if m[key] != "#f4f1ee" {
@@ -472,7 +475,7 @@ func TestThemeColor_InvalidValueSuppressedAtBoot(t *testing.T) {
 		cfg.Server.ThemeColor = "not-a-colour"
 	})
 
-	if got := srv.cfg.Server.ThemeColor; got != "" {
+	if got := srv.Conf.Current().Server.ThemeColor; got != "" {
 		t.Errorf("invalid theme_color should be suppressed at boot, got %q", got)
 	}
 	m := decodeManifest(t, srv)
@@ -557,7 +560,7 @@ func TestBooruName_DefaultsToMonbooru(t *testing.T) {
 
 func TestBooruName_OverridesTitleAndWordmark(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Server.Name = "Privbooru"
+	editConfig(srv, func(c *config.Config) { c.Server.Name = "Privbooru" })
 
 	cases := []struct {
 		page  string
@@ -685,7 +688,7 @@ func TestGalleryFragmentMidSyncCountsWhatTheGridShows(t *testing.T) {
 func TestGallerySearchParamsPreserved(t *testing.T) {
 	srv := newTestServer(t)
 
-	w := do(srv, "GET", "/?q=mycategory&sort=newest&order=asc&page=1")
+	w := do(srv, "GET", "/?q=mycategory+sort:newest:asc&page=1")
 
 	wantCode(t, w, http.StatusOK)
 	body := w.Body.String()
@@ -697,7 +700,7 @@ func TestGallerySearchParamsPreserved(t *testing.T) {
 
 func TestSessionMiddlewareRedirectsWhenAuthEnabled(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Auth.EnablePassword = true
+	editConfig(srv, func(c *config.Config) { c.Auth.EnablePassword = true })
 
 	w := do(srv, "GET", "/")
 
@@ -823,7 +826,7 @@ func insertTestImage(t *testing.T, srv *Server) int64 {
 
 func TestDetailPage_BackPageReflectsCachedPositionWhenWarm(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	id := insertTestImage(t, srv)
 
 	q := search.Query{Cached: true, Text: "general:tag", Sort: "newest", Order: "desc"}
@@ -873,7 +876,7 @@ func insertRankRows(t *testing.T, srv *Server, prefix string, n int) []int64 {
 func TestDetailPage_BackPageRankQueryOnCacheMiss(t *testing.T) {
 	raiseRankPageBudget(t)
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 
 	ids := insertRankRows(t, srv, "rank", 12)
 	target := ids[3]
@@ -894,7 +897,7 @@ func TestDetailPage_BackPageRankQueryOnCacheMiss(t *testing.T) {
 func TestDetailPage_BackPageFollowsTheCarriedPosition(t *testing.T) {
 	raiseRankPageBudget(t)
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 
 	ids := insertRankRows(t, srv, "carried", 12)
 	srv.Active().Source().Cache.Drop()
@@ -912,7 +915,7 @@ func TestDetailPage_BackPageFollowsTheCarriedPosition(t *testing.T) {
 func TestDetailPage_BackPageSkipsTheRankWhenTheCachedListExcludesTheImage(t *testing.T) {
 	raiseRankPageBudget(t)
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 
 	ids := insertRankRows(t, srv, "excluded", 12)
 
@@ -931,7 +934,7 @@ func TestDetailPage_BackPageSkipsTheRankWhenTheCachedListExcludesTheImage(t *tes
 
 func TestDetailPage_BackPageFromSimilarityFanOnCacheMiss(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 5
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 
 	insert := func(name string) int64 { return insertBareImage(t, srv, "/tmp/"+name+".jpg", "jpg", "sim_sha_"+name) }
 	shared := mustTag(t, srv.TagSvc(), "plaid_scarf", srv.Active().GeneralCategoryID)
@@ -1126,7 +1129,7 @@ func TestMissingImageBannerTellsALeftOutFileFromAGoneOne(t *testing.T) {
 	if err := os.Remove(filepath.Join(cx.GalleryPath, "kept", "c.png")); err != nil {
 		t.Fatal(err)
 	}
-	postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"screens"}})
+	postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {"screens"}})
 
 	for _, tc := range []struct {
 		id          int64
@@ -1277,31 +1280,41 @@ func TestDeleteImage_NotFound(t *testing.T) {
 	mustCode(t, w, http.StatusNotFound)
 }
 
-func TestSettingsGeneralPost(t *testing.T) {
+func TestSettingsFilesAndInterfaceSaveApart(t *testing.T) {
 	srv := newTestServer(t)
 
-	w := postForm(t, srv, "/settings/general", url.Values{"watch_enabled": {"on"}, "max_file_size_mb": {"200"}, "page_size": {"60"}})
-
-	wantCode(t, w, http.StatusOK)
+	w := postForm(t, srv, "/settings/interface", url.Values{"page_size": {"60"}, "thumbnail_fit": {"square"}, "skip_confirm_delete_image": {"on"}})
+	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Saved")
-	if !srv.cfg.Gallery.WatchEnabled {
-		t.Error("WatchEnabled should be true after save")
+	ui := srv.Conf.Current().UI
+	if ui.PageSize != 60 || ui.ThumbnailFit != "square" || !ui.SkipConfirmDeleteImage {
+		t.Errorf("after an Interface save, UI = %+v", ui)
 	}
-	if srv.cfg.Gallery.MaxFileSizeMB != 200 {
-		t.Errorf("MaxFileSizeMB = %d, want 200", srv.cfg.Gallery.MaxFileSizeMB)
+
+	w = postForm(t, srv, "/settings/files", url.Values{"watch_enabled": {"on"}, "max_file_size_mb": {"200"}, "rename_on_ingest": {"on"}, "auto_meta_tags": {"on"}})
+	mustCode(t, w, http.StatusOK)
+	wantIn(t, w.Body.String(), "Saved")
+	files := srv.Conf.Current().Gallery
+	if !files.WatchEnabled || files.MaxFileSizeMB != 200 || !files.RenameOnIngest || !files.AutoMetaTags {
+		t.Errorf("after a Files save, Gallery = %+v", files)
 	}
-	if srv.cfg.UI.PageSize != 60 {
-		t.Errorf("PageSize = %d, want 60", srv.cfg.UI.PageSize)
+	if got := srv.Conf.Current().UI; got != ui {
+		t.Errorf("a Files save changed UI to %+v, want %+v", got, ui)
+	}
+
+	postForm(t, srv, "/settings/interface", url.Values{"page_size": {"40"}})
+	if got := srv.Conf.Current().Gallery; !reflect.DeepEqual(got, files) {
+		t.Errorf("an Interface save changed Gallery to %+v, want %+v", got, files)
 	}
 }
 
-func TestSettingsGeneralPost_ReachesARunningWatcher(t *testing.T) {
+func TestSettingsFilesPost_ReachesARunningWatcher(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Gallery.WatchEnabled = true })
 	srv.StartWatchers()
 	cx := srv.Active()
 
-	w := postForm(t, srv, "/settings/general", url.Values{
-		"watch_enabled": {"on"}, "max_file_size_mb": {"100"}, "page_size": {"60"},
+	w := postForm(t, srv, "/settings/files", url.Values{
+		"watch_enabled": {"on"}, "max_file_size_mb": {"100"},
 		"rename_on_ingest": {"on"}, "default_upload_name": {"{gallery}-{id}"},
 	})
 	wantIn(t, w.Body.String(), "Saved")
@@ -1346,21 +1359,21 @@ func TestSettingsIgnorePost(t *testing.T) {
 	srv := newTestServer(t)
 	root := srv.Get("default").GalleryPath
 
-	w := postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\r\ndrafts/\r\n\r\n"}})
+	w := postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {"@eaDir\r\ndrafts/\r\n\r\n"}})
 	body := w.Body.String()
 	wantIn(t, body, "Saved.")
 	wantIn(t, body, `<div id="ignore-list" class="ignore-list" hx-swap-oob="true">`)
 	wantIn(t, body, "<span title=\"@eaDir\ndrafts\">2 patterns</span>")
-	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.cfg.Gallery.Ignore, want) {
-		t.Errorf("Ignore = %q, want %q", srv.cfg.Gallery.Ignore, want)
+	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.Conf.Current().Gallery.Ignore, want) {
+		t.Errorf("Ignore = %q, want %q", srv.Conf.Current().Gallery.Ignore, want)
 	}
 	if !srv.Get("default").Boundary().Excludes(filepath.Join(root, "a", "drafts", "x.png")) {
 		t.Error("the saved list did not reach the gallery's boundary")
 	}
 
-	postForm(t, srv, "/settings/general", url.Values{"default_upload_folder": {"inbox"}, "page_size": {"40"}})
-	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.cfg.Gallery.Ignore, want) {
-		t.Errorf("a General save changed the list to %q", srv.cfg.Gallery.Ignore)
+	postForm(t, srv, "/settings/files", url.Values{"default_upload_folder": {"inbox"}})
+	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.Conf.Current().Gallery.Ignore, want) {
+		t.Errorf("a Files save changed the list to %q", srv.Conf.Current().Gallery.Ignore)
 	}
 	for _, c := range []struct {
 		ignore, want string
@@ -1369,14 +1382,14 @@ func TestSettingsIgnorePost(t *testing.T) {
 		{"[abc", `&#34;[abc&#34; is not a valid pattern.`},
 		{"inbox", `Received files go to a folder this list leaves out: &#34;inbox&#34; is on the ignore list.`},
 	} {
-		w := postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {c.ignore}})
+		w := postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {c.ignore}})
 		wantIn(t, w.Body.String(), c.want)
 	}
-	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.cfg.Gallery.Ignore, want) {
-		t.Errorf("a refused save changed the list to %q", srv.cfg.Gallery.Ignore)
+	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.Conf.Current().Gallery.Ignore, want) {
+		t.Errorf("a refused save changed the list to %q", srv.Conf.Current().Gallery.Ignore)
 	}
 
-	w = postForm(t, srv, "/settings/general", url.Values{"default_upload_folder": {"a/drafts"}})
+	w = postForm(t, srv, "/settings/files", url.Values{"default_upload_folder": {"a/drafts"}})
 	wantIn(t, w.Body.String(), `&#34;a/drafts&#34; is on the ignore list`)
 
 	for i, rel := range []string{"late/x.png", "late/sub/y.png", "kept.png"} {
@@ -1385,7 +1398,7 @@ func TestSettingsIgnorePost(t *testing.T) {
 		mustWriteFile(t, path, makePNGBytes(t, 8, 8, uint8(40+i), 0, 0), 0o644)
 		mustIngest(t, srv.Db(), root, srv.Active().ThumbnailsPath, path, "")
 	}
-	w = postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\ndrafts\nlate"}})
+	w = postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {"@eaDir\ndrafts\nlate"}})
 	wantIn(t, w.Body.String(), "Saved. The next sync leaves out 2 indexed images. Their tags are kept.")
 }
 
@@ -1396,8 +1409,8 @@ func TestSettingsMonloaderPost(t *testing.T) {
 
 	wantCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Saved")
-	if srv.cfg.Server.MonloaderURL != "http://localhost:8081" {
-		t.Errorf("MonloaderURL = %q, want http://localhost:8081", srv.cfg.Server.MonloaderURL)
+	if srv.Conf.Current().Server.MonloaderURL != "http://localhost:8081" {
+		t.Errorf("MonloaderURL = %q, want http://localhost:8081", srv.Conf.Current().Server.MonloaderURL)
 	}
 }
 
@@ -1407,8 +1420,8 @@ func TestSettingsMonloaderPostRefusesANonURL(t *testing.T) {
 		w := postForm(t, srv, "/settings/monloader", url.Values{field: {value}})
 		wantIn(t, w.Body.String(), "must be http(s) URLs")
 	}
-	if srv.cfg.Server.MonloaderURL != "" || srv.cfg.Monloader.APIURL != "" {
-		t.Errorf("a refused save stored %q / %q", srv.cfg.Server.MonloaderURL, srv.cfg.Monloader.APIURL)
+	if srv.Conf.Current().Server.MonloaderURL != "" || srv.Conf.Current().Monloader.APIURL != "" {
+		t.Errorf("a refused save stored %q / %q", srv.Conf.Current().Server.MonloaderURL, srv.Conf.Current().Monloader.APIURL)
 	}
 }
 
@@ -1446,7 +1459,7 @@ func TestSettingsTagger_RejectsBadName(t *testing.T) {
 		}
 	}
 
-	for _, ti := range srv.cfg.Tagger.Taggers {
+	for _, ti := range srv.Conf.Current().Tagger.Taggers {
 		if ti.Name == "foo$bar" {
 			t.Errorf("rejected tagger name persisted to config: %+v", ti)
 		}
@@ -1456,7 +1469,9 @@ func TestSettingsTagger_RejectsBadName(t *testing.T) {
 func TestSettingsTaggerLabels_ComeFromTheWorker(t *testing.T) {
 	srv := newTestServer(t)
 	taggertest.Use(t, map[string][]string{"joytag": {"1girl", "monochrome"}})
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "joytag", Enabled: true, ConfidenceThreshold: 0.4}}
+	editConfig(srv, func(c *config.Config) {
+		c.Tagger.Taggers = []config.TaggerInstance{{Name: "joytag", Enabled: true, ConfidenceThreshold: 0.4}}
+	})
 
 	body := mustGetBody(t, srv, "/settings/tagger/joytag/labels")
 	wantNotIn(t, body, "Cannot read the labels")

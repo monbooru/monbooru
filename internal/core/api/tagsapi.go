@@ -81,7 +81,7 @@ func (h *Library) suggestTags(w http.ResponseWriter, r *http.Request) {
 			out = append(out, loader.TagSuggestion{Name: t.Name, Category: t.CategoryName, Color: t.CategoryColor, UsageCount: t.UsageCount, Alias: t.ViaAlias})
 		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
+	httpx.WriteJSON(w, http.StatusOK, loader.TagSuggestResponse{Results: out})
 }
 
 func (h *Library) listTags(w http.ResponseWriter, r *http.Request) {

@@ -14,17 +14,22 @@ import (
 // a lost callback.
 const lookupGrace = 6 * time.Hour
 
-// Only logs a history failure: the job is already queued on monloader.
+// The rows are marked before the call, since monloader's callback can land
+// before its answer. A history failure is only logged.
 func (l *Link) EnqueueLookup(ctx context.Context, cx *gallery.Gallery, imageID int64, backend, md5, sha256 string, background, budgeted bool) error {
+	backends, now := lookup.Backends(backend), time.Now()
+	logged := func(err error) {
+		if err != nil {
+			logx.Warnf("lookup history for image %d: %v", imageID, err)
+		}
+	}
+	logged(cx.Edit(func(d *db.DB) error { return lookup.Enqueued(d, imageID, backends, 0, now) }))
 	jobID, err := l.enqueueHashLookup(ctx, imageID, cx.Name, backend, md5, sha256, background, budgeted)
 	if err != nil {
+		logged(cx.Edit(func(d *db.DB) error { return lookup.Refused(d, imageID, backends, now) }))
 		return err
 	}
-	if err := cx.Edit(func(d *db.DB) error {
-		return lookup.Enqueued(d, imageID, lookup.Backends(backend), jobID, time.Now())
-	}); err != nil {
-		logx.Warnf("lookup history for image %d: %v", imageID, err)
-	}
+	logged(cx.Edit(func(d *db.DB) error { return lookup.Accepted(d, imageID, backends, jobID, time.Now()) }))
 	return nil
 }
 

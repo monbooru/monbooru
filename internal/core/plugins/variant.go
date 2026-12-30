@@ -82,7 +82,7 @@ func CallVariant(ctx context.Context, name, target, token string, types []string
 		done()
 		return Variant{}, fmt.Errorf("the copy is over %d MiB", maxVariant>>20)
 	}
-	return Variant{Body: &variantBody{Reader: io.LimitReader(resp.Body, maxVariant), done: done}, Type: kind, Length: resp.ContentLength}, nil
+	return Variant{Body: &variantBody{Reader: http.MaxBytesReader(nil, resp.Body, maxVariant), done: done}, Type: kind, Length: resp.ContentLength}, nil
 }
 
 // VariantRefused is an answer with no copy that says why in a line of text.

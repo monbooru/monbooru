@@ -28,7 +28,7 @@ func ptrRefuse(w http.ResponseWriter, msg string, code int) {
 
 func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, *tags.Tag, bool) {
 	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
+	if !ok || s.PageGalleryStale(w, r, s.ActiveGallery()) {
 		return 0, nil, false
 	}
 	if !open() {
@@ -47,7 +47,7 @@ func (s *Server) ptrTagTarget(w http.ResponseWriter, r *http.Request, open func(
 // missing row.
 func (s *Server) ptrImageTarget(w http.ResponseWriter, r *http.Request, open func() bool, refusal string) (int64, string, bool) {
 	id, ok := shell.PathInt64(w, r, "id")
-	if !ok {
+	if !ok || s.PageGalleryStale(w, r, s.ActiveGallery()) {
 		return 0, "", false
 	}
 	if !open() {
@@ -115,19 +115,28 @@ func (s *Server) ptrContribPanel(w http.ResponseWriter, r *http.Request) {
 	}
 	canContribute, contribHint := s.ml.ContribHint()
 	unattributed := s.ml.PTRUnattributed(r.Context(), s.TagSvc, id, preview)
+	held, canPull := petitionTags, len(petitionTags) > 0
+	if preview.Pull != nil {
+		canPull = len(preview.Pull) > 0
+	}
+	if len(preview.Pull) > 0 {
+		held = preview.Pull
+	}
 	s.RenderTemplate(w, "partials/ptr_contrib_panel.html", map[string]any{
 		"ImageID":           id,
 		"NewCount":          len(newTags),
 		"PetitionCount":     len(petitionTags),
 		"AllKnown":          hasKnown,
 		"NewTip":            strings.Join(newTags, "\n"),
-		"PetitionTip":       strings.Join(petitionTags, "\n"),
+		"HeldCount":         len(held),
+		"HeldTip":           strings.Join(held, "\n"),
 		"UnknownCount":      len(unknownTags),
 		"UnknownTip":        strings.Join(unknownTags, "\n"),
 		"UnattributedCount": len(unattributed),
 		"UnattributedTip":   strings.Join(unattributed, "\n"),
 		"CanContribute":     canContribute,
-		"CanPull":           len(petitionTags) > 0 || len(unattributed) > 0,
+		"CanPull":           canPull || len(unattributed) > 0,
+		"PickPull":          preview.Pull != nil,
 		"PTRReady":          s.ml.PTRReady(),
 		"ContribHint":       contribHint,
 		"Provisional":       preview.Provisional,
@@ -243,7 +252,6 @@ func (s *Server) renderContribReceipt(w http.ResponseWriter, items []loader.Cont
 		"StagedAdds":      receipt.Adds,
 		"StagedPetitions": receipt.Petitions,
 		"RefusedRows":     receipt.RefusedRows,
-		"JobID":           resp.JobID,
 		"Monloader":       s.monloaderWebBase(),
 	})
 }
@@ -269,15 +277,20 @@ func (s *Server) tagPtrContribPanel(w http.ResponseWriter, r *http.Request) {
 			petitionTags = append(petitionTags, p.Label())
 		}
 	}
+	held := petitionTags
+	if len(diff.Pull) > 0 {
+		held = diff.Pull
+	}
 	canContribute, contribHint := s.ml.ContribHint()
 	s.RenderTemplate(w, "partials/tag_ptr_contrib_panel.html", map[string]any{
 		"TagID":          id,
 		"NewCount":       len(newTags),
 		"PetitionCount":  len(petitionTags),
-		"Pullable":       diff.Pullable,
+		"HeldCount":      len(held),
+		"HeldTip":        strings.Join(held, "\n"),
+		"CanPull":        len(diff.Pull) > 0,
 		"PTRReady":       s.ml.PTRReady(),
 		"NewTip":         strings.Join(newTags, "\n"),
-		"PetitionTip":    strings.Join(petitionTags, "\n"),
 		"KnownAs":        diff.KnownAs,
 		"Unknown":        diff.Unknown,
 		"Empty":          diff.Empty,
@@ -344,12 +357,8 @@ func (s *Server) tagPtrContribDialog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) tagPtrContribSend(w http.ResponseWriter, r *http.Request) {
-	id, ok := shell.PathInt64(w, r, "id")
+	id, _, ok := s.ptrTagTarget(w, r, s.ml.ContribOpen, "contributions unavailable")
 	if !ok {
-		return
-	}
-	if !s.ml.ContribOpen() {
-		http.Error(w, "contributions unavailable", http.StatusConflict)
 		return
 	}
 	if err := r.ParseForm(); err != nil {

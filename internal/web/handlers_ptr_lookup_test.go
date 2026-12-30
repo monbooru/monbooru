@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/galleryio"
 	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/monloader"
@@ -42,8 +43,10 @@ func stubPTRGraph(t *testing.T, srv *Server, results map[string]any, asked *[]st
 		_ = json.NewEncoder(w).Encode(map[string]any{"results": out})
 	}))
 	t.Cleanup(stub.Close)
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK, PTR: true})
 }
 
@@ -124,6 +127,28 @@ func TestPTRLookupTag_MergeIntoItselfFailsBeforeTheSweep(t *testing.T) {
 	}
 	if n := countRows(t, srv.Db(), "tags WHERE id = ? AND is_alias = 0", own.ID); n != 1 {
 		t.Error("the refused merge touched the tag")
+	}
+}
+
+func TestPTRLookupTag_PostsTheTicks(t *testing.T) {
+	srv := newTestServer(t)
+	tag := mustTag(t, srv.TagSvc(), "cat", srv.Active().GeneralCategoryID)
+	var asked []string
+	stubPTRGraph(t, srv, map[string]any{"cat": map[string]any{
+		"known": true, "ideal": "cat", "aliases": []string{"kitty", "neko"},
+		"implications": []string{"animal", "pet"}, "implied_by": []string{"lion", "tabby"},
+	}}, &asked)
+	path := "/tags/" + strconv.FormatInt(tag.ID, 10) + "/ptr-lookup"
+
+	postPTRLookup(t, srv, path, url.Values{"ticked": {"1"}, "alias": {"neko"}, "implies": {"pet"}, "implied_by": {"lion"}})
+	for form, free := range map[string]bool{"neko": false, "pet": false, "lion": false, "kitty": true, "animal": true, "tabby": true} {
+		if got := srv.TagSvc().FormFree(form); got != free {
+			t.Errorf("%s free = %v, want %v", form, got, free)
+		}
+	}
+	postPTRLookup(t, srv, path, url.Values{"ticked": {"1"}})
+	if !srv.TagSvc().FormFree("kitty") {
+		t.Error("a pull with nothing ticked took an alias")
 	}
 }
 
@@ -307,9 +332,8 @@ func TestPTRLookupTag_ReportsNonRepresentableSpellings(t *testing.T) {
 	postPTRLookup(t, srv, "/tags/"+strconv.FormatInt(parent.ID, 10)+"/ptr-lookup", url.Values{})
 
 	wantIn(t, srv.Jobs.Get().Summary, "1 spelling not representable")
-	var n int
-	if err := srv.Db().Read.QueryRow(`SELECT COUNT(*) FROM tags WHERE name = '1girls'`).Scan(&n); err != nil || n != 1 {
-		t.Errorf("representable alias 1girls not created (n=%d, err=%v)", n, err)
+	if n := countRows(t, srv.Db(), "tags WHERE name = '1girls'"); n != 1 {
+		t.Errorf("representable alias 1girls not created (n=%d)", n)
 	}
 }
 
@@ -323,8 +347,10 @@ func TestPTRLookupTag_UnavailableStopsWithoutFailing(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":"ptr_unavailable"}`))
 	}))
 	defer stub.Close()
-	srv.cfg.Monloader.APIURL = stub.URL
-	srv.cfg.Monloader.APIToken = "peer-secret"
+	editConfig(srv, func(c *config.Config) {
+		c.Monloader.APIURL = stub.URL
+		c.Monloader.APIToken = "peer-secret"
+	})
 	srv.ml.Cache.Store(monloader.Status{Conn: link.ConnOK, PTR: true})
 
 	postPTRLookup(t, srv, "/tags/"+strconv.FormatInt(tag.ID, 10)+"/ptr-lookup", url.Values{})

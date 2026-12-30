@@ -95,7 +95,7 @@ func TestAnUpdateThatAsksForMoreWaitsForEnable(t *testing.T) {
 	_, more, _ := strings.Cut(text, `id="plugin-more"`)
 	more, all, _ := strings.Cut(more, `id="plugin-asks"`)
 	wantIn(t, text, "quality asks for more")
-	wantIn(t, text, "A plugin is a program: read its source and make sure you trust it before you run it.")
+	wantIn(t, text, "A plugin is a program. Only enable one you trust.")
 	wantIn(t, more, "run models on your workers")
 	wantIn(t, more, "realesrgan-x4")
 	wantNotIn(t, more, "read the library")
@@ -324,9 +324,7 @@ func TestRemoveTakesWhatIsTicked(t *testing.T) {
 		t.Fatal("nothing ticked, and the block went")
 	}
 
-	if err := srv.Jobs.Start("tag"); err != nil {
-		t.Fatal(err)
-	}
+	mustStartJob(t, srv.Jobs, "tag")
 	form := url.Values{"tags": {"1"}, "folder": {"1"}, "settings": {"1"}}
 	wantIn(t, postForm(t, srv, "/settings/plugins/quality/uninstall", form).Body.String(), "a job is running")
 	if _, err := os.Stat(data); err != nil {
@@ -363,9 +361,9 @@ func TestRemoveTakesWhatIsTicked(t *testing.T) {
 func TestRemoveEndsASelfManagedContract2Pairing(t *testing.T) {
 	srv := newTestServer(t)
 	tok := pairPeer(srv, "notes")
-	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "notes", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = []plugins.PluginConfig{{Name: "notes", PeerToken: "x", Contract: 2, Manifest: `{"contract":2}`}}
+	})
 	if row := rowOf(t, srv, "notes"); !row.SelfManaged || !row.V2.Removable || row.TokenName != tok.Name {
 		t.Errorf("row = %+v %+v", row, row.V2)
 	}
@@ -383,10 +381,7 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 	srv := pluginServer(t)
 	ml, secret := apitoken.New("monloader (paired)", config.AllScopes)
 	ml.Paired = "monloader"
-	setTokens(srv, append(srv.cfgSnapshot().Auth.Tokens, ml))
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = false
-	srv.cfgMu.Unlock()
+	setTokens(srv, append(srv.Conf.Current().Auth.Tokens, ml))
 	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
@@ -440,7 +435,7 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
 	galleries := []*gallery.Gallery{srv.Get(srv.ActiveGallery()), srv.Get("second")}
 	for _, cx := range galleries {
-		id, _, _ := seedMergeTarget(t, srv, cx.Name)
+		id, _ := seedMergeTarget(t, srv, cx.Name)
 		own, both := tagNamed(t, cx, "low_quality"), tagNamed(t, cx, "kept")
 		for _, add := range []struct {
 			tags   []int64
@@ -451,15 +446,13 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 			}
 		}
 		for _, owner := range []string{"quality", "other"} {
-			if _, err := cx.DB.Write.Exec(`INSERT INTO image_plugin_data (image_id, plugin, key, num) VALUES (?, ?, 'score', 1)`, id, owner); err != nil {
-				t.Fatal(err)
-			}
+			mustExec(t, cx.DB.Write, `INSERT INTO image_plugin_data (image_id, plugin, key, num) VALUES (?, ?, 'score', 1)`, id, owner)
 		}
 		t.Cleanup(func() {
-			if n := rowsIn(t, cx, `SELECT COUNT(*) FROM image_tags WHERE tag_id = ?`, both); n != 1 {
+			if n := countRows(t, cx.DB, "image_tags WHERE tag_id = ?", both); n != 1 {
 				t.Errorf("%s: a tag the user holds too is on %d images, want 1", cx.Name, n)
 			}
-			if n := rowsIn(t, cx, `SELECT COUNT(*) FROM image_plugin_data WHERE plugin = 'other'`); n != 1 {
+			if n := countRows(t, cx.DB, "image_plugin_data WHERE plugin = 'other'"); n != 1 {
 				t.Errorf("%s: another plugin's data is %d rows, want 1", cx.Name, n)
 			}
 		})
@@ -467,20 +460,11 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 	return srv, func() int {
 		n := 0
 		for _, cx := range galleries {
-			n += rowsIn(t, cx, `SELECT COUNT(*) FROM image_tag_sources WHERE source = 'plugin:quality'`)
-			n += rowsIn(t, cx, `SELECT COUNT(*) FROM image_plugin_data WHERE plugin = 'quality'`)
+			n += countRows(t, cx.DB, "image_tag_sources WHERE source = 'plugin:quality'")
+			n += countRows(t, cx.DB, "image_plugin_data WHERE plugin = 'quality'")
 		}
 		return n
 	}
-}
-
-func rowsIn(t *testing.T, cx *gallery.Gallery, query string, args ...any) int {
-	t.Helper()
-	var n int
-	if err := cx.DB.Read.QueryRow(query, args...).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 func withdraw(t *testing.T, srv *Server, tokens installTokens, kind, name string) {
@@ -542,5 +526,5 @@ func TestMonloaderStopsAPluginAsItsRowsDisableDoes(t *testing.T) {
 func TestEnablingAContract1PluginSaysItIsAProgram(t *testing.T) {
 	srv := pluginServer(t)
 	plugintest.Write(t, srv.PluginsDir(), "notes", "contract = 1\n")
-	wantIn(t, send(srv, "GET", "/settings", "", nil).Body.String(), `data-confirm-note="A plugin is a program: read its source and make sure you trust it before you run it."`)
+	wantIn(t, send(srv, "GET", "/settings", "", nil).Body.String(), `data-confirm-note="A plugin is a program. Only enable one you trust."`)
 }

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -28,9 +27,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	srv, tok := installServer(t, true)
 	_, priv := useTestKey(t, srv)
 	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("simple-edit")
 	waitForManaged(t, srv, "simple-edit", "running")
@@ -38,7 +35,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	withdrawn := registry.Withdrawn{Kind: "plugins", Name: "simple-edit"}
 	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, nil, withdrawn)), http.StatusNoContent)
 	waitForManaged(t, srv, "simple-edit", "stopped")
-	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
+	if p := srv.Conf.Current().FindPlugin("simple-edit"); p == nil || p.Enabled {
 		t.Errorf("block = %+v, want enabled false", p)
 	}
 	page := do(srv, "GET", "/settings").Body.String()
@@ -51,7 +48,7 @@ func TestAWithdrawalTurnsOffAnEnabledPlugin(t *testing.T) {
 	w := postForm(t, srv, "/settings/plugins/simple-edit/start", url.Values{})
 	wantIn(t, w.Body.String(), "simple-edit is withdrawn by the registry")
 	time.Sleep(50 * time.Millisecond)
-	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled || srv.Peers.State("simple-edit") != "stopped" {
+	if p := srv.Conf.Current().FindPlugin("simple-edit"); p == nil || p.Enabled || srv.Peers.State("simple-edit") != "stopped" {
 		t.Errorf("Enable on a withdrawn plugin: block %+v, state %s", p, srv.Peers.State("simple-edit"))
 	}
 
@@ -69,9 +66,7 @@ func TestAWithdrawnTaggerIsTurnedOff(t *testing.T) {
 	ml, secret := apitoken.New("monloader (paired)", config.AllScopes)
 	ml.Paired = "monloader"
 	setTokens(srv, []apitoken.Token{ml})
-	srv.cfgMu.Lock()
-	srv.cfg.Monloader.InstallsOff = false
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = false })
 	_, priv := useTestKey(t, srv)
 
 	bundle := signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}, registry.Withdrawn{Kind: "taggers", Name: "other"})
@@ -127,7 +122,7 @@ func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
 	}
 
 	withdrawn := registry.Withdrawn{Kind: "taggers", Name: "new-tagger"}
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024), withdrawn)), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(), withdrawn)), http.StatusNoContent)
 	b := taken()
 	if len(b) != 1 || len(b[0].Files) != 0 {
 		t.Fatalf("the worker got %+v, want the manifest once without files", b)
@@ -136,7 +131,7 @@ func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
 	if err != nil || !m.IsWithdrawn("taggers", "new-tagger") {
 		t.Errorf("the manifest passed on: %+v, %v", m, err)
 	}
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024), withdrawn)), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(), withdrawn)), http.StatusNoContent)
 	if n := len(taken()); n != 1 {
 		t.Errorf("the same manifest went on again: %d", n)
 	}
@@ -212,9 +207,7 @@ func TestAWithdrawnTaggerReadsWithdrawnWhenItCannotRun(t *testing.T) {
 	w.Refresh()
 	_, priv := useTestKey(t, srv)
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +237,7 @@ func TestAStartTurnsOffWhatTheKeptManifestWithdraws(t *testing.T) {
 	if state := srv.Peers.State("simple-edit"); state == "running" || state == "starting" {
 		t.Errorf("a withdrawn plugin enabled by hand started: %s", state)
 	}
-	if p := srv.cfgSnapshot().FindPlugin("simple-edit"); p == nil || p.Enabled {
+	if p := srv.Conf.Current().FindPlugin("simple-edit"); p == nil || p.Enabled {
 		t.Errorf("block = %+v, want enabled false", p)
 	}
 	if taggerEnabled(srv, "fresh") {
@@ -262,9 +255,7 @@ func TestAWithdrawnSelfManagedPluginSaysSoOnItsRow(t *testing.T) {
 	}
 	wantNotIn(t, row(), "withdrawn")
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -277,12 +268,8 @@ func TestAWithdrawalArrivesWithInstallsOff(t *testing.T) {
 	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	installPluginFolder(t, srv, "byhand", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	sum := strings.Repeat("a", 64)
-	if err := os.WriteFile(filepath.Join(srv.PluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	srv.cfgMu.Lock()
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}}
-	srv.cfgMu.Unlock()
+	mustWriteFile(t, filepath.Join(srv.PluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644)
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("simple-edit")
 	waitForManaged(t, srv, "simple-edit", "running")

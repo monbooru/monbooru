@@ -15,9 +15,9 @@ import (
 
 func enableDummyTagger(t *testing.T, srv *Server, labels ...string) *taggertest.Worker {
 	t.Helper()
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd14", Enabled: true, ConfidenceThreshold: 0.1}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) {
+		c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd14", Enabled: true, ConfidenceThreshold: 0.1}}
+	})
 	return stageDummyTagger(t, labels...)
 }
 
@@ -219,9 +219,7 @@ func TestDetailAutotagControlFollowsTheTaggers(t *testing.T) {
 				stageDummyTagger(t)
 			}
 			if c.tagger != nil {
-				srv.cfgMu.Lock()
-				srv.cfg.Tagger.Taggers = []config.TaggerInstance{*c.tagger}
-				srv.cfgMu.Unlock()
+				editConfig(srv, func(conf *config.Config) { conf.Tagger.Taggers = []config.TaggerInstance{*c.tagger} })
 			}
 
 			body := mustGetBody(t, srv, "/images/"+strconv.FormatInt(id, 10))

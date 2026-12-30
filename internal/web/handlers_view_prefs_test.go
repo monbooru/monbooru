@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/web"
 )
 
@@ -21,10 +22,10 @@ func TestPageSize_OnlyHonoursOfferedSizes(t *testing.T) {
 	}{
 		{"20", 20},
 		{"500", 500},
-		{"999", srv.cfg.UI.PageSize},
-		{"", srv.cfg.UI.PageSize},
-		{"not-a-number", srv.cfg.UI.PageSize},
-		{"-20", srv.cfg.UI.PageSize},
+		{"999", srv.Conf.Current().UI.PageSize},
+		{"", srv.Conf.Current().UI.PageSize},
+		{"not-a-number", srv.Conf.Current().UI.PageSize},
+		{"-20", srv.Conf.Current().UI.PageSize},
 	} {
 		req := httptest.NewRequest("GET", "/", nil)
 		if tc.cookie != "" {
@@ -82,7 +83,7 @@ func TestViewPrefsPost_RefusesAnUnknownThumbSize(t *testing.T) {
 
 func TestPageSizeChoices_DefaultSitsAmongTheSizesInOrder(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 24
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 24 })
 
 	plain := httptest.NewRequest("GET", "/", nil)
 	got := srv.PageSizeChoices(plain)
@@ -106,7 +107,7 @@ func TestPageSizeChoices_DefaultSitsAmongTheSizesInOrder(t *testing.T) {
 
 func TestPageSizeChoices_DefaultStandsInForAnEqualSize(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.UI.PageSize = 40
+	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 40 })
 
 	r := httptest.NewRequest("GET", "/", nil)
 	r.AddCookie(&http.Cookie{Name: "monbooru_page_size", Value: "40"})

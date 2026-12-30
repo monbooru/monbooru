@@ -61,17 +61,15 @@ func localRequest(method, target string, body string) *http.Request {
 	return r
 }
 
-func callLocal(h func(http.ResponseWriter, *http.Request), method, target, body string) *httptest.ResponseRecorder {
+func callLocal(h func(http.ResponseWriter, *http.Request), method, target string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	h(w, localRequest(method, target, body))
+	h(w, localRequest(method, target, ""))
 	return w
 }
 
 func serveLocal(srv *Server, r *http.Request) *httptest.ResponseRecorder {
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, r)
-	return w
+	return serve(srv, r)
 }
 
 func callFrame(srv *Server, method, target, body string) *httptest.ResponseRecorder {
@@ -221,9 +219,6 @@ func TestDesktopControlsRefuseAForwardedHop(t *testing.T) {
 
 func TestEveryLocalControlIsRoutedThroughTheGate(t *testing.T) {
 	srv := newDesktopServer(t)
-	if err := srv.WithConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
-		t.Fatal(err)
-	}
 	h := srv.Handler()
 	forwarded := func(probe desktopProbe) {
 		t.Helper()
@@ -307,7 +302,7 @@ func TestOpenFolderCreatesATaggerSubfolder(t *testing.T) {
 	srv := newDesktopServer(t)
 	models, ours := srv.desktopFolder("models")
 	dir, err := modelFolder(localRequest("POST", "/internal/open-folder", "kind=models&name=wd-swinv2"), "models", models)
-	if want := filepath.Join(srv.cfgSnapshot().Paths.ModelPath, "wd-swinv2"); err != nil || dir != want || !ours {
+	if want := filepath.Join(srv.Conf.Current().Paths.ModelPath, "wd-swinv2"); err != nil || dir != want || !ours {
 		t.Errorf("folder %q %v, ours %v, want %q", dir, err, ours, want)
 	}
 }
@@ -332,7 +327,7 @@ func TestDesktopTestServersLeaveTheRealEntriesAlone(t *testing.T) {
 
 func TestTraySwitchFollowsTheBuild(t *testing.T) {
 	srv := newDesktopServer(t)
-	w := callLocal(srv.settingsHandler, "GET", "/settings", "")
+	w := callLocal(srv.settingsHandler, "GET", "/settings")
 	shown := strings.Contains(w.Body.String(), `name="tray"`)
 	if want := desktop.TrayAvailable(); shown != want {
 		t.Errorf("tray switch rendered = %v, want %v", shown, want)

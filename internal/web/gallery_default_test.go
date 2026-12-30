@@ -11,7 +11,7 @@ import (
 
 func TestSettingsGalleryDefaultPost_PersistsTheKey(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	if got := srv.cfgSnapshot().DefaultGallery; got != "default" {
+	if got := srv.Conf.Current().DefaultGallery; got != "default" {
 		t.Fatalf("test premise broken: default_gallery starts at %q", got)
 	}
 	wasActive := srv.Set.ActiveName()
@@ -19,7 +19,7 @@ func TestSettingsGalleryDefaultPost_PersistsTheKey(t *testing.T) {
 	w := postForm(t, srv, "/settings/galleries/stock/default", url.Values{})
 	mustCode(t, w, http.StatusOK)
 
-	if got := srv.cfgSnapshot().DefaultGallery; got != "stock" {
+	if got := srv.Conf.Current().DefaultGallery; got != "stock" {
 		t.Errorf("default_gallery = %q, want stock", got)
 	}
 	if got := srv.Set.ActiveName(); got != wasActive {
@@ -47,7 +47,7 @@ func TestSettingsGalleryDefaultPost_RefusesAnUnknownGallery(t *testing.T) {
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "unknown gallery")
 	wantIn(t, w.Body.String(), "nope")
-	if got := srv.cfgSnapshot().DefaultGallery; got != "default" {
+	if got := srv.Conf.Current().DefaultGallery; got != "default" {
 		t.Errorf("default_gallery = %q, want it unchanged", got)
 	}
 }

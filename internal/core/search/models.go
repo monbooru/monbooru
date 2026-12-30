@@ -2,19 +2,17 @@ package search
 
 import (
 	"net/url"
-	"time"
 
 	"github.com/monbooru/monbooru/internal/core/item"
 )
 
 type SavedSearch struct {
-	ID        int64
-	Name      string
-	Query     string
-	Sort      string
-	Order     string
-	Seed      string
-	CreatedAt time.Time
+	ID    int64
+	Name  string
+	Query string
+	Sort  string
+	Order string
+	Seed  string
 }
 
 // HRef must match the query parameters the gallery handler reads.

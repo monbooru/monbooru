@@ -163,7 +163,7 @@ func TestQueuePairRank_TracksRatingChanges(t *testing.T) {
 func TestFindTagPairs_QueueRowsCarryTheHiddenVerdict(t *testing.T) {
 	database, _ := setupTestDB(t)
 	f := setupTagPairFixture(t, database)
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1", added)
 	}

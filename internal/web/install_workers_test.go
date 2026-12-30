@@ -33,9 +33,9 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func sumOf(r io.Reader, n int64) string {
+func sumOf(n int64) string {
 	h := sha256.New()
-	_, _ = io.CopyN(h, r, n)
+	_, _ = io.CopyN(h, zeros{}, n)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -45,7 +45,7 @@ func installPool(t *testing.T, size int64) (*Server, installTokens, *workertest.
 	w := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
 	f := w.Fake()
 	f.Mu.Lock()
-	f.Catalog = []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size, SHA256: sumOf(zeros{}, size)}}}}
+	f.Catalog = []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size, SHA256: sumOf(size)}}}}
 	f.Mu.Unlock()
 	w.Refresh()
 	return srv, tok, f
@@ -55,9 +55,7 @@ func put(srv *Server, path, bearer string, body io.Reader, size int64) *httptest
 	req := httptest.NewRequest("PUT", path, body)
 	req.ContentLength = size
 	req.Header.Set("Authorization", bearer)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 const modelPath = "/api/v1/install/workers/NAS/models/wd-swinv2"
@@ -159,9 +157,7 @@ func TestAWorkerSlowToKeepTheLastByteIsWaitedFor(t *testing.T) {
 
 func TestAPausedOrAsleepWorkerIsAnswered(t *testing.T) {
 	srv, tok, _ := installPool(t, 1024)
-	srv.cfgMu.Lock()
-	srv.cfg.Workers = append(srv.cfg.Workers, config.WorkerConfig{Name: "NAS"})
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Workers = append(c.Workers, config.WorkerConfig{Name: "NAS"}) })
 	p := tagger.CurrentPool()
 	views := p.Workers()
 	def := tagger.WorkerDef{Name: "NAS", URL: views[0].URL, Token: "tok", Paused: true}
@@ -227,9 +223,7 @@ func TestACheckMarksAFailingCopy(t *testing.T) {
 
 func TestRemovingTheLastEnabledCopyTurnsTheTaggerOff(t *testing.T) {
 	srv, tok, f := installPool(t, 1024)
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}} })
 	res, err := srv.Jobs.Reserve()
 	if err != nil {
 		t.Fatal(err)
@@ -242,8 +236,8 @@ func TestRemovingTheLastEnabledCopyTurnsTheTaggerOff(t *testing.T) {
 		t.Fatalf("removed under a job: %v", f.Deletes)
 	}
 	mustCode(t, send(srv, "POST", modelPath+"/remove", tok.monloader, nil), http.StatusNoContent)
-	if len(f.Deletes) != 1 || len(srv.cfgSnapshot().Tagger.Taggers) != 0 {
-		t.Errorf("deletes %v, taggers %v", f.Deletes, srv.cfgSnapshot().Tagger.Taggers)
+	if len(f.Deletes) != 1 || len(srv.Conf.Current().Tagger.Taggers) != 0 {
+		t.Errorf("deletes %v, taggers %v", f.Deletes, srv.Conf.Current().Tagger.Taggers)
 	}
 }
 
@@ -252,11 +246,9 @@ func TestRemovingTheLastWorkingCopyKeepsTheTaggerOffWhileABrokenOneStays(t *test
 	ws := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"}, tagger.WorkerDef{Name: "box"})
 	ws[0].Refresh()
 	tagger.CurrentPool().SetFailing("box", "wd-swinv2", "the model does not load")
-	srv.cfgMu.Lock()
-	srv.cfg.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}}
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Tagger.Taggers = []config.TaggerInstance{{Name: "wd-swinv2", Enabled: true}} })
 	mustCode(t, send(srv, "POST", modelPath+"/remove", tok.monloader, nil), http.StatusNoContent)
-	if got := srv.cfgSnapshot().Tagger.Taggers; len(got) != 1 || got[0].Enabled {
+	if got := srv.Conf.Current().Tagger.Taggers; len(got) != 1 || got[0].Enabled {
 		t.Errorf("taggers %v, want wd-swinv2 kept and off", got)
 	}
 }

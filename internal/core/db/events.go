@@ -407,12 +407,12 @@ func (db *DB) ResetEventLog() error {
 	})
 }
 
-// DropEventLog takes the log out of the library file at path, with every
-// trigger that writes it; Bootstrap makes them again. The freed pages are
-// zeroed: the log names files that are gone.
+// DropEventLog takes the log and its triggers out of the library copy at path,
+// which the caller throws away on an error: no journal, no sync. The freed
+// pages are zeroed, since the log names files that are gone.
 func DropEventLog(path string) error {
 	RegisterDriver()
-	f, err := sql.Open(Driver, "file:"+uriPathEscaper.Replace(path)+"?_journal_mode=delete&_secure_delete=on")
+	f, err := sql.Open(Driver, "file:"+uriPathEscaper.Replace(path)+"?_journal_mode=off&_synchronous=off&_secure_delete=on")
 	if err != nil {
 		return err
 	}

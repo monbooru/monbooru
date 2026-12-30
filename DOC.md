@@ -1,1 +1,1 @@
-https://monbooru.github.io/mondocs/index.html
+https://docs.monbooru.com/index.html

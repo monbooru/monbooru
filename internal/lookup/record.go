@@ -23,20 +23,45 @@ type InFlight struct {
 	JobID   int64
 }
 
-// A zero jobID still records the attempt, but only the grace sweep can
-// resolve it.
+// Enqueued puts the backends in flight. A zero jobID, for a job monloader
+// has not taken yet, leaves one already in flight as it is.
 func Enqueued(database *db.DB, imageID int64, backends []string, jobID int64, now time.Time) error {
 	for _, backend := range backends {
 		if _, err := database.Write.Exec(
 			`INSERT INTO image_lookups (image_id, backend, queued_at, job_id)
 			 VALUES (?, ?, ?, NULLIF(?, 0))
-			 ON CONFLICT(image_id, backend) DO UPDATE SET queued_at = excluded.queued_at, job_id = excluded.job_id`,
+			 ON CONFLICT(image_id, backend) DO UPDATE SET queued_at = excluded.queued_at, job_id = excluded.job_id
+			 WHERE queued_at IS NULL OR excluded.job_id IS NOT NULL`,
 			imageID, backend, stamp(now), jobID,
 		); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Accepted names monloader's job on the backends still in flight: a
+// callback that landed before the enqueue was answered concluded its own.
+func Accepted(database *db.DB, imageID int64, backends []string, jobID int64, now time.Time) error {
+	in, args := db.InPlaceholders(backends)
+	_, err := database.Write.Exec(
+		`UPDATE image_lookups SET queued_at = ?, job_id = NULLIF(?, 0)
+		 WHERE queued_at IS NOT NULL AND image_id = ? AND backend IN (`+in+`)`,
+		append([]any{stamp(now), jobID, imageID}, args...)...)
+	return err
+}
+
+// Refused takes back what Enqueued marked at the same now. A row that only
+// held the mark goes: with no due date it would never be tried.
+func Refused(database *db.DB, imageID int64, backends []string, now time.Time) error {
+	in, args := db.InPlaceholders(backends)
+	where := ` WHERE queued_at = ? AND job_id IS NULL AND image_id = ? AND backend IN (` + in + `)`
+	args = append([]any{stamp(now), imageID}, args...)
+	if _, err := database.Write.Exec(`DELETE FROM image_lookups`+where+` AND last_result = '' AND next_due_at IS NULL`, args...); err != nil {
+		return err
+	}
+	_, err := database.Write.Exec(`UPDATE image_lookups SET queued_at = NULL`+where, args...)
+	return err
 }
 
 // Record advances the ladder only on a hit or a miss. Any other result clears

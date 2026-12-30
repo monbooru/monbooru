@@ -3,22 +3,25 @@ package galleryio
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/monbooru/monbooru/internal/core/db"
 )
 
-type codedError int
-
-func (e codedError) Error() string { return "coded" }
-
-func (e codedError) Code() int { return int(e) }
-
 func TestIsDiskFull(t *testing.T) {
-	if !isDiskFull(fmt.Errorf("insert: %w", codedError(sqliteFull))) {
-		t.Error("a full database file is not read as a full disk")
+	d, err := db.Open(filepath.Join(t.TempDir(), "full.db"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if isDiskFull(codedError(5)) {
-		t.Error("a busy database is read as a full disk")
+	defer func() { _ = d.Close() }()
+	_, full := d.Write.Exec(`CREATE TABLE t (b); PRAGMA max_page_count = 1; INSERT INTO t VALUES (zeroblob(100000))`)
+	if full == nil || !isDiskFull(fmt.Errorf("insert: %w", full)) {
+		t.Errorf("a full database file is not read as a full disk: %v", full)
+	}
+	if _, refused := d.Write.Exec(`INSERT INTO nowhere VALUES (1)`); refused == nil || isDiskFull(refused) {
+		t.Errorf("another SQLite error is read as a full disk: %v", refused)
 	}
 	if !isDiskFull(fmt.Errorf("write: %w", &os.PathError{Op: "write", Path: "x", Err: syscall.ENOSPC})) {
 		t.Error("a wrapped ENOSPC is not read as a full disk")

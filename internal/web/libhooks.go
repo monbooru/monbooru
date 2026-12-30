@@ -29,6 +29,7 @@ import (
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/logx"
 	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire/loader"
 	"github.com/monbooru/monwire/plugin"
 )
 
@@ -43,7 +44,7 @@ func (s *Server) libraryOptions() web.LibraryOptions[config.Config] {
 		SourceLabels:    sourceLabels,
 		TagPairs:        s.tagPairsEnabled,
 		EditStatus:      editStatus,
-		General:         generalOwn,
+		Files:           filesOwn,
 		RedrawThumbs:    redrawThumbs,
 		GalleryRenaming: s.galleryRenaming,
 		LinkedImages:    picture.ImageIDsBySourceURL,
@@ -112,10 +113,7 @@ func sourceLabels(cx *gallery.Gallery, ceiling *web.Ceiling) any {
 }
 
 func (s *Server) searchSource(cx *gallery.Gallery) search.Source {
-	s.cfgMu.RLock()
-	backends := s.cfg.LookupBackends(cx.Name)
-	s.cfgMu.RUnlock()
-	return searchkeys.WithLookups(cx.Source(), backends)
+	return searchkeys.WithLookups(cx.Source(), s.Conf.Current().LookupBackends(cx.Name))
 }
 
 type gridExtra struct {
@@ -128,7 +126,7 @@ type gridExtra struct {
 }
 
 func (s *Server) gridExtra(r *http.Request) any {
-	enabled, present, reason := tagger.GalleryTaggers(s.cfgSnapshot(), s.ActiveGallery())
+	enabled, present, reason := tagger.GalleryTaggers(s.Conf.Current(), s.ActiveGallery())
 	return gridExtra{
 		EnabledTaggers: enabled, TaggersPresent: present, TaggerReason: reason, AutotagWorkers: batchAutotagWorkers(),
 		ViewerPlugins:  s.PluginSlots(r, plugins.Place{}, plugin.SlotViewerActions),
@@ -171,21 +169,21 @@ func (s *Server) suggestOwn(key, valPrefix string) ([]webui.SuggestItem, bool) {
 		labels = slices.DeleteFunc(labels, func(l string) bool {
 			return slices.Contains(keys.Expansions[key], strings.ToLower(l))
 		})
-		return append(web.ExpansionRows(key, valPrefix), web.QuotedSDLabelRows(key, labels)...), true
+		return append(web.ExpansionRows(key, valPrefix), web.QuotedLabelRows(key, labels)...), true
 	case "source":
-		return append(web.ExpansionRows(key, valPrefix), web.QuotedSDLabelRows("source", s.querySourceLabels(valPrefix, 10))...), true
+		return append(web.ExpansionRows(key, valPrefix), web.QuotedLabelRows("source", s.querySourceLabels(valPrefix, 10))...), true
 	case "model":
-		return web.QuotedSDLabelRows("model", s.querySDStringField("model", "model_checkpoint", valPrefix, 10, false)), true
+		return web.QuotedLabelRows("model", s.querySDStringField("model", "model_checkpoint", valPrefix, 10, false)), true
 	case "comfyui":
-		return web.QuotedSDLabelRows("comfyui", s.queryComfyTerms(valPrefix, 10)), true
+		return web.QuotedLabelRows("comfyui", s.queryComfyTerms(valPrefix, 10)), true
 	case "sampler":
-		return web.QuotedSDLabelRows("sampler", s.querySDStringField("sampler", "sampler", valPrefix, 10, false)), true
+		return web.QuotedLabelRows("sampler", s.querySDStringField("sampler", "sampler", valPrefix, 10, false)), true
 	// Empty prefix lists nothing: a DISTINCT over prompts scans every row.
 	case "prompt":
 		if valPrefix == "" {
 			return nil, true
 		}
-		return web.QuotedSDLabelRows("prompt", s.querySDStringField("prompt", "prompt", valPrefix, 10, true)), true
+		return web.QuotedLabelRows("prompt", s.querySDStringField("prompt", "prompt", valPrefix, 10, true)), true
 	}
 	return nil, false
 }
@@ -196,7 +194,7 @@ func applyRelationsConfig(rc config.RelationsConfig) {
 }
 
 func (s *Server) galleryRenaming(oldName, newName string) func(context.Context) string {
-	g := s.cfgSnapshot().FindGallery(oldName)
+	g := s.Conf.Current().FindGallery(oldName)
 	shared := g != nil && g.Booru
 	return func(ctx context.Context) string {
 		notes := ""
@@ -233,7 +231,7 @@ type setHost struct{ s *Server }
 
 func (h setHost) Layout() gallery.Layout {
 	s := h.s
-	c := s.cfgSnapshot()
+	c := s.Conf.Current()
 	return gallery.Layout{
 		Galleries:   c.Entries(),
 		DataPath:    c.Paths.DataPath,
@@ -281,7 +279,7 @@ func (h setHost) Renamed(oldName, newName, dbPath, thumbnailsPath string) error 
 	})
 }
 
-func generalOwn(c *config.Config, r *http.Request) func() {
+func filesOwn(c *config.Config, r *http.Request) func() {
 	if c.EnvPinned("gallery.auto_meta_tags") == "" {
 		c.Gallery.AutoMetaTags = r.FormValue("auto_meta_tags") == "on"
 	}
@@ -299,7 +297,6 @@ func editStatus(err error) int {
 	return 0
 }
 
-// appFuncs are the template functions of monbooru's own parts.
 func appFuncs() template.FuncMap {
 	return template.FuncMap{
 		"isVideo": picture.IsVideoType,
@@ -312,7 +309,7 @@ func appFuncs() template.FuncMap {
 		"upgradable":     upgrade.Eligible,
 		"upgradeCompare": upgradeCompare,
 		"isPTRSite": func(site string) bool {
-			return strings.EqualFold(strings.TrimSpace(site), "ptr")
+			return strings.EqualFold(strings.TrimSpace(site), loader.SourcePTR)
 		},
 		"monloaderOffReason": monloaderOffReason,
 		"addedViaLabel":      addedViaLabel,

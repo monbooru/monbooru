@@ -6,9 +6,7 @@ import (
 	"bytes"
 	"cmp"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -18,8 +16,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/plugins"
 	"github.com/monbooru/moncore/app/link"
 	"github.com/monbooru/moncore/pairing"
@@ -78,9 +78,7 @@ func listing(t *testing.T, srv *Server, archives map[string][]byte) {
 		files["plugins/"+name+".json"] = pluginJSON(data)
 	}
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, time.Now().UTC().Truncate(time.Second), files), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, time.Now().UTC().Truncate(time.Second), files), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -129,15 +127,49 @@ func TestAPluginInstalledAgainLandsDisabled(t *testing.T) {
 	}
 }
 
+func TestAPluginTurnedOffForMonloaderSaysItCouldNotSave(t *testing.T) {
+	archive := pluginTarGz(t, goodPlugin...)
+	for name, tc := range map[string]struct {
+		method, path string
+		body         []byte
+		runs         bool
+	}{
+		"stop":    {"POST", "/api/v1/install/plugins/simple-edit/stop", nil, true},
+		"remove":  {"POST", "/api/v1/install/plugins/simple-edit/remove", nil, false},
+		"install": {"PUT", "/api/v1/install/plugins/simple-edit", archive, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, tok := installServer(t, true)
+			listing(t, srv, map[string][]byte{"simple-edit": archive})
+			dir := installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
+			before := folderFiles(t, dir)
+			editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}} })
+			if tc.runs {
+				srv.Peers.StartManaged(srv.EffectivePlugins())
+				defer srv.Peers.Stop("simple-edit")
+				waitForManaged(t, srv, "simple-edit", "running")
+			}
+			unwritableConfig(t, srv)
+			w := send(srv, tc.method, tc.path, tok.monloader, tc.body)
+			mustCode(t, w, http.StatusInternalServerError)
+			wantIn(t, w.Body.String(), "could not save: ")
+			if state := srv.Peers.State("simple-edit"); state != "stopped" {
+				t.Errorf("the plugin is %s, want stopped", state)
+			}
+			if after := folderFiles(t, dir); !maps.Equal(after, before) {
+				t.Errorf("folder = %v, want it as it was", after)
+			}
+		})
+	}
+}
+
 func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "by-hand", "command = \"./run.sh\"\n", "")
 	of := func() map[string]string {
 		t.Helper()
 		var st install.View
-		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &st); err != nil {
-			t.Fatal(err)
-		}
+		mustUnmarshal(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &st)
 		out := map[string]string{}
 		for _, p := range st.Plugins {
 			out[p.Name] = p.SHA256
@@ -148,8 +180,7 @@ func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 		archive := pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/notes.txt", body: body, mode: 0o644})...)
 		listing(t, srv, map[string][]byte{"simple-edit": archive})
 		mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-		sum := sha256.Sum256(archive)
-		if got, want := of(), map[string]string{"by-hand": "", "simple-edit": hex.EncodeToString(sum[:])}; !maps.Equal(got, want) {
+		if got, want := of(), map[string]string{"by-hand": "", "simple-edit": sha(string(archive))}; !maps.Equal(got, want) {
 			t.Errorf("%s: archives = %v, want %v", body, got, want)
 		}
 	}
@@ -192,6 +223,26 @@ func TestAPluginArchiveIsRefusedWhole(t *testing.T) {
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/monbooru", tok.monloader, good), http.StatusUnprocessableEntity)
 }
 
+func TestAnArchiveCutOnItsWayIsNotSaidTooLarge(t *testing.T) {
+	srv, tok := installServer(t, true)
+	listing(t, srv, map[string][]byte{"simple-edit": pluginTarGz(t, goodPlugin...)})
+	for name, tc := range map[string]struct {
+		body io.Reader
+		code int
+		want string
+	}{
+		"cut":       {io.MultiReader(strings.NewReader("half"), iotest.ErrReader(io.ErrUnexpectedEOF)), http.StatusUnprocessableEntity, "the archive is cut"},
+		"too large": {io.LimitReader(zeros{}, maxPluginArchive+1), http.StatusRequestEntityTooLarge, "64 MiB at most"},
+	} {
+		req := httptest.NewRequest("PUT", "/api/v1/install/plugins/simple-edit", tc.body)
+		req.Header.Set("Authorization", tok.monloader)
+		w := serve(srv, req)
+		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s: %d %s, want %d %q", name, w.Code, w.Body.String(), tc.code, tc.want)
+		}
+	}
+}
+
 func TestAnArchivePastItsBudgetIsRefusedBeforeTheReadOfAFile(t *testing.T) {
 	archive := pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/a", body: "x", size: maxPluginUnpacked, mode: 0o644})...)
 	if _, err := unpackPlugin("simple-edit", archive); err == nil || !strings.Contains(err.Error(), "more than 256 MiB") {
@@ -209,7 +260,7 @@ func TestTheAnswerListsNoPluginOfItsOwn(t *testing.T) {
 func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
 	srv, tok := installServer(t, true)
 	dir := installPluginFolder(t, srv, "flaky", "command = \"./run.sh\"\n", "exit 1\n")
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "flaky", Enabled: true}}
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "flaky", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("flaky")
 	waitForManaged(t, srv, "flaky", "restarting (1)")
@@ -220,7 +271,7 @@ func TestRemovingARestartingPluginStopsItFirst(t *testing.T) {
 	if got := srv.Peers.State("flaky"); got != "stopped" {
 		t.Errorf("state = %q, want stopped", got)
 	}
-	if p := srv.cfgSnapshot().FindPlugin("flaky"); p == nil || p.Enabled {
+	if p := srv.Conf.Current().FindPlugin("flaky"); p == nil || p.Enabled {
 		t.Errorf("block = %+v, want enabled = false", p)
 	}
 }
@@ -258,19 +309,21 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 	defer stub.Close()
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	for i := range srv.cfg.Auth.Tokens {
-		if srv.cfg.Auth.Tokens[i].Paired == "monedit" {
-			srv.cfg.Auth.Tokens[i].PeerURL = stub.URL
+	for i := range srv.Conf.Current().Auth.Tokens {
+		if srv.Conf.Current().Auth.Tokens[i].Paired == "monedit" {
+			editConfig(srv, func(c *config.Config) { c.Auth.Tokens[i].PeerURL = stub.URL })
 		}
 	}
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
-		Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
+	editConfig(srv, func(c *config.Config) {
+		c.Plugins = []plugins.PluginConfig{{Name: "monedit", PeerToken: "edit-secret", Enabled: true,
+			Buttons: []plugin.Button{{Slot: plugin.SlotDetailActions, Label: "rotate 90", Mode: plugin.ModeRelay, Path: "/rotate"}}}}
+	})
 	mustCode(t, send(srv, "POST", "/api/v1/install/plugins/monedit/remove", tok.monloader, nil), http.StatusNoContent)
 	if srv.PairedWith("monedit") {
 		t.Error("the paired token survived the removal")
 	}
 	mustCode(t, send(srv, "GET", "/api/v1/tags", tok.plugin, nil), http.StatusUnauthorized)
-	if p := srv.cfgSnapshot().FindPlugin("monedit"); p != nil && (p.PeerToken != "" || len(p.Buttons) > 0 || p.Enabled) {
+	if p := srv.Conf.Current().FindPlugin("monedit"); p != nil && (p.PeerToken != "" || len(p.Buttons) > 0 || p.Enabled) {
 		t.Errorf("block = %+v, want no pairing, no buttons, not enabled", p)
 	}
 	if _, ok := pluginRowNamed(srv, "monedit"); ok {
@@ -284,7 +337,7 @@ func TestRemovingAPairedPluginEndsItsPairing(t *testing.T) {
 func TestAPluginWhoseOfferWaitsReadsWaiting(t *testing.T) {
 	srv, tok := installServer(t, true)
 	installPluginFolder(t, srv, "monedit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-	srv.cfg.Plugins = []plugins.PluginConfig{{Name: "monedit", Enabled: true}}
+	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "monedit", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("monedit")
 	waitForManaged(t, srv, "monedit", "running")

@@ -10,13 +10,13 @@ import (
 	"github.com/monbooru/monbooru/internal/core/web"
 )
 
-func seedOrphanedImplied(t *testing.T, srv *Server) (imageID int64, parent, implied string) {
+func seedOrphanedImplied(t *testing.T, srv *Server) (imageID int64, implied string) {
 	t.Helper()
-	parent, implied = "cloud", "sky"
+	implied = "sky"
 	imageID = seedImage(t, srv, "orphan.png", 10, 10)
 
 	svc := srv.TagSvc()
-	parentTag := mustTag(t, svc, parent, srv.Active().GeneralCategoryID)
+	parentTag := mustTag(t, svc, "cloud", srv.Active().GeneralCategoryID)
 	impliedTag := mustTag(t, svc, implied, srv.Active().GeneralCategoryID)
 	mustAddImply(t, svc, parentTag.ID, impliedTag.ID)
 	mustAddTag(t, svc, imageID, parentTag.ID, false, nil)
@@ -26,12 +26,12 @@ func seedOrphanedImplied(t *testing.T, srv *Server) (imageID int64, parent, impl
 	if _, err := svc.RemoveTagFromImage(imageID, parentTag.ID); err != nil {
 		t.Fatal(err)
 	}
-	return imageID, parent, implied
+	return imageID, implied
 }
 
 func TestTagSidebarListsAnOrphanedImpliedRow(t *testing.T) {
 	srv := newTestServer(t)
-	imageID, _, implied := seedOrphanedImplied(t, srv)
+	imageID, implied := seedOrphanedImplied(t, srv)
 
 	for _, mode := range []string{web.TagModeCategory, web.TagModeSource} {
 		sb := sidebarOf(t, srv, imageID, mode, web.ImpliedNested)
@@ -72,7 +72,7 @@ func TestEveryTagRowLinksToItsTagPage(t *testing.T) {
 
 func TestDetailPageRendersAnOrphanedImpliedRow(t *testing.T) {
 	srv := newTestServer(t)
-	imageID, _, implied := seedOrphanedImplied(t, srv)
+	imageID, implied := seedOrphanedImplied(t, srv)
 
 	for _, mode := range []string{web.TagModeCategory, web.TagModeSource} {
 		req := httptest.NewRequest("GET", "/images/"+strconv.FormatInt(imageID, 10), nil)

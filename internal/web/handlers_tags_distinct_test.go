@@ -89,7 +89,7 @@ func TestTagDetail_SameNameBlockMarksAndUnmarks(t *testing.T) {
 	wantIn(t, body, `openDetailAlias('general:yoshida')`)
 	wantNotIn(t, do(srv, "GET", fmt.Sprintf("/tags/%d", lone.ID)).Body.String(), `id="tag-same-name"`)
 
-	w := do(srv, "DELETE", fmt.Sprintf("/tags/%d/distinct/%d", a.ID, c.ID), [2]string{"HX-Request", "true"}, [2]string{"X-CSRF-Token", srv.Sessions.CSRFToken("anon")})
+	w := deleteWithCSRF(t, srv, fmt.Sprintf("/tags/%d/distinct/%d", a.ID, c.ID))
 	mustCode(t, w, http.StatusNoContent)
 	if n, err := srv.TagSvc().DistinctCount(); err != nil || n != 0 {
 		t.Errorf("DistinctCount = %d, %v after the unmark; want 0", n, err)

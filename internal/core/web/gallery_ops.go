@@ -233,6 +233,10 @@ func (s *Library[C]) SettingsGalleryRenamePost(w http.ResponseWriter, r *http.Re
 	w.Header().Set("HX-Refresh", "true")
 }
 
+func refuseConfirmName(w http.ResponseWriter, name string) {
+	shell.WriteInlineFlash(w, "err", "That is not the gallery's name: "+name)
+}
+
 func (s *Library[C]) SettingsGalleryDeletePost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
@@ -240,7 +244,7 @@ func (s *Library[C]) SettingsGalleryDeletePost(w http.ResponseWriter, r *http.Re
 	name := r.PathValue("name")
 	confirm := strings.TrimSpace(r.FormValue("confirm_name"))
 	if confirm != name {
-		shell.WriteInlineFlash(w, "err", "type-to-confirm name does not match")
+		refuseConfirmName(w, name)
 		return
 	}
 	removeFolder := r.FormValue("remove_folder") == "on"

@@ -3,7 +3,6 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -18,9 +17,7 @@ import (
 )
 
 func setConfig(srv *Server, edit func(*config.Config)) {
-	srv.cfgMu.Lock()
-	edit(srv.cfg)
-	srv.cfgMu.Unlock()
+	editConfig(srv, edit)
 	saveConfigFile(srv)
 }
 
@@ -60,11 +57,7 @@ func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
 			}
 		}
 		bar = do(srv, "GET", "/internal/job/status").Body.String()
-		r := httptest.NewRequest("POST", "/api/v1/images/move", strings.NewReader(`{"ids":[1],"folder":"x"}`))
-		r.Header.Set("Authorization", "Bearer quality")
-		w := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(w, r)
-		held = w.Code
+		held = send(srv, "POST", "/api/v1/images/move", "Bearer quality", []byte(`{"ids":[1],"folder":"x"}`)).Code
 		_, _ = srv.Peers.EditTask("quality", task, func(t *plugins.Task) { t.Done = 3 })
 	})
 	seedImage(t, srv, "a.png", 8, 8)
@@ -174,7 +167,7 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 	form := url.Values{"time": {"02:00"}, "mode": {"off"}, "plugin_step": {"quality/night"}, "quality/night": {"on"},
 		"scope_action": {"quality/night"}, "on_quality/night": {"default"}}
 	wantIn(t, postForm(t, srv, "/settings/schedule", form).Body.String(), "Saved.")
-	if got := srv.cfg.Schedule; !slices.Equal(got.Plugins, []string{"away/night", "quality/night"}) || !slices.Equal(got.Galleries["quality/night"], []string{"default"}) {
+	if got := srv.Conf.Current().Schedule; !slices.Equal(got.Plugins, []string{"away/night", "quality/night"}) || !slices.Equal(got.Galleries["quality/night"], []string{"default"}) {
 		t.Errorf("schedule = %+v", got)
 	}
 	again, err := config.File().Load(srv.ConfigPath, "", func(*config.Config) {})
@@ -183,7 +176,7 @@ func TestTheScheduleFormTicksAPluginsStep(t *testing.T) {
 	}
 	form.Del("quality/night")
 	postForm(t, srv, "/settings/schedule", form)
-	if got := srv.cfg.Schedule.Plugins; !slices.Equal(got, []string{"away/night"}) {
+	if got := srv.Conf.Current().Schedule.Plugins; !slices.Equal(got, []string{"away/night"}) {
 		t.Errorf("after an untick = %v", got)
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
 )
@@ -24,8 +23,6 @@ var (
 func scanImplication(withImpliedCols bool) func(*sql.Rows) (Implication, error) {
 	return func(rows *sql.Rows) (Implication, error) {
 		var im Implication
-		var created string
-		var stale int64
 		cols := []any{
 			&im.ParentID, &im.ImpliedID,
 			&im.ParentName, &im.ParentCategoryName, &im.ParentCategoryColor,
@@ -33,12 +30,10 @@ func scanImplication(withImpliedCols bool) func(*sql.Rows) (Implication, error) 
 		if withImpliedCols {
 			cols = append(cols, &im.ImpliedName, &im.ImpliedCategoryName, &im.ImpliedCategoryColor)
 		}
-		cols = append(cols, &created, &im.Origin, &stale)
+		cols = append(cols, &im.Origin, &im.Stale)
 		if err := rows.Scan(cols...); err != nil {
 			return im, err
 		}
-		im.CreatedAt, _ = time.Parse(time.RFC3339, created)
-		im.Stale = stale == 1
 		return im, nil
 	}
 }
@@ -48,7 +43,7 @@ func (s *Service) ListImplications(parentID int64) ([]Implication, error) {
 		`SELECT ti.parent_tag_id, ti.implied_tag_id,
 		        p.name, pc.name, pc.color,
 		        i.name, ic.name, ic.color,
-		        ti.created_at, ti.origin, ti.stale
+		        ti.origin, ti.stale
 		 FROM tag_implications ti
 		 JOIN tags p ON p.id = ti.parent_tag_id
 		 JOIN tag_categories pc ON pc.id = p.category_id
@@ -74,7 +69,7 @@ func (s *Service) ImpliedBy(tagID int64) ([]Implication, error) {
 	return db.QueryAll(s.db.Read, scanImplication(false),
 		`SELECT ti.parent_tag_id, ti.implied_tag_id,
 		        p.name, pc.name, pc.color,
-		        ti.created_at, ti.origin, ti.stale
+		        ti.origin, ti.stale
 		 FROM tag_implications ti
 		 JOIN tags p ON p.id = ti.parent_tag_id
 		 JOIN tag_categories pc ON pc.id = p.category_id
@@ -320,7 +315,7 @@ func impliedByParentOnImage(tx *sql.Tx, imageID, tagID int64) (bool, error) {
 		return false, nil
 	}
 	rows, err := db.QueryAll(tx, func(rows *sql.Rows) (ImageTag, error) {
-		t := ImageTag{ImageID: imageID}
+		var t ImageTag
 		err := rows.Scan(&t.TagID, &t.IsImplied)
 		return t, err
 	}, `SELECT tag_id, is_implied FROM image_tags WHERE image_id = ?`, imageID)

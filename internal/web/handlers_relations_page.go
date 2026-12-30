@@ -16,15 +16,11 @@ import (
 )
 
 func (s *Server) findPairsDistance() int {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Relations.DefaultDistance
+	return s.Conf.Current().Relations.DefaultDistance
 }
 
 func (s *Server) tagPairsEnabled() bool {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return s.cfg.Relations.TagPairs
+	return s.Conf.Current().Relations.TagPairs
 }
 
 // The on-ingest probe has no switch: a save always turns it on.

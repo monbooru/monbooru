@@ -143,17 +143,15 @@ func WalkLeaves(expr Expr, visit func(Expr) bool) bool {
 }
 
 // A nil expr reaches pred as a leaf, and every pred here answers false
-// for it: allLeaves(nil) is false, not vacuously true.
+// for it: WalkLeaves(nil) is false, not vacuously true.
 func anyLeaf(expr Expr, pred func(Expr) bool) bool {
 	return !WalkLeaves(expr, func(e Expr) bool { return !pred(e) })
 }
 
-func allLeaves(expr Expr, pred func(Expr) bool) bool { return WalkLeaves(expr, pred) }
-
 // Pinning the sort index pays when every leaf is a cheap per-row test; a leaf
 // with a selective index of its own would lose its seek to a full walk.
 func isPureTagExpr(expr Expr) bool {
-	return allLeaves(expr, func(e Expr) bool {
+	return WalkLeaves(expr, func(e Expr) bool {
 		switch v := e.(type) {
 		case TagExpr:
 			return true
@@ -649,6 +647,35 @@ func (b *WhereBuilder) ImageIDExists(fromBody, alias, where string, negate bool)
 	return fmt.Sprintf("%s (SELECT 1 FROM %s WHERE %s.image_id = i.id AND %s)", op, fromBody, alias, where)
 }
 
+// Up to this many images, listing a set costs a batch less than probing
+// its table for each row.
+const perRowSetMax = 1000
+
+// ImageIDIn tests an image against the rows of table where and args pick.
+// SQLite reads such a set once per statement, so per row, where each batch
+// is a statement, a small set is listed and a larger one probed.
+func (b *WhereBuilder) ImageIDIn(table, where string, negate bool, args ...any) string {
+	op := "IN"
+	if negate {
+		op = "NOT IN"
+	}
+	set := "SELECT image_id FROM " + table
+	if where != "" {
+		set += " WHERE " + where
+	}
+	if b.perRow {
+		ids, err := db.QueryIDs(b.Db.Read, set+" LIMIT ?", append(slices.Clone(args), perRowSetMax+1)...)
+		if err == nil && len(ids) <= perRowSetMax {
+			return "i.id " + op + " (" + InlineIDs(ids) + ")"
+		}
+	}
+	b.Args = append(b.Args, args...)
+	if b.perRow {
+		return b.ImageIDExists(table, table, where, negate)
+	}
+	return "i.id " + op + " (" + set + ")"
+}
+
 func (b *WhereBuilder) imageTagsPredicate(where string, negate bool) string {
 	return b.ImageIDExists("image_tags it", "it", where, negate)
 }
@@ -670,7 +697,7 @@ func buildWhereDBDriverFull(expr Expr, src Source, legs []AndDriverLeg) (string,
 
 // BuildWherePerRow is for a caller testing a bounded set of rows: a
 // predicate that would materialise a set over the whole library first
-// tests each row on its own instead.
+// tests each row on its own instead, or against a short list.
 func BuildWherePerRow(expr Expr, src Source) (string, []any) {
 	b := newWhereBuilder(src)
 	b.perRow = true
@@ -683,6 +710,8 @@ func newWhereBuilder(src Source) *WhereBuilder {
 }
 
 func (b *WhereBuilder) build(expr Expr) (string, []any, bool, bool) {
+	// The flag drops the default is_missing = 0, which would empty -missing:false.
+	b.hasMissingFilter = containsMissingFilter(expr)
 	expr = b.peelCeilingForColumnRewrite(expr)
 	if expr != nil {
 		part := b.buildExpr(expr)
@@ -834,7 +863,7 @@ var filterKeys = map[string]FilterKey{
 	"inbox":   {Build: boolCol("i.is_inbox"), Count: fastCountInbox, PerRow: true},
 	"cat":     {Build: (*WhereBuilder).buildCatFilter, Count: fastCountCat, PerRow: true},
 	"date":    {Build: func(b *WhereBuilder, e FilterExpr) string { return b.BuildDateFilter(e.Val) }, PerRow: true},
-	"missing": {Build: (*WhereBuilder).buildMissingFilter},
+	"missing": {Build: boolCol("i.is_missing")},
 	// Common lists like type:image cover most rows, and the per-row
 	// file_type test is cheap.
 	"type":       {Build: (*WhereBuilder).buildTypeFilter, Broad: notNegated},
@@ -864,22 +893,20 @@ var filterKeys = map[string]FilterKey{
 	"folderonly": {Build: nocaseEq("i.folder_path", "i.folder_path = ''")},
 	"rating":     {Build: (*WhereBuilder).buildRatingFilter, Count: FastCountRating, PerRow: true},
 	"data":       {Build: (*WhereBuilder).buildDataFilter},
+	// With a value that is no sort, a tag of a category named sort.
+	sortKey: {Build: (*WhereBuilder).buildDefaultFilter},
 }
 
 var keysWired bool
 
-// A Key is an app's own filter key: its line in the system: cheat sheet
-// and how it filters.
 type Key struct {
 	keys.Key
 	FilterKey
 }
 
-// Wire adds the app's own keys, gives the core's keys the app's words and
-// sets the cheat sheet's order, once and after the file types and the
-// rating levels: type:, mime: and rating: offer the registered ones unless
-// the words name them. A key without a builder, one taken, or tables that
-// disagree are refused. library.Wire calls it.
+// Wire adds the app's own keys and words and sets the cheat sheet's order,
+// once, after the file types and the rating levels: type:, mime: and
+// rating: offer those unless the words name their values.
 func Wire(words []keys.Key, order []string, own ...Key) {
 	if keysWired {
 		panic("search: wired twice")
@@ -903,10 +930,9 @@ func Wire(words []keys.Key, order []string, own ...Key) {
 	keysWired = true
 }
 
-// derivedWords has type: offer the registered kinds and mime: the
-// registered types, in registry order, and rating: the rating levels,
-// where words leave their values out; mime: reads a value past the major
-// type of a MIME type spelled with the type's name.
+// derivedWords fills the values words leave out of type:, mime: and rating:
+// from what the app registered; a MIME type spelled with its type's name
+// gives its major type as a prefix mime: reads past.
 func derivedWords(words []keys.Key) ([]keys.Key, []string) {
 	var kinds, names, prefixes []string
 	for _, ft := range item.RegisteredFileTypes() {
@@ -1098,12 +1124,6 @@ func zeroHolds(op, raw string) bool {
 	return n == 0
 }
 
-// The flag drops the default is_missing = 0, which would empty -missing:false.
-func (b *WhereBuilder) buildMissingFilter(e FilterExpr) string {
-	b.hasMissingFilter = true
-	return boolColumnFilter("i.is_missing", e.Val)
-}
-
 func (b *WhereBuilder) buildTypeFilter(e FilterExpr) string {
 	buckets := map[string][]string{}
 	for _, ft := range item.RegisteredFileTypes() {
@@ -1135,8 +1155,7 @@ func (b *WhereBuilder) buildCollectionFilter(e FilterExpr) string {
 	if strings.ToLower(e.Val) == "any" {
 		return "i.series != ''"
 	}
-	b.Args = append(b.Args, e.Val)
-	return "i.id IN (SELECT image_id FROM image_collections WHERE name = ?)"
+	return b.ImageIDIn("image_collections", "name = ?", false, e.Val)
 }
 
 // Alias paths count too: a duplicate found under another name still
@@ -1346,8 +1365,9 @@ func (b *WhereBuilder) buildRatingFilter(e FilterExpr) string {
 	if !ok {
 		return "1=0"
 	}
-	// An unused level: its EXISTS would scan every visible row to find nothing.
-	if b.RatingUsage[val] == 0 {
+	// An unused level: its EXISTS would scan every visible row to find
+	// nothing. Usage counts leave the missing rows out.
+	if b.RatingUsage[val] == 0 && !b.hasMissingFilter {
 		return "1=0"
 	}
 	b.Args = append(b.Args, selfID)
@@ -1393,6 +1413,49 @@ func (b *WhereBuilder) buildDefaultFilter(e FilterExpr) string {
 	}
 	b.Args = append(b.Args, tags.NormalizeTagName(e.Key+":"+e.Val))
 	return b.imageTagsPredicate(`it.tag_id IN (SELECT COALESCE(canonical_tag_id, id) FROM tags WHERE name = ?)`, false)
+}
+
+// UnknownWords names the words of expr no tag or alias answers, and apart
+// those whose key is no filter and no category either. A negated word is left
+// out: it empties no result.
+func UnknownWords(src Source, expr Expr) (names, keyed []string) {
+	add := func(words []string, word string, ids []int64, ok bool) []string {
+		if !ok || len(ids) > 0 || slices.Contains(words, word) {
+			return words
+		}
+		return append(words, word)
+	}
+	b := newWhereBuilder(src)
+	var walk func(Expr)
+	walk = func(expr Expr) {
+		switch e := expr.(type) {
+		case AndExpr:
+			walk(e.Left)
+			walk(e.Right)
+		case OrExpr:
+			walk(e.Left)
+			walk(e.Right)
+		case TagExpr:
+			if e.Tag != "" && e.Wildcard == "" {
+				ids, _, ok := resolveDriverCanonicals(src.DB, e)
+				names = add(names, e.Tag, ids, ok)
+			}
+		case FilterExpr:
+			if _, known := registeredKeys()[e.Key]; known || e.Val == "" {
+				return
+			}
+			word := e.Key + ":" + e.Val
+			if b.categoryExists(e.Key) {
+				ids, ok := b.resolveCategoryTagByName(e.Key, tags.NormalizeTagName(e.Val))
+				names = add(names, word, ids, ok)
+				return
+			}
+			ids, _, ok := resolveDriverCanonicals(src.DB, TagExpr{Tag: tags.NormalizeTagName(word)})
+			keyed = add(keyed, word, ids, ok)
+		}
+	}
+	walk(expr)
+	return names, keyed
 }
 
 var dateFilterRe = regexp.MustCompile(`^\d{4}(-\d{2}(-\d{2}(T\d{2}(:\d{2}(:\d{2})?)?)?)?)?$`)

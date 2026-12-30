@@ -175,6 +175,10 @@ func TestExtractPage_RefusesAPageThatInflatesPastTheArchive(t *testing.T) {
 	if _, err := os.Stat(bomb); !os.IsNotExist(err) {
 		t.Errorf("the refused page left a file: %v", err)
 	}
+	if rc, err := m.pageReader(0); err == nil {
+		_ = rc.Close()
+		t.Error("the page was opened for its thumbnail, its size or its orientation")
+	}
 	if err := m.extractPage(1, filepath.Join(cacheDir, "page_0002.png")); err != nil {
 		t.Errorf("a real page beside it was refused: %v", err)
 	}

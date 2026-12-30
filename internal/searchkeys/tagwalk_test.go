@@ -3,6 +3,8 @@ package searchkeys
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monbooru/monbooru/internal/core/db"
@@ -85,6 +87,70 @@ func TestExecuteAdjacent_TheTagWalkStepsAsTheSortIndexDoes(t *testing.T) {
 		for _, order := range []string{"desc", "asc"} {
 			q := search.Query{Expr: expr, Sort: "newest", Order: order}
 			assertAdjacencyChain(t, database, q, sqlOrderIDs(t, database, q))
+		}
+	}
+}
+
+var walkSetFilters = []string{
+	"prompt:walk", "prompt:nosuch", "model:ckpt", "sampler:euler",
+	"source:danbooru", "source:none", "source:any", "-source:danbooru",
+	"sourceurl:walk.example/user_a", "sourceurl:*user_a*",
+	`collection:"walk set"`, "data:walk.score", "data:walk.score:>4", "data:walk.score:4", "data:walk.verdict:blurry",
+	"( prompt:walk OR source:danbooru )",
+}
+
+func seedWalkSets(t *testing.T, database *db.DB) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO sd_metadata (image_id, prompt, model, sampler) SELECT id, 'a Walk', 'ckpt', 'Euler a' FROM images WHERE id % 5 < 2`,
+		`INSERT INTO comfyui_metadata (image_id, prompt, model_checkpoint, sampler) SELECT id, 'walk', 'other', 'euler' FROM images WHERE id % 7 = 0`,
+		`INSERT INTO image_sources (image_id, site, post_id, url) SELECT id, 'Danbooru', id, 'https://walk.example/user_a/' || id FROM images WHERE id % 3 = 0`,
+		`INSERT INTO image_sources (image_id, site, post_id, url) SELECT id, 'pixiv', id, 'https://other.example/' || id FROM images WHERE id % 4 = 0`,
+		`INSERT INTO image_collections (image_id, name) SELECT id, 'Walk set' FROM images WHERE id % 3 = 1`,
+		`INSERT INTO image_plugin_data (image_id, plugin, key, num) SELECT id, 'walk', 'score', id % 9 FROM images WHERE id % 2 = 0`,
+		`INSERT INTO image_plugin_data (image_id, plugin, key, text) SELECT id, 'walk', 'verdict', 'Blurry' FROM images WHERE id % 5 = 0`,
+	} {
+		mustExec(t, database.Write, q)
+	}
+}
+
+func TestTheTagWalkFiltersAsTheSortIndexDoes(t *testing.T) {
+	for name, untagged := range map[string]int{"small sets": 0, "large sets": 12000} {
+		t.Run(name, func(t *testing.T) {
+			database, _ := setupSearchDB(t)
+			seedWalkFixture(t, database)
+			seedVisibleRows(t, database, untagged)
+			seedWalkSets(t, database)
+			assertWalkFilters(t, database)
+		})
+	}
+}
+
+func assertWalkFilters(t *testing.T, database *db.DB) {
+	t.Helper()
+	for _, filter := range walkSetFilters {
+		for _, tag := range []string{"walk_a", "( walk_b OR walk_c )"} {
+			for _, order := range []string{"desc", "asc"} {
+				q := search.Query{Expr: search.Parse(tag + " " + filter), Sort: "newest", Order: order, Page: 1, Limit: 5, SkipCount: true}
+				want := sqlOrderIDs(t, database, q)
+				if got := pageIDs(mustExecute(t, database, q)); !slices.Equal(got, want[:min(5, len(want))]) {
+					t.Errorf("%s %s = %v, want the start of %v", q.Expr, order, got, want)
+				}
+				assertAdjacencyChain(t, database, q, want)
+			}
+		}
+	}
+}
+
+func TestBuildWherePerRow_ReadsNoWholeSet(t *testing.T) {
+	database, _ := setupSearchDB(t)
+	seedVisibleRows(t, database, 12000)
+	seedWalkSets(t, database)
+	for _, filter := range walkSetFilters {
+		where, args := search.BuildWherePerRow(search.Parse(filter), testSource(database))
+		plan := strings.Join(explainPlan(t, database, "SELECT i.id FROM images i WHERE i.id IN (1, 2) AND "+where, args), "\n")
+		if strings.Contains(plan, "LIST SUBQUERY") || strings.Contains(plan, "SCAN") {
+			t.Errorf("%s reads a set for each batch:\n%s", filter, plan)
 		}
 	}
 }

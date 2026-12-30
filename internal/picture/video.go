@@ -47,15 +47,20 @@ func resolveTool(name string) string {
 // could otherwise wedge an ingest until killed by hand.
 const ffmpegTimeout = 60 * time.Second
 
-func runFFmpeg(combinedOutput bool, name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), ffmpegTimeout)
+func runFFmpeg(ctx context.Context, combinedOutput bool, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, ffmpegTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
 	desktop.HideConsole(cmd)
+	run := cmd.Output
 	if combinedOutput {
-		return cmd.CombinedOutput()
+		run = cmd.CombinedOutput
 	}
-	return cmd.Output()
+	out, err := run()
+	if err != nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	return out, err
 }
 
 func FFmpegAvailable() bool {
@@ -71,7 +76,7 @@ func ffprobeAvailable() bool {
 
 // args must end with "--" and the temp path, so a name starting with "-"
 // stays an output.
-func runFFmpegToFile(dstPath, tmpPattern, label string, args func(tmp string) []string) error {
+func runFFmpegToFile(ctx context.Context, dstPath, tmpPattern, label string, args func(tmp string) []string) error {
 	if !FFmpegAvailable() {
 		return fmt.Errorf("ffmpeg not available")
 	}
@@ -82,7 +87,7 @@ func runFFmpegToFile(dstPath, tmpPattern, label string, args func(tmp string) []
 	_ = tmp.Close()
 	tmpName := tmp.Name()
 	defer func() { _ = os.Remove(tmpName) }()
-	if out, err := runFFmpeg(true, ffmpegPath, args(tmpName)...); err != nil {
+	if out, err := runFFmpeg(ctx, true, ffmpegPath, args(tmpName)...); err != nil {
 		return fmt.Errorf("ffmpeg %s: %w\n%s", label, err, string(out))
 	}
 	if wroteNothing(tmpName) {
@@ -102,7 +107,7 @@ func wroteNothing(path string) bool {
 // refuses, as some CDN resizers emit.
 func NormalizeImage(srcPath string) error {
 	// -update 1: one still image, not a numbered sequence.
-	return runFFmpegToFile(srcPath, ".normalize.*.jpg", "normalize", func(tmp string) []string {
+	return runFFmpegToFile(context.Background(), srcPath, ".normalize.*.jpg", "normalize", func(tmp string) []string {
 		return []string{
 			"-y",
 			"-i", srcPath,
@@ -121,31 +126,39 @@ func fitWithin(maxDim int) string {
 
 // ffmpeg picks the encoder from the extension, so the temp file takes
 // dstPath's.
-func renderStill(srcPath, dstPath string, maxDim int) error {
-	return runFFmpegToFile(dstPath, ".still.*"+filepath.Ext(dstPath), "still", func(tmp string) []string {
-		// The first decode error ends the run: on a truncated JPEG XL, ffmpeg's
-		// libjxl decoder repeats its error forever instead of stopping.
-		args := []string{"-y", "-xerror", "-i", srcPath, "-update", "1", "-frames:v", "1"}
-		if maxDim > 0 {
-			args = append(args, "-vf", fitWithin(maxDim))
-		}
-		if filepath.Ext(dstPath) == ".webp" {
-			return append(args, "-c:v", "libwebp", "-lossless", "1", "--", tmp)
-		}
-		return append(args, "-alphablend", "uniform_color", "-q:v", "2", "--", tmp)
-	})
+func renderStill(ctx context.Context, srcPath, dstPath string, maxDim int) error {
+	render := func(output ...string) error {
+		return runFFmpegToFile(ctx, dstPath, ".still.*"+filepath.Ext(dstPath), "still", func(tmp string) []string {
+			// The first decode error ends the run: on a truncated JPEG XL, ffmpeg's
+			// libjxl decoder repeats its error forever instead of stopping.
+			args := []string{"-y", "-xerror", "-i", srcPath, "-update", "1", "-frames:v", "1"}
+			if maxDim > 0 {
+				args = append(args, "-vf", fitWithin(maxDim))
+			}
+			return append(append(args, output...), "--", tmp)
+		})
+	}
+	if filepath.Ext(dstPath) == ".webp" {
+		return render("-c:v", "libwebp", "-lossless", "1")
+	}
+	if readJXLHeader(srcPath).premultiplied {
+		// Its colours are already as over black. Blended again they darken on
+		// ffmpeg 8.0 and older, and later ones fail or never return.
+		return render("-q:v", "2")
+	}
+	return render("-alphablend", "uniform_color", "-q:v", "2")
 }
 
 // RenderStillFrame renders an AVIF or JPEG XL to a lossless WebP in dir
 // for a Go decode, which keeps a JPEG XL's alpha (the shipped ffmpeg has
 // no PNG encoder); the caller removes it.
-func RenderStillFrame(srcPath, dir string, maxDim int) (string, error) {
+func RenderStillFrame(ctx context.Context, srcPath, dir string, maxDim int) (string, error) {
 	tmp, err := os.CreateTemp(dir, ".still-frame.*.webp")
 	if err != nil {
 		return "", fmt.Errorf("creating temp frame file: %w", err)
 	}
 	_ = tmp.Close()
-	if err := renderStill(srcPath, tmp.Name(), maxDim); err != nil {
+	if err := renderStill(ctx, srcPath, tmp.Name(), maxDim); err != nil {
 		_ = os.Remove(tmp.Name())
 		return "", err
 	}
@@ -153,7 +166,7 @@ func RenderStillFrame(srcPath, dir string, maxDim int) (string, error) {
 }
 
 func tenPercentOffset(srcPath string) string {
-	return strconv.FormatFloat(probeVideo(srcPath).duration*0.10, 'f', 3, 64)
+	return strconv.FormatFloat(probeVideo(context.Background(), srcPath).duration*0.10, 'f', 3, 64)
 }
 
 // The video track can end before 10% of the container's length, so a
@@ -168,7 +181,7 @@ func fromTenPercent(offset string, render func(offset string) error) error {
 
 func generateVideoThumb(srcPath, dstPath, tenPercent string) error {
 	return fromTenPercent(tenPercent, func(offset string) error {
-		return runFFmpegToFile(dstPath, ".vthumb.*.jpg", "thumbnail", func(tmp string) []string {
+		return runFFmpegToFile(context.Background(), dstPath, ".vthumb.*.jpg", "thumbnail", func(tmp string) []string {
 			return []string{
 				"-y",
 				"-ss", offset,
@@ -186,7 +199,7 @@ func generateVideoThumb(srcPath, dstPath, tenPercent string) error {
 
 func generateVideoHover(srcPath, dstPath, tenPercent string) error {
 	return fromTenPercent(tenPercent, func(offset string) error {
-		return runFFmpegToFile(dstPath, ".vhover.*.webp", "hover", func(tmp string) []string {
+		return runFFmpegToFile(context.Background(), dstPath, ".vhover.*.webp", "hover", func(tmp string) []string {
 			return []string{
 				"-y",
 				"-ss", offset,
@@ -203,7 +216,7 @@ func generateVideoHover(srcPath, dstPath, tenPercent string) error {
 }
 
 func generateGIFHover(srcPath, dstPath string) error {
-	return runFFmpegToFile(dstPath, ".ghover.*.webp", "gif hover", func(tmp string) []string {
+	return runFFmpegToFile(context.Background(), dstPath, ".ghover.*.webp", "gif hover", func(tmp string) []string {
 		return []string{
 			"-y",
 			"-t", "4",
@@ -218,11 +231,11 @@ func generateGIFHover(srcPath, dstPath string) error {
 
 // ExtractVideoFrames takes offsets as fractions of the duration and skips
 // a frame that fails, so a short result is a partial success.
-func ExtractVideoFrames(srcPath, tmpDir string, positions []float64) ([]string, error) {
+func ExtractVideoFrames(ctx context.Context, srcPath, tmpDir string, positions []float64) ([]string, error) {
 	if !FFmpegAvailable() {
 		return nil, fmt.Errorf("ffmpeg not available")
 	}
-	duration := probeVideo(srcPath).duration
+	duration := probeVideo(ctx, srcPath).duration
 	var out []string
 	for i, pos := range positions {
 		offset := duration * min(max(pos, 0), 1)
@@ -241,7 +254,7 @@ func ExtractVideoFrames(srcPath, tmpDir string, positions []float64) ([]string, 
 			"--",
 			tmp.Name(),
 		}
-		if _, err := runFFmpeg(true, ffmpegPath, args...); err != nil || wroteNothing(tmp.Name()) {
+		if _, err := runFFmpeg(ctx, true, ffmpegPath, args...); err != nil || wroteNothing(tmp.Name()) {
 			_ = os.Remove(tmp.Name())
 			continue
 		}
@@ -251,12 +264,12 @@ func ExtractVideoFrames(srcPath, tmpDir string, positions []float64) ([]string, 
 }
 
 func ProbeDurationSeconds(srcPath string) (float64, bool) {
-	p := probeVideo(srcPath)
+	p := probeVideo(context.Background(), srcPath)
 	return p.duration, p.duration > 0
 }
 
 func ProbeVideoDimensions(srcPath string) (int, int, bool) {
-	p := probeVideo(srcPath)
+	p := probeVideo(context.Background(), srcPath)
 	return p.width, p.height, p.width > 0
 }
 
@@ -268,12 +281,12 @@ type videoProbe struct {
 
 // The size is the display size: the thumbnail and the player apply a
 // phone video's rotation, so a quarter turn swaps the coded width and height.
-func probeVideo(srcPath string) videoProbe {
+func probeVideo(ctx context.Context, srcPath string) videoProbe {
 	var p videoProbe
 	if !ffprobeAvailable() {
 		return p
 	}
-	out, err := runFFmpeg(false, ffprobePath,
+	out, err := runFFmpeg(ctx, false, ffprobePath,
 		"-v", "quiet",
 		"-select_streams", "v:0",
 		"-show_entries", "format=duration:format_tags=prompt,workflow:stream=width,height:stream_side_data=rotation:stream_tags=rotate",
@@ -336,7 +349,7 @@ func probeVideoHasAudio(srcPath string) bool {
 	if !ffprobeAvailable() {
 		return false
 	}
-	out, err := runFFmpeg(false, ffprobePath,
+	out, err := runFFmpeg(context.Background(), false, ffprobePath,
 		"-v", "quiet",
 		"-select_streams", "a:0",
 		"-show_entries", "stream=codec_type",

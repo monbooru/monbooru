@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/db"
 	"github.com/monbooru/monbooru/internal/phash"
 	"github.com/monbooru/monbooru/internal/searchkeys"
@@ -160,7 +161,7 @@ func TestUploadPost_IngestsIntoSubfolder(t *testing.T) {
 
 func TestUploadPost_DefaultUploadFolderWhenBlank(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfg.Gallery.DefaultUploadFolder = "incoming"
+	editConfig(srv, func(c *config.Config) { c.Gallery.DefaultUploadFolder = "incoming" })
 
 	w := uploadFiles(t, srv, map[string][]byte{
 		"a.png": makePNGBytes(t, 12, 12, 10, 20, 30),
@@ -368,9 +369,7 @@ func TestUploadPost_ManyFailuresStayOnOneReasonLine(t *testing.T) {
 
 func TestUploadPost_NamesTheFileItSkippedForSize(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Gallery.MaxFileSizeMB = 1
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Gallery.MaxFileSizeMB = 1 })
 
 	w := uploadFiles(t, srv, map[string][]byte{
 		"ok.png":  makePNGBytes(t, 16, 16, 10, 20, 30),
@@ -398,9 +397,7 @@ func TestUpload_RefusesANameOnTheIgnoreList(t *testing.T) {
 
 func TestUploadPost_EnforcesMaxFileSize(t *testing.T) {
 	srv := newTestServer(t)
-	srv.cfgMu.Lock()
-	srv.cfg.Gallery.MaxFileSizeMB = 1
-	srv.cfgMu.Unlock()
+	editConfig(srv, func(c *config.Config) { c.Gallery.MaxFileSizeMB = 1 })
 
 	w := uploadFiles(t, srv, map[string][]byte{
 		"big.png": bytes.Repeat([]byte{7}, 2<<20),

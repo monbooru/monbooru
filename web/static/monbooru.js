@@ -7,15 +7,11 @@ function cycleRatingCeiling(delta) {
   var siblings = active.parentNode.parentNode.querySelectorAll('.footer-rating-active, .footer-rating-link');
   var ordered = Array.prototype.slice.call(siblings);
   var idx = ordered.indexOf(active);
-  if (idx < 0) return false;
   var next = idx + delta;
   if (next < 0 || next >= ordered.length) return false;
   var target = ordered[next];
-  if (target.tagName === 'BUTTON') {
-    var f = target.closest('form');
-    if (f) { f.requestSubmit ? f.requestSubmit() : f.submit(); return true; }
-  }
-  return false;
+  target.closest('form').requestSubmit();
+  return true;
 }
 
 function handlePagesGridKey(e) {
@@ -44,6 +40,37 @@ function handlePagesGridKey(e) {
   return false;
 }
 
+// The grid's mark, for a picture the browser cannot draw.
+function noPreview() {
+  var mark = document.createElement('div');
+  mark.className = 'no-preview';
+  mark.textContent = 'preview unavailable';
+  return mark;
+}
+
+// A damaged file can load and draw nothing, an empty box of one colour. So is
+// a plain picture, which has a thumbnail: ask only where there is none.
+function drawsNothing(img) {
+  var canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  canvas.width = canvas.height = 8;
+  ctx.drawImage(img, 0, 0, 8, 8);
+  return ctx.getImageData(0, 0, 8, 8).data.every(function (v, i, all) { return v === all[i % 4]; });
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  var img = document.querySelector('.detail-img');
+  if (!img) return;
+  function check() {
+    if (!img.complete || img.hidden) return;
+    if (img.naturalWidth && !(img.dataset.noPreview && drawsNothing(img))) return;
+    img.hidden = true;
+    img.after(noPreview());
+  }
+  img.addEventListener('load', check);
+  img.addEventListener('error', check);
+  check();
+});
+
 function pinchOf(points) {
   var p = Object.values(points);
   return {
@@ -64,7 +91,6 @@ function zoomer(stage, opts) {
   var pressed = false, panning = false, px0 = 0, py0 = 0, tx0 = 0, ty0 = 0;
   // Past 4px (16 squared) a press is a pan, and its release is not a click.
   var pressMoved = false;
-  // Fingers on the stage by pointer id, and the last spread of a pinch.
   var points = {}, pinch = null;
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
@@ -143,8 +169,11 @@ function zoomer(stage, opts) {
     delete points[e.pointerId];
     if (pinch) {
       pinch = null;
+      // Two fingers never keep their distance exactly.
+      var fits = Math.abs(scale - 1) < 0.05;
+      if (fits) reset();
       var rest = Object.values(points);
-      if (rest.length === 1) { startPan(rest[0].x, rest[0].y); pressed = true; pressMoved = true; }
+      if (rest.length === 1) { if (!fits) startPan(rest[0].x, rest[0].y); pressed = true; pressMoved = true; }
       else { panning = false; stage.classList.remove('grabbing'); }
       return;
     }
@@ -328,7 +357,6 @@ var viewer = (function () {
     return { id: id, video: video, silent: silent.has(id), src: '/images/' + id + (video ? '/file' : '/view') };
   }
   function setMessage(text) { message.textContent = text; }
-  // Shows text for a moment, then puts the item's own message back.
   function say(text) {
     var was = message.textContent;
     setMessage(text);
@@ -356,15 +384,28 @@ var viewer = (function () {
         media.onload = media.onloadeddata = media.onerror = null;
         if (err) reject(new Error(err)); else resolve(media);
       }
-      media.onerror = function () { finish('Could not load #' + item.id + '.'); };
+      function mark() {
+        if (settled || media.parentNode !== slot) return;
+        media = noPreview();
+        slot.replaceChildren(media);
+        finish();
+      }
+      function failed() { finish('Could not load #' + item.id + '.'); }
+      function drawn() { thumbed.then(function (has) { if (!has && drawsNothing(media)) mark(); else finish(); }); }
+      media.onerror = failed;
       if (item.video) {
         media.preload = 'auto';
         media.muted = true;
         media.playsInline = true;
         media.onloadeddata = function () { finish(); };
       } else {
+        var thumbed = fetch('/thumbnails/' + activeGallery() + '/' + item.id + '.jpg', { method: 'HEAD' }).then(function (r) { return r.status === 200; }, function () { return true; });
         media.alt = '';
-        media.onload = function () { media.decode().then(function () { finish(); }, function () { finish(); }); };
+        media.onload = function () { media.decode().then(drawn, drawn); };
+        // A file that is there and does not load is one the browser cannot draw.
+        media.onerror = function () {
+          fetch(item.src, { method: 'HEAD' }).then(function (r) { if (r.ok) mark(); else failed(); }, failed);
+        };
       }
       slot.appendChild(media);
       media.src = item.src;
@@ -1029,8 +1070,7 @@ function handleReaderKey(e) {
   if (document.querySelector('dialog[open]')) return false;
   var page = parseInt(reader.dataset.page, 10) || 1;
   var total = parseInt(reader.dataset.total, 10) || 1;
-  var imgID = reader.dataset.imageId;
-  var detail = reader.dataset.detailUrl || ('/images/' + imgID);
+  var detail = reader.dataset.detailUrl;
   function go(p) {
     if (p < 1) p = 1; if (p > total) p = total;
     if (p === page) return;
@@ -1121,14 +1161,19 @@ function ptrContribRefresh(form) {
       if (n > 0 && was && input) input.focus();
     }
   });
-  var adds = counts[0] || 0, pets = counts[1] || 0;
+  var pull = form.dataset.verb === 'pull';
+  var adds = pull ? counts.reduce(function(a, b) { return a + b; }, 0) : counts[0] || 0;
+  var pets = pull ? 0 : counts[1] || 0;
   var noun = form.dataset.noun, parts = [];
   if (adds) parts.push(form.dataset.verb + ' ' + adds + ' ' + noun + (adds > 1 ? 's' : ''));
   if (pets) parts.push('petition the removal of ' + pets + ' ' + noun + (pets > 1 ? 's' : ''));
   var summary = form.querySelector('#ptr-contrib-summary');
   if (summary) summary.textContent = parts.length ? 'asks to ' + parts.join(' and ') + '.' : 'nothing selected yet.';
-  var send = form.querySelector('#ptr-contrib-send');
-  if (send) send.disabled = (adds + pets) === 0;
+  var send = form.querySelector('#ptr-contrib-send, #ptr-lookup-pull');
+  if (!send) return;
+  var none = form.dataset.none || '';
+  send.disabled = (adds + pets) === 0 && !none;
+  if (pull && send.id === 'ptr-contrib-send') send.textContent = parts[0] || none || 'pull ' + noun + 's';
 }
 
 document.body.addEventListener('change', function(e) {
@@ -1406,6 +1451,42 @@ keyHooks.keys.push(function(e) {
   }
   return false;
 });
+
+// Against fingerprinting, some browsers hand a page noise for what it drew,
+// and the copy would be made of that.
+function canvasReadsTrue() {
+  var ctx = document.createElement('canvas').getContext('2d');
+  ctx.fillStyle = 'rgb(40, 160, 240)';
+  ctx.fillRect(0, 0, 8, 8);
+  var want = [40, 160, 240, 255];
+  return ctx.getImageData(0, 0, 8, 8).data.every(function(v, i) { return Math.abs(v - want[i % 4]) <= 8; });
+}
+
+// The write starts inside the click and takes the PNG as a promise: a large
+// image encodes for seconds, past what a browser allows after a click.
+function copyImage(btn) {
+  if (!canvasReadsTrue()) {
+    showActionFlash("Could not copy the image: this browser's fingerprinting protection blocks it.", 'err');
+    return;
+  }
+  var img = document.querySelector('.detail-img');
+  btn.disabled = true;
+  var png = img.decode().then(function() {
+    if (img.dataset.fallback) throw new Error('the page shows the thumbnail');
+    var canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext('2d').drawImage(img, 0, 0);
+    return new Promise(function(resolve, reject) {
+      canvas.toBlob(function(blob) { blob ? resolve(blob) : reject(new Error('no PNG')); });
+    });
+  });
+  navigator.clipboard.write([new ClipboardItem({'image/png': png})]).then(function() {
+    showActionFlash('Image copied, ' + img.naturalWidth + ' × ' + img.naturalHeight + '.', 'ok');
+  }, function() {
+    showActionFlash('Could not copy the image.', 'err');
+  }).then(function() { btn.disabled = false; });
+}
 
 var pausedAtSpace = null;
 

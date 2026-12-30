@@ -2,7 +2,6 @@ package web
 
 import (
 	"cmp"
-	"database/sql"
 	"errors"
 	"fmt"
 	"html/template"
@@ -54,11 +53,18 @@ func (s *Library[C]) RelatedEntriesGet(w http.ResponseWriter, r *http.Request) {
 		logx.Warnf("collection navs load %d: %v", id, nErr)
 	}
 	tiles := flattenRelationsForPanel(rels, id)
+	related := make([]int64, len(tiles))
+	for i, t := range tiles {
+		related[i] = t.ID
+	}
+	above := s.aboveCeiling(r, id, related)
+	tiles = slices.DeleteFunc(tiles, func(t relatedTile) bool { return above[t.ID] })
 	paths := LoadImagePaths(r.Context(), cx.DB, cx.Boundary(), id)
 	back := ParseBackContext(r)
 	s.RenderTemplate(w, "partials/related_entries.html", map[string]any{
 		"ImageID":       id,
-		"Tiles":         tiles,
+		"Tiles":         tiles[:min(len(tiles), relatedPanelCap)],
+		"Hidden":        len(above),
 		"Collections":   collectionNavViews(navs, id, s.PageSize(r)),
 		"ImagePaths":    paths,
 		"CSRFToken":     s.Sessions.CSRFToken(session.FromContext(r.Context())),
@@ -66,6 +72,21 @@ func (s *Library[C]) RelatedEntriesGet(w http.ResponseWriter, r *http.Request) {
 		"BackQS":        back.QueryString("?"),
 		"BackKVQS":      back.QueryString("&"),
 	})
+}
+
+// The image a page is about stays, whatever its rating.
+func (s *Library[C]) aboveCeiling(r *http.Request, self int64, ids []int64) map[int64]bool {
+	if !s.ResolveCeiling(r, s.Active()).IsActive() {
+		return nil
+	}
+	visible := s.visibleImages(r, ids)
+	above := map[int64]bool{}
+	for _, id := range ids {
+		if id != self && !visible[id] {
+			above[id] = true
+		}
+	}
+	return above
 }
 
 const relatedPanelCap = 6
@@ -153,7 +174,7 @@ func flattenRelationsForPanel(rels *relations.ImageRelations, self int64) []rela
 	var tiles []relatedTile
 	seen := map[int64]bool{self: true}
 	add := func(t relatedTile) {
-		if len(tiles) >= relatedPanelCap || seen[t.ID] {
+		if seen[t.ID] {
 			return
 		}
 		seen[t.ID] = true
@@ -231,6 +252,8 @@ func (s *Library[C]) ImageRelationsPage(w http.ResponseWriter, r *http.Request) 
 	if img.FolderPath != "" {
 		titleName = path.Base(img.FolderPath) + "/" + titleName
 	}
+	above := func(ids []int64) map[int64]bool { return s.aboveCeiling(r, id, ids) }
+	altAbove := above(rels.AltGroupMembers)
 	back := ParseBackContext(r)
 	pageData := relationsImagePageData{
 		BaseData:                       s.Base(r, "gallery", fmt.Sprintf("Relations - %s - %s", titleName, s.AppName())),
@@ -239,33 +262,40 @@ func (s *Library[C]) ImageRelationsPage(w http.ResponseWriter, r *http.Request) 
 		Self:                           id,
 		Collection:                     collection,
 		NextOriginalIfOriginalUnlinked: nextOriginal,
-		AltGroupMembersOrdered:         reorderSelfFirst(rels.AltGroupMembers, id),
+		AltGroupMembersOrdered:         reorderSelfFirst(rels.AltGroupMembers, id, altAbove),
+		HiddenAlternates:               len(altAbove),
 		BackQS:                         back.QueryString("?"),
 	}
 	if rels.DupGroup != nil {
-		pageData.DupGroupMembersOrdered = reorderSelfFirst(rels.DupGroup.Members, id)
+		dupAbove := above(rels.DupGroup.Members)
+		pageData.DupGroupMembersOrdered = reorderSelfFirst(rels.DupGroup.Members, id, dupAbove)
+		pageData.HiddenDuplicates = len(dupAbove)
 	}
 	if rels.VersionParent != nil || rels.VersionChild != nil {
 		gens, vErr := versionChainGensForImage(cx, id)
 		if vErr != nil {
 			logx.Warnf("relations page version chain %d: %v", id, vErr)
 		}
-		pageData.VersionChainGens = gens
+		pageData.VersionReversible = len(gens) == 2
+		chainAbove := above(slices.Concat(gens...))
+		pageData.VersionChainGens = slices.DeleteFunc(gens, func(gen []int64) bool { return chainAbove[gen[0]] })
+		pageData.HiddenVersions = len(chainAbove)
 		pageData.VersionActions = versionActionMap(id, rels)
 	}
 	if len(rels.DerivativeSources) > 0 || len(rels.Derivatives) > 0 {
-		graph, tErr := derivativeGraphForImage(cx, id)
+		graph, hidden, tErr := derivativeGraphForImage(cx, id, above)
 		if tErr != nil {
 			logx.Warnf("relations page derivative graph %d: %v", id, tErr)
 		}
 		pageData.DerivativeGraph = graph
+		pageData.HiddenDerivatives = hidden
 		pageData.DerivativeActions = derivativeActionMap(id, rels)
 	}
 	s.RenderTemplate(w, "relations_image.html", pageData)
 }
 
-func reorderSelfFirst(members []int64, self int64) []int64 {
-	out := slices.Clone(members)
+func reorderSelfFirst(members []int64, self int64, above map[int64]bool) []int64 {
+	out := slices.DeleteFunc(slices.Clone(members), func(id int64) bool { return above[id] })
 	if i := slices.Index(out, self); i > 0 {
 		out = append([]int64{self}, slices.Delete(out, i, i+1)...)
 	}
@@ -277,45 +307,33 @@ func versionChainGensForImage(cx *gallery.Gallery, imageID int64) ([][]int64, er
 	if err != nil {
 		return nil, err
 	}
-	members := []int64{root}
-	cur := root
-	for i := 0; i < relations.MaxVersionChainDepth; i++ {
-		var c int64
-		err := cx.DB.Read.QueryRow(`SELECT child_image_id FROM version_edges WHERE parent_image_id = ?`, cur).Scan(&c)
-		if errors.Is(err, sql.ErrNoRows) {
-			break
-		}
-		if err != nil {
-			return nil, err
-		}
-		members = append(members, c)
-		cur = c
+	below, err := relations.ChainPath(cx.DB.Read, "version_edges", "child_image_id", "parent_image_id", root)
+	if err != nil || len(below) == 0 {
+		return nil, err
 	}
-	if len(members) <= 1 {
-		return nil, nil
-	}
-	gens := make([][]int64, len(members))
-	for i, m := range members {
-		gens[i] = []int64{m}
+	gens := [][]int64{{root}}
+	for _, m := range below {
+		gens = append(gens, []int64{m})
 	}
 	return gens, nil
 }
 
-func derivativeGraphForImage(cx *gallery.Gallery, imageID int64) (*derivGraph, error) {
+func derivativeGraphForImage(cx *gallery.Gallery, imageID int64, above func([]int64) map[int64]bool) (*derivGraph, int, error) {
 	members, err := relations.DerivativeComponent(cx.DB.Read, imageID)
 	if err != nil || len(members) < 2 {
-		return nil, err
+		return nil, 0, err
 	}
 	sourcesOf := map[int64][]int64{}
 	for _, id := range members {
 		srcs, err := db.QueryIDs(cx.DB.Read,
 			`SELECT source_image_id FROM derivative_edges WHERE derivative_image_id = ? ORDER BY source_image_id`, id)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		sourcesOf[id] = srcs
 	}
-	return layOutDerivatives(members, sourcesOf), nil
+	hidden := above(members)
+	return layOutDerivatives(members, sourcesOf, hidden), len(hidden), nil
 }
 
 func collectionWithSelf(siblings []collectionSibling, self item.Image) []collectionSibling {
@@ -348,8 +366,7 @@ func collectionWithSelf(siblings []collectionSibling, self item.Image) []collect
 	return merged
 }
 
-// markCollectionCuts puts what the cap left out of each collection on its
-// last shown tile, which is the image's own when it sorts past the cap.
+// The last shown tile is the image's own when it sorts past the cap.
 func markCollectionCuts(rows []collectionSibling) {
 	shown, total, last := map[string]int{}, map[string]int{}, map[string]int{}
 	for i, r := range rows {
@@ -380,6 +397,11 @@ type relationsImagePageData struct {
 	DerivativeGraph                *derivGraph
 	DerivativeActions              map[int64]string
 	VersionActions                 map[int64]string
+	VersionReversible              bool
+	HiddenDuplicates               int
+	HiddenAlternates               int
+	HiddenVersions                 int
+	HiddenDerivatives              int
 	BackQS                         template.URL
 }
 

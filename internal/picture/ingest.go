@@ -104,7 +104,7 @@ func deriveFileFacts(path, fileType, logCtx string) (files.Facts, error) {
 		pages := len(archive.Pages)
 		f.PageCount = &pages
 	case IsVideoType(fileType):
-		p := probeVideo(path)
+		p := probeVideo(context.Background(), path)
 		if p.duration > 0 {
 			f.DurationSec = &p.duration
 		}
@@ -128,7 +128,7 @@ func ExtractGenerationMeta(path, fileType string) (*models.SDMetadata, *models.C
 	var sd *models.SDMetadata
 	var comfy *models.ComfyUIMetadata
 	if IsVideoType(fileType) {
-		comfy = probeVideo(path).comfy
+		comfy = probeVideo(context.Background(), path).comfy
 	} else {
 		sd, comfy = metadata.Extract(path, fileType)
 	}

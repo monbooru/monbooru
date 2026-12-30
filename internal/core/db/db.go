@@ -8,6 +8,8 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -137,6 +139,13 @@ func (db *DB) ShrinkMemory(ctx context.Context) error {
 	return db.execEachConn(ctx, db.Write.DB, `PRAGMA shrink_memory`)
 }
 
+// FreeOSMemory gives the system what Go has freed, then what SQLite has: the
+// C allocator keeps that until asked.
+func FreeOSMemory() {
+	debug.FreeOSMemory()
+	trimMalloc()
+}
+
 // Optimize refreshes the planner statistics a library outgrows. A
 // connection reads them only when it opens, so every pooled reader is
 // made to reload them; 0x10002 also covers tables the writer never read.
@@ -192,13 +201,36 @@ var ErrCheckpoint = errors.New("wal checkpoint")
 // done. In WAL mode VACUUM writes into the -wal file; only a truncating
 // checkpoint gives the space back.
 func (db *DB) Vacuum(ctx context.Context) error {
-	if _, err := db.Write.ExecContext(ctx, `VACUUM`); err != nil {
+	if err := db.vacuumOnDisk(ctx); err != nil {
 		return err
 	}
 	if _, err := db.Write.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
 		return fmt.Errorf("%w: %v", ErrCheckpoint, err)
 	}
 	return nil
+}
+
+// VACUUM builds its copy where temp_store says: in memory that is the size of
+// the library. The system's temp folder may be small or a RAM disk, so the
+// copy goes next to the library.
+func (db *DB) vacuumOnDisk(ctx context.Context) error {
+	conn, err := db.Write.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var path string
+	if err := conn.QueryRowContext(ctx, `SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&path); err != nil {
+		return err
+	}
+	setTempDir(filepath.Dir(path))
+	defer setTempDir("")
+	if _, err := conn.ExecContext(ctx, `PRAGMA temp_store = file`); err != nil {
+		return err
+	}
+	_, err = conn.ExecContext(ctx, `VACUUM`)
+	_, reset := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA temp_store = memory`)
+	return cmp.Or(err, reset)
 }
 
 func (db *DB) Close() error {

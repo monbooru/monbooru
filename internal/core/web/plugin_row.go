@@ -40,13 +40,13 @@ type Contract2Row struct {
 	Tail                       []string
 	// Events is how far behind it is on each gallery's log it reads, shown
 	// while Behind. Late are the galleries where it has left an event unread
-	// for over eventsLate.
+	// for over EventsLate.
 	Events []string
 	Behind bool
 	Late   []string
 }
 
-// unheldModel is a model none of a plugin's workers holds, Elsewhere naming
+// UnheldModel is a model none of a plugin's workers holds, Elsewhere naming
 // the workers it does not use that hold it.
 type UnheldModel struct {
 	Name, Elsewhere string
