@@ -24,6 +24,16 @@ func ParseBackContext(r *http.Request) backContext {
 	return backContextFrom(r.URL.Query())
 }
 
+// pageBackContext reads the context of the page an htmx form was posted from.
+// A direct request still falls back to its own query for other callers.
+func pageBackContext(r *http.Request) backContext {
+	q := r.URL.Query()
+	if u, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil && u.RawQuery != "" {
+		q = u.Query()
+	}
+	return backContextFrom(q)
+}
+
 func backContextFrom(q url.Values) backContext {
 	return backContext{
 		Q:     q.Get("back_q"),
