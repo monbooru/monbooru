@@ -73,34 +73,40 @@ func AddSourceMembership(database *db.DB, imageID int64, site, postID, url strin
 	})
 }
 
-func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, skipped int, err error) {
+// AddSourceToImages leaves an image whose other url holds the row this one
+// would take, and counts it in kept.
+func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, skipped, kept int, err error) {
 	site = strings.TrimSpace(site)
 	url = strings.TrimSpace(url)
 	if site == "" && url == "" {
-		return 0, 0, errors.New("source label or url required")
+		return 0, 0, 0, errors.New("source label or url required")
 	}
 	if url != "" && !ValidExternalURL(url) {
-		return 0, 0, errors.New("url must start with http:// or https://")
+		return 0, 0, 0, errors.New("url must start with http:// or https://")
 	}
 	if len(ids) == 0 {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
-	var txAdded, txSkipped int
+	var txAdded, txSkipped, txKept int
 	err = db.InWriteTx(database.Write, func(tx *sql.Tx) error {
 		for _, id := range ids {
-			var exists int
+			var has bool
 			err := tx.QueryRow(
-				`SELECT 1 FROM image_sources
+				`SELECT ? IN ('', url) FROM image_sources
 				 WHERE image_id = ?
 				   AND (
 				       (site = ? AND (post_id = '' OR ? = ''))
 				       OR (? != '' AND url = ?)
 				   )
-				 LIMIT 1`,
-				id, site, url, url, url,
-			).Scan(&exists)
+				 ORDER BY 1 DESC LIMIT 1`,
+				url, id, site, url, url, url,
+			).Scan(&has)
 			if err == nil {
-				txSkipped++
+				if has {
+					txSkipped++
+				} else {
+					txKept++
+				}
 				continue
 			}
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -129,9 +135,9 @@ func AddSourceToImages(database *db.DB, ids []int64, site, url string) (added, s
 		return nil
 	})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	return txAdded, txSkipped, nil
+	return txAdded, txSkipped, txKept, nil
 }
 
 func setSourceFieldIfSet(database *db.DB, imageID int64, site, postID, col, val string) error {
