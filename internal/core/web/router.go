@@ -164,6 +164,7 @@ func ratingFooterLevels() []ratingLevel {
 
 type BaseData struct {
 	shell.Page
+	ImagesURL        string
 	Degraded         bool
 	ActiveGallery    string
 	GalleryHeader    string
@@ -236,6 +237,7 @@ func (s *Library[C]) Base(r *http.Request, nav, title string) BaseData {
 	active := cmp.Or(s.ReadRatingCookie(r), footerLevels[len(footerLevels)-1].Value)
 	b := BaseData{
 		Page:             s.Page(r, nav, title),
+		ImagesURL:        ParseBackContext(r).GalleryURL(),
 		Degraded:         degraded,
 		ActiveGallery:    s.ActiveGallery(),
 		GalleryHeader:    s.O.GalleryHeader,
