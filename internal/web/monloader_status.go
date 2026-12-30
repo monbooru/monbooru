@@ -15,7 +15,7 @@ func (s *Server) monloaderStatusHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if s.ml.Paused() {
-		s.renderMonloaderLight(w, r, link.ConnPaused, "")
+		s.renderMonloaderLight(w, r, link.ConnPaused)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

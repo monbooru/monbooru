@@ -125,7 +125,7 @@ func (s *Server) scheduledLookupPost(w http.ResponseWriter, r *http.Request) {
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderScheduledLookup(w, r, cx, id)
+	s.renderScheduledLookup(w, cx, id)
 }
 
 func (s *Server) scheduledLookupResetPost(w http.ResponseWriter, r *http.Request) {
@@ -137,10 +137,10 @@ func (s *Server) scheduledLookupResetPost(w http.ResponseWriter, r *http.Request
 		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderScheduledLookup(w, r, cx, id)
+	s.renderScheduledLookup(w, cx, id)
 }
 
-func (s *Server) renderScheduledLookup(w http.ResponseWriter, r *http.Request, cx *gallery.Gallery, id int64) {
+func (s *Server) renderScheduledLookup(w http.ResponseWriter, cx *gallery.Gallery, id int64) {
 	view := s.lookupViewFor(cx, id)
 	s.RenderTemplate(w, "partials/scheduled_lookup.html", map[string]any{
 		"Lookup": view,

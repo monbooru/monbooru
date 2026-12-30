@@ -72,7 +72,7 @@
       {{template "slot/item_card_pill" .}}
       {{if .Series}}
         <span class="series-pill" title="Collection: {{.Series}}{{if .SeriesOrder}} #{{deref .SeriesOrder}}{{end}}">
-          {{if .SeriesOrder}}<span class="series-pill-order">#{{deref .SeriesOrder}}</span>{{end}}
+          {{if .SeriesOrder}}<span>#{{deref .SeriesOrder}}</span>{{end}}
           <span class="series-pill-name">{{.Series}}</span>
         </span>
       {{end}}

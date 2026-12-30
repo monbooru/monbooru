@@ -384,7 +384,6 @@ func TestAnUpdateOfARunningPluginStartsItAgain(t *testing.T) {
 	ml, secret := apitoken.New("monloader (paired)", config.AllScopes)
 	ml.Paired = "monloader"
 	setTokens(srv, append(srv.Conf.Current().Auth.Tokens, ml))
-	editConfig(srv, func(c *config.Config) { c.Monloader.InstallsOff = false })
 	folder := plugintest.Write(t, srv.PluginsDir(), "quality", readWrite)
 	enable(t, srv, "quality")
 	plugintest.WaitRun(t, folder, 1)
@@ -438,7 +437,7 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 	addRemovableGallery(t, srv, "second", filepath.Join(t.TempDir(), "second"))
 	galleries := []*gallery.Gallery{srv.Get(srv.ActiveGallery()), srv.Get("second")}
 	for _, cx := range galleries {
-		id, _, _ := seedMergeTarget(t, srv, cx.Name)
+		id, _ := seedMergeTarget(t, srv, cx.Name)
 		own, both := tagNamed(t, cx, "low_quality"), tagNamed(t, cx, "kept")
 		for _, add := range []struct {
 			tags   []int64

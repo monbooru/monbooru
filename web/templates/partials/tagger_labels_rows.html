@@ -7,7 +7,7 @@
   <thead><tr><th>Label</th><th>Becomes</th><th>Rule</th><th></th></tr></thead>
   <tbody>
     {{range .Rows}}
-    <tr data-source="{{.Source}}" data-category="{{.CatName}}" data-name="{{.TagName}}" data-rule="{{.Rule}}"{{if .Muted}} data-muted="1"{{end}}>
+    <tr data-source="{{.Source}}" data-category="{{.CatName}}" data-name="{{.TagName}}"{{if .Muted}} data-muted="1"{{end}}>
       <td class="tc-source">{{.Source}}</td>
       <td class="tc-emits">
         {{- if .Muted}}<span class="status-dim">dropped</span>

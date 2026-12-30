@@ -15,7 +15,7 @@
     {{range .Dirs}}
     <li><label>
       <input type="checkbox" name="folder" value="{{.Path}}" checked>
-      <span class="empty-folders-path">{{.Path}}</span>
+      <span>{{.Path}}</span>
       <span class="empty-folders-date">{{localDate .ModTime}}</span>
     </label></li>
     {{end}}

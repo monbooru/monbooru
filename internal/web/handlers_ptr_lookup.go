@@ -199,13 +199,13 @@ func (s *Server) ptrSearchRows(clusters []loader.PTRCluster) []ptrSearchRow {
 // A request with no q at all is the seed the dialog opens on; an empty q
 // is a typeahead.
 func (s *Server) tagPtrLookupSearch(w http.ResponseWriter, r *http.Request) {
-	id, tag, ok := s.ptrTagTarget(w, r, s.ml.PTRReady, "the Public Tag Repository is unavailable")
+	_, tag, ok := s.ptrTagTarget(w, r, s.ml.PTRReady, "the Public Tag Repository is unavailable")
 	if !ok {
 		return
 	}
 	query := r.URL.Query()
 	typed, isTypeahead := query["q"]
-	data := map[string]any{"TagID": id, "Seed": !isTypeahead}
+	data := map[string]any{"Seed": !isTypeahead}
 	render := func() { s.RenderTemplate(w, "partials/tag_ptr_lookup_search.html", data) }
 
 	tagForm := tagname.Form(tag.CategoryName, tag.Name)
@@ -279,7 +279,7 @@ func (s *Server) tagPtrLookupPreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := map[string]any{"TagID": id, "TagName": tag.Name}
+	data := map[string]any{"TagID": id}
 	spelling, ok := s.TagSvc().NormalizeForm(r.URL.Query().Get("as"))
 	if !ok {
 		data["Err"] = "not a tag name"

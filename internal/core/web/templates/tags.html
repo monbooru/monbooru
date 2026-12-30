@@ -265,7 +265,7 @@
             {{$n := len .}}
             <div class="tag-overflow"><span class="tag-overflow-names">{{range $i, $l := .}}{{if lt $i 2}}{{if $i}} {{end}}<span class="origin-chip origin-{{index $.OriginKinds $l}}">{{$l}}</span>{{end}}{{end}}</span>
             {{if gt $n 2}}<a class="tag-implied-more" href="/tags/{{$tag.ID}}?back={{urlQ $.BackQS}}">+{{sub $n 2}}</a>{{end}}</div>
-          {{else}}<span class="origin-none">—</span>{{end}}
+          {{else}}<span>—</span>{{end}}
         </td>
         <td class="tag-date tag-created-cell">{{.CreatedAt.Format "2006-01-02"}}
           {{- with .Origin}}
@@ -274,7 +274,7 @@
           {{else}}<span class="origin-chip origin-{{$kind}}" title="{{.}}">{{.}}</span>{{end}}
           {{end}}
         </td>
-        <td class="tag-date">{{if .LastUsedAt.IsZero}}<span class="origin-none">—</span>{{else}}{{.LastUsedAt.Format "2006-01-02"}}{{end}}</td>
+        <td class="tag-date">{{if .LastUsedAt.IsZero}}<span>—</span>{{else}}{{.LastUsedAt.Format "2006-01-02"}}{{end}}</td>
         <td>
           <div class="tag-actions">
             {{if .Rejected}}

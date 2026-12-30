@@ -1,6 +1,6 @@
 {{define "icon-heart"}}<svg class="bar-icon icon-heart" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 10L2.1 6.1A2.3 2.3 0 0 1 6 3.4A2.3 2.3 0 0 1 9.9 6.1Z"/></svg>{{end}}
-{{define "icon-open"}}<svg class="bar-icon icon-open" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.75 9.25L9.25 2.75M4 2.75H9.25V8"/></svg>{{end}}
-{{define "icon-copy"}}<svg class="bar-icon icon-copy" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.25 4.25H10.25V10.25H4.25ZM7.75 1.75H1.75V7.75"/></svg>{{end}}
-{{define "icon-download"}}<svg class="bar-icon icon-download" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.75V7.5M3 4.75L6 7.75L9 4.75M2.25 10.25H9.75"/></svg>{{end}}
-{{define "icon-shuffle"}}<svg class="bar-icon icon-shuffle" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.75 4H10M7.75 1.75L10 4L7.75 6.25M10.25 8H2M4.25 5.75L2 8L4.25 10.25"/></svg>{{end}}
+{{define "icon-open"}}<svg class="bar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.75 9.25L9.25 2.75M4 2.75H9.25V8"/></svg>{{end}}
+{{define "icon-copy"}}<svg class="bar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.25 4.25H10.25V10.25H4.25ZM7.75 1.75H1.75V7.75"/></svg>{{end}}
+{{define "icon-download"}}<svg class="bar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.75V7.5M3 4.75L6 7.75L9 4.75M2.25 10.25H9.75"/></svg>{{end}}
+{{define "icon-shuffle"}}<svg class="bar-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.75 4H10M7.75 1.75L10 4L7.75 6.25M10.25 8H2M4.25 5.75L2 8L4.25 10.25"/></svg>{{end}}
 {{define "fav_btn"}}<button type="submit" id="fav-btn" class="btn-fav{{if .On}} active{{end}}{{if .Burst}} fav-burst{{end}}" title="{{if .On}}Unfavorite{{else}}Favorite{{end}} (f)">{{template "icon-heart"}}</button>{{end}}

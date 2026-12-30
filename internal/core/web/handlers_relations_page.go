@@ -473,7 +473,6 @@ const (
 type derivNode struct {
 	ID      int64
 	Row     int
-	Col     int
 	Sources []int64
 }
 
@@ -543,7 +542,7 @@ func layOutDerivatives(members []int64, sourcesOf map[int64][]int64, hidden map[
 		g.Rows[r] = make([]derivNode, len(ids))
 		for c, id := range ids {
 			col[id] = c
-			g.Rows[r][c] = derivNode{ID: id, Row: r, Col: c, Sources: sourcesOf[id]}
+			g.Rows[r][c] = derivNode{ID: id, Row: r, Sources: sourcesOf[id]}
 		}
 		widest = max(widest, len(ids))
 	}

@@ -99,7 +99,7 @@ button.footer-gallery:hover { color: var(--fg); }
 @media (max-width: 600px) {
   #topbar-right:has(.plugin-task) { display: contents; }
   #topbar-right:has(.plugin-task) #sync-form { margin-left: auto; }
-  #job-status:has(.plugin-task) { order: 9; flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; padding-bottom: 6px; }
+  #job-status:has(.plugin-task) { order: 9; flex: 1 1 100%; justify-content: flex-start; padding-bottom: 6px; }
   .plugin-task, .plugin-task:not(:first-child) { flex: 1 1 100%; margin-left: 0; }
   .plugin-task .job-dismiss { margin-left: auto; padding: 2px 8px; }
 }
@@ -2005,7 +2005,6 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-ask { display: flex; }
 .plugin-ask .peer-label { flex: none; }
 .plugin-fault { color: var(--warning); overflow-wrap: anywhere; }
-.plugin-log summary { color: var(--fg-dim); cursor: pointer; }
 .plugin-log pre { max-height: 240px; overflow: auto; margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .plugin-dialog { width: min(560px, 92vw); }
 .plugin-secret .status-badge { margin-left: 0; }
@@ -2013,7 +2012,7 @@ dialog input[type="file"] { max-width: 100%; }
 .field input.int-field { width: calc(var(--digits) * 1ch + 48px); }
 .plugin-button-decl { color: var(--plugin); }
 
-.plugin-card { border: 1px solid var(--border); border-left: 3px solid var(--plugin); padding: 8px 10px; margin-top: 12px; }
+.plugin-card { border: 1px solid var(--border); border-left: 3px solid var(--plugin); padding: 8px 10px; }
 .plugin-card-title { color: var(--plugin); font-weight: bold; }
 .plugin-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 #footer-plugins { display: contents; }
@@ -2070,7 +2069,7 @@ section.plugin-panel { padding-left: 12px; }
 .plugin-blocks .meta-table td { min-width: 0; overflow-wrap: anywhere; }
 .plugin-table :is(th, td) { max-width: 20ch; overflow-wrap: break-word; }
 .plugin-tag { margin-right: 6px; }
-.meta-table tr:has(> th) td:has(> .plugin-meter-line) { flex: 1 1 auto; min-width: 0; }
+.meta-table tr:has(> th) td:has(> .plugin-meter-line) { flex: 1 1 auto; }
 .plugin-meter-line { display: flex; align-items: center; gap: 8px; }
 .plugin-meter { flex: 1 1 auto; height: 8px; background: var(--border); }
 .plugin-meter > span { display: block; height: 100%; background: var(--plugin); }

@@ -1027,10 +1027,7 @@ func (b *svgWriter) box(x, w, cy float64, num string, bx *pathBox) {
 		width = 1.5
 	}
 	b.rect(x, top, w, tpBH, boxStroke[bx.State], bx.State == "away", width)
-	parts := bx.Parts
-	if num != "" {
-		parts = append([]pathPart{part(num+" ", "dim")}, parts...)
-	}
+	parts := append([]pathPart{part(num+" ", "dim")}, bx.Parts...)
 	room := w - 16
 	if bx.State == "stop" || bx.State == "cond" {
 		room -= 16

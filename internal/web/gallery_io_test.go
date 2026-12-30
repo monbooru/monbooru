@@ -334,7 +334,7 @@ func TestMergeGallery_ShowsAsAJob(t *testing.T) {
 
 func TestMergeGallery_CancelStopsBeforeTheNextRecord(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	_, sha, _ := seedMergeTarget(t, srv, "stock")
+	_, sha := seedMergeTarget(t, srv, "stock")
 	body := mustMarshal(t, coregalleryio.LightManifest{
 		Version: coregalleryio.LightManifestVersion,
 		Images:  []coregalleryio.LightManifestImage{{SHA256: sha, Tags: []string{"never_applied"}}},
@@ -770,7 +770,7 @@ func TestImportGallery_PreservesWindowsAliasFolderOnRebase(t *testing.T) {
 
 func TestImportGallery_MakesTheThumbnailsInItsJob(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	writeImportedImage(t, srv, "stock")
+	writeImportedImage(t, srv)
 	mustImport(t, srv, "stock", "zip", mustExport(t, srv, "stock", "zip"))
 
 	state := srv.Jobs.Get()
@@ -787,9 +787,9 @@ func TestImportGallery_MakesTheThumbnailsInItsJob(t *testing.T) {
 	}
 }
 
-func writeImportedImage(t *testing.T, srv *Server, name string) string {
+func writeImportedImage(t *testing.T, srv *Server) string {
 	t.Helper()
-	cx := srv.Get(name)
+	cx := srv.Get("stock")
 	p := filepath.Join(cx.GalleryPath, "one.png")
 	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 9, 8, 7), 0o644)
 	if _, _, err := files.Ingest(cx.Handle, p, item.OriginIngest); err != nil {
@@ -823,7 +823,7 @@ func TestImport_AnUploadCutShortLeavesTheGallery(t *testing.T) {
 
 func TestImport_CancelledWhileReceivingChangesNothing(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	p := writeImportedImage(t, srv, "stock")
+	p := writeImportedImage(t, srv)
 	cx := srv.Get("stock")
 	gate := &gateReader{r: mustExport(t, srv, "stock", "zip"), opened: make(chan struct{}), wait: make(chan struct{})}
 	done := make(chan error, 1)
@@ -847,7 +847,7 @@ func TestImportHandler_AnswersBeforeALongImportEnds(t *testing.T) {
 	web.ImportAnswerWait = 0
 	t.Cleanup(func() { web.ImportAnswerWait = old })
 	srv := newMultiGalleryServer(t)
-	writeImportedImage(t, srv, "stock")
+	writeImportedImage(t, srv)
 
 	body, ct := buildMultipart(t, map[string]string{"_csrf": srv.Sessions.CSRFToken("anon"), "confirm_name": "stock"},
 		"file", "stock.zip", mustExport(t, srv, "stock", "zip").Bytes())

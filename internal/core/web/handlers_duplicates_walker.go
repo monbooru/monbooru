@@ -76,7 +76,6 @@ type relationsWalkerData struct {
 	Kind       string
 	Sha256Rows []sha256DuplicateRow
 	MarkedRows []markedDuplicateRow
-	Total      int
 	Page       int
 	TotalPages int
 }
@@ -107,7 +106,7 @@ func (s *Library[C]) Sha256WalkerPage(w http.ResponseWriter, r *http.Request) {
 	rows, total, err := s.duplicatePaths(r, cx, requested, DuplicatesWalkerPageSize)
 	page, totalPages, offset := walkerPageOffset(r, total)
 	if err == nil && offset != requested {
-		rows, total, err = s.duplicatePaths(r, cx, offset, DuplicatesWalkerPageSize)
+		rows, _, err = s.duplicatePaths(r, cx, offset, DuplicatesWalkerPageSize)
 	}
 	if err != nil {
 		logx.Warnf("sha256 walker query: %v", err)
@@ -118,7 +117,6 @@ func (s *Library[C]) Sha256WalkerPage(w http.ResponseWriter, r *http.Request) {
 		BaseData:   s.Base(r, "relations", "Duplicate files - "+s.AppName()),
 		Kind:       "sha256",
 		Sha256Rows: rows,
-		Total:      total,
 		Page:       page,
 		TotalPages: totalPages,
 	})
@@ -175,7 +173,6 @@ func (s *Library[C]) MarkedWalkerPage(w http.ResponseWriter, r *http.Request) {
 		BaseData:   s.Base(r, "relations", "Duplicate images - "+s.AppName()),
 		Kind:       "marked",
 		MarkedRows: out,
-		Total:      total,
 		Page:       page,
 		TotalPages: totalPages,
 	})

@@ -123,7 +123,7 @@ func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
 	}
 
 	withdrawn := registry.Withdrawn{Kind: "taggers", Name: "new-tagger"}
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024), withdrawn)), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(), withdrawn)), http.StatusNoContent)
 	b := taken()
 	if len(b) != 1 || len(b[0].Files) != 0 {
 		t.Fatalf("the worker got %+v, want the manifest once without files", b)
@@ -132,7 +132,7 @@ func TestANewerManifestGoesOnToEveryWorkerOnline(t *testing.T) {
 	if err != nil || !m.IsWithdrawn("taggers", "new-tagger") {
 		t.Errorf("the manifest passed on: %+v, %v", m, err)
 	}
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024), withdrawn)), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(), withdrawn)), http.StatusNoContent)
 	if n := len(taken()); n != 1 {
 		t.Errorf("the same manifest went on again: %d", n)
 	}

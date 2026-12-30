@@ -14,7 +14,7 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-func pairStubMonloader(t *testing.T, srv *Server, handler http.HandlerFunc) *httptest.Server {
+func pairStubMonloader(t *testing.T, srv *Server, handler http.HandlerFunc) {
 	t.Helper()
 	stub := httptest.NewServer(handler)
 	t.Cleanup(stub.Close)
@@ -25,7 +25,6 @@ func pairStubMonloader(t *testing.T, srv *Server, handler http.HandlerFunc) *htt
 		c.Monloader.APIToken = "ml-token"
 		c.Monloader.APIURL = stub.URL
 	})
-	return stub
 }
 
 func seedLookupImage(t *testing.T, srv *Server, id int64) {

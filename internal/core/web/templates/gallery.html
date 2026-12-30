@@ -214,7 +214,7 @@
 
 <dialog id="batch-collection-dialog">
   <p class="dlg-title">Set collection for {{template "batch_count" "batch-collection"}}{{template "webui/dialog_x"}}</p>
-  <form id="batch-collection-form" onsubmit="event.preventDefault(); confirmBatchCollection();">
+  <form onsubmit="event.preventDefault(); confirmBatchCollection();">
     <input type="hidden" id="batch-collection-scope">
     <div class="field">
       <div class="radio-row">

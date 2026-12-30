@@ -1212,7 +1212,6 @@ func TestAPluginChangeThatCannotBeSavedSaysSo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv := newTestServer(t)
 			installPluginFolder(t, srv, "dropped", "command = \"./run.sh\"\n", "cat > /dev/null\n")
-			pairPeer(srv, "peer")
 			pairPeer(srv, "monloader")
 			unwritableConfig(t, srv)
 			w := postForm(t, srv, tc.path, tc.form)

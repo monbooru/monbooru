@@ -252,7 +252,6 @@ func (s *Server) renderContribReceipt(w http.ResponseWriter, items []loader.Cont
 		"StagedAdds":      receipt.Adds,
 		"StagedPetitions": receipt.Petitions,
 		"RefusedRows":     receipt.RefusedRows,
-		"JobID":           resp.JobID,
 		"Monloader":       s.monloaderWebBase(),
 	})
 }

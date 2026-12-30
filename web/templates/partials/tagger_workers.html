@@ -1,5 +1,5 @@
 {{define "partials/tagger_workers.html"}}
-<div id="tagger-workers" class="settings-sub" hx-get="/internal/workers" hx-trigger="every 5s [!confirmOpen()]" hx-swap="outerHTML"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<div id="tagger-workers" class="settings-sub" hx-get="/internal/workers" hx-trigger="every 5s [!confirmOpen()]" hx-swap="outerHTML">
   {{if .Pending}}
   <div class="pairing-pending">
   <p class="pairing-pending-msg">{{with len .Pending}}{{if eq . 1}}A worker wants{{else}}{{.}} workers want{{end}}{{end}} to pair.</p>

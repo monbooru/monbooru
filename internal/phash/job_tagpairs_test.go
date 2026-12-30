@@ -97,7 +97,7 @@ func TestFindTagPairs_QueuesStrongMatchesOnly(t *testing.T) {
 	database, _ := setupTestDB(t)
 	f := setupTagPairFixture(t, database)
 
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 (only the saturating pair)", added)
 	}
@@ -139,7 +139,7 @@ func TestFindTagPairs_BulkTaggedBlockIsNotEvidence(t *testing.T) {
 		insertImage(t, database, fmt.Sprintf("bulk_filler_%02d", i), 90)
 	}
 
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0 from a block sharing only library-wide tags", added)
 	}
@@ -151,7 +151,7 @@ func TestFindTagPairs_BulkTaggedBlockIsNotEvidence(t *testing.T) {
 		attachTagRow(t, database, a, id)
 		attachTagRow(t, database, b, id)
 	}
-	added = mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added = mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 1 {
 		t.Fatalf("added = %d, want the rare-tag pair", added)
 	}
@@ -173,13 +173,13 @@ func TestFindTagPairs_ImpliedRowsAreNotEvidence(t *testing.T) {
 		attachImpliedTagRow(t, database, b, id)
 	}
 
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0 from one tag's fan-out", added)
 	}
 
 	mustExec(t, database.Write, `UPDATE image_tags SET is_implied = 0`)
-	added = mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added = mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 1 {
 		t.Fatalf("added = %d, want the hand-tagged pair", added)
 	}
@@ -197,7 +197,7 @@ func TestFindTagPairs_SkipsSparselyTaggedImages(t *testing.T) {
 		attachTagRow(t, database, a, id)
 		attachTagRow(t, database, b, id)
 	}
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0 below the tag floor", added)
 	}
@@ -233,11 +233,11 @@ func TestFindTagPairs_SubsetScoresByNormRatio(t *testing.T) {
 		t.Fatalf("fixture drifted: subset score = %v, want inside [0.5, 0.85)", want)
 	}
 
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0 above the size-ratio score", added)
 	}
-	added = mustFindTagPairs(t, context.Background(), database, 0.5, nil)
+	added = mustFindTagPairs(t, context.Background(), database, 0.5)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 once the threshold sits under the size ratio", added)
 	}
@@ -278,7 +278,7 @@ func TestFindTagPairs_MetaPaddedImageIsStillACandidate(t *testing.T) {
 	}
 	attachTagRow(t, database, padded, metaTag)
 
-	added := mustFindTagPairs(t, context.Background(), database, 0.75, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.75)
 	if added != 1 {
 		t.Fatalf("added = %d, want the meta-padded candidate admitted", added)
 	}
@@ -318,7 +318,7 @@ func TestFindTagPairs_HalfOverlapStaysBelowDefault(t *testing.T) {
 		attachTagRow(t, database, twinB, id)
 	}
 
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 1 {
 		t.Fatalf("added = %d, want only the identical-set pair", added)
 	}
@@ -336,7 +336,7 @@ func TestFindTagPairs_RespectsDeclaredRelations(t *testing.T) {
 	if err := svc.AddNotRelated(f.seed, f.near); err != nil {
 		t.Fatal(err)
 	}
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0 once the pair is marked not related", added)
 	}
@@ -347,7 +347,7 @@ func TestFindTagPairs_UpgradesAPhashPairToBoth(t *testing.T) {
 	f := setupTagPairFixture(t, database)
 	lo, hi := relations.CanonicalPair(f.seed, f.near)
 	mustExec(t, database.Write, `INSERT INTO potential_relation_pairs (a_image_id, b_image_id, distance, created_at, source) VALUES (?, ?, 3, '2026-01-01T00:00:00Z', ?)`, lo, hi, SourcePhash)
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0: the pair was already queued", added)
 	}
@@ -369,12 +369,12 @@ func TestFindTagPairs_SkipsPairsInAPrivateCollection(t *testing.T) {
 	for _, id := range []int64{f.seed, f.near} {
 		mustExec(t, database.Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'doujin')`, id)
 	}
-	added := mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added := mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 0 {
 		t.Fatalf("added = %d, want 0 while the collection has not opted in", added)
 	}
 	mustExec(t, database.Write, `INSERT INTO collection_find_relations (name) VALUES ('doujin')`)
-	added = mustFindTagPairs(t, context.Background(), database, 0.85, nil)
+	added = mustFindTagPairs(t, context.Background(), database, 0.85)
 	if added != 1 {
 		t.Fatalf("added = %d, want 1 after the collection opts in", added)
 	}

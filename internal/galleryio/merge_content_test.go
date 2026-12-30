@@ -29,10 +29,10 @@ func sha256OfBytes(t *testing.T, b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func seedMergeTarget(t *testing.T, h files.Handle) (int64, string, string) {
+func seedMergeTarget(t *testing.T, h files.Handle) (int64, string) {
 	t.Helper()
 	img := writeImage(t, h, "seed.png", makePNGBytes(t, 8, 8, 1, 2, 3))
-	return img.ID, img.SHA256, filepath.Join(h.GalleryPath, "seed.png")
+	return img.ID, img.SHA256
 }
 
 func imageTagNames(t *testing.T, h files.Handle, imgID int64) []string {
@@ -70,7 +70,7 @@ func tagCategories(t *testing.T, database *db.DB) map[string]string {
 
 func TestMergeGallery_JSON_ApplyTagsOnExistingImage(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
-	imgID, sha, _ := seedMergeTarget(t, stock)
+	imgID, sha := seedMergeTarget(t, stock)
 
 	exp := Export{
 		Version:     galleryio.ExportVersion,
@@ -119,7 +119,7 @@ func TestStripScratchSchema_LeavesNoTriggerOrSecondaryIndex(t *testing.T) {
 
 func TestMergeGallery_JSON_CarriesNoTagNotes(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
-	_, sha, _ := seedMergeTarget(t, stock)
+	_, sha := seedMergeTarget(t, stock)
 	exp := Export{
 		Version:       galleryio.ExportVersion,
 		TagCategories: []tagCategoryRow{{ID: 1, Name: "general", Color: "#3d90e3", IsBuiltin: 1}},
@@ -213,7 +213,7 @@ func TestMergeGallery_DB_CreatesTheUploadsMissingCategory(t *testing.T) {
 
 func TestMergeGallery_JSON_CreatesTheUploadsMissingCategory(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
-	_, sha, _ := seedMergeTarget(t, stock)
+	_, sha := seedMergeTarget(t, stock)
 	exp := Export{
 		Version: galleryio.ExportVersion,
 		TagCategories: []tagCategoryRow{
@@ -239,7 +239,7 @@ func TestMergeGallery_JSON_CreatesTheUploadsMissingCategory(t *testing.T) {
 func TestMergeGallery_Zip_IngestsNewImage(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
 
-	existingID, _, _ := seedMergeTarget(t, stock)
+	existingID, _ := seedMergeTarget(t, stock)
 
 	imgBytes := makeUniquePNG(t, 77)
 	manifest := galleryio.LightManifest{
@@ -655,7 +655,7 @@ func TestMergeGallery_Zip_RejectsTraversalEntry(t *testing.T) {
 
 func TestMergeGallery_JSON_ReportsWhatItLanded(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
-	_, sha, _ := seedMergeTarget(t, stock)
+	_, sha := seedMergeTarget(t, stock)
 
 	exp := Export{
 		Version:     galleryio.ExportVersion,
@@ -781,7 +781,7 @@ func TestMergeGallery_DB_CarriesTheTagsOfMissingRows(t *testing.T) {
 
 func TestMergeGallery_JSON_CarriesTheTagsOfMissingRows(t *testing.T) {
 	stock := newGallery(t, t.TempDir(), "stock")
-	imgID, sha, _ := seedMergeTarget(t, stock)
+	imgID, sha := seedMergeTarget(t, stock)
 	exp := Export{
 		Version:     galleryio.ExportVersion,
 		GalleryName: "anywhere",

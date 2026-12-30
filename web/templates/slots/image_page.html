@@ -209,7 +209,7 @@
             <button type="button" class="btn-link-accent btn-add-annotation" title="Add an annotation">[+ add annotation]</button>
           </div>
           {{if .ManualAnnotations}}
-          <ul class="collection-list operator-annotation-list">
+          <ul class="operator-annotation-list">
             {{range .ManualAnnotations}}
             {{template "annotation_entry" (dict "Ann" . "ImageID" $.Image.ID "CSRFToken" $.CSRFToken)}}
             {{end}}
@@ -332,7 +332,7 @@
 
 {{define "slot/item_edit_rows"}}            <tr><th>Sources</th><td>
               {{if .Sources}}
-              <ul class="collection-list source-list">
+              <ul class="source-list">
                 {{range $i, $src := .Sources}}
                 <li class="collection-item">
                   <span class="source-line">
@@ -523,13 +523,13 @@
             {{if .MangaMeta.Summary}}
             <div class="node-entry">
               <div class="node-header"><span class="node-title">Summary</span></div>
-              <pre class="gen-text comic-info-summary">{{.MangaMeta.Summary}}</pre>
+              <pre class="gen-text">{{.MangaMeta.Summary}}</pre>
             </div>
             {{end}}
             {{if .MangaMeta.Notes}}
             <div class="node-entry">
               <div class="node-header"><span class="node-title">Notes</span></div>
-              <pre class="gen-text comic-info-summary">{{.MangaMeta.Notes}}</pre>
+              <pre class="gen-text">{{.MangaMeta.Notes}}</pre>
             </div>
             {{end}}
             {{if .MangaMeta.RawXML}}
@@ -549,7 +549,7 @@
         <table class="meta-table meta-editable">
           <tbody>
             <tr><th>Original</th><td>
-              {{if .OriginalLines}}<ul class="collection-list">
+              {{if .OriginalLines}}<ul>
                 {{range .OriginalLines}}
                 <li class="collection-item">{{if .IsURL}}<a href="{{.Text}}" target="_blank" rel="noopener noreferrer" class="meta-url-value" title="{{.Text}}">{{urlDomain .Text}}</a>{{else}}<span class="meta-source-value" title="{{.Text}}">{{.Text}}</span>{{end}}</li>
                 {{end}}
@@ -571,7 +571,7 @@
             {{end}}
             {{if .Annotations}}
             <tr><th>Annotations</th><td>
-              <ul class="collection-list">
+              <ul>
                 {{range .Annotations}}
                 {{template "annotation_entry" (dict "Ann" . "ImageID" $.Image.ID "CSRFToken" $.CSRFToken)}}
                 {{end}}

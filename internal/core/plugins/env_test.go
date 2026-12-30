@@ -30,7 +30,7 @@ func TestAPluginGetsTheShortEnvironmentAndTheLocalWorkerAllOfIt(t *testing.T) {
 	if len(found) != 1 || len(refused) != 0 {
 		t.Fatalf("found %+v, refused %+v", found, refused)
 	}
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	t.Cleanup(s.StopAll)
 	s.Start(found[0])
 	want := map[string]string{Host().Env(plugin.EnvURL): "http://127.0.0.1:0"}

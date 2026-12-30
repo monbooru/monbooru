@@ -21,7 +21,7 @@ import (
 	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
-func newTestWatcher(t *testing.T) (*files.Watcher, *db.DB, string, *jobs.Manager) {
+func newTestWatcher(t *testing.T) (*files.Watcher, *db.DB, string) {
 	t.Helper()
 	tmp := t.TempDir()
 	galleryDir := filepath.Join(tmp, "gallery")
@@ -36,7 +36,7 @@ func newTestWatcher(t *testing.T) (*files.Watcher, *db.DB, string, *jobs.Manager
 	if err != nil {
 		t.Fatal(err)
 	}
-	return w, database, galleryDir, jm
+	return w, database, galleryDir
 }
 
 func namingOnly(n files.Naming) func() (int, files.Naming) {
@@ -45,7 +45,7 @@ func namingOnly(n files.Naming) func() (int, files.Naming) {
 
 func startWatcher(t *testing.T) (*files.Watcher, *db.DB, string) {
 	t.Helper()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	runWatcher(t, w)
 	return w, database, galleryDir
 }
@@ -112,7 +112,7 @@ func TestWatcher_DebounceExtendsOnWrite(t *testing.T) {
 
 func TestWatcher_NamesWhatItPicksUp(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	tmpl := mustParseNameTemplate(t, "{gallery}-{id}", files.ScopeUploadName)
 	w.Settings = namingOnly(files.Naming{Name: tmpl, Gallery: "default"})
 	runWatcher(t, w)
@@ -138,7 +138,7 @@ func TestWatcher_NamesWhatItPicksUp(t *testing.T) {
 
 func TestWatcher_LeavesAnOperatorsRenameAlone(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	w.Settings = namingOnly(files.Naming{Name: mustParseNameTemplate(t, "{gallery}-{id}", files.ScopeUploadName), Gallery: "default"})
 	w.IngestFile(createTestPNGFile(t, galleryDir, "dropped.png"))
 	named := filepath.Join(galleryDir, "default-1.png")
@@ -154,7 +154,7 @@ func TestWatcher_LeavesAnOperatorsRenameAlone(t *testing.T) {
 
 func TestWatcher_DoesNotRenameAFileEditedInPlace(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	w.Settings = namingOnly(files.Naming{Name: mustParseNameTemplate(t, "{hash}", files.ScopeUploadName), Gallery: "default"})
 	w.IngestFile(createTestPNGFileSize(t, galleryDir, "dropped.png", 10, 10))
 	var path string
@@ -178,7 +178,7 @@ func TestWatcher_DoesNotRenameAFileEditedInPlace(t *testing.T) {
 
 func TestWatcher_TakesAFileWithItsIndexedSizeAndMtimeAsUnchanged(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	path := createTestPNGFile(t, galleryDir, "landed.png")
 	w.IngestFile(path)
 	var sha string
@@ -204,7 +204,7 @@ func TestWatcher_TakesAFileWithItsIndexedSizeAndMtimeAsUnchanged(t *testing.T) {
 
 func TestWatcher_ReportsAMoveAsMoved(t *testing.T) {
 	t.Parallel()
-	w, _, galleryDir, _ := newTestWatcher(t)
+	w, _, galleryDir := newTestWatcher(t)
 	var events []string
 	w.OnEvent = func(msg string) { events = append(events, msg) }
 	src := createTestPNGFile(t, galleryDir, "dropped.png")
@@ -221,7 +221,7 @@ func TestWatcher_ReportsAMoveAsMoved(t *testing.T) {
 
 func TestWatcher_ReportsAFileRenamedOverAnotherAsAConflict(t *testing.T) {
 	t.Parallel()
-	w, _, galleryDir, _ := newTestWatcher(t)
+	w, _, galleryDir := newTestWatcher(t)
 	a := createTestPNGFileSize(t, galleryDir, "a.png", 10, 10)
 	b := createTestPNGFileSize(t, galleryDir, "b.png", 12, 12)
 	w.IngestFile(a)
@@ -240,7 +240,7 @@ func TestWatcher_ReportsAFileRenamedOverAnotherAsAConflict(t *testing.T) {
 
 func TestWatcher_AnEditWhoseThumbnailFailsClearsItsIndexEntry(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	path := createTestPNGFileSize(t, galleryDir, "rehash.png", 10, 10)
 	w.IngestFile(path)
 	id := imageIDByPath(t, database, path)
@@ -274,7 +274,7 @@ func noisePNG(t *testing.T, w, h int) []byte {
 
 func TestWatcher_ReadsTheSizeCapAtEachIngest(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	capMB := 0
 	w.Settings = func() (int, files.Naming) { return capMB, files.Naming{} }
 
@@ -297,7 +297,7 @@ func TestWatcher_ReadsTheSizeCapAtEachIngest(t *testing.T) {
 
 func TestWatcher_NamesWithTheTemplateCurrentAtIngest(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	naming := files.Naming{}
 	w.Settings = func() (int, files.Naming) { return 0, naming }
 	w.IngestFile(createTestPNGFileSize(t, galleryDir, "kept.png", 10, 10))
@@ -322,7 +322,7 @@ func TestWatcher_LeavesNamesAloneByDefault(t *testing.T) {
 
 func TestWatcher_FilesWhatItPicksUp(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	w.Settings = namingOnly(files.IngestNaming("default", "inbox/{year}", "{gallery}-{id}"))
 	runWatcher(t, w)
 
@@ -424,7 +424,7 @@ func TestWatcher_PromotesOnlyACopyHoldingTheRowsBytes(t *testing.T) {
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, database, galleryDir, _ := newTestWatcher(t)
+			w, database, galleryDir := newTestWatcher(t)
 			img := solidPNG(t, 8, 8, [3]uint8{62, 92, 152})
 			first := filepath.Join(galleryDir, "one.png")
 			mustWriteFile(t, first, img, 0o644)
@@ -443,7 +443,7 @@ func TestWatcher_PromotesOnlyACopyHoldingTheRowsBytes(t *testing.T) {
 
 func TestWatcher_DoesNotPromoteACopyInAFencedFolder(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	img := solidPNG(t, 8, 8, [3]uint8{61, 91, 151})
 	first := filepath.Join(galleryDir, "one.png")
 	mustWriteFile(t, first, img, 0o644)
@@ -463,7 +463,7 @@ func TestWatcher_DoesNotPromoteACopyInAFencedFolder(t *testing.T) {
 
 func TestWatcher_DoesNotPromoteACopyOutsideTheRoot(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	img := solidPNG(t, 8, 8, [3]uint8{63, 93, 153})
 	first := filepath.Join(galleryDir, "one.png")
 	mustWriteFile(t, first, img, 0o644)
@@ -537,7 +537,7 @@ func TestWatcher_ALinkMadeWhileRunningSkipsAFencedFolderInIt(t *testing.T) {
 
 func TestWatcher_ARevivedRowKeepsItsIndexEntry(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	var cleared []int64
 	w.OnDerived = func(id int64, phash *int64) {
 		if phash == nil {
@@ -623,7 +623,7 @@ func TestWatcher_AFolderRenamedInsideTheTreeStaysShown(t *testing.T) {
 
 func TestWatcher_AVanishCheckWaitsForTheIngestsStillDue(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	t.Cleanup(w.Shutdown)
 	from, to := filepath.Join(galleryDir, "from"), filepath.Join(galleryDir, "to")
 	mustMkdirAll(t, from, 0o755)
@@ -645,7 +645,7 @@ func TestWatcher_AVanishCheckWaitsForTheIngestsStillDue(t *testing.T) {
 
 func TestWatcher_AFolderGoneKeepsWhatACopyOutsideHolds(t *testing.T) {
 	t.Parallel()
-	w, database, galleryDir, _ := newTestWatcher(t)
+	w, database, galleryDir := newTestWatcher(t)
 	h := testHandle(database, galleryDir, w.Handle.ThumbnailsPath)
 	album := filepath.Join(galleryDir, "album")
 	mustMkdirAll(t, album, 0o755)

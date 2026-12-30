@@ -65,7 +65,7 @@
   <ul class="relations-cards">
     {{range .Cards}}
     {{$card := .}}
-    <li class="relations-card relations-card-{{.Kind}}" data-group-id="{{.GroupID}}" data-group-kind="{{.Kind}}" data-group-original="{{.Original}}">
+    <li class="relations-card relations-card-{{.Kind}}" data-group-id="{{.GroupID}}" data-group-original="{{.Original}}">
       {{if eq .Kind "duplicate"}}
         <label class="merge-select" title="Select this group for merging">
           <input type="checkbox" name="group_id" value="{{.GroupID}}" class="merge-checkbox" data-original-id="{{.Original}}">

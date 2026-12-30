@@ -73,7 +73,7 @@
         {{end}}
       </div>
       <div class="detail-actions">
-        <form id="inbox-form" hx-post="/images/{{.Image.ID}}/inbox"
+        <form hx-post="/images/{{.Image.ID}}/inbox"
               hx-target="#inbox-btn" hx-swap="outerHTML"
               style="display:inline">
           <button type="submit" id="inbox-btn" class="btn-inbox{{if .Image.IsInbox}} active{{end}}"
@@ -81,7 +81,7 @@
             {{if .Image.IsInbox}}Archive{{else}}Back to inbox{{end}}
           </button>
         </form>
-        <form id="fav-form" hx-post="/images/{{.Image.ID}}/favorite"
+        <form hx-post="/images/{{.Image.ID}}/favorite"
               hx-target="#fav-btn" hx-swap="outerHTML"
               style="display:flex">
           {{template "fav_btn" dict "On" .Image.IsFavorited "Burst" false}}
@@ -408,7 +408,7 @@
               hx-target="#transfer-image-error">
           <div class="field">
             <label>Target gallery</label>
-            <select name="target" id="transfer-image-target" class="upload-wide-input">
+            <select name="target" class="upload-wide-input">
               {{range .Galleries}}{{if ne .Name $.ActiveGallery}}<option value="{{.Name}}">{{.Name}}</option>{{end}}{{end}}
             </select>
           </div>
@@ -542,10 +542,10 @@
 {{template "slot/item_edit_rows" .}}
             <tr><th>Collections</th><td>
               {{if .Collections}}
-              <ul class="collection-list">
+              <ul>
                 {{range .Collections}}
                 <li class="collection-item">
-                  <a href="/?q={{urlQ (printf "collection:\"%s\"" (qval .Name))}}" class="meta-source-value" title="Search this collection">{{.Name}}</a>{{if .Order}} <span class="series-pill-order">#{{deref .Order}}</span>{{end}}
+                  <a href="/?q={{urlQ (printf "collection:\"%s\"" (qval .Name))}}" class="meta-source-value" title="Search this collection">{{.Name}}</a>{{if .Order}} <span>#{{deref .Order}}</span>{{end}}
                   <button type="button" class="btn-link-accent btn-edit-collection" data-name="{{.Name}}" data-order="{{if .Order}}{{deref .Order}}{{end}}" title="Edit">[edit]</button>
                   {{template "partials/source_remove_form.html" dict "ImageID" $.Image.ID "CSRFToken" $.CSRFToken "Fields" (dict "collection" .Name) "Action" "collections/remove" "Confirm" (printf "Remove this image from %s?" .Name) "Title" "Remove from collection"}}
                 </li>

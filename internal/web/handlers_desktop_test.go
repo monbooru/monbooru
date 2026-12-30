@@ -61,9 +61,9 @@ func localRequest(method, target string, body string) *http.Request {
 	return r
 }
 
-func callLocal(h func(http.ResponseWriter, *http.Request), method, target, body string) *httptest.ResponseRecorder {
+func callLocal(h func(http.ResponseWriter, *http.Request), method, target string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	h(w, localRequest(method, target, body))
+	h(w, localRequest(method, target, ""))
 	return w
 }
 
@@ -221,9 +221,6 @@ func TestDesktopControlsRefuseAForwardedHop(t *testing.T) {
 
 func TestEveryLocalControlIsRoutedThroughTheGate(t *testing.T) {
 	srv := newDesktopServer(t)
-	if err := srv.WithConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
-		t.Fatal(err)
-	}
 	h := srv.Handler()
 	forwarded := func(probe desktopProbe) {
 		t.Helper()
@@ -332,7 +329,7 @@ func TestDesktopTestServersLeaveTheRealEntriesAlone(t *testing.T) {
 
 func TestTraySwitchFollowsTheBuild(t *testing.T) {
 	srv := newDesktopServer(t)
-	w := callLocal(srv.settingsHandler, "GET", "/settings", "")
+	w := callLocal(srv.settingsHandler, "GET", "/settings")
 	shown := strings.Contains(w.Body.String(), `name="tray"`)
 	if want := desktop.TrayAvailable(); shown != want {
 		t.Errorf("tray switch rendered = %v, want %v", shown, want)

@@ -130,7 +130,7 @@ func TestCallSettingsSendsThemAndSaysWhatWentWrong(t *testing.T) {
 }
 
 func TestTheTailHoldsTheLastLinesWithNoSecret(t *testing.T) {
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	s.Secrets = func(name string) []string { return []string{name + "-pass"} }
 	s.Start(Launch{Name: "loud", Command: "/bin/sh", Args: []string{"-c",
 		"i=0; while [ $i -lt 60 ]; do echo line $i; i=$((i+1)); done; echo my loud-pass; echo " + strings.Repeat("w", 600) + "; cat"}})
@@ -152,7 +152,7 @@ func TestTheTailHoldsTheLastLinesWithNoSecret(t *testing.T) {
 
 func TestASecretIsMaskedHoweverItIsSpelled(t *testing.T) {
 	const secret = `pa"ss\é<😀`
-	s, _ := newTestSupervisor(t)
+	s := newTestSupervisor(t)
 	s.Secrets = func(string) []string { return []string{"pa", secret, ""} }
 	for _, line := range []string{secret, `pa\"ss\\é<😀`, `pa\"ss\\é\u003c😀`, `pa\"ss\\\u00e9<\ud83d\ude00`, fmt.Sprintf("%q", secret)[1 : len(fmt.Sprintf("%q", secret))-1]} {
 		if got := s.Mask("q", "a "+line+" b"); got != "a *** b" {

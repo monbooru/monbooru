@@ -352,12 +352,12 @@ func (s *Server) monloaderLightDisconnect(w http.ResponseWriter, r *http.Request
 	if s.PairedWith(monloader.App) {
 		if err := s.SetPluginPaused(monloader.App, true); err != nil {
 			shell.SetFlashHeader(w, "Could not save: "+err.Error(), "err", nil)
-			s.renderMonloaderLight(w, r, "", "")
+			s.renderMonloaderLight(w, r, "")
 			return
 		}
 		logx.Infof("pairing: monloader link paused from %s", session.ClientIP(r))
 	}
-	s.renderMonloaderLight(w, r, link.ConnPaused, "")
+	s.renderMonloaderLight(w, r, link.ConnPaused)
 }
 
 func (s *Server) monloaderLightReconnect(w http.ResponseWriter, r *http.Request) {
@@ -366,15 +366,15 @@ func (s *Server) monloaderLightReconnect(w http.ResponseWriter, r *http.Request)
 	}
 	if err := s.SetPluginPaused(monloader.App, false); err != nil {
 		shell.SetFlashHeader(w, "Could not save: "+err.Error(), "err", nil)
-		s.renderMonloaderLight(w, r, "", "")
+		s.renderMonloaderLight(w, r, "")
 		return
 	}
 	logx.Infof("pairing: monloader link resumed from %s", session.ClientIP(r))
-	s.renderMonloaderLight(w, r, "", "")
+	s.renderMonloaderLight(w, r, "")
 }
 
-func (s *Server) renderMonloaderLight(w http.ResponseWriter, r *http.Request, conn, version string) {
-	s.RenderTemplate(w, "link/light", s.monloaderLight(conn, version, "", r.FormValue("seen")))
+func (s *Server) renderMonloaderLight(w http.ResponseWriter, r *http.Request, conn string) {
+	s.RenderTemplate(w, "link/light", s.monloaderLight(conn, "", "", r.FormValue("seen")))
 }
 
 func (s *Server) teardownMonloaderPairing(r *http.Request) (saveErr, notifyErr error) {

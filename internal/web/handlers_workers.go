@@ -68,7 +68,6 @@ type workersData struct {
 	// variable that sets local_worker, when one does.
 	LocalFound bool
 	LocalPin   string
-	OOB        bool
 	// MonbooruURL is base_url when a worker on another machine can use
 	// it; LoopbackBind the bind address when it listens on loopback only.
 	MonbooruURL, LoopbackBind string
@@ -221,9 +220,9 @@ func onDemandState(v tagger.WorkerView) (dot, state string) {
 	return "paused", "asleep, last seen " + v.Seen.Local().Format("15:04")
 }
 
-func (s *Server) renderWorkers(w http.ResponseWriter, oob bool) {
+func (s *Server) renderWorkers(w http.ResponseWriter) {
 	d := s.workersView()
-	d.OOB, d.Swap = oob, true
+	d.Swap = true
 	s.RenderTemplate(w, "partials/tagger_workers.html", d)
 }
 
@@ -231,7 +230,7 @@ func (s *Server) taggerWorkersGet(w http.ResponseWriter, r *http.Request) {
 	peek, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	tagger.CurrentPool().Peek(peek)
 	cancel()
-	s.renderWorkers(w, false)
+	s.renderWorkers(w)
 }
 
 func (s *Server) taggerStatsGet(w http.ResponseWriter, r *http.Request) {
@@ -276,12 +275,12 @@ func (s *Server) taggerWorkerPausePost(paused bool) http.HandlerFunc {
 			}
 			return nil
 		}); err != nil {
-			s.renderWorkers(w, false)
+			s.renderWorkers(w)
 			shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 			return
 		}
 		shell.SetSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
-		s.renderWorkers(w, false)
+		s.renderWorkers(w)
 		shell.WriteActionFlash(w, "ok", name+map[bool]string{true: " paused.", false: " resumed."}[paused])
 	}
 }
@@ -294,14 +293,14 @@ func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) 
 	}
 	name := r.PathValue("name")
 	if peer.FindWorker(s.Conf.Current(), name) == nil {
-		s.renderWorkers(w, false)
+		s.renderWorkers(w)
 		return
 	}
 	saveErr, notifyErr := s.teardownWorkerPairing(r, name)
 	if saveErr == nil {
 		shell.SetSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
 	}
-	s.renderWorkers(w, false)
+	s.renderWorkers(w)
 	s.RenderAuthTokensOOB(w, r)
 	panel := s.PairViewData()
 	panel.OOB = true
@@ -422,7 +421,7 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) workerPairDecided(w http.ResponseWriter, kind, msg string) {
-	s.renderWorkers(w, false)
+	s.renderWorkers(w)
 	shell.WriteActionFlash(w, kind, msg)
 }
 

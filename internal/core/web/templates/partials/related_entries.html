@@ -82,7 +82,7 @@
          class="related-mini-card related-entry-card{{if eq .ID $.ImageID}} relations-tree-current{{end}}" title="{{if eq .ID $.ImageID}}This image{{else}}{{$c.Name}}: image {{.ID}}{{end}}">
         <img src="/thumbnails/{{$.ActiveGallery}}/{{.ID}}.jpg" alt="image {{.ID}}" loading="lazy"
              onerror="this.parentElement.innerHTML='<span class=thumb-fail title=&quot;preview unavailable&quot;>?</span>'">
-        {{if .Order}}<span class="series-pill" title="{{$c.Name}} #{{deref .Order}}"><span class="series-pill-order">#{{deref .Order}}</span></span>{{end}}
+        {{if .Order}}<span class="series-pill" title="{{$c.Name}} #{{deref .Order}}"><span>#{{deref .Order}}</span></span>{{end}}
       </a>
       {{end}}
     </div>

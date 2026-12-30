@@ -142,9 +142,9 @@ func TestAPluginTheSignedManifestDoesNotVouchForIsRefused(t *testing.T) {
 	mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
 }
 
-func newTagger(size int64) map[string]string {
+func newTagger() map[string]string {
 	return map[string]string{
-		"taggers/new-tagger/model.json":            fmt.Sprintf(`{"version":1,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":%d,"sha256":%q}]}`, size, sumOf(zeros{}, size)),
+		"taggers/new-tagger/model.json":            fmt.Sprintf(`{"version":1,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":1024,"sha256":%q}]}`, sumOf(1024)),
 		"taggers/new-tagger/dispatch_default.json": `{"version":1,"rules":[]}`,
 		"plugins/simple-edit.json":                 pluginJSON([]byte("x")),
 	}
@@ -172,7 +172,7 @@ func TestATaggerTheWorkersReleaseLacksGoesWithItsRegistryFiles(t *testing.T) {
 	if w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusNotFound {
 		t.Fatalf("without a manifest: %d %s", w.Code, w.Body.String())
 	}
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024))), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger())), http.StatusNoContent)
 	if w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusNoContent {
 		t.Fatalf("with the manifest: %d %s", w.Code, w.Body.String())
 	}
@@ -200,7 +200,7 @@ func TestATaggerTheWorkersReleaseLacksGoesWithItsRegistryFiles(t *testing.T) {
 func TestAnOlderWorkerIsToldItNeedsANewerMonworker(t *testing.T) {
 	srv, tok, f := installPool(t, 1024)
 	_, priv := useTestKey(t, srv)
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024))), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger())), http.StatusNoContent)
 	w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "NAS needs monworker v1.1.0 to take a model its release does not list") {
 		t.Errorf("an older worker: %d %s", w.Code, w.Body.String())
@@ -218,7 +218,7 @@ func TestAWorkersRefusalOfTheManifestReachesMonloader(t *testing.T) {
 	f.Mu.Lock()
 	f.Registry = func([]byte) error { return errors.New("the registry withdrew it") }
 	f.Mu.Unlock()
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger(1024))), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, newTagger())), http.StatusNoContent)
 	w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024)
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "the registry withdrew it") {
 		t.Errorf("a refusal: %d %s", w.Code, w.Body.String())
@@ -260,7 +260,7 @@ func TestAStaleKeptManifestNoLongerVouchesForATagger(t *testing.T) {
 	f.Mu.Lock()
 	f.Registry = func([]byte) error { return nil }
 	f.Mu.Unlock()
-	keepStale(t, srv, pub, priv, newTagger(1024))
+	keepStale(t, srv, pub, priv, newTagger())
 	if w := put(srv, newTaggerPath+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"stale_manifest"`) {
 		t.Errorf("a tagger only a stale manifest holds: %d %s", w.Code, w.Body.String())
 	}
@@ -351,9 +351,9 @@ func TestAnUpdateCarriesTheWorkersRefusals(t *testing.T) {
 	}
 }
 
-func upscalerBundle(size int64) map[string]string {
+func upscalerBundle() map[string]string {
 	return map[string]string{
-		"plugins/viewer.json":      fmt.Sprintf(`{"format":2,"models":[{"name":"new-x4","kind":"upscaler","scale":4,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":%d,"sha256":%q}]}]}`, size, sumOf(zeros{}, size)),
+		"plugins/viewer.json":      fmt.Sprintf(`{"format":2,"models":[{"name":"new-x4","kind":"upscaler","scale":4,"description":"new","files":[{"url":"https://huggingface.co/x/model.onnx","filename":"model.onnx","size":1024,"sha256":%q}]}]}`, sumOf(1024)),
 		"plugins/simple-edit.json": pluginJSON([]byte("x")),
 	}
 }
@@ -376,7 +376,7 @@ func TestAnUpscalerInstallsAndIsRemovedAsATagger(t *testing.T) {
 		return nil
 	}
 	f.Mu.Unlock()
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, upscalerBundle(1024))), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, upscalerBundle())), http.StatusNoContent)
 	mustCode(t, put(srv, path+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024), http.StatusNoContent)
 	if len(got.Files) != 1 {
 		t.Errorf("the worker got %d files, want the file of the plugin that declares the upscaler alone", len(got.Files))
@@ -424,7 +424,7 @@ func TestAnOnDemandWorkerIsReadAgainAtEachStep(t *testing.T) {
 	}
 	f.Mu.Unlock()
 	state := func() string { return send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.String() }
-	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, upscalerBundle(1024))), http.StatusNoContent)
+	mustCode(t, send(srv, "PUT", manifestPath, tok.monloader, signedBundle(t, priv, signedAt, upscalerBundle())), http.StatusNoContent)
 	mustCode(t, put(srv, path+"/files/model.onnx", tok.monloader, io.LimitReader(zeros{}, 1024), 1024), http.StatusNoContent)
 	f.Mu.Lock()
 	f.Catalog[1].Command = ""

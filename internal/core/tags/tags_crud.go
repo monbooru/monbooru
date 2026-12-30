@@ -734,7 +734,7 @@ func (s *Service) GetImageTags(imageID int64) (string, []ImageTag, error) {
 	rows, err := s.db.Read.Query(
 		`SELECT i.folder_path,
 		        it.image_id, it.tag_id, t.name, tc.name, tc.color, tc.position, t.usage_count,
-		        it.is_auto, it.is_implied, it.confidence, it.tagger_name, it.stale, it.created_at
+		        it.is_auto, it.is_implied, it.confidence, it.tagger_name, it.stale
 		 FROM images i
 		 LEFT JOIN image_tags it ON it.image_id = i.id
 		 LEFT JOIN tags t ON t.id = it.tag_id
@@ -764,12 +764,11 @@ func (s *Service) GetImageTags(imageID int64) (string, []ImageTag, error) {
 			conf       *float64
 			tagger     sql.NullString
 			stale      sql.NullInt64
-			createdAt  sql.NullString
 		)
 		if err := rows.Scan(
 			&folderPath,
 			&imgID, &tagID, &tagName, &category, &color, &catPos, &usage,
-			&isAuto, &isImplied, &conf, &tagger, &stale, &createdAt,
+			&isAuto, &isImplied, &conf, &tagger, &stale,
 		); err != nil {
 			return "", nil, err
 		}
@@ -778,7 +777,6 @@ func (s *Service) GetImageTags(imageID int64) (string, []ImageTag, error) {
 			continue
 		}
 		it := ImageTag{
-			ImageID:          imgID.Int64,
 			TagID:            tagID.Int64,
 			TagName:          tagName.String,
 			Category:         category.String,
@@ -791,7 +789,6 @@ func (s *Service) GetImageTags(imageID int64) (string, []ImageTag, error) {
 			Confidence:       conf,
 			TaggerName:       tagger.String,
 		}
-		it.CreatedAt, _ = time.Parse(time.RFC3339, createdAt.String)
 		result = append(result, it)
 	}
 	return folder, result, rows.Err()

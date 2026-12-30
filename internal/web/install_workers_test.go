@@ -33,9 +33,9 @@ func (zeros) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func sumOf(r io.Reader, n int64) string {
+func sumOf(n int64) string {
 	h := sha256.New()
-	_, _ = io.CopyN(h, r, n)
+	_, _ = io.CopyN(h, zeros{}, n)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -45,7 +45,7 @@ func installPool(t *testing.T, size int64) (*Server, installTokens, *workertest.
 	w := taggertest.UsePool(t, map[string][]string{"wd-swinv2": {"smile"}}, tagger.WorkerDef{Name: "NAS"})[0]
 	f := w.Fake()
 	f.Mu.Lock()
-	f.Catalog = []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size, SHA256: sumOf(zeros{}, size)}}}}
+	f.Catalog = []worker.CatalogEntry{{Name: "wd-swinv2", Files: []worker.CatalogFile{{Filename: "model.onnx", Size: size, SHA256: sumOf(size)}}}}
 	f.Mu.Unlock()
 	w.Refresh()
 	return srv, tok, f

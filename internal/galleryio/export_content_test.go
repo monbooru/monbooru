@@ -125,7 +125,7 @@ func TestExportGalleryLightManifest_LeavesMissingRowsOut(t *testing.T) {
 
 func TestLightManifest_AGeneralNameWithAColonComesBackGeneral(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
-	imgID, _, _ := seedMergeTarget(t, cx)
+	imgID, _ := seedMergeTarget(t, cx)
 	tag := mustTag(t, cx.TagSvc, "meta:highres", 1)
 	if err := cx.TagSvc.AddTagToImage(imgID, tag.ID, false, nil); err != nil {
 		t.Fatal(err)
@@ -148,7 +148,7 @@ func TestLightManifest_AGeneralNameWithAColonComesBackGeneral(t *testing.T) {
 
 func TestMergeGalleryLightJSON_AppliesTagsBySha(t *testing.T) {
 	cx := newGallery(t, t.TempDir(), "stock")
-	imgID, sha, _ := seedMergeTarget(t, cx)
+	imgID, sha := seedMergeTarget(t, cx)
 
 	manifest := galleryio.LightManifest{
 		Version: galleryio.LightManifestVersion,

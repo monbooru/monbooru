@@ -60,9 +60,9 @@
     {{if .Tag.Origin}}
       {{$kind := index $kinds .Tag.Origin}}
       {{if eq $kind "user"}}<span class="origin-user">user</span>{{else}}<span class="origin-chip origin-{{$kind}}" title="{{.Tag.Origin}}">{{.Tag.Origin}}</span>{{end}}
-    {{else}}<span class="origin-none">—</span>{{end}}
+    {{else}}<span>—</span>{{end}}
     · created <strong>{{.Tag.CreatedAt.Format "2006-01-02"}}</strong>
-    · last used {{if .Tag.LastUsedAt.IsZero}}<span class="origin-none">—</span>{{else}}<strong>{{.Tag.LastUsedAt.Format "2006-01-02"}}</strong>{{end}}
+    · last used {{if .Tag.LastUsedAt.IsZero}}<span>—</span>{{else}}<strong>{{.Tag.LastUsedAt.Format "2006-01-02"}}</strong>{{end}}
     {{if .Tag.Rejected}}· dropped on arrival <strong>{{.Tag.RejectedDrops}}</strong>{{end}}
     {{if and .Tag.Global .OtherGalleries}}· global, shared with {{joinAnd .OtherGalleries}}{{end}}
   </p>

@@ -65,7 +65,7 @@ func TestSetupGateExemptsWhatTheWizardNeeds(t *testing.T) {
 	srv := newSetupServer(t)
 	h := srv.Handler()
 	for _, path := range []string{"/health", "/setup", "/static/main.css"} {
-		w := callLocal(h.ServeHTTP, "GET", path, "")
+		w := callLocal(h.ServeHTTP, "GET", path)
 		if w.Code != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", path, w.Code)
 		}
@@ -83,7 +83,7 @@ func TestSetupGateLeavesTheLoginReachable(t *testing.T) {
 	}
 	h := srv.Handler()
 	for _, path := range []string{"/login", "/manifest.json"} {
-		w := callLocal(h.ServeHTTP, "GET", path, "")
+		w := callLocal(h.ServeHTTP, "GET", path)
 		if w.Code != http.StatusOK {
 			t.Errorf("%s: status = %d, want 200", path, w.Code)
 		}
@@ -93,7 +93,7 @@ func TestSetupGateLeavesTheLoginReachable(t *testing.T) {
 func TestSetupGateAnswersTheAPIInItsOwnEnvelope(t *testing.T) {
 	srv := newSetupServer(t)
 	h := srv.Handler()
-	w := callLocal(h.ServeHTTP, "POST", "/api/v1/pair/request", "")
+	w := callLocal(h.ServeHTTP, "POST", "/api/v1/pair/request")
 	mustCode(t, w, http.StatusConflict)
 	var body struct{ Error, Code string }
 	mustUnmarshal(t, w.Body.Bytes(), &body)
@@ -141,9 +141,9 @@ func TestSetupGateAnswersHTMXWithARedirectHeader(t *testing.T) {
 func TestSetupGateIsOffWithoutTheDesktopProfile(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.SetupDone = false })
 	h := srv.Handler()
-	w := callLocal(h.ServeHTTP, "GET", "/", "")
+	w := callLocal(h.ServeHTTP, "GET", "/")
 	wantCode(t, w, http.StatusOK)
-	w = callLocal(h.ServeHTTP, "GET", "/setup", "")
+	w = callLocal(h.ServeHTTP, "GET", "/setup")
 	wantCode(t, w, http.StatusNotFound)
 }
 
@@ -263,7 +263,7 @@ func TestSetupLeavesTheLoginAlone(t *testing.T) {
 
 func TestSetupDropsTheSectionThePlatformCannotFill(t *testing.T) {
 	srv := newSetupServer(t)
-	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup")
 	body := w.Body.String()
 	mustIn(t, body, "Where are your images?")
 	if got, want := strings.Contains(body, "start_at_login"), srv.DesktopHook().Integration(false).Supported(); got != want {
@@ -276,7 +276,7 @@ func TestSetupIsGoneOnceDone(t *testing.T) {
 	if err := srv.WithConfig(func(c *config.Config) error { c.SetupDone = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup")
 	wantCode(t, w, http.StatusNotFound)
 	w = postSetup(srv, setupForm(t, "reach=lan"))
 	wantCode(t, w, http.StatusNotFound)
@@ -313,7 +313,7 @@ func TestSetupFormNamesTheDefaultGallery(t *testing.T) {
 		c.DefaultGallery = "second"
 	})
 	srv.Desktop = true
-	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup", "")
+	w := callLocal(srv.Handler().ServeHTTP, "GET", "/setup")
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), `value="`+second+`"`)
 }

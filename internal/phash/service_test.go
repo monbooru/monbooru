@@ -1874,9 +1874,9 @@ func mustAddDerivativeEdge(t *testing.T, svc *relations.Service, source, derivat
 	}
 }
 
-func mustFindTagPairs(t *testing.T, ctx context.Context, database *db.DB, threshold float64, progress relations.FindPairsProgress) int {
+func mustFindTagPairs(t *testing.T, ctx context.Context, database *db.DB, threshold float64) int {
 	t.Helper()
-	n, err := relations.FindTagPairs(ctx, database, visibleImages(t, database), threshold, progress)
+	n, err := relations.FindTagPairs(ctx, database, visibleImages(t, database), threshold, nil)
 	if err != nil {
 		t.Fatalf("findTagPairs: %v", err)
 	}
