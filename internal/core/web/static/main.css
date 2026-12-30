@@ -2035,7 +2035,7 @@ dialog input[type="file"] { max-width: 100%; }
 .plugin-notice.flash-info::before { content: "[ INFO ]  "; color: var(--fg-dim); }
 .plugin-notice.flash-warn::before { color: var(--warning); }
 #plugin-notices .plugin-notice:nth-last-child(n + 6) { display: none; }
-.plugin-inline { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; border-left: 3px solid var(--plugin); padding-left: 8px; }
+.plugin-inline { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; border-left: 3px solid var(--plugin); padding-left: 8px; }
 .plugin-inline .plugin-card-title { font-size: 13px; }
 .plugin-inline:has(+ .btn-danger) { margin-right: 14px; }
 .plugin-line { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; }
