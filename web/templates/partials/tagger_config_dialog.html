@@ -160,7 +160,6 @@
     <p class="code-block-label"><strong>{{.Label}}</strong>
       <span class="field-hint">{{.Hint}}</span>
       <button type="button" class="btn-sm" data-copy-from="#{{.ID}}" title="{{.Title}}">Copy</button>
-      {{with .Share}}<a class="btn-sm" href="{{.}}" target="_blank" rel="noopener">Share in monloader ↗</a>{{end}}
       <span class="copy-flash" hidden>copied</span>
     </p>
     <pre class="export-block">{{range .Lines}}<span{{if .Mark}} class="exp-{{.Mark}}"{{end}}>{{.Text}}</span>{{end}}</pre>

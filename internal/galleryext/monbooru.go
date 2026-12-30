@@ -95,9 +95,7 @@ func RecomputePhash(ctx context.Context, cx *gallery.Gallery, id int64) (int64, 
 func BackfillPhashes(ctx context.Context, cx *gallery.Gallery, progress phash.PhashBackfillProgress) (processed, updated int, err error) {
 	tree := own(cx).bkTree
 	defer func() {
-		if tree != nil {
-			tree.Reset()
-		}
+		tree.Reset()
 		invalidatePhashMissing(cx)
 	}()
 	return phash.BackfillPhashes(ctx, cx.DB, tree, cx.ThumbnailsPath, progress)
@@ -129,9 +127,6 @@ func PhashMissingUnder(cx *gallery.Gallery, c *gallery.Ceiling) (int, error) {
 // invalidatePhashMissing is for phash writes: they move no image in or out
 // of the folder tree or the tag counts.
 func invalidatePhashMissing(cx *gallery.Gallery) {
-	if cx == nil {
-		return
-	}
 	x := own(cx)
 	x.phashGen.Add(1)
 	x.phash.InvalidatePhashMissing()
@@ -147,9 +142,6 @@ func SourceLabelCountsUnder(cx *gallery.Gallery, c *gallery.Ceiling) ([]picture.
 }
 
 func mangaCacheDir(cx *gallery.Gallery) string {
-	if cx == nil {
-		return ""
-	}
 	return picture.MangaCacheDir(cx.ThumbnailsPath)
 }
 
@@ -157,9 +149,6 @@ func mangaCacheDir(cx *gallery.Gallery) string {
 func ReclaimerRunning(cx *gallery.Gallery) bool { return cx != nil && own(cx).mangaReclaim != nil }
 
 func indexWorkflows(cx *gallery.Gallery) {
-	if cx.DB == nil {
-		return
-	}
 	pending, err := picture.ComfyTermsPending(cx.DB)
 	if err != nil || pending == 0 {
 		return

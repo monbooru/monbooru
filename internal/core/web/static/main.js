@@ -54,7 +54,7 @@ function markChordDigits() {
   var marked = Array.from(chordDigitTargets(chordMap.x)).slice(0, 9);
   marked.forEach(function(b, i) { b.dataset.chordDigit = i + 1; });
   var ended = new MutationObserver(function() {
-    if (hint && hint.isConnected) return;
+    if (hint.isConnected) return;
     ended.disconnect();
     marked.forEach(function(b) { delete b.dataset.chordDigit; });
   });

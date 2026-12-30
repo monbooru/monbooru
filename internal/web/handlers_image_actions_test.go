@@ -134,7 +134,7 @@ func TestTextLimitsCountCharactersNotBytes(t *testing.T) {
 	}{
 		{"/note", "note", web.MaxImageNoteLen, nil},
 		{"/commentary/set", "commentary", loader.MaxCommentary, url.Values{"site": {"danbooru"}}},
-		{"/annotations/set", "body", maxAnnotationBodyLen, url.Values{"x": {"1"}, "y": {"1"}, "w": {"5"}, "h": {"5"}}},
+		{"/annotations/set", "body", picture.MaxAnnotationBodyLen, url.Values{"x": {"1"}, "y": {"1"}, "w": {"5"}, "h": {"5"}}},
 	} {
 		post := func(n int) *httptest.ResponseRecorder {
 			form := url.Values{c.field: {strings.Repeat("髪", n)}}

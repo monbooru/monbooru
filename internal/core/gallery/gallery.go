@@ -147,9 +147,7 @@ func (cx *Gallery) InvalidateCaches() {
 	cx.InboxUnder.Store(nil)
 	cx.folderTreeUnder.Store(nil)
 	cx.Ext.Invalidate()
-	if cx.Tallies != nil {
-		cx.Tallies.Invalidate()
-	}
+	cx.Tallies.Invalidate()
 	cx.Cache.Drop()
 }
 
@@ -346,9 +344,7 @@ func (cx *Gallery) Close() {
 	cx.Ext.Stop(cx)
 	cx.bgMu.Unlock()
 	cx.Cache.Drop()
-	if cx.Tallies != nil {
-		cx.Tallies.Invalidate()
-	}
+	cx.Tallies.Invalidate()
 	if cx.DB != nil {
 		_ = cx.DB.Close()
 	}

@@ -14,12 +14,12 @@
                   onclick="openCopyPreview('copy-sources')">[copy sources]</button>
           {{end}}{{end}}
 
-{{define "slot/dup_copy_dialogs"}}{{range list "sources"}}
-<dialog id="copy-{{.}}-preview-dialog">
-  <h4 class="dlg-title">Copy {{.}} to original{{template "webui/dialog_x"}}</h4>
-  <div id="copy-{{.}}-preview-body" class="copy-tags-preview-body">Loading...</div>
+{{define "slot/dup_copy_dialogs"}}
+<dialog id="copy-sources-preview-dialog">
+  <h4 class="dlg-title">Copy sources to original{{template "webui/dialog_x"}}</h4>
+  <div id="copy-sources-preview-body" class="copy-tags-preview-body">Loading...</div>
 </dialog>
-{{end}}{{end}}
+{{end}}
 
 {{define "slot/relations_hint"}}    {{if .Image.Ext.Phash}}
       <a href="/?q=phash:{{phashHex .Image.Ext.Phash}}~4">Find similar images via phash.</a>

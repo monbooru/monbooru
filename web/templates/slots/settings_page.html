@@ -295,21 +295,20 @@
     var btn = e.target.closest && e.target.closest('.tc-edit, .tc-reset, .tc-edit-cancel, .tc-filter, .tc-more-btn');
     if (!btn) return;
     var panel = btn.closest('.tc-mappings');
-    if (!panel) return;
     var search = panel.querySelector('input[name=q]');
     var limit = panel.querySelector('input[name=limit]');
 
     if (btn.classList.contains('tc-filter')) {
       panel.querySelectorAll('.tc-filter').forEach(function(f) { f.classList.toggle('active', f === btn); });
       var hidden = panel.querySelector('input[name=filter]');
-      if (hidden) hidden.value = btn.dataset.filter;
-      if (search) htmx.trigger(search, 'search');
+      hidden.value = btn.dataset.filter;
+      htmx.trigger(search, 'search');
       return;
     }
 
     if (btn.classList.contains('tc-more-btn')) {
-      if (limit) limit.value = btn.dataset.limit;
-      if (search) htmx.trigger(search, 'search');
+      limit.value = btn.dataset.limit;
+      htmx.trigger(search, 'search');
       return;
     }
 
@@ -320,7 +319,6 @@
 
     var row = btn.closest('tr');
     var tpl = panel.querySelector('.tc-editor-template');
-    if (!row || !tpl) return;
     var editor = tpl.content.firstElementChild.cloneNode(true);
     var apply = editor.querySelector('.tc-edit-apply');
     var source = editor.querySelector('.tc-edit-source');
@@ -404,7 +402,6 @@
 
   function taggerGalAllToggle(cb) {
     var form = cb.closest('form');
-    if (!form) return;
     form.querySelectorAll('input[name=gallery_names]').forEach(function(c) {
       c.disabled = cb.checked;
       if (cb.checked) c.checked = true;
@@ -413,9 +410,8 @@
 
   function taggerGalSelect(btn, on) {
     var form = btn.closest('form');
-    if (!form) return;
     var allCb = form.querySelector('input[name=all]');
-    if (allCb && allCb.checked) {
+    if (allCb.checked) {
       allCb.checked = false;
       taggerGalAllToggle(allCb);
     }
@@ -435,7 +431,6 @@
   }
 
   function syncThreshRow(row) {
-    if (!row) return;
     var reset = row.querySelector('.reset-thresh');
     // A class, not hidden: visibility keeps the link's width so the column
     // does not reflow.
@@ -444,7 +439,6 @@
 
   function resetThreshRow(link) {
     var row = link.closest('tr');
-    if (!row) return;
     row.querySelectorAll('input[type=number]').forEach(function(inp) {
       inp.value = inp.dataset.default || '';
     });

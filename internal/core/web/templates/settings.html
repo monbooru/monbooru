@@ -129,7 +129,7 @@
   }
   function onIgnoreSaved() {
     var flash = document.getElementById('flash-ignore');
-    if (flash && flash.querySelector('.flash-ok')) {
+    if (flash.querySelector('.flash-ok')) {
       showActionFlash(flash.innerHTML);
       flash.innerHTML = '';
       document.getElementById('ignore-dialog').close();
@@ -249,7 +249,6 @@
   function syncImportToggle() {
     var toggle = document.getElementById('gallery-add-import-toggle');
     var row = document.getElementById('gallery-add-import-row');
-    if (!toggle || !row) return;
     var file = row.querySelector('input[type=file]');
     row.hidden = !toggle.checked;
     file.disabled = !toggle.checked;
@@ -261,7 +260,6 @@
   function setAddGalleryBusy(form, busy) {
     startImportProgress(form, busy && (form.elements.import_file.files.length > 0 || serverFile(form) !== ''));
     var submit = form.querySelector('button[type=submit]');
-    if (!submit) return;
     submit.disabled = busy;
     submit.textContent = busy ? 'Adding…' : 'Add';
   }
@@ -420,7 +418,6 @@
 
   function syncImportModeFields() {
     var form = document.getElementById('gallery-import-form');
-    if (!form) return;
     var mode = form.querySelector('input[name="mode"]:checked').value;
     var confirmRow = document.getElementById('gallery-import-confirm-row');
     var confirmInput = confirmRow.querySelector('input[name="confirm_name"]');
@@ -542,7 +539,7 @@
   // A dialog flash matching sel moves to the corner across the reload.
   function reloadWithGalleryFlash(flashId, dialogId, sel) {
     var flash = document.getElementById(flashId);
-    if (!flash || !flash.querySelector(sel)) return;
+    if (!flash.querySelector(sel)) return;
     writeStash('{{.Frame.App}}_import_flash', {h: flash.innerHTML});
     flash.innerHTML = '';
     document.getElementById(dialogId).close();

@@ -127,15 +127,7 @@ func WithCeiling(ctx context.Context, level string) context.Context {
 // call sends body, when there is one, as JSON, with the secret the plugin gave
 // the app. An answer outside 2xx is a link.StatusError.
 func call(ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
-	return callWith(link.Client, ctx, name, method, target, token, body)
-}
-
-// streamClient has no limit on the whole of an answer: its caller has one on
-// the start, and the browser that reads the rest sets the pace.
-var streamClient = &http.Client{Transport: link.Direct, CheckRedirect: link.Client.CheckRedirect}
-
-func callWith(client *http.Client, ctx context.Context, name, method, target, token string, body any) (*http.Response, error) {
-	resp, err := sendWith(client, ctx, method, target, token, body)
+	resp, err := sendWith(link.Client, ctx, method, target, token, body)
 	if err != nil {
 		return nil, err
 	}
@@ -145,6 +137,10 @@ func callWith(client *http.Client, ctx context.Context, name, method, target, to
 	}
 	return resp, nil
 }
+
+// streamClient has no limit on the whole of an answer: its caller has one on
+// the start, and the browser that reads the rest sets the pace.
+var streamClient = &http.Client{Transport: link.Direct, CheckRedirect: link.Client.CheckRedirect}
 
 func sendWith(client *http.Client, ctx context.Context, method, target, token string, body any) (*http.Response, error) {
 	var sent io.Reader

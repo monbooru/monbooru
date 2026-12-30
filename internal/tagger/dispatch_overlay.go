@@ -76,7 +76,7 @@ func SaveDispatchOverlay(dataPath, taggerName string, rules []worker.Mapping) er
 		}
 		return nil
 	}
-	data, err := json.MarshalIndent(worker.DispatchFile{Version: worker.DispatchVersion, Rules: kept}, "", "  ")
+	data, err := MarshalDispatchDoc(kept)
 	if err != nil {
 		return err
 	}

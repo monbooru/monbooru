@@ -276,17 +276,11 @@ func sliceWindow(cards []BrowseCard, offset, limit int) []BrowseCard {
 }
 
 func AnnotateBrowseCardIngestedAt(cx *gallery.Gallery, cards []BrowseCard) error {
-	if len(cards) == 0 {
-		return nil
-	}
 	idSet := map[int64]struct{}{}
 	for _, c := range cards {
 		for _, m := range c.Members {
 			idSet[m] = struct{}{}
 		}
-	}
-	if len(idSet) == 0 {
-		return nil
 	}
 	type dateRow struct {
 		id       int64

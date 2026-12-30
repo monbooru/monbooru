@@ -64,10 +64,8 @@ type workerRow struct {
 type workersData struct {
 	Rows    []workerRow
 	Pending []link.Offer
-	// LocalFound is a monworker beside monbooru or on PATH; LocalPin the
-	// variable that sets local_worker, when one does.
-	LocalFound bool
-	LocalPin   string
+	// LocalPin is the variable that sets local_worker, when one does.
+	LocalPin string
 	// MonbooruURL is base_url when a worker on another machine can use
 	// it; LoopbackBind the bind address when it listens on loopback only.
 	MonbooruURL, LoopbackBind string
@@ -83,7 +81,7 @@ func (d workersData) None() bool {
 
 func (s *Server) workersView() workersData {
 	cfg := s.Conf.Current()
-	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker")}
+	d := workersData{LocalPin: cfg.EnvPinned("tagger.local_worker")}
 	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !session.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
 	}
@@ -93,7 +91,7 @@ func (s *Server) workersView() workersData {
 	views := tagger.CurrentPool().Workers()
 	switch {
 	case slices.ContainsFunc(views, func(v tagger.WorkerView) bool { return v.Local }):
-	case d.LocalFound:
+	case s.local.path != "":
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Disabled: true, Dot: "paused", State: "disabled"})
 	case cfg.Tagger.LocalWorker:
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})

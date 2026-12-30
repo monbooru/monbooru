@@ -211,7 +211,7 @@ func Bootstrap(db *DB) error {
 	// passes unrated rows.
 	b.BackfillIfFreshColumn("images", "rating_rank",
 		`ALTER TABLE images ADD COLUMN rating_rank INTEGER NOT NULL DEFAULT -1`,
-		`UPDATE images SET rating_rank = `+theApp().RatingRank("images.id")+``,
+		`UPDATE images SET rating_rank = `+theApp().RatingRank("images.id"),
 		"backfill images.rating_rank")
 	b.BackfillIfFreshColumn("tag_categories", "position",
 		`ALTER TABLE tag_categories ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,

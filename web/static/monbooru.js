@@ -7,15 +7,11 @@ function cycleRatingCeiling(delta) {
   var siblings = active.parentNode.parentNode.querySelectorAll('.footer-rating-active, .footer-rating-link');
   var ordered = Array.prototype.slice.call(siblings);
   var idx = ordered.indexOf(active);
-  if (idx < 0) return false;
   var next = idx + delta;
   if (next < 0 || next >= ordered.length) return false;
   var target = ordered[next];
-  if (target.tagName === 'BUTTON') {
-    var f = target.closest('form');
-    if (f) { f.requestSubmit ? f.requestSubmit() : f.submit(); return true; }
-  }
-  return false;
+  target.closest('form').requestSubmit();
+  return true;
 }
 
 function handlePagesGridKey(e) {
@@ -1076,8 +1072,7 @@ function handleReaderKey(e) {
   if (document.querySelector('dialog[open]')) return false;
   var page = parseInt(reader.dataset.page, 10) || 1;
   var total = parseInt(reader.dataset.total, 10) || 1;
-  var imgID = reader.dataset.imageId;
-  var detail = reader.dataset.detailUrl || ('/images/' + imgID);
+  var detail = reader.dataset.detailUrl;
   function go(p) {
     if (p < 1) p = 1; if (p > total) p = total;
     if (p === page) return;

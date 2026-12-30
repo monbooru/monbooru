@@ -192,14 +192,13 @@
     <script>
     function onRelationEditResponse(event) {
       var src = document.getElementById('relation-edit-error');
-      if (!src) return;
       var overwrite = document.getElementById('relation-edit-overwrite-btn');
       // Added and refused both come back 200, so the slot's body tells them
       // apart; a failed request swaps nothing and must not read the stale slot.
-      var answered = event && event.detail && event.detail.successful &&
+      var answered = event.detail.successful &&
         src.querySelector('.flash-ok, .flash-err');
       if (!answered) {
-        if (overwrite) overwrite.hidden = true;
+        overwrite.hidden = true;
         setFlashText(src, 'err', 'The relation was not saved.');
         return;
       }
@@ -208,35 +207,26 @@
         // Keyed on the server's conflict wording: rewording those errors
         // hides the button.
         var err = src.querySelector('.flash-err');
-        if (overwrite) {
-          var msg = err ? (err.textContent || '') : '';
-          if (/already has a different relation/i.test(msg)) {
-            overwrite.textContent = 'Overwrite existing relation';
-            overwrite.hidden = false;
-          } else if (/already has a version edge/i.test(msg)) {
-            overwrite.textContent = 'Replace existing version edge';
-            overwrite.hidden = false;
-          } else {
-            overwrite.hidden = true;
-          }
+        var msg = err ? (err.textContent || '') : '';
+        if (/already has a different relation/i.test(msg)) {
+          overwrite.textContent = 'Overwrite existing relation';
+          overwrite.hidden = false;
+        } else if (/already has a version edge/i.test(msg)) {
+          overwrite.textContent = 'Replace existing version edge';
+          overwrite.hidden = false;
+        } else {
+          overwrite.hidden = true;
         }
         return;
       }
-      if (overwrite) {
-        overwrite.hidden = true;
-        overwrite.textContent = 'Overwrite existing relation';
-      }
+      overwrite.hidden = true;
+      overwrite.textContent = 'Overwrite existing relation';
       src.innerHTML = '';
-      var dlg = document.getElementById('relation-edit-dialog');
-      if (dlg) dlg.close();
-      if (window.htmx) {
-        var panel = document.getElementById('related-entries-panel');
-        if (panel) window.htmx.trigger(panel, 'relations-changed');
-      }
+      document.getElementById('relation-edit-dialog').close();
+      window.htmx.trigger(document.getElementById('related-entries-panel'), 'relations-changed');
     }
     (function() {
       var dlg = document.getElementById('relation-edit-dialog');
-      if (!dlg) return;
       var grid = document.getElementById('relation-edit-grid');
       var parentInput = document.getElementById('relation-parent-id');
       var otherInput = document.getElementById('relation-other-id');
@@ -245,12 +235,11 @@
       var swap = document.getElementById('relation-edit-swap-btn');
       var otherThumb = document.getElementById('relation-edit-thumb-other');
       var gallery = {{.ActiveGallery}};
-      var selfID = summary && summary.dataset.selfId ? summary.dataset.selfId : '';
+      var selfID = summary.dataset.selfId;
 
       function sideLabel(input) {
-        if (!input) return '';
         var v = (input.value || '').trim();
-        if (v === '' || v === '0') return v === '' ? '(other image)' : '#' + v;
+        if (v === '') return '(other image)';
         if (v === selfID) return 'this image';
         return '#' + v;
       }
@@ -259,12 +248,11 @@
         return r ? r.value : 'duplicate';
       }
       function refreshSummary() {
-        if (!summary) return;
         // The swap flips which side reads as left, not the inputs, so the
         // verbs read the way the pair will commit.
         var left = sideLabel(parentInput);
         var right = sideLabel(otherInput);
-        if (dirInput && dirInput.value === 'ba') {
+        if (dirInput.value === 'ba') {
           var tmp = left; left = right; right = tmp;
         }
         var t = selectedType();
@@ -285,14 +273,12 @@
         }
         summary.textContent = s;
       }
-      if (swap) swap.addEventListener('click', function() {
-        if (!dirInput || !grid) return;
+      swap.addEventListener('click', function() {
         dirInput.value = (dirInput.value === 'ba') ? 'ab' : 'ba';
         grid.classList.toggle('relation-edit-grid-swapped', dirInput.value === 'ba');
         refreshSummary();
       });
       function normaliseInput() {
-        if (!otherInput) return;
         var raw = (otherInput.value || '').trim();
         var m = raw.match(/\/images\/(\d+)(?:[\/?#]|$)/);
         if (m && m[1] && m[1] !== raw) {
@@ -300,7 +286,6 @@
         }
       }
       function refreshOtherThumb() {
-        if (!otherThumb || !otherInput) return;
         var raw = (otherInput.value || '').trim();
         if (!/^\d+$/.test(raw) || raw === '0') {
           otherThumb.hidden = true;
@@ -312,12 +297,12 @@
         otherThumb.hidden = false;
         otherThumb.src = '/thumbnails/' + encodeURIComponent(gallery) + '/' + raw + '.jpg';
       }
-      if (otherInput) otherInput.addEventListener('input', function() {
+      otherInput.addEventListener('input', function() {
         normaliseInput();
         refreshOtherThumb();
         refreshSummary();
       });
-      if (otherThumb) otherThumb.addEventListener('error', function() {
+      otherThumb.addEventListener('error', function() {
         otherThumb.hidden = true;
       });
       dlg.querySelectorAll('input[name="type"]').forEach(function(r) {
@@ -327,8 +312,8 @@
       // before showModal.
       var open = dlg.showModal.bind(dlg);
       dlg.showModal = function() {
-        if (dirInput) dirInput.value = 'ab';
-        if (grid) grid.classList.remove('relation-edit-grid-swapped');
+        dirInput.value = 'ab';
+        grid.classList.remove('relation-edit-grid-swapped');
         open();
         refreshOtherThumb();
         refreshSummary();
@@ -424,14 +409,12 @@
       function openTransferImageDialog() {
         var dlg = document.getElementById('transfer-image-dialog');
         if (!dlg) return;
-        var rm = document.getElementById('transfer-image-remove');
-        if (rm) rm.checked = false;
+        document.getElementById('transfer-image-remove').checked = false;
         clearSlots('transfer-image-error');
         dlg.showModal();
       }
       function openRemoveTagsDialog() {
         var dlg = document.getElementById('remove-tags-dialog');
-        if (!dlg) return;
         // Reset on every open so a destructive All tags pick never
         // carries over.
         var pref = dlg.querySelector('input[name="mode"][value="user"]')
@@ -441,7 +424,6 @@
       }
       function confirmRemoveTags() {
         var dlg = document.getElementById('remove-tags-dialog');
-        if (!dlg) return;
         var id = dlg.dataset.imageId;
         var checked = dlg.querySelector('input[name="mode"]:checked');
         var mode = checked ? checked.value : 'all';

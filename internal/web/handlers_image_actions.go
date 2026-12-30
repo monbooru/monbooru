@@ -18,10 +18,6 @@ import (
 	"github.com/monbooru/monwire/loader"
 )
 
-const (
-	maxAnnotationBodyLen = picture.MaxAnnotationBodyLen
-)
-
 func (s *Server) setSource(w http.ResponseWriter, r *http.Request) {
 	id, ok := shell.IDAndForm(w, r)
 	if !ok {
@@ -270,8 +266,8 @@ func (s *Server) setAnnotation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := strings.TrimSpace(r.FormValue("body"))
-	if utf8.RuneCountInString(body) > maxAnnotationBodyLen {
-		shell.ExternalErr(w, r, fmt.Sprintf("annotation too long (max %d chars)", maxAnnotationBodyLen), http.StatusBadRequest)
+	if utf8.RuneCountInString(body) > picture.MaxAnnotationBodyLen {
+		shell.ExternalErr(w, r, fmt.Sprintf("annotation too long (max %d chars)", picture.MaxAnnotationBodyLen), http.StatusBadRequest)
 		return
 	}
 	done := "Annotation added."
