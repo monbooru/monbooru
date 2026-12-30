@@ -416,13 +416,14 @@ func (s *Library[C]) singleImageMoveJob(w http.ResponseWriter, r *http.Request, 
 	if answered {
 		return
 	}
+	redirectURL := pageBackContext(r).DetailURL(id)
 	if shell.IsHTMXRequest(r) {
 		shell.SetFlashHeader(w, summary, "ok", nil)
-		w.Header().Set("HX-Redirect", fmt.Sprintf("/images/%d", id))
+		w.Header().Set("HX-Redirect", redirectURL)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("/images/%d", id), http.StatusSeeOther)
+	http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 }
 
 // No folder field keeps the folder; an empty one means the gallery root.
