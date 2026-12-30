@@ -242,6 +242,7 @@ func (s *Library[C]) renderTagList(w http.ResponseWriter, r *http.Request, id in
 	folderPath, imageTags, _ := s.TagSvc().GetImageTags(id)
 	tagMode := s.Pref(TagModePref).resolve(w, r, "tagmode")
 	impliedMode := s.Pref(ImpliedModePref).resolve(w, r, "implied")
+	tagSort := s.Pref(TagSortPref).resolve(w, r, "tagsort")
 	hasUserTags, hasStaleTags := UserAndStaleTags(imageTags)
 	// The tag routes carry no back context; the page they were sent from does.
 	pageQuery := r.URL.Query()
@@ -271,7 +272,7 @@ func (s *Library[C]) renderTagList(w http.ResponseWriter, r *http.Request, id in
 	s.RenderTemplate(w, "partials/tag_list.html", map[string]any{
 		"ImageID":          id,
 		"ImageTags":        imageTags,
-		"TagSidebar":       s.BuildTagSidebar(id, tagMode, impliedMode, imageTags),
+		"TagSidebar":       s.BuildTagSidebar(id, tagMode, impliedMode, tagSort, imageTags),
 		"SidebarTags":      true,
 		"SidebarCollapsed": s.SidebarCollapsed(r),
 		"DangerZone":       true,

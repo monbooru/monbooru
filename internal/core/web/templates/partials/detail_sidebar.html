@@ -34,6 +34,18 @@
                 title="List implied tags in their own category, after the tags that imply them">[own category]</button>{{end}}
       </div>
       {{end}}
+      <div class="tag-mode-switch">
+        <span class="tag-mode-sep">sort:</span>
+        {{if eq .Sort "confidence"}}<button type="button" class="tag-mode-toggle"
+                hx-get="/images/{{.ImageID}}/tags?tagsort=name"
+                title="Sort tags by name">[name]</button>
+        {{else}}<span class="tag-mode-current">[name]</span>{{end}}
+        <span class="tag-mode-sep">/</span>
+        {{if eq .Sort "confidence"}}<span class="tag-mode-current">[confidence]</span>
+        {{else}}<button type="button" class="tag-mode-toggle"
+                hx-get="/images/{{.ImageID}}/tags?tagsort=confidence"
+                title="Sort tags by confidence, highest first">[confidence]</button>{{end}}
+      </div>
       {{end}}
       {{if not .Sections}}<div class="no-tags">No tags yet.</div>{{end}}
       {{range .Sections}}

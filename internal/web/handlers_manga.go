@@ -144,7 +144,7 @@ func (s *Server) pagesGridHandler(w http.ResponseWriter, r *http.Request) {
 		Filename:     filepath.Base(img.CanonicalPath),
 		PageCount:    *img.PageCount,
 		LastReadPage: resumePage(img),
-		TagSidebar:   s.BuildTagSidebar(img.ID, s.Pref(web.TagModePref).Read(r), s.Pref(web.ImpliedModePref).Read(r), imageTags),
+		TagSidebar:   s.BuildTagSidebar(img.ID, s.Pref(web.TagModePref).Read(r), s.Pref(web.ImpliedModePref).Read(r), s.Pref(web.TagSortPref).Read(r), imageTags),
 		BackQuery:    back.Q,
 		BackQS:       backQS,
 		BackKVQS:     backKVQS,
