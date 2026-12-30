@@ -4,6 +4,7 @@ package db
 
 /*
 #include <stdint.h>
+#include <stdlib.h>
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -11,13 +12,21 @@ package db
 typedef struct sqlite3 sqlite3;
 typedef struct sqlite3_context sqlite3_context;
 typedef struct sqlite3_value sqlite3_value;
+typedef struct sqlite3_mutex sqlite3_mutex;
 
 #define SQLITE_INTEGER 1
 #define SQLITE_TEXT 3
 #define SQLITE_UTF8 1
 #define SQLITE_DETERMINISTIC 0x800
 #define SQLITE_TRANSIENT ((void (*)(void *))-1)
+#define SQLITE_MUTEX_STATIC_TEMPDIR 11
 
+extern char *sqlite3_temp_directory;
+char *sqlite3_mprintf(const char *, ...);
+void sqlite3_free(void *);
+sqlite3_mutex *sqlite3_mutex_alloc(int);
+void sqlite3_mutex_enter(sqlite3_mutex *);
+void sqlite3_mutex_leave(sqlite3_mutex *);
 int sqlite3_auto_extension(void (*)(void));
 int sqlite3_create_function(sqlite3 *, const char *, int, int, void *,
 	void (*)(sqlite3_context *, int, sqlite3_value **),
@@ -70,6 +79,14 @@ static int register_library_functions(void) {
 	return sqlite3_auto_extension((void (*)(void))library_functions);
 }
 
+static void set_temp_dir(const char *dir) {
+	sqlite3_mutex *m = sqlite3_mutex_alloc(SQLITE_MUTEX_STATIC_TEMPDIR);
+	sqlite3_mutex_enter(m);
+	sqlite3_free(sqlite3_temp_directory);
+	sqlite3_temp_directory = dir ? sqlite3_mprintf("%s", dir) : 0;
+	sqlite3_mutex_leave(m);
+}
+
 // glibc keeps what SQLite frees in an arena per thread, where
 // debug.FreeOSMemory does not reach. It settles the number of arenas once a
 // few threads run, so this comes before Go starts them.
@@ -85,6 +102,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"unsafe"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
 )
@@ -99,6 +117,16 @@ func registerDriver() {
 			return err
 		},
 	})
+}
+
+func setTempDir(dir string) {
+	if dir == "" {
+		C.set_temp_dir(nil)
+		return
+	}
+	c := C.CString(dir)
+	defer C.free(unsafe.Pointer(c))
+	C.set_temp_dir(c)
 }
 
 func IsFull(err error) bool {
