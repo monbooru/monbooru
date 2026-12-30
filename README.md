@@ -179,12 +179,15 @@ Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helpe
 <a href="https://github.com/classymonkey" title="@classymonkey"><img src="https://github.com/classymonkey.png?size=96" width="48" height="48" alt="@classymonkey"></a>
 <a href="https://github.com/cobalt-technicals" title="@cobalt-technicals"><img src="https://github.com/cobalt-technicals.png?size=96" width="48" height="48" alt="@cobalt-technicals"></a>
 <a href="https://github.com/dabori-creator" title="@dabori-creator"><img src="https://github.com/dabori-creator.png?size=96" width="48" height="48" alt="@dabori-creator"></a>
+<a href="https://github.com/dpusceddu" title="@dpusceddu"><img src="https://github.com/dpusceddu.png?size=96" width="48" height="48" alt="@dpusceddu"></a>
+<a href="https://github.com/DraconicDragon" title="@DraconicDragon"><img src="https://github.com/DraconicDragon.png?size=96" width="48" height="48" alt="@DraconicDragon"></a>
 <a href="https://github.com/drunkenpeleg" title="@drunkenpeleg"><img src="https://github.com/drunkenpeleg.png?size=96" width="48" height="48" alt="@drunkenpeleg"></a>
 <a href="https://github.com/ElectricTea" title="@ElectricTea"><img src="https://github.com/ElectricTea.png?size=96" width="48" height="48" alt="@ElectricTea"></a>
 <a href="https://github.com/elmogard" title="@elmogard"><img src="https://github.com/elmogard.png?size=96" width="48" height="48" alt="@elmogard"></a>
 <a href="https://github.com/gary-host-laptop" title="@gary-host-laptop"><img src="https://github.com/gary-host-laptop.png?size=96" width="48" height="48" alt="@gary-host-laptop"></a>
 <a href="https://github.com/GenCreamer" title="@GenCreamer"><img src="https://github.com/GenCreamer.png?size=96" width="48" height="48" alt="@GenCreamer"></a>
 <a href="https://github.com/GideonLovecraft" title="@GideonLovecraft"><img src="https://github.com/GideonLovecraft.png?size=96" width="48" height="48" alt="@GideonLovecraft"></a>
+<a href="https://github.com/GreatestFool" title="@GreatestFool"><img src="https://github.com/GreatestFool.png?size=96" width="48" height="48" alt="@GreatestFool"></a>
 <a href="https://github.com/Hamuko" title="@Hamuko"><img src="https://github.com/Hamuko.png?size=96" width="48" height="48" alt="@Hamuko"></a>
 <a href="https://github.com/hypentilation" title="@hypentilation"><img src="https://github.com/hypentilation.png?size=96" width="48" height="48" alt="@hypentilation"></a>
 <a href="https://github.com/IkariDevGIT" title="@IkariDevGIT"><img src="https://github.com/IkariDevGIT.png?size=96" width="48" height="48" alt="@IkariDevGIT"></a>
@@ -199,21 +202,26 @@ Thanks to everyone listed in [CONTRIBUTORS](CONTRIBUTORS.md), whether they helpe
 <a href="https://github.com/maulana-md" title="@maulana-md"><img src="https://github.com/maulana-md.png?size=96" width="48" height="48" alt="@maulana-md"></a>
 <a href="https://github.com/mtp-lac" title="@mtp-lac"><img src="https://github.com/mtp-lac.png?size=96" width="48" height="48" alt="@mtp-lac"></a>
 <a href="https://github.com/NanZan07" title="@NanZan07"><img src="https://github.com/NanZan07.png?size=96" width="48" height="48" alt="@NanZan07"></a>
+<a href="https://github.com/ndiruhniu" title="@ndiruhniu"><img src="https://github.com/ndiruhniu.png?size=96" width="48" height="48" alt="@ndiruhniu"></a>
+<a href="https://github.com/NidoTojo8" title="@NidoTojo8"><img src="https://github.com/NidoTojo8.png?size=96" width="48" height="48" alt="@NidoTojo8"></a>
 <a href="https://github.com/PROP65" title="@PROP65"><img src="https://github.com/PROP65.png?size=96" width="48" height="48" alt="@PROP65"></a>
 <a href="https://github.com/QiE2035" title="@QiE2035"><img src="https://github.com/QiE2035.png?size=96" width="48" height="48" alt="@QiE2035"></a>
+<a href="https://github.com/Quantumdit" title="@Quantumdit"><img src="https://github.com/Quantumdit.png?size=96" width="48" height="48" alt="@Quantumdit"></a>
 <a href="https://github.com/RustyNova016" title="@RustyNova016"><img src="https://github.com/RustyNova016.png?size=96" width="48" height="48" alt="@RustyNova016"></a>
 <a href="https://github.com/Schw1" title="@Schw1"><img src="https://github.com/Schw1.png?size=96" width="48" height="48" alt="@Schw1"></a>
 <a href="https://github.com/ScrammedEggs" title="@ScrammedEggs"><img src="https://github.com/ScrammedEggs.png?size=96" width="48" height="48" alt="@ScrammedEggs"></a>
 <a href="https://github.com/seli-32" title="@seli-32"><img src="https://github.com/seli-32.png?size=96" width="48" height="48" alt="@seli-32"></a>
 <a href="https://github.com/sflavelle" title="@sflavelle"><img src="https://github.com/sflavelle.png?size=96" width="48" height="48" alt="@sflavelle"></a>
+<a href="https://github.com/shreelakshmi-lqi" title="@shreelakshmi-lqi"><img src="https://github.com/shreelakshmi-lqi.png?size=96" width="48" height="48" alt="@shreelakshmi-lqi"></a>
 <a href="https://github.com/spry-key" title="@spry-key"><img src="https://github.com/spry-key.png?size=96" width="48" height="48" alt="@spry-key"></a>
-<a href="CONTRIBUTORS.md" title="@sslxqii-sudo"><img src="https://github.com/ghost.png?size=96" width="48" height="48" alt="@sslxqii-sudo"></a>
+<a href="https://github.com/sr-patel" title="@sr-patel"><img src="https://github.com/sr-patel.png?size=96" width="48" height="48" alt="@sr-patel"></a>
 <a href="https://github.com/Stitcher-Frame" title="@Stitcher-Frame"><img src="https://github.com/Stitcher-Frame.png?size=96" width="48" height="48" alt="@Stitcher-Frame"></a>
 <a href="https://github.com/StockholmAlcoholic" title="@StockholmAlcoholic"><img src="https://github.com/StockholmAlcoholic.png?size=96" width="48" height="48" alt="@StockholmAlcoholic"></a>
 <a href="https://github.com/Toaaa" title="@Toaaa"><img src="https://github.com/Toaaa.png?size=96" width="48" height="48" alt="@Toaaa"></a>
 <a href="https://github.com/victorhobdev" title="@victorhobdev"><img src="https://github.com/victorhobdev.png?size=96" width="48" height="48" alt="@victorhobdev"></a>
 <a href="https://github.com/vivalaunravel" title="@vivalaunravel"><img src="https://github.com/vivalaunravel.png?size=96" width="48" height="48" alt="@vivalaunravel"></a>
 <a href="https://github.com/XEarthlydust" title="@XEarthlydust"><img src="https://github.com/XEarthlydust.png?size=96" width="48" height="48" alt="@XEarthlydust"></a>
+<a href="https://github.com/y-young" title="@y-young"><img src="https://github.com/y-young.png?size=96" width="48" height="48" alt="@y-young"></a>
 </p>
 <!-- /contributors -->
 
