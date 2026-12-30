@@ -289,14 +289,14 @@ func (h *Handler) Mount(free *shell.Routes) {
 			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 			return
 		}
-		server := h.cfg().Server
+		cfg := h.cfg()
 		httpx.WriteJSON(w, http.StatusOK, monwire.Info{
 			API:          monwire.AppMonbooru,
 			Version:      h.version,
 			Docs:         "/api/v1/docs",
 			OpenAPI:      "/api/v1/openapi.json",
-			MonbooruURL:  session.SelfURL(server.BaseURL, r),
-			MonloaderURL: session.ReachableURL(server.MonloaderURL, r),
+			MonbooruURL:  session.SelfURL(cfg.Server.BaseURL, r),
+			MonloaderURL: session.ReachableURL(cfg.MonloaderBrowserURL(), r),
 		})
 	})
 	free.API("/api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
