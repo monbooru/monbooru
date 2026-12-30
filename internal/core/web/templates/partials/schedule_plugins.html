@@ -1,5 +1,6 @@
 {{define "schedule_table"}}<div id="schedule-table"{{if .OOB}} hx-swap-oob="true"{{end}}>
 {{template "slot/schedule_steps_head" .}}
+<div class="table-scroll">
 <table class="data-table stack-table schedule-steps">
   <thead><tr><th>Step</th>{{if .Galleries}}<th class="sc-g sc-all">All galleries</th>{{range .Galleries}}<th class="sc-g">{{.}}</th>{{end}}{{end}}</tr></thead>
   <tbody>
@@ -16,4 +17,5 @@
     {{end}}
   </tbody>
 </table>
+</div>
 </div>{{end}}
