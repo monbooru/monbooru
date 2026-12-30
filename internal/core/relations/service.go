@@ -75,6 +75,7 @@ type Service struct {
 	tags     *tags.Service
 	onChange func()
 	undo     *lastUndo
+	deciding *undoSnapshot
 }
 
 // onChange runs after every write the service commits itself to a table
@@ -99,11 +100,28 @@ func CanonicalPair(a, b int64) (int64, int64) {
 }
 
 func (s *Service) InWriteTx(work func(*sql.Tx) error) error {
-	if err := db.InWriteTx(s.Db.Write, work); err != nil {
+	if err := s.quietTx(work); err != nil {
 		return err
 	}
-	s.changed()
+	if s.onChange != nil {
+		s.onChange()
+	}
 	return nil
+}
+
+func (s *Service) quietTx(work func(*sql.Tx) error) error {
+	return db.InWriteTx(s.Db.Write, func(tx *sql.Tx) error {
+		if s.deciding != nil {
+			if err := captureUndoTx(tx, s.deciding); err != nil {
+				return err
+			}
+		}
+		if err := work(tx); err != nil {
+			return err
+		}
+		s.undo.set(s.deciding)
+		return nil
+	})
 }
 
 func (s *Service) pairTx(a, b int64, work func(*sql.Tx) error) error {
@@ -118,19 +136,12 @@ func eitherWay(colA, colB string) string {
 	return `(` + colA + ` = ? AND ` + colB + ` = ?) OR (` + colA + ` = ? AND ` + colB + ` = ?)`
 }
 
-func (s *Service) changed() {
-	s.clearUndo()
-	if s.onChange != nil {
-		s.onChange()
-	}
-}
-
 // exec commits one statement and signals the change.
-func (s *Service) exec(query string, args ...any) (sql.Result, error) {
-	res, err := s.Db.Write.Exec(query, args...)
-	if err == nil {
-		s.changed()
-	}
+func (s *Service) exec(query string, args ...any) (res sql.Result, err error) {
+	err = s.InWriteTx(func(tx *sql.Tx) error {
+		res, err = tx.Exec(query, args...)
+		return err
+	})
 	return res, err
 }
 

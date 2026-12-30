@@ -110,11 +110,13 @@ func (s *Service) SetSessionOrder(mode string) {
 // SkipPair keeps the pair queued but out of the walk until ResetSkipped,
 // so a skip always moves forward.
 func (s *Service) SkipPair(a, b int64, at string) error {
-	_, err := s.Db.Write.Exec(
-		`UPDATE potential_relation_pairs SET skipped_at = ? WHERE a_image_id = ? AND b_image_id = ?`,
-		at, a, b,
-	)
-	return err
+	return s.quietTx(func(tx *sql.Tx) error {
+		_, err := tx.Exec(
+			`UPDATE potential_relation_pairs SET skipped_at = ? WHERE a_image_id = ? AND b_image_id = ?`,
+			at, a, b,
+		)
+		return err
+	})
 }
 
 func (s *Service) DropQueuedPair(a, b int64) error {

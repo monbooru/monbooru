@@ -1,11 +1,13 @@
 package web
 
 import (
+	"database/sql"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/gallery"
@@ -91,5 +93,43 @@ func TestSessionUndoIsForgottenOnAChangeFromAnotherView(t *testing.T) {
 				t.Error("the undo is still offered")
 			}
 		})
+	}
+}
+
+func TestSessionUndoKeepsAChangeTheDecisionWaitedFor(t *testing.T) {
+	srv := newTestServer(t)
+	a := insertBareImage(t, srv, "/tmp/undo_queue_a.png", "png", "sha_undo_queue_a")
+	b := insertBareImage(t, srv, "/tmp/undo_queue_b.png", "png", "sha_undo_queue_b")
+	c := insertBareImage(t, srv, "/tmp/undo_queue_c.png", "png", "sha_undo_queue_c")
+	svc := srv.Active().RelationsSvc
+	decided := make(chan error, 1)
+	err := srv.Active().As("token").RelationsSvc.InWriteTx(func(tx *sql.Tx) error {
+		write := srv.Db().Write
+		before := write.Stats().WaitCount
+		go func() { decided <- svc.SessionDecide("alternate", a, b) }()
+		for write.Stats().WaitCount == before {
+			time.Sleep(time.Millisecond)
+		}
+		if _, err := tx.Exec(`INSERT INTO alt_groups (id, created_at) VALUES (1, '')`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO alt_group_members (image_id, group_id, created_at) VALUES (?, 1, ''), (?, 1, '')`, a, c)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-decided; err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok, err := svc.UndoLastSessionDecision(); err != nil || !ok {
+		t.Fatalf("undo: %v, %v", ok, err)
+	}
+	var kept int
+	if err := srv.Db().Read.QueryRow(`SELECT COUNT(*) FROM alt_group_members WHERE image_id IN (?, ?)`, a, c).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 2 {
+		t.Errorf("%d of the token's two members left", kept)
 	}
 }
