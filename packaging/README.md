@@ -10,7 +10,7 @@
 | `windows/` | the Inno Setup script; the workflow stages the installer's own copy of the archive's contents under `windows/payload/` first |
 | `release-env.sh` | the version and the ldflags every artifact is stamped with |
 | `fetch-tools.sh` | downloads what the bundled build carries, for one target: ffmpeg into `tools/` and monworker into `worker/` |
-| `build-binaries.sh` | assembles the portable archives into `dist/`, one shape per run. Each carries an empty `monbooru.toml`, which is what makes unpacking one keep its data in the folder |
+| `build-binaries.sh` | assembles the portable archives into `dist/`, one shape per run. Each carries a `monbooru.portable`, which is what makes unpacking one keep its data in the folder, and no `monbooru.toml`, so unpacking a newer one over it keeps the settings |
 | `build-installer.sh` | runs ISCC over one staged payload to produce a Windows installer |
 | `flatpak-bundle.sh` | installs the runtime and builds the Flatpak bundle; must run unprivileged |
 | `build-appimage.sh` | builds the bundled AppImage for one target, from the same `tools/` |

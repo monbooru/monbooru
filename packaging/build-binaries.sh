@@ -42,7 +42,7 @@ build() {
     compile installer "$dir-setup/$exe"
   fi
 
-  : > "$dir/monbooru.toml"
+  echo "Keeps monbooru's settings and data in this folder." > "$dir/monbooru.portable"
 
   if [ "$os" = windows ]; then
     (cd stage && zip -qr "../dist/$name.zip" "$name")
