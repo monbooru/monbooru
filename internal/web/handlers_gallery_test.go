@@ -236,9 +236,7 @@ func TestGallery_ACursorPageKeepsItsRowsWhenMatchesLeaveAbove(t *testing.T) {
 	srv := newTestServer(t)
 	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "leave", 16)
-	if _, err := srv.Db().Write.Exec(`UPDATE images SET is_missing = 1 WHERE id >= ?`, ids[10]); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, srv.Db().Write, `UPDATE images SET is_missing = 1 WHERE id >= ?`, ids[10])
 	srv.Active().InvalidateCaches()
 
 	w := do(srv, "GET", fmt.Sprintf("/?page=2&after=%d", ids[11]))
@@ -259,9 +257,7 @@ func TestGalleryCount_AFullCursorPageWithRowsPastItKeepsNext(t *testing.T) {
 	srv := newTestServer(t)
 	editConfig(srv, func(c *config.Config) { c.UI.PageSize = 5 })
 	ids := insertRankRows(t, srv, "countnext", 10)
-	if _, err := srv.Db().Write.Exec(`UPDATE images SET is_missing = 1 WHERE id >= ?`, ids[8]); err != nil {
-		t.Fatal(err)
-	}
+	mustExec(t, srv.Db().Write, `UPDATE images SET is_missing = 1 WHERE id >= ?`, ids[8])
 	srv.Active().InvalidateCaches()
 
 	body := mustGetBody(t, srv, fmt.Sprintf("/internal/search/count?count=1&page=2&first=%d&last=%d&next=probe", ids[7], ids[3]))

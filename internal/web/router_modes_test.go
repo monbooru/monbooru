@@ -408,8 +408,7 @@ func TestUploadsLeaveNoTempFile(t *testing.T) {
 		req.Header.Set("Content-Type", mw.FormDataContentType())
 		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 		req.Header.Set("Authorization", "Bearer bearer-1")
-		w := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(w, req)
+		w := serve(srv, req)
 		left, err := os.ReadDir(dir)
 		if err != nil || len(left) > 0 {
 			t.Errorf("%s: %d, %d temp files left (%v)", tc.path, w.Code, len(left), err)

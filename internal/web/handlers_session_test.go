@@ -451,10 +451,7 @@ func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	}
 
 	mustExec(t, srv.Db().Write, `INSERT INTO collection_find_relations (name) VALUES ('album')`)
-	pair, counts, err := web.LoadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
-	if err != nil {
-		t.Fatalf("loadNextPair after opt-in: %v", err)
-	}
+	pair, counts = mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if !pairHas(pair, a, bID) || counts.Open != 1 {
 		t.Fatalf("opted-in pair missing: pair=%v open=%d", pair, counts.Open)
 	}
@@ -465,10 +462,7 @@ func TestSessionLoadNextPair_SameCollectionHiddenUntilOptIn(t *testing.T) {
 	for _, id := range []int64{a, bID} {
 		mustExec(t, srv.Db().Write, `INSERT INTO image_collections (image_id, name) VALUES (?, 'Other')`, id)
 	}
-	pair, counts, err = web.LoadNextPair(cx, "smallest_distance_first", "both", none, 0, 0)
-	if err != nil {
-		t.Fatalf("loadNextPair with mixed collections: %v", err)
-	}
+	pair, counts = mustLoadNextPair(t, cx, "smallest_distance_first", "both", none, 0, 0)
 	if pair != nil || counts.Open != 0 {
 		t.Fatalf("pair sharing a disabled collection surfaced: pair=%v open=%d", pair, counts.Open)
 	}

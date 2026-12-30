@@ -10,7 +10,6 @@ import (
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/moncore/apitoken"
 	"github.com/monbooru/monwire/loader"
 )
 
@@ -18,10 +17,8 @@ func pairStubMonloader(t *testing.T, srv *Server, handler http.HandlerFunc) {
 	t.Helper()
 	stub := httptest.NewServer(handler)
 	t.Cleanup(stub.Close)
-	tok, _ := apitoken.New("monloader (paired)", config.AllScopes)
-	tok.Paired = "monloader"
+	pairPeer(srv, "monloader")
 	editConfig(srv, func(c *config.Config) {
-		c.Auth.Tokens = []apitoken.Token{tok}
 		c.Monloader.APIToken = "ml-token"
 		c.Monloader.APIURL = stub.URL
 	})

@@ -27,19 +27,13 @@ func TestEveryTagRemovalOffersNotToAsk(t *testing.T) {
 	other := mustTag(t, svc, "mute_other", 1)
 	child := mustTag(t, svc, "mute_child", 1)
 	for _, name := range []string{"mute_alias_a", "mute_alias_b"} {
-		if _, err := svc.CreateAlias(name, 1, tag.ID); err != nil {
-			t.Fatal(err)
-		}
+		mustCreateAlias(t, svc, name, 1, tag.ID)
 	}
 	for _, edge := range [][2]int64{{parent.ID, tag.ID}, {other.ID, tag.ID}, {tag.ID, child.ID}} {
-		if _, err := svc.AddImplication(edge[0], edge[1]); err != nil {
-			t.Fatal(err)
-		}
+		mustAddImply(t, svc, edge[0], edge[1])
 	}
 	id := insertTestImage(t, srv)
-	if err := svc.AddTagToImage(id, tag.ID, false, nil); err != nil {
-		t.Fatal(err)
-	}
+	mustAddTag(t, svc, id, tag.ID, false, nil)
 
 	if got := strings.Count(mustGetBody(t, srv, fmt.Sprintf("/tags/%d", tag.ID)), muteTags); got != 7 {
 		t.Errorf("the tag page offers it %d times, want 7", got)

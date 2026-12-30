@@ -38,9 +38,7 @@ func TestAPanelIsDrawnFromThePluginsBlocks(t *testing.T) {
 	srv := newTestServer(t)
 	id := seedImage(t, srv, "a.png", 8, 8)
 	sha := shaOf(t, srv.Active(), id)
-	if _, err := srv.TagSvc().GetOrCreateTag("known_tag", 1); err != nil {
-		t.Fatal(err)
-	}
+	mustTag(t, srv.TagSvc(), "known_tag", 1)
 	f := addFakePlugin(t, srv, "quality", boxSlot)
 	answerWith(f, http.StatusOK, fmt.Sprintf(`{"refresh":5,"blocks":[
 		{"pair":["4x copy","<script>alert(1)</script>"]},{"meter":0.82,"label":"Score"},
@@ -176,8 +174,7 @@ func TestAPanelIsAskedForByItsOwnPageAlone(t *testing.T) {
 func TestAPanelHidesImagesAboveTheViewersCeiling(t *testing.T) {
 	srv := newTestServer(t)
 	id, hidden := seedImage(t, srv, "a.png", 8, 8), seedImage(t, srv, "b.png", 9, 9)
-	mustExec(t, srv.Db().Write, `INSERT INTO image_tags (image_id, tag_id, is_auto, created_at)
-		SELECT ?, t.id, 0, datetime('now') FROM tags t JOIN tag_categories c ON c.id = t.category_id WHERE c.name = 'rating' AND t.name = 'explicit'`, hidden)
+	addRatingTag(t, srv.Db(), hidden, "explicit")
 	f := addFakePlugin(t, srv, "quality", boxSlot)
 	answerWith(f, http.StatusOK, `{"blocks":[{"images":[`+strconv.FormatInt(id, 10)+`,`+strconv.FormatInt(hidden, 10)+`]}]}`)
 	link := fmt.Sprintf(`href="/images/%d"`, hidden)

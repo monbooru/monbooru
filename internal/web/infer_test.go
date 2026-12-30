@@ -79,9 +79,7 @@ func sendInferFile(t *testing.T, srv *Server, bearer, model string, data io.Read
 	req := httptest.NewRequest("POST", "/api/v1/infer", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", bearer)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 func jobOf(t *testing.T, w *httptest.ResponseRecorder) string {
@@ -100,9 +98,7 @@ func waitInfer(t *testing.T, srv *Server, bearer, job string) worker.UpscaleProg
 		w := send(srv, "GET", job, bearer, nil)
 		mustCode(t, w, http.StatusOK)
 		var at worker.UpscaleProgress
-		if err := json.Unmarshal(w.Body.Bytes(), &at); err != nil {
-			t.Fatal(err)
-		}
+		mustUnmarshal(t, w.Body.Bytes(), &at)
 		if at.Error != "" || at.Done == at.Total {
 			return at
 		}
@@ -338,9 +334,7 @@ func TestAWithdrawnPluginRunsNoModel(t *testing.T) {
 	_, priv := useTestKey(t, srv)
 	id := imageOf(t, srv, "a.png", 4, 4)
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "other"}, registry.Withdrawn{Kind: "taggers", Name: "upscale"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "other"}, registry.Withdrawn{Kind: "taggers", Name: "upscale"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -351,9 +345,7 @@ func TestAWithdrawnPluginRunsNoModel(t *testing.T) {
 			t.Fatal("the withdrawal of another name stops it")
 		}
 	}
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}

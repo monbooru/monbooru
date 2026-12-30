@@ -53,10 +53,7 @@ func TestTagNote_RefusalsLeaveTheNoteAlone(t *testing.T) {
 	srv := newTestServer(t)
 	general := srv.Active().GeneralCategoryID
 	tag := mustTag(t, srv.TagSvc(), "refused", general)
-	alias, err := srv.TagSvc().CreateAlias("refused_alias", general, tag.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	alias := mustCreateAlias(t, srv.TagSvc(), "refused_alias", general, tag.ID)
 	links := make([]string, 101)
 	for i := range links {
 		links[i] = fmt.Sprintf("https://a.example/%d", i)
@@ -88,10 +85,7 @@ func TestTagNote_AliasPageHasNoNoteSection(t *testing.T) {
 	srv := newTestServer(t)
 	general := srv.Active().GeneralCategoryID
 	tag := mustTag(t, srv.TagSvc(), "canon_note", general)
-	alias, err := srv.TagSvc().CreateAlias("alias_note", general, tag.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	alias := mustCreateAlias(t, srv.TagSvc(), "alias_note", general, tag.ID)
 	wantIn(t, do(srv, "GET", fmt.Sprintf("/tags/%d", tag.ID)).Body.String(), `id="tag-note-dialog"`)
 	body := do(srv, "GET", fmt.Sprintf("/tags/%d", alias.ID)).Body.String()
 	wantNotIn(t, body, `id="tag-note"`)

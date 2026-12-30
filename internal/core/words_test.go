@@ -119,9 +119,6 @@ func TestCoreSaysNoPictureWord(t *testing.T) {
 		t.Fatal(err)
 	}
 	for file, lines := range pictureWordsKept {
-		if !here(file) {
-			continue
-		}
 		for _, l := range lines {
 			if !used[file+"\x00"+l] {
 				t.Errorf("%s no longer holds %q: drop it from pictureWordsKept", file, l)
@@ -137,9 +134,4 @@ func keptLine(file, line string) string {
 		}
 	}
 	return ""
-}
-
-func here(file string) bool {
-	_, err := os.Stat(strings.SplitN(file, "/", 2)[0])
-	return err == nil
 }

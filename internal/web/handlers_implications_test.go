@@ -3,7 +3,6 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"runtime"
@@ -83,11 +82,7 @@ func TestImplicationRoutes_RefuseWhileAJobHoldsTheLane(t *testing.T) {
 		{"remove", "DELETE", parentPath + "/implications/" + strconv.FormatInt(implied.ID, 10), url.Values{}},
 		{"remove a group", "DELETE", parentPath + "/implications/group", url.Values{"origin": {""}}},
 	} {
-		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.form.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-		w := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(w, req)
+		w := sendForm(t, srv, tc.method, tc.path, tc.form)
 		if w.Code != http.StatusConflict {
 			t.Errorf("%s while a job runs = %d, want 409: %s", tc.what, w.Code, w.Body.String())
 		}
@@ -271,11 +266,7 @@ func TestImplicationRoutes_NothingToPropagateKeepsThePreviousJobState(t *testing
 	finished := srv.Jobs.Finished()
 
 	wantIn(t, postForm(t, srv, "/tags/"+strconv.FormatInt(child.ID, 10)+"/implications", url.Values{"implied_id": {"p"}}).Body.String(), "cycle")
-	req := httptest.NewRequest("DELETE", "/tags/"+strconv.FormatInt(child.ID, 10)+"/implications/group", strings.NewReader(url.Values{"origin": {""}}.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
+	w := sendForm(t, srv, "DELETE", "/tags/"+strconv.FormatInt(child.ID, 10)+"/implications/group", url.Values{"origin": {""}})
 	wantIn(t, w.Body.String()+w.Header().Get("HX-Trigger"), "0 implications removed.")
 	gone := deleteCSRF(t, srv, fmt.Sprintf("/tags/%d/implications/%d", child.ID, parent.ID))
 	mustCode(t, gone, http.StatusBadRequest)
@@ -374,11 +365,7 @@ func TestRemoveImplicationGroup_ScopesToOneOrigin(t *testing.T) {
 	srv := newTestServer(t)
 	img := seedImage(t, srv, "grp.png", 10, 10)
 	catID := srv.Active().GeneralCategoryID
-	mk := func(name string) int64 {
-		t.Helper()
-		tag := mustTag(t, srv.TagSvc(), name, catID)
-		return tag.ID
-	}
+	mk := func(name string) int64 { return getOrCreateTagID(t, srv, name, catID) }
 	subject := mk("subject")
 	mustAddTag(t, srv.TagSvc(), img, subject, false, nil)
 	ptrA, ptrB, userChild := mk("ptr_a"), mk("ptr_b"), mk("user_child")

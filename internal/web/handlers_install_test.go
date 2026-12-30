@@ -42,9 +42,7 @@ func installServer(t *testing.T, allow bool) (*Server, installTokens) {
 func send(srv *Server, method, target, bearer string, body []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, bytes.NewReader(body))
 	req.Header.Set("Authorization", bearer)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 func themeTar(t *testing.T, files map[string]string, extra ...*tar.Header) []byte {
@@ -201,9 +199,7 @@ func TestTheInstallSchemasNameTheFieldsTheAnswerCarries(t *testing.T) {
 			} `json:"schemas"`
 		} `json:"components"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, w.Body.Bytes(), &doc)
 	for schema, typ := range map[string]reflect.Type{
 		"InstallState":  reflect.TypeFor[install.View](),
 		"InstallWorker": reflect.TypeFor[install.Worker](),
@@ -271,9 +267,7 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	edited := func(name string) []string {
 		t.Helper()
 		var v install.View
-		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &v); err != nil {
-			t.Fatal(err)
-		}
+		mustUnmarshal(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &v)
 		for _, th := range v.Themes {
 			if th.Name == name {
 				return th.Edited
@@ -294,9 +288,7 @@ func TestTheInstallStateNamesWhatAThemeFolderHoldsBeyondItsInstall(t *testing.T)
 	}
 
 	hand := filepath.Join(srv.ThemesDir(), "sea_glass")
-	if err := os.MkdirAll(hand, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	mustMkdirAll(t, hand, 0o755)
 	mustWriteFile(t, filepath.Join(hand, "theme.css"), []byte(okThemeCSS), 0o644)
 	if got := edited("sea_glass"); !slices.Equal(got, []string{"theme.css"}) {
 		t.Errorf("a folder made by hand: %v, want every file", got)

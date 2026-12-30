@@ -21,10 +21,8 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/core/db"
-	"github.com/monbooru/monbooru/internal/core/files"
 	"github.com/monbooru/monbooru/internal/core/gallery"
 	coregalleryio "github.com/monbooru/monbooru/internal/core/galleryio"
-	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/jobs"
 	"github.com/monbooru/monbooru/internal/core/search"
 	"github.com/monbooru/monbooru/internal/core/web"
@@ -628,9 +626,8 @@ func TestImportGalleryArchive_KeepsTheDatabaseOfAGalleryOnItsDataDir(t *testing.
 	}
 
 	mustImport(t, srv, "pics", "zip", bytes.NewReader(mustExport(t, srv, "default", "zip").Bytes()))
-	var n int
-	if err := srv.Get("pics").DB.Read.QueryRow(`SELECT COUNT(*) FROM images WHERE sha256 = 'default-sha'`).Scan(&n); err != nil || n != 1 {
-		t.Errorf("the imported database lost its row: count=%d err=%v", n, err)
+	if n := countRows(t, srv.Get("pics").DB, "images WHERE sha256 = 'default-sha'"); n != 1 {
+		t.Errorf("the imported database lost its row: count=%d", n)
 	}
 }
 
@@ -792,7 +789,7 @@ func writeImportedImage(t *testing.T, srv *Server) string {
 	cx := srv.Get("stock")
 	p := filepath.Join(cx.GalleryPath, "one.png")
 	mustWriteFile(t, p, makePNGBytes(t, 8, 8, 9, 8, 7), 0o644)
-	if _, _, err := files.Ingest(cx.Handle, p, item.OriginIngest); err != nil {
+	if _, _, err := galleryIngest(srv, "stock", p); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -1378,17 +1375,10 @@ func (w *statusOnWrite) Write(p []byte) (int, error) {
 
 func TestGalleryExport_ShowsInTheTopbarWhileItRuns(t *testing.T) {
 	srv := newMultiGalleryServer(t)
-	get := func(w http.ResponseWriter, path string) {
-		srv.Handler().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
-	}
-	status := func() string {
-		w := httptest.NewRecorder()
-		get(w, "/internal/job/status")
-		return w.Body.String()
-	}
+	status := func() string { return do(srv, "GET", "/internal/job/status").Body.String() }
 	for _, format := range []string{"db", "json", "light", "db&with_images=true"} {
 		w := &statusOnWrite{ResponseRecorder: httptest.NewRecorder(), status: status}
-		get(w, "/settings/galleries/stock/export?format="+format)
+		srv.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/settings/galleries/stock/export?format="+format, nil))
 		if len(w.seen) == 0 || !strings.Contains(w.seen[0], "preparing...") || !strings.Contains(w.seen[0], "Downloading stock") {
 			t.Errorf("%s: no line at the first byte: %q", format, w.seen)
 		}

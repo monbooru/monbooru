@@ -35,11 +35,7 @@ func settleJobs(t *testing.T, srv *Server) {
 
 func tagNamed(t *testing.T, g *gallery.Gallery, name string) int64 {
 	t.Helper()
-	tag, err := g.TagSvc.GetOrCreateTag(name, g.GeneralCategoryID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tag.ID
+	return mustTag(t, g.TagSvc, name, g.GeneralCategoryID).ID
 }
 
 func aliasNames(t *testing.T, g *gallery.Gallery, of string) []string {

@@ -3,7 +3,6 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -58,11 +57,7 @@ func TestAPluginsStepRunsAfterTheBuiltInOnesAndHoldsTheLane(t *testing.T) {
 			}
 		}
 		bar = do(srv, "GET", "/internal/job/status").Body.String()
-		r := httptest.NewRequest("POST", "/api/v1/images/move", strings.NewReader(`{"ids":[1],"folder":"x"}`))
-		r.Header.Set("Authorization", "Bearer quality")
-		w := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(w, r)
-		held = w.Code
+		held = send(srv, "POST", "/api/v1/images/move", "Bearer quality", []byte(`{"ids":[1],"folder":"x"}`)).Code
 		_, _ = srv.Peers.EditTask("quality", task, func(t *plugins.Task) { t.Done = 3 })
 	})
 	seedImage(t, srv, "a.png", 8, 8)

@@ -64,7 +64,7 @@ func TestScheduledRemoveOrphans_RemovesStrayFiles(t *testing.T) {
 	if _, err := os.Stat(bystander); err != nil {
 		t.Error("bystander file (not matching the pattern) should be kept")
 	}
-	thumb := filepath.Join(cx.ThumbnailsPath, picture.ThumbnailPath(cx.ThumbnailsPath, id)[len(cx.ThumbnailsPath)+1:])
+	thumb := picture.ThumbnailPath(cx.ThumbnailsPath, id)
 	if _, err := os.Stat(thumb); err != nil {
 		t.Errorf("real thumbnail should survive sweep: %v", err)
 	}

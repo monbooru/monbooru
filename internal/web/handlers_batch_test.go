@@ -384,9 +384,6 @@ func TestBatchLookup_RefreshQueuesEachSourceOnce(t *testing.T) {
 func seedDistinctImage(t *testing.T, srv *Server, name string, r, g, b uint8) int64 {
 	t.Helper()
 	cx := srv.Active()
-	if cx == nil {
-		t.Fatal("no active gallery")
-	}
 	path := filepath.Join(cx.GalleryPath, name)
 	mustWriteFile(t, path, makePNGBytes(t, 10, 10, r, g, b), 0o644)
 	rec, dup := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, path, "")

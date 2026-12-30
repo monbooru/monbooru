@@ -446,9 +446,7 @@ func TestSameOriginReferer(t *testing.T) {
 func revokeToken(srv *Server, id string) string {
 	req := httptest.NewRequest("DELETE", "/settings/auth/tokens/"+id, nil)
 	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w.Body.String()
+	return serve(srv, req).Body.String()
 }
 
 func TestRevokingAPluginTokenRemovesItsPairing(t *testing.T) {
@@ -650,7 +648,6 @@ func TestRemovingTheBooruEndpointRevokesItsToken(t *testing.T) {
 	reader, _ := apitoken.New("reader", []string{monwire.ScopeRead})
 	setTokens(srv, []apitoken.Token{reader, tok})
 	shareBooruGalleries(srv)
-	saveConfigFile(srv)
 	block := httptest.NewRecorder()
 	srv.renderBooruEndpointsOOB(block, httptest.NewRequest("GET", "/settings", nil))
 	wantIn(t, block.Body.String(), `hx-delete="/settings/auth/tokens/`+tok.ID+`"`)

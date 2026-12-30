@@ -16,7 +16,6 @@ import (
 	"github.com/monbooru/monbooru/internal/core/collections"
 	"github.com/monbooru/monbooru/internal/core/item"
 	"github.com/monbooru/monbooru/internal/core/plugins"
-	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/core/web"
 	"github.com/monbooru/monbooru/internal/models"
 	"github.com/monbooru/moncore/apitoken"
@@ -87,15 +86,8 @@ func relayButton(id, slot, path string) string {
 func TestARelayCarriesTheScopeOfItsSlot(t *testing.T) {
 	srv := newTestServer(t)
 	a, b := seedImage(t, srv, "a.png", 8, 8), seedImage(t, srv, "b.png", 9, 9)
-	cat, _, _ := tags.CategoryIDByName(srv.Db(), "character")
-	made, err := srv.TagSvc().GetOrCreateTag("hakurei_reimu", cat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tag := made.ID
-	if err := collections.AddCollectionMembership(srv.Db(), a, "my set", nil); err != nil {
-		t.Fatal(err)
-	}
+	tag := mustTag(t, srv.TagSvc(), "hakurei_reimu", categoryIDByName(t, srv, "character")).ID
+	mustAddCollection(t, srv.Db(), a, "my set", nil)
 	list, err := collections.ListCollections(srv.Db(), "", "", 1, 0, item.RankCeiling{})
 	if err != nil || len(list) != 1 {
 		t.Fatalf("collections = %+v, %v", list, err)

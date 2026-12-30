@@ -69,7 +69,9 @@ func TestTheMappingsPanelAsksMonloaderFresh(t *testing.T) {
 	var calls atomic.Int32
 	var category atomic.Value
 	category.Store("medium")
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv, _ := newModelServer(t)
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	pairStubMonloader(t, srv, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
 			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
@@ -79,14 +81,6 @@ func TestTheMappingsPanelAsksMonloaderFresh(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(stub.Close)
-	srv, _ := newModelServer(t)
-	taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
-	pairPeer(srv, "monloader")
-	editConfig(srv, func(c *config.Config) {
-		c.Monloader.APIURL = stub.URL
-		c.Monloader.APIToken = "tok"
 	})
 	if got := srv.taggerSetRules("wd-swinv2"); len(got) != 1 || got[0].Category != "medium" {
 		t.Fatalf("first answer: %+v", got)
@@ -109,7 +103,8 @@ func TestTheMappingsPanelAsksMonloaderFresh(t *testing.T) {
 func TestASlowCallToMonloaderDoesNotHoldBackTheLastAnswer(t *testing.T) {
 	release := make(chan struct{})
 	var calls atomic.Int32
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newTestServer(t)
+	pairStubMonloader(t, srv, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
 			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
@@ -121,15 +116,8 @@ func TestASlowCallToMonloaderDoesNotHoldBackTheLastAnswer(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(stub.Close)
-	t.Cleanup(func() { close(release) })
-	srv := newTestServer(t)
-	pairPeer(srv, "monloader")
-	editConfig(srv, func(c *config.Config) {
-		c.Monloader.APIURL = stub.URL
-		c.Monloader.APIToken = "tok"
 	})
+	t.Cleanup(func() { close(release) })
 	if got := srv.taggerSetRules("wd-swinv2"); len(got) != 1 {
 		t.Fatalf("first answer: %+v", got)
 	}
@@ -146,7 +134,8 @@ func TestASlowCallToMonloaderDoesNotHoldBackTheLastAnswer(t *testing.T) {
 
 func TestTheLastSetRulesServeWhileMonloaderIsAwayAndAcrossARestart(t *testing.T) {
 	var fail, older atomic.Bool
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newTestServer(t)
+	pairStubMonloader(t, srv, func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/health":
 			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
@@ -157,13 +146,6 @@ func TestTheLastSetRulesServeWhileMonloaderIsAwayAndAcrossARestart(t *testing.T)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(stub.Close)
-	srv := newTestServer(t)
-	pairPeer(srv, "monloader")
-	editConfig(srv, func(c *config.Config) {
-		c.Monloader.APIURL = stub.URL
-		c.Monloader.APIToken = "tok"
 	})
 	read := func() string {
 		t.Helper()
@@ -271,7 +253,9 @@ func TestAGroupSwitchedOffInMonloaderLeavesYourRuleOut(t *testing.T) {
 	var answer atomic.Value
 	const set = `{"rules":[{"set":"a","tagger":"wd-swinv2","label":"jacket","category":"meta"}]`
 	answer.Store(set + `,"off":[{"tagger":"wd-swinv2","label":"jacket","group":"clothes"}]}`)
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true, ConfidenceThreshold: 0.35})
+	taggertest.Use(t, map[string][]string{"wd-swinv2": {"jacket", "solo"}})
+	pairStubMonloader(t, srv, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
 			_, _ = w.Write([]byte(`{"version":"v2.0.0"}`))
@@ -280,14 +264,6 @@ func TestAGroupSwitchedOffInMonloaderLeavesYourRuleOut(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(stub.Close)
-	srv, _ := newModelServer(t, config.TaggerInstance{Name: "wd-swinv2", Enabled: true, ConfidenceThreshold: 0.35})
-	taggertest.Use(t, map[string][]string{"wd-swinv2": {"jacket", "solo"}})
-	pairPeer(srv, "monloader")
-	editConfig(srv, func(c *config.Config) {
-		c.Monloader.APIURL = stub.URL
-		c.Monloader.APIToken = "tok"
 	})
 	if err := tagger.SaveDispatchOverlay(srv.dataPath(), "wd-swinv2", []worker.Mapping{{Source: "jacket", Category: "general", Name: "coat"}, {Source: "solo", Category: "meta"}}); err != nil {
 		t.Fatal(err)
@@ -320,7 +296,9 @@ func TestAGroupSwitchedOffInMonloaderLeavesYourRuleOut(t *testing.T) {
 
 func TestPagesAskTheirPeerOutsideTheGalleryLock(t *testing.T) {
 	entered, release := make(chan struct{}, 8), make(chan struct{})
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv, _ := newModelServer(t)
+	fake := taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
+	pairStubMonloader(t, srv, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/health":
 			_, _ = w.Write([]byte(`{"version":"v1.9.0"}`))
@@ -333,14 +311,6 @@ func TestPagesAskTheirPeerOutsideTheGalleryLock(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	t.Cleanup(stub.Close)
-	srv, _ := newModelServer(t)
-	fake := taggertest.Use(t, map[string][]string{"wd-swinv2": {"monochrome"}})
-	pairPeer(srv, "monloader")
-	editConfig(srv, func(c *config.Config) {
-		c.Monloader.APIURL = stub.URL
-		c.Monloader.APIToken = "tok"
 	})
 	srv.ml.Cache.Expire()
 	srv.monloaderStatusHandler(httptest.NewRecorder(), httptest.NewRequest("GET", "/internal/monloader-status", nil))

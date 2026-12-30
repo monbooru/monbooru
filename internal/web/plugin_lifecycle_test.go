@@ -337,9 +337,7 @@ func hello(srv *Server, secret, base, from string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "/api/v1/plugin/hello", bytes.NewReader(body))
 	req.RemoteAddr = from
 	req.Header.Set("Authorization", "Bearer "+secret)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 func TestAHelloIsTakenFromItsOwnTokenAndMachineOnly(t *testing.T) {
@@ -634,7 +632,7 @@ func TestAPluginTurnsOnTheEventsItHearsAndItsRowSaysHowFarItRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedMergeTarget(t, srv, cx.Name)
-	added := rowsIn(t, cx, `SELECT COUNT(*) FROM events WHERE type = 'image.added'`)
+	added := countRows(t, cx.DB, "events WHERE type = 'image.added'")
 	if got := rowOf(t, srv, "quality").V2.Events; len(got) != 1 || got[0] != fmt.Sprintf("%s %d behind", cx.Name, added) {
 		t.Errorf("lag: %v, want the %d images added alone", got, added)
 	}

@@ -332,9 +332,8 @@ func TestPTRLookupTag_ReportsNonRepresentableSpellings(t *testing.T) {
 	postPTRLookup(t, srv, "/tags/"+strconv.FormatInt(parent.ID, 10)+"/ptr-lookup", url.Values{})
 
 	wantIn(t, srv.Jobs.Get().Summary, "1 spelling not representable")
-	var n int
-	if err := srv.Db().Read.QueryRow(`SELECT COUNT(*) FROM tags WHERE name = '1girls'`).Scan(&n); err != nil || n != 1 {
-		t.Errorf("representable alias 1girls not created (n=%d, err=%v)", n, err)
+	if n := countRows(t, srv.Db(), "tags WHERE name = '1girls'"); n != 1 {
+		t.Errorf("representable alias 1girls not created (n=%d)", n)
 	}
 }
 

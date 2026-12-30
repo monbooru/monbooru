@@ -115,17 +115,7 @@ func TestSettingsLinksToMonloadersRegistryOnlyWhenItCanAnswer(t *testing.T) {
 }
 
 func TestSettingsLinksToADevMonloaderThatServesTheSetsRules(t *testing.T) {
-	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/health":
-			_, _ = w.Write([]byte(`{"version":"v1.15.1"}`))
-		case "/api/v1/rules/taggers":
-			_, _ = w.Write([]byte(`{"rules":[]}`))
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(stub.Close)
+	stub := rulesStubWith(t, "v1.15.1", "", `{"rules":[]}`)
 	srv := newTestServer(t)
 	taggertest.Use(t, map[string][]string{"wd-swinv2": {"smile"}})
 	pairPeer(srv, "monloader")
@@ -165,11 +155,7 @@ func TestTheInstallDialogsLinkToMonloadersRegistry(t *testing.T) {
 		}}
 		w.Fake().Mu.Unlock()
 		w.Refresh()
-		page := func() string {
-			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, localRequest("GET", "/settings", ""))
-			return rec.Body.String()
-		}
+		page := func() string { return serve(srv, localRequest("GET", "/settings", "")).Body.String() }
 		dialog := `id="tagger-cmd-dialog"`
 		if desktop {
 			dialog = `id="tagger-get-wd-swinv2"`
@@ -239,7 +225,7 @@ func TestTheRegistryLinksGoWhileMonloaderIsDown(t *testing.T) {
 
 func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
 	srv := newTestServer(t)
-	tok := pairPeer(srv, "monloader")
+	pairPeer(srv, "monloader")
 	editConfig(srv, func(c *config.Config) { c.Monloader.APIToken = "tok" })
 	old := rulesStubAt(t, "v1.15.1", `{"category_kept":true,"sites":[]}`)
 	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = old.URL })
@@ -249,11 +235,7 @@ func TestTheInstallSwitchWaitsForAMonloaderWithItsRegistry(t *testing.T) {
 	stub := rulesStubAt(t, "v2.0.0", `{"category_kept":true,"sites":[]}`)
 	editConfig(srv, func(c *config.Config) { c.Monloader.APIURL = stub.URL })
 	srv.ml.Cache.Store(srv.ml.Probe(context.Background()))
-	for i := range srv.Conf.Current().Auth.Tokens {
-		if srv.Conf.Current().Auth.Tokens[i].ID == tok.ID {
-			editConfig(srv, func(c *config.Config) { c.Auth.Tokens[i].PeerURL = "http://192.168.1.20:8456" })
-		}
-	}
+	editConfig(srv, func(c *config.Config) { c.Auth.Tokens[0].PeerURL = "http://192.168.1.20:8456" })
 	page := do(srv, "GET", "/settings").Body.String()
 	wantIn(t, page, `id="monloader-allow-install" checked`)
 	wantIn(t, page, `href="http://192.168.1.20:8456/registry?view=themes"`)

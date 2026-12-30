@@ -6,9 +6,6 @@ import (
 	"bytes"
 	"cmp"
 	"compress/gzip"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"io"
 	"io/fs"
 	"maps"
@@ -81,9 +78,7 @@ func listing(t *testing.T, srv *Server, archives map[string][]byte) {
 		files["plugins/"+name+".json"] = pluginJSON(data)
 	}
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, time.Now().UTC().Truncate(time.Second), files), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, time.Now().UTC().Truncate(time.Second), files), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -174,9 +169,7 @@ func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 	of := func() map[string]string {
 		t.Helper()
 		var st install.View
-		if err := json.Unmarshal(send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &st); err != nil {
-			t.Fatal(err)
-		}
+		mustUnmarshal(t, send(srv, "GET", "/api/v1/install", tok.monloader, nil).Body.Bytes(), &st)
 		out := map[string]string{}
 		for _, p := range st.Plugins {
 			out[p.Name] = p.SHA256
@@ -187,8 +180,7 @@ func TestAnInstalledPluginSaysWhichArchiveItCameFrom(t *testing.T) {
 		archive := pluginTarGz(t, append(goodPlugin, pluginEntry{name: "simple-edit/notes.txt", body: body, mode: 0o644})...)
 		listing(t, srv, map[string][]byte{"simple-edit": archive})
 		mustCode(t, send(srv, "PUT", "/api/v1/install/plugins/simple-edit", tok.monloader, archive), http.StatusNoContent)
-		sum := sha256.Sum256(archive)
-		if got, want := of(), map[string]string{"by-hand": "", "simple-edit": hex.EncodeToString(sum[:])}; !maps.Equal(got, want) {
+		if got, want := of(), map[string]string{"by-hand": "", "simple-edit": sha(string(archive))}; !maps.Equal(got, want) {
 			t.Errorf("%s: archives = %v, want %v", body, got, want)
 		}
 	}
@@ -244,8 +236,7 @@ func TestAnArchiveCutOnItsWayIsNotSaidTooLarge(t *testing.T) {
 	} {
 		req := httptest.NewRequest("PUT", "/api/v1/install/plugins/simple-edit", tc.body)
 		req.Header.Set("Authorization", tok.monloader)
-		w := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(w, req)
+		w := serve(srv, req)
 		if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.want) {
 			t.Errorf("%s: %d %s, want %d %q", name, w.Code, w.Body.String(), tc.code, tc.want)
 		}

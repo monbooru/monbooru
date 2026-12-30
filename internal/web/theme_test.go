@@ -403,11 +403,7 @@ func TestThemeSwitchPersistsAndRefuses(t *testing.T) {
 	installThemes(t, srv, map[string]string{"light/theme.css": ":root{--bg:#fff}"})
 
 	post := func(v string) *httptest.ResponseRecorder {
-		r := pluginFormRequest("/settings/plugins/theme", "theme="+v)
-		r.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-		rr := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rr, r)
-		return rr
+		return postForm(t, srv, "/settings/plugins/theme", url.Values{"theme": {v}})
 	}
 	if rr := post("light"); rr.Header().Get("HX-Refresh") != "true" || rr.Header().Get("HX-Redirect") != "/settings#themes" {
 		t.Errorf("switch should repaint the page: %d %q", rr.Code, rr.Body.String())
@@ -625,11 +621,7 @@ func TestThePickerRemovesAnInstalledThemeButNotTheBundledOrTheOneInUse(t *testin
 		t.Errorf("removable = %v, want dusk alone", c.Removable)
 	}
 	post := func(v string) *httptest.ResponseRecorder {
-		r := pluginFormRequest("/settings/plugins/theme/remove", "theme="+v)
-		r.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-		rr := httptest.NewRecorder()
-		srv.Handler().ServeHTTP(rr, r)
-		return rr
+		return postForm(t, srv, "/settings/plugins/theme/remove", url.Values{"theme": {v}})
 	}
 	if rr := post("dusk"); rr.Code != http.StatusNoContent || rr.Header().Get("HX-Refresh") != "true" || rr.Header().Get("HX-Redirect") != "/settings#themes" || !strings.Contains(rr.Header().Get("HX-Trigger"), "Removed theme dusk.") {
 		t.Errorf("remove dusk = %d %q, trigger %q", rr.Code, rr.Body.String(), rr.Header().Get("HX-Trigger"))

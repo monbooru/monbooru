@@ -32,13 +32,10 @@ func newSetupServer(t *testing.T) *Server {
 
 func postSetup(srv *Server, body string) *httptest.ResponseRecorder {
 	r := localRequest("POST", "/setup", body)
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	if srv.Conf.Current().Auth.EnablePassword {
 		r.AddCookie(&http.Cookie{Name: "monbooru_session", Value: srv.Sessions.Create(1)})
 	}
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, r)
-	return w
+	return serveLocal(srv, r)
 }
 
 func setupForm(t *testing.T, extra string) string {
@@ -105,11 +102,9 @@ func TestSetupGateAnswersTheAPIInItsOwnEnvelope(t *testing.T) {
 func TestSetupGateRefusalIsReadableAcrossOrigins(t *testing.T) {
 	srv := newSetupServer(t)
 	editConfig(srv, func(c *config.Config) { c.Server.CORSOrigins = []string{"moz-extension://x"} })
-	h := srv.Handler()
 	r := localRequest("POST", "/api/v1/pair/request", "")
 	r.Header.Set("Origin", "moz-extension://x")
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	w := serve(srv, r)
 	mustCode(t, w, http.StatusConflict)
 	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "moz-extension://x" {
 		t.Errorf("Access-Control-Allow-Origin = %q, want the listed origin", got)
@@ -118,8 +113,7 @@ func TestSetupGateRefusalIsReadableAcrossOrigins(t *testing.T) {
 	r = localRequest("OPTIONS", "/api/v1/images", "")
 	r.Header.Set("Origin", "moz-extension://x")
 	r.Header.Set("Access-Control-Request-Method", "POST")
-	w = httptest.NewRecorder()
-	h.ServeHTTP(w, r)
+	w = serve(srv, r)
 	mustCode(t, w, http.StatusNoContent)
 	if got := w.Header().Get("Access-Control-Allow-Methods"); got == "" {
 		t.Error("the preflight carries no Access-Control-Allow-Methods")
@@ -167,9 +161,7 @@ func TestSetupIndexesTheFolderItIsGiven(t *testing.T) {
 	srv := newSetupServer(t)
 	dir := filepath.Join(t.TempDir(), "pics")
 	mustMkdirAll(t, dir, 0o755)
-	if err := os.WriteFile(filepath.Join(dir, "a.png"), tinyPNG(t, 8, 8, color.RGBA{R: 200, A: 255}), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWriteFile(t, filepath.Join(dir, "a.png"), tinyPNG(t, 8, 8, color.RGBA{R: 200, A: 255}), 0o644)
 	if w := postSetup(srv, "gallery_path="+url.QueryEscape(dir)+"&reach=local"); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
@@ -289,9 +281,7 @@ func TestSetupRefusesARemotePeer(t *testing.T) {
 	srv := newSetupServer(t)
 	r := localRequest("POST", "/setup", setupForm(t, "reach=lan"))
 	r.RemoteAddr = "192.168.1.20:54321"
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, r)
+	w := serveLocal(srv, r)
 	wantCode(t, w, http.StatusNotFound)
 	if !srv.SetupPending() {
 		t.Error("a remote submit must not clear the gate")

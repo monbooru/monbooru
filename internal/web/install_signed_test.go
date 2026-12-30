@@ -50,17 +50,12 @@ func signedBundle(t *testing.T, priv ed25519.PrivateKey, at time.Time, files map
 	}
 	body, _ := json.Marshal(m)
 	b.Signed = wireregistry.Signed{Manifest: body, Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(priv, body))}
-	out, err := json.Marshal(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return out
+	return mustMarshal(t, b)
 }
 
 func pluginJSON(archive []byte) string {
-	sum := sha256.Sum256(archive)
 	return fmt.Sprintf(`{"format":1,"assets":{%q:{"url":"https://github.com/monbooru/registry/releases/download/x/a.tar.gz","size":%d,"sha256":%q}}}`,
-		runtime.GOOS+"_"+runtime.GOARCH, len(archive), hex.EncodeToString(sum[:]))
+		runtime.GOOS+"_"+runtime.GOARCH, len(archive), sha(string(archive)))
 }
 
 const manifestPath = "/api/v1/install/manifest"
@@ -227,9 +222,7 @@ func TestAWorkersRefusalOfTheManifestReachesMonloader(t *testing.T) {
 
 func keepStale(t *testing.T, srv *Server, pub ed25519.PublicKey, priv ed25519.PrivateKey, files map[string]string) {
 	t.Helper()
-	if err := os.WriteFile(srv.ConfigSubdir("registry.json"), signedBundle(t, priv, time.Now().Add(-wireregistry.MaxAge-time.Hour), files), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWriteFile(t, srv.ConfigSubdir("registry.json"), signedBundle(t, priv, time.Now().Add(-wireregistry.MaxAge-time.Hour), files), 0o644)
 	srv.signed = registry.OpenSigned(srv.ConfigSubdir("registry.json"), pub)
 }
 

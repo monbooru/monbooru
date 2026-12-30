@@ -324,9 +324,7 @@ func TestRemoveTakesWhatIsTicked(t *testing.T) {
 		t.Fatal("nothing ticked, and the block went")
 	}
 
-	if err := srv.Jobs.Start("tag"); err != nil {
-		t.Fatal(err)
-	}
+	mustStartJob(t, srv.Jobs, "tag")
 	form := url.Values{"tags": {"1"}, "folder": {"1"}, "settings": {"1"}}
 	wantIn(t, postForm(t, srv, "/settings/plugins/quality/uninstall", form).Body.String(), "a job is running")
 	if _, err := os.Stat(data); err != nil {
@@ -448,15 +446,13 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 			}
 		}
 		for _, owner := range []string{"quality", "other"} {
-			if _, err := cx.DB.Write.Exec(`INSERT INTO image_plugin_data (image_id, plugin, key, num) VALUES (?, ?, 'score', 1)`, id, owner); err != nil {
-				t.Fatal(err)
-			}
+			mustExec(t, cx.DB.Write, `INSERT INTO image_plugin_data (image_id, plugin, key, num) VALUES (?, ?, 'score', 1)`, id, owner)
 		}
 		t.Cleanup(func() {
-			if n := rowsIn(t, cx, `SELECT COUNT(*) FROM image_tags WHERE tag_id = ?`, both); n != 1 {
+			if n := countRows(t, cx.DB, "image_tags WHERE tag_id = ?", both); n != 1 {
 				t.Errorf("%s: a tag the user holds too is on %d images, want 1", cx.Name, n)
 			}
-			if n := rowsIn(t, cx, `SELECT COUNT(*) FROM image_plugin_data WHERE plugin = 'other'`); n != 1 {
+			if n := countRows(t, cx.DB, "image_plugin_data WHERE plugin = 'other'"); n != 1 {
 				t.Errorf("%s: another plugin's data is %d rows, want 1", cx.Name, n)
 			}
 		})
@@ -464,20 +460,11 @@ func serverWithPluginTags(t *testing.T) (*Server, func() int) {
 	return srv, func() int {
 		n := 0
 		for _, cx := range galleries {
-			n += rowsIn(t, cx, `SELECT COUNT(*) FROM image_tag_sources WHERE source = 'plugin:quality'`)
-			n += rowsIn(t, cx, `SELECT COUNT(*) FROM image_plugin_data WHERE plugin = 'quality'`)
+			n += countRows(t, cx.DB, "image_tag_sources WHERE source = 'plugin:quality'")
+			n += countRows(t, cx.DB, "image_plugin_data WHERE plugin = 'quality'")
 		}
 		return n
 	}
-}
-
-func rowsIn(t *testing.T, cx *gallery.Gallery, query string, args ...any) int {
-	t.Helper()
-	var n int
-	if err := cx.DB.Read.QueryRow(query, args...).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 func withdraw(t *testing.T, srv *Server, tokens installTokens, kind, name string) {

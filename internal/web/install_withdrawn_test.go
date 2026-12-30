@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -208,9 +207,7 @@ func TestAWithdrawnTaggerReadsWithdrawnWhenItCannotRun(t *testing.T) {
 	w.Refresh()
 	_, priv := useTestKey(t, srv)
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "taggers", Name: "fresh"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -258,9 +255,7 @@ func TestAWithdrawnSelfManagedPluginSaysSoOnItsRow(t *testing.T) {
 	}
 	wantNotIn(t, row(), "withdrawn")
 	var b registry.Bundle
-	if err := json.Unmarshal(signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, signedBundle(t, priv, signedAt, nil, registry.Withdrawn{Kind: "plugins", Name: "upscale"}), &b)
 	if _, err := srv.signed.Accept(b); err != nil {
 		t.Fatal(err)
 	}
@@ -273,9 +268,7 @@ func TestAWithdrawalArrivesWithInstallsOff(t *testing.T) {
 	installPluginFolder(t, srv, "simple-edit", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	installPluginFolder(t, srv, "byhand", "command = \"./run.sh\"\n", "cat > /dev/null\n")
 	sum := strings.Repeat("a", 64)
-	if err := os.WriteFile(filepath.Join(srv.PluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	mustWriteFile(t, filepath.Join(srv.PluginsDir(), "simple-edit", plugins.InstalledList), []byte(plugins.ArchiveSum+sum+"\n"), 0o644)
 	editConfig(srv, func(c *config.Config) { c.Plugins = []plugins.PluginConfig{{Name: "simple-edit", Enabled: true}} })
 	srv.Peers.StartManaged(srv.EffectivePlugins())
 	defer srv.Peers.Stop("simple-edit")

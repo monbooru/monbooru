@@ -738,12 +738,7 @@ func postAddGallery(t *testing.T, srv *Server, name, galleryPath string) string 
 	if err := mw.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest("POST", "/settings/galleries", &body)
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w.Body.String()
+	return postMultipart(t, srv, "/settings/galleries", &body, mw.FormDataContentType()).Body.String()
 }
 
 func TestGalleryFoldersStayOutOfWhatMonbooruWritesTo(t *testing.T) {

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -14,9 +13,7 @@ func seedSizes(t *testing.T, srv *Server) (smallestFirst []int64) {
 	t.Helper()
 	ids := insertRankRows(t, srv, "size", 6)
 	for i, id := range ids {
-		if _, err := srv.Db().Write.Exec(`UPDATE images SET file_size = ? WHERE id = ?`, 100+(i*5)%6, id); err != nil {
-			t.Fatal(err)
-		}
+		mustExec(t, srv.Db().Write, `UPDATE images SET file_size = ? WHERE id = ?`, 100+(i*5)%6, id)
 	}
 	srv.Active().InvalidateCaches()
 	return []int64{ids[0], ids[5], ids[4], ids[3], ids[2], ids[1]}
@@ -47,9 +44,7 @@ func TestSortTerm_OrdersTheGridTheNeighboursAndAWholeSearch(t *testing.T) {
 	var show struct {
 		IDs []int64 `json:"ids"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &show); err != nil {
-		t.Fatal(err)
-	}
+	mustUnmarshal(t, w.Body.Bytes(), &show)
 	if !slices.Equal(show.IDs, ids) {
 		t.Errorf("the viewer walks %v, want %v", show.IDs, ids)
 	}

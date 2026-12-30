@@ -69,9 +69,7 @@ func callLocal(h func(http.ResponseWriter, *http.Request), method, target string
 
 func serveLocal(srv *Server, r *http.Request) *httptest.ResponseRecorder {
 	r.Header.Set("Sec-Fetch-Site", "same-origin")
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, r)
-	return w
+	return serve(srv, r)
 }
 
 func callFrame(srv *Server, method, target, body string) *httptest.ResponseRecorder {

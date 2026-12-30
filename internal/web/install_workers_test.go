@@ -55,9 +55,7 @@ func put(srv *Server, path, bearer string, body io.Reader, size int64) *httptest
 	req := httptest.NewRequest("PUT", path, body)
 	req.ContentLength = size
 	req.Header.Set("Authorization", bearer)
-	w := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(w, req)
-	return w
+	return serve(srv, req)
 }
 
 const modelPath = "/api/v1/install/workers/NAS/models/wd-swinv2"
