@@ -17,8 +17,8 @@
     if (el) { confirmGenerateCBZ(el); return; }{{end}}
 
 {{define "slot/collection_order_hint"}}{{if .CeilingHidden}}
-<p class="field-hint">{{.CeilingHidden}} {{plural .CeilingHidden "image" "images"}} in this collection {{if eq .CeilingHidden 1}}is{{else}}are{{end}} hidden by the rating ceiling;
-  <span class="order-mode-order">{{if eq .CeilingHidden 1}}it keeps its place{{else}}they keep their places{{end}} after the ones you order.</span>
-  <span class="order-mode-filename" hidden>ordering still covers {{if eq .CeilingHidden 1}}it{{else}}them{{end}}.</span>
+<p class="field-hint">{{.CeilingHidden}} hidden by the rating ceiling:
+  <span class="order-mode-order">placed after the rest.</span>
+  <span class="order-mode-filename" hidden>ordered too.</span>
 </p>
 {{end}}{{end}}

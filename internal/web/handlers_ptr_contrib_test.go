@@ -232,7 +232,7 @@ func TestContribPanelAllIneligibleCopy(t *testing.T) {
 	srv := contribImageServer(t, stub)
 
 	body := mustGetBody(t, srv, "/images/1/ptr-contrib-panel")
-	wantNotIn(t, body, "all already on the Public Tag Repository")
+	wantNotIn(t, body, "the PTR already has all of this image")
 	wantIn(t, body, "nothing to contribute for this image")
 }
 
@@ -697,7 +697,7 @@ func TestTagContribPanelEmptyCluster(t *testing.T) {
 	stub.graph = `{"results":{"blonde_hair":{"known":true,"ideal":"blonde_hair"},"blond_hair":{"known":false}}}`
 
 	code, body := getBody(t, srv, "/tags/"+strconv.FormatInt(tagID, 10)+"/ptr-contrib-panel")
-	if code != 200 || !strings.Contains(body, "the Public Tag Repository holds no relations for this spelling.") {
+	if code != 200 || !strings.Contains(body, "the PTR has no relations for this name.") {
 		t.Errorf("panel = %d %q", code, body)
 	}
 	if strings.Contains(body, "does not know this tag") || strings.Contains(body, "Pull aliases and implications") {

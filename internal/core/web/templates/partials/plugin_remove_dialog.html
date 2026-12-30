@@ -9,7 +9,7 @@
     {{with .Models}}<li><label><input type="checkbox" name="models" value="1" checked> its models on your workers: {{.}}</label></li>{{end}}
     <li><label><input type="checkbox" name="settings" value="1" checked> its settings and your approval</label></li>
   </ul>
-  {{with .Asleep}}<p class="field-hint">To remove its models, {{.}} starts first, which can take a few minutes.</p>{{end}}
+  {{with .Asleep}}<p class="field-hint">Removing its models starts {{.}}.</p>{{end}}
   {{if .FromRegistry}}<p class="field-hint">Its code folder goes too.</p>
   {{else if .Folder}}<p class="field-hint">Its code folder stays: <code>{{.Folder}}</code></p>
   {{else if .Paired}}<p class="field-hint">Its pairing ends.</p>{{end}}

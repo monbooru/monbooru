@@ -184,7 +184,7 @@
           {{end}}
         </div>
         {{if .PreviewScaled}}
-        <div class="detail-preview-note"><span class="field-hint">Showing a {{.PreviewMaxDim}} px preview; the full-size file is too large for a browser to display.</span></div>
+        <div class="detail-preview-note"><span class="field-hint">Too large for a browser: this is a {{.PreviewMaxDim}} px preview.</span></div>
         {{end}}
         {{if .Annotations}}
         <div class="annotation-controls"><button type="button" class="btn-link-accent annotation-toggle" onclick="toggleAnnotations(this)">[hide annotations]</button></div>

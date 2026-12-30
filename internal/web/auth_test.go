@@ -622,7 +622,7 @@ func TestCreatingTheBooruEndpoint(t *testing.T) {
 	shareBooruGalleries(srv)
 	body := postHTMXForm(t, srv, "/settings/auth/booru-endpoint", url.Values{}).Body.String()
 	wantIn(t, body, "endpoint created. Turn on the galleries to share.")
-	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Turn a gallery on, then add its address as a Danbooru site")
+	wantIn(t, do(srv, "GET", "/settings").Body.String(), "added there as a Danbooru site")
 	tok := srv.Conf.Current().Auth.Tokens.ByClass(api.BooruClass)
 	if tok == nil || len(tok.Scopes) != 1 || !tok.HasScope(monwire.ScopeRead) {
 		t.Fatalf("the endpoint's token = %+v, want one locked to read", tok)

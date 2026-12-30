@@ -30,8 +30,8 @@
     </div>
   </div>
   <div class="dialog-panel" id="tc-thresholds-{{.Name}}" hidden>
-    <p class="field-hint">Threshold: the lowest confidence a tag needs.<br>
-      Max tags: the most per image, 0 = no limit.</p>
+    <p class="field-hint">Threshold: lowest confidence kept.<br>
+      Max tags: 0 = no limit.</p>
     <div class="table-scroll">
     <table class="tagger-thresh-table">
       <thead><tr><th>Category</th><th>Threshold</th><th>Max tags</th><th>Enable</th><th></th></tr></thead>
@@ -80,7 +80,7 @@
     <div class="tc-head"><p class="field-hint">{{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> yours.</p>
       <button type="button" class="btn-sm tc-import-open" aria-expanded="false">Import rules</button></div>
     <div class="tc-import" hidden>
-      <p class="field-hint">Adds a rule set's rules for {{.Name}} to yours. A label you already have a rule for keeps it.</p>
+      <p class="field-hint">The rules you already have are kept.</p>
       <input type="file" class="tc-import-file" accept=".json" aria-label="Rule set file">
       <textarea name="rule_set" rows="6" spellcheck="false" placeholder="or paste the file here" aria-label="Rule set"></textarea>
       <span class="tc-import-actions">

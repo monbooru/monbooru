@@ -71,7 +71,7 @@
             <input type="checkbox" name="rename_on_ingest" {{if $cfg.Gallery.RenameOnIngest}}checked{{end}}>
             Apply to files found on disk too
           </label>
-          <span class="field-hint">The folder and name also apply to new images that appear in the gallery folder (sync or watcher).</span>
+          <span class="field-hint">Moves and renames files you add to the gallery folder.</span>
         </div>
       </div>
       <div class="settings-actions"><button type="submit">Save</button></div>
@@ -664,7 +664,7 @@
           <h4>Rare tag similarity pairs</h4>
           <div class="field">
             <label><input type="checkbox" name="tag_pairs" {{if $cfg.Relations.TagPairs}}checked{{end}}> Also queue pairs that share rare tags</label>
-            <p class="field-hint">Finds recolours and redraws that image similarity misses. Find new pairs takes longer.</p>
+            <p class="field-hint">For recolours and redraws. Find new pairs takes longer.</p>
           </div>
         </div>
       </div>

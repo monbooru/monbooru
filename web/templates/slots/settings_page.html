@@ -75,7 +75,7 @@
               <label{{with $off}} class="provider-off" title="{{.}}"{{end}}><input type="radio" name="execution_provider" value="{{.Name}}"{{if $cur}} checked{{end}}{{if or $pin (and $off (not $cur))}} disabled{{end}}> {{.Label}}</label>
               {{end}}
             </div>
-            <p class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Each provider needs its ONNX Runtime library on this machine.{{end}}</p>
+            {{if $pin}}<p class="field-hint">Set by {{$pin}} in the environment.</p>{{end}}
           </div>
           {{template "shell/range_field" dict "Name" "parallel" "Label" "Parallel images" "Min" 1 "Max" 16 "Step" 1 "Value" $cfg.Tagger.Parallel "Ticks" (list 1 2 4 8 12 16)}}
           {{template "shell/range_field" dict "Name" "cpu_threads" "Label" "CPU threads" "Min" 0 "Max" .CPUCount "Step" 1 "Value" $cfg.Tagger.CPUThreads "Hint" "0 uses every core."}}
@@ -235,7 +235,7 @@
       <p class="dlg-title">{{.Name}} <span class="dlg-title-sub">- {{.Description}}</span>{{template "webui/dialog_x"}}</p>
       {{with $.MLRegistry}}<p class="field-hint"><a href="{{.}}?view=taggers" target="_blank" rel="noopener" class="tagger-install-registry">Install it in monloader's Registry ↗</a></p>{{end}}
       {{if .Gated}}
-      <p class="field-hint">Gated on Hugging Face: sign in and accept its terms on the model page first.</p>
+      <p class="field-hint">First sign in to Hugging Face and accept the model's terms.</p>
       {{end}}
       <ol class="tagger-get-steps">
         <li>Download each file:
@@ -267,7 +267,7 @@
           {{end}}
         </tbody>
       </table>
-      <p class="field-hint" id="tagger-cmd-gated" hidden>Gated on Hugging Face: accept its terms on the model page, then <code>export HF_TOKEN=&lt;your access token&gt;</code> before running.</p>
+      <p class="field-hint" id="tagger-cmd-gated" hidden>Accept its terms on Hugging Face, then <code>export HF_TOKEN=&lt;token&gt;</code></p>
       <p class="code-block-label"><strong>Command</strong>
         <button type="button" class="btn-sm code-block-copy" id="tagger-cmd-host-copy" title="Copy command">Copy</button>
         <span class="copy-flash" hidden>copied</span>
@@ -473,7 +473,7 @@
 {{define "slot/settings_auth"}}
     <div class="settings-sub" style="margin-top:16px">
       <h4>Danbooru compatible endpoint</h4>
-      <p class="field-hint">For apps such as LoliSnatcher or Boorusama. Turn a gallery on, then add its address as a Danbooru site; login and API key can stay empty.</p>
+      <p class="field-hint">For clients like LoliSnatcher or Boorusama, added there as a Danbooru site.</p>
       {{template "partials/booru_endpoints.html" (dict "View" .BooruEndpoints)}}
     </div>{{end}}
 
@@ -547,7 +547,7 @@
 
 {{define "slot/plugin_companion_id"}}{{if .Companion}} id="plugins-monloader"{{end}}{{end}}
 
-{{define "slot/plugin_companion_hint"}}<div class="field-hint">Not paired yet. In monloader click "Connect to monbooru", then approve the request above.</div>{{end}}
+{{define "slot/plugin_companion_hint"}}<div class="field-hint">Not paired yet. Click "Connect to monbooru" in monloader.</div>{{end}}
 
 {{define "slot/plugin_companion"}}          {{if .Companion}}
           <form id="monloader-urls" hx-post="/settings/monloader" hx-target="#action-flash" hx-swap="innerHTML">

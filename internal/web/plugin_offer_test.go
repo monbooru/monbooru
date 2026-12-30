@@ -186,7 +186,7 @@ func TestAnOfferUnderTheNameOfAPluginThatIsGoneGetsNoSecret(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer up.Close()
 	const manifest = `{"contract":2,"settings":{"key":{"type":"secret","label":"Key"},"word":{"type":"text","label":"Word"}}}`
-	const note = "has settings from before"
+	const note = "Approve keeps its old settings"
 	contract1 := `{"app":"notes","url":"` + up.URL + `"}`
 	contract2 := `{"app":"notes","url":"` + up.URL + `","contract":2,"manifest":` + manifest + `}`
 	for name, tc := range map[string]struct {

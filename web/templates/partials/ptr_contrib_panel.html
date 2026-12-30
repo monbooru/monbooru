@@ -17,7 +17,7 @@
       {{else if gt .NewCount 0}}<p>{{template "ptr_contrib_new_line" .}}</p>
       {{else if gt .HeldCount 0}}<p>{{template "ptr_contrib_held_line" .}}</p>
       {{else if gt .UnattributedCount 0}}<p><span class="ptr-contrib-same">==</span> the Public Tag Repository holds <span class="ptr-count" title="{{.UnattributedTip}}">{{.UnattributedCount}}</span> of this image's tags without being recorded as a source for {{if eq .UnattributedCount 1}}it{{else}}them{{end}}; a pull records it.</p>
-      {{else if .AllKnown}}<p class="field-hint">this image's tags are all already on the Public Tag Repository.</p>
+      {{else if .AllKnown}}<p class="field-hint">the PTR already has all of this image's tags.</p>
       {{else}}<p class="field-hint">nothing to contribute for this image.</p>{{end}}
     </div>
     <div class="ptr-contrib-actions">

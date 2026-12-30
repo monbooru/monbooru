@@ -13,7 +13,7 @@
   {{if .Unknown}}<p class="ptr-contrib-unknown">the Public Tag Repository does not know this tag.</p>
   {{else if .IdealElsewhere}}<p class="ptr-contrib-unknown">the Public Tag Repository files this tag under <span class="ptr-known-as">{{.IdealElsewhere}}</span>, a separate tag here; Alias to... merges them.</p>
   {{else if .KnownAs}}<p class="field-hint">known to the Public Tag Repository as <span class="ptr-known-as">{{.KnownAs}}</span>, an alias here.</p>
-  {{else if .Empty}}<p class="field-hint">the Public Tag Repository holds no relations for this spelling.</p>{{end}}
+  {{else if .Empty}}<p class="field-hint">the PTR has no relations for this name.</p>{{end}}
   {{template "ptr_contrib_failed" (dict "FailedUploads" .FailedUploads "Monloader" .Monloader)}}
   <div class="ptr-contrib-row">
     <div class="ptr-contrib-lines">

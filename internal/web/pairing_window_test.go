@@ -149,7 +149,7 @@ func TestPairWindowButtonOpensAndClosesIt(t *testing.T) {
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Closes in 10:00")
 
 	body = postForm(t, srv, "/settings/plugins/pair/window", url.Values{"open": {"0"}}).Body.String()
-	wantIn(t, body, "Approves monloader, which can then install from the registry, and workers automatically.")
+	wantIn(t, body, "Approves monloader and workers automatically.")
 	wantNotIn(t, body, "Closes in")
 	wantIn(t, do(srv, "GET", "/settings").Body.String(), "Accept pairings for 10 minutes")
 }

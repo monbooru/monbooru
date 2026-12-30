@@ -66,7 +66,7 @@ func (s *Server) monbooruHost() *web.PluginHost[config.Config] {
 		},
 		Redrawn:  s.renderScheduleOOB,
 		CORS:     s.pairCORS,
-		PairHint: "Approves monloader, which can then install from the registry, and workers automatically.",
+		PairHint: "Approves monloader and workers automatically.",
 		Version:  Version,
 	}
 }

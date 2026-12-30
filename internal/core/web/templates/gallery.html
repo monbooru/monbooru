@@ -152,7 +152,6 @@
 
 <dialog id="batch-place-dialog">
   <p class="dlg-title">Rename / move {{template "batch_count" "batch-place"}}{{template "webui/dialog_x"}}</p>
-  <p class="field-hint">A plain name gets numbers: holiday01, holiday02, ... Extensions are kept.</p>
   <form id="batch-place-form" onsubmit="event.preventDefault(); confirmBatchPlace();"
         oninput="clearSlots('batch-place-flash')" onchange="clearSlots('batch-place-flash')">
     <input type="hidden" id="batch-place-scope">
@@ -210,7 +209,7 @@
 
 {{template "batch_toggle_dialog" dict "Prefix" "batch-inbox" "Lead" "Toggle inbox for" "Hint" "Inbox images become archived; archived become inbox." "Endpoint" "/internal/batch-inbox" "FailMsg" "Inbox update failed."}}
 
-{{template "batch_toggle_dialog" dict "Prefix" "batch-fav" "Lead" "Toggle favorite for" "Hint" "Favorited images become unfavorited; unfavorited become favorited." "Endpoint" "/internal/batch-favorite" "FailMsg" "Favorite update failed."}}
+{{template "batch_toggle_dialog" dict "Prefix" "batch-fav" "Lead" "Toggle favorite for" "Hint" "Favorites are unfavorited, the others favorited." "Endpoint" "/internal/batch-favorite" "FailMsg" "Favorite update failed."}}
 
 <dialog id="batch-collection-dialog">
   <p class="dlg-title">Set collection for {{template "batch_count" "batch-collection"}}{{template "webui/dialog_x"}}</p>

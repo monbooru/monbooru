@@ -459,7 +459,7 @@ func TestUnusedTags_DeletesWhatNoImageCarriesAndKeepsTheCuratedOnRequest(t *test
 	w := do(srv, "GET", "/settings/maintenance/unused-tags", [2]string{"HX-Request", "true"})
 	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Delete 1 unused tag?")
-	wantIn(t, w.Body.String(), "4 more unused tags carry aliases, implications or a note and are kept.")
+	wantIn(t, w.Body.String(), "4 more are kept: they have aliases, implications or a note.")
 	wantIn(t, w.Body.String(), `<p class="unused-tags-all dlg-title" hidden>Delete 5 unused tags?`)
 
 	mustStartJob(t, srv.Jobs, jobs.JobTypeTag)
@@ -481,7 +481,7 @@ func TestUnusedTags_DeletesWhatNoImageCarriesAndKeepsTheCuratedOnRequest(t *test
 	w = do(srv, "GET", "/settings/maintenance/unused-tags", [2]string{"HX-Request", "true"})
 	wantIn(t, w.Body.String(), "Nothing to delete unless the kept tags go too.")
 	wantIn(t, w.Body.String(), "Delete 4 unused tags?")
-	wantIn(t, w.Body.String(), " 4 unused tags carry aliases")
+	wantIn(t, w.Body.String(), ">4 are kept: they have aliases")
 
 	w = postForm(t, srv, "/settings/maintenance/unused-tags", url.Values{"include_kept": {"1"}})
 	wantIn(t, w.Body.String(), "Deleting 4 unused tags.")
@@ -526,7 +526,7 @@ func TestResetTags_KeepsAGlobalTagOffEveryImage(t *testing.T) {
 	plain := countRows(t, first.DB, "tags WHERE is_alias = 0 AND is_global = 0 AND category_id != ?", rating)
 	w := do(srv, "GET", "/settings/maintenance/reset-tags", [2]string{"HX-Request", "true"})
 	mustCode(t, w, http.StatusOK)
-	wantIn(t, w.Body.String(), fmt.Sprintf("Deletes %d tags, 0 aliases and 0 implications, and takes the tags off every image. 2 global tags stay, off every image.", plain))
+	wantIn(t, w.Body.String(), fmt.Sprintf("Deletes %d tags, 0 aliases and 0 implications. 2 global tags stay, off every image.", plain))
 
 	w = postForm(t, srv, "/settings/maintenance/reset-tags", url.Values{"confirm_name": {first.Name}})
 	wantIn(t, w.Body.String(), fmt.Sprintf("Resetting the tags: deleting %d tags.", plain))
