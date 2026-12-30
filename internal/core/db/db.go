@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -136,6 +137,13 @@ func (db *DB) ShrinkMemory(ctx context.Context) error {
 		return err
 	}
 	return db.execEachConn(ctx, db.Write.DB, `PRAGMA shrink_memory`)
+}
+
+// FreeOSMemory gives the system what Go has freed, then what SQLite has: the
+// C allocator keeps that until asked.
+func FreeOSMemory() {
+	debug.FreeOSMemory()
+	trimMalloc()
 }
 
 // Optimize refreshes the planner statistics a library outgrows. A

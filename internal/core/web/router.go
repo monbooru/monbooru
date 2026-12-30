@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,7 +95,7 @@ func (s *Library[C]) RunMemoryReclaim() {
 			if s.O.Reclaim != nil {
 				s.O.Reclaim()
 			}
-			debug.FreeOSMemory()
+			db.FreeOSMemory()
 		case <-s.Done():
 			return
 		}

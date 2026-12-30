@@ -14,4 +14,6 @@ func registerDriver() {
 
 func setTempDir(string) {}
 
+func trimMalloc() {}
+
 func IsFull(error) bool { return false }

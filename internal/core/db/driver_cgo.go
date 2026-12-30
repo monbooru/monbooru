@@ -95,6 +95,12 @@ __attribute__((constructor)) static void limit_arenas(void) {
 	mallopt(M_ARENA_MAX, 2);
 }
 #endif
+
+static void trim_malloc(void) {
+#ifdef __GLIBC__
+	malloc_trim(0);
+#endif
+}
 */
 import "C"
 
@@ -128,6 +134,8 @@ func setTempDir(dir string) {
 	defer C.free(unsafe.Pointer(c))
 	C.set_temp_dir(c)
 }
+
+func trimMalloc() { C.trim_malloc() }
 
 func IsFull(err error) bool {
 	e, ok := errors.AsType[sqlite3.Error](err)

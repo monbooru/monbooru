@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"runtime/debug"
 	"slices"
 	"time"
 
@@ -282,7 +281,7 @@ func (s *Server) freeMemoryPost(w http.ResponseWriter, r *http.Request) {
 			logx.Warnf("free memory: shrink %q: %v", cx.Name, err)
 		}
 	}
-	debug.FreeOSMemory()
+	db.FreeOSMemory()
 	s.local.restart(s.Peers.Supervisor)
 	_, worker = s.localWorkerRSS()
 	after := desktop.ProcStatus("self", "VmRSS") + worker.Total
