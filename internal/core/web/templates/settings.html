@@ -130,6 +130,13 @@
             <label><input type="radio" name="thumbnail_fit" value="natural" {{if eq $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Real aspect ratio</label>
           </div>
         </div>
+        <div class="field">
+          <label>
+            <input type="checkbox" name="hide_alias_suggestions" {{if $cfg.UI.HideAliasSuggestions}}checked{{end}}>
+            Hide aliases in tag suggestions
+          </label>
+          <span class="field-hint">You can still search for a tag by its alias.</span>
+        </div>
         <div class="field settings-side">
           <label>Don't ask again</label>
           <div>

@@ -82,7 +82,7 @@ func TestSuggestTyped(t *testing.T) {
 		{"nier:au", "", nil},
 	}
 	for _, c := range cases {
-		ts, category, err := svc.SuggestTyped(c.typed, 10)
+		ts, category, err := svc.SuggestTyped(c.typed, SuggestOptions{Limit: 10})
 		var got []string
 		for _, tag := range ts {
 			got = append(got, tag.Name)
@@ -95,7 +95,7 @@ func TestSuggestTyped(t *testing.T) {
 	if err := database.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if ts, _, err := svc.SuggestTyped("artist:us", 10); err == nil {
+	if ts, _, err := svc.SuggestTyped("artist:us", SuggestOptions{Limit: 10}); err == nil {
 		t.Errorf("a failed category read gave %v, want the error", ts)
 	}
 }

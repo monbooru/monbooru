@@ -4117,7 +4117,7 @@ func TestSuggestTagsWithFilter(t *testing.T) {
 	add(ids[1], tagB)
 	add(ids[2], tagBet)
 
-	got, err := search.SuggestTagsWithFilter(testSource(database), nil, "be", "", 10)
+	got, err := search.SuggestTagsWithFilter(testSource(database), nil, "be", "", tags.SuggestOptions{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4125,7 +4125,7 @@ func TestSuggestTagsWithFilter(t *testing.T) {
 		t.Fatalf("plain suggest: expected 2, got %+v", got)
 	}
 	expr := search.Parse("alpha")
-	got, err = search.SuggestTagsWithFilter(testSource(database), expr, "be", "", 10)
+	got, err = search.SuggestTagsWithFilter(testSource(database), expr, "be", "", tags.SuggestOptions{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4172,7 +4172,7 @@ func TestSuggestTagsWithFilter_CountsAnAliasAsItsTag(t *testing.T) {
 		if tc.context != "" {
 			expr = search.Parse(tc.context)
 		}
-		got, err := search.SuggestTagsWithFilter(testSource(database), expr, "dog", "", 10)
+		got, err := search.SuggestTagsWithFilter(testSource(database), expr, "dog", "", tags.SuggestOptions{Limit: 10})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -4207,7 +4207,7 @@ func TestSuggestTagsWithFilter_KeepsRoomForEachTagAnAliasNames(t *testing.T) {
 	mustExec(t, database.Write,
 		`INSERT INTO tags (name, category_id, is_alias, canonical_tag_id) VALUES ('zz_second', ?, 1, ?)`, catID, other)
 
-	got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse("alpha"), "zz", "", 10)
+	got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse("alpha"), "zz", "", tags.SuggestOptions{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4227,7 +4227,7 @@ func TestSuggestTagsWithFilter_TiesPastTheCandidateCapGoByName(t *testing.T) {
 		mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) VALUES (?, ?)`, img, id)
 	}
 
-	got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse("context"), "tie", "", 10)
+	got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse("context"), "tie", "", tags.SuggestOptions{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4250,7 +4250,7 @@ func TestSuggestTagsWithFilter_ARareTagPastTheContextCapCountsExactly(t *testing
 
 	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) SELECT id, ? FROM images ORDER BY id DESC LIMIT 5`, rare)
 
-	got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse("broad"), "rare", "", 10)
+	got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse("broad"), "rare", "", tags.SuggestOptions{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4269,7 +4269,7 @@ func TestSuggestTagsWithFilter_ATagCountContextPastTheCapCountsPerImage(t *testi
 	mustExec(t, database.Write, `INSERT INTO image_tags (image_id, tag_id) SELECT id, ? FROM images ORDER BY id DESC LIMIT 5`, rare)
 
 	for q, want := range map[string]int{"tagcount:character=2": 5, "tagcount:character<3": 5, "tagcount:character=1": 0} {
-		got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse(q), "rare", "character", 10)
+		got, err := search.SuggestTagsWithFilter(testSource(database), search.Parse(q), "rare", "character", tags.SuggestOptions{Limit: 10})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -4303,7 +4303,7 @@ func TestSuggestTagsWithFilterEscapesLikeMetachars(t *testing.T) {
 	seed("100x_orange_juice")
 
 	expr := search.Parse("alpha")
-	got, err := search.SuggestTagsWithFilter(testSource(database), expr, "100%", "", 10)
+	got, err := search.SuggestTagsWithFilter(testSource(database), expr, "100%", "", tags.SuggestOptions{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

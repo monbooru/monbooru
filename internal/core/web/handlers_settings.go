@@ -81,6 +81,7 @@ func (s *Library[C]) SettingsInterfacePost(w http.ResponseWriter, r *http.Reques
 		if fit := r.FormValue("thumbnail_fit"); fit == "square" || fit == "natural" {
 			sec.UI.ThumbnailFit = fit
 		}
+		sec.UI.HideAliasSuggestions = r.FormValue("hide_alias_suggestions") == "on"
 		sec.UI.SkipConfirmRemoveTags = r.FormValue("skip_confirm_remove_tags") == "on"
 		sec.UI.SkipConfirmDeleteImage = r.FormValue("skip_confirm_delete_image") == "on"
 		return nil
