@@ -71,9 +71,9 @@ type LibraryOptions[C any] struct {
 	// RedrawThumbs draws every thumbnail of cx again, after an import
 	// wiped them.
 	RedrawThumbs func(ctx context.Context, cx *gallery.Gallery, progress func(processed, total int)) (rebuilt, failed, total int, err error)
-	// General reads the app's own fields of the General form into c; what
+	// Files reads the app's own fields of the Files form into c; what
 	// it returns runs once the change is saved.
-	General func(c *C, r *http.Request) (saved func())
+	Files func(c *C, r *http.Request) (saved func())
 	// EditStatus is the status of an edit the app's own error refused, 0
 	// for an error it does not know.
 	EditStatus func(err error) int

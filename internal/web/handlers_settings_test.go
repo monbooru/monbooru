@@ -117,7 +117,7 @@ func TestGeneralSaveKeepsAnEnvPinnedKey(t *testing.T) {
 	wantIn(t, page, `value=this.value" disabled>`)
 	wantIn(t, page, "Set by MONBOORU_GALLERY_MAX_FILE_SIZE_MB in the environment.")
 
-	w := postForm(t, srv, "/settings/general", url.Values{"page_size": {"25"}})
+	w := postForm(t, srv, "/settings/interface", url.Values{"page_size": {"25"}})
 	mustCode(t, w, http.StatusOK)
 	if got := srv.Conf.Current().Gallery.MaxFileSizeMB; got != 300 {
 		t.Errorf("running max_file_size_mb = %d, want the environment's 300", got)

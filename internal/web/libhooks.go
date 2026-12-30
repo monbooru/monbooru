@@ -44,7 +44,7 @@ func (s *Server) libraryOptions() web.LibraryOptions[config.Config] {
 		SourceLabels:    sourceLabels,
 		TagPairs:        s.tagPairsEnabled,
 		EditStatus:      editStatus,
-		General:         generalOwn,
+		Files:           filesOwn,
 		RedrawThumbs:    redrawThumbs,
 		GalleryRenaming: s.galleryRenaming,
 		LinkedImages:    picture.ImageIDsBySourceURL,
@@ -279,7 +279,7 @@ func (h setHost) Renamed(oldName, newName, dbPath, thumbnailsPath string) error 
 	})
 }
 
-func generalOwn(c *config.Config, r *http.Request) func() {
+func filesOwn(c *config.Config, r *http.Request) func() {
 	if c.EnvPinned("gallery.auto_meta_tags") == "" {
 		c.Gallery.AutoMetaTags = r.FormValue("auto_meta_tags") == "on"
 	}

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -1128,7 +1129,7 @@ func TestMissingImageBannerTellsALeftOutFileFromAGoneOne(t *testing.T) {
 	if err := os.Remove(filepath.Join(cx.GalleryPath, "kept", "c.png")); err != nil {
 		t.Fatal(err)
 	}
-	postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"screens"}})
+	postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {"screens"}})
 
 	for _, tc := range []struct {
 		id          int64
@@ -1279,31 +1280,41 @@ func TestDeleteImage_NotFound(t *testing.T) {
 	mustCode(t, w, http.StatusNotFound)
 }
 
-func TestSettingsGeneralPost(t *testing.T) {
+func TestSettingsFilesAndInterfaceSaveApart(t *testing.T) {
 	srv := newTestServer(t)
 
-	w := postForm(t, srv, "/settings/general", url.Values{"watch_enabled": {"on"}, "max_file_size_mb": {"200"}, "page_size": {"60"}})
-
-	wantCode(t, w, http.StatusOK)
+	w := postForm(t, srv, "/settings/interface", url.Values{"page_size": {"60"}, "thumbnail_fit": {"square"}, "skip_confirm_delete_image": {"on"}})
+	mustCode(t, w, http.StatusOK)
 	wantIn(t, w.Body.String(), "Saved")
-	if !srv.Conf.Current().Gallery.WatchEnabled {
-		t.Error("WatchEnabled should be true after save")
+	ui := srv.Conf.Current().UI
+	if ui.PageSize != 60 || ui.ThumbnailFit != "square" || !ui.SkipConfirmDeleteImage {
+		t.Errorf("after an Interface save, UI = %+v", ui)
 	}
-	if srv.Conf.Current().Gallery.MaxFileSizeMB != 200 {
-		t.Errorf("MaxFileSizeMB = %d, want 200", srv.Conf.Current().Gallery.MaxFileSizeMB)
+
+	w = postForm(t, srv, "/settings/files", url.Values{"watch_enabled": {"on"}, "max_file_size_mb": {"200"}, "rename_on_ingest": {"on"}, "auto_meta_tags": {"on"}})
+	mustCode(t, w, http.StatusOK)
+	wantIn(t, w.Body.String(), "Saved")
+	files := srv.Conf.Current().Gallery
+	if !files.WatchEnabled || files.MaxFileSizeMB != 200 || !files.RenameOnIngest || !files.AutoMetaTags {
+		t.Errorf("after a Files save, Gallery = %+v", files)
 	}
-	if srv.Conf.Current().UI.PageSize != 60 {
-		t.Errorf("PageSize = %d, want 60", srv.Conf.Current().UI.PageSize)
+	if got := srv.Conf.Current().UI; got != ui {
+		t.Errorf("a Files save changed UI to %+v, want %+v", got, ui)
+	}
+
+	postForm(t, srv, "/settings/interface", url.Values{"page_size": {"40"}})
+	if got := srv.Conf.Current().Gallery; !reflect.DeepEqual(got, files) {
+		t.Errorf("an Interface save changed Gallery to %+v, want %+v", got, files)
 	}
 }
 
-func TestSettingsGeneralPost_ReachesARunningWatcher(t *testing.T) {
+func TestSettingsFilesPost_ReachesARunningWatcher(t *testing.T) {
 	srv := newTestServerWith(t, false, func(c *config.Config) { c.Gallery.WatchEnabled = true })
 	srv.StartWatchers()
 	cx := srv.Active()
 
-	w := postForm(t, srv, "/settings/general", url.Values{
-		"watch_enabled": {"on"}, "max_file_size_mb": {"100"}, "page_size": {"60"},
+	w := postForm(t, srv, "/settings/files", url.Values{
+		"watch_enabled": {"on"}, "max_file_size_mb": {"100"},
 		"rename_on_ingest": {"on"}, "default_upload_name": {"{gallery}-{id}"},
 	})
 	wantIn(t, w.Body.String(), "Saved")
@@ -1348,7 +1359,7 @@ func TestSettingsIgnorePost(t *testing.T) {
 	srv := newTestServer(t)
 	root := srv.Get("default").GalleryPath
 
-	w := postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\r\ndrafts/\r\n\r\n"}})
+	w := postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {"@eaDir\r\ndrafts/\r\n\r\n"}})
 	body := w.Body.String()
 	wantIn(t, body, "Saved.")
 	wantIn(t, body, `<div id="ignore-list" class="ignore-list" hx-swap-oob="true">`)
@@ -1360,9 +1371,9 @@ func TestSettingsIgnorePost(t *testing.T) {
 		t.Error("the saved list did not reach the gallery's boundary")
 	}
 
-	postForm(t, srv, "/settings/general", url.Values{"default_upload_folder": {"inbox"}, "page_size": {"40"}})
+	postForm(t, srv, "/settings/files", url.Values{"default_upload_folder": {"inbox"}})
 	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.Conf.Current().Gallery.Ignore, want) {
-		t.Errorf("a General save changed the list to %q", srv.Conf.Current().Gallery.Ignore)
+		t.Errorf("a Files save changed the list to %q", srv.Conf.Current().Gallery.Ignore)
 	}
 	for _, c := range []struct {
 		ignore, want string
@@ -1371,14 +1382,14 @@ func TestSettingsIgnorePost(t *testing.T) {
 		{"[abc", `&#34;[abc&#34; is not a valid pattern.`},
 		{"inbox", `Received files go to a folder this list leaves out: &#34;inbox&#34; is on the ignore list.`},
 	} {
-		w := postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {c.ignore}})
+		w := postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {c.ignore}})
 		wantIn(t, w.Body.String(), c.want)
 	}
 	if want := []string{"@eaDir", "drafts"}; !slices.Equal(srv.Conf.Current().Gallery.Ignore, want) {
 		t.Errorf("a refused save changed the list to %q", srv.Conf.Current().Gallery.Ignore)
 	}
 
-	w = postForm(t, srv, "/settings/general", url.Values{"default_upload_folder": {"a/drafts"}})
+	w = postForm(t, srv, "/settings/files", url.Values{"default_upload_folder": {"a/drafts"}})
 	wantIn(t, w.Body.String(), `&#34;a/drafts&#34; is on the ignore list`)
 
 	for i, rel := range []string{"late/x.png", "late/sub/y.png", "kept.png"} {
@@ -1387,7 +1398,7 @@ func TestSettingsIgnorePost(t *testing.T) {
 		mustWriteFile(t, path, makePNGBytes(t, 8, 8, uint8(40+i), 0, 0), 0o644)
 		mustIngest(t, srv.Db(), root, srv.Active().ThumbnailsPath, path, "")
 	}
-	w = postForm(t, srv, "/settings/general/ignore", url.Values{"ignore": {"@eaDir\ndrafts\nlate"}})
+	w = postForm(t, srv, "/settings/files/ignore", url.Values{"ignore": {"@eaDir\ndrafts\nlate"}})
 	wantIn(t, w.Body.String(), "Saved. The next sync leaves out 2 indexed images. Their tags are kept.")
 }
 

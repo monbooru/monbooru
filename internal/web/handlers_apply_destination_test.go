@@ -136,7 +136,7 @@ func TestApplyDestination_RefusesWithoutADestination(t *testing.T) {
 	if srv.Jobs.Get() != nil {
 		t.Error("a job started with nothing to apply")
 	}
-	wantIn(t, do(srv, "GET", "/settings/maintenance/apply-destination", [2]string{"HX-Request", "true"}).Body.String(), "in General first")
+	wantIn(t, do(srv, "GET", "/settings/maintenance/apply-destination", [2]string{"HX-Request", "true"}).Body.String(), "in Files first")
 }
 
 func TestApplyDestinationPreview_ListsOnlyWhatChanges(t *testing.T) {

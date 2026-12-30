@@ -21,7 +21,7 @@ type ScheduleChoice struct {
 	On   bool
 }
 
-func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request) {
+func (s *Library[C]) SettingsFilesPost(w http.ResponseWriter, r *http.Request) {
 	if !shell.ParseFormOK(w, r) {
 		return
 	}
@@ -56,9 +56,25 @@ func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request)
 		sec.Gallery.DefaultUploadFolder = uploadFolder
 		sec.Gallery.DefaultUploadName = uploadName
 		sec.Gallery.RenameOnIngest = r.FormValue("rename_on_ingest") == "on"
-		if s.O.General != nil {
-			saved = s.O.General(c, r)
+		if s.O.Files != nil {
+			saved = s.O.Files(c, r)
 		}
+		return nil
+	}); err != nil {
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
+		return
+	}
+	saved()
+	logx.Infof("settings: files updated")
+	shell.WriteInlineFlash(w, "ok", "Saved.")
+}
+
+func (s *Library[C]) SettingsInterfacePost(w http.ResponseWriter, r *http.Request) {
+	if !shell.ParseFormOK(w, r) {
+		return
+	}
+	if err := s.WithConfig(func(c *C) error {
+		sec := s.O.Sections(c)
 		if n, err := strconv.Atoi(r.FormValue("page_size")); err == nil && n > 0 {
 			sec.UI.PageSize = min(n, gallery.MaxPageSize)
 		}
@@ -72,8 +88,7 @@ func (s *Library[C]) SettingsGeneralPost(w http.ResponseWriter, r *http.Request)
 		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
-	saved()
-	logx.Infof("settings: general updated")
+	logx.Infof("settings: interface updated")
 	trigger, _ := json.Marshal(map[string]string{"confirm-muted": s.confirmMuted()})
 	w.Header().Set("HX-Trigger", string(trigger))
 	shell.WriteInlineFlash(w, "ok", "Saved.")

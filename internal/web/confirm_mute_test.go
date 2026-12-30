@@ -52,7 +52,7 @@ func TestTheTagRemovalQuestionIsTurnedOffForEveryPage(t *testing.T) {
 	)
 	wantNotIn(t, mustGetBody(t, srv, "/tags"), muted)
 
-	mustCode(t, postForm(t, srv, "/settings/general/skip-confirm-remove-tags", url.Values{}), http.StatusNoContent)
+	mustCode(t, postForm(t, srv, "/settings/interface/skip-confirm-remove-tags", url.Values{}), http.StatusNoContent)
 	wantIn(t, mustGetBody(t, srv, "/tags"), muted)
 	page := mustGetBody(t, srv, "/settings")
 	wantIn(t, page, muted)
@@ -63,7 +63,7 @@ func TestTheTagRemovalQuestionIsTurnedOffForEveryPage(t *testing.T) {
 	}
 	wantIn(t, string(saved), "skip_confirm_remove_tags = true")
 
-	w := postHTMXForm(t, srv, "/settings/general", url.Values{"page_size": {"12"}})
+	w := postHTMXForm(t, srv, "/settings/interface", url.Values{"page_size": {"12"}})
 	if got := w.Header().Get("HX-Trigger"); got != `{"confirm-muted":""}` {
 		t.Errorf("a save with the box unticked tells the page %q", got)
 	}
@@ -84,12 +84,12 @@ func TestDeletingAnImageOffersNotToAskUnlessCopiesGoToo(t *testing.T) {
 
 func TestTheImageDeleteQuestionIsTurnedOffFromSettings(t *testing.T) {
 	srv := newTestServer(t)
-	postHTMXForm(t, srv, "/settings/general", url.Values{"skip_confirm_delete_image": {"on"}})
+	postHTMXForm(t, srv, "/settings/interface", url.Values{"skip_confirm_delete_image": {"on"}})
 	page := mustGetBody(t, srv, "/settings")
 	wantIn(t, page, `data-confirm-muted="deleting an image"`)
 	wantIn(t, page, `name="skip_confirm_delete_image" checked`)
 
-	mustCode(t, postForm(t, srv, "/settings/general/skip-confirm-remove-tags", url.Values{}), http.StatusNoContent)
+	mustCode(t, postForm(t, srv, "/settings/interface/skip-confirm-remove-tags", url.Values{}), http.StatusNoContent)
 	wantIn(t, mustGetBody(t, srv, "/settings"), `data-confirm-muted="removing tags, aliases or implications|deleting an image"`)
 }
 

@@ -194,7 +194,8 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) {
 	s.RenderTemplate(w, "shell/settings", settingsData{
 		BaseData: base,
 		Settings: s.SettingsPage(r,
-			shell.Section{ID: "general", Title: "General", Template: "settings/general"},
+			shell.Section{ID: "files", Title: "Files", Template: "settings/files"},
+			shell.Section{ID: "interface", Title: "Interface", Template: "settings/interface"},
 			shell.Section{ID: "galleries", Title: "Galleries", Template: "settings/galleries"},
 			shell.Section{ID: "auth", Title: "Authentication", Template: shell.AuthTemplate},
 		),

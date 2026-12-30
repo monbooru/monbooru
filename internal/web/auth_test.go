@@ -324,7 +324,7 @@ func TestCSRFMiddleware_AcceptsHeaderToken(t *testing.T) {
 	srv := newTestServer(t)
 	h := srv.Handler()
 
-	req := httptest.NewRequest("POST", "/settings/general", strings.NewReader("page_size=25"))
+	req := httptest.NewRequest("POST", "/settings/interface", strings.NewReader("page_size=25"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-CSRF-Token", srv.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
@@ -338,7 +338,7 @@ func TestCSRFMiddleware_AcceptsFormFieldToken(t *testing.T) {
 	h := srv.Handler()
 
 	form := url.Values{"_csrf": {srv.Sessions.CSRFToken("anon")}, "page_size": {"25"}}
-	req := httptest.NewRequest("POST", "/settings/general", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest("POST", "/settings/interface", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -350,7 +350,7 @@ func TestCSRFMiddleware_RejectsMissingToken(t *testing.T) {
 	srv := newTestServer(t)
 	h := srv.Handler()
 
-	req := httptest.NewRequest("POST", "/settings/general", strings.NewReader("page_size=25"))
+	req := httptest.NewRequest("POST", "/settings/interface", strings.NewReader("page_size=25"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -362,7 +362,7 @@ func TestCSRFMiddleware_RejectsForeignToken(t *testing.T) {
 	srvA := newTestServer(t)
 	srvB := newTestServer(t)
 
-	req := httptest.NewRequest("POST", "/settings/general", strings.NewReader("page_size=25"))
+	req := httptest.NewRequest("POST", "/settings/interface", strings.NewReader("page_size=25"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("X-CSRF-Token", srvB.Sessions.CSRFToken("anon"))
 	w := httptest.NewRecorder()
@@ -384,7 +384,7 @@ func TestCSRFMiddleware_AStaleTokenPassesOnlyFromThisOrigin(t *testing.T) {
 		{"Sec-Fetch-Site", "cross-site", false},
 		{"", "", false},
 	} {
-		req := httptest.NewRequest("POST", "/settings/general", strings.NewReader("page_size=25"))
+		req := httptest.NewRequest("POST", "/settings/interface", strings.NewReader("page_size=25"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("X-CSRF-Token", srvB.Sessions.CSRFToken("anon"))
 		if tc.header != "" {

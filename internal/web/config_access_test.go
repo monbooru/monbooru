@@ -25,9 +25,11 @@ func TestSettingsSaveRacesNoRender(t *testing.T) {
 			if i%2 == 0 {
 				body = "page_size=12&thumbnail_fit=natural&max_file_size_mb=50&default_upload_folder=inbox"
 			}
-			r := httptest.NewRequest("POST", "/settings/general", strings.NewReader(body))
-			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			srv.SettingsGeneralPost(httptest.NewRecorder(), r)
+			for path, post := range map[string]http.HandlerFunc{"/settings/files": srv.SettingsFilesPost, "/settings/interface": srv.SettingsInterfacePost} {
+				r := httptest.NewRequest("POST", path, strings.NewReader(body))
+				r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				post(httptest.NewRecorder(), r)
+			}
 		}
 	})
 	wg.Go(func() {
@@ -67,8 +69,9 @@ func TestAFailedConfigSaveUndoesTheEdit(t *testing.T) {
 		form url.Values
 	}{
 		{"/settings/schedule", url.Values{"time": {"03:33"}, "mode": {"at_time"}, "sync_gallery": {"on"}}},
-		{"/settings/general", url.Values{"page_size": {"12"}, "thumbnail_fit": {"natural"}, "rename_on_ingest": {"on"}}},
-		{"/settings/general/ignore", url.Values{"ignore": {"skipped/"}}},
+		{"/settings/files", url.Values{"max_file_size_mb": {"12"}, "rename_on_ingest": {"on"}}},
+		{"/settings/interface", url.Values{"page_size": {"12"}, "thumbnail_fit": {"natural"}}},
+		{"/settings/files/ignore", url.Values{"ignore": {"skipped/"}}},
 		{"/settings/tagger", url.Values{"execution_provider": {"cpu"}, "cpu_threads": {"3"}}},
 		{"/settings/tagger/wd14/enable", url.Values{}},
 		{"/settings/plugins/theme", url.Values{"theme": {"dark"}}},

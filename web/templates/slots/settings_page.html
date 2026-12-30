@@ -32,7 +32,7 @@
 
 {{define "model_workers"}}{{range $i, $l := .}}{{if $i}},<br>{{end}}{{range $j, $w := $l}}{{if $j}}, {{end}}{{$w.Worker}}{{with $w.Off}} <span class="status-badge status-warn" title="{{.}}">cannot run</span>{{end}}{{end}}{{else}}<span class="status-dim">-</span>{{end}}{{end}}
 
-{{define "slot/general_fields"}}{{$cfg := .Config}}        <div class="field">
+{{define "slot/files_fields"}}{{$cfg := .Config}}        <div class="field">
           <label>
             {{$pin := $cfg.EnvPinned "gallery.auto_meta_tags"}}
             <input type="checkbox" name="auto_meta_tags" {{if $cfg.Gallery.AutoMetaTags}}checked{{end}}{{if $pin}} disabled{{end}}>
@@ -42,7 +42,7 @@
           {{with $pin}}<span class="field-hint">Set by {{.}} in the environment.</span>{{end}}
         </div>{{end}}
 
-{{define "slot/general_senders"}}{{if .Extra.MonloaderUsable}}by monloader or {{end}}{{end}}
+{{define "slot/files_senders"}}{{if .Extra.MonloaderUsable}}by monloader or {{end}}{{end}}
 
 {{define "slot/themes_registry"}}{{with .MLRegistry}}<p class="field-hint"><a href="{{.}}?view=themes" target="_blank" rel="noopener" id="registry-themes">Get themes in monloader's Registry ↗</a></p>{{end}}{{end}}
 

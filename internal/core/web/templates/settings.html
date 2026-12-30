@@ -21,27 +21,19 @@
 {{end}}
 {{define "slot/settings_top"}}  {{template "webui/action_flash" .Flash}}
 {{end}}
-{{define "settings/general"}}{{$cfg  := .Config}}
-  <section id="general" class="settings-section">
-    {{template "webui/settings_section_header" dict "Title" "General"}}
-    <form hx-post="/settings/general" hx-target="#action-flash" hx-swap="innerHTML">
+{{define "settings/files"}}{{$cfg  := .Config}}
+  <section id="files" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Files"}}
+    <form hx-post="/settings/files" hx-target="#action-flash" hx-swap="innerHTML">
       <div class="settings-grid">
         {{$sizeHint := "Larger files are skipped."}}{{if eq $cfg.Gallery.MaxFileSizeMB 0}}{{$sizeHint = "0 = no limit."}}{{end}}
         {{template "shell/range_field" dict "Name" "max_file_size_mb" "Label" "Max file size (MB)" "Min" 1 "Max" 5120 "Step" 1 "Value" $cfg.Gallery.MaxFileSizeMB "Ticks" (list 512 1024 2048 3072 4096 5120) "Hint" $sizeHint "Pinned" ($cfg.EnvPinned "gallery.max_file_size_mb")}}
-        {{template "shell/range_field" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
         <div class="field">
           <div class="field-title">
             <label>Ignored files and folders</label>
             <button type="button" class="btn-link-accent" id="ignore-edit" onclick="openIgnoreDialog()">[edit]</button>
           </div>
           {{template "partials/ignore_list.html" (dict "Ignore" $cfg.Gallery.Ignore)}}
-        </div>
-        <div class="field">
-          <label>Thumbnails</label>
-          <div class="radio-row">
-            <label><input type="radio" name="thumbnail_fit" value="square" {{if ne $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Square (cropped)</label>
-            <label><input type="radio" name="thumbnail_fit" value="natural" {{if eq $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Real aspect ratio</label>
-          </div>
         </div>
         <div class="field">
           <label>
@@ -51,10 +43,10 @@
           </label>
           <span class="field-hint">{{if $pin}}Set by {{$pin}} in the environment.{{else}}Takes effect after a restart.{{end}}</span>
         </div>
-{{template "slot/general_fields" .}}
+{{template "slot/files_fields" .}}
         <div class="field">
           <label>Where received files go</label>
-          <span class="field-hint">Uploads, and files sent {{template "slot/general_senders" .}}through the API.</span>
+          <span class="field-hint">Uploads, and files sent {{template "slot/files_senders" .}}through the API.</span>
           {{template "partials/name_tokens.html" (dict "Targets" "default-upload-folder-input default_upload_name" "Received" true)}}
           <div class="dest-row">
             <div class="dest-part">
@@ -79,19 +71,7 @@
             <input type="checkbox" name="rename_on_ingest" {{if $cfg.Gallery.RenameOnIngest}}checked{{end}}>
             Apply to files found on disk too
           </label>
-          <span class="field-hint">Also file new images that appear in the gallery folder (sync or watcher).</span>
-        </div>
-        <div class="field">
-          <label>Don't ask again</label>
-          <div>
-            <label><input type="checkbox" name="skip_confirm_remove_tags" {{if $cfg.UI.SkipConfirmRemoveTags}}checked{{end}}> Before removing tags, aliases or implications</label>
-            <span class="field-hint">Delete and Reject on a selection of the Tags page, a category's Clean up and Reset tags always ask.</span>
-          </div>
-          <div style="margin-top:8px">
-            <label><input type="checkbox" name="skip_confirm_delete_image" {{if $cfg.UI.SkipConfirmDeleteImage}}checked{{end}}> Before deleting an image</label>
-            <span class="field-hint">Several at once, or one with identical copies, always asks.</span>
-            <span class="field-hint" data-tab-muted="deleting an image" hidden>Not asked in this tab for now. <button type="button" class="btn-link-accent" onclick="askAgainInTab()">[ask again]</button></span>
-          </div>
+          <span class="field-hint">The folder and name also apply to new images that appear in the gallery folder (sync or watcher).</span>
         </div>
       </div>
       <div class="settings-actions"><button type="submit">Save</button></div>
@@ -99,7 +79,7 @@
   </section>
 
   <dialog id="ignore-dialog">
-    <form id="ignore-form" hx-post="/settings/general/ignore" hx-target="#flash-ignore" hx-swap="innerHTML"
+    <form id="ignore-form" hx-post="/settings/files/ignore" hx-target="#flash-ignore" hx-swap="innerHTML"
           hx-on::after-request="onIgnoreSaved()">
       <p class="dlg-title">Ignored files and folders{{template "webui/dialog_x"}}</p>
       <textarea name="ignore" id="ignore" rows="12" spellcheck="false" aria-label="Ignored files and folders"></textarea>
@@ -136,6 +116,34 @@
     }
   }
   </script>
+{{end}}
+{{define "settings/interface"}}{{$cfg  := .Config}}
+  <section id="interface" class="settings-section">
+    {{template "webui/settings_section_header" dict "Title" "Interface"}}
+    <form hx-post="/settings/interface" hx-target="#action-flash" hx-swap="innerHTML">
+      <div class="settings-grid">
+        {{template "shell/range_field" dict "Name" "page_size" "Label" "Default page size" "Min" 1 "Max" 100 "Step" 1 "Value" $cfg.UI.PageSize "Ticks" (list 20 40 60 80 100)}}
+        <div class="field">
+          <label>Thumbnails</label>
+          <div class="radio-row">
+            <label><input type="radio" name="thumbnail_fit" value="square" {{if ne $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Square (cropped)</label>
+            <label><input type="radio" name="thumbnail_fit" value="natural" {{if eq $cfg.UI.ThumbnailFit "natural"}}checked{{end}}> Real aspect ratio</label>
+          </div>
+        </div>
+        <div class="field settings-side">
+          <label>Don't ask again</label>
+          <div>
+            <label><input type="checkbox" name="skip_confirm_remove_tags" {{if $cfg.UI.SkipConfirmRemoveTags}}checked{{end}}> Before removing tags, aliases or implications</label>
+          </div>
+          <div style="margin-top:8px">
+            <label><input type="checkbox" name="skip_confirm_delete_image" {{if $cfg.UI.SkipConfirmDeleteImage}}checked{{end}}> Before deleting an image</label>
+            <span class="field-hint" data-tab-muted="deleting an image" hidden>Not asked in this tab for now. <button type="button" class="btn-link-accent" onclick="askAgainInTab()">[ask again]</button></span>
+          </div>
+        </div>
+      </div>
+      <div class="settings-actions"><button type="submit">Save</button></div>
+    </form>
+  </section>
 {{end}}
 {{define "settings/galleries"}}{{$cfg  := .Config}}{{$galleries := .Galleries}}{{$active := .ActiveGallery}}
   <section id="galleries" class="settings-section">
@@ -796,7 +804,7 @@
 
   <dialog id="apply-dest-dialog">
     <p class="dlg-title">Apply the received-file destination to every image in the gallery{{template "webui/dialog_x"}}</p>
-    <p class="field-hint"><a href="#general" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in General]</a></p>
+    <p class="field-hint"><a href="#files" class="btn-link-accent" onclick="document.getElementById('apply-dest-dialog').close()">[edit in Files]</a></p>
     <div id="apply-dest-dialog-body"
          hx-get="/settings/maintenance/apply-destination"
          hx-trigger="preview"

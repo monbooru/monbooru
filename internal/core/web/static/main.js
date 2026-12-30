@@ -2726,7 +2726,7 @@ var removingTags = 'removing tags, aliases or implications';
 // The removal runs whatever comes of the save. A refusal is kept too for the
 // page the removal may open.
 document.body.addEventListener('confirm-mute', function(e) {
-  postForm('/settings/general/skip-confirm-remove-tags', null, {
+  postForm('/settings/interface/skip-confirm-remove-tags', null, {
     onOK: function() {
       document.body.dataset.confirmMuted = [document.body.dataset.confirmMuted, e.detail.what].filter(Boolean).join('|');
       var box = document.querySelector('input[name="skip_confirm_remove_tags"]');
