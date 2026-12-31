@@ -4,16 +4,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/pair"
+	"github.com/monbooru/monwire/send"
 )
 
 // monloaderRoutes is every monloader route this package calls, as
@@ -31,12 +36,13 @@ var monloaderRoutes = []struct{ Method, Path string }{
 	{http.MethodPost, "/api/v1/ptr/tags"},
 	{http.MethodGet, "/api/v1/ptr/tags/search"},
 	{http.MethodGet, "/api/v1/rules"},
+	{http.MethodGet, "/api/v1/rules/taggers"},
 	{http.MethodPost, "/api/v1/rules"},
 	{http.MethodPost, "/api/v1/ptr/contrib"},
 	{http.MethodPost, "/api/v1/ptr/contrib/preview"},
 	{http.MethodPost, "/api/v1/ptr/contrib/pair-preview"},
-	{http.MethodPost, "/api/v1/pair/remove"},
-	{http.MethodGet, "/health"},
+	{http.MethodPost, pair.PathRemove},
+	{http.MethodGet, monwire.PathHealth},
 }
 
 // A 409 on a PTR call: the cached capability was stale; the link itself
@@ -85,25 +91,25 @@ func (l *Link) enqueue(ctx context.Context, path string, payload any, onConflict
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		return 0, refused(resp)
 	}
-	var out contract.JobAccepted
+	var out send.JobAccepted
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return out.JobID, nil
 }
 
 func (l *Link) EnqueueMetadataFetch(ctx context.Context, imageID int64, gallery, url string) error {
 	_, err := l.enqueue(ctx, "/api/v1/metadata",
-		contract.ImageJobRequest{ImageID: imageID, Gallery: gallery, URL: url}, nil)
+		loader.ImageJobRequest{ImageID: imageID, Gallery: gallery, URL: url}, nil)
 	return err
 }
 
 func (l *Link) EnqueueReplace(ctx context.Context, imageID int64, gallery, url string) error {
 	_, err := l.enqueue(ctx, "/api/v1/replace",
-		contract.ImageJobRequest{ImageID: imageID, Gallery: gallery, URL: url}, nil)
+		loader.ImageJobRequest{ImageID: imageID, Gallery: gallery, URL: url}, nil)
 	return err
 }
 
 func (l *Link) enqueueHashLookup(ctx context.Context, imageID int64, gallery, backend, md5, sha256 string, background, budgeted bool) (int64, error) {
-	return l.enqueue(ctx, "/api/v1/lookup", contract.LookupRequest{
+	return l.enqueue(ctx, "/api/v1/lookup", loader.LookupRequest{
 		ImageID: imageID, Gallery: gallery, Backend: backend, MD5: md5, SHA256: sha256,
 		Background: background, Budgeted: budgeted,
 	}, ErrPTRUnavailable)
@@ -115,7 +121,7 @@ func (l *Link) GalleryRenamed(ctx context.Context, oldName, newName string) erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	resp, err := l.client.Post(ctx, "/api/v1/galleries/rename", contract.GalleryRename{From: oldName, To: newName})
+	resp, err := l.client.Post(ctx, "/api/v1/galleries/rename", loader.GalleryRename{From: oldName, To: newName})
 	if err != nil {
 		return err
 	}
@@ -134,7 +140,7 @@ func (l *Link) Teardown(remove func() error) error {
 	if err := remove(); err != nil {
 		return err
 	}
-	err := peer.NotifyTeardown(App, base, token)
+	err := link.NotifyTeardown(App, base, token)
 	if err != nil {
 		logx.Errorf("pairing: could not notify monloader of teardown: %v", err)
 	}
@@ -144,29 +150,29 @@ func (l *Link) Teardown(remove func() error) error {
 // A hundred hashes read from a cold full-size index took nearly 30 s.
 const ptrBatchTimeout = 2 * time.Minute
 
-func (l *Link) ptrBatchLookup(ctx context.Context, gallery string, scheduled bool, images []contract.PTRLookupImage) (contract.PTRLookupResponse, error) {
+func (l *Link) ptrBatchLookup(ctx context.Context, gallery string, scheduled bool, images []loader.PTRLookupImage) (loader.PTRLookupResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, ptrBatchTimeout)
 	defer cancel()
-	resp, err := l.client.PostSlow(ctx, "/api/v1/ptr/lookup", contract.PTRLookupRequest{
+	resp, err := l.client.PostSlow(ctx, "/api/v1/ptr/lookup", loader.PTRLookupRequest{
 		Images: images, Gallery: gallery, Scheduled: scheduled,
 	})
 	if err != nil {
-		return contract.PTRLookupResponse{}, err
+		return loader.PTRLookupResponse{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusConflict {
 		if setupRequired(resp) {
-			return contract.PTRLookupResponse{}, setupRefusal(resp)
+			return loader.PTRLookupResponse{}, setupRefusal(resp)
 		}
-		return contract.PTRLookupResponse{}, ErrPTRUnavailable
+		return loader.PTRLookupResponse{}, ErrPTRUnavailable
 	}
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed {
-		return contract.PTRLookupResponse{}, errPTRBatchUnsupported
+		return loader.PTRLookupResponse{}, errPTRBatchUnsupported
 	}
 	if resp.StatusCode != http.StatusOK {
-		return contract.PTRLookupResponse{}, refused(resp)
+		return loader.PTRLookupResponse{}, refused(resp)
 	}
-	var out contract.PTRLookupResponse
+	var out loader.PTRLookupResponse
 	err = json.NewDecoder(resp.Body).Decode(&out)
 	return out, err
 }
@@ -180,34 +186,11 @@ func (l *Link) ptrIndexCursor(ctx context.Context) (uint64, error) {
 	if resp.StatusCode != http.StatusOK {
 		return 0, refused(resp)
 	}
-	var out ptrStatus
+	var out loader.PTRStatus
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return 0, err
 	}
 	return out.Progress.UpdateIndex, nil
-}
-
-type ptrStatus struct {
-	Enabled  bool `json:"enabled"`
-	Progress struct {
-		UpdateIndex uint64 `json:"update_index"`
-	} `json:"progress"`
-	State     string `json:"state"`
-	Queryable bool   `json:"queryable"`
-	Contrib   *struct {
-		Account bool `json:"account"`
-		Banned  bool `json:"banned"`
-		Failed  int  `json:"failed"`
-	} `json:"contrib"`
-}
-
-type queueJob struct {
-	Status  string `json:"status"`
-	Backend string `json:"backend"`
-	Items   []struct {
-		Outcome   string `json:"outcome"`
-		ErrorCode string `json:"error_code"`
-	} `json:"items"`
 }
 
 // false leaves the row in flight. An empty result is inconclusive: moving
@@ -229,18 +212,18 @@ func (l *Link) jobOutcome(ctx context.Context, jobID int64) (string, bool) {
 	if resp.StatusCode != http.StatusOK {
 		return "", false
 	}
-	var job queueJob
+	var job send.Job
 	if err := json.NewDecoder(resp.Body).Decode(&job); err != nil {
 		return "", false
 	}
 	switch job.Status {
-	case contract.JobQueued, contract.JobRunning:
+	case send.JobQueued, send.JobRunning:
 		return "", false
-	case contract.JobCanceled, contract.JobInterrupted:
+	case send.JobCanceled, send.JobInterrupted:
 		return "", true
 	}
 	for _, it := range job.Items {
-		if it.Outcome == contract.OutcomeEnriched {
+		if it.Outcome == send.OutcomeEnriched {
 			// A job over both backends cannot say which one matched; that
 			// one's enrich already concluded its own row.
 			if len(lookup.Backends(job.Backend)) > 1 {
@@ -262,9 +245,9 @@ func postJSON[T any](l *Link, ctx context.Context, path string, payload any) (*T
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusConflict {
-		var refusal contract.Error
+		var refusal monwire.Error
 		_ = json.NewDecoder(resp.Body).Decode(&refusal)
-		if refusal.Code == contract.CodeSetupRequired {
+		if refusal.Code == monwire.CodeSetupRequired {
 			return nil, setupRefusal(resp)
 		}
 		return nil, conflict{refusal.Code}
@@ -279,19 +262,19 @@ func postJSON[T any](l *Link, ctx context.Context, path string, payload any) (*T
 	return &out, nil
 }
 
-// The caller keeps a call's names under monloader's request limit.
-func (l *Link) PTRTagLookup(ctx context.Context, names []string) (map[string]contract.PTRTagInfo, error) {
-	out, err := postJSON[contract.PTRTagsResponse](l, ctx, "/api/v1/ptr/tags", contract.PTRTagsRequest{Tags: names})
-	if err != nil {
-		return nil, err
+func (l *Link) PTRTagLookup(ctx context.Context, names []string) (map[string]loader.PTRTagInfo, error) {
+	graph := map[string]loader.PTRTagInfo{}
+	for part := range slices.Chunk(names, loader.MaxPTRTags) {
+		out, err := postJSON[loader.PTRTagsResponse](l, ctx, "/api/v1/ptr/tags", loader.PTRTagsRequest{Tags: part})
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(graph, out.Results)
 	}
-	if out.Results == nil {
-		return map[string]contract.PTRTagInfo{}, nil
-	}
-	return out.Results, nil
+	return graph, nil
 }
 
-func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int) (clusters []contract.PTRCluster, truncated bool, err error) {
+func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int) (clusters []loader.PTRCluster, truncated bool, err error) {
 	v := url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}}
 	if mode != "" {
 		v.Set("mode", mode)
@@ -306,7 +289,7 @@ func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int)
 	case http.StatusNotFound, http.StatusMethodNotAllowed:
 		return nil, false, ErrNoSearch
 	case http.StatusBadRequest:
-		if e := refused(resp); e.Code != contract.CodeNamespaceRequired {
+		if e := refused(resp); e.Code != loader.CodeNamespaceRequired {
 			return nil, false, e
 		}
 		return nil, false, ErrSearchUnbounded
@@ -318,7 +301,7 @@ func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int)
 	default:
 		return nil, false, refused(resp)
 	}
-	var out contract.PTRSearchResponse
+	var out loader.PTRSearchResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, false, err
 	}
@@ -326,24 +309,25 @@ func (l *Link) PTRSpellingSearch(ctx context.Context, q, mode string, limit int)
 }
 
 type ContribPreviewToAdd struct {
-	contract.ContribToAdd
-	Color string `json:"-"`
+	loader.ContribToAdd
+	Color string
 	// Sent is the spelling the row goes up under; Tag is the one the
 	// operator sees.
-	Sent string `json:"-"`
+	Sent string
 }
 
 func (t ContribPreviewToAdd) PTRDiffers() bool { return strings.ReplaceAll(t.Tag, "_", " ") != t.PTR }
 
 type ContribPreviewPTROnly struct {
-	contract.ContribPTROnly
-	Color string `json:"-"`
+	loader.ContribPTROnly
+	Color string
 }
 
 type ContribPreview struct {
-	Provisional bool                    `json:"provisional"`
-	ToAdd       []ContribPreviewToAdd   `json:"to_add"`
-	PTROnly     []ContribPreviewPTROnly `json:"ptr_only"`
+	Provisional bool
+	ToAdd       []ContribPreviewToAdd
+	PTROnly     []ContribPreviewPTROnly
+	Pull        []string
 }
 
 func (l *Link) previewContrib(ctx context.Context, sha256 string, tags, implied []string) (*ContribPreview, error) {
@@ -351,14 +335,25 @@ func (l *Link) previewContrib(ctx context.Context, sha256 string, tags, implied 
 	if tags == nil {
 		tags = []string{}
 	}
-	return postJSON[ContribPreview](l, ctx, "/api/v1/ptr/contrib/preview",
-		contract.ContribPreviewRequest{SHA256: sha256, Tags: tags, Implied: implied})
+	resp, err := postJSON[loader.ContribPreviewResponse](l, ctx, "/api/v1/ptr/contrib/preview",
+		loader.ContribPreviewRequest{SHA256: sha256, Tags: tags, Implied: implied})
+	if err != nil {
+		return nil, err
+	}
+	out := &ContribPreview{Provisional: resp.Provisional, Pull: resp.Pull}
+	for _, t := range resp.ToAdd {
+		out.ToAdd = append(out.ToAdd, ContribPreviewToAdd{ContribToAdd: t})
+	}
+	for _, t := range resp.PTROnly {
+		out.PTROnly = append(out.PTROnly, ContribPreviewPTROnly{ContribPTROnly: t})
+	}
+	return out, nil
 }
 
-func (l *Link) SendContrib(ctx context.Context, origin string, items []contract.ContribItem) (*contract.ContribResponse, error) {
+func (l *Link) SendContrib(ctx context.Context, origin string, items []loader.ContribItem) (*loader.ContribResponse, error) {
 	commit := true
-	out, err := postJSON[contract.ContribResponse](l, ctx, "/api/v1/ptr/contrib",
-		contract.ContribRequest{Commit: &commit, Origin: origin, Items: items})
+	out, err := postJSON[loader.ContribResponse](l, ctx, "/api/v1/ptr/contrib",
+		loader.ContribRequest{Commit: &commit, Origin: origin, Items: items})
 	var c conflict
 	if errors.As(err, &c) {
 		if reason, ok := contribRefusals[c.code]; ok {
@@ -368,7 +363,7 @@ func (l *Link) SendContrib(ctx context.Context, origin string, items []contract.
 	return out, err
 }
 
-func (l *Link) previewPair(ctx context.Context, kind, a, b string) (*contract.PairPreviewResponse, error) {
-	return postJSON[contract.PairPreviewResponse](l, ctx, "/api/v1/ptr/contrib/pair-preview",
-		contract.PairPreviewRequest{Kind: kind, A: a, B: b})
+func (l *Link) previewPair(ctx context.Context, kind, a, b string) (*loader.PairPreviewResponse, error) {
+	return postJSON[loader.PairPreviewResponse](l, ctx, "/api/v1/ptr/contrib/pair-preview",
+		loader.PairPreviewRequest{Kind: kind, A: a, B: b})
 }

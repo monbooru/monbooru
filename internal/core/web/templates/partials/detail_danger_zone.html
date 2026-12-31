@@ -1,0 +1,65 @@
+{{define "partials/detail_danger_zone.html"}}
+<div id="detail-danger-zone"{{if .OOB}} hx-swap-oob="true"{{end}}>
+  <div class="danger-zone">
+    {{if .ImageTags}}
+    <button type="button" id="remove-tags-btn" class="btn-warning" onclick="openRemoveTagsDialog()">Remove tags...</button>
+    {{end}}
+    {{if .CanTransfer}}
+    <button type="button" id="transfer-image-btn" title="Transfer to another gallery"
+            onclick="openTransferImageDialog()">Transfer...</button>
+    {{end}}
+    <button type="button" onclick="openPlaceImageDialog()">Rename / move...</button>
+    <button class="btn-danger"
+            id="delete-image-btn"
+            hx-delete="/images/{{.ImageID}}?ref={{.Ref}}{{.BackKVQS}}"
+            hx-swap="none"
+            hx-confirm="Delete this image?"{{if not (or .RewrittenBy .ExtraPaths)}} data-confirm-mute="deleting an image" data-confirm-mute-tab{{end}}
+            data-confirm-danger="{{if .RewrittenBy}}The file stays on disk: it holds image #{{.RewrittenBy}}'s bytes, and the next sync gives it to #{{.RewrittenBy}}.{{if .ExtraPaths}} Its identical cop{{if eq .ExtraPaths 1}}y{{else}}ies{{end}} filed elsewhere {{if eq .ExtraPaths 1}}is{{else}}are{{end}} deleted.{{end}}{{else}}{{if .ExtraPaths}}Deletes {{add .ExtraPaths 1}} files: this one and {{.ExtraPaths}} identical cop{{if eq .ExtraPaths 1}}y{{else}}ies{{end}} filed elsewhere. {{end}}Files are permanently deleted from disk.{{end}} This cannot be undone."
+            data-confirm-ok="Delete">Delete image</button>
+  </div>
+
+  {{if .ImageTags}}
+  <dialog id="remove-tags-dialog" data-image-id="{{.ImageID}}">
+    <p class="dlg-title">Remove tags from this image{{template "webui/dialog_x"}}</p>
+    <form id="remove-tags-form" onsubmit="event.preventDefault(); confirmRemoveTags();">
+      <div class="field">
+        {{if .ImageSources}}
+        <label><input type="radio" name="mode" value="source"> Tags from one source</label>
+        <div class="field" style="margin: 4px 0 8px 22px">
+          <select id="remove-tags-source" class="upload-wide-input">
+            {{range .ImageSources}}<option value="{{.}}">{{.}}</option>{{end}}
+          </select>
+        </div>
+        {{end}}
+{{template "slot/label_sources_item" .}}
+        {{if .HasUserTags}}<label><input type="radio" name="mode" value="user"> All tags you added</label>{{end}}
+        {{if .HasStaleTags}}<label><input type="radio" name="mode" value="stale"> Stale tags (dropped by their source)</label>{{end}}
+        <label><input type="radio" name="mode" value="all"> All tags</label>
+      </div>
+      {{template "webui/dialog_actions" dict "ID" "remove-tags-dialog" "Submit" "Remove" "Class" "btn-warning"}}
+    </form>
+  </dialog>
+  {{end}}
+
+  <dialog id="place-image-dialog" data-filename="{{.Filename}}" data-current-folder="{{.CurrentFolder}}">
+    <p class="dlg-title">Rename / move this image{{template "webui/dialog_x"}}</p>
+    <form id="place-image-form"
+          hx-post="/images/{{.ImageID}}/place"
+          hx-target="#place-image-error" hx-swap="innerHTML"
+          oninput="clearSlots('place-image-error')" onchange="clearSlots('place-image-error')">
+      {{template "partials/name_tokens.html" (dict "Targets" "place-image-folder-input place-image-name" "Folder" true)}}
+      <div class="field">
+        {{template "dest_row" dict "Prefix" "place-image" "Folder" .PlaceFolder "NameHint" "The extension is kept."}}
+        <div id="place-image-preview"
+             hx-get="/internal/name/preview"
+             hx-trigger="input delay:200ms from:#place-image-folder-input, change from:#place-image-folder-input, input delay:200ms from:#place-image-name, preview"
+             hx-target="this"
+             hx-vals='js:{scope: "place", ids: "{{.ImageID}}", folder: document.getElementById("place-image-folder-input").value, name: document.getElementById("place-image-name").value}'></div>
+      </div>
+      <div id="place-image-error"></div>
+      {{template "webui/dialog_actions" dict "ID" "place-image-dialog" "Submit" "Rename / move"}}
+    </form>
+  </dialog>
+
+</div>
+{{end}}

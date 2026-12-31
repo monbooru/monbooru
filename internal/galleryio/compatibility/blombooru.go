@@ -10,15 +10,18 @@ import (
 	"io"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/galleryio"
+	"github.com/monbooru/monbooru/internal/core/tags"
 )
 
-func init() {
-	Register(Provider{
-		Name:      "blombooru",
-		Detect:    detectBlombooru,
-		Translate: translateBlombooru,
-	})
+// Providers are the formats of other apps monbooru imports, in the order
+// they are tried.
+func Providers() []galleryio.Provider { return []galleryio.Provider{blombooru, hydrus} }
+
+var blombooru = galleryio.Provider{
+	Name:      "blombooru",
+	Detect:    detectBlombooru,
+	Translate: translateBlombooru,
 }
 
 type blombooruBackup struct {
@@ -34,7 +37,7 @@ type blombooruBackupMedia struct {
 	ArchivePath string   `json:"archive_path"`
 }
 
-func detectBlombooru(entries []NormalizedEntry) bool {
+func detectBlombooru(entries []galleryio.NormalizedEntry) bool {
 	hasBackup, hasMedia := false, false
 	for _, e := range entries {
 		switch {
@@ -50,7 +53,7 @@ func detectBlombooru(entries []NormalizedEntry) bool {
 	return false
 }
 
-func translateBlombooru(entries []NormalizedEntry) (Result, error) {
+func translateBlombooru(entries []galleryio.NormalizedEntry) (galleryio.Result, error) {
 	var backupFile, tagsCSV *zip.File
 	media := map[string]*zip.File{}
 	for _, e := range entries {
@@ -64,33 +67,33 @@ func translateBlombooru(entries []NormalizedEntry) (Result, error) {
 		}
 	}
 	if backupFile == nil {
-		return Result{}, fmt.Errorf("blombooru archive missing backup.json")
+		return galleryio.Result{}, fmt.Errorf("blombooru archive missing backup.json")
 	}
 
 	catByTag, err := readBlombooruTagsCSV(tagsCSV)
 	if err != nil {
-		return Result{}, err
+		return galleryio.Result{}, err
 	}
 
-	rc, err := openDocument(backupFile)
+	rc, err := galleryio.OpenDocument(backupFile)
 	if err != nil {
-		return Result{}, err
+		return galleryio.Result{}, err
 	}
 	var bb blombooruBackup
 	err = json.NewDecoder(rc).Decode(&bb)
 	_ = rc.Close()
 	if err != nil {
-		return Result{}, fmt.Errorf("decode backup.json: %w", err)
+		return galleryio.Result{}, fmt.Errorf("decode backup.json: %w", err)
 	}
 
-	out := Result{Files: map[string]*zip.File{}}
+	out := galleryio.Result{Files: map[string]*zip.File{}}
 	for _, m := range bb.Media {
 		rel := cmp.Or(strings.TrimPrefix(m.ArchivePath, "media/"), m.Filename)
 		if rel == "" {
 			continue
 		}
-		out.Manifest.Images = append(out.Manifest.Images, ManifestImage{
-			SHA256: PickValidSHA256(m.Hash),
+		out.Manifest.Images = append(out.Manifest.Images, galleryio.ManifestImage{
+			SHA256: galleryio.PickValidSHA256(m.Hash),
 			Path:   rel,
 			Tags:   blombooruTagTokens(m.Tags, catByTag),
 		})
@@ -113,7 +116,7 @@ func blombooruTagTokens(names []string, catByTag map[string]string) []string {
 		if name == "" {
 			continue
 		}
-		out = append(out, TagToken(cat, name))
+		out = append(out, galleryio.TagToken(cat, name))
 	}
 	return out
 }
@@ -124,7 +127,7 @@ func readBlombooruTagsCSV(tagsFile *zip.File) (map[string]string, error) {
 	if tagsFile == nil {
 		return map[string]string{}, nil
 	}
-	rc, err := openDocument(tagsFile)
+	rc, err := galleryio.OpenDocument(tagsFile)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +140,7 @@ func readBlombooruTagsCSV(tagsFile *zip.File) (map[string]string, error) {
 		if err == io.EOF {
 			break
 		}
-		if errors.Is(err, errDocumentTooLarge) {
+		if errors.Is(err, galleryio.ErrDocumentTooLarge) {
 			return nil, err
 		}
 		if err != nil {

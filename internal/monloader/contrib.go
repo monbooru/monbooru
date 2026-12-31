@@ -2,20 +2,19 @@ package monloader
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/core/tags"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/loader"
+	"github.com/monbooru/monwire/tagname"
 )
 
-func ContribTag(tagSvc func() *tags.Service, id int64) (*models.Tag, bool) {
+func ContribTag(tagSvc func() *tags.Service, id int64) (*tags.Tag, bool) {
 	tag, err := tagSvc().GetTag(id)
 	if err != nil || tag.IsAlias || tag.CategoryName == "rating" {
 		return nil, false
@@ -48,6 +47,9 @@ func (l *Link) ImageContribPreview(rctx context.Context, tagSvc func() *tags.Ser
 		}
 	}
 	foldAliasedPTRTags(preview, byAlias)
+	if preview.Pull != nil {
+		preview.Pull = pullAdds(tagSvc(), imageTags, preview.Pull)
+	}
 	return preview, nil
 }
 
@@ -64,13 +66,9 @@ func (l *Link) ptrSubmitSpellings(ctx context.Context, storage []string, byTag m
 	if len(names) == 0 {
 		return storage, nil
 	}
-	graph := map[string]contract.PTRTagInfo{}
-	for start := 0; start < len(names); start += contract.MaxPTRTags {
-		part, err := l.PTRTagLookup(ctx, names[start:min(start+contract.MaxPTRTags, len(names))])
-		if err != nil {
-			return storage, nil
-		}
-		maps.Copy(graph, part)
+	graph, err := l.PTRTagLookup(ctx, names)
+	if err != nil {
+		return storage, nil
 	}
 	sent := make([]string, len(storage))
 	taken := make(map[string]bool, len(storage))
@@ -108,13 +106,13 @@ func foldAliasedPTRTags(preview *ContribPreview, byAlias map[string]string) {
 	}
 	preview.PTROnly = kept
 	for i, t := range preview.ToAdd {
-		if t.Status == contract.PreviewNew && carried[t.Tag] {
-			preview.ToAdd[i].Status = contract.PreviewKnown
+		if t.Status == loader.PreviewNew && carried[t.Tag] {
+			preview.ToAdd[i].Status = loader.PreviewKnown
 		}
 	}
 }
 
-func imageTagAliases(tagSvc func() *tags.Service, imageTags []models.ImageTag) (byTag map[string][]string, byAlias map[string]string) {
+func imageTagAliases(tagSvc func() *tags.Service, imageTags []tags.ImageTag) (byTag map[string][]string, byAlias map[string]string) {
 	ids := make([]int64, 0, len(imageTags))
 	for _, t := range imageTags {
 		ids = append(ids, t.TagID)
@@ -131,7 +129,7 @@ func imageTagAliases(tagSvc func() *tags.Service, imageTags []models.ImageTag) (
 func (l *Link) PTRUnattributed(rctx context.Context, tagSvc func() *tags.Service, id int64, preview *ContribPreview) []string {
 	known := map[string]bool{}
 	for _, t := range preview.ToAdd {
-		if t.Status == contract.PreviewKnown {
+		if t.Status == loader.PreviewKnown {
 			known[t.Tag] = true
 		}
 	}
@@ -148,7 +146,7 @@ func (l *Link) PTRUnattributed(rctx context.Context, tagSvc func() *tags.Service
 	}
 	var out []string
 	for _, t := range imageTags {
-		name := contract.TagForm(t.Category, t.TagName)
+		name := tagname.Form(t.Category, t.TagName)
 		if !known[name] || slices.ContainsFunc(ledger[t.TagID], isPTRSource) {
 			continue
 		}
@@ -164,31 +162,25 @@ func (l *Link) PTRUnattributed(rctx context.Context, tagSvc func() *tags.Service
 func (l *Link) ownPTRIdeals(rctx context.Context, names []string) []string {
 	ctx, cancel := context.WithTimeout(rctx, 8*time.Second)
 	defer cancel()
-	var kept []string
-	for start := 0; start < len(names); start += contract.MaxPTRTags {
-		part := names[start:min(start+contract.MaxPTRTags, len(names))]
-		graph, err := l.PTRTagLookup(ctx, part)
-		if err != nil {
-			return names
-		}
-		for _, name := range part {
-			if ideal := graph[name].Ideal; ideal == "" || ideal == name {
-				kept = append(kept, name)
-			}
-		}
+	graph, err := l.PTRTagLookup(ctx, names)
+	if err != nil {
+		return names
 	}
-	return kept
+	return slices.DeleteFunc(slices.Clone(names), func(name string) bool {
+		ideal := graph[name].Ideal
+		return ideal != "" && ideal != name
+	})
 }
 
-func isPTRSource(src tags.TagSource) bool { return strings.EqualFold(src.Source, contract.SourcePTR) }
+func isPTRSource(src tags.TagSource) bool { return strings.EqualFold(src.Source, loader.SourcePTR) }
 
-func MappingItems(sha string, adds, petitions []string, reason string) []contract.ContribItem {
-	var items []contract.ContribItem
+func MappingItems(sha string, adds, petitions []string, reason string) []loader.ContribItem {
+	var items []loader.ContribItem
 	for _, tag := range adds {
-		items = append(items, contract.ContribItem{Kind: contract.ContribMappingAdd, SHA256: sha, Tag: tag})
+		items = append(items, loader.ContribItem{Kind: loader.ContribMappingAdd, SHA256: sha, Tag: tag})
 	}
 	for _, tag := range petitions {
-		items = append(items, contract.ContribItem{Kind: contract.ContribMappingPetition, SHA256: sha, Tag: tag, Reason: reason})
+		items = append(items, loader.ContribItem{Kind: loader.ContribMappingPetition, SHA256: sha, Tag: tag, Reason: reason})
 	}
 	return items
 }
@@ -205,7 +197,7 @@ type ContribReceipt struct {
 
 // Verdicts pair with items by position, so a count mismatch would
 // mislabel them: it answers false.
-func ReadContribReceipt(items []contract.ContribItem, results []contract.ContribResult) (ContribReceipt, bool) {
+func ReadContribReceipt(items []loader.ContribItem, results []loader.ContribResult) (ContribReceipt, bool) {
 	if len(results) != len(items) {
 		return ContribReceipt{}, false
 	}
@@ -215,27 +207,27 @@ func ReadContribReceipt(items []contract.ContribItem, results []contract.Contrib
 	return r, true
 }
 
-func receiptRows(items []contract.ContribItem, results []contract.ContribResult) (adds, petitions, refused []ContribReceiptRow) {
+func receiptRows(items []loader.ContribItem, results []loader.ContribResult) (adds, petitions, refused []ContribReceiptRow) {
 	for i := 0; i < min(len(items), len(results)); i++ {
 		kind := items[i].Kind
 		var label string
 		switch kind {
-		case contract.ContribMappingAdd, contract.ContribMappingPetition:
+		case loader.ContribMappingAdd, loader.ContribMappingPetition:
 			label = items[i].Tag
-		case contract.ContribSibling, contract.ContribSiblingPetition:
+		case loader.ContribSibling, loader.ContribSiblingPetition:
 			label = items[i].Bad + " -> " + items[i].Good
 		default:
 			label = items[i].Child + " => " + items[i].Parent
 		}
 		row := ContribReceiptRow{Label: label}
 		switch {
-		case results[i].Result != contract.ContribStaged:
-			row.Note = results[i].Result
+		case results[i].Result != loader.ContribStaged:
+			row.Note = string(results[i].Result)
 			if results[i].Note != "" {
 				row.Note += " - " + results[i].Note
 			}
 			refused = append(refused, row)
-		case kind == contract.ContribMappingPetition || kind == contract.ContribSiblingPetition || kind == contract.ContribParentPetition:
+		case kind == loader.ContribMappingPetition || kind == loader.ContribSiblingPetition || kind == loader.ContribParentPetition:
 			petitions = append(petitions, row)
 		default:
 			adds = append(adds, row)
@@ -260,7 +252,7 @@ type TagPairRow struct {
 func (p TagPairRow) Value() string { return p.Kind + " " + p.A + " " + p.B }
 
 func (p TagPairRow) Label() string {
-	if p.Kind == contract.ContribSibling {
+	if p.Kind == loader.ContribSibling {
 		return p.A + " -> " + p.B
 	}
 	return p.A + " => " + p.B
@@ -268,7 +260,7 @@ func (p TagPairRow) Label() string {
 
 type TagContribDiff struct {
 	Local, PTROnly []TagPairRow
-	Pullable       bool
+	Pull           []string
 	Provisional    bool
 	KnownAs        string
 	Unknown        bool
@@ -276,10 +268,10 @@ type TagContribDiff struct {
 	IdealElsewhere string
 }
 
-func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Service, id int64, tag *models.Tag) (*TagContribDiff, error) {
+func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Service, id int64, tag *tags.Tag) (*TagContribDiff, error) {
 	ctx, cancel := context.WithTimeout(rctx, 8*time.Second)
 	defer cancel()
-	tagForm := contract.TagForm(tag.CategoryName, tag.Name)
+	tagForm := tagname.Form(tag.CategoryName, tag.Name)
 	aliases, err := tagSvc().AliasesForTagIDs([]int64{id})
 	if err != nil {
 		return nil, err
@@ -296,26 +288,23 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 	localAlias, localImplied, localImpliedBy := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	var aliasForms []string
 	for _, a := range aliases[id] {
-		form := contract.TagForm(a.CategoryName, a.Name)
-		d.Local = append(d.Local, TagPairRow{Kind: contract.ContribSibling, A: form, B: tagForm, Rel: "alias of this"})
+		form := tagname.Form(a.CategoryName, a.Name)
+		d.Local = append(d.Local, TagPairRow{Kind: loader.ContribSibling, A: form, B: tagForm, Rel: "alias of this"})
 		localAlias[form] = true
 		aliasForms = append(aliasForms, form)
 	}
 	for _, im := range impliedBy {
-		d.Local = append(d.Local, TagPairRow{Kind: contract.ContribParent, A: contract.TagForm(im.ParentCategoryName, im.ParentName), B: tagForm, Rel: "implied by"})
-		localImpliedBy[contract.TagForm(im.ParentCategoryName, im.ParentName)] = true
+		d.Local = append(d.Local, TagPairRow{Kind: loader.ContribParent, A: tagname.Form(im.ParentCategoryName, im.ParentName), B: tagForm, Rel: "implied by"})
+		localImpliedBy[tagname.Form(im.ParentCategoryName, im.ParentName)] = true
 	}
 	for _, im := range implications {
-		d.Local = append(d.Local, TagPairRow{Kind: contract.ContribParent, A: tagForm, B: contract.TagForm(im.ImpliedCategoryName, im.ImpliedName), Rel: "implies"})
-		localImplied[contract.TagForm(im.ImpliedCategoryName, im.ImpliedName)] = true
+		d.Local = append(d.Local, TagPairRow{Kind: loader.ContribParent, A: tagForm, B: tagname.Form(im.ImpliedCategoryName, im.ImpliedName), Rel: "implies"})
+		localImplied[tagname.Form(im.ImpliedCategoryName, im.ImpliedName)] = true
 	}
-	names := append([]string{tagForm}, aliasForms...)
-	names = names[:min(len(names), contract.MaxPTRTags)]
-	graph, err := l.PTRTagLookup(ctx, names)
+	known, info, ok, err := l.resolveTag(ctx, tagForm, aliasForms)
 	if err != nil {
 		return nil, err
 	}
-	known, info, ok := resolvePTRSpelling(graph, tagForm, aliasForms)
 	if ok && known != tagForm {
 		d.KnownAs = known
 	}
@@ -325,7 +314,7 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		// local relation as new; those the cluster already carries would
 		// propose flipping the ideal, so they fold as covered.
 		if d.KnownAs != "" && heldByCluster(tagSvc, d.Local[i], tagForm, known, info) {
-			d.Local[i].Direction = contract.PairCovered
+			d.Local[i].Direction = loader.PairCovered
 			continue
 		}
 		toPreview = append(toPreview, &d.Local[i])
@@ -342,7 +331,11 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		d.Unknown = true
 		return d, nil
 	}
-	d.Pullable = pullWouldAdd(tagSvc, id, info, known)
+	pull, err := LookupGroups(tagSvc, id, tagForm, known, info)
+	if err != nil {
+		return nil, err
+	}
+	d.Pull = pullLabels(pull, tagForm)
 	d.Empty = len(info.Aliases) == 0 && len(info.Implications) == 0 && len(info.ImpliedBy) == 0 &&
 		(info.Ideal == "" || info.Ideal == known)
 	// Only pairs the index holds (petition or pending) qualify; the rest
@@ -358,7 +351,7 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		if row, ok := tagSvc().FormRow(a); ok && !row.IsAlias && (info.Ideal == "" || info.Ideal == known) {
 			continue
 		}
-		candidates = append(candidates, TagPairRow{Kind: contract.ContribSibling, A: a, B: known, Rel: "alias of this"})
+		candidates = append(candidates, TagPairRow{Kind: loader.ContribSibling, A: a, B: known, Rel: "alias of this"})
 	}
 	// The ideal is never a petition row: a pull adopts it as an alias
 	// here, or leaves it alone when another tag here holds the name.
@@ -376,12 +369,12 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 	}
 	for _, im := range info.Implications {
 		if undeclared(im, localImplied) {
-			candidates = append(candidates, TagPairRow{Kind: contract.ContribParent, A: known, B: im, Rel: "implies"})
+			candidates = append(candidates, TagPairRow{Kind: loader.ContribParent, A: known, B: im, Rel: "implies"})
 		}
 	}
 	for _, im := range info.ImpliedBy {
 		if undeclared(im, localImpliedBy) {
-			candidates = append(candidates, TagPairRow{Kind: contract.ContribParent, A: im, B: known, Rel: "implied by"})
+			candidates = append(candidates, TagPairRow{Kind: loader.ContribParent, A: im, B: known, Rel: "implied by"})
 		}
 	}
 	toPreview = toPreview[:0]
@@ -401,7 +394,7 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 		return nil, err
 	}
 	for i, row := range toPreview {
-		if previews[i].Direction != contract.PairPetition && previews[i].Direction != contract.PairPending {
+		if previews[i].Direction != loader.PairPetition && previews[i].Direction != loader.PairPending {
 			continue
 		}
 		row.Direction, row.Note = previews[i].Direction, previews[i].Note
@@ -410,12 +403,22 @@ func (l *Link) TagContribPreview(rctx context.Context, tagSvc func() *tags.Servi
 	return d, nil
 }
 
+func (l *Link) resolveTag(ctx context.Context, tagForm string, aliasForms []string) (string, loader.PTRTagInfo, bool, error) {
+	names := append([]string{tagForm}, aliasForms...)
+	graph, err := l.PTRTagLookup(ctx, names[:min(len(names), loader.MaxPTRTags)])
+	if err != nil {
+		return "", loader.PTRTagInfo{}, false, err
+	}
+	known, info, ok := resolvePTRSpelling(graph, tagForm, aliasForms)
+	return known, info, ok, nil
+}
+
 // Each preview is a monloader round trip and a hub tag has dozens, so a
 // few run at once; the first failure stops the rest.
-func (l *Link) pairPreviews(ctx context.Context, rows []*TagPairRow) ([]*contract.PairPreviewResponse, error) {
+func (l *Link) pairPreviews(ctx context.Context, rows []*TagPairRow) ([]*loader.PairPreviewResponse, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	out := make([]*contract.PairPreviewResponse, len(rows))
+	out := make([]*loader.PairPreviewResponse, len(rows))
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	var failed sync.Once
@@ -452,12 +455,12 @@ func localForm(tagSvc func() *tags.Service, name string) string {
 	return name
 }
 
-func heldByCluster(tagSvc func() *tags.Service, row TagPairRow, tagForm, known string, info contract.PTRTagInfo) bool {
+func heldByCluster(tagSvc func() *tags.Service, row TagPairRow, tagForm, known string, info loader.PTRTagInfo) bool {
 	names := func(list []string) bool {
 		return slices.ContainsFunc(list, func(n string) bool { return localForm(tagSvc, n) == row.A })
 	}
 	switch {
-	case row.Kind == contract.ContribSibling:
+	case row.Kind == loader.ContribSibling:
 		return row.A == known || row.A == localForm(tagSvc, info.Ideal) || names(info.Aliases)
 	case row.A == tagForm:
 		return slices.ContainsFunc(info.Implications, func(n string) bool { return localForm(tagSvc, n) == row.B })
@@ -466,21 +469,29 @@ func heldByCluster(tagSvc func() *tags.Service, row TagPairRow, tagForm, known s
 	}
 }
 
-// Uses applyPTRTagInfo's normalization and row lookups: comparing
-// spellings as strings would keep offering a pull that adopts nothing.
-func pullWouldAdd(tagSvc func() *tags.Service, tagID int64, info contract.PTRTagInfo, tagForm string) bool {
-	svc := tagSvc()
-	free := func(n string) bool { return n != "" && n != tagForm && svc.FormFree(n) }
-	implies := func(forward bool) func(string) bool {
-		return func(im string) bool { return im != "" && im != tagForm && svc.WouldAddImplication(tagID, im, forward) }
+func pullLabels(groups []LookupGroup, tagForm string) []string {
+	var out []string
+	for _, g := range groups {
+		for _, r := range g.Rows {
+			if !r.Adds {
+				continue
+			}
+			row := TagPairRow{Kind: loader.ContribParent, A: r.Name, B: tagForm}
+			switch g.Kind {
+			case LookupAliases:
+				row.Kind = loader.ContribSibling
+			case LookupImplies:
+				row.A, row.B = row.B, row.A
+			}
+			out = append(out, row.Label())
+		}
 	}
-	return slices.ContainsFunc(info.Aliases, free) || free(info.Ideal) ||
-		slices.ContainsFunc(info.Implications, implies(true)) || slices.ContainsFunc(info.ImpliedBy, implies(false))
+	return out
 }
 
 // Each value is a TagPairRow's Value: "kind a b".
-func PairItems(values []string, direction, reason string) []contract.ContribItem {
-	var items []contract.ContribItem
+func PairItems(values []string, direction, reason string) []loader.ContribItem {
+	var items []loader.ContribItem
 	for _, v := range values {
 		parts := strings.SplitN(v, " ", 3)
 		if len(parts) != 3 {
@@ -493,24 +504,24 @@ func PairItems(values []string, direction, reason string) []contract.ContribItem
 	return items
 }
 
-func pairSendItem(kind, direction, a, b, reason string) (contract.ContribItem, bool) {
-	item := contract.ContribItem{Reason: reason}
-	if kind == contract.ContribParent {
+func pairSendItem(kind, direction, a, b, reason string) (loader.ContribItem, bool) {
+	item := loader.ContribItem{Reason: reason}
+	if kind == loader.ContribParent {
 		item.Child, item.Parent = a, b
 	} else {
 		item.Bad, item.Good = a, b
 	}
 	switch {
-	case direction == contract.PairSuggest && kind == contract.ContribParent:
-		item.Kind = contract.ContribParent
-	case direction == contract.PairPetition && kind == contract.ContribParent:
-		item.Kind = contract.ContribParentPetition
-	case direction == contract.PairSuggest:
-		item.Kind = contract.ContribSibling
-	case direction == contract.PairPetition:
-		item.Kind = contract.ContribSiblingPetition
+	case direction == loader.PairSuggest && kind == loader.ContribParent:
+		item.Kind = loader.ContribParent
+	case direction == loader.PairPetition && kind == loader.ContribParent:
+		item.Kind = loader.ContribParentPetition
+	case direction == loader.PairSuggest:
+		item.Kind = loader.ContribSibling
+	case direction == loader.PairPetition:
+		item.Kind = loader.ContribSiblingPetition
 	default:
-		return contract.ContribItem{}, false
+		return loader.ContribItem{}, false
 	}
 	return item, true
 }

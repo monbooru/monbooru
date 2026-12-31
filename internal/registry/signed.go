@@ -1,0 +1,186 @@
+package registry
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/install"
+	wireregistry "github.com/monbooru/monwire/registry"
+	"github.com/monbooru/monwire/worker"
+)
+
+// Signed keeps the newest manifest monloader passed and the registry files
+// that came with it, in memory and in one file, so a manifest older than
+// one taken is refused after a restart too.
+type Signed struct {
+	file string
+	key  ed25519.PublicKey
+	mu   sync.Mutex
+	kept wireregistry.Bundle
+	m    wireregistry.Manifest
+}
+
+// OpenSigned reads what file keeps, checked with key: a file the manifest
+// does not list with its bytes is dropped.
+func OpenSigned(file string, key ed25519.PublicKey) *Signed {
+	s := &Signed{file: file, key: key}
+	if file == "" {
+		return s
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			logx.Warnf("registry: %v", err)
+		}
+		return s
+	}
+	var b wireregistry.Bundle
+	if err := json.Unmarshal(data, &b); err != nil {
+		logx.Warnf("registry: %s: %v", file, err)
+		return s
+	}
+	m, err := wireregistry.Verify(key, b.Signed)
+	if err != nil {
+		logx.Warnf("registry: %s: %v", file, err)
+		return s
+	}
+	s.kept, s.m = wireregistry.Bundle{Signed: b.Signed, Files: listed(m, b.Files)}, m
+	return s
+}
+
+func listed(m wireregistry.Manifest, files map[string][]byte) map[string][]byte {
+	out := map[string][]byte{}
+	for p, data := range files {
+		if m.Check(p, data) == nil {
+			out[p] = data
+		}
+	}
+	return out
+}
+
+// Accept takes a bundle that checks, at most wireregistry.MaxAge old and no
+// older than the newest manifest taken; newer when it is newer than that one.
+// A file kept before stays while the new manifest lists it with its bytes.
+func (s *Signed) Accept(b wireregistry.Bundle) (newer bool, err error) {
+	m, err := b.Verify(s.key)
+	if err != nil {
+		return false, err
+	}
+	if err := m.Fresh(time.Now()); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := m.NotOlder(s.m.At); err != nil {
+		return false, err
+	}
+	files := listed(m, s.kept.Files)
+	for p, data := range b.Files {
+		files[p] = data
+	}
+	kept := wireregistry.Bundle{Signed: b.Signed, Files: files}
+	if s.file != "" {
+		data, err := json.Marshal(kept)
+		if err == nil {
+			err = fsx.WriteFile(s.file, data)
+		}
+		if err != nil {
+			return false, fmt.Errorf("keep the registry's manifest: %w", err)
+		}
+	}
+	newer = m.At.After(s.m.At)
+	s.kept, s.m = kept, m
+	return newer, nil
+}
+
+// Kept is the kept manifest and when the registry signed it, zero when
+// none is kept.
+func (s *Signed) Kept() (wireregistry.Signed, time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.kept.Signed, s.m.At
+}
+
+func (s *Signed) Withdraws(kind, name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m.IsWithdrawn(kind, name)
+}
+
+// Plugin is the asset of plugin name for platform, as the kept
+// plugins/<name>.json lists it while the kept manifest is fresh.
+func (s *Signed) Plugin(name, platform string) (install.PluginAsset, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m.IsWithdrawn("plugins", name) {
+		return install.PluginAsset{}, fmt.Errorf("%s: %w", name, wireregistry.ErrWithdrawn)
+	}
+	a, ok := pluginAsset(s.kept.Files["plugins/"+name+".json"], platform)
+	if !ok {
+		return install.PluginAsset{}, fmt.Errorf("plugins/%s.json for %s: %w", name, platform, wireregistry.ErrNotListed)
+	}
+	if err := s.m.Fresh(time.Now()); err != nil {
+		return install.PluginAsset{}, err
+	}
+	return a, nil
+}
+
+// Model is the kept manifest with the registry files a worker runs the model
+// name with, while the kept manifest is fresh: a tagger's folder, or the files
+// of the plugins that declare it and are not withdrawn.
+func (s *Signed) Model(name string) (wireregistry.Bundle, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files := s.model(name)
+	if len(files) == 0 {
+		return wireregistry.Bundle{}, fmt.Errorf("a model named %s: %w", name, wireregistry.ErrNotListed)
+	}
+	if err := s.m.Fresh(time.Now()); err != nil {
+		return wireregistry.Bundle{}, err
+	}
+	return wireregistry.Bundle{Signed: s.kept.Signed, Files: files}, nil
+}
+
+// Caller holds s.mu.
+func (s *Signed) model(name string) map[string][]byte {
+	files := map[string][]byte{}
+	dir := "taggers/" + name + "/"
+	if _, ok := s.kept.Files[dir+"model.json"]; ok {
+		for p, data := range s.kept.Files {
+			if strings.HasPrefix(p, dir) {
+				files[p] = data
+			}
+		}
+		return files
+	}
+	for p, data := range s.kept.Files {
+		rest, ok := strings.CutPrefix(p, "plugins/")
+		if !ok || s.m.IsWithdrawn("plugins", strings.TrimSuffix(rest, ".json")) {
+			continue
+		}
+		models, err := worker.PluginModels(data)
+		if err == nil && slices.ContainsFunc(models, func(m worker.PluginModel) bool { return m.Name == name }) {
+			files[p] = data
+		}
+	}
+	return files
+}
+
+func pluginAsset(data []byte, platform string) (install.PluginAsset, bool) {
+	var p struct {
+		Assets map[string]install.PluginAsset `json:"assets"`
+	}
+	if json.Unmarshal(data, &p) != nil {
+		return install.PluginAsset{}, false
+	}
+	a, ok := p.Assets[platform]
+	return a, ok && a.SHA256 != "" && a.Size > 0
+}

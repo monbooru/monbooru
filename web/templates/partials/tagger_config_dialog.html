@@ -4,13 +4,12 @@
   <div class="dialog-tabs">
     <button type="button" class="dialog-tab active" data-panel="tc-galleries-{{.Name}}">galleries</button>
     <button type="button" class="dialog-tab" data-panel="tc-thresholds-{{.Name}}">thresholds</button>
-    <button type="button" class="dialog-tab" data-panel="tc-mappings-{{.Name}}">mappings</button>
-    <button type="button" class="dialog-tab" data-panel="tc-export-{{.Name}}">export</button>
+    <button type="button" class="dialog-tab" data-panel="tc-mappings-{{.Name}}">rules</button>
+    <button type="button" class="dialog-tab" data-panel="tc-export-{{.Name}}">share</button>
   </div>
   <div class="dialog-panel" id="tc-galleries-{{.Name}}">
-    <p class="field-hint">Galleries this tagger runs on.</p>
     <div class="tagger-gal-cols">
-      <div class="field tagger-gal-allrow">
+      <div class="field">
         <label><input type="checkbox" name="all" value="on"
                       {{if .AllChecked}}checked{{end}}
                       onchange="taggerGalAllToggle(this)"> All galleries
@@ -31,9 +30,8 @@
     </div>
   </div>
   <div class="dialog-panel" id="tc-thresholds-{{.Name}}" hidden>
-    <p class="field-hint">Threshold sets the minimum confidence a tag in this category needs to be added. <span class="status-badge status-ok">this tagger</span><span class="status-badge status-off">at tagging</span><br>
-      Max tags caps how many tags the auto-tagger adds in this category per image. (set to 0 to keep every tag)<br>
-      Disable a category to stop this tagger emitting it at all.</p>
+    <p class="field-hint">Threshold: lowest confidence kept.<br>
+      Max tags: 0 = no limit.</p>
     <div class="table-scroll">
     <table class="tagger-thresh-table">
       <thead><tr><th>Category</th><th>Threshold</th><th>Max tags</th><th>Enable</th><th></th></tr></thead>
@@ -48,12 +46,12 @@
           <td></td>
           <td></td>
         </tr>
-        {{range .Rows}}
-        <tr>
+        {{$head := false}}{{range .Rows}}
+        {{if and .Unused (not $head)}}{{$head = true}}<tr><td colspan="5" class="field-hint tagger-thresh-unused-head">Not used by this tagger</td></tr>{{end}}
+        <tr{{if .Unused}} class="tagger-thresh-unused"{{end}}>
           <td>
             <input type="hidden" name="category" value="{{.Category}}">
             <span style="color:{{catColor .Color}}">{{.Category}}</span>
-            {{if .ViaRules}}<span class="field-hint">via rules</span>{{end}}
           </td>
           <td>
             <input type="number" name="threshold_{{.Category}}" value="{{.Override}}"
@@ -79,9 +77,19 @@
     </div>
   </div>
   <div class="dialog-panel tc-mappings" id="tc-mappings-{{.Name}}" hidden>
-    <p class="field-hint">Rules rename a label, change its category, or drop it for this tagger. <span class="status-badge status-ok">this tagger</span><span class="status-badge status-off">at tagging</span><br>
-      Applied edits take effect on the next run.<br>
-      {{.LabelCount}} labels - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> custom.</p>
+    <div class="tc-head"><p class="field-hint">{{.LabelCount}} {{plural .LabelCount "label" "labels"}} - <span id="tc-custom-count-{{.Name}}">{{.CustomRules}}</span> yours.</p>
+      <button type="button" class="btn-sm tc-import-open" aria-expanded="false">Import rules</button></div>
+    <div class="tc-import" hidden>
+      <p class="field-hint">The rules you already have are kept.</p>
+      <input type="file" class="tc-import-file" accept=".json" aria-label="Rule set file">
+      <textarea name="rule_set" rows="6" spellcheck="false" placeholder="or paste the file here" aria-label="Rule set"></textarea>
+      <span class="tc-import-actions">
+        <button type="button" class="btn-sm" hx-post="/settings/tagger/{{.Name}}/import"
+                hx-target="#tc-labels-{{.Name}}" hx-swap="innerHTML">Import</button>
+        <button type="button" class="btn-sm tc-import-cancel">Cancel</button>
+      </span>
+    </div>
+    <div id="flash-tagger-import-{{.Name}}"></div>
     <div class="tc-search-row" id="tc-search-row-{{.Name}}">
       <input type="search" name="q" placeholder="search labels"
              hx-get="/settings/tagger/{{.Name}}/labels"
@@ -92,7 +100,7 @@
       <input type="hidden" name="limit" value="">
       <span class="tc-filters">
         <button type="button" class="tc-filter active" data-filter="">all</button>
-        <button type="button" class="tc-filter" data-filter="customized">customized</button>
+        <button type="button" class="tc-filter" data-filter="customized">yours</button>
         <button type="button" class="tc-filter" data-filter="muted">dropped</button>
       </span>
     </div>
@@ -105,6 +113,7 @@
       <tr class="tc-editor-row">
         <td colspan="4">
           <span class="tc-editor-fields">
+            <input type="hidden" name="rule_source" class="tc-edit-source" disabled>
             <label>category <select name="rule_category" class="tc-edit-category">
               {{range .Categories}}<option value="{{.}}">{{.}}</option>{{end}}
             </select></label>
@@ -120,17 +129,26 @@
     </template>
   </div>
   {{template "tagger_export_panel" .}}
-  <div id="flash-tagger-config-{{.Name}}">{{if .OverlayErr}}<div class="flash flash-err">dispatch.json cannot be read, so mapping edits are refused: {{.OverlayErr}}</div>{{end}}</div>
+  <div id="flash-tagger-config-{{.Name}}">{{if .OverlayErr}}<div class="flash flash-err">dispatch.json cannot be read, so rule edits are refused: {{.OverlayErr}}</div>{{end}}</div>
   <div class="dialog-actions">
     <button type="submit">Save</button>
-    <button type="button" onclick="this.closest('dialog').close()">Close</button>
+    <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
   </div>
 </form>
 {{end}}
 
 {{define "tagger_export_panel"}}
-  <div class="dialog-panel" id="tc-export-{{.Name}}" hidden{{if .OOB}} hx-swap-oob="true"{{end}}>
-    {{template "tagger_export_block" dict "Label" "rules" "Hint" (printf "%d rules - %d changes vs stock" .RuleCount .CustomRules) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
+  <div class="dialog-panel tc-export" id="tc-export-{{.Name}}" hidden{{if .OOB}} hx-swap-oob="true"{{end}}>
+    {{if .Stock}}<p class="field-hint">Nothing to share yet.</p>{{end}}
+    {{if and .SetJSON .MLShare}}
+    <p class="code-block-label"><strong>your rules</strong>
+      <span class="field-hint">{{.CustomRules}} {{plural .CustomRules "change" "changes"}}, shared as a rule set</span>
+      <a class="btn-sm" href="{{.MLShare}}" target="_blank" rel="noopener">Share in monloader ↗</a>
+    </p>
+    {{else if .SetJSON}}
+    {{template "tagger_export_block" dict "Label" "your rules" "Hint" "as a rule set's tagger rules, to paste into a set's file" "ID" (printf "tc-set-json-%s" .Name) "Title" "Copy your rules as a rule set's lines" "Lines" .SetLines "JSON" .SetJSON}}
+    {{end}}
+    {{template "tagger_export_block" dict "Label" "default rules" "Hint" (printf "dispatch.json - %d %s, %d %s vs stock" .RuleCount (plural .RuleCount "rule" "rules") .CustomRules (plural .CustomRules "change" "changes")) "ID" (printf "tc-export-json-%s" .Name) "Title" "Copy the merged dispatch.json" "Lines" .ExportRules "JSON" .ExportJSON}}
     {{if .ProfileJSON}}
     {{$hint := "tagger.json"}}{{if .ProfileStock}}{{$hint = "tagger.json - stock"}}{{end}}
     {{template "tagger_export_block" dict "Label" "profile" "Hint" $hint "ID" (printf "tc-profile-json-%s" .Name) "Title" "Copy the effective tagger.json" "Lines" .ProfileLines "JSON" .ProfileJSON}}
@@ -150,8 +168,8 @@
 
 {{define "tagger_reset_button"}}<span id="tagger-reset-{{.Name}}" class="tagger-reset-slot"{{if .OOB}} hx-swap-oob="true"{{end}}>{{if .Differs}}
   <button type="button" class="btn-sm"
-          hx-post="/settings/tagger/{{.Name}}/reset" hx-target="#flash-tagger" hx-swap="innerHTML"
+          hx-post="/settings/tagger/{{.Name}}/reset" hx-target="#action-flash" hx-swap="innerHTML"
           hx-confirm="Reset tagger {{.Name}} to stock?"
-          data-confirm-danger="Thresholds, gallery scope and custom mapping rules will be discarded."
+          data-confirm-danger="Thresholds, gallery scope and your rules will be discarded."
           data-confirm-ok="Reset">Reset</button>
 {{end}}</span>{{end}}

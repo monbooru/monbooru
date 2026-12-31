@@ -1,5 +1,5 @@
 {{define "ptr_contrib_new_line"}}<span class="ptr-contrib-plus">++</span> <span class="ptr-count" title="{{.NewTip}}">{{.NewCount}}</span> of this image's tags {{if eq .NewCount 1}}is{{else}}are{{end}} new to the Public Tag Repository{{if gt .UnknownCount 0}}, <span class="ptr-count" title="{{.UnknownTip}}">{{.UnknownCount}}</span> of them not {{if eq .UnknownCount 1}}a PTR tag{{else}}PTR tags{{end}}{{end}}.{{end}}
-{{define "ptr_contrib_petition_line"}}<span class="ptr-contrib-minus">--</span> the Public Tag Repository holds <span class="ptr-count" title="{{.PetitionTip}}">{{.PetitionCount}}</span> tag{{if gt .PetitionCount 1}}s{{end}} this image does not carry.{{end}}
+{{define "ptr_contrib_held_line"}}<span class="ptr-contrib-minus">--</span> the Public Tag Repository holds <span class="ptr-count" title="{{.HeldTip}}">{{.HeldCount}}</span> tag{{if gt .HeldCount 1}}s{{end}} this image does not carry.{{end}}
 {{define "partials/ptr_contrib_panel.html"}}
 <div class="ptr-contrib-card peer-accent">
   <div class="ptr-contrib-head">
@@ -9,21 +9,27 @@
   {{template "ptr_contrib_failed" (dict "FailedUploads" .FailedUploads "Monloader" .Monloader)}}
   <div class="ptr-contrib-row">
     <div class="ptr-contrib-lines">
-      {{if and (gt .NewCount 0) (gt .PetitionCount 0)}}
+      {{if and (gt .NewCount 0) (gt .HeldCount 0)}}
       <ul>
         <li>{{template "ptr_contrib_new_line" .}}</li>
-        <li>{{template "ptr_contrib_petition_line" .}}</li>
+        <li>{{template "ptr_contrib_held_line" .}}</li>
       </ul>
       {{else if gt .NewCount 0}}<p>{{template "ptr_contrib_new_line" .}}</p>
-      {{else if gt .PetitionCount 0}}<p>{{template "ptr_contrib_petition_line" .}}</p>
+      {{else if gt .HeldCount 0}}<p>{{template "ptr_contrib_held_line" .}}</p>
       {{else if gt .UnattributedCount 0}}<p><span class="ptr-contrib-same">==</span> the Public Tag Repository holds <span class="ptr-count" title="{{.UnattributedTip}}">{{.UnattributedCount}}</span> of this image's tags without being recorded as a source for {{if eq .UnattributedCount 1}}it{{else}}them{{end}}; a pull records it.</p>
-      {{else if .AllKnown}}<p class="field-hint">this image's tags are all already on the Public Tag Repository.</p>
+      {{else if .AllKnown}}<p class="field-hint">the PTR already has all of this image's tags.</p>
       {{else}}<p class="field-hint">nothing to contribute for this image.</p>{{end}}
     </div>
     <div class="ptr-contrib-actions">
       {{if .CanPull}}
       <button type="button" class="btn-ptr-pull peer-accent"
-              {{if .PTRReady}}
+              {{if and .PTRReady .PickPull}}
+              hx-get="/images/{{.ImageID}}/ptr-pull-dialog"
+              hx-target="#ptr-contrib-dialog-host" hx-swap="innerHTML"
+              hx-on::before-request="ptrContribOpen()"
+              hx-on::after-request="ptrContribOpened()"
+              title="Choose which of its tags to add, and record it as a source for the ones this image already carries"
+              {{else if .PTRReady}}
               hx-post="/images/{{.ImageID}}/lookup" hx-vals='{"backend":"ptr"}'
               hx-target="#fetch-pending" hx-swap="innerHTML"
               hx-confirm="Pull this file's tags from the Public Tag Repository?" data-confirm-note=""

@@ -1,6 +1,10 @@
 package markup
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/monbooru/moncore/markup"
+)
 
 // FromDText converts DText, the markup Danbooru and e621 commentary is
 // written in.
@@ -78,7 +82,7 @@ func (d *dtext) bracketTag(s string) int {
 	}
 	name = strings.ToLower(strings.TrimSpace(name))
 	switch {
-	case marks.has(name) && (inner == name || inner == "/"+name):
+	case markup.IsMark(name) && (inner == name || inner == "/"+name):
 		d.out.WriteString(s[:end+1])
 	case name == "br" && !closing:
 		d.out.WriteString("\n")
@@ -143,7 +147,7 @@ func (d *dtext) quotedLink(s string) int {
 
 func (d *dtext) angleURL(s string) int {
 	end := strings.IndexByte(s, '>')
-	if end < 0 || !validURL(strings.TrimSpace(s[1:end])) {
+	if end < 0 || !markup.ValidURL(strings.TrimSpace(s[1:end])) {
 		return 0
 	}
 	d.urlRef(s[1:end], s[1:end])
@@ -151,7 +155,7 @@ func (d *dtext) angleURL(s string) int {
 }
 
 func (d *dtext) bareURL(s string) int {
-	if !validURL(s) || !d.atWordStart() {
+	if !markup.ValidURL(s) || !d.atWordStart() {
 		return 0
 	}
 	n := urlRunLen(s)
@@ -163,7 +167,7 @@ func (d *dtext) bareURL(s string) int {
 }
 
 func (d *dtext) tagRef(name, label string) {
-	if d.inLink || !isTagRef(name) {
+	if d.inLink || !markup.IsTagRef(name) {
 		d.label(label)
 		return
 	}
@@ -174,7 +178,7 @@ func (d *dtext) tagRef(name, label string) {
 // its label.
 func (d *dtext) urlRef(href, label string) {
 	href = strings.TrimSpace(href)
-	if d.inLink || !validURL(href) || strings.ContainsAny(href, " \t\r\n[]") {
+	if d.inLink || !markup.ValidURL(href) || strings.ContainsAny(href, " \t\r\n[]") {
 		d.label(label)
 		return
 	}
@@ -190,7 +194,7 @@ func (d *dtext) wrap(open, closing, label string) {
 }
 
 func (d *dtext) label(s string) {
-	if d.depth >= maxDepth {
+	if d.depth >= markup.MaxDepth {
 		d.out.WriteString(s)
 		return
 	}
@@ -248,3 +252,5 @@ func headerWidth(s string) int {
 	}
 	return i
 }
+
+func isSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\r' || b == '\n' }

@@ -1,0 +1,15 @@
+{{define "partials/sort_select.html"}}
+<select id="search-sort" aria-label="Sort" autocomplete="off" onchange="applySortChange(this)"{{if .SortSelectOOB}} hx-swap-oob="true"{{end}}>
+  <option value="newest"   {{if eq .Sort "newest"}}selected{{end}}>Date added</option>
+  <option value="filesize" {{if eq .Sort "filesize"}}selected{{end}}>File size</option>
+  <option value="order"    {{if eq .Sort "order"}}selected{{end}}>Collection order</option>
+  {{if eq .Sort "random"}}<option value="random" selected>Random</option>{{end}}
+  {{if eq .Sort "similarity"}}<option value="similarity" selected>Similarity</option>{{end}}
+  {{template "plugin_sorts" dict "Sorts" .PluginSorts "Sort" .Sort}}
+</select>
+<select id="search-order" aria-label="Sort direction" autocomplete="off" onchange="applySortChange(this)"{{if .SortSelectOOB}} hx-swap-oob="true"{{end}}>
+  <option value="desc" {{if ne .Order "asc"}}selected{{end}}>↓</option>
+  <option value="asc"  {{if eq .Order "asc"}}selected{{end}}>↑</option>
+</select>
+{{end}}
+{{define "plugin_sorts"}}{{with .Sorts}}<optgroup label="plugins">{{range .}}<option value="{{.Value}}"{{if eq $.Sort .Value}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}{{end}}

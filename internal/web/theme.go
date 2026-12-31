@@ -1,21 +1,10 @@
 package web
 
 import (
-	"io/fs"
-	"net/http"
-	"net/url"
 	"slices"
-	"strings"
 
-	"github.com/monbooru/monbooru/internal/api"
-	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/registry"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/webui"
-	webFS "github.com/monbooru/monbooru/web"
+	"github.com/monbooru/moncore/webui"
 )
-
-const builtinLightDir = registry.LightThemeDir
 
 // themeVars are the custom properties a theme sets: the stable surface
 // the themes registry builds on, beside one --cat-<hex> per built-in
@@ -27,84 +16,4 @@ var themeVars = append(slices.Clone(webui.ThemeVars),
 	"--nav-collections", "--nav-relations", "--nav-settings",
 )
 
-var builtinThemes = []webui.Theme{
-	{Name: "dark", Builtin: true},
-	{Name: "light", Builtin: true, Path: builtinLightDir + "/theme.css"},
-}
-
-var builtinArt = map[string]string{"dark": "/static/", "light": "/static/light/"}
-
-var ownScheme = func() string {
-	sheet, _ := fs.ReadFile(webFS.FS, "static/main.css")
-	return webui.SheetScheme(sheet, "")
-}()
-
 var mascotFaces = []string{"hello", "lost", "sleep", "panic", "sparkle-head"}
-
-func (s *Server) themesDir() string { return s.configSubdir("themes") }
-
-// A deleted copy is not rebuilt.
-func (s *Server) seedThemesDir() {
-	logNotes(webui.SeedTheme(registry.FS, builtinLightDir, []string{"theme.css"}, s.themesDir(), "light"))
-}
-
-func logNotes(notes []webui.Note) {
-	for _, n := range notes {
-		logNote(n)
-	}
-}
-
-func logNote(n webui.Note) {
-	if n.Warn {
-		logx.Warnf("%s", n.Text)
-	} else {
-		logx.Infof("%s", n.Text)
-	}
-}
-
-func (s *Server) newThemes() *webui.Themes {
-	return &webui.Themes{
-		Builtin: builtinThemes, Art: builtinArt, Faces: mascotFaces,
-		FS: registry.FS, Own: ownScheme, Version: assetVersion,
-		Dir: s.themesDir, Name: s.themeName, Log: logNote,
-		// An archive gives every theme it unpacks one mtime.
-		Cache: func(w http.ResponseWriter, t webui.Theme, path, kind string) {
-			api.SetGalleryScopedCache(w, "custom", kind+"-"+url.PathEscape(t.Name), path)
-		},
-	}
-}
-
-func (s *Server) themeName() string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	return strings.TrimSpace(s.cfg.Server.Theme)
-}
-
-func (s *Server) settingsThemePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
-		return
-	}
-	name := strings.TrimSpace(r.FormValue("theme"))
-	if name != "" && !slices.ContainsFunc(s.themes.List(), func(e webui.Theme) bool { return e.Name == name }) {
-		themeRefused(w, "No theme named "+name+".")
-		return
-	}
-	if err := s.withConfig(func(c *config.Config) error {
-		c.Server.Theme = name
-		return nil
-	}); err != nil {
-		themeRefused(w, "Could not save: "+err.Error())
-		return
-	}
-	logx.Infof("settings: theme set to %q", name)
-	w.Header().Set("HX-Refresh", "true")
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// The cluster's buttons swap nothing, and the page's first action-flash slot
-// is another section's.
-func themeRefused(w http.ResponseWriter, msg string) {
-	w.Header().Set("HX-Retarget", "#flash-plugins")
-	w.Header().Set("HX-Reswap", "innerHTML")
-	writeInlineFlash(w, "err", msg)
-}

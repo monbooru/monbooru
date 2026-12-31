@@ -2,9 +2,10 @@
 package api
 
 import (
-	"cmp"
-	"context"
+	"bytes"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"slices"
@@ -12,35 +13,52 @@ import (
 	"sync"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/jobs"
-	"github.com/monbooru/monbooru/internal/library"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
 )
 
-// ResolverFunc resolves an empty name to the active gallery.
-type ResolverFunc func(name string) (*library.Gallery, bool)
-
 type Handler struct {
+	*api.Library
 	// Must return a snapshot: settings rewrites the live config under a
 	// lock this package does not hold.
 	cfg         func() *config.Config
-	jobs        *jobs.Manager
-	resolver    ResolverFunc
 	version     string
 	lock        func() (unlock func())
 	fetchStatus func(galleryName string, imageID int64, state, message string)
 	memoryMark  func() func(scope string)
 	done        <-chan struct{}
+	eventsRead  func(plugin, gallery string, next int64)
+	clientReads func()
 	favicon     func() string
 
 	autotagMu       sync.Mutex
 	autotagQueue    []queuedAutotag
 	autotagDraining bool
+
+	eventWaitsMu sync.Mutex
+	eventWaits   map[string]int
 }
 
-func New(cfg func() *config.Config, jobManager *jobs.Manager, resolver ResolverFunc, version string) *Handler {
-	return &Handler{cfg: cfg, jobs: jobManager, resolver: resolver, version: version}
+// GalleryHeader names the gallery a call is for, beside ?gallery=.
+const GalleryHeader = "X-Monbooru-Gallery"
+
+func New(cfg func() *config.Config, jobManager *jobs.Manager, resolver api.ResolverFunc, version string) *Handler {
+	h := &Handler{cfg: cfg, version: version}
+	h.Library = api.NewLibrary(jobManager, resolver, GalleryHeader).WithQueued(h.queuedAutotags)
+	return h
+}
+
+func (h *Handler) queuedAutotags() int {
+	h.autotagMu.Lock()
+	defer h.autotagMu.Unlock()
+	return len(h.autotagQueue)
 }
 
 func (h *Handler) WithFetchStatus(record func(galleryName string, imageID int64, state, message string)) *Handler {
@@ -48,15 +66,15 @@ func (h *Handler) WithFetchStatus(record func(galleryName string, imageID int64,
 	return h
 }
 
-func (h *Handler) recordFetch(g *library.Gallery, imageID int64, state, message string) {
+func (h *Handler) recordFetch(g *gallery.Gallery, imageID int64, state, message string) {
 	if h.fetchStatus != nil {
 		h.fetchStatus(g.Name, imageID, state, message)
 	}
 }
 
-func (h *Handler) refuse(w http.ResponseWriter, g *library.Gallery, imageID int64, fetchMsg string, status int, code, msg string) {
+func (h *Handler) refuse(w http.ResponseWriter, g *gallery.Gallery, imageID int64, fetchMsg string, status int, code, msg string) {
 	h.recordFetch(g, imageID, "error", fetchMsg)
-	contract.WriteError(w, status, code, msg)
+	httpx.WriteError(w, status, code, msg)
 }
 
 // WithMemoryMark: mark runs at an auto-tag job's start, and the func it
@@ -73,6 +91,20 @@ func (h *Handler) WithDone(done <-chan struct{}) *Handler {
 	return h
 }
 
+// WithEventsRead tells read which cursor a plugin was given on a gallery's
+// event log.
+func (h *Handler) WithEventsRead(read func(plugin, gallery string, next int64)) *Handler {
+	h.eventsRead = read
+	return h
+}
+
+// WithClientReads tells read that a client that is no plugin reads the event
+// log, before it does.
+func (h *Handler) WithClientReads(read func()) *Handler {
+	h.clientReads = read
+	return h
+}
+
 // WithFavicon gives the booru layer the web UI's icon URL, which the theme
 // in use decides.
 func (h *Handler) WithFavicon(url func() string) *Handler {
@@ -80,9 +112,9 @@ func (h *Handler) WithFavicon(url func() string) *Handler {
 	return h
 }
 
-// WithGalleryLock hands the upload routes the gallery lock their caller
-// holds around every other route, to take once their body is read. The
-// booru layer takes it itself too, to let go before a file's bytes.
+// WithGalleryLock hands the routes the gallery lock, which none of their
+// callers holds: a route takes it once its body is read, and lets go of it
+// before a file's bytes.
 func (h *Handler) WithGalleryLock(lock func() (unlock func())) *Handler {
 	h.lock = lock
 	return h
@@ -90,8 +122,6 @@ func (h *Handler) WithGalleryLock(lock func() (unlock func())) *Handler {
 
 // The file cap is checked by each upload route; the slack only bounds a push's metadata fields.
 const multipartMetaSlack = 8 << 20
-
-const maxJSONBody = 16 << 20
 
 // A slow push holding the gallery lock while its body arrives would stall
 // every request queued behind a gallery switch.
@@ -101,14 +131,21 @@ func (h *Handler) bodyThenLock(next http.HandlerFunc) http.HandlerFunc {
 			if maxBytes := int64(h.cfg().Gallery.MaxFileSizeMB) * 1024 * 1024; maxBytes > 0 {
 				r.Body = http.MaxBytesReader(w, r.Body, maxBytes+multipartMetaSlack)
 			}
+			defer func() {
+				if r.MultipartForm != nil {
+					_ = r.MultipartForm.RemoveAll()
+				}
+			}()
 			if err := r.ParseMultipartForm(32 << 20); err != nil {
 				if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-					contract.WriteError(w, http.StatusRequestEntityTooLarge, contract.CodeFileTooLarge, "file exceeds max size")
+					httpx.WriteError(w, http.StatusRequestEntityTooLarge, monwire.CodeFileTooLarge, "file exceeds max size")
 				} else {
-					contract.WriteError(w, http.StatusBadRequest, "invalid_request", "invalid multipart body")
+					httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "invalid multipart body")
 				}
 				return
 			}
+		} else {
+			readAhead(r)
 		}
 		if h.lock != nil {
 			defer h.lock()()
@@ -117,133 +154,163 @@ func (h *Handler) bodyThenLock(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// readAhead takes a JSON body in, with the byte past the cap that a handler
+// refuses it by. A read that fails here fails again in the handler.
+func readAhead(r *http.Request) {
+	read, _ := io.ReadAll(io.LimitReader(r.Body, api.MaxJSONBody+1))
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(bytes.NewReader(read), r.Body), r.Body}
+}
+
+type lockedRoutes struct {
+	free *shell.Routes
+	h    *Handler
+}
+
+func (rt lockedRoutes) API(pattern, scope string, next http.HandlerFunc) {
+	rt.free.API(pattern, scope, func(w http.ResponseWriter, r *http.Request) {
+		readAhead(r)
+		if rt.h.lock != nil {
+			defer rt.h.lock()()
+		}
+		next(w, r)
+	})
+}
+
+// afterLock serves the file plan resolves once the gallery lock is let go: a
+// switch queued behind a slow download would stall every request after it.
+func (h *Handler) afterLock(plan func(http.ResponseWriter, *http.Request) (string, bool)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		path, ok := func() (string, bool) {
+			if h.lock != nil {
+				defer h.lock()()
+			}
+			return plan(w, r)
+		}()
+		if ok {
+			http.ServeFile(w, r, path)
+		}
+	}
+}
+
 func (h *Handler) uploadDestination() (folder, name string) {
 	cfg := h.cfg()
 	return cfg.Gallery.DefaultUploadFolder, cfg.Gallery.DefaultUploadName
 }
 
-func (h *Handler) resolveGallery(w http.ResponseWriter, r *http.Request) (*library.Gallery, bool) {
-	name := cmp.Or(strings.TrimSpace(r.URL.Query().Get("gallery")), strings.TrimSpace(r.Header.Get("X-Monbooru-Gallery")))
-	g, ok := h.resolver(name)
-	if !ok {
-		if name == "" {
-			contract.WriteError(w, http.StatusServiceUnavailable, "api_disabled", "no active gallery")
-		} else {
-			contract.WriteError(w, http.StatusBadRequest, "invalid_gallery", "unknown gallery: "+name)
+func imagesExist(w http.ResponseWriter, g *gallery.Gallery, ids []int64) bool {
+	placeholders, args := db.InPlaceholders(ids)
+	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
+	if api.ServerError(w, err) {
+		return false
+	}
+	for _, id := range ids {
+		if !slices.Contains(found, id) {
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, fmt.Sprintf("image %d not found", id))
+			return false
 		}
-		return nil, false
 	}
-	return g, true
-}
-
-func (h *Handler) galleryAndID(w http.ResponseWriter, r *http.Request) (*library.Gallery, int64, bool) {
-	g, ok := h.resolveGallery(w, r)
-	if !ok {
-		return nil, 0, false
-	}
-	id, ok := contract.PathInt64(w, r, "id")
-	if !ok {
-		return nil, 0, false
-	}
-	return g, id, true
+	return true
 }
 
 // Without the probe, a tag add on a missing id still creates its tags
 // before failing.
-func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (*library.Gallery, int64, bool) {
-	g, id, ok := h.galleryAndID(w, r)
+func (h *Handler) galleryAndExistingID(w http.ResponseWriter, r *http.Request) (*gallery.Gallery, int64, bool) {
+	g, id, ok := h.GalleryAndID(w, r)
 	if !ok {
 		return nil, 0, false
 	}
 	exists, err := imageExists(g, id)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return nil, 0, false
 	}
 	if !exists {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 		return nil, 0, false
 	}
 	return g, id, true
 }
 
-func (h *Handler) Mount(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/images", h.auth(h.bodyThenLock(h.createImage)))
-	mux.HandleFunc("GET /api/v1/images/search", h.auth(h.searchImages))
-	mux.HandleFunc("GET /api/v1/images/{id}", h.auth(h.getImage))
-	mux.HandleFunc("PATCH /api/v1/images/{id}", h.auth(h.patchImage))
-	mux.HandleFunc("DELETE /api/v1/images/{id}", h.auth(h.deleteImage))
-	mux.HandleFunc("GET /api/v1/images/{id}/tags", h.auth(h.listImageTags))
-	mux.HandleFunc("POST /api/v1/images/{id}/tags", h.auth(h.addImageTags))
-	mux.HandleFunc("DELETE /api/v1/images/{id}/tags", h.auth(h.removeImageTags))
-	mux.HandleFunc("POST /api/v1/images/{id}/enrich", h.auth(h.enrichImage))
-	mux.HandleFunc("POST /api/v1/images/{id}/fetch-status", h.auth(h.fetchStatusReport))
-	mux.HandleFunc("POST /api/v1/images/autotag", h.auth(h.autotagImages))
-	mux.HandleFunc("POST /api/v1/images/{id}/autotag", h.auth(h.autotagImage))
+func (h *Handler) Mount(free *shell.Routes) {
+	rt := lockedRoutes{free, h}
+	free.API("POST /api/v1/images", "", h.bodyThenLock(h.createImage))
+	rt.API("GET /api/v1/images/search", "", h.searchImages)
+	rt.API("GET /api/v1/images/{id}", "", h.getImage)
+	rt.API("PATCH /api/v1/images/{id}", "", h.patchImage)
+	rt.API("DELETE /api/v1/images/{id}", "", h.deleteImage)
+	rt.API("GET /api/v1/images/{id}/tags", "", h.listImageTags)
+	rt.API("POST /api/v1/images/{id}/tags", "", h.addImageTags)
+	rt.API("DELETE /api/v1/images/{id}/tags", "", h.removeImageTags)
+	rt.API("POST /api/v1/images/{id}/enrich", "", h.enrichImage)
+	rt.API("POST /api/v1/images/{id}/fetch-status", "", h.fetchStatusReport)
+	rt.API("POST /api/v1/images/move", "", h.moveImages)
+	rt.API("POST /api/v1/images/{id}/move", "", h.moveImage)
+	rt.API("POST /api/v1/images/autotag", "", h.autotagImages)
+	rt.API("POST /api/v1/images/{id}/autotag", "", h.autotagImage)
 
-	mux.HandleFunc("GET /api/v1/images/{id}/file", h.auth(h.serveImageFile))
-	mux.HandleFunc("POST /api/v1/images/{id}/file", h.auth(h.bodyThenLock(h.replaceImageFile)))
-	mux.HandleFunc("GET /api/v1/images/{id}/still", h.auth(h.serveImageStill))
-	mux.HandleFunc("GET /api/v1/images/{id}/thumbnail", h.auth(h.serveThumbnail))
-	mux.HandleFunc("GET /api/v1/images/{id}/page/{n}", h.auth(h.serveMangaPage))
-	mux.HandleFunc("GET /api/v1/images/{id}/page/{n}/thumb", h.auth(h.serveMangaPageThumb))
+	rt.API("PUT /api/v1/images/data/{key}", "", h.putPluginData)
+	rt.API("PUT /api/v1/images/{id}/data/{key}", "", h.putImageData)
+	rt.API("DELETE /api/v1/images/{id}/data/{key}", monwire.ScopeWrite, h.deleteImageData)
 
-	mux.HandleFunc("GET /api/v1/tags", h.auth(h.listTags))
-	mux.HandleFunc("POST /api/v1/tags", h.auth(h.createTag))
-	mux.HandleFunc("POST /api/v1/tags/aliases", h.auth(h.createAlias))
-	mux.HandleFunc("POST /api/v1/tags/merge", h.auth(h.mergeTags))
-	mux.HandleFunc("POST /api/v1/tags/resolve", h.auth(h.resolveTags))
-	mux.HandleFunc("GET /api/v1/tags/suggest", h.auth(h.suggestTags))
-	mux.HandleFunc("GET /api/v1/tags/{id}", h.auth(h.getTag))
-	mux.HandleFunc("PATCH /api/v1/tags/{id}", h.auth(h.patchTag))
-	mux.HandleFunc("DELETE /api/v1/tags/{id}", h.auth(h.deleteTag))
-	mux.HandleFunc("GET /api/v1/tags/{id}/implications", h.auth(h.listImplications))
-	mux.HandleFunc("POST /api/v1/tags/{id}/implications", h.auth(h.addImplication))
-	mux.HandleFunc("DELETE /api/v1/tags/{id}/implications/{impliedID}", h.auth(h.removeImplication))
+	free.API("GET /api/v1/images/{id}/file", "", h.afterLock(h.imageFile))
+	free.API("POST /api/v1/images/{id}/file", "", h.bodyThenLock(h.replaceImageFile))
+	free.API("GET /api/v1/images/{id}/still", "", h.serveImageStill)
+	free.API("GET /api/v1/images/{id}/thumbnail", "", h.afterLock(h.thumbnail))
+	free.API("GET /api/v1/images/{id}/page/{n}", "", h.afterLock(h.mangaPage(picture.EnsureMangaPage)))
+	free.API("GET /api/v1/images/{id}/page/{n}/thumb", "", h.afterLock(h.mangaPage(picture.EnsureMangaPageThumb)))
 
-	mux.HandleFunc("GET /api/v1/categories", h.auth(h.listCategories))
-	mux.HandleFunc("POST /api/v1/categories", h.auth(h.createCategory))
-	mux.HandleFunc("PATCH /api/v1/categories/{id}", h.auth(h.patchCategory))
-	mux.HandleFunc("DELETE /api/v1/categories/{id}", h.auth(h.deleteCategory))
+	h.Library.Mount(rt)
 
-	mux.HandleFunc("GET /api/v1/collections", h.auth(h.listCollections))
+	free.API("DELETE /api/v1/sources/{source}", "", h.deleteSource)
+	// It waits for an event up to half a minute, and takes the lock at each
+	// look.
+	free.API("GET /api/v1/events", "", h.listEvents)
+	rt.API("GET /api/v1/galleries", "", h.listGalleries)
+	rt.API("GET /api/v1/folders", "", h.listFolders)
+	rt.API("GET /api/v1/folders/search", "", h.searchFolders)
+	rt.API("GET /api/v1/taggers", "", h.listTaggers)
+	rt.API("GET /api/v1/tagger/rules", "", h.listTaggerRules)
 
-	mux.HandleFunc("GET /api/v1/galleries", h.auth(h.listGalleries))
-	mux.HandleFunc("GET /api/v1/folders", h.auth(h.listFolders))
-	mux.HandleFunc("GET /api/v1/folders/search", h.auth(h.searchFolders))
-	mux.HandleFunc("GET /api/v1/taggers", h.auth(h.listTaggers))
-	mux.HandleFunc("GET /api/v1/jobs/current", h.auth(h.currentJob))
+	rt.API("GET /api/v1/images/{id}/relations", "", h.relationsForImage)
+	rt.API("POST /api/v1/relations", "", h.addRelation)
+	rt.API("DELETE /api/v1/relations", "", h.removeRelation)
 
-	mux.HandleFunc("GET /api/v1/images/{id}/relations", h.auth(h.relationsForImage))
-	mux.HandleFunc("POST /api/v1/relations", h.auth(h.addRelation))
-	mux.HandleFunc("DELETE /api/v1/relations", h.auth(h.removeRelation))
+	h.mountBooru(free)
 
-	h.mountBooru(mux)
+	free.Unguarded("GET /api/v1/openapi.json", h.openAPIJSON)
+	free.Unguarded("GET /api/v1/docs", h.openAPIDocs)
 
-	mux.HandleFunc("GET /api/v1/openapi.json", h.openAPIJSON)
-	mux.HandleFunc("GET /api/v1/docs", h.openAPIDocs)
+	free.Unguarded("OPTIONS /api/v1/", h.preflight)
 
-	mux.HandleFunc("OPTIONS /api/v1/", h.preflight)
-
-	mux.HandleFunc("GET /api/v1/", h.auth(func(w http.ResponseWriter, r *http.Request) {
+	free.API("GET /api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/" {
-			contract.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found: "+r.Method+" "+r.URL.Path)
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
 			return
 		}
-		contract.WriteJSON(w, http.StatusOK, map[string]any{
-			"api":     "monbooru",
-			"version": h.version,
-			"docs":    "/api/v1/docs",
-			"openapi": "/api/v1/openapi.json",
+		cfg := h.cfg()
+		monloaderURL := cfg.MonloaderBrowserURL()
+		if cfg.Server.MonloaderURL == "" && session.Proxied(r) {
+			monloaderURL = ""
+		}
+		httpx.WriteJSON(w, http.StatusOK, monwire.Info{
+			API:          monwire.AppMonbooru,
+			Version:      h.version,
+			Docs:         "/api/v1/docs",
+			OpenAPI:      "/api/v1/openapi.json",
+			MonbooruURL:  session.SelfURL(cfg.Server.BaseURL, r),
+			MonloaderURL: session.ReachableURL(monloaderURL, r),
 		})
-	}))
-	mux.HandleFunc("/api/v1/", h.auth(func(w http.ResponseWriter, r *http.Request) {
-		contract.WriteError(w, http.StatusNotFound, "not_found", "endpoint not found: "+r.Method+" "+r.URL.Path)
-	}))
+	})
+	free.API("/api/v1/", "", func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "endpoint not found: "+r.Method+" "+r.URL.Path)
+	})
 }
 
 func requireID(w http.ResponseWriter, v int64, name string) bool {
 	if v == 0 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", name+" required")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, name+" required")
 		return false
 	}
 	return true
@@ -270,7 +337,7 @@ func CORSOK(w http.ResponseWriter, r *http.Request, cfg *config.Config) bool {
 	if SetCORS(w, r, cfg) {
 		return true
 	}
-	contract.WriteError(w, http.StatusForbidden, "forbidden", "CORS: origin not allowed")
+	httpx.WriteError(w, http.StatusForbidden, "forbidden", "CORS: origin not allowed")
 	return false
 }
 
@@ -300,18 +367,7 @@ func requestOrigin(cfg *config.Config, r *http.Request) string {
 	if name != "localhost" && net.ParseIP(name) == nil {
 		return ""
 	}
-	return ReachedOrigin(cfg.Server.BaseURL, r)
-}
-
-// ReachedOrigin is the origin on the host the request reached. The scheme
-// comes from base_url, which a TLS-terminating proxy hides from the
-// listener.
-func ReachedOrigin(baseURL string, r *http.Request) string {
-	scheme := "http"
-	if strings.HasPrefix(baseURL, "https://") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
+	return api.ReachedOrigin(cfg.Server.BaseURL, r)
 }
 
 // Outside auth: a preflight never carries credentials.
@@ -321,57 +377,31 @@ func (h *Handler) preflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Origin") != "" {
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Monbooru-Gallery")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, "+GalleryHeader)
 		w.Header().Set("Access-Control-Max-Age", "600")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) auth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		cfg := h.cfg()
-		if !CORSOK(w, r, cfg) {
-			return
-		}
-
-		if _, status, code, msg := cfg.Auth.Tokens.Authorize(r.Header.Get("Authorization"), scopeForMethod(r.Method)); status != 0 {
-			contract.WriteError(w, status, code, msg)
-			return
-		}
-
-		next(w, r)
+// Guard is the frame's guard of this API: cfg's CORS, then a token with the
+// scope of the method.
+func Guard(cfg func() *config.Config) shell.Guard {
+	return shell.Guard{
+		CORS:  func(w http.ResponseWriter, r *http.Request) bool { return CORSOK(w, r, cfg()) },
+		Scope: scopeForMethod,
 	}
 }
 
 func scopeForMethod(method string) string {
 	switch method {
 	case http.MethodPost, http.MethodPatch, http.MethodPut:
-		return config.ScopeWrite
+		return monwire.ScopeWrite
 	case http.MethodDelete:
-		return config.ScopeDelete
+		return monwire.ScopeDelete
 	default:
-		return config.ScopeRead
+		return monwire.ScopeRead
 	}
-}
-
-func serverError(w http.ResponseWriter, err error) bool {
-	if err == nil {
-		return false
-	}
-	if !errors.Is(err, context.Canceled) {
-		logx.Warnf("api: %v", err)
-	}
-	contract.WriteError(w, http.StatusInternalServerError, "internal_error", err.Error())
-	return true
-}
-
-func badRequest(w http.ResponseWriter, err error) bool {
-	if err == nil {
-		return false
-	}
-	contract.WriteError(w, http.StatusBadRequest, "invalid_request", err.Error())
-	return true
 }
 
 func withWarnings(m map[string]any, warnings []string) map[string]any {
@@ -386,19 +416,4 @@ func withRejected(m map[string]any, rejected []string) map[string]any {
 		m["rejected_tags"] = rejected
 	}
 	return m
-}
-
-func writePage(w http.ResponseWriter, page, limit, total int, results any) {
-	contract.WriteJSON(w, http.StatusOK, map[string]any{
-		"page":    page,
-		"limit":   limit,
-		"total":   total,
-		"results": results,
-	})
-}
-
-func parsePage(r *http.Request, defaultLimit, maxLimit int) (offset, limit int) {
-	q := r.URL.Query()
-	page, limit := contract.PageParams(q.Get("page"), cmp.Or(q.Get("limit"), q.Get("page_size")), min(defaultLimit, maxLimit), maxLimit)
-	return (page - 1) * limit, limit
 }

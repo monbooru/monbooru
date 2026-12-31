@@ -5,11 +5,14 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
+	"github.com/monbooru/monbooru/internal/core/web"
+	"github.com/monbooru/monbooru/internal/galleryext"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
 type lookupView struct {
@@ -62,20 +65,18 @@ func (v lookupBackendView) Status() lookupStatus {
 	case v.Exhausted:
 		return lookupStatus{Text: "nothing found", Tone: "verdict"}
 	case v.LastResult == lookup.ResultHit:
-		return lookupStatus{Text: "matched " + localDay(v.LastAt), Tone: "hit"}
+		return lookupStatus{Text: "matched " + web.LocalDay(v.LastAt), Tone: "hit"}
 	case v.NextDueAt.After(time.Now()):
-		return lookupStatus{Text: "due " + localDay(v.NextDueAt)}
+		return lookupStatus{Text: "due " + web.LocalDay(v.NextDueAt)}
 	}
 	// Not "due tonight": a budget-bound run reaches it only once the
 	// backlog ahead of it clears.
 	return lookupStatus{Text: "due now"}
 }
 
-func (s *Server) lookupViewFor(cx *library.Gallery, imageID int64) lookupView {
+func (s *Server) lookupViewFor(cx *gallery.Gallery, imageID int64) lookupView {
 	v := lookupView{ImageID: imageID}
-	s.cfgMu.RLock()
-	sched := s.cfg.Schedule
-	s.cfgMu.RUnlock()
+	sched := s.Conf.Current().Schedule
 
 	st, err := lookup.StandingOf(cx.DB, imageID)
 	if err != nil {
@@ -93,8 +94,8 @@ func (s *Server) lookupViewFor(cx *library.Gallery, imageID int64) lookupView {
 		backend, label, action string
 		optedIn                bool
 	}{
-		{contract.LookupPTR, "PTR", config.ActionLookupPTR, st.PTR},
-		{contract.LookupBooru, "boorus", config.ActionLookupBooru, st.Booru},
+		{loader.LookupPTR, "PTR", config.ActionLookupPTR, st.PTR},
+		{loader.LookupBooru, "boorus", config.ActionLookupBooru, st.Booru},
 	} {
 		r := rows[b.backend]
 		on := sched.Enabled(b.action)
@@ -109,44 +110,44 @@ func (s *Server) lookupViewFor(cx *library.Gallery, imageID int64) lookupView {
 }
 
 func scheduledLookupBackend(r *http.Request) string {
-	if r.FormValue("backend") == contract.LookupPTR {
-		return contract.LookupPTR
+	if r.FormValue("backend") == loader.LookupPTR {
+		return loader.LookupPTR
 	}
-	return contract.LookupBooru
+	return loader.LookupBooru
 }
 
 func (s *Server) scheduledLookupPost(w http.ResponseWriter, r *http.Request) {
-	id, cx, _, ok := s.imageAndGallery(w, r)
+	id, cx, _, ok := s.ImageAndGallery(w, r)
 	if !ok {
 		return
 	}
-	if err := cx.SetScheduledLookup([]int64{id}, []string{scheduledLookupBackend(r)}, r.FormValue("on") == "1"); err != nil {
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
+	if err := galleryext.SetScheduledLookup(cx, []int64{id}, []string{scheduledLookupBackend(r)}, r.FormValue("on") == "1"); err != nil {
+		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderScheduledLookup(w, r, cx, id)
+	s.renderScheduledLookup(w, cx, id)
 }
 
 func (s *Server) scheduledLookupResetPost(w http.ResponseWriter, r *http.Request) {
-	id, cx, _, ok := s.imageAndGallery(w, r)
+	id, cx, _, ok := s.ImageAndGallery(w, r)
 	if !ok {
 		return
 	}
 	if err := cx.Edit(func(d *db.DB) error { return lookup.Reset(d, id, scheduledLookupBackend(r), time.Now()) }); err != nil {
-		externalErr(w, r, err.Error(), http.StatusInternalServerError)
+		shell.ExternalErr(w, r, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderScheduledLookup(w, r, cx, id)
+	s.renderScheduledLookup(w, cx, id)
 }
 
-func (s *Server) renderScheduledLookup(w http.ResponseWriter, r *http.Request, cx *library.Gallery, id int64) {
+func (s *Server) renderScheduledLookup(w http.ResponseWriter, cx *gallery.Gallery, id int64) {
 	view := s.lookupViewFor(cx, id)
-	s.renderTemplate(w, "partials/scheduled_lookup.html", map[string]any{
+	s.RenderTemplate(w, "partials/scheduled_lookup.html", map[string]any{
 		"Lookup": view,
 	})
 	// The history, in the other column, carries [look again], so it
 	// re-renders with the ladder.
-	s.renderTemplate(w, "partials/lookup_history.html", map[string]any{
+	s.RenderTemplate(w, "partials/lookup_history.html", map[string]any{
 		"Lookup": view, "OOB": true,
 	})
 }

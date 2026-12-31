@@ -42,18 +42,18 @@ build() {
     compile installer "$dir-setup/$exe"
   fi
 
-  : > "$dir/monbooru.toml"
+  echo "Keeps monbooru's settings and data in this folder." > "$dir/monbooru.portable"
 
   if [ "$os" = windows ]; then
     (cd stage && zip -qr "../dist/$name.zip" "$name")
   else
-    tar -czf "dist/$name.tar.gz" -C stage "$name"
+    XZ_OPT=-9e tar -cJf "dist/$name.tar.xz" -C stage "$name"
   fi
 }
 
 compile() {
-  ldflags="-s -w $gui $LDFLAGS -X '$MOD.Package=$1' -X 'main.defaultDesktop=true'"
-  GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build -trimpath \
+  ldflags="-s -w $gui $STATIC_LDFLAGS $LDFLAGS -X '$MOD.Package=$1' -X 'main.defaultDesktop=true'"
+  GOOS=$os GOARCH=$arch CGO_ENABLED=1 go build -trimpath -tags "$STATIC_TAGS" \
     -ldflags="$ldflags" -o "$2" ./cmd/monbooru
 }
 

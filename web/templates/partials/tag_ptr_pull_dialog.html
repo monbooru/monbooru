@@ -1,0 +1,47 @@
+{{define "tag_ptr_pull_rows"}}
+<input type="hidden" name="ticked" value="1">
+{{range .Groups}}{{$field := .Field}}{{$n := len .Rows}}
+<div class="ptr-hunk-wrap">
+  <div class="ptr-hunk-scroll">
+    <div class="ptr-hunk"><span>@@ {{.Title}} &#183; <span class="ptr-live">{{$n}}/{{$n}}</span> @@</span>{{if .Note}}<span class="ptr-hunk-note">{{.Note}}</span>{{end}}
+      <span class="ptr-hunk-tools">
+        <button type="button" class="btn-link-accent" data-bulk="all">[all]</button>
+        <button type="button" class="btn-link-accent" data-bulk="none">[none]</button>
+      </span>
+    </div>
+    {{range .Rows}}
+    <label class="ptr-row ptr-row-add">
+      <input type="checkbox" name="{{$field}}" value="{{.Name}}" checked><span class="ptr-gut"></span><span class="ptr-mark"></span><span class="ptr-name" style="color:{{catColor .Color}}">{{.Name}}</span><span class="ptr-note">{{.Note}}</span>
+    </label>
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{if not .Groups}}<p class="field-hint">nothing to add to this tag.</p>{{end}}
+{{if .Rest}}
+<details class="ptr-fold"{{if not .Groups}} open{{end}}>
+  <summary>{{if .Declared}}{{.Declared}} already declared{{end}}{{if and .Declared .Other}}, {{end}}{{if .Other}}{{.Other}} left as is{{end}}</summary>
+  <div class="ptr-fold-scroll">
+    {{range .Rest}}
+    <div class="ptr-row {{.Class}}"><span class="ptr-gut"></span><span class="ptr-mark"></span><span class="ptr-name" style="color:{{catColor .Color}}">{{.Name}}</span><span class="ptr-note">{{.Note}}</span></div>
+    {{end}}
+  </div>
+</details>
+{{end}}
+{{end}}
+{{define "partials/tag_ptr_pull_dialog.html"}}
+<dialog id="ptr-contrib-dialog" class="ptr-contrib-dialog">
+  <form id="ptr-contrib-form" data-verb="pull" data-noun="relation" onsubmit="event.preventDefault(); pullTagPTR(this)">
+    <header class="ptr-contrib-dialog-head">
+      <strong>pull from the Public Tag Repository</strong>
+      <span class="mono-small">tag {{.TagForm}}</span>
+    </header>
+    {{if .KnownAs}}<p class="field-hint">known there as <span class="ptr-known-as">{{.KnownAs}}</span>, an alias here.</p>{{end}}
+    {{template "tag_ptr_pull_rows" .Pull}}
+    <div class="dialog-actions">
+      <button type="submit" id="ptr-contrib-send"{{if not .Pull.Adds}} disabled{{end}}>pull {{if .Pull.Adds}}{{.Pull.Adds}} {{end}}relation{{if ne .Pull.Adds 1}}s{{end}}</button>
+      <button type="button" onclick="document.getElementById('ptr-contrib-dialog').close()">cancel</button>
+    </div>
+  </form>
+</dialog>
+{{end}}

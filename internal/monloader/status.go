@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/monbooru/moncore/app/link"
 )
 
 type Status struct {
-	Conn          string // "" until the first probe, then peer.ConnOK, ConnDown or ConnRejected
+	Conn          string // "" until the first probe, then link.ConnOK, ConnDown, ConnRejected or ConnUnconfigured
 	Version       string
 	APIMismatch   string
 	PTR           bool
@@ -38,7 +40,8 @@ func (c *StatusCache) Seed() Status {
 func (c *StatusCache) Fresh(ttl time.Duration) (Status, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.status.Conn != "" && time.Since(c.checkedAt) < ttl {
+	// No address costs no call to check, and one just saved applies at once.
+	if c.status.Conn != "" && c.status.Conn != link.ConnUnconfigured && time.Since(c.checkedAt) < ttl {
 		return c.status, true
 	}
 	return Status{}, false

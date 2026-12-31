@@ -1,10 +1,12 @@
 package tagger
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -12,14 +14,17 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 // LocalWorker names the worker monbooru runs itself.
@@ -42,6 +47,7 @@ type WorkerDef struct {
 type workerCache struct {
 	Info    worker.Info              `json:"info"`
 	Models  []worker.Model           `json:"models"`
+	Others  []worker.Model           `json:"others,omitempty"`
 	Catalog []worker.CatalogEntry    `json:"catalog"`
 	Labels  map[string]worker.Labels `json:"labels"`
 	Seen    time.Time                `json:"seen"`
@@ -57,6 +63,12 @@ type poolWorker struct {
 	checked   bool
 	downSince time.Time
 	inUse     int
+	// upscaling counts the upscales monbooru has on the worker, by model;
+	// they take none of the slots the tag calls are counted on.
+	upscaling map[string]int
+	// letIn is when an upscale last went ahead of the tag calls for having
+	// waited too long.
+	letIn     time.Time
 	format    string
 	seenSaved time.Time
 	// waking is a job starting an on-demand worker.
@@ -68,6 +80,8 @@ type poolWorker struct {
 	// refusedAt is the 401 a worker approved a moment ago gives until it
 	// has read its pairing; the next one counts.
 	refusedAt time.Time
+	// failing names, by model, why its last check failed.
+	failing map[string]string
 }
 
 func (w *poolWorker) slots() int { return max(1, w.cache.Info.Slots) }
@@ -79,9 +93,9 @@ type Pool struct {
 	free    *sync.Cond
 	dir     string
 	workers []*poolWorker
-	// interactive counts the calls of a person waiting, which pass the
-	// batch ones to a free slot.
-	interactive int
+	// interactive are the calls of a person waiting, which pass the batch
+	// ones to a free slot of the workers they may go to.
+	interactive []*slotCall
 	waiting     int
 	httpClient  *http.Client
 	far         func(ctx context.Context, rawURL string) bool
@@ -90,6 +104,13 @@ type Pool struct {
 	job         *jobCalls
 	// cacheMu orders a cache file's write after Set and before Forget.
 	cacheMu sync.Mutex
+}
+
+type slotCall struct {
+	models []string
+	skip   map[*poolWorker]bool
+	only   []string
+	again  *poolWorker
 }
 
 type jobCalls struct {
@@ -116,7 +137,8 @@ func (p *Pool) Running(groups [][]string, only []string) func() {
 // NewPool keeps each worker's descriptions in dir; "" keeps them in memory.
 func NewPool(dir string) *Pool {
 	p := &Pool{dir: dir, httpClient: &http.Client{
-		Timeout: 10 * time.Minute,
+		Transport: link.Direct,
+		Timeout:   10 * time.Minute,
 		// A redirect would carry the frames, and the token behind a gateway, to another host.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}, changed: make(chan struct{}, 1), far: farAddress, retryWait: 250 * time.Millisecond}
@@ -293,7 +315,11 @@ func (p *Pool) refresh(ctx context.Context, glance bool) {
 	p.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, w := range ws {
-		wg.Go(func() { _ = p.refreshOne(ctx, w, glance, 30*time.Second) })
+		wg.Go(func() {
+			if p.refreshOne(ctx, w, glance, 30*time.Second) == nil && !glance {
+				p.answered(w)
+			}
+		})
 	}
 	wg.Wait()
 }
@@ -353,8 +379,26 @@ func (p *Pool) refreshOne(ctx context.Context, w *poolWorker, glance bool, timeo
 
 var seenSaveEvery = 10 * time.Minute
 
+var onAnswer atomic.Pointer[func(worker string)]
+
+// SetAnswered has f called each time a worker answers a read of what it
+// holds, a refresh's or a start's.
+func SetAnswered(f func(worker string)) { onAnswer.Store(&f) }
+
+func (p *Pool) answered(w *poolWorker) {
+	if f := onAnswer.Load(); f != nil {
+		p.mu.Lock()
+		name := w.def.Name
+		p.mu.Unlock()
+		(*f)(name)
+	}
+}
+
+// sameAnswer leaves out what moves while a worker only runs.
 func sameAnswer(a, b workerCache) bool {
-	a.Seen, b.Seen = time.Time{}, time.Time{}
+	for _, c := range []*workerCache{&a, &b} {
+		c.Seen, c.Info.FreeBytes, c.Info.Busy, c.Info.Loaded = time.Time{}, nil, false, nil
+	}
 	return reflect.DeepEqual(a, b)
 }
 
@@ -383,20 +427,33 @@ func (p *Pool) Wake(ctx context.Context, names []string, tick func(name string, 
 	p.mu.Unlock()
 	for i, w := range ws {
 		if err := p.wake(ctx, w, found[i], tick); err != nil {
+			// What a call without an answer says is the worker's address.
+			if _, ok := errors.AsType[*url.Error](err); ok && ctx.Err() == nil {
+				logx.Warnf("tagger: worker %s did not start: %v", found[i], err)
+				err = errors.New("it does not answer")
+			}
 			return fmt.Errorf("worker %s did not start: %w", found[i], err)
 		}
+		p.answered(w)
 	}
 	return nil
 }
 
-func (p *Pool) wake(ctx context.Context, w *poolWorker, name string, tick func(string, time.Duration)) error {
-	set := func(on bool) {
+// A start the job's cancel cut short is no failure: the worker reads as it did
+// before it.
+func (p *Pool) wake(ctx context.Context, w *poolWorker, name string, tick func(string, time.Duration)) (err error) {
+	p.mu.Lock()
+	w.waking = true
+	checked, up, downSince := w.checked, w.up, w.downSince
+	p.mu.Unlock()
+	defer func() {
 		p.mu.Lock()
-		w.waking = on
+		w.waking = false
+		if err != nil && errors.Is(ctx.Err(), context.Canceled) {
+			w.checked, w.up, w.downSince = checked, up, downSince
+		}
 		p.mu.Unlock()
-	}
-	set(true)
-	defer set(false)
+	}()
 	started := time.Now()
 	done := make(chan error, 1)
 	go func() {
@@ -445,9 +502,11 @@ func describe(ctx context.Context, c worker.Client, prev workerCache) (workerCac
 	if next.Info, err = c.Info(ctx); err != nil {
 		return prev, err
 	}
-	if next.Models, err = c.Models(ctx); err != nil {
+	models, err := c.Models(ctx)
+	if err != nil {
 		return prev, err
 	}
+	next.Models, next.Others = splitKinds(models)
 	if next.Catalog, err = c.Catalog(ctx); err != nil {
 		return prev, err
 	}
@@ -472,22 +531,41 @@ func describe(ctx context.Context, c worker.Client, prev workerCache) (workerCac
 	return next, nil
 }
 
+// A worker that names no kind holds taggers alone.
+func isTagger(kind worker.Kind) bool { return kind == "" || kind == worker.KindTagger }
+
+func splitKinds(models []worker.Model) (taggers, others []worker.Model) {
+	for _, m := range models {
+		if isTagger(m.Kind) {
+			taggers = append(taggers, m)
+		} else {
+			others = append(others, m)
+		}
+	}
+	return taggers, others
+}
+
 type WorkerView struct {
-	Name      string
-	URL       string
-	Local     bool
-	Paused    bool
-	OnDemand  bool
-	Waking    bool
-	Up        bool
-	Checked   bool
-	Standby   bool
+	Name     string
+	URL      string
+	Local    bool
+	Paused   bool
+	OnDemand bool
+	Waking   bool
+	Up       bool
+	Checked  bool
+	Standby  bool
+	// InUse is a tag call or an upscale on the worker, Upscaling no tag call
+	// among them.
 	InUse     bool
+	Upscaling bool
 	DownSince time.Time
 	Info      worker.Info
 	Models    []worker.Model
-	Differs   map[string]string
-	Seen      time.Time
+	// Others are the models that are no taggers.
+	Others  []worker.Model
+	Differs map[string]string
+	Seen    time.Time
 }
 
 func (p *Pool) Workers() []WorkerView {
@@ -498,8 +576,9 @@ func (p *Pool) Workers() []WorkerView {
 	for _, w := range p.workers {
 		v := WorkerView{
 			Name: w.def.Name, URL: w.def.URL, Local: w.def.Local, Paused: w.def.Paused, OnDemand: w.def.OnDemand, Waking: w.waking,
-			Up: w.up, Checked: w.checked, Standby: p.standsBy(w), InUse: w.inUse > 0,
-			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Seen: w.cache.Seen,
+			Up: w.up, Checked: w.checked, Standby: p.standsBy(w), InUse: w.inUse > 0 || len(w.upscaling) > 0,
+			Upscaling: w.inUse == 0 && len(w.upscaling) > 0,
+			DownSince: w.downSince, Info: w.cache.Info, Models: slices.Clone(w.cache.Models), Others: slices.Clone(w.cache.Others), Seen: w.cache.Seen,
 		}
 		for _, m := range w.cache.Models {
 			if h := held[m.Name]; m.Digest != "" && m.Digest != h.model.Digest {
@@ -515,15 +594,19 @@ func (p *Pool) Workers() []WorkerView {
 }
 
 // heldModel is a model's first copy with a digest, or its first while none
-// has one, and the worker it is from: usable when a worker holding that copy
-// can run it now, standing when one of those is not on demand.
+// has one.
 type heldModel struct {
-	model    worker.Model
-	labels   worker.Labels
-	from     string
-	usable   bool
+	model  worker.Model
+	labels worker.Labels
+	// The worker the copy is from.
+	from string
+	// A worker holding this copy can run it now and its check has not failed.
+	usable bool
+	// One of those is not on demand.
 	standing bool
-	catalog  *worker.CatalogEntry
+	// Why a check of a copy that could otherwise run failed.
+	failing string
+	catalog *worker.CatalogEntry
 }
 
 // held lists every model a worker holds, in worker order. Caller holds
@@ -544,7 +627,11 @@ func (p *Pool) held() ([]string, map[string]*heldModel) {
 			case m.Digest != h.model.Digest:
 				continue
 			}
-			if m.Ready && runnable(w) {
+			switch {
+			case !m.Ready || !runnable(w):
+			case w.failing[m.Name] != "":
+				h.failing = cmp.Or(h.failing, w.failing[m.Name])
+			default:
 				h.usable = true
 				h.standing = h.standing || !w.def.OnDemand
 			}
@@ -552,7 +639,7 @@ func (p *Pool) held() ([]string, map[string]*heldModel) {
 	}
 	for _, w := range p.workers {
 		for i, e := range w.cache.Catalog {
-			if h, ok := out[e.Name]; ok && h.catalog == nil {
+			if h, ok := out[e.Name]; ok && h.catalog == nil && isTagger(e.Kind) {
 				h.catalog = &w.cache.Catalog[i]
 			}
 		}
@@ -588,20 +675,62 @@ func CallKey(name string) string {
 	return fmt.Sprintf("%d-%d-%d-%d", h.model.Input.Size, h.model.Input.Fill[0], h.model.Input.Fill[1], h.model.Input.Fill[2])
 }
 
-// Catalog is every worker's catalog, by name, the first worker's entry
-// for a name the others repeat.
+// Catalog is the taggers of every worker's catalog, by name in worker order,
+// the newest worker's entry for a name several list: an older one describes
+// it as its own release did.
 func (p *Pool) Catalog() []worker.CatalogEntry {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []worker.CatalogEntry
+	var from []string
 	for _, w := range p.workers {
 		for _, e := range w.cache.Catalog {
-			if !slices.ContainsFunc(out, func(o worker.CatalogEntry) bool { return o.Name == e.Name }) {
-				out = append(out, e)
+			if !isTagger(e.Kind) {
+				continue
+			}
+			switch i := slices.IndexFunc(out, func(o worker.CatalogEntry) bool { return o.Name == e.Name }); {
+			case i < 0:
+				out, from = append(out, e), append(from, w.cache.Info.Version)
+			case newerVersion(w.cache.Info.Version, from[i]):
+				out[i], from[i] = e, w.cache.Info.Version
 			}
 		}
 	}
 	return out
+}
+
+// newerVersion compares two versions a worker reports, vMAJOR.MINOR.PATCH;
+// one that reads otherwise, a dev build's, is newer than any release.
+func newerVersion(a, b string) bool {
+	return slices.Compare(versionKey(a), versionKey(b)) > 0
+}
+
+func versionKey(v string) []int {
+	parts := strings.SplitN(strings.TrimPrefix(v, "v"), ".", 3)
+	if len(parts) != 3 {
+		return []int{math.MaxInt}
+	}
+	parts[2], _, _ = strings.Cut(parts[2], "-")
+	key := make([]int, 3)
+	for i, s := range parts {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return []int{math.MaxInt}
+		}
+		key[i] = n
+	}
+	return key
+}
+
+// WorkerCatalog is one worker's catalog as it last answered, models of every
+// kind, nil when it never did.
+func (p *Pool) WorkerCatalog(name string) []worker.CatalogEntry {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if w := p.find(name); w != nil {
+		return slices.Clone(w.cache.Catalog)
+	}
+	return nil
 }
 
 // JobWorker is a worker a job can be given to now, up or started on demand
@@ -732,7 +861,7 @@ func (p *Pool) standsBy(w *poolWorker) bool {
 func holdsCopy(w *poolWorker, name string, held map[string]*heldModel) bool {
 	h := held[name]
 	i := slices.IndexFunc(w.cache.Models, func(m worker.Model) bool { return m.Name == name })
-	return h != nil && i >= 0 && w.cache.Models[i].Ready && w.cache.Models[i].Digest == h.model.Digest
+	return h != nil && i >= 0 && w.cache.Models[i].Ready && w.cache.Models[i].Digest == h.model.Digest && w.failing[name] == ""
 }
 
 // JobSlots is how many calls, one per group of models, the workers that
@@ -773,7 +902,8 @@ func (p *Pool) takers(groups [][]string, only []string) []*poolWorker {
 // a free slot, and names the worker that answered; a call lost in transport
 // is retried on its worker, then on others, three workers at most. A 5xx
 // goes to another worker at once, or is retried on a worker alone in
-// holding the models, which stays up.
+// holding the models, which stays up. A model a worker is not ready to run
+// goes to another worker too, and fails the call on a worker alone.
 func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, only []string) (worker.TagResponse, string, error) {
 	if parts := p.split(req.Models, only); len(parts) > 1 {
 		return p.tagParts(ctx, req, frames, only, parts)
@@ -805,13 +935,14 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 		silent := errors.Is(err, context.DeadlineExceeded)
 		var se *worker.StatusError
 		faulted := errors.As(err, &se) && se.Status >= http.StatusInternalServerError
-		if !worker.IsTransport(err) && !silent && !faulted {
+		notReady := se != nil && se.Code == worker.CodeNotReady
+		if !worker.IsTransport(err) && !silent && !faulted && !notReady {
 			return worker.TagResponse{}, "", fmt.Errorf("worker %s: %w", name, err)
 		}
 		lastErr = fmt.Errorf("worker %s stopped answering", name)
 		again = nil
 		fails[w]++
-		if faulted {
+		if faulted || notReady {
 			lastErr = fmt.Errorf("worker %s: %w", name, err)
 			skip[w] = true
 			p.mu.Lock()
@@ -820,6 +951,9 @@ func (p *Pool) Tag(ctx context.Context, req worker.TagRequest, frames [][]byte, 
 			if others {
 				logx.Infof("tagger: worker %s: %v; trying another", name, err)
 				continue
+			}
+			if notReady {
+				return worker.TagResponse{}, "", lastErr
 			}
 			delete(skip, w)
 		}
@@ -930,42 +1064,59 @@ func (p *Pool) acquire(ctx context.Context, models []string, interactive bool, s
 	defer stop()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	call := &slotCall{models, skip, only, again}
 	if interactive {
-		p.interactive++
-		defer func() { p.interactive-- }()
+		p.interactive = append(p.interactive, call)
+		defer func() {
+			p.interactive = slices.DeleteFunc(p.interactive, func(c *slotCall) bool { return c == call })
+			// A batch call it held back may take what it leaves free.
+			p.free.Broadcast()
+		}()
 	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		ws := p.eligible(models, skip, only)
+		ws := p.mayTake(call)
 		if len(ws) == 0 {
 			if down := p.holding(models, skip, only, stopped); len(down) > 0 {
 				return nil, fmt.Errorf("worker %s stopped answering", down[0].def.Name)
 			}
 			return nil, fmt.Errorf("%w holds %s", errNoWorker, strings.Join(models, ", "))
 		}
-		if slices.Contains(ws, again) {
-			ws = []*poolWorker{again}
+		// The one with the most free slots, so a worker that also takes the
+		// job's other calls leaves this one to the rest.
+		var best *poolWorker
+		for _, w := range ws {
+			if !interactive && p.wanted(w) {
+				continue
+			}
+			if free := w.slots() - w.inUse; free > 0 && (best == nil || free > best.slots()-best.inUse) {
+				best = w
+			}
 		}
-		if interactive || p.interactive == 0 {
-			// The one with the most free slots, so a worker that also
-			// takes the job's other calls leaves this one to the rest.
-			var best *poolWorker
-			for _, w := range ws {
-				if free := w.slots() - w.inUse; free > 0 && (best == nil || free > best.slots()-best.inUse) {
-					best = w
-				}
-			}
-			if best != nil {
-				best.inUse++
-				return best, nil
-			}
+		if best != nil {
+			best.inUse++
+			return best, nil
 		}
 		p.waiting++
 		p.free.Wait()
 		p.waiting--
 	}
+}
+
+// Caller holds p.mu.
+func (p *Pool) mayTake(c *slotCall) []*poolWorker {
+	ws := p.eligible(c.models, c.skip, c.only)
+	if slices.Contains(ws, c.again) {
+		return []*poolWorker{c.again}
+	}
+	return ws
+}
+
+// wanted is a worker a person's waiting call may go to. Caller holds p.mu.
+func (p *Pool) wanted(w *poolWorker) bool {
+	return slices.ContainsFunc(p.interactive, func(c *slotCall) bool { return slices.Contains(p.mayTake(c), w) })
 }
 
 // Load is where the calls stand: how many wait for a slot, and the slots
@@ -1036,7 +1187,7 @@ func (p *Pool) reading() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, w := range p.workers {
-		if w.up && slices.ContainsFunc(w.cache.Models, func(m worker.Model) bool { return m.Reason == reasonReading }) {
+		if w.up && slices.ContainsFunc(slices.Concat(w.cache.Models, w.cache.Others), func(m worker.Model) bool { return m.Reason == reasonReading }) {
 			return true
 		}
 	}

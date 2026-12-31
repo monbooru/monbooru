@@ -1,0 +1,8 @@
+{{define "pair_buttons_cell"}}{{if .Asks}}{{with .About}}<div class="field-hint">{{.}}</div>{{end}}
+{{template "partials/plugin_asks.html" .Asks}}
+{{range .Warnings}}<div class="peer-line plugin-ask"><span class="peer-label">ignored</span><span>{{.}}</span></div>
+{{end}}{{if .Left}}<div class="field-hint">Approve keeps its old settings, but not its secrets.</div>
+{{end}}{{if .SessionNote}}<div class="field-hint">Its pages can do anything you can do here.</div>{{end}}{{else}}{{with .About}}<div class="field-hint">{{.}}</div>
+{{end}}{{template "partials/plugin_button_decl.html" .Buttons}}
+{{if not (or .Buttons .About)}}<span class="status-dim">none</span>{{end}}
+{{if .SessionNote}}<div class="field-hint">Its pages can do anything you can do here.</div>{{end}}{{end}}{{end}}

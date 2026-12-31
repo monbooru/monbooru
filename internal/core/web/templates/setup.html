@@ -1,0 +1,14 @@
+{{define "slot/setup"}}
+    <h2>Where are your images?</h2>
+    <div class="field">
+      <div class="path-row">
+        <input type="text" name="gallery_path" id="setup-gallery-path" value="{{.GalleryPath}}" required>
+        <button type="button" class="btn-sm dir-picker-open" data-into="setup-gallery-path"
+                hx-get="/internal/browse?into=setup-gallery-path" hx-vals='js:{path: document.getElementById("setup-gallery-path").value}' hx-target="#dir-picker-body">Browse</button>
+      </div>
+      <p class="field-hint">You can add other folders later in Settings.</p>
+    </div>
+{{end}}
+
+{{define "slot/setup_end"}}
+{{template "webui/dir_picker_dialog"}}{{end}}

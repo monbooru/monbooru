@@ -7,16 +7,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/loader"
 )
 
-func LookupMD5(ctx context.Context, cx *library.Gallery, imageID int64, stored string) (string, error) {
+func LookupMD5(ctx context.Context, cx *gallery.Gallery, imageID int64, stored string) (string, error) {
 	if stored != "" {
 		return stored, nil
 	}
@@ -25,31 +25,31 @@ func LookupMD5(ctx context.Context, cx *library.Gallery, imageID int64, stored s
 
 const onlineLookupChunk = 100
 
-func (l *Link) runPTRLookupPhase(ctx context.Context, cx *library.Gallery) (checked, matched int, err error) {
+func (l *Link) runPTRLookupPhase(ctx context.Context, cx *gallery.Gallery) (checked, matched int, err error) {
 	cursor, cerr := l.ptrIndexCursor(ctx)
 	if cerr != nil {
 		return 0, 0, cerr
 	}
 	lookup.PTRCursor.Store(cursor)
 
-	ids, err := lookup.DueIDs(cx.DB, contract.LookupPTR, time.Now())
+	ids, err := lookup.DueIDs(cx.DB, loader.LookupPTR, time.Now())
 	if err != nil {
 		return 0, 0, err
 	}
-	for start := 0; start < len(ids); start += contract.MaxPTRHashes {
+	for start := 0; start < len(ids); start += loader.MaxPTRHashes {
 		if ctx.Err() != nil {
 			return checked, matched, nil
 		}
-		batch, berr := lookup.Due(cx.DB, contract.LookupPTR, time.Now(), ids[start:min(start+contract.MaxPTRHashes, len(ids))])
+		batch, berr := lookup.Due(cx.DB, loader.LookupPTR, time.Now(), ids[start:min(start+loader.MaxPTRHashes, len(ids))])
 		if berr != nil {
 			return checked, matched, berr
 		}
 		if len(batch) == 0 {
 			continue
 		}
-		images := make([]contract.PTRLookupImage, len(batch))
+		images := make([]loader.PTRLookupImage, len(batch))
 		for i, c := range batch {
-			images[i] = contract.PTRLookupImage{ImageID: c.ImageID, SHA256: c.SHA256}
+			images[i] = loader.PTRLookupImage{ImageID: c.ImageID, SHA256: c.SHA256}
 		}
 		ans, lerr := l.ptrBatchLookup(ctx, cx.Name, true, images)
 		if lerr != nil {
@@ -69,18 +69,18 @@ func (l *Link) runPTRLookupPhase(ctx context.Context, cx *library.Gallery) (chec
 		if aerr != nil {
 			return checked, matched, aerr
 		}
-		l.jobs.Update(min(start+contract.MaxPTRHashes, len(ids)), len(ids), fmt.Sprintf("[%s] PTR lookup…", cx.Name))
+		l.jobs.Update(min(start+loader.MaxPTRHashes, len(ids)), len(ids), fmt.Sprintf("[%s] PTR lookup…", cx.Name))
 	}
 	return checked, matched, nil
 }
 
-func applyPTRResults(cx *library.Gallery, byHash map[string]int64, ans contract.PTRLookupResponse, cursor uint64) (matched, recorded int, err error) {
+func applyPTRResults(cx *gallery.Gallery, byHash map[string]int64, ans loader.PTRLookupResponse, cursor uint64) (matched, recorded int, err error) {
 	for sha, id := range byHash {
 		tags, hit := ans.Results[sha]
 		result := lookup.ResultMiss
 		if hit {
-			withheld := gallery.Withheld{Categories: ans.WithheldCategories, Tags: ans.WithheldTags[sha]}
-			if aerr := cx.Edit(func(d *db.DB) error { return gallery.ApplyPTRTags(d, cx.TagSvc, id, tags, withheld) }); aerr != nil {
+			withheld := picture.Withheld{Categories: ans.WithheldCategories, Tags: ans.WithheldTags[sha]}
+			if aerr := cx.Edit(func(d *db.DB) error { return picture.ApplyPTRTags(d, cx.TagSvc, id, tags, withheld) }); aerr != nil {
 				logx.Warnf("ptr apply for image %d: %v", id, aerr)
 				continue
 			}
@@ -88,7 +88,7 @@ func applyPTRResults(cx *library.Gallery, byHash map[string]int64, ans contract.
 			matched++
 		}
 		if rerr := cx.Edit(func(d *db.DB) error {
-			return lookup.Record(d, id, contract.LookupPTR, result, cursor, time.Now())
+			return lookup.Record(d, id, loader.LookupPTR, result, cursor, time.Now())
 		}); rerr != nil {
 			logx.Warnf("ptr record for image %d: %v", id, rerr)
 			if err == nil {
@@ -101,7 +101,7 @@ func applyPTRResults(cx *library.Gallery, byHash map[string]int64, ans contract.
 	return matched, recorded, err
 }
 
-func dueLookupCount(cx *library.Gallery, backend string) int {
+func dueLookupCount(cx *gallery.Gallery, backend string) int {
 	n, err := lookup.DueCount(cx.DB, backend, time.Now())
 	if err != nil {
 		logx.Warnf("lookup due count %q: %v", cx.Name, err)
@@ -120,15 +120,15 @@ type onlineLookupResult struct {
 
 // Reconciles first so the selection does not see rows stuck from a
 // previous run.
-func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *library.Gallery) (onlineLookupResult, error) {
+func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *gallery.Gallery) (onlineLookupResult, error) {
 	var res onlineLookupResult
 	res.resolved, res.inconclusive = l.reconcileLookups(ctx, cx)
-	ids, err := lookup.DueIDs(cx.DB, contract.LookupBooru, time.Now())
+	ids, err := lookup.DueIDs(cx.DB, loader.LookupBooru, time.Now())
 	if err != nil {
 		return res, err
 	}
 	for start := 0; start < len(ids) && ctx.Err() == nil; start += onlineLookupChunk {
-		batch, err := lookup.Due(cx.DB, contract.LookupBooru, time.Now(), ids[start:min(start+onlineLookupChunk, len(ids))])
+		batch, err := lookup.Due(cx.DB, loader.LookupBooru, time.Now(), ids[start:min(start+onlineLookupChunk, len(ids))])
 		if err != nil {
 			return res, err
 		}
@@ -142,13 +142,13 @@ func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *library.Gallery) (o
 				res.skipped++
 				continue
 			}
-			eerr := l.EnqueueLookup(ctx, cx, c.ImageID, contract.LookupBooru, md5, c.SHA256, true, true)
+			eerr := l.EnqueueLookup(ctx, cx, c.ImageID, loader.LookupBooru, md5, c.SHA256, true, true)
 			switch {
 			case errors.Is(eerr, errBudgetSpent):
 				res.budgetSpent = true
-				res.stillDue = dueLookupCount(cx, contract.LookupBooru)
+				res.stillDue = dueLookupCount(cx, loader.LookupBooru)
 				return res, nil
-			case peer.IsStatusError(eerr):
+			case link.IsStatusError(eerr):
 				res.skipped++
 				continue
 			case eerr != nil:
@@ -158,11 +158,11 @@ func (l *Link) runOnlineLookupPhase(ctx context.Context, cx *library.Gallery) (o
 			l.jobs.Update(start+i+1, len(ids), fmt.Sprintf("[%s] online lookup…", cx.Name))
 		}
 	}
-	res.stillDue = dueLookupCount(cx, contract.LookupBooru)
+	res.stillDue = dueLookupCount(cx, loader.LookupBooru)
 	return res, nil
 }
 
-func (l *Link) LookupOnline(ctx context.Context, cx *library.Gallery) ([]string, error) {
+func (l *Link) LookupOnline(ctx context.Context, cx *gallery.Gallery) ([]string, error) {
 	res, err := l.runOnlineLookupPhase(ctx, cx)
 	if err != nil && ctx.Err() == nil {
 		l.jobs.Fail(err.Error())
@@ -214,7 +214,7 @@ func ptrPhaseLine(checked, matched int, err error, cancelled bool) string {
 	return fmt.Sprintf("PTR lookup: %d checked, %d matched, %d no match.", checked, matched, checked-matched)
 }
 
-func (l *Link) LookupDue(ctx context.Context, cx *library.Gallery, ptrOn, booruOn bool) {
+func (l *Link) LookupDue(ctx context.Context, cx *gallery.Gallery, ptrOn, booruOn bool) {
 	var parts []string
 	failed := false
 	if ptrOn {
@@ -245,7 +245,7 @@ func (l *Link) LookupDue(ctx context.Context, cx *library.Gallery, ptrOn, booruO
 	l.jobs.Complete(strings.Join(parts, " "))
 }
 
-func (l *Link) LookupPTR(ctx context.Context, cx *library.Gallery) ([]string, error) {
+func (l *Link) LookupPTR(ctx context.Context, cx *gallery.Gallery) ([]string, error) {
 	checked, matched, err := l.runPTRLookupPhase(ctx, cx)
 	summary := "[" + cx.Name + "] " + ptrPhaseLine(checked, matched, err, ctx.Err() != nil)
 	switch {

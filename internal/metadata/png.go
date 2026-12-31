@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/monbooru/monbooru/internal/models"
 )
@@ -65,8 +67,9 @@ func readPNGTextChunks(r io.Reader) (map[string]string, error) {
 			if !ok {
 				continue
 			}
-			result[string(key)] = string(text)
-			budget -= int64(len(data))
+			value := latin1Text(text)
+			result[latin1Text(key)] = value
+			budget -= int64(len(key) + len(value))
 
 		case "zTXt":
 			// keyword \x00 cmethod text, the text always compressed
@@ -78,8 +81,9 @@ func readPNGTextChunks(r io.Reader) (map[string]string, error) {
 			if err != nil {
 				continue
 			}
-			result[string(key)] = string(text)
-			budget -= int64(len(key) + len(text))
+			value := latin1Text(text)
+			result[latin1Text(key)] = value
+			budget -= int64(len(key) + len(value))
 
 		case "iTXt":
 			// keyword \x00 cflag cmethod lang \x00 tkeyword \x00 text
@@ -112,6 +116,18 @@ func readPNGTextChunks(r io.Reader) (map[string]string, error) {
 	}
 
 	return result, nil
+}
+
+// PNG defines tEXt and zTXt as Latin-1, but many writers put UTF-8 there.
+func latin1Text(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var out strings.Builder
+	for _, c := range b {
+		out.WriteRune(rune(c))
+	}
+	return out.String()
 }
 
 // Method 0, zlib, is the only one the PNG spec defines.

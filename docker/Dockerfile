@@ -1,14 +1,14 @@
 # monbooru and ffmpeg on the monworker image, which tags on CPU.
-ARG MONWORKER_VERSION=1.0.4
+ARG MONWORKER_VERSION=1.1.1
 
-FROM golang:1.27.4-trixie AS build
+FROM golang:1.27.5-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN . ./packaging/release-env.sh && \
-    CGO_ENABLED=0 go build \
-    -ldflags="-s -w $LDFLAGS -X '$MOD.Package=docker'" \
+    CGO_ENABLED=1 go build -tags "$STATIC_TAGS" \
+    -ldflags="-s -w $STATIC_LDFLAGS $LDFLAGS -X '$MOD.Package=docker'" \
     -o /monbooru ./cmd/monbooru
 
 FROM debian:trixie-slim AS assets

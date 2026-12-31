@@ -4,50 +4,53 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/send"
 )
 
 func (h *Handler) listGalleries(w http.ResponseWriter, r *http.Request) {
 	activeName := ""
-	if active, ok := h.resolver(""); ok {
+	if active, ok := h.Resolver(""); ok {
 		activeName = active.Name
 	}
 	configured := h.cfg().Galleries
-	out := make([]contract.Gallery, 0, len(configured))
+	out := make([]send.Gallery, 0, len(configured))
 	for _, gc := range configured {
-		g, ok := h.resolver(gc.Name)
+		g, ok := h.Resolver(gc.Name)
 		if !ok {
 			continue
 		}
 		images, imagesOK := g.VisibleCount()
 		tags, tagsOK := g.TagCount()
 		if !imagesOK || !tagsOK {
-			contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not count gallery "+gc.Name)
+			httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not count gallery "+gc.Name)
 			return
 		}
-		out = append(out, contract.Gallery{Name: gc.Name, Images: images, Tags: tags, Active: gc.Name == activeName})
+		out = append(out, send.Gallery{Name: gc.Name, Images: images, Tags: tags, Active: gc.Name == activeName})
 	}
-	contract.WriteJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 }
 
 // Folders come from the images, so an empty folder on disk is not listed;
 // a send to a folder that does not exist yet still creates it.
-func (h *Handler) folderTree(w http.ResponseWriter, r *http.Request) ([]gallery.FolderNode, bool) {
-	g, ok := h.resolveGallery(w, r)
+func (h *Handler) folderTree(w http.ResponseWriter, r *http.Request) ([]files.FolderNode, bool) {
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return nil, false
 	}
 	tree, err := g.FolderTreeUnder(nil)
 	if err != nil {
-		contract.WriteError(w, http.StatusInternalServerError, "internal_error", "could not read the folders of gallery "+g.Name)
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "could not read the folders of gallery "+g.Name)
 		return nil, false
 	}
 	return tree, true
 }
 
-func FolderOf(n *gallery.FolderNode) contract.Folder {
-	return contract.Folder{Path: n.Path, Name: n.Name, Images: n.Count, Folders: len(n.Children)}
+func folderOf(n *files.FolderNode) send.Folder {
+	return send.Folder{Path: n.Path, Name: n.Name, Images: n.Count, Folders: len(n.Children)}
 }
 
 func (h *Handler) listFolders(w http.ResponseWriter, r *http.Request) {
@@ -56,18 +59,18 @@ func (h *Handler) listFolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.Trim(r.URL.Query().Get("path"), "/")
-	node := gallery.FindFolder(tree, path)
+	node := files.FindFolder(tree, path)
 	if node == nil {
-		contract.WriteError(w, http.StatusNotFound, contract.CodeFolderNotFound, "folder not found: "+path)
+		httpx.WriteError(w, http.StatusNotFound, send.CodeFolderNotFound, "folder not found: "+path)
 		return
 	}
-	offset, limit := parsePage(r, contract.FolderPageSize, contract.FolderPageSize)
+	offset, limit := api.ParsePage(r, send.FolderPageSize, send.FolderPageSize)
 	page := node.ChildrenPage(offset, limit)
-	out := make([]contract.Folder, len(page))
+	out := make([]send.Folder, len(page))
 	for i := range page {
-		out[i] = FolderOf(&page[i])
+		out[i] = folderOf(&page[i])
 	}
-	writePage(w, offset/limit+1, limit, len(node.Children), out)
+	api.WritePage(w, offset/limit+1, limit, len(node.Children), out)
 }
 
 func (h *Handler) searchFolders(w http.ResponseWriter, r *http.Request) {
@@ -76,11 +79,11 @@ func (h *Handler) searchFolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	_, limit := contract.PageParams("", q.Get("limit"), contract.FolderSearchLimit, contract.FolderSearchMax)
-	found := gallery.SearchFolders(tree, q.Get("q"), limit)
-	out := make([]contract.Folder, len(found))
+	_, limit := httpx.PageParams("", q.Get("limit"), send.FolderSearchLimit, send.FolderSearchMax)
+	found := files.SearchFolders(tree, q.Get("q"), limit)
+	out := make([]send.Folder, len(found))
 	for i, n := range found {
-		out[i] = FolderOf(n)
+		out[i] = folderOf(n)
 	}
-	contract.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
 }

@@ -1,0 +1,13 @@
+{{define "autotag_choice"}}
+    <div class="field" onchange="updateAutotagWorkers(this.closest('form'))">
+      <label><input type="radio" name="tagger_name" value="" checked> All enabled taggers</label>
+      {{range .Taggers}}<label><input type="radio" name="tagger_name" value="{{.Name}}" data-call="{{taggerCall .Name}}"> {{.Name}}</label>{{end}}
+    </div>
+    {{if .Workers}}
+    <div class="field autotag-workers" id="{{.ID}}" onchange="if (event.target.hasAttribute('data-local')) hintAutotagWorkers(this.closest('form')); else updateAutotagWorkers(this.closest('form'))">
+      <label>Workers</label>
+      {{range .Workers}}<label><input type="checkbox" name="workers" value="{{.Name}}" data-holds="{{range $i, $h := .Holds}}{{if $i}} {{end}}{{$h}}{{end}}"{{if .Local}} data-local{{end}}{{if .OnDemand}} data-on-demand="1"{{end}}{{if or .Local .OnDemand}} onchange="this.dataset.auto = ''"{{end}}> {{.Name}} <span class="field-hint">{{with .Provider}}{{providerLabel .}}, {{end}}{{.Slots}} at once{{if .Local}}, this machine{{end}}{{if .OnDemand}}, on demand{{end}}</span> <span class="field-hint" data-lacks hidden></span></label>{{end}}
+      {{if and .Shared (gt (len .Workers) 1)}}<p class="field-hint">The ticked workers share the images.</p>{{end}}
+    </div>
+    {{end}}
+{{end}}

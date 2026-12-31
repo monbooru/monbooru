@@ -4,8 +4,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/monbooru/monbooru/internal/relations"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/relations"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/monwire"
 )
 
 type relationsResponse struct {
@@ -34,7 +36,7 @@ func (h *Handler) relationsForImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rels, err := relations.LoadImageRelations(g.DB, id)
-	if serverError(w, err) {
+	if api.ServerError(w, err) {
 		return
 	}
 	resp := relationsResponse{
@@ -62,7 +64,7 @@ func (h *Handler) relationsForImage(w http.ResponseWriter, r *http.Request) {
 	if resp.DerivativeSources == nil {
 		resp.DerivativeSources = []int64{}
 	}
-	contract.WriteJSON(w, http.StatusOK, resp)
+	httpx.WriteJSON(w, http.StatusOK, resp)
 }
 
 type relationsAddBody struct {
@@ -73,25 +75,25 @@ type relationsAddBody struct {
 }
 
 func (h *Handler) addRelation(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
 	var body relationsAddBody
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if body.A == 0 || body.B == 0 {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "missing a or b")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "missing a or b")
 		return
 	}
 	for _, id := range []int64{body.A, body.B} {
 		exists, err := imageExists(g, id)
-		if serverError(w, err) {
+		if api.ServerError(w, err) {
 			return
 		}
 		if !exists {
-			contract.WriteError(w, http.StatusNotFound, "not_found", "image not found")
+			httpx.WriteError(w, http.StatusNotFound, monwire.CodeNotFound, "image not found")
 			return
 		}
 	}
@@ -100,12 +102,12 @@ func (h *Handler) addRelation(w http.ResponseWriter, r *http.Request) {
 		left, right = right, left
 	}
 	if g.RelationsSvc == nil {
-		contract.WriteError(w, http.StatusInternalServerError, "internal_error", "relations not wired")
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "relations not wired")
 		return
 	}
 	err := g.RelationsSvc.Add(body.Type, left, right)
 	if errors.Is(err, relations.ErrUnknownKind) {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "unknown type")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "unknown type")
 		return
 	}
 	if err != nil {
@@ -125,16 +127,16 @@ type relationsRemoveBody struct {
 }
 
 func (h *Handler) removeRelation(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
 	var body relationsRemoveBody
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	if g.RelationsSvc == nil {
-		contract.WriteError(w, http.StatusInternalServerError, "internal_error", "relations not wired")
+		httpx.WriteError(w, http.StatusInternalServerError, monwire.CodeInternal, "relations not wired")
 		return
 	}
 	var err error
@@ -190,7 +192,7 @@ func (h *Handler) removeRelation(w http.ResponseWriter, r *http.Request) {
 		}
 		err = g.RelationsSvc.PromoteToOriginal(body.GroupID, body.ImageID)
 	default:
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", "unknown type")
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, "unknown type")
 		return
 	}
 	if err != nil {
@@ -202,8 +204,8 @@ func (h *Handler) removeRelation(w http.ResponseWriter, r *http.Request) {
 
 func writeRelationError(w http.ResponseWriter, err error) {
 	if fe := relations.FriendlyErrorFor(err); fe != nil {
-		contract.WriteError(w, fe.Status, fe.Code, fe.Message)
+		httpx.WriteError(w, fe.Status, fe.Code, fe.Message)
 		return
 	}
-	serverError(w, err)
+	api.ServerError(w, err)
 }

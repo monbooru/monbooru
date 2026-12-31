@@ -1,0 +1,218 @@
+{{define "slot/header_buttons"}}      <button type="button" id="viewer-btn" onclick="viewer.start(this)" title="View the selection or search (v)" aria-label="Viewer">{{template "icon-play"}}</button>{{end}}
+
+{{define "slot/batch_actions"}}      {{if .GridExtra.TaggersPresent}}<button type="button" class="btn-autotag"{{if not .GridExtra.EnabledTaggers}} disabled title="{{.GridExtra.TaggerReason}}"{{end}} onclick="openBatchAutotagDialog('selection')">Auto-tag</button>{{end}}
+      {{if .Extra.MonloaderPaired}}<button type="button" class="peer-accent" data-peer-title="Find tags" title="{{if .Extra.MonloaderUsable}}Find tags{{else}}{{monloaderOffReason .Extra.MonloaderConn}}{{end}}"{{if not .Extra.MonloaderUsable}} disabled{{end}} onclick="openBatchLookupDialog('selection')">Find</button>{{end}}{{end}}
+
+{{define "slot/batch_actions_sources"}}      <button type="button" onclick="openBatchSourceDialog('selection')" title="Add a source">Source</button>{{end}}
+
+{{define "slot/batch_dialogs"}}{{if .GridExtra.EnabledTaggers}}
+<dialog id="batch-autotag-dialog">
+  <p class="dlg-title">
+    Auto-tag {{template "batch_count" "batch-autotag"}}{{template "webui/dialog_x"}}
+  </p>
+  <form id="batch-autotag-form" onsubmit="event.preventDefault(); confirmBatchAutotag();">
+    <input type="hidden" id="batch-autotag-scope">
+    {{template "autotag_choice" dict "ID" "batch-autotag-workers" "Taggers" .GridExtra.EnabledTaggers "Workers" .GridExtra.AutotagWorkers "Shared" true}}
+    <div id="batch-autotag-flash"></div>
+    {{template "webui/dialog_actions" dict "ID" "batch-autotag-dialog" "Submit" "Auto-tag" "Class" "btn-autotag"}}
+  </form>
+</dialog>
+{{end}}{{end}}
+
+{{define "slot/label_sources"}}      {{if .GridExtra.EnabledTaggers}}
+      <label><input type="radio" name="mode" value="auto-specific"> Tags from one tagger</label>
+      <div class="field" style="margin: 4px 0 8px 22px" id="batch-strip-tagger-row">
+        <select name="tagger_name" id="batch-strip-tagger" class="upload-wide-input">
+          {{range .GridExtra.EnabledTaggers}}<option value="{{.Name}}">{{.Name}}</option>{{end}}
+        </select>
+      </div>
+      {{end}}{{end}}
+
+{{define "slot/label_sources_all"}}      <label><input type="radio" name="mode" value="auto"> All tags from taggers</label>{{end}}
+
+{{define "slot/batch_dialogs_end"}}<dialog id="batch-source-dialog">
+  <p class="dlg-title">Add a source to {{template "batch_count" "batch-source"}}{{template "webui/dialog_x"}}</p>
+  <form onsubmit="event.preventDefault(); confirmBatchSource();">
+    <input type="hidden" id="batch-source-scope">
+    <div class="field">
+      <label for="batch-source-site">Source label</label>
+{{template "suggest_input" dict "Name" "site" "InputID" "batch-source-site" "Endpoint" "/internal/source/suggest" "SuggestID" "batch-source-suggest"}}
+    </div>
+    <div class="field">
+      <label for="batch-source-url">URL</label>
+      <input id="batch-source-url" type="url" name="url" maxlength="2048" placeholder="https://...">
+    </div>
+    <div id="batch-source-flash"></div>
+    {{template "webui/dialog_actions" dict "ID" "batch-source-dialog" "Submit" "Apply"}}
+  </form>
+</dialog>
+
+<dialog id="batch-lookup-dialog">
+  <input type="hidden" id="batch-lookup-scope">
+  <p class="dlg-title">
+    Find tags for
+    {{template "batch_count" "batch-lookup"}}{{template "webui/dialog_x"}}
+  </p>
+  <div class="field">
+    <label class="batch-lookup-op"><input type="radio" name="batch-lookup-mode" value="refresh" checked onchange="updateBatchLookupSummary()"> Refresh tags from each image's source page</label>
+    <span class="field-hint batch-lookup-sub" id="batch-lookup-refresh-hint">&nbsp;</span>
+
+    <label class="batch-lookup-op"><input type="radio" name="batch-lookup-mode" value="hash" onchange="updateBatchLookupSummary()"> Find each image on boorus by its hash</label>
+    <div class="batch-lookup-sub">
+      <label{{if not .Extra.MonloaderPTR}} title="{{if .Extra.MonloaderPTRSyncing}}the Public Tag Repository index is still syncing{{else if not .Extra.MonloaderUsable}}{{monloaderOffReason .Extra.MonloaderConn}}{{else}}the PTR index is off on monloader{{end}}"{{end}}><input type="checkbox" id="batch-lookup-ptr"{{if .Extra.MonloaderPTR}} checked{{else}} disabled{{end}} onchange="updateBatchLookupSummary()"> Public Tag Repository <span class="field-hint">offline copy, free</span></label>
+      <label><input type="checkbox" id="batch-lookup-booru" checked onchange="updateBatchLookupSummary()"> Online boorus <span class="field-hint">one request per image</span></label>
+      <label><input type="checkbox" id="batch-lookup-unsourced" checked onchange="updateBatchLookupSummary()"> Only images with no source <span class="field-hint" id="batch-lookup-unsourced-count"></span></label>
+    </div>
+
+    <label class="batch-lookup-op"><input type="radio" name="batch-lookup-mode" value="schedule" onchange="updateBatchLookupSummary()"> Nightly lookup <span class="field-hint">while they have no source</span></label>
+    <div class="batch-lookup-sub">
+      <label><input type="radio" name="batch-lookup-schedule" value="1" checked> On</label>
+      <label><input type="radio" name="batch-lookup-schedule" value="0"> Off</label>
+    </div>
+  </div>
+  <p class="batch-lookup-summary" id="batch-lookup-summary"></p>
+  <p style="color:var(--fg-dim);font-size:12px">Lookups cannot be cancelled from here.</p>
+  <div id="batch-lookup-flash"></div>
+  <div class="dialog-actions">
+    <button type="button" id="batch-lookup-submit" onclick="confirmBatchLookup()">Find tags</button>
+    <button type="button" onclick="document.getElementById('batch-lookup-dialog').close()">Cancel</button>
+  </div>
+</dialog>
+
+{{template "partials/viewer.html" .GridExtra}}{{end}}
+
+{{define "slot/batch_scripts"}}var _batchLookupCounts = {total: 0, sourced: 0, unsourced: 0};
+
+function openBatchLookupDialog(scope) {
+  openBatchDialog('batch-lookup', scope, {
+    radio: '#batch-lookup-dialog input[name="batch-lookup-mode"][value="refresh"]',
+    beforeShow: function() {
+      _batchLookupCounts = {total: 0, sourced: 0, unsourced: 0};
+      updateBatchLookupSummary();
+      var scope = document.getElementById('batch-lookup-scope').value;
+      var parts = ['scope=' + encodeURIComponent(scope)]
+        .concat(scope === 'search' ? searchScopeParts() : (selectionScopeIds() || []));
+      postForm('/internal/batch-lookup/count', new URLSearchParams(parts.join('&')), {
+        flashId: 'batch-lookup-flash',
+        onOK: function(res) {
+          res.json().then(function(c) {
+            _batchLookupCounts = c;
+            updateBatchLookupSummary();
+          });
+        }
+      });
+    }
+  });
+}
+
+function batchLookupMode() {
+  var checked = document.querySelector('#batch-lookup-dialog input[name="batch-lookup-mode"]:checked');
+  return checked ? checked.value : 'refresh';
+}
+
+function updateBatchLookupSummary() {
+  var c = _batchLookupCounts;
+  var mode = batchLookupMode();
+  var ptr = document.getElementById('batch-lookup-ptr');
+  var booru = document.getElementById('batch-lookup-booru');
+  var unsourced = document.getElementById('batch-lookup-unsourced');
+  var summary = document.getElementById('batch-lookup-summary');
+  var submit = document.getElementById('batch-lookup-submit');
+  var refreshHint = document.getElementById('batch-lookup-refresh-hint');
+  var unsourcedCount = document.getElementById('batch-lookup-unsourced-count');
+
+  refreshHint.textContent = c.total
+    ? c.sourced + ' with a source, ' + c.unsourced + ' skipped.' : '';
+  unsourcedCount.textContent = c.total ? c.unsourced + ' of ' + c.total : '';
+
+  var n = 0, text = '';
+  if (mode === 'refresh') {
+    n = c.sourced;
+    text = n + (n === 1 ? ' image' : ' images') + ' will be refreshed.';
+  } else if (mode === 'hash') {
+    n = unsourced.checked ? c.unsourced : c.total;
+    var backends = [];
+    if (ptr.checked) backends.push('PTR');
+    if (booru.checked) backends.push('online');
+    if (backends.length === 0) n = 0;
+    text = n + (n === 1 ? ' image' : ' images') + ' will be looked up' + (backends.length ? ': ' + backends.join(', ') : '') + '.';
+  } else {
+    n = c.unsourced;
+    text = 'Applies to the ' + n + (n === 1 ? ' image' : ' images') + ' with no source.';
+  }
+  summary.textContent = text;
+  submit.disabled = n === 0;
+}
+
+function confirmBatchLookup() {
+  var mode = batchLookupMode();
+  var params = ['mode=' + encodeURIComponent(mode)];
+  if (mode === 'hash') {
+    params.push('ptr=' + (document.getElementById('batch-lookup-ptr').checked ? '1' : '0'));
+    params.push('booru=' + (document.getElementById('batch-lookup-booru').checked ? '1' : '0'));
+    params.push('unsourced=' + (document.getElementById('batch-lookup-unsourced').checked ? '1' : '0'));
+  } else if (mode === 'schedule') {
+    var on = document.querySelector('#batch-lookup-dialog input[name="batch-lookup-schedule"]:checked');
+    params.push('on=' + encodeURIComponent(on ? on.value : '1'));
+  }
+  confirmBatchSimple('batch-lookup', '/internal/batch-lookup', params, 'Lookup failed.');
+}{{end}}
+
+{{define "slot/label_sources_rows"}}  toggleStripModeRow('batch-strip-tagger-row', picked !== 'auto-specific');{{end}}
+
+{{define "slot/label_sources_mode"}}if (mode === 'auto-specific') serverMode = 'auto';
+    else {{end}}
+
+{{define "slot/label_sources_params"}}if (mode === 'auto-specific') {
+      var taggerEl = document.getElementById('batch-strip-tagger');
+      var taggerName = taggerEl ? taggerEl.value : '';
+      if (!taggerName) {
+        setFlashText(flash, 'err', 'Pick a tagger.');
+        return;
+      }
+      params.push('tagger_name=' + encodeURIComponent(taggerName));
+    } else {{end}}
+
+{{define "slot/batch_scripts_autotag"}}function openBatchAutotagDialog(scope) {
+  openBatchDialog('batch-autotag', scope, {
+    radio: '#batch-autotag-form input[name="tagger_name"][value=""]',
+    beforeShow: function() { resetAutotagWorkers(document.getElementById('batch-autotag-form')); }
+  });
+}
+
+function confirmBatchAutotag() {
+  var form = document.getElementById('batch-autotag-form');
+  if (!form || !keepAutotagWorkers(form, document.getElementById('batch-autotag-flash'))) return;
+  var tagger = (form.querySelector('input[name="tagger_name"]:checked') || {}).value || '';
+  var params = ['tagger_name=' + encodeURIComponent(tagger)];
+  autotagWorkerBoxes(form).forEach(function(b) {
+    if (b.checked && !b.disabled) params.push('workers=' + encodeURIComponent(b.value));
+  });
+  confirmBatchSimple('batch-autotag', '/internal/autotag', params, 'Auto-tag failed.');
+}{{end}}
+
+{{define "slot/batch_scripts_sources"}}function openBatchSourceDialog(scope) {
+  openBatchDialog('batch-source', scope, {
+    clearIds: ['batch-source-site', 'batch-source-url', 'batch-source-suggest'],
+    focusId: 'batch-source-site'
+  });
+}
+
+function confirmBatchSource() {
+  var siteEl = document.getElementById('batch-source-site');
+  var urlEl = document.getElementById('batch-source-url');
+  confirmBatchSimple('batch-source', '/internal/batch-source',
+    ['site=' + encodeURIComponent(siteEl ? siteEl.value : ''),
+     'url=' + encodeURIComponent(urlEl ? urlEl.value : '')],
+    'Apply failed.');
+}{{end}}
+
+{{define "slot/item_card_pill"}}{{if eq .FileType "cbz"}}{{if .PageCount}}<span class="manga-pill">{{deref .PageCount}} pages</span>{{else}}<span class="manga-pill">manga</span>{{end}}{{end}}{{end}}
+
+{{define "slot/item_card_hover"}}{{with .Item}}{{if or (isVideo .FileType) (eq .FileType "gif")}}data-hover="/thumbnails/{{$.ActiveGallery}}/{{.ID}}_hover.webp"{{end}}{{end}}{{end}}
+
+{{define "slot/item_card_badges"}}        {{if isVideo .FileType}}
+          <span class="badge badge-video" title="Video"></span>
+        {{end}}{{end}}
+
+{{define "slot/empty_hint"}}{{if ne $.ActiveRating "explicit"}}, or raise the rating ceiling in the footer{{end}}{{end}}

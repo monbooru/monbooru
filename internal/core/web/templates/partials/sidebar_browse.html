@@ -1,0 +1,110 @@
+{{define "partials/sidebar_browse.html"}}
+  {{if .SourceLabelCounts}}
+  {{$query := withoutSort .Query}}
+  <div id="source-labels-section">
+    <div class="sidebar-section-header">
+      <span class="sidebar-section-title">Sources</span>
+      <button id="source-labels-toggle" class="folder-toggle-btn" data-target="source-labels-list" aria-label="Sources" aria-expanded="false">▶</button>
+    </div>
+    <ul id="source-labels-list" class="folder-tree" style="display:none">
+      {{range .SourceLabelCounts}}
+      {{$active := printf `source:"%s"` (qval .Source)}}
+      <li class="folder-node-wrap">
+        <div class="folder-node-row">
+          <span class="folder-spacer"></span>
+          <a href="/?q={{urlQ $active}}" class="folder-link{{if eq $query $active}} active{{end}}" title="{{.Source}}">{{.Source}}</a>
+          <span class="folder-count" title="{{.Count}} images">{{abbrevCount .Count}}</span>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+  </div>
+  {{end}}
+  {{with .Folders}}
+  <div id="folder-tree-section">
+    <div class="sidebar-section-header">
+      <span class="sidebar-section-title">Folders</span>
+      <button id="folder-tree-toggle" class="folder-toggle-btn" data-target="folder-tree-list" aria-label="Folders" aria-expanded="false">▶</button>
+    </div>
+    {{template "folder_list" (dict "Level" . "ID" "folder-tree-list" "Class" "folder-tree")}}
+  </div>
+  {{end}}
+  {{if .SavedSearches}}
+  <div id="saved-searches-section">
+    <div class="sidebar-section-header">
+      <span class="sidebar-section-title">Saved Searches</span>
+    </div>
+    <ul class="saved-search-list-sidebar">
+      {{range .SavedSearches}}
+      <li class="saved-search-entry" id="ss-{{.ID}}">
+        <a href="{{.HRef}}" class="saved-search-link" title="{{.Query}}">{{.Name}}</a>
+        <button class="saved-search-del"
+                hx-delete="/search/saved/{{.ID}}"
+                hx-target="#ss-{{.ID}}"
+                hx-swap="outerHTML"
+                hx-confirm="Delete the saved search {{.Name}}?"
+                data-confirm-ok="Delete"
+                title="Delete this saved search">×</button>
+      </li>
+      {{end}}
+    </ul>
+  </div>
+  {{end}}
+{{end}}
+
+{{define "folder_list"}}
+<ul id="{{.ID}}" class="{{.Class}}" style="display:none"{{if not .Level.Loaded}} hx-get="/internal/folders/children?path={{urlQ .Level.Path}}&q={{urlQ .Level.Query}}" hx-trigger="intersect once"{{end}}>
+  {{if .Level.Loaded}}{{template "folder_rows" .Level}}{{end}}
+</ul>
+{{end}}
+
+{{define "folder_rows"}}
+{{$query := .Query}}
+{{if .Root}}
+<li class="folder-node-wrap">
+  <div class="folder-node-row">
+    <span class="folder-spacer"></span>
+    <a href="/?q=folder:" class="folder-link{{if eq $query "folder:"}} active{{end}}">/</a>
+    <span class="folder-count" title="{{.Count}} images">{{abbrevCount .Count}}</span>
+    <a href="/?q=folderonly:" class="folder-only-btn{{if eq $query "folderonly:"}} active{{end}}" title="Only this folder (no subfolders)">[·]</a>
+  </div>
+</li>
+{{end}}
+{{range .Rows}}
+{{template "folder_node" (dict "Node" . "Query" $query)}}
+{{end}}
+{{if .More}}
+<li class="folder-node-wrap">
+  <div class="folder-node-row">
+    <span class="folder-spacer"></span>
+    <button class="folder-more-btn" hx-get="/internal/folders/children?path={{urlQ .Path}}&offset={{.More}}&q={{urlQ $query}}"
+            hx-target="closest li" hx-swap="outerHTML" title="{{.Left}} more {{plural .Left "folder" "folders"}}">[more]</button>
+  </div>
+</li>
+{{end}}
+{{end}}
+
+{{define "folder_node"}}
+{{$node := .Node}}
+{{$query := .Query}}
+{{$active := printf "folder:%s" $node.Path}}
+{{$quotedActive := printf `folder:"%s"` (qval $node.Path)}}
+{{$onlyActive := printf "folderonly:%s" $node.Path}}
+{{$quotedOnlyActive := printf `folderonly:"%s"` (qval $node.Path)}}
+<li class="folder-node-wrap">
+  <div class="folder-node-row">
+    {{if $node.Sub}}
+    <button class="folder-toggle-btn" data-path="{{$node.Path}}" data-target="fc-{{$node.Path}}" title="Toggle folder" aria-label="Folders in {{$node.Name}}/" aria-expanded="false">▶</button>
+    {{else}}
+    <span class="folder-spacer"></span>
+    {{end}}
+    <a href="/?q={{urlQ $quotedActive}}" class="folder-link{{if or (eq $query $active) (eq $query $quotedActive)}} active{{end}}"
+       title="{{$node.Name}}/">{{$node.Name}}/</a>
+    <span class="folder-count" title="{{$node.Count}} images">{{abbrevCount $node.Count}}</span>
+    <a href="/?q={{urlQ $quotedOnlyActive}}" class="folder-only-btn{{if or (eq $query $onlyActive) (eq $query $quotedOnlyActive)}} active{{end}}" title="Only this folder (no subfolders)">[·]</a>
+  </div>
+  {{with $node.Sub}}
+  {{template "folder_list" (dict "Level" . "ID" (printf "fc-%s" .Path) "Class" "folder-children")}}
+  {{end}}
+</li>
+{{end}}

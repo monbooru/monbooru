@@ -2,7 +2,7 @@ package monloader
 
 import (
 	"github.com/monbooru/monbooru/internal/lookup"
-	"github.com/monbooru/monbooru/internal/shared/contract"
+	"github.com/monbooru/monwire/send"
 )
 
 // Fetch states a detail page's fetch status passes through: pending and
@@ -11,9 +11,9 @@ import (
 const (
 	StatePending       = "pending"
 	StateOK            = "ok"
-	StateHashNotFound  = contract.CodeHashNotFound
-	StateCanceled      = contract.CodeCanceled
-	StateAlreadyExists = contract.CodeAlreadyExists
+	StateHashNotFound  = send.CodeHashNotFound
+	StateCanceled      = send.CodeCanceled
+	StateAlreadyExists = send.CodeAlreadyExists
 )
 
 // Outcome reads a fetch state as a lookup result. Only hash_not_found says

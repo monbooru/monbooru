@@ -1,0 +1,197 @@
+package picture
+
+import (
+	"archive/zip"
+	"errors"
+	"fmt"
+	"image"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/metadata"
+	"github.com/monbooru/monbooru/internal/models"
+	"github.com/monbooru/moncore/fsx"
+)
+
+type MangaPage struct {
+	Path         string
+	OriginalName string
+	file         *zip.File
+}
+
+type Manga struct {
+	Pages []MangaPage
+	zr    *zip.ReadCloser
+	size  int64
+}
+
+var errEmptyManga = errors.New("archive contains no recognised image entries")
+
+var pageImageExts = func() map[string]struct{} {
+	exts := map[string]struct{}{}
+	for _, ft := range models.FileTypes {
+		if models.PictureTypeOf(ft).PageImage {
+			for _, e := range ft.Exts {
+				exts[e] = struct{}{}
+			}
+		}
+	}
+	return exts
+}()
+
+var pageSkipBasenames = map[string]struct{}{
+	".ds_store":   {},
+	"thumbs.db":   {},
+	"desktop.ini": {},
+}
+
+func OpenManga(path string) (*Manga, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("open archive %q: %w", path, err)
+	}
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, fmt.Errorf("open archive %q: %w", path, err)
+	}
+	pages := make([]MangaPage, 0, len(zr.File))
+	for _, f := range zr.File {
+		name := f.Name
+		_, skip := pageSkipBasenames[strings.ToLower(filepath.Base(name))]
+		_, isImage := pageImageExts[strings.ToLower(filepath.Ext(name))]
+		if skip || !isImage || f.UncompressedSize64 == 0 || strings.HasSuffix(name, "/") || strings.HasPrefix(name, "__MACOSX/") {
+			continue
+		}
+		pages = append(pages, MangaPage{Path: name, OriginalName: filepath.Base(name), file: f})
+	}
+	sort.SliceStable(pages, func(i, j int) bool {
+		return item.NaturalLess(strings.ToLower(pages[i].Path), strings.ToLower(pages[j].Path))
+	})
+	if len(pages) == 0 {
+		_ = zr.Close()
+		return nil, errEmptyManga
+	}
+	return &Manga{Pages: pages, zr: zr, size: info.Size()}, nil
+}
+
+func (m *Manga) Close() error {
+	if m == nil || m.zr == nil {
+		return nil
+	}
+	return m.zr.Close()
+}
+
+func (m *Manga) Reader() *zip.Reader {
+	if m == nil || m.zr == nil {
+		return nil
+	}
+	return &m.zr.Reader
+}
+
+const pageInflateFloor = 64 << 20
+
+// A page past both twice its archive and pageInflateFloor is a zip bomb,
+// refused before memory or the disk fills; a flat PNG page deflates forty
+// times, hence the floor. The zip reader holds an entry to its declared size.
+func (m *Manga) pageReader(n int) (io.ReadCloser, error) {
+	if n < 0 || n >= len(m.Pages) {
+		return nil, fmt.Errorf("page %d out of range [1,%d]", n+1, len(m.Pages))
+	}
+	if size := m.Pages[n].file.UncompressedSize64; size > pageInflateFloor && size > uint64(2*m.size) {
+		return nil, fmt.Errorf("page %d inflates past twice the archive's size", n+1)
+	}
+	return m.Pages[n].file.Open()
+}
+
+func (m *Manga) pageOrientation(n int) int {
+	rc, err := m.pageReader(n)
+	if err != nil {
+		return 1
+	}
+	defer func() { _ = rc.Close() }()
+	o, _ := metadata.EXIFOrientationFrom(rc, item.ExtFileType(m.Pages[n].OriginalName))
+	return o
+}
+
+// CoverOrientation is the EXIF orientation of a cbz's first page, 0 for none.
+func CoverOrientation(path string) int {
+	m, err := OpenManga(path)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = m.Close() }()
+	return m.pageOrientation(0)
+}
+
+func (m *Manga) extractPage(n int, dst string) error {
+	rc, err := m.pageReader(n)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }()
+	return fsx.WriteAtomic(dst, ".page.*", func(f *os.File) error {
+		if _, err := io.Copy(f, rc); err != nil {
+			return fmt.Errorf("write page %d: %w", n+1, err)
+		}
+		return nil
+	})
+}
+
+func (m *Manga) coverDimensions() (int, int, error) {
+	if m.ffmpegPage(0) {
+		var w, h int
+		err := m.withPageFile(0, func(page string) error {
+			var ok bool
+			if w, h, ok = ProbeVideoDimensions(page); !ok {
+				return errors.New("ffprobe could not read the cover's size")
+			}
+			return nil
+		})
+		return w, h, err
+	}
+	rc, err := m.pageReader(0)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = rc.Close() }()
+	cfg, _, err := image.DecodeConfig(rc)
+	if err != nil {
+		return 0, 0, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 {
+		return 0, 0, fmt.Errorf("the cover is %dx%d, it has no pixels", cfg.Width, cfg.Height)
+	}
+	if quarterTurn(m.pageOrientation(0)) {
+		return cfg.Height, cfg.Width, nil
+	}
+	return cfg.Width, cfg.Height, nil
+}
+
+func (m *Manga) ffmpegPage(n int) bool {
+	return IsFFmpegStill(item.ExtFileType(m.Pages[n].OriginalName))
+}
+
+// ffmpeg reads a file, not the zip stream, so the page goes to a temp file.
+func (m *Manga) withPageFile(n int, fn func(page string) error) error {
+	tmp, err := os.CreateTemp("", ".manga-page.*"+m.pageCacheExt(n))
+	if err != nil {
+		return fmt.Errorf("creating temp page file: %w", err)
+	}
+	_ = tmp.Close()
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if err := m.extractPage(n, tmp.Name()); err != nil {
+		return err
+	}
+	return fn(tmp.Name())
+}
+
+func (m *Manga) pageCacheExt(n int) string {
+	if n < 0 || n >= len(m.Pages) {
+		return ""
+	}
+	return strings.ToLower(filepath.Ext(m.Pages[n].OriginalName))
+}

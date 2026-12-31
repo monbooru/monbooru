@@ -8,6 +8,7 @@ command: monbooru-run
 
 finish-args:
   - --share=network
+  - --device=dri
   - --filesystem=home
   - --filesystem=/mnt
   - --filesystem=/media
@@ -19,18 +20,19 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm755 monworker /app/bin/monworker
-      - install -Dm644 libonnxruntime.so /app/bin/libonnxruntime.so
+      - install -Dm644 -t /app/bin libonnxruntime.so libonnxruntime_providers_webgpu.so
       - install -Dm644 -t /app/share/licenses/monworker LICENSE
       - install -Dm644 -t /app/share/licenses/onnxruntime licenses/onnxruntime/*
+      - install -Dm644 -t /app/share/licenses/onnxruntime-webgpu licenses/onnxruntime-webgpu/*
     sources:
       - type: archive
         only-arches: [x86_64]
-        url: https://github.com/monbooru/monworker/releases/download/v1.0.4/monworker_1.0.4_linux_amd64.tar.gz
-        sha256: 96afea75a97730c9ff3a9012b1e2c90b23e222ecdba75c3d3ac46579b05cd697
+        url: https://github.com/monbooru/monworker/releases/download/v1.1.1/monworker_1.1.1_linux_amd64.tar.gz
+        sha256: 5c1d5af5df9840fbb0089bf3e5e1dd8ecf169612c0a7d432566e4e4e7c335220
       - type: archive
         only-arches: [aarch64]
-        url: https://github.com/monbooru/monworker/releases/download/v1.0.4/monworker_1.0.4_linux_arm64.tar.gz
-        sha256: 42297321db1fb97d2def233e8f0ed1c65daf519f547877357203c2ba9c8ca424
+        url: https://github.com/monbooru/monworker/releases/download/v1.1.1/monworker_1.1.1_linux_arm64.tar.gz
+        sha256: bdbad161c43e1a40b37c7fab88da3717b470283381453b658d5f3184c045e3db
 
   - name: ffmpeg
     buildsystem: simple
@@ -59,7 +61,7 @@ modules:
         set -eu
         export GOTOOLCHAIN=go$(awk '/^go /{print $2; exit}' go.mod)
         . ./packaging/release-env.sh
-        CGO_ENABLED=0 go build \
+        CGO_ENABLED=1 go build -tags "$TAGS" \
           -ldflags="-s -w $LDFLAGS -X '$MOD.Package=flatpak'" \
           -o monbooru ./cmd/monbooru
         sh packaging/metainfo.sh io.github.monbooru.Monbooru.desktop > metainfo.xml
@@ -75,6 +77,8 @@ modules:
         path: ../..
         skip:
           - .git
+          - go.work
+          - go.work.sum
           - monbooru
           - perf
           - dist

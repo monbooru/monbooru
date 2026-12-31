@@ -1,0 +1,58 @@
+{{define "batch_count"}}<strong id="{{.}}-count">0</strong> <span id="{{.}}-noun">images</span>{{end}}
+
+{{define "batch_toggle_dialog"}}
+<dialog id="{{.Prefix}}-dialog">
+  <input type="hidden" id="{{.Prefix}}-scope">
+  <p class="dlg-title">
+    {{.Lead}}
+    {{template "batch_count" .Prefix}}?{{template "webui/dialog_x"}}
+  </p>
+  <p style="color:var(--fg-dim);font-size:12px">{{.Hint}}</p>
+  <div id="{{.Prefix}}-flash"></div>
+  <div class="dialog-actions">
+    <button type="button" onclick="confirmBatchSimple('{{.Prefix}}', '{{.Endpoint}}', null, '{{.FailMsg}}')">Apply</button>
+    <button type="button" onclick="document.getElementById('{{.Prefix}}-dialog').close()">Cancel</button>
+  </div>
+</dialog>
+{{end}}
+
+{{define "dest_row"}}
+      <div class="dest-row">
+        <div class="dest-part">
+          {{template "webui/folder_picker" .Folder}}
+          <span class="field-hint">Blank = the gallery root.</span>
+        </div>
+        <span class="dest-sep" aria-hidden="true">/</span>
+        <div class="dest-part">
+          <label for="{{.Prefix}}-name">name</label>
+          <input type="text" name="name" id="{{.Prefix}}-name"{{with .NamePlaceholder}} placeholder="{{.}}"{{end}} autocomplete="off">
+          <span class="field-hint">{{.NameHint}}</span>
+        </div>
+      </div>
+{{end}}
+
+{{define "suggest_input"}}
+      <div class="series-input-wrap">
+        <input type="text" name="{{.Name}}" id="{{.InputID}}" maxlength="200"
+               {{if .Required}}required {{end}}autocomplete="off"
+               hx-get="{{.Endpoint}}"
+               hx-trigger="input changed delay:200ms"
+               hx-target="#{{.SuggestID}}"
+               hx-vals='js:{prefix: document.getElementById("{{.InputID}}").value}'
+               onkeydown="handleSuggestKey(event, '{{.SuggestID}}')">
+        <div id="{{.SuggestID}}" class="suggest-dropdown series-suggest-dropdown"></div>
+      </div>
+{{end}}
+
+{{define "tag_suggest_input"}}
+      <div class="series-input-wrap">
+        <input type="text" name="{{.Name}}" id="{{.InputID}}"
+               placeholder="tag name, category:name, or ID" {{if .Required}}required {{end}}autocomplete="off"
+               hx-get="{{tagSuggestRoute}}"
+               hx-trigger="input changed delay:200ms"
+               hx-target="#{{.SuggestID}}"
+               hx-include="this"
+               onkeydown="handleSuggestKey(event, '{{.SuggestID}}')">
+        <div id="{{.SuggestID}}" class="suggest-dropdown tag-suggest-dropdown"></div>
+      </div>
+{{end}}

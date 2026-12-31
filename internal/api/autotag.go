@@ -10,12 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/library"
+	"github.com/monbooru/monbooru/internal/config"
+	"github.com/monbooru/monbooru/internal/core/api"
+	"github.com/monbooru/monbooru/internal/core/gallery"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/logx"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/httpx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/webui"
+	"github.com/monbooru/monwire"
 )
 
 const maxAutotagIDs = 5000
@@ -28,15 +31,15 @@ func (h *Handler) autotagImage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		TaggerName string `json:"tagger_name"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-		contract.RefuseJSONBody(w, err, maxJSONBody)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, api.MaxJSONBody)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		httpx.RefuseJSONBody(w, err, api.MaxJSONBody)
 		return
 	}
 	h.startAutotag(w, g, strings.TrimSpace(body.TaggerName), []int64{id})
 }
 
 func (h *Handler) autotagImages(w http.ResponseWriter, r *http.Request) {
-	g, ok := h.resolveGallery(w, r)
+	g, ok := h.ResolveGallery(w, r)
 	if !ok {
 		return
 	}
@@ -44,40 +47,38 @@ func (h *Handler) autotagImages(w http.ResponseWriter, r *http.Request) {
 		IDs        []int64 `json:"ids"`
 		TaggerName string  `json:"tagger_name"`
 	}
-	if !contract.DecodeJSON(w, r, &body, maxJSONBody) {
+	if !httpx.DecodeJSON(w, r, &body, api.MaxJSONBody) {
 		return
 	}
 	ids := slices.Compact(slices.Sorted(slices.Values(body.IDs)))
 	if len(ids) == 0 || len(ids) > maxAutotagIDs {
-		contract.WriteError(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("`ids` must name 1 to %d images", maxAutotagIDs))
+		httpx.WriteError(w, http.StatusBadRequest, monwire.CodeInvalidRequest, fmt.Sprintf("`ids` must name 1 to %d images", maxAutotagIDs))
 		return
 	}
-	placeholders, args := db.InPlaceholders(ids)
-	found, err := db.QueryIDs(g.DB.Read, `SELECT id FROM images WHERE id IN (`+placeholders+`)`, args...)
-	if serverError(w, err) {
+	if !imagesExist(w, g, ids) {
 		return
-	}
-	if len(found) != len(ids) {
-		for _, id := range ids {
-			if !slices.Contains(found, id) {
-				contract.WriteError(w, http.StatusNotFound, "not_found", fmt.Sprintf("image %d not found", id))
-				return
-			}
-		}
 	}
 	h.startAutotag(w, g, strings.TrimSpace(body.TaggerName), ids)
 }
 
-func (h *Handler) startAutotag(w http.ResponseWriter, g *library.Gallery, taggerName string, ids []int64) {
+func canAutotag(cfg *config.Config, gallery, taggerName string) error {
+	selected, err := tagger.SelectForGallery(cfg, gallery, taggerName)
+	if err == nil {
+		_, err = tagger.WithoutOnDemand(selected)
+	}
+	return err
+}
+
+func (h *Handler) startAutotag(w http.ResponseWriter, g *gallery.Gallery, taggerName string, ids []int64) {
 	cfg := h.cfg()
 	if !tagger.IsAvailable(cfg) {
-		contract.WriteError(w, http.StatusServiceUnavailable, "tagger_unavailable", "auto-tagger not available: "+tagger.UnavailableReason(cfg))
+		httpx.WriteError(w, http.StatusServiceUnavailable, "tagger_unavailable", "auto-tagging not available: "+tagger.UnavailableReason(cfg))
 		return
 	}
-	if _, err := tagger.SelectForGallery(cfg, g.Name, taggerName); badRequest(w, err) {
+	if api.BadRequest(w, canAutotag(cfg, g.Name, taggerName)) {
 		return
 	}
-	contract.WriteJSON(w, http.StatusAccepted, map[string]any{
+	httpx.WriteJSON(w, http.StatusAccepted, map[string]any{
 		"autotag": h.queueAutotag(g.Name, taggerName, ids...),
 		"images":  len(ids),
 	})
@@ -103,7 +104,7 @@ func (h *Handler) queueAutotag(gallery, taggerName string, ids ...int64) string 
 		return "autotag queued"
 	}
 	h.autotagDraining = true
-	started := h.jobs.Start(models.JobTypeAutotag) == nil
+	started := h.Jobs.Start(models.JobTypeAutotag) == nil
 	go h.drainAutotag(started)
 	if started {
 		return "autotag job started"
@@ -133,7 +134,7 @@ func (h *Handler) drainAutotag(started bool) {
 }
 
 func (h *Handler) awaitJobSlot() bool {
-	for h.jobs.Start(models.JobTypeAutotag) != nil {
+	for h.Jobs.Start(models.JobTypeAutotag) != nil {
 		select {
 		case <-h.done:
 			return false
@@ -143,7 +144,7 @@ func (h *Handler) awaitJobSlot() bool {
 	select {
 	case <-h.done:
 		// The shutdown's cancel may have run before this Start took the slot.
-		h.jobs.Finish(nil, true, "auto-tagging cancelled", "")
+		h.Jobs.Finish(nil, true, "auto-tagging cancelled", "")
 		return false
 	default:
 		return true
@@ -171,9 +172,9 @@ func (h *Handler) nextAutotagBatch() queuedBatch {
 func (h *Handler) runAutotagBatch(b queuedBatch) (cancelled bool) {
 	cfg := h.cfg()
 	fail := func(reason string) {
-		h.jobs.Fail(fmt.Sprintf("auto-tagging %d queued %s: %s", len(b.ids), models.Plural(len(b.ids), "image", "images"), reason))
+		h.Jobs.Fail(fmt.Sprintf("auto-tagging %d queued %s: %s", len(b.ids), webui.Plural(len(b.ids), "image", "images"), reason))
 	}
-	g, ok := h.resolver(b.gallery)
+	g, ok := h.Resolver(b.gallery)
 	if !ok {
 		fail(fmt.Sprintf("gallery %q is gone", b.gallery))
 		return false
@@ -187,19 +188,19 @@ func (h *Handler) runAutotagBatch(b queuedBatch) (cancelled bool) {
 		fail(err.Error())
 		return false
 	}
-	h.jobs.Update(0, len(b.ids), "loading models…")
+	h.Jobs.Update(0, len(b.ids), "loading models…")
 	peak := func(string) {}
 	if h.memoryMark != nil {
 		peak = h.memoryMark()
 	}
-	ctx := h.jobs.Context()
-	res, err := tagger.RunOn(ctx, g.Handle, cfg, b.ids, selected, nil, h.jobs)
+	ctx := h.Jobs.Context()
+	res, err := tagger.RunOn(ctx, g.Handle, cfg, b.ids, selected, nil, h.Jobs)
 	if len(b.ids) == 1 {
-		if finished, _ := tagger.SettleImage(ctx, h.jobs, b.ids[0], res.Skipped, err); finished {
+		if finished, _ := tagger.SettleImage(ctx, h.Jobs, b.ids[0], res, err); finished {
 			peak(fmt.Sprintf("image #%d", b.ids[0]))
 		}
-	} else if finished, _ := tagger.Settle(ctx, h.jobs, "", "", len(b.ids), res, err); finished {
-		peak(fmt.Sprintf("batch %d %s", len(b.ids), models.Plural(len(b.ids), "image", "images")))
+	} else if finished, _ := tagger.Settle(ctx, h.Jobs, "", "", len(b.ids), res, err); finished {
+		peak(fmt.Sprintf("batch %d %s", len(b.ids), webui.Plural(len(b.ids), "image", "images")))
 	}
 	return ctx.Err() != nil
 }
@@ -208,7 +209,7 @@ func (h *Handler) dropAutotagQueue() {
 	h.autotagMu.Lock()
 	defer h.autotagMu.Unlock()
 	if n := len(h.autotagQueue); n > 0 {
-		logx.Infof("autotag: dropped %d queued %s", n, models.Plural(n, "upload", "uploads"))
+		logx.Infof("autotag: dropped %d queued %s", n, webui.Plural(n, "upload", "uploads"))
 	}
 	h.autotagQueue = nil
 	h.autotagDraining = false

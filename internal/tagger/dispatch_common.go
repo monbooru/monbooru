@@ -9,21 +9,14 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
-
-const dispatchSchemaVersion = 1
-
-type dispatchDoc struct {
-	Version int              `json:"version"`
-	Rules   []worker.Mapping `json:"rules"`
-}
 
 func DispatchTargetCategories(dataPath, taggerName string) []string {
 	seen := map[string]bool{}
 	var out []string
-	for _, e := range allDispatchRules(dataPath, taggerName) {
+	for _, e := range slices.Concat(allDispatchRules(dataPath, taggerName), setLayer(setMappings(taggerName))) {
 		if e.Category == "" || seen[e.Category] {
 			continue
 		}
@@ -77,12 +70,12 @@ func ReadDispatchOverlay(dataPath, taggerName string) ([]worker.Mapping, error) 
 }
 
 func decodeDispatchDoc(data []byte) ([]worker.Mapping, error) {
-	var doc dispatchDoc
+	var doc worker.DispatchFile
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parse failed: %w", err)
 	}
-	if doc.Version != dispatchSchemaVersion {
-		return nil, fmt.Errorf("schema version %d unsupported (want %d)", doc.Version, dispatchSchemaVersion)
+	if doc.Version != worker.DispatchVersion {
+		return nil, fmt.Errorf("schema version %d unsupported (want %d)", doc.Version, worker.DispatchVersion)
 	}
 	return doc.Rules, nil
 }

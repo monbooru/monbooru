@@ -4,13 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/monbooru/monbooru/internal/api"
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/shared/apitoken"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/session"
+	"github.com/monbooru/moncore/apitoken"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
 )
 
 // The name the endpoint's token shows in API Tokens.
@@ -25,15 +27,35 @@ const (
 // tokenRevokeNotes is what revoking a token of each class also does. The
 // shared token table reads it as RevokeNotes; an app without classed
 // tokens passes none.
-func tokenRevokeNotes() map[string]string { return map[string]string{api.BooruClass: booruRevokeNote} }
+func tokenRevokeNotes() map[string]string {
+	return map[string]string{
+		api.BooruClass:       booruRevokeNote,
+		apitoken.ClassPlugin: "This turns the plugin off. Enable gives it a new token.",
+	}
+}
+
+// A plugin's own token has no far side to pair again, so it does not show as a
+// pairing.
+func shownTokens(list apitoken.List) apitoken.List {
+	out := slices.Clone(list)
+	for i := range out {
+		if out[i].Class == apitoken.ClassPlugin {
+			out[i].Paired = ""
+		}
+	}
+	return out
+}
 
 // The feature a token's class says manages it, or "" for one the
 // operator manages.
 func (s *Server) tokenManagedBy(id string) string {
-	s.cfgMu.RLock()
-	defer s.cfgMu.RUnlock()
-	if t := s.cfg.Auth.Tokens.ByID(id); t != nil && t.Class == api.BooruClass {
+	t := s.Conf.Current().Auth.Tokens.ByID(id)
+	switch {
+	case t == nil:
+	case t.Class == api.BooruClass:
 		return booruManagedBy
+	case t.Class == apitoken.ClassPlugin:
+		return "the plugin " + t.Paired
 	}
 	return ""
 }
@@ -56,21 +78,21 @@ type booruEndpointsView struct {
 // browser reached, as an app on the same network reaches it. Each gallery
 // shows whether it answers there.
 func (s *Server) booruEndpoints(r *http.Request) booruEndpointsView {
-	c := s.cfgSnapshot()
+	c := s.Conf.Current()
 	tok := api.BooruToken(c.Auth)
 	if tok == nil {
 		return booruEndpointsView{}
 	}
 	v := booruEndpointsView{Exists: true, TokenID: tok.ID}
-	origin := s.browserOrigin(r)
+	origin := s.BrowserOrigin(r)
 	for _, g := range c.Galleries {
 		v.Addresses = append(v.Addresses, booruAddress{Gallery: g.Name, URL: origin + api.BooruPath(g.Name, api.BooruKey(tok.TokenHash, g.Name)), On: g.Booru})
 	}
 	switch {
-	case desktop.IsLoopbackAddr(c.Server.BindAddress):
+	case session.IsLoopbackAddr(c.Server.BindAddress):
 		v.Unreachable = "monbooru only answers this computer, so a phone cannot reach these addresses. " +
 			"Set server.bind_address to 0.0.0.0 with its port (MONBOORU_SERVER_BIND_ADDRESS) and restart."
-	case desktop.IsLoopbackAddr(r.Host):
+	case session.IsLoopbackAddr(r.Host):
 		v.Unreachable = "These addresses use localhost, which a phone cannot reach. " +
 			"Open Settings from this computer's network address to get ones that work."
 	}
@@ -80,7 +102,7 @@ func (s *Server) booruEndpoints(r *http.Request) booruEndpointsView {
 // A token's create, revoke or privileges change can change what the block
 // shows.
 func (s *Server) renderBooruEndpointsOOB(w http.ResponseWriter, r *http.Request) {
-	s.renderTemplate(w, "partials/booru_endpoints.html", map[string]any{
+	s.RenderTemplate(w, "partials/booru_endpoints.html", map[string]any{
 		"View": s.booruEndpoints(r),
 		"OOB":  true,
 	})
@@ -102,9 +124,9 @@ var errBooruEndpointExists = errors.New("the Danbooru compatible endpoint alread
 // The endpoint makes a token of its own, locked to read. Its secret is
 // never shown: only the key derived from its hash is used.
 func (s *Server) settingsBooruEndpointCreate(w http.ResponseWriter, r *http.Request) {
-	tok, _ := apitoken.New(booruTokenName, []string{config.ScopeRead})
+	tok, _ := apitoken.New(booruTokenName, []string{monwire.ScopeRead})
 	tok.Class = api.BooruClass
-	err := s.withConfig(func(c *config.Config) error {
+	err := s.WithConfig(func(c *config.Config) error {
 		if c.Auth.Tokens.ByClass(api.BooruClass) != nil {
 			return errBooruEndpointExists
 		}
@@ -114,23 +136,23 @@ func (s *Server) settingsBooruEndpointCreate(w http.ResponseWriter, r *http.Requ
 		return c.Auth.Tokens.Add(tok)
 	})
 	if err != nil {
-		writeInlineFlash(w, "err", "Could not create the endpoint: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not create the endpoint: "+err.Error())
 		return
 	}
 	logx.Infof("settings: Danbooru compatible endpoint created from %s", session.ClientIP(r))
-	writeInlineFlash(w, "ok", "Danbooru compatible endpoint created. Turn on the galleries to share.")
-	s.renderAuthTokensOOB(w, r)
+	shell.WriteInlineFlash(w, "ok", "Danbooru compatible endpoint created. Turn on the galleries to share.")
+	s.RenderAuthTokensOOB(w, r)
 }
 
 var errNoBooruEndpoint = errors.New("create the Danbooru compatible endpoint first")
 
 // An unticked box sends no on, which turns the gallery off.
 func (s *Server) settingsBooruGalleryPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name, on := r.FormValue("gallery"), r.FormValue("on") != ""
-	err := s.withConfig(func(c *config.Config) error {
+	err := s.WithConfig(func(c *config.Config) error {
 		if api.BooruToken(c.Auth) == nil {
 			return errNoBooruEndpoint
 		}
@@ -142,14 +164,14 @@ func (s *Server) settingsBooruGalleryPost(w http.ResponseWriter, r *http.Request
 		return nil
 	})
 	if err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
 	logx.Infof("settings: booru address of gallery %s turned %s from %s", name, map[bool]string{true: "on", false: "off"}[on], session.ClientIP(r))
 	if on {
-		writeInlineFlash(w, "ok", name+" answers at its Danbooru compatible address.")
+		shell.WriteInlineFlash(w, "ok", name+" answers at its Danbooru compatible address.")
 	} else {
-		writeInlineFlash(w, "ok", name+" no longer answers at its Danbooru compatible address.")
+		shell.WriteInlineFlash(w, "ok", name+" no longer answers at its Danbooru compatible address.")
 	}
 	s.renderBooruEndpointsOOB(w, r)
 }

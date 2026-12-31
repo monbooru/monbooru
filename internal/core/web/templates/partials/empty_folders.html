@@ -1,0 +1,30 @@
+{{define "partials/empty_folders.html"}}
+<div id="flash-empty-folders" hx-swap-oob="true" hx-on:htmx:load="this.scrollIntoView({block: 'nearest'})">
+<form class="empty-folders" hx-post="/settings/maintenance/empty-folders/remove"
+      hx-target="#action-flash" hx-swap="innerHTML"
+      hx-confirm="Remove the folders left checked?"
+      data-confirm-ok="Remove">
+  <div class="empty-folders-head">
+    <span><strong>{{len .Dirs}}</strong> empty folder{{plural (len .Dirs) "" "s"}} under the gallery root.</span>
+    <span class="empty-folders-tools">
+      <button type="button" class="btn-sm" data-empty-all="1">All</button>
+      <button type="button" class="btn-sm" data-empty-all="0">None</button>
+    </span>
+  </div>
+  <ul class="empty-folders-list">
+    {{range .Dirs}}
+    <li><label>
+      <input type="checkbox" name="folder" value="{{.Path}}" checked>
+      <span>{{.Path}}</span>
+      <span class="empty-folders-date">{{localDate .ModTime}}</span>
+    </label></li>
+    {{end}}
+  </ul>
+  {{if .Withheld}}<p class="field-hint">{{.Withheld}} more not listed - remove these and scan again.</p>{{end}}
+  <div class="empty-folders-foot">
+    <span id="empty-folders-count">{{len .Dirs}} of {{len .Dirs}} selected</span>
+    <button type="submit" class="btn-danger btn-sm">Remove</button>
+  </div>
+</form>
+</div>
+{{end}}

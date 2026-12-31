@@ -17,13 +17,15 @@ import (
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
-	"github.com/monbooru/monbooru/internal/db"
-	"github.com/monbooru/monbooru/internal/gallery"
-	"github.com/monbooru/monbooru/internal/jobs"
+	"github.com/monbooru/monbooru/internal/core/db"
+	"github.com/monbooru/monbooru/internal/core/files"
+	"github.com/monbooru/monbooru/internal/core/item"
+	"github.com/monbooru/monbooru/internal/core/jobs"
+	"github.com/monbooru/monbooru/internal/core/tags"
 	"github.com/monbooru/monbooru/internal/models"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
-	"github.com/monbooru/monbooru/internal/tags"
+	"github.com/monbooru/monbooru/internal/picture"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 // IsAvailable is whether a worker that holds an enabled tagger can take a
@@ -50,14 +52,16 @@ func reasonFrom(taggers []TaggerStatus) string {
 	return "no enabled tagger"
 }
 
-// Result is what a run left: the ids skipped, each worker's images (an image
-// counts for the worker that answered its first call, or for "a+b" when that
-// call was split between two), and, when a worker started for the job took
-// part, the time the operator pays.
+// Result is what a run left.
 type Result struct {
 	Skipped int
-	Tagged  map[string]int
-	Took    time.Duration
+	// By worker: an image counts for the one that answered its first call, or
+	// for "a+b" when that call was split between two.
+	Tagged map[string]int
+	// Set when a worker started for the job took part: that time is paid for.
+	Took time.Duration
+	// The run took rule sets monloader sent before it went away.
+	KeptSets bool
 }
 
 // Shares names each worker's images, most first, once more than one
@@ -101,18 +105,14 @@ func (r Result) Workers() string {
 // only, all of them sharing the images; nil leaves the choice to the pool. A
 // handle with no thumbnails path extracts pages under the system temp
 // directory.
-func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, only []string, mgr *jobs.Manager) (Result, error) {
+func RunOn(ctx context.Context, h files.Handle, cfg *config.Config, ids []int64, taggers []TaggerStatus, only []string, mgr *jobs.Manager) (Result, error) {
 	if len(taggers) == 0 {
 		return Result{}, fmt.Errorf("no tagger is enabled or available")
 	}
 	if only == nil {
-		all := taggers
-		if taggers = WithoutOnDemand(all); len(taggers) == 0 {
-			names := make([]string, len(all))
-			for i, t := range all {
-				names[i] = t.Name
-			}
-			return Result{}, fmt.Errorf("only a worker that starts on demand holds %s: name the worker for the job", strings.Join(names, ", "))
+		var err error
+		if taggers, err = WithoutOnDemand(taggers); err != nil {
+			return Result{}, err
 		}
 	}
 	pool := CurrentPool()
@@ -123,7 +123,7 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 		return Result{}, err
 	}
 	database := h.DB
-	mangaCacheDir := gallery.MangaCacheDir(h.ThumbnailsPath)
+	mangaCacheDir := picture.MangaCacheDir(h.ThumbnailsPath)
 
 	type catRow struct {
 		id   int64
@@ -151,7 +151,7 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 			SELECT t.name, t.category_id
 			FROM tags t
 			JOIN tag_categories tc ON tc.id = t.category_id
-			WHERE t.is_alias = 0
+			WHERE t.is_alias = 0 AND t.rejected = 0
 			  AND tc.name NOT IN ('general', 'meta')
 			  AND NOT EXISTS (
 			      SELECT 1 FROM tags g
@@ -248,8 +248,11 @@ func RunOn(ctx context.Context, h gallery.Handle, cfg *config.Config, ids []int6
 			skipped.Add(1)
 			return nil
 		}
-		framePaths, cleanup := framesForTagging(canonPath, fileType, mangaCacheDir, imageID)
+		framePaths, cleanup := framesForTagging(ctx, canonPath, fileType, mangaCacheDir, imageID)
 		defer cleanup()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if len(framePaths) == 0 {
 			logx.Warnf("tagger: skip image %d: no frames available (missing file, archive, or ffmpeg)", imageID)
 			skipped.Add(1)
@@ -328,7 +331,7 @@ feed:
 	close(queue)
 	wg.Wait()
 
-	res := Result{Skipped: int(skipped.Load()), Tagged: tagged}
+	res := Result{Skipped: int(skipped.Load()), Tagged: tagged, KeptSets: slices.ContainsFunc(plan, func(p plannedTagger) bool { return p.keptSets })}
 	if slices.ContainsFunc(only, pool.OnDemand) {
 		res.Took = time.Since(started)
 	}
@@ -530,25 +533,25 @@ func inferFrames(ctx context.Context, pool *Pool, only []string, priority string
 	return scores, inferred, by, nil
 }
 
-func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) ([]string, func()) {
+func framesForTagging(ctx context.Context, canonPath, fileType, mangaCacheDir string, imageID int64) ([]string, func()) {
 	switch {
-	case gallery.IsVideoType(fileType):
+	case picture.IsVideoType(fileType):
 		positions := []float64{0.10, 0.30, 0.50, 0.70, 0.90}
-		frames, _ := gallery.ExtractVideoFrames(canonPath, os.TempDir(), positions)
+		frames, _ := picture.ExtractVideoFrames(ctx, canonPath, os.TempDir(), positions)
 		cleanup := func() {
 			for _, p := range frames {
 				_ = os.Remove(p)
 			}
 		}
 		return frames, cleanup
-	case gallery.IsFFmpegStill(fileType):
-		frame, err := gallery.RenderStillFrame(canonPath, os.TempDir(), gallery.ViewMaxDim)
+	case picture.IsFFmpegStill(fileType):
+		frame, err := picture.RenderStillFrame(ctx, canonPath, os.TempDir(), picture.ViewMaxDim)
 		if err != nil {
 			return nil, func() {}
 		}
 		return []string{frame}, func() { _ = os.Remove(frame) }
 	case fileType == models.FileTypeCBZ:
-		archive, err := gallery.OpenManga(canonPath)
+		archive, err := picture.OpenManga(canonPath)
 		if err != nil {
 			logx.Warnf("tagger: open manga %q: %v", canonPath, err)
 			return nil, func() {}
@@ -567,14 +570,17 @@ func framesForTagging(canonPath, fileType, mangaCacheDir string, imageID int64) 
 			return nil, func() {}
 		}
 		paths := make([]string, 0, pageCount)
-		for i := 1; i <= pageCount; i++ {
-			path, err := gallery.EnsureMangaPageInCache(tempDir, canonPath, imageID, i)
+		for i := 1; i <= pageCount && ctx.Err() == nil; i++ {
+			path, err := picture.EnsureMangaPageInCache(tempDir, canonPath, imageID, i)
 			if err != nil {
 				logx.Warnf("tagger: extract page %d of %q: %v", i, canonPath, err)
 				continue
 			}
-			if gallery.IsFFmpegStill(models.ExtFileType(path)) {
-				frame, err := gallery.RenderStillFrame(path, tempDir, gallery.ViewMaxDim)
+			if picture.IsFFmpegStill(item.ExtFileType(path)) {
+				frame, err := picture.RenderStillFrame(ctx, path, tempDir, picture.ViewMaxDim)
+				if ctx.Err() != nil {
+					break
+				}
 				if err != nil {
 					logx.Warnf("tagger: render page %d of %q: %v", i, canonPath, err)
 					continue

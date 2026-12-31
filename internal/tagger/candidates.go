@@ -2,13 +2,15 @@ package tagger
 
 import (
 	"fmt"
+	"slices"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 type plannedTagger struct {
-	input worker.Input
-	cands []CandidateLabel
+	input    worker.Input
+	cands    []CandidateLabel
+	keptSets bool
 }
 
 func planTagger(dataPath string, t TaggerStatus, catIDs map[string]int64, generalCatID int64, inferredCats map[string]int64) (plannedTagger, error) {
@@ -19,8 +21,9 @@ func planTagger(dataPath string, t TaggerStatus, catIDs map[string]int64, genera
 	if h.model.Input.Size < 1 || len(h.labels.Labels) == 0 {
 		return plannedTagger{}, fmt.Errorf("tagger %q: its worker has not described it", t.Name)
 	}
-	cands := taggerCandidates(h.labels, LoadDispatch(h.labels.Mappings, dataPath, t.Name, catIDs), catIDs, generalCatID, inferredCats)
-	return plannedTagger{input: h.model.Input, cands: cands}, nil
+	sets := setMappings(t.Name)
+	cands := taggerCandidates(h.labels, loadDispatch(h.labels.Mappings, sets, dataPath, t.Name, catIDs), catIDs, generalCatID, inferredCats)
+	return plannedTagger{input: h.model.Input, cands: cands, keptSets: slices.ContainsFunc(sets, func(m SetMapping) bool { return m.Kept })}, nil
 }
 
 func taggerCandidates(l worker.Labels, dispatch *DispatchTable, catIDs map[string]int64, generalCatID int64, inferredCats map[string]int64) []CandidateLabel {

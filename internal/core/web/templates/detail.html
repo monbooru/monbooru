@@ -1,0 +1,580 @@
+{{define "detail.html"}}
+{{template "shell/layout_head" .}}
+<div id="sidebar-inner" class="detail-sidebar-inner">
+  {{template "partials/detail_sidebar.html" .}}
+</div>
+{{template "shell/layout_mid" .}}
+
+<div id="detail-page"{{if .RefURL}} data-ref="{{.RefURL}}"{{end}}>
+  <div id="gallery-header">
+    <form id="search-form" action="/" method="GET">
+      {{template "partials/search_input.html" .BackQuery}}
+      <span class="search-controls">
+        {{template "partials/sort_select.html" (dict "Sort" .BackSort "Order" .BackOrder "PluginSorts" .PluginSorts "SortSelectOOB" false)}}
+        <button type="submit">Search</button>
+      </span>
+    </form>
+  </div>
+
+  {{if and .Image.IsMissing .LeftOut}}
+  <div class="missing-banner">
+    <span>⚠ This file is still on disk, but the gallery leaves it out: {{.LeftOut}}.</span>
+  </div>
+  {{else if and .Image.IsMissing .OnDisk}}
+  <div class="missing-banner">
+    <span>⚠ This file is back on disk; the next sync restores it.</span>
+  </div>
+  {{else if .Image.IsMissing}}
+  <div class="missing-banner">
+    <span>⚠ This file is no longer present on disk.</span>
+    <button class="btn-danger btn-sm"
+            hx-delete="/images/{{.Image.ID}}"
+            hx-swap="none"
+            hx-confirm="Remove this missing image from the library?"
+            data-confirm-danger="Its tags, sources and notes go too."
+            data-confirm-ok="Remove">Remove from library</button>
+  </div>
+  {{else if .RewrittenBy}}
+  <div class="missing-banner">
+    <span>⚠ This file is now the same as <a href="/images/{{.RewrittenBy}}">image #{{.RewrittenBy}}</a>. Delete this one and the next sync gives the file to #{{.RewrittenBy}}; it stays on disk.</span>
+  </div>
+  {{end}}
+
+  <div id="detail-flash" data-action-flash role="status"></div>
+{{template "slot/item_notices" .}}
+
+  <div class="detail-topbar">
+    <div class="detail-nav-group">
+      {{if .RefURL}}
+      <a href="{{.RefURL}}" class="back-link">‹ Previous image</a>
+      {{else if or .BackQuery .BackSort}}
+      <a href="/?q={{urlQ .BackQuery}}&sort={{.BackSort}}&order={{.BackOrder}}{{if .BackPage}}&page={{.BackPage}}&at={{.Image.ID}}{{end}}{{if .BackSeed}}&seed={{.BackSeed}}{{end}}#img-{{.Image.ID}}" class="back-link">‹ Search</a>
+      {{else}}
+      <a href="/#img-{{.Image.ID}}" class="back-link">‹ Search</a>
+      {{end}}
+      {{if .Filename}}
+      <span class="detail-nav-sep">/</span>
+      <span class="detail-filename mono-small" title="{{.Filename}}">{{.Filename}}</span>
+      {{end}}
+    </div>
+    <div class="detail-topbar-right">
+      <div class="detail-meta-nav">
+        {{if .PrevID}}
+        <a href="/images/{{deref64 .PrevID}}?back_q={{urlQ .BackQuery}}&back_sort={{.BackSort}}&back_order={{.BackOrder}}{{if .PrevBackPage}}&back_page={{.PrevBackPage}}{{end}}{{if .PrevBackIdx}}&back_idx={{.PrevBackIdx}}{{end}}{{if .BackSeed}}&back_seed={{.BackSeed}}{{end}}"
+           class="nav-arrow" title="Previous image (←)">← Prev</a>
+        {{else}}
+        <span class="nav-arrow nav-arrow-placeholder" aria-hidden="true">← Prev</span>
+        {{end}}
+        {{if .NextID}}
+        <a href="/images/{{deref64 .NextID}}?back_q={{urlQ .BackQuery}}&back_sort={{.BackSort}}&back_order={{.BackOrder}}{{if .NextBackPage}}&back_page={{.NextBackPage}}{{end}}{{if .NextBackIdx}}&back_idx={{.NextBackIdx}}{{end}}{{if .BackSeed}}&back_seed={{.BackSeed}}{{end}}"
+           class="nav-arrow" title="Next image (→)">Next →</a>
+        {{else}}
+        <span class="nav-arrow nav-arrow-placeholder" aria-hidden="true">Next →</span>
+        {{end}}
+      </div>
+      <div class="detail-actions">
+        <form hx-post="/images/{{.Image.ID}}/inbox"
+              hx-target="#inbox-btn" hx-swap="outerHTML"
+              style="display:inline">
+          <button type="submit" id="inbox-btn" class="btn-inbox{{if .Image.IsInbox}} active{{end}}"
+                  title="{{if .Image.IsInbox}}Archive (i){{else}}Send to inbox (i){{end}}">
+            {{if .Image.IsInbox}}Archive{{else}}Back to inbox{{end}}
+          </button>
+        </form>
+        <form hx-post="/images/{{.Image.ID}}/favorite"
+              hx-target="#fav-btn" hx-swap="outerHTML"
+              style="display:flex">
+          {{template "fav_btn" dict "On" .Image.IsFavorited "Burst" false}}
+        </form>
+        {{$playable := and .OpensInTab (not .Image.IsMissing)}}
+{{template "slot/item_actions" .}}
+        {{if $playable}}<a href="/images/{{.Image.ID}}/file" id="detail-open" target="_blank" rel="noopener" class="btn-sm" title="Open in a new tab (o)">{{template "icon-open"}}</a>{{end}}
+        <a href="/images/{{.Image.ID}}/file" download class="btn-sm" title="Download image">{{template "icon-download"}}</a>
+      </div>
+    </div>
+  </div>
+
+{{template "slot/item_dialogs" .}}
+
+  {{template "partials/external_edit_dialog_head.html" dict "Stem" "collection" "Action" "collections/set" "ImageID" .Image.ID}}
+      <input type="hidden" id="collection-prev" name="prev" value="">
+      <p class="dlg-title"><span id="collection-dialog-title">Add to a collection</span>{{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <label for="collection-name-input">Collection name</label>
+        {{template "suggest_input" dict "Name" "collection" "InputID" "collection-name-input" "Endpoint" "/internal/collection/suggest" "SuggestID" "collection-suggest"}}
+      </div>
+      <div class="field">
+        <label for="collection-order-input">Order in the collection (optional)</label>
+        <input id="collection-order-input" type="number" name="collection_order" min="1">
+      </div>
+  {{template "partials/external_edit_dialog_tail.html" dict "Stem" "collection"}}
+
+{{template "slot/item_dialogs_more" .}}
+
+  {{template "partials/external_edit_dialog_head.html" dict "Stem" "note" "Action" "note" "ImageID" .Image.ID}}
+      <p class="dlg-title">Personal note{{template "webui/dialog_x"}}</p>
+      <div class="field">
+        <label for="note-body">Note</label>
+        <textarea id="note-body" name="note" rows="6" maxlength="10000"></textarea>
+        {{template "partials/markup_bar.html" (dict "Target" "note-body" "PreviewURL" (printf "/images/%d/markup/preview" .Image.ID))}}
+      </div>
+  {{template "partials/external_edit_dialog_tail.html" dict "Stem" "note"}}
+
+  <script>
+  document.addEventListener('click', function(e) {
+{{template "slot/item_dialog_routes" .}}
+    var en = e.target.closest('.btn-edit-note');
+    if (en) {
+      document.getElementById('note-body').value = en.dataset.note || '';
+      clearSlots('note-error');
+      document.getElementById('note-dialog').showModal();
+      return;
+    }
+{{template "slot/item_dialog_routes_sources" .}}
+    if (e.target.closest('.btn-add-collection')) { openCollectionDialog('', ''); return; }
+    var ec = e.target.closest('.btn-edit-collection');
+    if (ec) { openCollectionDialog(ec.dataset.name, ec.dataset.order); return; }
+{{template "slot/item_dialog_routes_end" .}}
+  });
+  </script>
+
+{{template "slot/item_dialogs_autotag" .}}
+
+  <dialog id="relation-edit-dialog">
+    <form hx-post="/relations/add"
+          hx-target="#relation-edit-error"
+          hx-on::after-request="onRelationEditResponse(event)">
+      <input type="hidden" name="direction" id="relation-edit-direction" value="ab">
+      <p class="dlg-title">Add a relation{{template "webui/dialog_x"}}</p>
+      <div class="relation-edit-grid" id="relation-edit-grid">
+        <div class="relation-edit-side" data-side="self">
+          <h4>This image</h4>
+          <div class="relation-edit-thumb-slot">
+            <img class="relation-edit-thumb" id="relation-edit-thumb-self"
+                 src="/thumbnails/{{.ActiveGallery}}/{{.Image.ID}}.jpg"
+                 alt="image {{.Image.ID}}" loading="lazy">
+          </div>
+          <input type="number" name="a" id="relation-parent-id" value="{{.Image.ID}}" readonly required>
+        </div>
+        <div class="relation-edit-swap">
+          <button type="button" class="btn-link-accent" id="relation-edit-swap-btn"
+                  title="Swap which side is left" aria-label="Swap which side is left">⇄</button>
+        </div>
+        <div class="relation-edit-side" data-side="other">
+          <h4>Other image</h4>
+          <div class="relation-edit-thumb-slot">
+            <img class="relation-edit-thumb" id="relation-edit-thumb-other"
+                 alt="" loading="lazy" hidden>
+          </div>
+          <input type="text" name="b" id="relation-other-id" inputmode="numeric"
+                 pattern="[0-9]+" required
+                 placeholder="image id">
+        </div>
+      </div>
+      <p class="field-hint">Its ID is the first row of its Metadata panel.</p>
+      <div class="field">
+        <label>Relation type</label>
+        <label><input type="radio" name="type" value="duplicate" checked> Same image (Duplicate)</label>
+        <label><input type="radio" name="type" value="alternate"> Variant (Alternate)</label>
+        <label><input type="radio" name="type" value="version"> Newer revision (Version)</label>
+        <label><input type="radio" name="type" value="derivative"> Based on (Derivative)</label>
+      </div>
+      <p class="relation-edit-summary field-hint" id="relation-edit-summary"
+         data-self-id="{{.Image.ID}}">Pick the other image and a relation type.</p>
+      <div id="relation-edit-error"></div>
+      <div class="dialog-actions">
+        <button type="submit" name="force" value="true" id="relation-edit-overwrite-btn"
+                class="btn-danger" hidden>Overwrite existing relation</button>
+        <button type="submit">Add relation</button>
+        <button type="button" onclick="document.getElementById('relation-edit-dialog').close()">Cancel</button>
+      </div>
+    </form>
+    <script>
+    function onRelationEditResponse(event) {
+      var src = document.getElementById('relation-edit-error');
+      var overwrite = document.getElementById('relation-edit-overwrite-btn');
+      // Added and refused both come back 200, so the slot's body tells them
+      // apart; a failed request swaps nothing and must not read the stale slot.
+      var answered = event.detail.successful &&
+        src.querySelector('.flash-ok, .flash-err');
+      if (!answered) {
+        overwrite.hidden = true;
+        setFlashText(src, 'err', 'The relation was not saved.');
+        return;
+      }
+      var success = src.querySelector('.flash-ok');
+      if (!success) {
+        // Keyed on the server's conflict wording: rewording those errors
+        // hides the button.
+        var err = src.querySelector('.flash-err');
+        var msg = err ? (err.textContent || '') : '';
+        if (/already has a different relation/i.test(msg)) {
+          overwrite.textContent = 'Overwrite existing relation';
+          overwrite.hidden = false;
+        } else if (/already has a version edge/i.test(msg)) {
+          overwrite.textContent = 'Replace existing version edge';
+          overwrite.hidden = false;
+        } else {
+          overwrite.hidden = true;
+        }
+        return;
+      }
+      overwrite.hidden = true;
+      overwrite.textContent = 'Overwrite existing relation';
+      src.innerHTML = '';
+      document.getElementById('relation-edit-dialog').close();
+      window.htmx.trigger(document.getElementById('related-entries-panel'), 'relations-changed');
+    }
+    (function() {
+      var dlg = document.getElementById('relation-edit-dialog');
+      var grid = document.getElementById('relation-edit-grid');
+      var parentInput = document.getElementById('relation-parent-id');
+      var otherInput = document.getElementById('relation-other-id');
+      var dirInput = document.getElementById('relation-edit-direction');
+      var summary = document.getElementById('relation-edit-summary');
+      var swap = document.getElementById('relation-edit-swap-btn');
+      var otherThumb = document.getElementById('relation-edit-thumb-other');
+      var gallery = {{.ActiveGallery}};
+      var selfID = summary.dataset.selfId;
+
+      function sideLabel(input) {
+        var v = (input.value || '').trim();
+        if (v === '') return '(other image)';
+        if (v === selfID) return 'this image';
+        return '#' + v;
+      }
+      function selectedType() {
+        var r = dlg.querySelector('input[name="type"]:checked');
+        return r ? r.value : 'duplicate';
+      }
+      function refreshSummary() {
+        // The swap flips which side reads as left, not the inputs, so the
+        // verbs read the way the pair will commit.
+        var left = sideLabel(parentInput);
+        var right = sideLabel(otherInput);
+        if (dirInput.value === 'ba') {
+          var tmp = left; left = right; right = tmp;
+        }
+        var t = selectedType();
+        var s;
+        switch (t) {
+          case 'alternate':
+            s = left + ' and ' + right + ' are variants.';
+            break;
+          case 'version':
+            s = right + ' is a newer revision of ' + left + '.';
+            break;
+          case 'derivative':
+            s = right + ' is based on ' + left + '.';
+            break;
+          default:
+            // On a fresh group the left side becomes the original.
+            s = right + ' is the same image as ' + left + ' (' + left + ' is the original).';
+        }
+        summary.textContent = s;
+      }
+      swap.addEventListener('click', function() {
+        dirInput.value = (dirInput.value === 'ba') ? 'ab' : 'ba';
+        grid.classList.toggle('relation-edit-grid-swapped', dirInput.value === 'ba');
+        refreshSummary();
+      });
+      function normaliseInput() {
+        var raw = (otherInput.value || '').trim();
+        var m = raw.match(/\/images\/(\d+)(?:[\/?#]|$)/);
+        if (m && m[1] && m[1] !== raw) {
+          otherInput.value = m[1];
+        }
+      }
+      function refreshOtherThumb() {
+        var raw = (otherInput.value || '').trim();
+        if (!/^\d+$/.test(raw) || raw === '0') {
+          otherThumb.hidden = true;
+          otherThumb.removeAttribute('src');
+          otherThumb.alt = '';
+          return;
+        }
+        otherThumb.alt = 'image ' + raw;
+        otherThumb.hidden = false;
+        otherThumb.src = '/thumbnails/' + encodeURIComponent(gallery) + '/' + raw + '.jpg';
+      }
+      otherInput.addEventListener('input', function() {
+        normaliseInput();
+        refreshOtherThumb();
+        refreshSummary();
+      });
+      otherThumb.addEventListener('error', function() {
+        otherThumb.hidden = true;
+      });
+      dlg.querySelectorAll('input[name="type"]').forEach(function(r) {
+        r.addEventListener('change', refreshSummary);
+      });
+      // Wrapped so the summary follows the values an opener resets just
+      // before showModal.
+      var open = dlg.showModal.bind(dlg);
+      dlg.showModal = function() {
+        dirInput.value = 'ab';
+        grid.classList.remove('relation-edit-grid-swapped');
+        open();
+        refreshOtherThumb();
+        refreshSummary();
+      };
+      document.addEventListener('click', function(e) {
+        var btn = e.target.closest('[data-relations-add]');
+        if (!btn) return;
+        e.preventDefault();
+        parentInput.value = btn.getAttribute('data-relations-add');
+        parentInput.readOnly = true;
+        otherInput.value = '';
+        otherInput.readOnly = false;
+        dlg.querySelector('input[name="type"][value="duplicate"]').checked = true;
+        clearSlots('relation-edit-error');
+        var overwrite = document.getElementById('relation-edit-overwrite-btn');
+        overwrite.hidden = true;
+        overwrite.textContent = 'Overwrite existing relation';
+        dlg.showModal();
+        otherInput.focus();
+      });
+    })();
+    </script>
+  </dialog>
+
+  <div class="detail-body">
+    <div class="detail-main">
+      <div class="detail-media">
+{{template "slot/item_media" .}}
+      </div>
+
+{{template "slot/item_media_actions" .}}
+
+      <section class="detail-commentary">
+        <div class="commentary-block detail-note">
+          <div class="commentary-head">
+            <span class="commentary-label">Personal note</span>
+            {{if .Image.Note}}
+            <button type="button" class="btn-link-accent btn-edit-note" data-note="{{.Image.Note}}" title="Edit note">[edit]</button>
+            {{else}}
+            <button type="button" class="btn-link-accent btn-edit-note" data-note="" title="Add note">[+ add note]</button>
+            {{end}}
+          </div>
+          {{if .Image.Note}}<div class="commentary-body">{{.NoteHTML}}</div>{{end}}
+        </div>
+{{template "slot/item_notes" .}}
+      </section>
+
+      <div class="tag-editor-section">
+        {{template "partials/tag_list.html" (dict "ImageID" .Image.ID)}}
+        <form id="add-tag-form" class="add-tag-form"
+              hx-post="/images/{{.Image.ID}}/tags"
+              hx-target="#image-tags"
+              hx-swap="outerHTML">
+          <div class="add-tag-input-wrap">
+            {{template "webui/tags_input" tagsInput "Name" "tag" "InputID" "tag-input" "SuggestID" "tag-suggest-dropdown" "Placeholder" "Add tags..." "ValsKey" "tag"}}
+          </div>
+          <button type="submit">Add</button>
+{{template "slot/tag_editor_buttons" .}}
+        </form>
+        <h4 class="tag-list-added-title" hidden>Just added</h4>
+        <ul class="tag-list tag-list-added"></ul>
+{{template "slot/item_main_extra" .}}
+      </div>
+
+{{template "slot/item_main_panels" .}}
+
+      {{with .PluginSlot.WithoutBox}}<div class="plugin-line">{{template "plugin_inline" dict "Plugins" . "Scope" (printf "ids=%d" $.Image.ID)}}</div>{{end}}
+      {{if .PluginSlot.OpensPages}}{{template "plugin_page_dialog"}}{{end}}
+
+      {{template "partials/detail_danger_zone.html" (dict "ImageID" .Image.ID "ImageTags" .ImageTags "HasUserTags" .HasUserTags "HasStaleTags" .HasStaleTags "AutoSources" .AutoSources "ImageSources" .ImageSources "CanTransfer" (gt (len .Galleries) 1) "BackKVQS" .BackKVQS "Ref" .Ref "CurrentFolder" .Image.FolderPath "PlaceFolder" .PlaceFolder "Filename" .Filename "ExtraPaths" .ExtraPaths "RewrittenBy" .RewrittenBy)}}
+      {{if gt (len .Galleries) 1}}
+      <dialog id="transfer-image-dialog">
+        <p class="dlg-title">Transfer this image to another gallery{{template "webui/dialog_x"}}</p>
+        <p class="field-hint" style="color:var(--error)">Relations and collections are not carried over.</p>
+        <form id="transfer-image-form"
+              hx-post="/images/{{.Image.ID}}/transfer"
+              hx-target="#transfer-image-error">
+          <div class="field">
+            <label>Target gallery</label>
+            <select name="target" class="upload-wide-input">
+              {{range .Galleries}}{{if ne .Name $.ActiveGallery}}<option value="{{.Name}}">{{.Name}}</option>{{end}}{{end}}
+            </select>
+          </div>
+          <div class="field">
+            <label><input type="checkbox" name="remove_after" id="transfer-image-remove" value="1"> Remove from this gallery after transfer</label>
+          </div>
+          <div id="transfer-image-error"></div>
+          {{template "webui/dialog_actions" dict "ID" "transfer-image-dialog" "Submit" "Transfer"}}
+        </form>
+      </dialog>
+      {{end}}
+      <script>
+      function openTransferImageDialog() {
+        var dlg = document.getElementById('transfer-image-dialog');
+        if (!dlg) return;
+        document.getElementById('transfer-image-remove').checked = false;
+        clearSlots('transfer-image-error');
+        dlg.showModal();
+      }
+      function openRemoveTagsDialog() {
+        var dlg = document.getElementById('remove-tags-dialog');
+        // Reset on every open so a destructive All tags pick never
+        // carries over.
+        var pref = dlg.querySelector('input[name="mode"][value="user"]')
+                || dlg.querySelector('input[name="mode"]');
+        if (pref) pref.checked = true;
+        dlg.showModal();
+      }
+      function confirmRemoveTags() {
+        var dlg = document.getElementById('remove-tags-dialog');
+        var id = dlg.dataset.imageId;
+        var checked = dlg.querySelector('input[name="mode"]:checked');
+        var mode = checked ? checked.value : 'all';
+        var url;
+        switch (mode) {
+          case 'user':   url = '/images/' + id + '/user-tags'; break;
+          case 'stale':  url = '/images/' + id + '/stale-tags'; break;
+          case 'source': url = '/images/' + id + '/source-tags?sources=' + encodeURIComponent(document.getElementById('remove-tags-source').value); break;
+{{template "slot/label_sources_detail_route" .}}
+          default:       url = '/images/' + id + '/tags';
+        }
+        htmx.ajax('DELETE', url, {target: '#image-tags', swap: 'outerHTML'});
+        dlg.close();
+      }
+      function openPlaceImageDialog() {
+        var dlg = document.getElementById('place-image-dialog');
+        var folder = document.getElementById('place-image-folder-input');
+        var name = document.getElementById('place-image-name');
+        folder.value = dlg.dataset.currentFolder || '';
+        name.value = (dlg.dataset.filename || '').replace(/\.[^.]+$/, '');
+        clearSlots('place-image-folder-suggest', 'place-image-error', 'place-image-preview');
+        dlg.showModal();
+        name.focus();
+        name.select();
+      }
+{{template "slot/item_dialog_scripts" .}}
+      function openCollectionDialog(name, order) {
+        var dlg = document.getElementById('collection-dialog');
+        document.getElementById('collection-prev').value = name || '';
+        document.getElementById('collection-name-input').value = name || '';
+        document.getElementById('collection-order-input').value = order || '';
+        document.getElementById('collection-dialog-title').textContent = name ? 'Edit collection ' + name : 'Add to a collection';
+        clearSlots('collection-suggest', 'collection-error');
+        dlg.showModal();
+        var input = document.getElementById('collection-name-input');
+        input.focus();
+        input.select();
+      }
+{{template "slot/item_dialog_scripts_end" .}}
+      </script>
+    </div>
+
+    <div class="detail-meta-col">
+    <details class="detail-meta-panel" open>
+      <summary>Metadata</summary>
+      <div class="detail-meta-content">
+
+        <table class="meta-table">
+          <tbody>
+            <tr><th>Image ID</th><td>
+              <button type="button" class="mono-small sha-copyable"
+                      data-copy="{{.Image.ID}}" title="Click to copy">{{.Image.ID}}</button>
+              <span class="copy-flash" hidden>copied</span>
+            </td></tr>
+            <tr><th>Path</th><td>
+              <button type="button" class="mono-small sha-truncated sha-copyable"
+                      data-copy="{{.Image.CanonicalPath}}" title="{{.Image.CanonicalPath}} (click to copy)">{{.Image.CanonicalPath}}</button>
+              <span class="copy-flash" hidden>copied</span>
+            </td></tr>
+            <tr><th>Type</th><td>{{.Image.FileType}}
+              {{if .MisnamedExt}}
+                <span class="field-hint" title="The contents are {{.Image.FileType}}; the file is named {{.MisnamedExt}}">(named {{.MisnamedExt}})</span>
+              {{end}}
+{{template "slot/item_meta_type" .}}
+            </td></tr>
+{{template "slot/item_meta_rows" .}}
+            <tr><th>File size</th><td>{{humanBytes .Image.FileSize}}</td></tr>
+            <tr><th>SHA-256</th><td>
+              <button type="button" class="mono-small sha-truncated sha-copyable"
+                      data-copy="{{.Image.SHA256}}" title="{{.Image.SHA256}} (click to copy)">{{elideHash .Image.SHA256}}</button>
+              <span class="copy-flash" hidden>copied</span>
+            </td></tr>
+            <tr><th>MD5</th><td>
+              {{if .Image.MD5}}
+                {{template "partials/md5_cell.html" (dict "MD5" .Image.MD5)}}
+              {{else}}
+                <span hx-get="/internal/images/{{.Image.ID}}/md5" hx-trigger="load" hx-swap="outerHTML">
+                  <span class="field-hint">computing...</span>
+                </span>
+              {{end}}
+            </td></tr>
+{{template "slot/item_meta_hashes" .}}
+            <tr><th>Ingested</th><td>{{localTime .Image.IngestedAt}}</td></tr>
+{{template "slot/item_meta_rows_end" .}}
+            {{if and .Image.IsMissing .LeftOut}}
+            <tr><th>Status</th><td class="text-warning">⚠ Left out: {{.LeftOut}}</td></tr>
+            {{else if and .Image.IsMissing .OnDisk}}
+            <tr><th>Status</th><td class="text-warning">⚠ Back on disk, restored by the next sync</td></tr>
+            {{else if .Image.IsMissing}}
+            <tr><th>Status</th><td class="text-warning">⚠ File missing from disk</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+
+        <hr class="meta-editable-separator">
+        <table class="meta-table meta-editable">
+          <tbody>
+{{template "slot/item_edit_rows" .}}
+            <tr><th>Collections</th><td>
+              {{if .Collections}}
+              <ul>
+                {{range .Collections}}
+                <li class="collection-item">
+                  <a href="/?q={{urlQ (printf "collection:\"%s\"" (qval .Name))}}" class="meta-source-value" title="Search this collection">{{.Name}}</a>{{if .Order}} <span>#{{deref .Order}}</span>{{end}}
+                  <button type="button" class="btn-link-accent btn-edit-collection" data-name="{{.Name}}" data-order="{{if .Order}}{{deref .Order}}{{end}}" title="Edit">[edit]</button>
+                  {{template "partials/source_remove_form.html" dict "ImageID" $.Image.ID "CSRFToken" $.CSRFToken "Fields" (dict "collection" .Name) "Action" "collections/remove" "Confirm" (printf "Remove this image from %s?" .Name) "Title" "Remove from collection"}}
+                </li>
+                {{end}}
+              </ul>
+              {{else}}<span class="field-hint">(none)</span>{{end}}
+              <button type="button" class="btn-link-accent btn-add-collection" title="Add to a collection">[+ add]</button>
+            </td></tr>
+          </tbody>
+        </table>
+
+{{template "slot/item_panels" .}}
+
+      </div>
+    </details>
+
+    {{template "plugin_panels" dict "Plugins" .PluginSlot "Slot" "detail-panel" "Scope" (printf "ids=%d" .Image.ID)}}
+{{template "slot/item_panels_sources" .}}
+
+    <div id="related-entries-panel"
+         hx-get="/internal/images/{{.Image.ID}}/related-entries{{.BackQS}}"
+         hx-trigger="load, relations-changed"></div>
+    <div hx-get="/images/{{.Image.ID}}/related{{.BackQS}}" hx-trigger="load" hx-swap="outerHTML"></div>
+    <script>
+    function fitMiniGrid(grid) {
+      var tiles = Array.prototype.slice.call(grid.children);
+      tiles.forEach(function(t) { t.hidden = false; });
+      var cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+      var keep = tiles.length <= cols ? tiles.length : cols * Math.floor(tiles.length / cols);
+      var cur = tiles.findIndex(function(t) { return t.classList.contains('relations-tree-current'); });
+      var order = tiles.map(function(t, i) { return i; });
+      if (cur >= 0) order.sort(function(a, b) { return Math.abs(a - cur) - Math.abs(b - cur) || a - b; });
+      order.slice(keep).forEach(function(i) { tiles[i].hidden = true; });
+    }
+    var miniGridFit = new ResizeObserver(function(entries) {
+      entries.forEach(function(e) { fitMiniGrid(e.target); });
+    });
+    document.body.addEventListener('htmx:afterSettle', function() {
+      document.querySelectorAll('.related-mini-grid').forEach(function(g) { miniGridFit.observe(g); });
+    });
+    </script>
+    </div>
+  </div>
+</div>
+
+{{template "slot/item_dialogs_viewer" .}}
+
+{{template "shell/layout_end" .}}
+{{end}}
+

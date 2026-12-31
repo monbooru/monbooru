@@ -1,0 +1,95 @@
+{{define "relations.html"}}
+{{template "shell/layout_head_bare" .}}
+
+<div id="relations-page">
+  <h2>Relations</h2>
+  <div id="flash-relations" data-action-flash role="status"></div>
+
+  <div class="relations-hub-cols">
+    <section id="find" class="settings-section">
+      <h3>Find relations</h3>
+      <p class="field-hint">Go through images that look alike and say how they relate.</p>
+      {{- $emptyQueue := and (eq .Counts.QueueOpen 0) (eq .Counts.QueueSkipped 0) -}}
+      <div class="relations-header-row">
+        <form hx-post="/relations/find-pairs" hx-target="#flash-relations" hx-swap="innerHTML"
+              hx-on::after-request="if(event.detail.successful){refreshJobStatus()}"
+              style="display:inline">
+          <button type="submit" class="btn-sm{{if $emptyQueue}} btn-success{{end}}" title="Look for pairs not in the list yet">Find new pairs</button>
+        </form>
+        {{if $emptyQueue}}
+        <button type="button" class="btn-sm" disabled title="Empty queue - find pairs first">Start a session</button>
+        {{else}}
+        <a class="btn-sm btn-success" href="/relations/session">Start a session</a>
+        {{end}}
+        <form hx-post="/relations/reset-skipped" hx-target="#flash-relations" hx-swap="innerHTML"
+              hx-on::after-request="if(event.detail.successful){setTimeout(function(){window.location.reload()},1500)}"
+              hx-confirm="Move every skipped pair back to the unresolved queue?" data-confirm-note=""
+              data-confirm-ok="Reset"
+              style="display:inline">
+          <button type="submit" class="btn-sm"{{if eq .Counts.QueueSkipped 0}} disabled title="No skipped pairs to reset"{{else}} title="Put skipped pairs back in the list"{{end}}>Reset skipped{{if gt .Counts.QueueSkipped 0}} ({{.Counts.QueueSkipped}}){{end}}</button>
+        </form>
+        <form hx-post="/relations/find-pairs" hx-target="#flash-relations" hx-swap="innerHTML"
+              hx-on::after-request="if(event.detail.successful){refreshJobStatus()}"
+              hx-confirm="Wipe the existing pair queue and rescan from scratch?"
+              data-confirm-danger="Skipped pairs and any queue work in progress are dropped."
+              data-confirm-ok="Rebuild"
+              style="display:inline">
+          <input type="hidden" name="replace" value="true">
+          <input type="hidden" name="confirm" value="REBUILD">
+          <button type="submit" class="btn-danger btn-sm"{{if $emptyQueue}} disabled title="Empty queue - nothing to rebuild"{{else}} title="Start the list over, skipped pairs included"{{end}}>Rebuild queue</button>
+        </form>
+      </div>
+      <p class="field-hint">
+        <strong>{{.Counts.QueueOpen}}</strong> {{plural .Counts.QueueOpen "pair" "pairs"}} to review · <strong>{{.Counts.QueueSkipped}}</strong> skipped
+        {{template "slot/relations_counts" .}}
+      </p>
+      {{if .Counts.QueueBySource}}
+      <p class="field-hint">
+        Found by:
+        {{range $i, $s := .Counts.QueueBySource}}{{if $i}} ·{{end}} <strong>{{$s.Count}}</strong> {{$s.Label}}{{end}}
+      </p>
+      {{end}}
+      {{if and (eq .Counts.QueueOpen 0) (eq .Counts.QueueSkipped 0)}}
+      <p class="field-hint">The queue is empty.</p>
+      {{end}}
+    </section>
+
+    <section id="browse" class="settings-section">
+      <h3>Browse relations</h3>
+      <p class="field-hint">
+        <strong>{{.Counts.DupGroups}}</strong> same-image {{plural .Counts.DupGroups "group" "groups"}} ·
+        <strong>{{.Counts.AltGroups}}</strong> variant {{plural .Counts.AltGroups "group" "groups"}} ·
+        <strong>{{.Counts.VersionChains}}</strong> revision {{plural .Counts.VersionChains "chain" "chains"}} ·
+        <strong>{{.Counts.DerivativeTrees}}</strong> based-on {{plural .Counts.DerivativeTrees "tree" "trees"}}
+      </p>
+      <div class="relations-header-row">
+        <a class="btn-sm" href="/relations/browse">Browse relations</a>
+      </div>
+    </section>
+  </div>
+
+  <section id="duplicates" class="settings-section">
+    <h3>Duplicates</h3>
+    <div class="settings-cols">
+      <div class="settings-sub">
+        <h4>Duplicate files</h4>
+        <p class="field-hint">The same file saved at more than one path on disk.</p>
+        <div class="relations-header-row">
+          <a class="btn-sm" href="/relations/duplicates/sha256">Review duplicate files</a>
+          {{template "bulk_delete_dup_files" "#flash-relations"}}
+        </div>
+      </div>
+      <div class="settings-sub">
+        <h4>Duplicate images</h4>
+        <p class="field-hint">Images you marked as duplicates of each other. <strong>{{.Counts.DupGroups}}</strong> {{plural .Counts.DupGroups "group" "groups"}}.</p>
+        <div class="relations-header-row">
+          <a class="btn-sm" href="/relations/duplicates/marked">Review duplicate images</a>
+          {{template "bulk_delete_dup_images" "#flash-relations"}}
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+{{template "shell/layout_end" .}}
+{{end}}

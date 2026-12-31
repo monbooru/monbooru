@@ -9,9 +9,9 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/monbooru/monbooru/internal/shared/fsx"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/moncore/fsx"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/monwire/worker"
 )
 
 func MergedDispatchRules(dataPath, taggerName string) []worker.Mapping {
@@ -25,7 +25,7 @@ func MergedDispatchRules(dataPath, taggerName string) []worker.Mapping {
 }
 
 func MarshalDispatchDoc(rules []worker.Mapping) ([]byte, error) {
-	return json.MarshalIndent(dispatchDoc{Version: dispatchSchemaVersion, Rules: rules}, "", "  ")
+	return json.MarshalIndent(worker.DispatchFile{Version: worker.DispatchVersion, Rules: rules}, "", "  ")
 }
 
 // Atomic writes alone would still lose one of two edits made from the
@@ -49,12 +49,16 @@ func UpdateDispatchOverlay(dataPath, taggerName string, mutate func(map[string]w
 	return SaveDispatchOverlay(dataPath, taggerName, slices.Collect(maps.Values(overlay)))
 }
 
-// The overlay stays a pure delta against stock, and an empty one is
-// deleted: the file existing is what "differs from stock" means.
+// The overlay holds only what differs from what applies without it, and an
+// empty one is deleted: the file existing is what "differs from stock" means.
+// A rule equal to stock stays while a set's rule would replace that stock.
 func SaveDispatchOverlay(dataPath, taggerName string, rules []worker.Mapping) error {
 	embedded := map[string]worker.Mapping{}
 	for _, e := range DefaultDispatchRules(taggerName) {
 		embedded[e.Source] = e
+	}
+	for _, m := range setLayer(setMappings(taggerName)) {
+		delete(embedded, m.Source)
 	}
 	kept := make([]worker.Mapping, 0, len(rules))
 	for _, r := range rules {
@@ -72,7 +76,7 @@ func SaveDispatchOverlay(dataPath, taggerName string, rules []worker.Mapping) er
 		}
 		return nil
 	}
-	data, err := json.MarshalIndent(dispatchDoc{Version: dispatchSchemaVersion, Rules: kept}, "", "  ")
+	data, err := MarshalDispatchDoc(kept)
 	if err != nil {
 		return err
 	}
@@ -124,7 +128,7 @@ func MoveDispatchOverlays(modelPath, dataPath string) {
 			logx.Warnf("tagger: copy %s to %s: %v", src, dst, err)
 			return
 		}
-		logx.Infof("tagger: mappings of %s copied to %s", name, dst)
+		logx.Infof("tagger: rules of %s copied to %s", name, dst)
 	}
 	if !seen {
 		return

@@ -5,7 +5,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/monbooru/monbooru/internal/shared/worker"
+	"github.com/monbooru/monwire/worker"
 )
 
 // Tuned for the WD14, JoyTag and Camie distributions: attribution

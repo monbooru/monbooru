@@ -1,0 +1,101 @@
+package search
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/monbooru/monbooru/internal/core/item"
+)
+
+const dataFilterKey = "data"
+
+// dataCondition reads PLUGIN.KEY, alone or followed by a colon and what the
+// value must be, a text once it is quoted.
+func dataCondition(val string) (plugin, key, cond string, quoted, ok bool) {
+	ref, cond, has := strings.Cut(val, ":")
+	plugin, key, ok = item.ParseDataRef(ref)
+	if has && strings.TrimSpace(cond) == "" {
+		ok = false
+	}
+	if len(cond) >= 2 && cond[0] == '"' && cond[len(cond)-1] == '"' {
+		cond, quoted = unescapeQuoted(cond[1:len(cond)-1]), true
+	}
+	return plugin, key, cond, quoted, ok
+}
+
+// A number compares as size: does; bare or after = it also finds the same
+// characters kept as a text. Anything else is the whole text, case aside. A
+// value without a dot is a tag of a category a library already named data.
+func (b *WhereBuilder) buildDataFilter(e FilterExpr) string {
+	plugin, key, cond, quoted, ok := dataCondition(e.Val)
+	if !ok {
+		if !strings.Contains(e.Val, ".") {
+			return b.buildDefaultFilter(e)
+		}
+		return "1=0"
+	}
+	holds := func(cond string, args ...any) string {
+		return b.ImageIDIn("image_plugin_data", "plugin = ? AND key = ?"+cond, false, append([]any{plugin, key}, args...)...)
+	}
+	isText := func(text string) string { return holds(" AND num IS NULL AND text = ?", text) }
+	if quoted {
+		return isText(cond)
+	}
+	if cond == "" {
+		return holds("")
+	}
+	sub := &WhereBuilder{}
+	num := sub.BuildCompFilter(" AND num %s ?", cond, ParseFloatValue)
+	op, text := parseCompOp(cond)
+	_, _, equal := compOf(cond, ParseFloatValue)
+	switch {
+	case num == "1=0":
+		if op != "=" {
+			return num
+		}
+		return isText(text)
+	case op == "=" && equal:
+		return "(" + holds(num, sub.Args...) + " OR " + isText(text) + ")"
+	}
+	return holds(num, sub.Args...)
+}
+
+// DataSort is the PLUGIN.KEY a data: sort names.
+func DataSort(sort string) (plugin, key string, ok bool) {
+	ref, has := strings.CutPrefix(sort, item.DataSortPrefix)
+	if !has {
+		return "", "", false
+	}
+	return item.ParseDataRef(ref)
+}
+
+func sortsByData(sort string) bool {
+	_, _, ok := DataSort(sort)
+	return ok
+}
+
+// An image without the value goes last both ways.
+func dataOrderClause(plugin, key, order string) (string, []any) {
+	dir := sqlDir(order, "DESC")
+	return `ORDER BY (SELECT COALESCE(d.num, d.text) FROM image_plugin_data d
+		WHERE d.image_id = i.id AND d.plugin = ? AND d.key = ?) COLLATE NOCASE ` + dir + ` NULLS LAST, i.id ` + dir, []any{plugin, key}
+}
+
+// dataMatchIDs ranks by a value no index orders, so a neighbour is read
+// from the list, the first AdjacencyCacheMaxIDs of it.
+func dataMatchIDs(ctx context.Context, src Source, q Query) []int64 {
+	key := q.ListKey(src)
+	if ids, ok := src.Cache.Get(key); ok {
+		return ids
+	}
+	gen := src.Cache.gen()
+	driverLegs, _ := PickAndDriverTag(src.DB, q.Expr, true)
+	where, args, _, _ := VisibleWhere(src, q.Expr, driverLegs)
+	orderClause, orderArgs, _, _ := viewOrder(src, q.Expr, q.Sort, q.Order, q.RandomSeed, q.OrderCollection)
+	ids := FetchSortedMatchIDs(ctx, src.DB, "", where, args, orderClause, slices.Clone(orderArgs), AdjacencyCacheMaxIDs)
+	if len(ids) > 0 && len(ids) < AdjacencyCacheMaxIDs {
+		src.Cache.set(key, ids, gen)
+	}
+	return ids
+}

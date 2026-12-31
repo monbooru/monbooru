@@ -1,24 +1,28 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
-	"runtime"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/monbooru/monbooru/internal/config"
 	"github.com/monbooru/monbooru/internal/peer"
-	"github.com/monbooru/monbooru/internal/shared/contract"
-	"github.com/monbooru/monbooru/internal/shared/desktop"
-	"github.com/monbooru/monbooru/internal/shared/logx"
-	"github.com/monbooru/monbooru/internal/shared/pairing"
-	"github.com/monbooru/monbooru/internal/shared/session"
-	"github.com/monbooru/monbooru/internal/shared/worker"
 	"github.com/monbooru/monbooru/internal/tagger"
+	"github.com/monbooru/moncore/app/link"
+	"github.com/monbooru/moncore/app/shell"
+	"github.com/monbooru/moncore/logx"
+	"github.com/monbooru/moncore/pairing"
+	"github.com/monbooru/moncore/session"
+	"github.com/monbooru/monwire"
+	"github.com/monbooru/monwire/install"
+	"github.com/monbooru/monwire/worker"
 )
 
 type workerModel struct {
@@ -28,8 +32,21 @@ type workerModel struct {
 	Differs string
 }
 
+type otherModelRow struct {
+	Name, Description string
+	Size              int64
+	Installed, Ready  bool
+	Reason            string
+	DeleteLines       []deleteLine
+	UsedBy            []string
+	Lacking           bool
+}
+
+func (r otherModelRow) WorkerLines() [][]deleteLine { return workerLines(r.DeleteLines) }
+
 type workerRow struct {
 	Name, Version, URL, Provider, ModelsDir string
+	OnGPU                                   bool
 	Local, Paused, Disabled                 bool
 	// Manual is a worker added by address and token, which no pairing
 	// brought.
@@ -46,20 +63,15 @@ type workerRow struct {
 
 type workersData struct {
 	Rows    []workerRow
-	Pending []peer.Req
-	// LocalFound is a monworker beside monbooru or on PATH; LocalPin the
-	// variable that sets local_worker, when one does.
-	LocalFound bool
-	LocalPin   string
-	OOB        bool
+	Pending []link.Offer
+	// LocalPin is the variable that sets local_worker, when one does.
+	LocalPin string
 	// MonbooruURL is base_url when a worker on another machine can use
 	// it; LoopbackBind the bind address when it listens on loopback only.
 	MonbooruURL, LoopbackBind string
 	// Swap carries the settings nav's count of requests waiting here, on
 	// every answer but the page's own render.
 	Swap bool
-	// PrepareParallel and CPUCount draw the jobs slider on the Workers line.
-	PrepareParallel, CPUCount int
 }
 
 // None is no worker to tag with, running or not.
@@ -68,19 +80,18 @@ func (d workersData) None() bool {
 }
 
 func (s *Server) workersView() workersData {
-	cfg := s.cfgSnapshot()
-	d := workersData{LocalFound: s.local.path != "", LocalPin: cfg.EnvPinned("tagger.local_worker"),
-		PrepareParallel: cfg.Tagger.PrepareParallel, CPUCount: runtime.NumCPU()}
-	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !desktop.IsLoopbackAddr(u.Host) {
+	cfg := s.Conf.Current()
+	d := workersData{LocalPin: cfg.EnvPinned("tagger.local_worker")}
+	if u, err := url.Parse(cfg.Server.BaseURL); err == nil && u.Host != "" && !session.IsLoopbackAddr(u.Host) {
 		d.MonbooruURL = cfg.Server.BaseURL
 	}
-	if desktop.IsLoopbackAddr(cfg.Server.BindAddress) {
+	if session.IsLoopbackAddr(cfg.Server.BindAddress) {
 		d.LoopbackBind = cfg.Server.BindAddress
 	}
 	views := tagger.CurrentPool().Workers()
 	switch {
 	case slices.ContainsFunc(views, func(v tagger.WorkerView) bool { return v.Local }):
-	case d.LocalFound:
+	case s.local.path != "":
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Disabled: true, Dot: "paused", State: "disabled"})
 	case cfg.Tagger.LocalWorker:
 		d.Rows = append(d.Rows, workerRow{Name: tagger.LocalWorker, Local: true, Missing: true, Dot: "down", State: "not found"})
@@ -92,20 +103,78 @@ func (s *Server) workersView() workersData {
 			row.Manual = wc.Manual
 		}
 		if v.Info.Provider != "" {
-			row.Provider = config.ExecutionProviderLabel(v.Info.Provider)
+			row.Provider, row.OnGPU = config.ExecutionProviderLabel(v.Info.Provider), v.Info.Provider != "cpu"
 		}
 		row.Dot, row.State = workerState(v)
-		for _, m := range v.Models {
+		for _, m := range slices.Concat(v.Models, v.Others) {
 			row.Models = append(row.Models, workerModel{Name: m.Name, Differs: v.Differs[m.Name]})
 		}
 		d.Rows = append(d.Rows, row)
 	}
-	for _, req := range s.pairs.ListPending() {
-		if req.App == contract.AppMonworker {
+	for _, req := range s.Answer.Pairs.ListPending() {
+		if req.App == monwire.AppMonworker {
 			d.Pending = append(d.Pending, req)
 		}
 	}
 	return d
+}
+
+func (s *Server) otherModelRows() []otherModelRow {
+	pool := tagger.CurrentPool()
+	views := pool.Workers()
+	rows := map[string]*otherModelRow{}
+	localOff := !slices.ContainsFunc(views, func(v tagger.WorkerView) bool { return v.Local })
+	for _, v := range views {
+		for _, m := range v.Others {
+			r := rows[m.Name]
+			if r == nil {
+				r = &otherModelRow{Name: m.Name, Installed: true, Reason: m.Reason}
+				rows[m.Name] = r
+			}
+			r.Ready = r.Ready || m.Ready
+			dot, _ := workerState(v)
+			l := deleteLine{Worker: v.Name, URL: v.URL, Dot: dot, Local: v.Local, OnDemand: v.OnDemand, Reason: s.keepsModels(v)}
+			l.Asleep = l.Reason == "" && installWorkerState(v) == install.WorkerAsleep
+			r.DeleteLines = append(r.DeleteLines, l)
+		}
+	}
+	for _, p := range s.EffectivePlugins() {
+		models := pluginModels(p)
+		slices.Sort(models)
+		for _, name := range slices.Compact(models) {
+			r := rows[name]
+			if r == nil {
+				if p.Dir == "" && !s.PairedWith(p.Name) || pool.HoldsUpscaler(name, nil) {
+					continue
+				}
+				r = &otherModelRow{Name: name}
+				if localOff && isDir(filepath.Join(s.modelPath(), name)) {
+					r.Installed, r.Reason = true, localOffReason
+					r.DeleteLines = []deleteLine{{Worker: tagger.LocalWorker, Dot: "paused", Local: true, Reason: "off"}}
+				}
+				rows[name] = r
+			}
+			r.UsedBy = append(r.UsedBy, p.Name)
+		}
+	}
+	var out []otherModelRow
+	for _, name := range slices.Sorted(maps.Keys(rows)) {
+		r := rows[name]
+		for _, v := range views {
+			if e := catalogEntry(pool.WorkerCatalog(v.Name), name); e != nil && r.Description == "" {
+				r.Description = e.Description
+				for _, f := range e.Files {
+					r.Size += f.Size
+				}
+			}
+		}
+		slices.Sort(r.UsedBy)
+		r.Lacking = len(r.UsedBy) > 0 && slices.ContainsFunc(views, func(v tagger.WorkerView) bool {
+			return !slices.ContainsFunc(r.DeleteLines, func(l deleteLine) bool { return l.Worker == v.Name })
+		})
+		out = append(out, *r)
+	}
+	return out
 }
 
 func workerState(v tagger.WorkerView) (dot, state string) {
@@ -121,6 +190,8 @@ func workerState(v tagger.WorkerView) (dot, state string) {
 			return "down", "offline"
 		}
 		return "down", "offline since " + v.DownSince.Local().Format("15:04")
+	case v.Upscaling:
+		return "ok", "upscaling"
 	case v.InUse || v.Info.Busy:
 		return "ok", "tagging"
 	case v.Standby:
@@ -135,6 +206,8 @@ func onDemandState(v tagger.WorkerView) (dot, state string) {
 	switch {
 	case v.Waking:
 		return "paused", "starting"
+	case v.Upscaling:
+		return "ok", "upscaling"
 	case v.InUse:
 		return "ok", "tagging"
 	case v.Checked && !v.Up:
@@ -145,101 +218,129 @@ func onDemandState(v tagger.WorkerView) (dot, state string) {
 	return "paused", "asleep, last seen " + v.Seen.Local().Format("15:04")
 }
 
-func (s *Server) renderWorkers(w http.ResponseWriter, oob bool) {
+func (s *Server) renderWorkers(w http.ResponseWriter) {
 	d := s.workersView()
-	d.OOB, d.Swap = oob, true
-	s.renderTemplate(w, "partials/tagger_workers.html", d)
+	d.Swap = true
+	s.RenderTemplate(w, "partials/tagger_workers.html", d)
 }
 
 func (s *Server) taggerWorkersGet(w http.ResponseWriter, r *http.Request) {
 	peek, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	tagger.CurrentPool().Peek(peek)
 	cancel()
-	s.renderWorkers(w, false)
+	s.renderWorkers(w)
 }
 
 func (s *Server) taggerStatsGet(w http.ResponseWriter, r *http.Request) {
 	peek, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	tagger.CurrentPool().Peek(peek)
 	cancel()
-	s.renderTemplate(w, "partials/tagger_stats.html", gatherTaggerStats(s))
+	s.RenderTemplate(w, "partials/tagger_stats.html", gatherTaggerStats(s))
 }
 
-// The rest of the section shows or hides with the local worker, so the
-// page reloads.
 func (s *Server) taggerLocalWorkerPost(on bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !parseFormOK(w, r) {
+		if !shell.ParseFormOK(w, r) {
 			return
 		}
-		if pin := s.envPinned("tagger.local_worker"); pin != "" {
-			writeFlashOOB(w, "flash-tagger", "err", "Set by "+pin+".")
+		if pin := s.EnvPinned("tagger.local_worker"); pin != "" {
+			shell.WriteActionFlash(w, "err", "Set by "+pin+".")
 			return
 		}
-		if err := s.withConfig(func(c *config.Config) error {
+		if err := s.WithConfig(func(c *config.Config) error {
 			c.Tagger.LocalWorker = on
 			return nil
 		}); err != nil {
-			writeFlashOOB(w, "flash-tagger", "err", "Could not save: "+err.Error())
+			shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
 			return
 		}
-		logx.Infof("settings: local worker %s from %s", map[bool]string{true: "enabled", false: "disabled"}[on], session.ClientIP(r))
-		w.Header().Set("HX-Refresh", "true")
+		state := map[bool]string{true: "enabled", false: "disabled"}[on]
+		logx.Infof("settings: local worker %s from %s", state, session.ClientIP(r))
+		shell.SetSettingsChanged(w, "", workerBlocks...)
+		shell.WriteActionFlash(w, "ok", "Local worker "+state+".")
 	}
 }
 
 func (s *Server) taggerWorkerPausePost(paused bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !parseFormOK(w, r) {
+		if !shell.ParseFormOK(w, r) {
 			return
 		}
 		name := r.PathValue("name")
-		if err := s.withConfig(func(c *config.Config) error {
+		if err := s.WithConfig(func(c *config.Config) error {
 			if wc := peer.FindWorker(c, name); wc != nil {
 				wc.Paused = paused
 			}
 			return nil
 		}); err != nil {
-			writeFlashOOB(w, "flash-tagger", "err", "Could not save: "+err.Error())
+			s.renderWorkers(w)
+			shell.WriteActionFlash(w, "err", "Could not save: "+err.Error())
+			return
 		}
-		s.renderWorkers(w, false)
+		shell.SetSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
+		s.renderWorkers(w)
+		shell.WriteActionFlash(w, "ok", name+map[bool]string{true: " paused.", false: " resumed."}[paused])
 	}
 }
 
 // Remove drops the pairing here, then tells the worker, so it stops
 // offering itself; one that cannot be reached is removed all the same.
 func (s *Server) taggerWorkerRemovePost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	name := r.PathValue("name")
-	s.cfgMu.RLock()
-	listed := peer.FindWorker(s.cfg, name) != nil
-	s.cfgMu.RUnlock()
-	if !listed {
-		s.renderWorkers(w, false)
+	if peer.FindWorker(s.Conf.Current(), name) == nil {
+		s.renderWorkers(w)
 		return
 	}
 	saveErr, notifyErr := s.teardownWorkerPairing(r, name)
-	s.renderWorkers(w, false)
-	s.renderAuthTokensOOB(w, r)
-	panel := s.pairViewData()
-	panel["OOB"] = true
-	s.renderTemplate(w, "partials/plugin_pairing.html", panel)
+	if saveErr == nil {
+		shell.SetSettingsChanged(w, "", "tagger", "schedule-table", "plugin-rows")
+	}
+	s.renderWorkers(w)
+	s.RenderAuthTokensOOB(w, r)
+	panel := s.PairViewData()
+	panel.OOB = true
+	s.RenderTemplate(w, "link/panel", panel)
 	switch {
 	case saveErr != nil:
-		writeFlashOOB(w, "flash-tagger", "err", "Could not save: "+saveErr.Error())
+		shell.WriteActionFlash(w, "err", "Could not save: "+saveErr.Error())
 	case notifyErr != nil:
-		writeFlashOOB(w, "flash-tagger", "warn", "Removed here, but could not reach "+name+": it offers itself again at its next start.")
+		shell.WriteActionFlash(w, "warn", "Removed here, but could not reach "+name+": it offers itself again at its next start.")
 	default:
-		writeFlashOOB(w, "flash-tagger", "", "")
+		shell.WriteActionFlash(w, "ok", name+" removed.")
 	}
+}
+
+func (s *Server) workerModelRemovePost(w http.ResponseWriter, r *http.Request) {
+	if !shell.ParseFormOK(w, r) {
+		return
+	}
+	name, model := r.PathValue("name"), r.PathValue("model")
+	pool, wv, _, err := findTarget(name, model, false)
+	if err == nil && !slices.ContainsFunc(wv.Others, func(m worker.Model) bool { return m.Name == model }) {
+		err = &refusal{http.StatusNotFound, worker.CodeUnknownModel, model + " is a tagger"}
+	}
+	if err == nil {
+		err = readyTarget(r.Context(), pool, wv)
+	}
+	if err == nil {
+		_, err = s.removeModel(r.Context(), pool, name, model, func() error { return deleteModel(r.Context(), pool, name, model) })
+	}
+	if err != nil {
+		s.deleteRefused(w, model, name, wv.Info.Version, err)
+		return
+	}
+	logx.Infof("settings: deleted %s from %s, from %s", model, name, session.ClientIP(r))
+	shell.SetSettingsChanged(w, "model-delete-"+model, modelBlocks...)
+	shell.WriteActionFlash(w, "ok", model+" deleted from "+name+".")
 }
 
 // taggerWorkerAddPost lists a worker monbooru reaches by itself, started
 // with a token of the operator's, once it answers with that token.
 func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
-	if !parseFormOK(w, r) {
+	if !shell.ParseFormOK(w, r) {
 		return
 	}
 	def := tagger.WorkerDef{
@@ -252,21 +353,21 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 	u, err := url.Parse(def.URL)
 	switch {
 	case !pairing.ValidApp(def.Name):
-		writeInlineFlash(w, "err", "The name takes letters, digits, - and _, 32 at most.")
+		shell.WriteInlineFlash(w, "err", "The name takes letters, digits, - and _, 32 at most.")
 		return
 	case def.Name == tagger.LocalWorker:
-		writeInlineFlash(w, "err", "local is the worker monbooru runs itself.")
+		shell.WriteInlineFlash(w, "err", "local is the worker monbooru runs itself.")
 		return
 	case err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https":
-		writeInlineFlash(w, "err", "The address must start with http:// or https://.")
+		shell.WriteInlineFlash(w, "err", "The address must start with http:// or https://.")
 		return
 	case def.Token == "":
-		writeInlineFlash(w, "err", "A token is required: the worker's MONWORKER_TOKEN.")
+		shell.WriteInlineFlash(w, "err", "A token is required: the worker's MONWORKER_TOKEN.")
 		return
 	}
 	taken := func(c *config.Config) bool { return peer.FindWorker(c, def.Name) != nil }
-	if taken(s.cfgSnapshot()) {
-		writeInlineFlash(w, "err", "A worker named "+def.Name+" is already listed.")
+	if taken(s.Conf.Current()) {
+		shell.WriteInlineFlash(w, "err", "A worker named "+def.Name+" is already listed.")
 		return
 	}
 	// A platform that starts the worker for this call holds it meanwhile.
@@ -279,67 +380,50 @@ func (s *Server) taggerWorkerAddPost(w http.ResponseWriter, r *http.Request) {
 	info, err := tagger.CurrentPool().Probe(ctx, def)
 	var se *worker.StatusError
 	switch {
-	case errors.As(err, &se) && se.Status == http.StatusUnauthorized:
+	case errors.As(err, &se) && (se.Status == http.StatusUnauthorized || se.Status == http.StatusForbidden):
 		who := "The worker at " + def.URL
 		if def.Gateway != "" {
 			who += " or its gateway"
 		}
-		writeInlineFlash(w, "err", who+" refused the token.")
+		shell.WriteInlineFlash(w, "err", who+" refused the token.")
 		return
 	case err != nil:
-		writeInlineFlash(w, "err", "No worker answered at "+def.URL+": "+err.Error())
+		shell.WriteInlineFlash(w, "err", "No worker answered at "+def.URL+": "+err.Error())
 		return
 	}
-	if err := s.withConfig(func(c *config.Config) error {
+	if err := s.WithConfig(func(c *config.Config) error {
 		if taken(c) {
 			return errors.New("a worker named " + def.Name + " is already listed")
 		}
 		c.Workers = append(c.Workers, config.WorkerConfig{Name: def.Name, URL: def.URL, Token: def.Token, GatewayToken: def.Gateway, Manual: true, OnDemand: def.OnDemand})
 		return nil
 	}); err != nil {
-		writeInlineFlash(w, "err", "Could not save: "+err.Error())
+		shell.WriteInlineFlash(w, "err", "Could not save: "+err.Error())
 		return
 	}
-	for _, q := range append(s.pairs.ListPending(), s.pairs.ListApproved()...) {
-		if q.App == contract.AppMonworker && q.WorkerName() == def.Name {
-			s.pairs.Remove(q.ID)
+	for _, q := range append(s.Answer.Pairs.ListPending(), s.Answer.Pairs.ListApproved()...) {
+		if q.App == monwire.AppMonworker && q.Name() == def.Name {
+			s.Answer.Pairs.Remove(q.ID)
 		}
 	}
 	logx.Infof("settings: worker %s added at %s (monworker %s) from %s", def.Name, def.URL, info.Version, session.ClientIP(r))
+	shell.SetSettingsChanged(w, "worker-add-dialog", workerBlocks...)
 	if def.OnDemand {
 		if err := tagger.CurrentPool().Wake(ctx, []string{def.Name}, nil); err != nil {
 			logx.Warnf("settings: %v", err)
-			writeInlineFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+". Reload the page; a job cannot name it until they are.")
+			shell.WriteActionFlash(w, "warn", def.Name+" is added, but its models could not be read: "+err.Error()+".")
 			return
 		}
 	}
-	// The taggers list and the dialogs follow the workers, so the page reloads.
-	w.Header().Set("HX-Refresh", "true")
+	shell.WriteActionFlash(w, "ok", def.Name+" added.")
 }
 
-func (s *Server) workerPairDecided(w http.ResponseWriter, state pairing.State, msg string) {
-	s.renderWorkers(w, false)
-	if state == pairing.Approved {
-		writeFlashOOB(w, "flash-tagger", "", "")
-		return
-	}
-	if msg != "" {
-		writeFlashOOB(w, "flash-tagger", "warn", msg)
-	}
+func (s *Server) workerPairDecided(w http.ResponseWriter, kind, msg string) {
+	s.renderWorkers(w)
+	shell.WriteActionFlash(w, kind, msg)
 }
 
-// taggerProvider is what the badge names: the provider of the worker that
-// tags first, the local one's setting until one has answered.
-func (s *Server) taggerProvider(cfg *config.Config) string {
-	for _, v := range tagger.CurrentPool().Workers() {
-		if v.Up && !v.Paused && !v.Standby && v.Info.Provider != "" {
-			return v.Info.Provider
-		}
-	}
-	return cfg.Tagger.ExecutionProvider
-}
-
-type installTarget struct{ Name, Where, Dir string }
+type installTarget struct{ Name, Dir string }
 
 // installTargets are the workers a model can be installed on, the local
 // one first; with none, the models folder of this machine.
@@ -348,13 +432,27 @@ func (s *Server) installTargets(cfg *config.Config, d workersData) []installTarg
 	for _, r := range d.Rows {
 		switch {
 		case r.Local && !r.Disabled:
-			out = append(out, installTarget{Name: r.Name, Where: "this machine", Dir: cfg.Paths.ModelPath})
+			out = append(out, installTarget{Name: r.Name, Dir: cfg.Paths.ModelPath})
 		case !r.Local && r.ModelsDir != "":
-			out = append(out, installTarget{Name: r.Name, Where: r.Name, Dir: r.ModelsDir})
+			out = append(out, installTarget{Name: r.Name, Dir: r.ModelsDir})
 		}
 	}
 	if len(out) == 0 {
-		out = append(out, installTarget{Name: tagger.LocalWorker, Where: "this machine", Dir: cfg.Paths.ModelPath})
+		out = append(out, installTarget{Name: tagger.LocalWorker, Dir: cfg.Paths.ModelPath})
 	}
 	return out
+}
+
+func lackingTargets(targets []installTarget) (map[string][]string, map[string]string) {
+	lacks, commands := map[string][]string{}, map[string]string{}
+	for _, t := range targets {
+		for _, e := range tagger.CurrentPool().WorkerCatalog(t.Name) {
+			if e.Command == "" || slices.Contains(lacks[e.Name], t.Name) {
+				continue
+			}
+			lacks[e.Name] = append(lacks[e.Name], t.Name)
+			commands[e.Name] = cmp.Or(commands[e.Name], e.Command)
+		}
+	}
+	return lacks, commands
 }
