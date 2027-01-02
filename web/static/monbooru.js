@@ -1488,6 +1488,46 @@ function copyImage(btn) {
   }).then(function() { btn.disabled = false; });
 }
 
+document.addEventListener('DOMContentLoaded', function () {
+  var sound = document.getElementById('video-sound');
+  if (!sound) return;
+  var vid = document.querySelector('.detail-video');
+  var note = document.getElementById('video-sound-note');
+  var key = 'monbooru_video_sound';
+  var changed = false;
+
+  function restore() {
+    var enabled = false;
+    try { enabled = localStorage.getItem(key) === '1'; } catch (e) {}
+    if (sound.checked === enabled) return;
+    sound.checked = enabled;
+    vid.muted = !enabled;
+    note.textContent = '';
+  }
+
+  // The player's own mute button changes only this clip.
+  sound.addEventListener('change', function () {
+    changed = true;
+    vid.muted = !sound.checked;
+    note.textContent = '';
+    try { localStorage.setItem(key, sound.checked ? '1' : '0'); }
+    catch (e) { note.textContent = 'Could not save this setting in this browser.'; }
+  });
+  restore();
+  sound.closest('.detail-video-sound').hidden = false;
+  window.addEventListener('pageshow', function (e) { if (e.persisted) restore(); });
+
+  if (!sound.checked) return;
+  vid.play().catch(function (err) {
+    // A muted retry must not undo a later choice or restart playback behind the viewer.
+    if (err.name !== 'NotAllowedError' || changed || vid.muted || !vid.paused) return;
+    if (document.querySelector('#viewer-dialog[open]')) return;
+    vid.muted = true;
+    note.textContent = 'Your browser blocked autoplay with sound.';
+    vid.play().catch(function () {});
+  });
+});
+
 var pausedAtSpace = null;
 
 function togglePlay(vid) {
