@@ -157,23 +157,42 @@ func TestDetailPage_HoldsTheMangaCoverBoxAndDrawsItsThumbnail(t *testing.T) {
 	wantNotIn(t, detailBody(t, srv, id), "background-image")
 }
 
-func TestDetailPage_OffersToCopyAStillOnDiskOnly(t *testing.T) {
+func TestDetailPage_OffersMediaControlsForFilesOnDisk(t *testing.T) {
 	srv := newTestServer(t)
 	cx := srv.Active()
-	const button = `id="copy-image"`
+	const (
+		copyButton = `id="copy-image"`
+		sound      = `id="video-sound"`
+	)
 	still := seedImage(t, srv, "still.png", 10, 10)
-	wantIn(t, detailBody(t, srv, still), button)
+	body := detailBody(t, srv, still)
+	wantIn(t, body, copyButton)
+	wantNotIn(t, body, sound)
 
 	mustExec(t, cx.DB.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, still)
-	wantNotIn(t, detailBody(t, srv, still), button)
+	wantNotIn(t, detailBody(t, srv, still), copyButton)
 
 	src := filepath.Join(cx.GalleryPath, "clip.mp4")
 	mustWriteFile(t, src, append([]byte("\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"), make([]byte, 64)...), 0o644)
 	video, _ := mustIngest(t, cx.DB, cx.GalleryPath, cx.ThumbnailsPath, src, "")
-	wantNotIn(t, detailBody(t, srv, video.ID), button)
+	// The fixture has a video header but no audio stream for ffprobe to find.
+	if _, err := exec.LookPath("ffprobe"); err == nil {
+		wantNotIn(t, detailBody(t, srv, video.ID), sound)
+	}
+	soundTag := mustTag(t, cx.TagSvc, "sound", categoryIDByName(t, srv, "meta"))
+	mustAddTag(t, cx.TagSvc, video.ID, soundTag.ID, false, nil)
+	body = detailBody(t, srv, video.ID)
+	wantNotIn(t, body, copyButton)
+	wantIn(t, body, `autoplay muted`)
+	wantIn(t, body, sound)
+
+	mustExec(t, cx.DB.Write, `UPDATE images SET is_missing = 1 WHERE id = ?`, video.ID)
+	wantNotIn(t, detailBody(t, srv, video.ID), sound)
 
 	manga := seedManga(t, srv, "m.cbz", [][]byte{tinyPNG(t, 30, 40, color.RGBA{0, 0, 0, 255})})
-	wantNotIn(t, detailBody(t, srv, manga), button)
+	body = detailBody(t, srv, manga)
+	wantNotIn(t, body, copyButton)
+	wantNotIn(t, body, sound)
 }
 
 func TestBuildAnnotationViews_ClampsToImageBounds(t *testing.T) {

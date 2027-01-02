@@ -156,10 +156,16 @@
 {{define "slot/item_media"}}        {{if isVideo .Image.FileType}}
         <div class="detail-media-frame detail-media-video{{if .BoxW}} detail-media-sized{{end}}"{{if .BoxW}} style="--w:{{.BoxW}};--h:{{.BoxH}}"{{end}}>
         <video src="/images/{{.Image.ID}}/file" controls loop autoplay muted playsinline preload="auto" class="detail-video"{{if .Placeholder}} poster="/thumbnails/{{.ActiveGallery}}/{{.Image.ID}}.jpg"{{end}}
-               onloadedmetadata="this.parentNode.style.setProperty('--w',this.videoWidth);this.parentNode.style.setProperty('--h',this.videoHeight);this.play().catch(function(){})">
+               onloadedmetadata="this.parentNode.style.setProperty('--w',this.videoWidth);this.parentNode.style.setProperty('--h',this.videoHeight)">
           Your browser does not support video.
         </video>
         </div>
+        {{if not (or .Image.IsMissing .Silent)}}
+        <div class="detail-video-sound" hidden>
+          <label title="Remember in this browser. Slideshow sound is separate."><input type="checkbox" id="video-sound" autocomplete="off"> Start videos with sound</label>
+          <span id="video-sound-note" class="field-hint" role="status"></span>
+        </div>
+        {{end}}
         {{else if .IsManga}}
         <div class="detail-media-frame{{if .BoxW}} detail-media-sized{{end}}"{{if .BoxW}} style="--w:{{.BoxW}};--h:{{.BoxH}}"{{end}}>
         <a href="/images/{{.Image.ID}}/read?page={{if .ResumePage}}{{.ResumePage}}{{else}}1{{end}}" title="Open in reader">

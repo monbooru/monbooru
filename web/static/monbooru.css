@@ -275,7 +275,7 @@ button.footer-rating-link:hover { color: var(--fg); }
 .annotation-box:hover .annotation-body,
 .annotation-box:focus-within .annotation-body { display: block; }
 .detail-media.annotations-hidden .annotation-overlay { display: none; }
-.annotation-controls { margin-top: 6px; }
+.annotation-controls, .detail-video-sound { margin-top: 6px; }
 .detail-preview-note { margin-top: 6px; }
 .annotation-box.ann-highlight { border-color: var(--link); border-width: 2px; }
 .annotation-box.ann-highlight .annotation-body { display: block; }
